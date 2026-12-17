@@ -9,11 +9,10 @@
 # Three engines exist: the standard `local-llm` gateway, the `flash-next` container
 # (docs/plans/FLASH_NEXT_ENGINE_PLAN.md) and the `gufo` container (GUFO_ENGINE_PLAN.md). Any two
 # up at once is well past a 128 GB box — a freeze, the failure this repo has already paid for in
-# hard-locked updates. The two opt-in engines are the ALTERNATIVES: each is built, created and
-# started only when one of its models is installed, and a selected alternative that cannot run
-# falls back to standard. Each of those scripts used to
-# say `up -d local-llm` on its own; three copies of "which one, and stop the other" would
-# drift, so the decision lives here once (§4d).
+# hard-locked updates. Each of those scripts used to say `up -d local-llm` on its own; three
+# copies of "which one, and stop the other" would drift, so the decision lives here once (§4d).
+# The two opt-in engines are the ALTERNATIVES: each is built, created and started only when one
+# of its models is installed, and a selected alternative that cannot run falls back to standard.
 #
 # The selected engine is an owner SETTING, read through the api image's CLI — never an `.env`
 # flag the owner would have to edit from a shell they do not have (CLAUDE.md #10). An
@@ -436,6 +435,10 @@ local_engine_select() {
         # Uninstalled (or never installed): the pre-build release already removed its
         # container; drop the image too, so backing out from the PWA leaves nothing behind.
         docker image rm "$(local_engine_image "$_le_alt")" >/dev/null 2>&1 || true
+        # Gufo's cache volume too (its weight digests), so an uninstall leaves nothing of it.
+        if [ "$_le_alt" = gufo ]; then
+          docker volume rm "${COMPOSE_PROJECT_NAME:-jbrain}_gufo_cache" >/dev/null 2>&1 || true
+        fi
         ;;
       *)
         local_engine_say "could not read the catalog — leaving the $_le_alt image as it is"

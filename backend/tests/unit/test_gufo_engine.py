@@ -345,3 +345,11 @@ def test_a_flag_left_without_its_value_is_refused(gufo: bool) -> None:
     for args in ([flag], [flag, *other]):
         with pytest.raises(launch_flags.LaunchFlagError):
             launch_flags.validate(args, gufo=gufo)
+
+
+def test_the_launch_line_keeps_no_disk_prompt_cache(tmp_path: Path) -> None:
+    # A disk tier would persist firewalled-domain chats past kv_conversation.cache_allowed.
+    _lay_down(tmp_path)
+    text = llama_swap_config.render(_manifest(), str(tmp_path), engine=engines.GUFO)
+    assert "--cache-ram-bytes" in text
+    assert "--cache-disk" not in text

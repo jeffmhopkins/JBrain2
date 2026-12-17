@@ -414,7 +414,12 @@ dropped, a `gufo_cache` volume), `deploy/local-engine.sh` taking three engines (
 engine released before one starts, each ready alternative created stopped, Gufo's image built
 and dropped by its own catalog answer), the update's engine removal, the model sync's
 `llama-swap.gufo.yaml` render and removal, the supervisor's `ENGINE_SERVICES` and Coder smoke
-targets, and both squid deny lists. Still to come: the weights sync and layout, page
+targets, and both squid deny lists. The service runs with a read-only root, and Gufo's disk
+prompt cache is left off for now: it would persist every cached prompt, firewalled-domain and
+knowledge-base chats included, past the rule `kv_conversation.cache_allowed` holds the standard
+engine's disk cache to, so G4 brings it back only with a per-request "do not persist" that rule
+drives (the RAM cache stays on). Uninstalling Gufo drops its image and its `gufo_cache` volume.
+Still to come: the weights sync and layout, page
 cache keep rule, `/ready` load probe, the remaining two-engine readers, `fail_smoke`, the
 pinned-request count, the PWA selector and the docs it names. One deliberate narrowing: the
 Gufo engine has one entry, so it has no selected-model setting yet (`local_catalog.gufo_model`
@@ -455,6 +460,9 @@ ingest, research and jcode complete on Gufo with no 4xx in the gateway log, and,
 at 2M with the 16 GiB cache on q8_0 K/V (and, only if G1 left the engine on F16, at 1M and then
 1.5M with an 8 GiB cache), a klein render beside a long chat fails neither and Gufo logs no `queue_budget_exceeded` (the result settles §3's estimate).
 
+G3 also confirms Gufo never fetches an `image_url` itself (only inline images), since it sits
+on the `internal` network, which has a route out, like the other two engines.
+
 *Open: the Coder sandbox shares Gufo's prefix cache.* On llama-server a jcode call is pinned to
 a slot of its own and never sent unpinned. On Gufo every call floats, and Gufo restores the
 longest matching prefix into any session, so a hostile sandbox could time its first chunk to
@@ -466,7 +474,9 @@ to set on Coder calls; if it has none, the owner decides whether Coder runs on G
 engine becomes selectable.
 
 ### G4 — Cache and Ops ◻️
-`--cache-ram-bytes` and `--cache-disk-bytes` as owner settings (the disk one reuses the F4
+`--cache-ram-bytes` and `--cache-disk-bytes` as owner settings (the disk tier only once a
+request can opt out of it, so a chat `kv_conversation.cache_allowed` keeps in RAM is never
+written; G2 ships with the disk tier off) (the disk one reuses the F4
 conversation budget setting and its default), the pool size picker, and the shared-state and cache gauges
 on the vitals and the pool sheet. **Exit:** a 200k-token chat reopened after an engine restart
 reports `cache_n` close to its prompt, and the second turn of a long chat starts writing within

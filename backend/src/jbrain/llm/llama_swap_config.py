@@ -705,17 +705,9 @@ def render(
     return "\n".join(lines) + "\n"
 
 
-# Gufo (GUFO_ENGINE_PLAN §4 "Launch line"). Its disk prefix cache goes under the image's
-# XDG_CACHE_HOME (the `gufo` user's owner-only cache, which also holds the weight digests that
-# spare a full re-hash at start), on the persistent volume the compose service mounts there;
-# the weights themselves are mounted read-only.
-GUFO_CACHE_DISK_DIR = "/home/gufo/.cache/prompt-cache"
-# The F4 conversation cache's default budget (settings_store.LLM_KV_PREFIX_BUDGET_GB_DEFAULT),
-# which G4 replaces with the owner's own setting.
-GUFO_CACHE_DISK_GB = 100
-# How long llama-swap waits for `/ready`. With the disk cache on, Gufo hashes every weight file
-# in full at its first start (~58 GB) before it loads, so the usual few minutes would give up on
-# a cold first start and the switch would roll back.
+# How long llama-swap waits for `/ready`. Gufo may hash every weight file in full at its first
+# start (~58 GB) before it loads, so the usual few minutes would give up on a cold first start
+# and the switch would roll back.
 GUFO_HEALTH_CHECK_TIMEOUT_S = 1800
 _GIB = 1024**3
 
@@ -787,14 +779,11 @@ def _render_gufo(
         if m.get("mmproj_include"):
             cmd += ["--mmproj", f"/models/{model_id}/{paths[-1]}"]
         cache_ram = float(cast(float, m.get("cache_ram_gb") or 0.0))
-        cmd += [
-            "--cache-ram-bytes",
-            str(int(cache_ram * _GIB)),
-            "--cache-disk",
-            f"{GUFO_CACHE_DISK_DIR}/{model_id}",
-            "--cache-disk-bytes",
-            str(GUFO_CACHE_DISK_GB * _GIB),
-        ]
+        # The RAM prefix cache only. Gufo's disk tier would persist every cached prompt,
+        # firewalled-domain and knowledge-base chats included, past the rule
+        # `kv_conversation.cache_allowed` holds the standard engine's disk cache to; it comes
+        # back in G4 with a per-request "do not persist" that rule drives.
+        cmd += ["--cache-ram-bytes", str(int(cache_ram * _GIB))]
         cmd = _drop_operator_overridden(cmd, catalog_args)
         cmd += catalog_args
         cmd = _drop_operator_overridden(cmd, operator_args)

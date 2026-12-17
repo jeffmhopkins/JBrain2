@@ -9,7 +9,7 @@ from pathlib import Path
 
 import yaml
 
-from jbrain.llm import engine, llama_swap_config
+from jbrain.llm import engine
 
 _REPO = Path(__file__).resolve().parents[3]
 _COMPOSE = _REPO / "deploy" / "docker-compose.yml"
@@ -95,5 +95,8 @@ def test_gufo_mounts_the_weights_read_only_and_its_cache_home() -> None:
     assert "./local-models:/models:ro" in vols
     assert not any(".kvslots" in v for v in vols), "Gufo saves no slots"
     assert "gufo_cache:/home/gufo/.cache" in vols
-    assert llama_swap_config.GUFO_CACHE_DISK_DIR.startswith("/home/gufo/.cache/")
+    svc = _services()["gufo"]
+    assert svc["read_only"] is True
+    assert any(t.startswith("/tmp:") for t in svc["tmpfs"])
+    assert any(t.startswith("/home/gufo:") and "uid=10001" in t for t in svc["tmpfs"])
     assert "gufo_cache" in yaml.safe_load(_COMPOSE.read_text())["volumes"]

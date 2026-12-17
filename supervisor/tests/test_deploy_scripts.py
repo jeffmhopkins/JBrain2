@@ -3796,3 +3796,38 @@ def test_the_mtp_graft_waits_for_gufo_too() -> None:
     # same hazard as under a live llama-server.
     text = (DEPLOY / "local-models-sync.sh").read_text()
     assert "for svc in local-llm flash-next gufo; do" in text
+
+
+def test_dropping_gufo_also_drops_its_cache_volume(tmp_path: Path) -> None:
+    _, calls = _run_engine(tmp_path, _SELECT)
+    assert any("volume rm jbrain_gufo_cache" in c for c in calls)
+    _, calls = _run_engine(
+        tmp_path,
+        _SELECT,
+        gufo_catalog="",
+        env_file="LOCAL_MODELS=qwen4-35b-a3b-q8e-gufo\n",
+    )
+    assert not any("volume rm" in c for c in calls), "unknown is not no"
+
+
+@pytest.mark.parametrize(
+    ("selected", "back"), [("gufo", "gufo"), ("standard", "local-llm")]
+)
+def test_a_rebuild_with_two_engines_up_brings_back_only_the_selected_one(
+    tmp_path: Path, selected: str, back: str
+) -> None:
+    proc, calls = _run_oneservice(
+        tmp_path,
+        "rebuild-inner.sh",
+        "local-llm",
+        running="local-llm gufo",
+        engine=selected,
+        gufo_catalog="yes",
+        env_file="LOCAL_MODELS=qwen4-35b-a3b-q8e-gufo\n",
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    build = _idx(calls, "--profile local-llm build local-llm")
+    assert _idx(calls, "stop gufo") < build and _idx(calls, "stop local-llm") < build
+    assert _idx(calls, f"up -d --no-build {back}") > build
+    started = [c for c in calls if "up -d --no-build" in c]
+    assert len(started) == 1, started
