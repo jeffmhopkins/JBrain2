@@ -100,14 +100,11 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
         == WEB_TOOLS
         | MATH_TOOLS
         | {
-            "news_search",
+            "news",
             "science_search",
-            "news_feed",
             "current_time",
             "current_location",
             "weather",
-            "weather_history",
-            "hurricane",
             "analyze_image",
             "generate_image",
             "edit_image",
@@ -294,9 +291,8 @@ def test_subagent_persona_is_web_sandboxed_and_kb_less() -> None:
         == WEB_TOOLS
         | MATH_TOOLS
         | {
-            "news_search",
+            "news",
             "science_search",
-            "news_feed",
             "current_time",
             "portal_search",
         }
@@ -421,7 +417,7 @@ def test_the_on_reply_set_adds_exactly_the_seven_names_and_keeps_the_unattended_
     assert "prefs_read" not in NOTE_INGEST_ON_REPLY_TOOLS
     # Nothing outward-facing. The owner replying does not sanitize the note body still
     # sitting in this turn's context, so the trifecta is just as complete on-reply.
-    outward = WEB_TOOLS | GMAIL_TOOLS | {"news_feed", "news_search", "web_fetch", "grokipedia"}
+    outward = WEB_TOOLS | GMAIL_TOOLS | {"news", "web_fetch", "grokipedia"}
     assert not (outward & NOTE_INGEST_ON_REPLY_TOOLS)
 
 
@@ -808,8 +804,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "34858bbdbff9aae808d0c5d3b425b5678e4774db7df73a5f156486d41820949c",
         ),
         "research": (
-            "agent-research-v20",
-            "0feb048bd0c6d6412afd9c584554775f025ffd4ca8c769a0ce263fc7340caecb",
+            "agent-research-v21",
+            "7c3af9e91230db5b2783b6e32f93f9c461e2cc1dfe6f61136370ebb9b2debcea",
         ),
         "intake": (
             "agent-intake-v2",

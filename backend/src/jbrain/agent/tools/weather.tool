@@ -1,41 +1,49 @@
 ---
 name: weather
-version: 4
+version: 5
 permission: web
 params:
   type: object
   properties:
     location:
       type: string
-      description: The place to check, as a plain name — a city, "city, state", or a landmark (e.g. "Cocoa, FL", "Portland, Oregon", "Tokyo"). Omit it to use the owner's current location (resolved to the nearest city).
-    range:
+      description: The place, as a plain name — a city, "city, state", "city, country" or a landmark (e.g. "Cocoa, FL", "Nassau, Bahamas"). No ZIP codes, coordinates or street addresses. Omit it to use the owner's current location (resolved to the nearest city).
+    when:
       type: string
-      enum: [today, week]
-      description: How far ahead to forecast. "today" (default) gives current conditions plus the next-24h hourly detail; "week" gives a 7-day daily outlook (each day's high/low, sky, rain chance, wind).
+      enum: [today, week, past, storm]
+      description: What to look up. "today" (default) is conditions now plus the next hours; "week" is a 7-day daily outlook; "past" is weather history over start_date..end_date; "storm" is the nearest active hurricane or tropical storm and any official watch or warning.
+    start_date:
+      type: string
+      description: For "past" only. First day, YYYY-MM-DD, in the past.
+    end_date:
+      type: string
+      description: For "past" only. Last day, YYYY-MM-DD, in the past and on or after start_date. One call covers up to a year; for several years, one call per year.
+    detail:
+      type: string
+      enum: [summary, daily, hourly]
+      description: For "past" only. "summary" (default) is one paragraph of aggregates; "daily" one row per day (up to ~92 days); "hourly" the hour-by-hour heat index (up to 7 days).
   required: []
 ---
-Get the weather for a place. With `range: "today"` (the default) it returns the
-conditions now (temperature, feels-like, sky, wind, humidity), today's high and low,
-and the next hours; with `range: "week"` it returns a 7-day daily forecast. Pass a
-`location` name for a specific place (e.g. "Portland, Oregon"); omit it to use where
-the owner is now (it names the nearest city — it never sends their exact position).
+Weather for a place: the forecast, the past, or an active tropical storm. One call, no
+scraping, so prefer it over web_search for any of these. Omit `location` to use where the
+owner is now (it sends only the nearest city, never their exact position). If a place
+can't be found, retrying it in another comma format won't help; try the nearest larger
+city.
 
-The app shows the owner a weather card that ALREADY displays the full detail — every
-temperature, feels-like, rain chance, wind, and the whole per-hour or per-day
-breakdown. The feels-like is the NWS heat index (computed on-box from temperature and
-humidity), and the card also surfaces the day's PEAK heat index — the number the plain
-high/low hides — plus, where the National Weather Service covers the place, the official
-active alert as a banner (a Heat Advisory, an Excessive Heat Warning, etc.). So do NOT
-restate the forecast in your reply: don't list the
-hours or days, don't repeat the numbers, and don't narrate what the card shows ("the
-card above has each day…"). The owner can already see all of it. Answer with at most a
-one-line takeaway about what they actually asked (e.g. "Warm all week — rain most likely
-Wednesday." or "Heads-up: heat index near 110° this afternoon, and there's a Heat
-Advisory."), or nothing at all when the card already answers it. The summary text this
-tool returns to you is context for that takeaway, not a script to read back. An official
-alert in that summary is real (NWS-sourced) — it's worth a one-line heads-up.
-
-Prefer this over web_search/web_fetch for any weather or forecast question: one call,
-no scraping. It covers temperature, rain chance, and wind out to a week; it does not
-do month-or-longer outlooks — for those, or anything it doesn't return, fall back to a
-web search.
+- **today / week**: the owner sees a weather card with every number, hour or day, the NWS
+  heat index (with the day's peak) and any official alert. Don't restate it. Reply with at
+  most a one-line takeaway ("Rain most likely Wednesday."; "Heat Advisory, feels like 110°
+  this afternoon."), or nothing. An alert in the summary is real NWS data, worth a line.
+  It reaches a week ahead; for longer outlooks, search the web.
+- **past**: aggregates for a date range (temperature, humidity, rain and snow, wind, sun,
+  pressure) and the heat index, which is published nowhere and computed here from hourly
+  data: the average, the average daily peak (what people usually mean), the hottest hour
+  and days in the NWS "Danger" band. Use it for "how hot was last July" or trends across
+  years; for "the last five Julys" make five calls, which run together.
+- **storm**: the active hurricane, tropical storm or depression nearest the place (from the
+  National Hurricane Center): category, winds, pressure, motion, distance and direction.
+  The card shows the track and cone and, inside U.S. NWS coverage only, the official
+  watch or warning, a wind and rain timeline and impacts. Don't restate it. Never claim
+  a watch or warning the card does not show. Surge is a banded estimate and timing is
+  approximate. Never tell the owner to evacuate; point to local emergency management and
+  hurricanes.gov for official orders.

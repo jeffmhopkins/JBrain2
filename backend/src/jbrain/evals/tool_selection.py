@@ -82,7 +82,7 @@ EXPLAIN_TOOL = LlmTool(
 AUTHORED: dict[str, str] = {
     "web_search": (
         "Search the web: the general lookup when nothing more specific fits. For current news "
-        "use news_search; for papers, science_search."
+        "use news; for papers, science_search."
     ),
     "web_fetch": (
         "Open a specific URL and read what that page says. Never guess or build a URL "
@@ -142,17 +142,9 @@ AUTHORED: dict[str, str] = {
         "Look a topic up in Grokipedia, xAI's encyclopedia: background on a subject, not "
         "current news."
     ),
-    "hurricane": (
-        "Check whether a hurricane or tropical storm is near a place: 'is anything coming', "
-        "'is there a storm'."
-    ),
-    "news_feed": (
-        "Today's headlines from trusted feeds by topic: space, ai_tech, national, economy, "
-        "world, local."
-    ),
-    "news_search": (
-        "Search the news: 'what happened with X', 'latest on Y'. Better than web_search for "
-        "anything current."
+    "news": (
+        "Search the news, or pull today's headlines from trusted feeds by topic: 'what "
+        "happened with X', 'latest on Y'. Better than web_search for anything current."
     ),
     "ocr": (
         "Read the exact text off an attached picture or PDF: a screenshot of an error, a "
@@ -202,9 +194,9 @@ AUTHORED: dict[str, str] = {
         "Get the words out of an attached voice memo or video: 'what does this say', "
         "'transcribe this'."
     ),
-    "weather": "The weather for a place: 'what's it like out', 'will it rain', or the week ahead.",
-    "weather_history": (
-        "What the weather was on a past date or range: 'how hot was it here last July'."
+    "weather": (
+        "The weather for a place: now, the week ahead, a past date or range ('how hot was it "
+        "last July'), or a nearby hurricane or tropical storm."
     ),
 }
 

@@ -58,6 +58,7 @@ from jbrain.agent.reflexion import (
     verify_computed_numbers,
     verify_grounding,
 )
+from jbrain.agent.retired_tools import refusal as retired_refusal
 from jbrain.agent.runaway_args import TaskListWatch
 from jbrain.agent.script_guard import ScriptGuard, make_repairer
 from jbrain.agent.toolregistry import ON_REQUEST, ToolRegistry, video_hidden, vision_hidden
@@ -2525,7 +2526,7 @@ class AgentLoop:
             # it wasn't granted, even if the model emits the call. Recoverable error,
             # not a crash. `allowed` ⊆ registry, so this also covers unknown names.
             err = ToolResult(
-                tool_call_id=call.id, content=f"tool not available: {call.name}", is_error=True
+                tool_call_id=call.id, content=retired_refusal(call.name, allowed), is_error=True
             )
             # Logged like any other call, and arguably the most worth having: a model naming
             # a tool it was never offered is either a slip worth noticing or an injection

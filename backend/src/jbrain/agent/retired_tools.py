@@ -1,0 +1,27 @@
+"""Tools folded into others (TOOL_CATALOG_PLAN.md §11 T1), and what replaces each.
+
+A saved task's prompt or an old chat can still name a retired tool, and the model may call it.
+The call is refused as before; the refusal names the replacement so the next round can make the
+right call instead of guessing or giving up."""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+
+# old name -> (the tool that replaces it, how to call it)
+RETIRED: dict[str, tuple[str, str]] = {
+    "weather_history": ("weather", "`weather` with `when: past`"),
+    "hurricane": ("weather", "`weather` with `when: storm`"),
+    "news_search": ("news", "`news` with a `query`"),
+    "news_feed": ("news", "`news` with a `category`"),
+}
+
+
+def refusal(name: str, allowed: Collection[str]) -> str:
+    """The refusal text for a call to a tool not offered. Names the replacement only when the
+    caller holds it, so a persona never learns of a tool it cannot use."""
+    base = f"tool not available: {name}"
+    hit = RETIRED.get(name)
+    if hit is None or hit[0] not in allowed:
+        return base
+    return f"{base}. It was folded into {hit[1]}; call that instead."

@@ -80,8 +80,6 @@ EXCLUDED_TOOLS: Final = frozenset(
         "where_is",
         "where_was_i",
         "weather",
-        "weather_history",
-        "hurricane",
         "device_status",
         "home_status",
         "read_labs",

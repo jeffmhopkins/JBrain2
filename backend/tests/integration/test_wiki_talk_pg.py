@@ -22,7 +22,7 @@ from jbrain.agent.researchtools import build_research_report_handlers
 from jbrain.agent.session import read_context
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.weatherhistorytools import build_weather_history_handlers
-from jbrain.agent.weathertools import build_weather_handlers
+from jbrain.agent.weathertools import build_weather_handlers, build_weather_umbrella
 from jbrain.agent.webtools import build_web_handlers
 from jbrain.agent.wikiwritetools import build_wiki_write_handlers
 from jbrain.auth import service
@@ -401,15 +401,19 @@ def _editor_registry(maker: async_sessionmaker, jobs: _FakeJobs) -> ToolRegistry
                 FederalRegisterClient(""),
             ),
             **build_portal_handlers(WebFetcher(), (FlSunbizResolver(""),)),  # portal_search handler
-            **build_weather_handlers(WeatherClient("", ""), stub, NwsClient("")),
-            **build_weather_history_handlers(WeatherHistoryClient(""), WeatherClient("", ""), stub),
-            **build_hurricane_handlers(
-                HurricaneClient(""),
-                WeatherClient("", ""),
-                stub,
-                NhcGisClient(""),
-                NwsClient(""),
-                NhcSurgeClient(""),
+            **build_weather_umbrella(
+                build_weather_handlers(WeatherClient("", ""), stub, NwsClient(""))["weather"],
+                build_weather_history_handlers(
+                    WeatherHistoryClient(""), WeatherClient("", ""), stub
+                )["weather_history"],
+                build_hurricane_handlers(
+                    HurricaneClient(""),
+                    WeatherClient("", ""),
+                    stub,
+                    NhcGisClient(""),
+                    NwsClient(""),
+                    NhcSurgeClient(""),
+                )["hurricane"],
             ),
             **build_external_handlers(stub, stub),  # the external-corpus sidecars' handlers
             **build_research_report_handlers(stub, stub),  # the report-library sidecars' handlers
