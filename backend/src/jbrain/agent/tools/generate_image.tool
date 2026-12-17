@@ -1,6 +1,6 @@
 ---
 name: generate_image
-version: 5
+version: 6
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -20,7 +20,7 @@ params:
       description: "square (default), portrait (3:4), landscape (4:3), tall (9:16, phone wallpaper) or wide (16:9, a banner or scene backdrop)."
     model:
       type: string
-      description: "standard (default, fast: FLUX.2 klein 4B) or hd (klein 9B: finer detail, faces and prompt following, slower and heavier; only when the owner asks for high-def or best quality)."
+      description: "standard (default, fast: FLUX.2 klein 4B) or hd (klein 9B: finer detail, faces and prompt following, slower and heavier). Pick hd yourself, unasked, for a scene with four or more characters, a single close-up where a face must read well, or a second try at a picture the standard model got wrong, and for every picture of a set once one of them needs it; otherwise standard, which also suits quick looks and avatars in batches. Model and resolution are separate choices: hd at tiny or small is fine."
     seed:
       type: integer
       description: Reuse a seed from an earlier image to keep its look while changing the prompt (optional; omitted = random).
@@ -55,6 +55,6 @@ crashing waves, oil painting", not "make me a picture of…"). No negative promp
 you want, and add "no text" when the image must stay clean for an overlay.
 
 If the box is short on memory the tool refuses with the numbers and nothing is unloaded:
-tell the owner, and offer a smaller resolution (or the standard model after hd). The result's `image_id` works for the rest of
+tell the owner, and offer a smaller resolution (or the standard model after hd). An hd render you chose yourself that is refused for memory, or a 9B that is not installed, is redone with the standard model at once; say so. The result's `image_id` works for the rest of
 the chat with `edit_image`, `view_images` (or `analyze_image` when you can't see pictures)
 and `canvas`.
