@@ -267,8 +267,20 @@ Paths are under `backend/src/jbrain` unless shown otherwise; `app.py`, `gateway.
 
 ### G0 — Measure on the box 🟡
 
-Built: the one-shot (`POST /api/debug/llm/gufo-probe`), its pinned image and client. Next: an
-Ops → Update so the supervisor carries it, then one run from the debug console.
+Built: the one-shot (`POST /api/debug/llm/gufo-probe`), its pinned image and client.
+
+First run (2026-12-17, 17 minutes, ComfyUI up): every hash matches Gufo's lock; the q8e shard's
+native context is 1,048,576, so no YaRN. `gufo bench`: prefill 3,607 / 3,265 / 3,140 tok/s and
+decode 61 / 59 / 59 tok/s at depth 0 / 8k / 32k (3.2-3.8x ours on prefill). At 1M, 14 and 8
+sessions are refused (31.0 GiB claimed per session, against §3's 30.9) and 4 load in 9 s, 2 of
+them at full context, sharing 26.1 GiB; GTT reads 41.7 GiB loaded. MTP on short code: 143 tok/s
+greedy at 4.2 tokens per step, and 117 tok/s with our sampling and thinking on at 3.2 (about 2x
+ours). Every sampler field we send is accepted, and a stream carries `prompt_progress`, usage
+and timings. 325,821 tokens prefilled at 2,597 tok/s (126 s) and the needle was found. Not yet
+measured: the 1M needle (the probe sized it from a sample that under-counted by 9%, so the
+prompt overshot the context and was refused), several users at once (it tried only 8 and 14),
+and the shared-state gauges (the client cut `/metrics` at 2,000 characters). All three are fixed
+for the second run.
 
 A small PR, then a run from the debug console. The PR adds a supervisor one-shot beside the
 perplexity job: under the engine-switch hold it stops the pooled engine, pulls Gufo's runtime
