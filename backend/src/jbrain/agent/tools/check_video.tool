@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 13
+version: 14
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -127,11 +127,16 @@ their own:
   colors, gain, floor})`, `oscilloscope` ("wave" or "lissajous"), `waveform`, `meter`,
   `graticule`, `onBeats`/`onBars(tl, (time, i) => gsap.to(...))` (return `gsap.to`, never
   `tl.to`), `pulse(el, tl, {on: "beat"})`, `band(t, "bass")`, `bands(t, n)`, `level(t)`;
-- text: `kinetic(el, tl, {style: "pop"|"slide"|"wave"|"blur"|"typeOn", start, dur})` (letters or
-  words, SplitText when loaded), `karaoke(el, tl, {times: [word starts]})` (a lyric lit word by
-  word), `captions(tl, [{text, start, dur}], {style: "box"|"shadow"})` (bottom-centred, built
-  for you), `lyrics(tl, {style, sections: ["chorus"]})` (the song's sung lines as captions,
-  timed from what the box heard: never type lyric times in), `titleCard(tl, el, {start, dur,
+- text: `kinetic(el, tl, {style: "pop"|"slide"|"wave"|"blur"|"typeOn"|"stomp"|"slot"|"drop"|
+  "flip"|"stretch", start, dur, on: "beat"|"bar"})` (letters or words, SplitText when loaded;
+  stomp slams words down, slot rolls letters in on a drum, drop bounces them, flip turns words
+  like cards, stretch snaps back; `on` lands one part per beat from start), `karaoke(el, tl,
+  {times: [word starts], style: "sweep"})` (a lyric lit word by word, or with "sweep" each
+  word's colour wiping across while it is sung), `captions(tl, [{text, start, dur}], {style:
+  "box"|"shadow", kinetic, on})` (bottom-centred, built for you; `kinetic` names a style each
+  line comes in with), `lyrics(tl, {style, sections: ["chorus"], kinetic: "stomp", on:
+  "beat"})` (the song's sung lines as captions, timed from what the box heard: never type
+  lyric times in), `titleCard(tl, el, {start, dur,
   style: "rise"|"fade"|"zoom"|"track"})`, `endCard(tl, el, {dur: 4, style})` (holds to the end),
   `lowerThird(tl, el, {start, dur})`, `countUp(tl, el, {from, to, start, dur, decimals,
   prefix})`, `scramble(tl, el, {start, dur})`, `typewriter(el, tl, {start, cps})`, `fitText(el)`;

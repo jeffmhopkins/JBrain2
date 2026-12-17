@@ -1405,6 +1405,10 @@
       if (list[i + 1]) dur = Math.min(dur, list[i + 1].start - L.start);
       inOut(tl, L.el, L.start, dur, [{ autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0 }, "power3.out"],
         [{ autoAlpha: 1, y: 0 }, { autoAlpha: 0, y: -12 }, "power2.in"], 0.4, 0.3);
+      // `kinetic` animates each line's words or letters in as it comes on (lyrics passes it).
+      if (opt(o, "kinetic", null)) {
+        kinetic(L.el.children[0], tl, { style: o.kinetic, start: L.start, on: opt(o, "on", null) });
+      }
     }
     return list;
   }
@@ -1973,6 +1977,18 @@
     blur: [{ autoAlpha: 0, scale: 1.15 }, { autoAlpha: 1, scale: 1 }, "power2.out", 0.8, 0.04, "chars",
       12],
     typeOn: [{ autoAlpha: 0 }, { autoAlpha: 1 }, "none", 0.01, 0.045, "chars"],
+    // Lyric presets: each word slammed down, letters rolled in on a drum, dropped with a
+    // bounce, turned in like cards, or snapped back from a stretch.
+    stomp: [{ autoAlpha: 0, scale: 2.6 }, { autoAlpha: 1, scale: 1 }, "back.out(1.4)", 0.45, 0.12,
+      "words"],
+    slot: [{ autoAlpha: 0, rotationX: -100, yPercent: -30 }, { autoAlpha: 1, rotationX: 0,
+      yPercent: 0 }, "back.out(1.6)", 0.6, 0.05, "chars"],
+    drop: [{ autoAlpha: 0, yPercent: -160 }, { autoAlpha: 1, yPercent: 0 }, "bounce.out", 0.8, 0.04,
+      "chars"],
+    flip: [{ autoAlpha: 0, rotationY: 90 }, { autoAlpha: 1, rotationY: 0 }, "power3.out", 0.7, 0.06,
+      "words"],
+    stretch: [{ autoAlpha: 0, scaleX: 2.4, scaleY: 0.4 }, { autoAlpha: 1, scaleX: 1, scaleY: 1 },
+      "elastic.out(1, 0.5)", 0.9, 0.05, "chars"],
   };
 
   // Text that animates in letter by letter (or word by word), out again after `dur` if given.
@@ -1980,8 +1996,20 @@
     var e = el(target), st = KINETIC[opt(o, "style", "pop")] || KINETIC.pop, start = opt(o, "start", 0);
     var parts = split(e, opt(o, "by", st[5]));
     var gap = opt(o, "stagger", st[4]);
+    // The turning styles need depth, or a rotation about x or y only squashes.
+    if ("rotationX" in st[0] || "rotationY" in st[0]) e.style.perspective = "700px";
     var to = { duration: st[3], ease: st[2], stagger: gap, transformOrigin: "50% 70%" };
-    tl.fromTo(parts, st[0], Object.assign(to, st[1]), start);
+    var on = opt(o, "on", null), beats = on ? grid(on, 1, start - 1e-6, Infinity, tl) : null;
+    if (beats && beats.length >= parts.length) {
+      // One part a beat (or bar), from the first one at or after start: a word on each kick.
+      gap = beats.length > 1 ? beats[1] - beats[0] : gap;
+      for (var p = 0; p < parts.length; p++) {
+        tw(tl, parts[p], st[0], Object.assign({ transformOrigin: "50% 70%" }, st[1]), st[3],
+          beats[p], st[2]);
+      }
+    } else {
+      tl.fromTo(parts, st[0], Object.assign(to, st[1]), start);
+    }
     if (st[6]) {
       drawLoop(tl, function (t) {
         for (var i = 0; i < parts.length; i++) {
@@ -1999,6 +2027,7 @@
   function karaoke(target, tl, o) {
     var e = el(target), words = split(e, "words"), times = opt(o, "times", []);
     var hl = opt(o, "color", "#ffd84a"), base = opt(o, "base", "#ffffff"), dim = opt(o, "dim", 0.6);
+    if (opt(o, "style", "light") === "sweep") return sweep(tl, words, times, hl, base, o);
     for (var i = 0; i < words.length; i++) {
       var w = words[i], at = times[i];
       w.style.opacity = String(dim);
@@ -2008,6 +2037,25 @@
       tw(tl, w, { opacity: dim, color: base }, { opacity: 1, color: hl }, 0.12, at, "power1.out", false);
       tw(tl, w, { scale: 1.12 }, { scale: 1 }, 0.35, at, "power2.out", false);
     }
+    return words;
+  }
+
+  // Karaoke as a fill: each word's colour wipes left to right while it is sung, from its start
+  // to the next word's (or `last` s for the final one), set from t.
+  function sweep(tl, words, times, hl, base, o) {
+    var at = times.map(function (x) { return typeof x === "number" ? x : x && x.start; });
+    words.forEach(function (w) {
+      w.style.webkitBackgroundClip = w.style.backgroundClip = "text";
+      w.style.webkitTextFillColor = "transparent";
+    });
+    drawLoop(tl, function (t) {
+      for (var i = 0; i < words.length; i++) {
+        var a = at[i], b = at[i + 1] !== undefined ? at[i + 1] : a + opt(o, "last", 0.6);
+        var u = a === undefined ? 0 : clamp((t - a) / Math.max(0.05, b - a), 0, 1), pc = u * 100;
+        words[i].style.backgroundImage = "linear-gradient(90deg, " + hl + " " + pc.toFixed(1) +
+          "%, " + base + " " + pc.toFixed(1) + "%)";
+      }
+    });
     return words;
   }
 

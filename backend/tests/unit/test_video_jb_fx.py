@@ -165,9 +165,10 @@ def test_the_library_reads_no_clock_and_no_unseeded_random() -> None:
 
 def test_the_library_stays_small() -> None:
     # Raised from 30 KB when scenes, captions, backgrounds and the shared utilities moved in,
-    # then from 60 KB for the finish, camera, cut and kinetic-text helpers of v3: one file a
-    # page loads with one tag beats a family of them Jerv must remember to load.
-    assert len((Path(ad.__file__).parent / "jb_fx.js").read_bytes()) < 90_000
+    # then from 60 KB for the finish, camera, cut and kinetic-text helpers of v3, then from
+    # 90 KB for the lyric presets: one file a page loads with one tag beats a family of them
+    # Jerv must remember to load.
+    assert len((Path(ad.__file__).parent / "jb_fx.js").read_bytes()) < 100_000
 
 
 DRAWERS = """
@@ -1151,3 +1152,41 @@ console.log(JSON.stringify({onBare, viaList, shown, hidden: cv.style.display,
         "hidden": "none",
         "hostCanvases": 0,
     }
+
+
+@needs_node
+def test_lyric_presets_land_words_on_beats_and_sweep_a_fill(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const kin = makeTl(12), title = makeEl("one two three", "t");
+const parts = JBFX.kinetic(title, kin, {style: "stomp", start: 1, on: "beat"});
+const flip = makeTl(12), card = makeEl("turn me", "c");
+JBFX.kinetic(card, flip, {style: "flip"});
+const kar = makeTl(8), lyric = makeEl("sing it", "l");
+const words = JBFX.karaoke(lyric, kar, {style: "sweep", times: [1, 2], last: 1});
+function fill(t) { kar.seek(t); return words.map((w) => w.style.backgroundImage); }
+const caps = makeTl(12);
+const lines = JBFX.captions(caps, [{text: "hey now", start: 2, dur: 3}], {kinetic: "drop"});
+console.log(JSON.stringify({
+  stomp: kin.tweens.map((x) => [x[2], x[0].scale, x[1].scale]), n: parts.length,
+  depth: card.style.perspective, flip: flip.tweens.map((x) => [x[0].rotationY, x[1].stagger]),
+  fills: [0.5, 1.5, 2.5, 9].map(fill), clip: words[0].style.backgroundClip,
+  caps: caps.tweens.filter((x) => x[0].yPercent !== undefined).map((x) => [x[2], x[0].yPercent]),
+}));
+""",
+        with_track=False,
+    )
+    # Without a track the beat grid is 120 BPM: one word on each half second from 1 s.
+    assert got["stomp"] == [[1, 2.6, 1], [1.5, 2.6, 1], [2, 2.6, 1]] and got["n"] == 3
+    assert got["depth"] == "700px"
+    assert got["flip"] == [[90, 0.06]]
+    g = "linear-gradient(90deg, #ffd84a {0}%, #ffffff {0}%)"
+    assert got["fills"] == [
+        [g.format("0.0"), g.format("0.0")],
+        [g.format("50.0"), g.format("0.0")],
+        [g.format("100.0"), g.format("50.0")],
+        [g.format("100.0"), g.format("100.0")],
+    ]
+    assert got["clip"] == "text"
+    assert got["caps"] == [[2, -160]]
