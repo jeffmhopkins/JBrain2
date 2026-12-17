@@ -1606,11 +1606,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "358ebfa8562aabab208b23355e3b01b4780faf9d0a8067a4814445663ce675b0",
         ),
-        # v9: a filter the page tweens itself goes on a wrapper (JBFX's replace it per frame).
+        # v10: kenBurns and parallax options spelled out, dur or duration, and slides and
+        # captions own a shot's visibility and the letterbox clearance.
         "check_video.tool": (
             "check_video",
-            9,
-            "bc4b03ff5beedb3d7fa974120df7a12a34a22bbd5105c0e7d98beff03d2ff489",
+            10,
+            "dd31c6ea814f9f46a7a10255e80207f1b70116867a3c807e9bce7ad65e514921",
         ),
         "read_video.tool": (
             "read_video",

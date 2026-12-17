@@ -730,3 +730,75 @@ console.log(JSON.stringify({during: cut(4.2), after: cut(6), w0: word(1), w1: wo
     assert "blur(" not in got["after"][1] and "hue-rotate(" in got["after"][1]
     assert got["w0"][0].startswith("blur(12.00px)") and "drop-shadow(" in got["w0"][0]
     assert got["w1"] == ["drop-shadow(0 0 " + got["w1"][0].split("drop-shadow(0 0 ")[1], "none"]
+
+
+@needs_node
+def test_slides_turns_the_first_shot_on_like_every_other(tmp_path: Path) -> None:
+    # A page that hid every shot in CSS for slides to bring in opened on 7.5 s of black: slides
+    # turned on shots 2..n at their cuts but never the first (2026-12-17).
+    got = _run(
+        tmp_path,
+        """
+const at0 = makeTl(12), late = makeTl(12);
+JBFX.slides(at0, ["a", "b"].map((id) => makeEl("", id)), {to: 12, kenBurns: false});
+JBFX.slides(late, [{el: makeEl("", "a"), start: 2, dur: 4}, {el: makeEl("", "b"), start: 6,
+  dur: 6}], {kenBurns: false});
+const first = (tl) => tl.tweens.filter((t) => t[3] === "a" && t[1].autoAlpha === 1)
+  .map((t) => [t[0].autoAlpha, t[2]]);
+console.log(JSON.stringify({at0: first(at0), late: first(late)}));
+""",
+        with_track=False,
+    )
+    # From frame 0 a from-state of 0 would still render black there, so it is on from 0 to 1.
+    assert got["at0"] == [[1, 0]]
+    assert got["late"] == [[0, 2]]
+
+
+@needs_node
+def test_helpers_take_dur_or_duration_and_a_scale_written_as_a_zoom(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const kb = makeTl(140), par = makeTl(12), same = makeTl(12);
+JBFX.kenBurns(makeEl("", "k1"), kb, {start: 0, dur: 7.5, zoom: 1.09});
+JBFX.kenBurns(makeEl("", "k2"), kb, {start: 7.5, duration: 4, zoom: 0.06});
+JBFX.parallax([makeEl("", "back"), makeEl("", "front")], par, {zoom: 1.05});
+JBFX.parallax([makeEl("", "back"), makeEl("", "front")], same, {zoom: 0.05});
+const box = makeTl(12);
+JBFX.letterbox(box, {at: 1, duration: 0.5});
+console.log(JSON.stringify({
+  kb: kb.tweens.map((x) => [x[3], x[2], x[1].duration, x[1].scale]),
+  par: par.tweens.map((x) => x[1].scale), same: same.tweens.map((x) => x[1].scale),
+  box: box.tweens.map((x) => x[1].duration),
+}));
+""",
+        with_track=False,
+    )
+    assert got["kb"] == [["k1", 0, 7.5, 1.09], ["k2", 7.5, 4, 1.1]]
+    assert got["par"] == got["same"]
+    assert got["box"] == [0.5]
+
+
+@needs_node
+def test_captions_clear_a_letterbox_placed_before_or_after_them(tmp_path: Path) -> None:
+    # At 8% up, a 2.39:1 bar (138.3 px of 1080) covered the lower half of every line.
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(12);
+const before = JBFX.captions(tl, [{text: "one", start: 1, dur: 2}]);
+const bottom0 = before[0].el.style.cssText.match(/bottom:([^;]+)/)[1];
+JBFX.letterbox(tl, {ratio: 2.39});
+const after = JBFX.captions(tl, [{text: "two", start: 4, dur: 2}]);
+const own = JBFX.captions(tl, [{text: "three", start: 7, dur: 2}], {bottom: "3%"});
+JBFX.letterbox(tl, {ratio: 2.39});
+console.log(JSON.stringify({bottom0, lifted: before[0].el.style.bottom,
+  after: after[0].el.style.cssText.match(/bottom:([^;]+)/)[1],
+  own: own[0].el.style.cssText.match(/bottom:([^;]+)/)[1], ownLater: own[0].el.style.bottom}));
+""",
+        with_track=False,
+    )
+    assert got["bottom0"] == "86.4px"
+    assert got["lifted"] == got["after"] == "165.3px"
+    # A page that places its own captions keeps them where it put them.
+    assert got["own"] == "3%" and got.get("ownLater") is None
