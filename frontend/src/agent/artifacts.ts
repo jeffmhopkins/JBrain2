@@ -300,15 +300,17 @@ export function isMine(a: Artifact): boolean {
   return a.origin === "upload" || ("mine" in a && a.mine === true);
 }
 
-/** Whether `a` passes the shelf's search and its Finals / Sources filter. Every word of the
- * query must be in its title, its name or its note, as jerv's `find_artifacts` matches. */
+/** Whether `a` passes the shelf's search and its Finals / Sources filter. The filter is the set
+ * of roles toggled on, so Finals and Sources together show both; empty shows everything. Every
+ * word of the query must be in its title, its name or its note, as jerv's `find_artifacts`
+ * matches. */
 export function shelfMatch(
   a: Artifact,
   label: { name: string; note: string; role: string } | undefined,
   query: string,
-  role: "" | "final" | "source" = "",
+  roles: readonly ("final" | "source")[] = [],
 ): boolean {
-  if (role && label?.role !== role) return false;
+  if (roles.length && !roles.some((r) => label?.role === r)) return false;
   const hay = `${a.title} ${label?.name ?? ""} ${label?.note ?? ""}`.toLowerCase();
   return query
     .toLowerCase()

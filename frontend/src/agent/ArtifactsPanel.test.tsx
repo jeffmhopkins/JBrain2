@@ -673,6 +673,14 @@ describe("ArtifactsPanel", () => {
       fireEvent.click(screen.getByRole("button", { name: "◆ Sources" }));
       expect(screen.getByRole("button", { name: /^memo\.m4a.* · source$/ })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^Why foxes\?/ })).toBeNull();
+      // Finals on too shows both, the final with its source.
+      fireEvent.click(screen.getByRole("button", { name: "★ Finals" }));
+      expect(screen.getByRole("button", { name: /^memo\.m4a.* · source$/ })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /^Why foxes\? · .* · final$/ }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^a fox · / })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "★ Finals" }));
       fireEvent.click(screen.getByRole("button", { name: "◆ Sources" }));
 
       // With one final in the chat, Source on a still links it there at once.
