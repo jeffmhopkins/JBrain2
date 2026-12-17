@@ -457,6 +457,9 @@ class LocalModelInfo(BaseModel):
     # install-progress bar: download_gb / size_gb is the percentage while a queued
     # model is being provisioned by an update.
     download_gb: float | None
+    # What an install downloads into this entry's own folder: `size_gb`, except for an entry
+    # that serves another's files too (Gufo's, `weights_from`), the progress bar's denominator.
+    own_size_gb: float
     # The weights a load actually pins: `disk_gb` (else `size_gb`) less what the engine serves
     # memory-mapped from disk (Flash-Next's engram table). The memory bar's weights segment —
     # `disk_gb` alone would add ~28 GiB the GPU never holds.
@@ -1071,6 +1074,7 @@ def _local_model_info(
         size_gb=m.size_gb,
         disk_gb=disk_gb,
         download_gb=_download_gb(settings, m.id),
+        own_size_gb=local_catalog.own_size_gb(m),
         resident_weights_gb=round(local_catalog.resident_weights_gb(m, disk_gb), 2),
         note=m.note,
         context_window=m.context_window,
@@ -2153,9 +2157,16 @@ def _refuse_short_disk(
 
     def _remaining(m: local_catalog.LocalModel) -> float:
         have = local_weights.dir_size_gb(settings.local_models_dir, m.id) or 0.0
-        return max(0.0, m.size_gb - have)
+        return max(0.0, local_catalog.own_size_gb(m) - have)
 
-    pending = [m for m in local_catalog.selected(other_queued) if m.id not in settings.local_models]
+    # A `weights_from` entry downloads only its own files, plus its base when the base is
+    # neither installed nor queued (the sync installs it alongside).
+    wanted = local_catalog.with_bases([model.id, *other_queued])
+    pending = [
+        m
+        for m in local_catalog.selected(wanted)
+        if m.id != model.id and m.id not in settings.local_models
+    ]
     need = _remaining(model) + sum(_remaining(m) for m in pending) + INSTALL_DISK_MARGIN_GB
     if free < need:
         raise HTTPException(

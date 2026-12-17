@@ -1436,6 +1436,32 @@ describe("LLMSettingsScreen", () => {
     expect(await screen.findByText(/14 \/ 28 GB · 50%/)).toBeInTheDocument();
   });
 
+  it("measures a linked install against only what it downloads itself", async () => {
+    // Gufo's entry serves its base's files too: its bar counts its own ~11.6 GB, not 55.
+    const s = initialSettings();
+    s.local_hosting_enabled = true;
+    s.host_memory = { total_gb: 128, used_gb: 0 };
+    s.local_models = [
+      lm({
+        id: "qwen4-35b-a3b-q8e-gufo",
+        label: "Qwen4 on Gufo",
+        size_gb: 54.86,
+        own_size_gb: 11.57,
+        queued: true,
+        download_gb: 5.8,
+      }),
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () => new Response(JSON.stringify(s), { status: 200 })),
+    );
+    render(<LLMSettingsScreen />);
+    await screen.findByRole("button", { name: /On-box LLMs/i });
+    fireEvent.click(screen.getByRole("tab", { name: /Catalog/i }));
+
+    expect(await screen.findByText(/5\.8 \/ 11\.57 GB · 50%/)).toBeInTheDocument();
+  });
+
   it("points at the CLI when local hosting is off", async () => {
     render(<LLMSettingsScreen />); // default fixture: hosting off
     const toggle = await screen.findByRole("button", { name: /On-box LLMs/i });

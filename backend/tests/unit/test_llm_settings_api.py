@@ -1130,6 +1130,13 @@ def test_install_download_progress_climbs_with_on_disk_bytes(tmp_path: Any) -> N
     assert by_id["nemotron-3.5-lightning-30b"]["download_gb"] == 1.5
     # A model with nothing on disk reports null, not 0 — the drawer shows "queued".
     assert by_id["glm-4.5-air"]["download_gb"] is None
+    # The bar's denominator: the catalog size, except for a linked entry's own files.
+    assert (
+        by_id["nemotron-3.5-lightning-30b"]["own_size_gb"]
+        == (by_id["nemotron-3.5-lightning-30b"]["size_gb"])
+    )
+    gufo = by_id["qwen4-35b-a3b-q8e-gufo"]
+    assert gufo["own_size_gb"] < gufo["size_gb"]
 
 
 def test_uninstall_queues_a_provisioned_model() -> None:

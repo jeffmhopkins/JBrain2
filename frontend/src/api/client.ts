@@ -2232,6 +2232,10 @@ export interface LocalModelInfo {
    * when nothing is downloaded / hosting off. Numerator of the live install bar:
    * download_gb / size_gb is the percentage while a queued model provisions. */
   download_gb: number | null;
+  /** What an install downloads into this model's own folder: size_gb, except for an entry that
+   * serves another model's files too (Gufo's), the progress bar's denominator. Absent from an
+   * older api. */
+  own_size_gb?: number;
   note: string;
   /** The model's catalog default context window — the gateway's `-c` absent an
    * override (the picker's "no override" value). */

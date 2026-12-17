@@ -2940,8 +2940,9 @@ function InstallRow({
 }) {
   const onDisk = model.disk_gb != null;
   const downloading = model.queued && model.download_gb != null;
+  const downloadSize = model.own_size_gb ?? model.size_gb;
   const pct = downloading
-    ? Math.min(100, Math.round(((model.download_gb ?? 0) / model.size_gb) * 100))
+    ? Math.min(100, Math.round(((model.download_gb ?? 0) / downloadSize) * 100))
     : 0;
   const sizeText = onDisk ? `${model.disk_gb} GB on disk` : `~${model.size_gb} GB`;
   return (
@@ -3011,7 +3012,7 @@ function InstallRow({
             <i style={{ width: `${pct}%` }} />
           </div>
           <span className="llm-local-dl-cap">
-            {model.download_gb} / {model.size_gb} GB · {pct}%
+            {model.download_gb} / {downloadSize} GB · {pct}%
           </span>
         </div>
       )}

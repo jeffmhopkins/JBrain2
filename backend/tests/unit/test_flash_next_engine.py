@@ -1284,3 +1284,37 @@ def test_tool_round_text_is_analysis_only_for_a_harmony_reasoner() -> None:
     assert not local_catalog.tool_round_text_is_analysis("qwen3.8-flash-next")
     assert local_catalog.tool_round_text_is_analysis("gpt-oss-120b")
     assert local_catalog.tool_round_text_is_analysis("not-in-the-catalog")
+
+
+def _gufo_install_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, free_gb: float, installed: list[str]
+) -> Any:
+    monkeypatch.setattr(local_weights, "free_gb", lambda _d: free_gb)
+    settings = _cloud_settings(
+        local_llm_enabled=True, local_models=installed, local_models_dir=str(tmp_path)
+    )
+    return _authed_client(settings)
+
+
+def test_a_linked_install_needs_room_for_its_own_files_only_when_its_base_is_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Gufo's entry serves q8e's shard 1 and engram: with q8e installed it downloads ~12 GiB.
+    gufo = local_catalog.get(local_catalog.GUFO_QWEN4_ID)
+    assert gufo is not None
+    need = gufo.own_size_gb + llm_settings.INSTALL_DISK_MARGIN_GB
+    c, _ = _gufo_install_client(tmp_path, monkeypatch, need + 1, ["qwen4-35b-a3b-q8e"])
+    url = f"/api/settings/llm/local-models/{local_catalog.GUFO_QWEN4_ID}/install"
+    assert c.post(url).status_code == 200
+
+
+def test_a_linked_install_counts_its_base_when_the_base_is_not_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gufo = local_catalog.get(local_catalog.GUFO_QWEN4_ID)
+    assert gufo is not None
+    need = gufo.own_size_gb + llm_settings.INSTALL_DISK_MARGIN_GB
+    c, _ = _gufo_install_client(tmp_path, monkeypatch, need + 1, ["gpt-oss-120b"])
+    url = f"/api/settings/llm/local-models/{local_catalog.GUFO_QWEN4_ID}/install"
+    resp = c.post(url)
+    assert resp.status_code == 409 and "other queued installs" in resp.json()["detail"]

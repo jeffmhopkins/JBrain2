@@ -535,6 +535,9 @@ class LocalModel:
     # entry links q8e's shard 1 and reads q8e's Q8_0 engram, adding only its own files. Set,
     # `gguf_include` names only this entry's own shards, and installing it installs the base.
     weights_from: str = ""
+    # GiB a `weights_from` entry downloads into its own folder (the rest is its base's): the
+    # install's disk check and progress bar count this, not `size_gb`. 0.0 means `size_gb`.
+    own_size_gb: float = 0.0
     # GiB of K/V per 128k pool tokens for each K/V cache type the engine can serve, keyed by
     # type, when the type is an owner setting (`set_kv_type_selection`); empty for an entry
     # whose cache type is fixed by its flags (`kv_gb_per_128k` alone).
@@ -988,6 +991,8 @@ _GUFO_QWEN4_SIZE_GB = 54.86
 # Shard 2 (10.73 GiB) and the Q8_0 engram (20.27 GiB) are read from the files, never held
 # resident, which leaves ~23.9 GiB: shard 1 with the MTP head (23.0) and the projector (0.84).
 _GUFO_QWEN4_FILE_BACKED_GB = 31.0
+# What the Gufo entry downloads itself: shard 2 (10.73 GiB) and the projector (0.84 GiB).
+_GUFO_QWEN4_OWN_SIZE_GB = 11.57
 GUFO_QWEN4_ID = "qwen4-35b-a3b-q8e-gufo"
 _QWEN4_Q8E = next(m for m in CATALOG if m.id == "qwen4-35b-a3b-q8e")
 CATALOG = CATALOG + (
@@ -1032,6 +1037,7 @@ CATALOG = CATALOG + (
         kv_pool=slot_roles.GUFO_QWEN4_POOL,
         pins_slots=False,
         weights_from="qwen4-35b-a3b-q8e",
+        own_size_gb=_GUFO_QWEN4_OWN_SIZE_GB,
         kv_gb_per_128k=_GUFO_QWEN4_KV_GB_PER_128K[GUFO_KV_Q8_0],
         kv_gb_per_128k_by_type=dict(_GUFO_QWEN4_KV_GB_PER_128K),
         default_kv_type=GUFO_KV_Q8_0,
@@ -1648,6 +1654,23 @@ def retired_ids() -> tuple[str, ...]:
     return RETIRED_IDS
 
 
+def with_bases(ids: Sequence[str]) -> list[str]:
+    """`ids` with each entry's `weights_from` base added just before it (installing an entry
+    installs its base, and the base is kept while the entry is), order kept, no repeats."""
+    out: list[str] = []
+    for i in ids:
+        model = _BY_ID.get(i)
+        for want in ((model.weights_from,) if model and model.weights_from else ()) + (i,):
+            if want not in out:
+                out.append(want)
+    return out
+
+
+def own_size_gb(model: LocalModel) -> float:
+    """GiB `model`'s install downloads into its own folder."""
+    return model.own_size_gb or model.size_gb
+
+
 def selected(ids: Sequence[str]) -> tuple[LocalModel, ...]:
     """Catalog entries for the given ids, in catalog order; unknown ids dropped."""
     wanted = set(ids)
@@ -1718,5 +1741,8 @@ def _manifest(ids: Sequence[str]) -> str:
     return json.dumps([asdict(m) for m in models], indent=2)
 
 
-if __name__ == "__main__":  # scripts/local-llm-setup.sh reads this
-    print(_manifest(sys.argv[1:]))
+if __name__ == "__main__":  # scripts/local-llm-setup.sh and the model sync read this
+    if sys.argv[1:2] == ["--with-bases"]:
+        print(" ".join(with_bases(sys.argv[2:])))
+    else:
+        print(_manifest(sys.argv[1:]))

@@ -153,6 +153,20 @@ if [ -s "$remove_file" ]; then
 else
   ids="$(printf '%s\n' "$union" | grep -v '^[[:space:]]*$' | tr '\n' ' ')"
 fi
+# 3b. An entry that serves another's files (`weights_from`, Gufo's) brings its base: installing
+#    it installs the base, and the base stays (kept from the prune too) while it is installed,
+#    even when the base itself was queued for removal. Added AFTER the subtraction for that
+#    reason. A failed read leaves the roster as it is; a linked install then fails loudly in
+#    the download, which needs the base's files.
+if [ -n "$ids" ]; then
+  # shellcheck disable=SC2086  # $ids is a deliberately word-split id list.
+  _with_bases="$(catalog -m jbrain.llm.local_catalog --with-bases $ids 2>/dev/null | tail -n1 || true)"
+  if printf '%s' "$_with_bases" | grep -Eq '^[A-Za-z0-9._ -]+$'; then
+    for _b in $_with_bases; do
+      case " $ids " in *" $_b "*) ;; *) say "installing $_b too: an installed model serves its files"; ids="$ids $_b" ;; esac
+    done
+  fi
+fi
 # Empty `$ids` is a VALID terminal state now that the uninstall queue is subtracted
 # above: "uninstall every served model" leaves an empty roster that must still be
 # APPLIED (write LOCAL_MODELS=[], restart, prune, clear) — bailing here would wedge
