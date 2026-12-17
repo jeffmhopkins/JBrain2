@@ -421,10 +421,12 @@ line: `rocr` (the loaded `libhsa-runtime64` is the image's patched one), `restar
 digests cached and the second load faster), `equal_stock_patched`, `agree_gufo_q8` and
 `agree_llama_q8` (llama.cpp's own q8_0 vs F16 on the plain model's shard 1, from the flash-next
 image as a locked-down service on the probe network; it runs no image, so P4's verdict compares
-the prompts both ran), `bench_f16` and `bench_q8_0` at 32k, `p4_verdict` (the agreement and 10%
+the prompts both ran, and without the plain model or that image the verdict fails, since G1's
+exit needs llama.cpp's number), `bench_f16` and `bench_q8_0` at 32k, `p4_verdict` (the agreement and 10%
 speed checks, judged), `full_q8_0` and `full_f16` (14 sessions at 1M over a 2M pool with the Q8
 engram and projector, the logged pool, needles at 128k, 512k and 1M on q8_0, each judged found),
-`pool_image` (three ~86k conversations fill a 262,144-token pool before the image), and the
+`pool_image` (four 66k conversations overrun a 262,144-token pool, so the image can only be served
+by reclaiming idle state; the pool's metrics before and after it are kept), and the
 throwaway every-extension build when time allows. Two checks are read by hand from the results:
 the pool against G0's F16 rate (15%), and that the third greedy prompt resumed from cache on both
 builds (two sessions, so it should reuse the first prompt's cached document; the server log shows

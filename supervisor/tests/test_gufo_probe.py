@@ -867,3 +867,10 @@ def test_the_verdict_holds_q8_to_llama_cpp_s_agreement_and_f16_s_speed(
     (tmp_path / "greedy-llama-q8_0.log").unlink()
     assert "error" in gufo_probe.verdict_report(str(tmp_path))["agreement"]
     assert gufo_probe.main(["verdict", str(tmp_path)]) == 1
+
+
+def test_an_empty_greedy_run_counts_as_missing(tmp_path: Path) -> None:
+    a = _greedy_log(tmp_path / "a.log", "a", {"code": [1]})
+    empty = tmp_path / "e.log"
+    empty.write_text("[gufo-probe] RESULT greedy_e {}\n")
+    assert "error" in gufo_probe.compare_report(a, str(empty))

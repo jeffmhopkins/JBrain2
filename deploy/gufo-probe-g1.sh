@@ -93,7 +93,7 @@ load_ms() {
 greedy() {
   _tag="$1"
   shift
-  client greedy "$URL" "$_tag" "$@" > "$SCRATCH/greedy-$_tag.log" 2>&1 || true
+  client_timed greedy "$URL" "$_tag" "$@" > "$SCRATCH/greedy-$_tag.log" 2>&1 || true
   cat "$SCRATCH/greedy-$_tag.log"
 }
 
@@ -224,7 +224,7 @@ llama_up() {
   docker rm -f "$LLAMA" >/dev/null 2>&1 || true
   [ "$(left)" -gt 2400 ] || return 1
   compose run -d --no-deps --name "$LLAMA" --entrypoint "$LLAMA_BINARY" gufo-probe-llama \
-    -m "$LLAMA_MODEL" -ngl 999 -ot per_layer_token_embd=CPU -c 131072 -np 1 -fa on \
+    -m "$LLAMA_MODEL" --jinja -ngl 999 -ot per_layer_token_embd=CPU -c 131072 -np 1 -fa on \
     -ctk "$1" -ctv "$1" --host 0.0.0.0 --port 8080 >/dev/null || return 1
   _waited=0
   while [ "$_waited" -lt "$LOAD_WAIT_S" ]; do
@@ -243,7 +243,8 @@ elif ! docker image inspect "$LLAMA_IMAGE" >/dev/null 2>&1; then
 else
   for kv in f16 q8_0; do
     if llama_up "$kv"; then
-      client greedy "http://$LLAMA:8080" "llama-$kv" > "$SCRATCH/greedy-llama-$kv.log" 2>&1 || true
+      client_timed greedy "http://$LLAMA:8080" "llama-$kv" > "$SCRATCH/greedy-llama-$kv.log" 2>&1 \
+        || true
       cat "$SCRATCH/greedy-llama-$kv.log"
     else
       log "llama.cpp did not serve with $kv"
@@ -280,6 +281,10 @@ FULL="--sessions 14 --context $CONTEXT --shared-state-tokens 2097152"
 for kv in q8_0 f16; do
   if [ "$(left)" -lt 3600 ]; then
     log "out of time before the $kv full load"
+    if [ "$kv" = q8_0 ]; then
+      result full_q8_0 '{"error":"out of time"}'
+      g1_fail "no time left for the 2M x 14 x 1M load"
+    fi
     break
   fi
   if serve_up gufo-probe-patched --model "$STOCK_MODEL" --ngram-table "$Q8_ENGRAM" \

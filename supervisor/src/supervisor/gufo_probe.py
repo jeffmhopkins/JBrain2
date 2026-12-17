@@ -722,7 +722,7 @@ def _last_result(path: str, prefix: str) -> dict[str, Any] | None:
 def _answers(run: dict[str, Any] | None) -> dict[str, dict[str, Any]] | None:
     """The per-prompt answers of a greedy run, or None for a run that errored before
     answering (its result is `{"error": …}`, not prompts)."""
-    if run is None or "error" in run:
+    if not run or "error" in run:
         return None
     if not all(isinstance(v, dict) for v in run.values()):
         return None
@@ -792,7 +792,9 @@ def verdict_report(folder: str) -> dict[str, Any]:
         def share(rep: dict[str, Any]) -> float | None:
             got = [rep["prompts"][n].get("share") for n in common]
             vals = [g for g in got if isinstance(g, float | int)]
-            return round(sum(vals) / len(vals), 4) if len(vals) == len(common) else None
+            if not common or len(vals) != len(common):
+                return None
+            return round(sum(vals) / len(vals), 4)
 
         g, ll = share(gufo), share(llama)
         agree = g is not None and ll is not None and g >= ll
@@ -860,12 +862,14 @@ def full_report(base: str, tag: str, targets: list[int]) -> int:
 
 
 def pool_image_report(
-    base: str, conversations: int = 3, tokens: int = 86_000
+    base: str, conversations: int = 4, tokens: int = 66_000
 ) -> dict[str, Any]:
     """An image against a pool already full of idle cached conversations: P2 charges
     images to the pool, and a short pool must reclaim idle state before it refuses.
-    Three of 86k fill the 262,144-token pool the serve is given (`gufo-probe-g1.sh`)
-    to within the image's own rows, so the image takes the reclaim path."""
+    Four of 66k overrun the 262,144-token pool the serve is given (`gufo-probe-g1.sh`),
+    so the last fill already had to reclaim and the image finds no free room: it can
+    only be served by reclaiming idle state. The pool's metrics are kept from before
+    and after the image, to read the reclaim."""
     filled: list[int] = []
     for i in range(conversations):
         text = f"Conversation {i}. " + build_haystack(base, tokens, 0.5)
@@ -876,12 +880,14 @@ def pool_image_report(
             timeout=LONG_TIMEOUT_S,
         )
         filled.append(status)
+    before = _metrics(base)
     image = _greedy_one(base, _image_message())
     return {
         "filled": filled,
         "image_status": image["status"],
         "image_text": image["text"][:200],
         "error": image["error"],
+        "metrics_before": before,
         "metrics": _metrics(base),
     }
 
