@@ -42,6 +42,7 @@ from jbrain.models.video import (
     VideoDraftRepo,
 )
 from jbrain.storage import BlobStore
+from jbrain.video.audio_data import gl_transitions
 from jbrain.video.recipes import (
     RECIPES,
     RecipeError,
@@ -320,6 +321,22 @@ def jbfx_hint(page: str) -> str | None:
     return (
         f"Hint (not an error): JBFX already has {', '.join(found)}; use {names} from"
         " vendor/jb-fx.js rather than redefining them."
+    )
+
+
+_GL_CUT = re.compile(r"""["'`]gl:([A-Za-z]\w*)""")
+
+
+def gl_cut_hint(page: str) -> str | None:
+    """A line for a page naming a shader cut jb-gl.js lacks: it would quietly crossfade."""
+    known = {name.lower(): name for name in gl_transitions()}
+    unknown = dict.fromkeys(m for m in _GL_CUT.findall(page) if m.lower() not in known)
+    if not unknown:
+        return None
+    return (
+        f"Hint (not an error): no shader cut is called {', '.join(unknown)}, so"
+        f" {'it crossfades' if len(unknown) == 1 else 'they crossfade'}. The gl: cuts are"
+        f" {', '.join(sorted(known.values()))}."
     )
 
 
@@ -647,8 +664,9 @@ def build_video_make_handlers(
             parts.append(f"Lint: {errors} error(s), {warnings} warning(s):\n" + "\n".join(lines))
         else:
             parts.append("Lint is clean.")
-        if hint := jbfx_hint(page):
-            parts.append(hint)
+        for hint in (jbfx_hint(page), gl_cut_hint(page)):
+            if hint:
+                parts.append(hint)
         images: list = []
         if errors and left <= 0:
             # The renderer refuses a page with lint errors, so "render it as it is" would only

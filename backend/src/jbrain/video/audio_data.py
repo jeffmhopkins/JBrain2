@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import json
 import math
+import re
 import shutil
 import subprocess
 import tempfile
@@ -484,6 +485,15 @@ def jb_audio_js() -> bytes:
     return (Path(__file__).parent / "jb_audio.js").read_bytes()
 
 
+@cache
+def gl_transitions() -> frozenset[str]:
+    """The shader cuts jb_gl.js carries ("gl:<Name>" in a page), read from its catalog."""
+    src = (Path(__file__).parent / "jb_gl.js").read_text()
+    return frozenset(re.findall(r"^    (\w+): \{ by: ", src, re.M))
+
+
 def jb_fx_js() -> bytes:
-    """The vendored drawing and motion helpers the api ships as `JB_FX_PATH`."""
-    return (Path(__file__).parent / "jb_fx.js").read_bytes()
+    """The vendored drawing and motion helpers the api ships as `JB_FX_PATH`: jb_fx.js with
+    jb_gl.js (the WebGL shaders) appended, so a page still loads JBFX with one tag."""
+    here = Path(__file__).parent
+    return (here / "jb_fx.js").read_bytes() + b"\n" + (here / "jb_gl.js").read_bytes()

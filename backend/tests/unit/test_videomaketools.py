@@ -28,6 +28,7 @@ from jbrain.agent.videomaketools import (
     apply_edits,
     build_video_make_handlers,
     declared_duration,
+    gl_cut_hint,
     jbfx_hint,
     snapshot_times,
 )
@@ -842,3 +843,16 @@ async def test_check_video_passes_the_hint_on_with_a_clean_lint() -> None:
     )
     assert "Lint is clean." in out and "JBFX already has fbm; use JBFX.fbm" in out
     assert isinstance(out, ToolOutput) and out.result_brief == "lint clean · 4 stills"
+
+
+def test_a_shader_cut_the_library_lacks_gets_a_hint() -> None:
+    page = (
+        "<script>JBFX.slides(tl, '#shots', {transition: 'gl:CrossWarp', cuts: [{}, "
+        '{transition: "gl:inkbleed"}, {transition: `gl:Melty`}]});</script>'
+    )
+    hint = gl_cut_hint(page)
+    assert hint is not None and hint.startswith(
+        "Hint (not an error): no shader cut is called Melty,"
+    )
+    assert "CrossWarp" in hint and "it crossfades" in hint
+    assert gl_cut_hint("<script>JBFX.slides(tl, s, {transition: 'gl:LensFlare'});</script>") is None
