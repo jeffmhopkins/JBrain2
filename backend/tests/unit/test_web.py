@@ -28,6 +28,14 @@ from jbrain.web.tavily_health import TavilyHealth
 
 CTX = ToolContext(session=SessionContext(principal_kind="owner"), scopes=())
 
+
+@pytest.fixture(autouse=True)
+def _fresh_turn() -> None:
+    """CTX stands for one turn, but the module shares it: clear the per-turn search log so a
+    query one test ran is not refused as a repeat in the next."""
+    CTX.web_searches.clear()
+
+
 _SEARX_OK = {
     "results": [
         {"title": "Result one", "url": "https://a.example/1", "content": "first snippet"},
@@ -2023,6 +2031,21 @@ def test_is_challenge_page_precision() -> None:
     assert not _is_challenge_page("Cloudflare posts record earnings", article)
     # An ordinary short page is not a challenge either.
     assert not _is_challenge_page("Hi There", "Heading. First para. Second para.")
+
+
+def test_a_verifying_your_connection_page_is_a_challenge() -> None:
+    """The AMS wall read as a successful fetch, so jerv dropped the source quietly."""
+    from jbrain.web.fetch import _is_challenge_page
+
+    wall = (
+        "Verifying your connection\n========================\nIf you need assistance, please"
+        " contact us by email or by phone. Creating connections are trademarks and service"
+        " marks of the American Mathematical Society."
+    )
+    assert _is_challenge_page("Verifying your connection :: American Mathematical Society", wall)
+    # Gated to a short page: an article that discusses the phrase is not a wall.
+    essay = "A guide to verifying your connection to the VPN before you start work. " * 30
+    assert not _is_challenge_page("VPN setup", essay)
 
 
 def test_google_unusual_traffic_page_is_a_challenge() -> None:
@@ -4373,3 +4396,73 @@ async def test_deflate_reads_both_the_zlib_and_the_raw_form(wbits: int) -> None:
 
 def test_the_fetch_offers_only_the_encodings_it_reads() -> None:
     assert BROWSER_HEADERS["Accept-Encoding"] == "gzip, deflate"
+
+
+# --- the per-turn search log (tool-use review 2026-12-07, P3) --------------------------
+
+
+def _turn_ctx() -> ToolContext:
+    return ToolContext(session=SessionContext(principal_kind="owner"), scopes=())
+
+
+def _hits(*urls: str) -> dict:
+    return {"results": [{"title": u, "url": u, "content": "s"} for u in urls]}
+
+
+async def test_web_search_refuses_an_exact_repeat_without_searching() -> None:
+    """Same words in another order or quoting is the same search: refused, no network."""
+    calls: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, json=_SEARX_OK)
+
+    search = build_web_handlers(_searx(handle), WebFetcher())["web_search"]
+    ctx = _turn_ctx()
+    await search({"query": "Mongoose Traveller adventures"}, ctx)
+    out = str(await search({"query": 'traveller "mongoose" ADVENTURES'}, ctx))
+    assert out.startswith("You already ran this search this turn")
+    assert len(calls) == 1
+    # A changed option is a different search, and a new turn starts a clean log.
+    exact = str(await search({"query": "Mongoose Traveller adventures", "exact": True}, ctx))
+    fresh = str(await search({"query": "Mongoose Traveller adventures"}, _turn_ctx()))
+    assert "You already ran" not in exact and "You already ran" not in fresh
+
+
+async def test_web_search_says_when_a_rewording_returned_the_same_pages() -> None:
+    """The "Mongoose" loop: each reworded query came back with the animal's Wikipedia page."""
+    animal = _hits(
+        "https://en.wikipedia.org/wiki/Mongoose",
+        "https://www.merriam-webster.com/dictionary/mongoose",
+        "https://mongoosepublishing.com/",
+    )
+    search = build_web_handlers(_searx(lambda r: httpx.Response(200, json=animal)), WebFetcher())[
+        "web_search"
+    ]
+    ctx = _turn_ctx()
+    first = str(await search({"query": "Mongoose Traveller free adventure"}, ctx))
+    assert "Same pages again" not in first
+    second = str(await search({"query": "Mongoose Rift Adventure free PDF"}, ctx))
+    assert "Same pages again: 3 of these results" in second
+    assert "(adventure free mongoose traveller)" in second
+    assert "another common meaning" in second
+
+
+async def test_web_search_stays_quiet_when_a_new_search_reaches_new_pages() -> None:
+    pages = iter(
+        [
+            _hits("https://a.example/1", "https://b.example/2"),
+            _hits(
+                "https://a.example/1",
+                "https://c.example/3",
+                "https://d.example/4",
+                "https://e.example/5",
+            ),
+        ]
+    )
+    search = build_web_handlers(
+        _searx(lambda r: httpx.Response(200, json=next(pages))), WebFetcher()
+    )["web_search"]
+    ctx = _turn_ctx()
+    await search({"query": "first"}, ctx)
+    assert "Same pages again" not in str(await search({"query": "second"}, ctx))

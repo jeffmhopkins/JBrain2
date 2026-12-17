@@ -283,6 +283,9 @@ _CHALLENGE_SHORT_MARKERS = (  # specific, but gated to a short page for false-po
     "please turn javascript on and reload the page",
     "captcha-delivery.com",
     "checking if the site connection is secure",
+    # The AMS's wall (and other Akamai/Cloudflare fronts): a ~100-word "Verifying your
+    # connection" page that read as a successful fetch, so the source was quietly dropped.
+    "verifying your connection",
 )
 _CHALLENGE_WEAK_MARKERS = (  # risky single words — counted only on a near-empty page
     "cloudflare",

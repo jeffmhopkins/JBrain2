@@ -31,6 +31,7 @@ from jbrain.web.fetch import (
     JS_SHELL_NOTE,
     LOCATION_GATE_NOTE,
     POST_CONTENT_TYPES,
+    THIN_PAGE_CHARS,
     FetchResult,
     SearchFormError,
     WebFetcher,
@@ -166,6 +167,16 @@ def _present_fetch(
     # A `find` that matched nothing: don't dump an irrelevant window — tell the model the term
     # isn't on the page (with its length) so it retries a different term or reads plainly.
     if find and not result.match_offsets:
+        # On a near-empty page the miss says nothing about the term: what came back is a
+        # bot check or an unrendered shell, not the content. Said plainly, or the model reads
+        # "no match" as "the site doesn't cover it" and answers from memory.
+        if result.total_chars < THIN_PAGE_CHARS:
+            return (
+                f"No match for {label}: {result.url} came back with only {result.total_chars}"
+                " chars of text, which is not the page's content (a bot check, a JavaScript app"
+                " or an empty shell). The term may well be on the real page, so don't conclude"
+                " it isn't covered there."
+            )
         return (
             f"No match for {label} in {result.url} ({result.total_chars} chars). Try a"
             " different term (check spelling/phrasing), or web_fetch with offset=0 to read"
@@ -389,10 +400,72 @@ def _search_health_note(result: "SearchResult") -> str:
 # The hand-off to `browse` (BROWSER_AGENT_PLAN.md B1), appended only for a caller that holds
 # the tool: a research child reading the same page has no browser to reach for.
 _BROWSE_HINT = (
-    "\n\n[This page needs a real browser to get past it. Call `browse` with a goal that says"
-    " which choice to make and what to read back, and start_url={url} — e.g. the theater or"
-    " store to pick and the showtimes, hours or stock to report.]"
+    "\n\n[This page needs a real browser to get past it. Don't drop this source or answer"
+    " from memory. Call `browse` now with a goal that says which choice to make and what to"
+    " read back, and start_url={url} — e.g. the theater or store to pick and the showtimes,"
+    " hours or stock to report.]"
 )
+
+# What to do after a hard block (bot wall, challenge page, paywall, a skip-listed site). The
+# block used to come back as a bare "could not be fetched", and jerv read it as "source
+# unavailable": it dropped the source and answered from memory, or ended with nothing.
+_BLOCKED_NEXT = (
+    "\n\n[Blocked by the site, not missing from the web. Don't drop this source or answer"
+    " from memory. {browse}web_search for another copy of the same thing (an HTML or mirror"
+    " copy, another site covering it). If an earlier result this turn already has what you"
+    " need, answer from that and say which source you couldn't open.]"
+)
+_BLOCKED_BROWSE = "Call `browse` with start_url={url} and a goal naming what to read back, or "
+
+
+def _blocked_next(url: str, ctx: ToolContext) -> str:
+    """The way forward after a hard block. `browse` is named only for a caller that holds
+    it: the block already opened its fetch-first gate for this site."""
+    browse = _BLOCKED_BROWSE.format(url=url) if "browse" in ctx.agent_tools else ""
+    return _BLOCKED_NEXT.format(browse=browse)
+
+
+# Quoting and word order don't change what the engines return, so `"Mongoose" Traveller`
+# and `Traveller Mongoose` are one search.
+_QUERY_WORD = re.compile(r"[\w$€£.+#-]+")
+# A reworded search that shares at least half its pages with an earlier one reached nothing
+# new. Two shared pages at least, so two tiny result lists can't trip it by chance.
+_REPEAT_SHARE = 0.5
+_REPEAT_MIN_SHARED = 2
+
+
+def search_key(query: str, options: SearchOptions, window: str) -> str:
+    """The identity of a search within a turn: its words, case- and order-free, plus every
+    option that changes what comes back."""
+    words = sorted({w.strip(".-").lower() for w in _QUERY_WORD.findall(query)} - {""})
+    return "|".join(
+        (
+            " ".join(words),
+            options.depth,
+            ",".join(sorted(options.include_domains)),
+            ",".join(sorted(options.exclude_domains)),
+            "exact" if options.exact else "",
+            window,
+        )
+    )
+
+
+def search_repeat_note(urls: frozenset[str], earlier: dict[str, frozenset[str]]) -> str:
+    """A note when these results are mostly pages an earlier search this turn already
+    returned, so a third rewording doesn't follow; empty otherwise."""
+    for key, seen in earlier.items():
+        shared = len(urls & seen)
+        if shared >= _REPEAT_MIN_SHARED and shared >= _REPEAT_SHARE * min(len(urls), len(seen)):
+            words = key.split("|", 1)[0]
+            return (
+                f"\n\n[Same pages again: {shared} of these results also came back for your"
+                f" earlier search ({words}). Rewording is not reaching new pages, so change"
+                " approach instead: drop or replace a word with another common meaning (a"
+                " publisher named Mongoose pulls up the animal), add `exclude_sites` for a site"
+                " crowding the results, narrow with `sites`, or web_fetch a lead you already"
+                " have.]"
+            )
+    return ""
 
 
 def _with_browse_hint(
@@ -543,6 +616,13 @@ def build_web_handlers(
             exclude_domains=domain_list(arguments.get("exclude_sites")),
             exact=arguments.get("exact") is True,
         )
+        key = search_key(query, options, window)
+        if key in ctx.web_searches:
+            return (
+                f"You already ran this search this turn ('{query}'), and running it again"
+                " returns the same results. Use those, or change approach: other words, `exact`,"
+                " `sites`, `exclude_sites`, or web_fetch a lead you already have."
+            )
         if emit:
             emit("web_search", query)
         try:
@@ -611,8 +691,18 @@ def build_web_handlers(
             "Web results — UNVERIFIED LEADS (a title/snippet is NOT a fact; web_fetch a result and"
             " read the page before reporting or citing anything from it):"
         )
+        urls = frozenset(h.url for h in kept)
+        repeat_note = search_repeat_note(urls, ctx.web_searches)
+        ctx.web_searches[key] = urls
         return ToolOutput(
-            extras + header + "\n" + "\n".join(lines) + note + window_note + health_note,
+            extras
+            + header
+            + "\n"
+            + "\n".join(lines)
+            + note
+            + window_note
+            + health_note
+            + repeat_note,
             web_sources=web_sources,
         )
 
@@ -802,7 +892,7 @@ def build_web_handlers(
                 browse_gate.record_blocked(ctx.browser_needed, url)
                 return (
                     "that site was recently unreadable (paywall or bot-wall) and is being"
-                    " skipped for the next day; web_search for the same information elsewhere"
+                    " skipped for the next day." + _blocked_next(url, ctx)
                 )
         offset = _coerce_offset(arguments.get("offset"))
         find = str(arguments.get("find", "")).strip()
@@ -960,7 +1050,8 @@ def build_web_handlers(
             ctx.failed_fetches[key] = exc.status or 0
             # A hard block (bot wall, challenge page, paywall) is where a real browser helps:
             # it opens `browse` for this site. A 404, a glitch or a search form does not.
-            if _block_reason(exc) is not None:
+            blocked = _block_reason(exc) is not None
+            if blocked:
                 browse_gate.record_blocked(ctx.browser_needed, url)
             # A persistent hard block (paywall / bot-wall) also lands the DOMAIN on the 24h
             # skip list so later fetches/searches across turns skip it (best-effort, no-op for
@@ -969,7 +1060,7 @@ def build_web_handlers(
             # for a day, and the snapshot path already reads around it.
             if not github_url:
                 await _record_block(url, exc)
-            return str(exc) + github_note
+            return str(exc) + (_blocked_next(url, ctx) if blocked else "") + github_note
         await _remember(ctx, result, url, "web_fetch")
         browse_gate.record_fetch(ctx.browser_needed, result, url, offset=offset, find=find)
         presented = _present_result(
