@@ -275,3 +275,24 @@ def test_the_recommendation_must_name_one_option(
     )
 
     assert q.recommended == (recommended if kept is True else kept)
+
+
+def test_a_one_option_list_keeps_its_commas() -> None:
+    """With one entry there is no semicolon between entries, so the stored string ends in
+    one: without it the PWA falls back to commas and offers "Yes" and "go ahead" apart."""
+    from jbrain.agent.asktools import _asked
+
+    (q,) = _asked(
+        {
+            "questions": [
+                {
+                    "question": "Paint the frames?",
+                    "candidates": ["Yes, go ahead"],
+                    "recommended": "Yes, go ahead",
+                }
+            ]
+        }
+    )
+
+    assert q.candidates == "Yes, go ahead;"
+    assert q.recommended == "Yes, go ahead"

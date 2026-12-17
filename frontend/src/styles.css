@@ -33661,7 +33661,8 @@ button.wf-sigpill {
   place-items: center;
   width: calc(16px * var(--font-scale));
   height: calc(16px * var(--font-scale));
-  border: 1.5px solid var(--text-3);
+  /* --text-2, not --text-3: an unpicked radio is a control's edge and needs 3:1. */
+  border: 1.5px solid var(--text-2);
   border-radius: 50%;
 }
 .fb-shell .fb-q-radio svg,

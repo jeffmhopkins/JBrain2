@@ -147,9 +147,9 @@ function Settled({ outcome }: { outcome: SentOutcome }): ReactNode {
  * draft, so the block stays as inert as I6 requires.
  *
  * **Why a candidate row ALSO gets a way to type** (R3f's review, finding 4). The
- * candidates are not a structured set: `ask_owner.tool` declares `candidates` as a
- * string, the model retypes the resolver's set as prose, and `parseCandidates` splits
- * what it wrote. Measured against real output, one unclosed paren makes a candidate
+ * candidates are not a structured set: they reach the PWA as ONE string (the tool's
+ * list, joined by `asktools._candidates`, or a ledger row from before the list) that
+ * `parseCandidates` splits, and the model retypes the resolver's set in its own words. Measured against real output, one unclosed paren makes a candidate
  * unreachable — and a row that renders candidates OR a field, never both, then has no
  * way at all to say "Dr. Ray Chen". Hardening the parser cannot fix that: every repair
  * available invents candidates the model never wrote, and a candidate the owner taps is

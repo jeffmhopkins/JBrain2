@@ -69,16 +69,17 @@ function oneLine(value: unknown): string {
 
 /** Split a candidate list on its top-level separators only.
  *
- * The tool teaches the model to write "Sarah Whitfield (sister, 12 notes), Sarah Chen
- * (work, 3 notes)" (`ask_owner.tool`), so the separator and the detail's own punctuation
- * are the same character. Splitting naively turns two candidates into four, and "12
+ * The tool now takes a list and the handler joins it on semicolons, but ledger rows
+ * written before that hold the comma string it used to teach — "Sarah Whitfield (sister,
+ * 12 notes), Sarah Chen (work, 3 notes)" — where the separator and the detail's own
+ * punctuation are the same character. Splitting naively turns two candidates into four, and "12
  * notes)" is not something to offer as an answer.
  *
  * **A SEMICOLON separates too**, which R3f's review found by measuring real model output:
  * "Sarah Whitfield (sister); Sarah Chen (work)" parsed as ONE candidate, so the only
  * tappable thing on the row was a string naming both people — and a tap would have put
- * that whole string into the note as the owner's own answer. The tool asks for commas and
- * the model writes what it writes; a top-level semicolon is never part of a name.
+ * that whole string into the note as the owner's own answer. A model writes what it
+ * writes whatever the tool asks; a top-level semicolon is never part of a name.
  *
  * **And once a list uses a semicolon, the semicolon is THE separator.** A model that
  * reaches for semicolons does it because its options are phrases with commas in them —
@@ -112,8 +113,15 @@ function splitCandidates(raw: string): string[] {
     parts.push(current);
     return parts.map((p) => p.trim()).filter((p) => p !== "");
   };
-  const bySemicolon = separators((ch) => ch === ";");
-  return bySemicolon.length > 1 ? bySemicolon : separators((ch) => ch === ",");
+  // Any top-level semicolon decides, a trailing one included: that is how a one-option
+  // list arrives (`asktools._candidates`), and its commas are the option's own.
+  let depth = 0;
+  for (const ch of raw) {
+    if (ch === "(" || ch === "[") depth += 1;
+    else if (ch === ")" || ch === "]") depth = Math.max(0, depth - 1);
+    else if (ch === ";" && depth === 0) return separators((c) => c === ";");
+  }
+  return separators((c) => c === ",");
 }
 
 /** The candidates of one question, as chips. Model-authored free text, so nothing here
@@ -163,10 +171,10 @@ export function markRecommended(candidates: AskCandidate[], pick: string): AskCa
  * the tool now asks for — joined the same way here so both read alike. */
 function candidatesText(value: unknown): string {
   if (Array.isArray(value)) {
-    return value
+    const entries = value
       .map((entry) => oneLine(entry).replaceAll(";", ","))
-      .filter((entry) => entry !== "")
-      .join("; ");
+      .filter((entry) => entry !== "");
+    return entries.join("; ") + (entries.length === 1 ? ";" : "");
   }
   return oneLine(value);
 }

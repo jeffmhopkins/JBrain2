@@ -52,6 +52,7 @@ question block is built from an `ask_owner` step. See `_already_waiting`.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, replace
@@ -203,6 +204,9 @@ async def open_questions(
     return questions_from_args(newest.args) if newest is not None else []
 
 
+_NAMED = re.compile(r"^(.*?)\s*\(([^)]*)\)$")
+
+
 def _candidates(value: object) -> str:
     """The candidates as the ONE string the ledger and the PWA read.
 
@@ -214,15 +218,18 @@ def _candidates(value: object) -> str:
     an entry would cut it in two there, so it is softened to a comma here. A model that
     still sends the old string is cleaned and kept as it wrote it."""
     if isinstance(value, list):
-        entries = (_clean(entry).replace(";", ",") for entry in value)
-        return "; ".join(entry for entry in entries if entry)
+        cleaned = (_clean(entry).replace(";", ",") for entry in value)
+        entries = [entry for entry in cleaned if entry]
+        # One entry still ends in the separator: with no semicolon in it, the PWA would
+        # fall back to commas and split "Yes, go ahead" into two options.
+        return "; ".join(entries) + (";" if len(entries) == 1 else "")
     return _clean(value)
 
 
 def _split_candidates(text: str) -> list[str]:
     """Top-level split, the PWA's `splitCandidates` rule: a separator inside parentheses
     is the detail's own punctuation, and a semicolon anywhere at the top level is the only
-    separator for the whole list."""
+    separator for the whole list (a trailing one marks a one-option list)."""
 
     def split(sep: str) -> list[str]:
         parts: list[str] = []
@@ -241,8 +248,15 @@ def _split_candidates(text: str) -> list[str]:
         parts.append(current)
         return [p.strip() for p in parts if p.strip()]
 
-    by_semicolon = split(";")
-    return by_semicolon if len(by_semicolon) > 1 else split(",")
+    depth = 0
+    for ch in text:
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth = max(0, depth - 1)
+        elif depth == 0 and ch == ";":
+            return split(";")
+    return split(",")
 
 
 def _recommended(fields: Mapping[str, object], candidates: str) -> str:
@@ -254,7 +268,11 @@ def _recommended(fields: Mapping[str, object], candidates: str) -> str:
     options: set[str] = set()
     for entry in _split_candidates(candidates):
         options.add(entry.casefold())
-        options.add(entry.split("(", 1)[0].strip().casefold())
+        # The card's label: the name before a parenthetical that ENDS the entry, the same
+        # rule as the PWA's `parseCandidates`, so a kept recommendation is one it can mark.
+        named = _NAMED.match(entry)
+        if named and named.group(1).strip():
+            options.add(named.group(1).strip().casefold())
     return pick if pick and pick.casefold() in options else ""
 
 

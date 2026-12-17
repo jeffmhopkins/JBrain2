@@ -127,13 +127,14 @@ def test_a_frozen_rows_answer_is_read_at_full_strength() -> None:
     The question block's own rule has to undo that, or the one option left on a spent row,
     its receipt, reads at half strength.
 
-    Its label and its detail are asserted against the floor on the block's own ground. The
+    Its label and its detail are asserted against the floor on the option's own fill. The
     detail was `--text-3` mono, under the floor app-wide; the redesign moved it to
     `--text-2` (owner's pick, `docs/mocks/question-card/`)."""
     src = _STYLES.read_text(encoding="utf-8")
     themes = _theme_tokens()
     assert _declared(_block(src, ".fb-shell .fb-q-opt:disabled {"), "opacity") == "1"
-    ground = _declared(_block(src, ".fb-shell .fb-qblock {"), "background")
+    # An option sits on its own raised fill, not the block's ground.
+    ground = _declared(_block(src, ".fb-shell .fb-q-opt {"), "background")
     assert ground is not None
     lines = {
         "a frozen option's label": _declared(_block(src, ".fb-shell .fb-q-opt {"), "color"),

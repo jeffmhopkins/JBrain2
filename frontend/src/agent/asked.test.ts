@@ -124,6 +124,12 @@ describe("parseCandidates", () => {
     expect(out[1]?.detail).toBe("darker face, flare off the eyes");
   });
 
+  it("reads a trailing semicolon as a one-option list", () => {
+    expect(parseCandidates("Yes, go ahead;").map((c) => c.label)).toEqual(["Yes, go ahead"]);
+    const [q] = askedQuestions({ questions: [{ question: "Go?", candidates: ["Yes, go ahead"] }] });
+    expect(q?.candidates.map((c) => c.label)).toEqual(["Yes, go ahead"]);
+  });
+
   it("keeps splitting a plain comma list", () => {
     expect(parseCandidates("Alice, Bob (work, 2 notes)").map((c) => c.label)).toEqual([
       "Alice",
