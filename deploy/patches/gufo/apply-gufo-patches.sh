@@ -7,7 +7,7 @@
 #   0001  --shared-state-tokens: the sessions share an operator-sized K/V pool (P1)
 #   0002  pooled indexer keys demand-mapped; images charge the shared cap as they arrive (P2)
 #   0003  --ngram-table: the n-gram table from another GGUF, the Q8_0 engram (P3)
-#   0004  --kv-type q8_0 (P4), when present
+#   0004  --kv-type q8_0: the K/V cache as Q8_0 (P4)
 #
 # Unlike apply-llama-patches.sh these are whole-file git patches, not anchors: they touch
 # C++ and HIP across a dozen files, and `git apply` refuses any hunk that no longer matches,
