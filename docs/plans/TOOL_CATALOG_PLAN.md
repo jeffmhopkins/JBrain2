@@ -333,9 +333,9 @@ the remaining work so the eval exists before anything it gates, and maps onto th
 | Wave | What | Old wave | Gate |
 |---|---|---|---|
 | **T0** ✅ | Measure: the fixture moves into the package (`evals/tool_selection_cases/jerv.json`, 16 → 31 cases (the two that claimed an attachment no probe can send were dropped), the new ones from the 2026-12-07 tool-use review's misses and from tools the old fixture never touched) and is scored on the box by `POST /api/debug/tool-eval` (`evals/tool_selection.py`), with jerv's real system prompt and tool list from the warm-prefix build (`agent/priming.prime_inputs`), every case repeated (default 5), in the workshop slot. `GET /api/debug/tool-usage` (`agent/tool_usage.py`) counts calls per persona and tool from `run_steps`, and the tools a persona's allowlist named (`runs.call_stamp`) but it never called. A first `tool_explain` call is scored as the tool it names, a reply cut off at the token cap is an error rather than a pick, and a case whose tools this box lacks is skipped. | new | none |
-| **T1** | Merge and trim: 13 cuts from the tool review (plan family 4 → 2, report and video library `show` folded into the read, radio 4 → 1, weather 3 → 1, news 2 → 1, `name_session` to a server-side title, `generation_models` folded into descriptions), and trim `check_video`, `canvas`, `web_fetch`, `jcontrol` toward ~4k characters. | W0b + more W1 | T0 baseline, no case worse over 5 runs |
+| **T1** | Merge and trim: 13 cuts from the tool review (plan family 4 → 2, report and video library `show` folded into the read, radio 4 → 1, weather 3 → 1, news 2 → 1, `name_session` to a server-side title, `generation_models` folded into descriptions), and trim `check_video`, `canvas`, `web_fetch`, `jcontrol` toward ~4k characters. | W0b + more W1 | T0 `today` baseline (131/155), no case worse over 5 runs |
 | **T2** | `summary` and `family` as `ToolSpec` fields, one version-bump wave (settles §5 for route (a): model-facing text stays inside the digest). Each summary probed against the fixture. | W0a | same |
-| **T3** | Mode (b) for jerv behind `catalog_mode`: hot core from T0's usage data keeps full prose, the rest send summary + schema, `tool_guide` serves the prose once per tool per chat. | W2 | passes ≥ T0 baseline over 5 runs, prefill down |
+| **T3** | Mode (b) for jerv behind `catalog_mode`: hot core from T0's usage data keeps full prose, the rest send summary + schema, `tool_guide` serves the prose once per tool per chat. | W2 | passes ≥ T0 `b` baseline (142/155) over 5 runs, prefill down |
 | **T4** | Only if T3 still leaves a real context problem: long-tail schemas behind a fixed `tool_guide` + `use_tool(name, arguments)` pair (server-validated arguments), which keeps the tools array, and so the prefix cache, unchanged. Answers §7 without arming mid-turn. | W3 | T3's gate plus the bad-argument rate |
 
 ### T0 baseline (recorded 2026-12-17)
@@ -345,23 +345,24 @@ hot core `web_search` + `web_fetch`. No case was skipped, no call failed or was 
 
 | Mode | Tools | Tool chars | Mean prompt tokens | Passes |
 |---|---|---|---|---|
-| `today` | 65 | 171.0k | 56.8k | **131 / 155** (84.5%) |
+| `today` | 65 (one of jerv's 66 isn't offered on the box) | 171.0k | 56.8k | **131 / 155** (84.5%) |
 | `b` | 66 | 81.6k | 32.0k | **142 / 155** (91.6%) |
 
 Mode (b) cut the prompt by 44% and scored higher, with no case worse. It gained on
 `research_writeup` (1 → 4, `plan`), `comic_pages` (2 → 4), `song` (3 → 5), `game_loop` (1 → 4,
 `make_loop` over `calculate`) and `keep_document` (4 → 5). It never called `tool_explain`.
 
-Misses common to both modes, to take into T1/T2:
+Misses to take into T1/T2:
 
 - **Charts of numbers in hand** (`bar_graph_in_hand`, `dated_trend_in_hand`): 0/5 in both. The
-  model picks `run_python` (once `calculate`) to compute before drawing, never `canvas` first. A
+  model picks `run_python` (in one run `calculate`) to compute before drawing, never `canvas` first. A
   description problem in `canvas`/`run_python`, or a fixture that should accept a compute step;
   decide before T1 trims `canvas`.
-- **`comic_pages` / `song` picking `generation_models`** first is what jerv's prompt tells it to
-  do before researching how to prompt the models; the fixture should probably accept it (and T1
+- **`comic_pages` / `song` picking `generation_models`** first (in `today`; `comic_pages` still
+  misses once in `b`) is what jerv's prompt tells it to do before researching how to prompt the
+  models; the fixture should probably accept it (and T1
   folds that tool into the descriptions anyway).
-- **`keep_document` picking `pad_write`** once: the draft pad shipped after the fixture was
+- **`keep_document` picking `pad_write`** once, in `today` only: the draft pad shipped after the fixture was
   written; accept it or say in the summaries which is for what.
 
 The 30-day usage read (`GET /api/debug/tool-usage`) behind the hot core: `web_fetch` 448 calls,
