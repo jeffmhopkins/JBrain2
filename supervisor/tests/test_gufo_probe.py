@@ -465,7 +465,8 @@ class _FakeGufo(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path == "/metrics":
-            raw = b"gufo_shared_state_bytes 1\n"
+            # Past the 2000-character error-body cap, as Gufo's real page is.
+            raw = b"# HELP padding\n" * 300 + b"gufo_shared_state_bytes 1\n"
             self.send_response(200)
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
@@ -522,6 +523,21 @@ def test_a_failed_section_is_reported_and_the_later_ones_still_run(
     for body in _FakeGufo.streamed:
         assert body["return_progress"] is True
         assert body["stream_options"] == {"include_usage": True}
-    assert found["decode"]
+    assert [c["users"] for c in found["decode"]["concurrent"]] == [2]
+    assert found["metrics"]["lines"] == ["gufo_shared_state_bytes 1"]
     assert "RuntimeError" in found["past_native"]["error"]
     assert "RuntimeError" in found["needle"]["error"]
+
+
+def test_the_haystack_never_overshoots_its_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Longer entry numbers cost more tokens, so the first sample's rate under-counts.
+    def tokens(_base: str, text: str) -> int:
+        return len(text) // 3
+
+    monkeypatch.setattr(gufo_probe, "tokens_of", tokens)
+    text = gufo_probe.build_haystack("http://unused", 200_000, 0.4)
+
+    assert gufo_probe.NEEDLE in text
+    assert 0.97 * 200_000 < tokens("", text) <= 200_000

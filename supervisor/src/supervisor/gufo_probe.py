@@ -136,7 +136,12 @@ def header_report(shard1: str, engram: str) -> dict[str, Any]:
 
 
 def _request(
-    base: str, method: str, path: str, body: object | None, timeout: float
+    base: str,
+    method: str,
+    path: str,
+    body: object | None,
+    timeout: float,
+    text_limit: int = 2000,
 ) -> tuple[int, Any]:
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(
@@ -156,7 +161,7 @@ def _request(
     try:
         return status, json.loads(text)
     except ValueError:
-        return status, text[:2000]
+        return status, text[:text_limit]
 
 
 def get(base: str, path: str, timeout: float = SHORT_TIMEOUT_S) -> tuple[int, Any]:
@@ -381,15 +386,17 @@ def _concurrent(base: str, users: int, fields: dict[str, Any]) -> dict[str, Any]
 
 def decode_report(base: str, sessions: int) -> dict[str, Any]:
     """Short-code decode: greedy with thinking off (Gufo's published shape), then our
-    own sampling with thinking on, then 8 and 14 users at once (Gufo publishes nothing
-    above 8). The timings carry the draft acceptance that shows which MTP head
-    serves."""
+    own sampling with thinking on, then several users at once: two, every session that
+    loaded, and 8 and 14 when they did (Gufo publishes nothing above 8). The timings
+    carry the draft acceptance that shows which MTP head serves."""
     greedy = {"temperature": 0, "chat_template_kwargs": {"enable_thinking": False}}
     return {
         "greedy": [_one_decode(base, greedy) for _ in range(3)],
         "ours_thinking": [_one_decode(base, _OURS) for _ in range(3)],
         "concurrent": [
-            _concurrent(base, n, _OURS) for n in (8, 14) if n <= max(sessions, 1)
+            _concurrent(base, n, _OURS)
+            for n in sorted({2, sessions, 8, 14})
+            if 1 < n <= sessions
         ],
     }
 
@@ -449,13 +456,26 @@ def tokens_of(base: str, text: str) -> int:
     return len(cast(list[Any], body.get("tokens", [])))
 
 
-def build_haystack(base: str, target_tokens: int, needle_at: float) -> str:
-    sample = filler(200)
-    per_sentence = tokens_of(base, " ".join(sample)) / len(sample)
-    count = max(1, int(target_tokens / per_sentence))
+def _haystack(count: int, needle_at: float) -> str:
     sentences = filler(count)
     sentences.insert(int(count * needle_at), NEEDLE)
     return " ".join(sentences)
+
+
+def build_haystack(base: str, target_tokens: int, needle_at: float) -> str:
+    """A haystack at most `target_tokens` long. The rate is measured on the whole text,
+    not a sample: the entry numbers grow, so a 200-sentence sample under-counts by about
+    9% at 300k, which put the first box run's 1M needle past the context."""
+    sample = filler(200)
+    count = max(1, int(target_tokens / (tokens_of(base, " ".join(sample)) / 200)))
+    text = _haystack(count, needle_at)
+    for _ in range(4):
+        got = tokens_of(base, text)
+        if got <= target_tokens:
+            break
+        count = max(1, int(count * target_tokens / got * 0.995))
+        text = _haystack(count, needle_at)
+    return text
 
 
 def long_report(base: str, target_tokens: int, needle_at: float) -> dict[str, Any]:
@@ -504,7 +524,8 @@ def _section(name: str, run: Callable[[], object]) -> bool:
 
 
 def _metrics(base: str) -> dict[str, Any]:
-    status, metrics = get(base, "/metrics")
+    # Prometheus text, read whole: the gauges sit far past any error-body cap.
+    status, metrics = _request(base, "GET", "/metrics", None, SHORT_TIMEOUT_S, 1 << 22)
     lines = metrics.splitlines() if isinstance(metrics, str) else []
     keep = [
         ln
