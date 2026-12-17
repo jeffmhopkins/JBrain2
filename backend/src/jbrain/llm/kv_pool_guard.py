@@ -288,6 +288,8 @@ class KvPoolGuard:
         self._no_erase: dict[str, float] = {}
         # Model -> when a `/slots` read last matched its pool's layout.
         self._layout_seen: dict[str, float] = {}
+        # Tenders that outlived their call's wait; they end at their next tick (`_tend`).
+        self._lingering: set[asyncio.Task[None]] = set()
         # Placements (model, slot, ticket) the tender found the pool full ahead of.
         self._out_of_room: set[tuple[str, int, int]] = set()
         # (served model, slot) -> tokens the disk prefix store restored there and no request
@@ -449,6 +451,10 @@ class KvPoolGuard:
                     await asyncio.wait({tender}, timeout=TENDER_STOP_S)
                     if not tender.done():
                         log.warning("llm.slot_tender_lingered", model=model, slot=slot)
+                        # Held until it ends: a pending task nothing references can be
+                        # collected mid-await.
+                        self._lingering.add(tender)
+                        tender.add_done_callback(self._lingering.discard)
                 finally:
                     self._out_of_room.discard((model, slot, ticket))
 
@@ -497,6 +503,8 @@ class KvPoolGuard:
                     full = not fits and await self._no_room_left(model, pool, slot, limit)
                 full_ticks = full_ticks + 1 if full else 0
                 if full_ticks >= OUT_OF_ROOM_TICKS:
+                    if stop.is_set():
+                        return
                     self._out_of_room.add((model, slot, ticket))
                     log.warning("llm.slot_out_of_room", model=model, slot=slot, held=held)
                     return

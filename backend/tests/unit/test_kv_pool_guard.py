@@ -1197,10 +1197,12 @@ class _SwallowingReads:
     """`/slots` reads that once the call is finished swallow the cancel aimed at them and then
     block: the shape of a tender that held a finished turn for 15 minutes on the box."""
 
-    def __init__(self, gw: _Gateway) -> None:
+    def __init__(self, gw: _Gateway, *, hold_after: bool = False) -> None:
         self._gw = gw
         self.finished = False
         self.swallowed = 0
+        # Keep blocking after the swallow, so the tender is still running when the call leaves.
+        self.release = asyncio.Event() if hold_after else None
 
     async def read(self, model: str) -> list[dict[str, object]]:
         if self.finished:
@@ -1208,6 +1210,8 @@ class _SwallowingReads:
                 await asyncio.Event().wait()
             except asyncio.CancelledError:
                 self.swallowed += 1
+            if self.release is not None:
+                await self.release.wait()
         return await self._gw.read(model)
 
 
@@ -1250,7 +1254,7 @@ async def test_a_tender_that_swallows_its_cancel_does_not_hold_the_finished_call
 async def test_a_callers_cancel_during_the_tender_wait_is_not_swallowed() -> None:
     growing = _layout(s0=_slot(0, 20_000, busy=True, remain=150_000, decoded=10_000))
     gw = _Gateway(growing)
-    reads = _SwallowingReads(gw)
+    reads = _SwallowingReads(gw, hold_after=True)
     guard = _tended(reads, gw)
     leaving = asyncio.Event()
 
@@ -1274,7 +1278,11 @@ async def test_a_callers_cancel_during_the_tender_wait_is_not_swallowed() -> Non
     task = asyncio.create_task(call())
     await leaving.wait()
     await asyncio.sleep(0)
+    assert not task.done()  # inside the bounded wait for the still-running tender
     task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
+    done, _ = await asyncio.wait({task}, timeout=5.0)
+    assert task in done, "the caller's cancel was swallowed"
+    assert task.cancelled()
     assert guard._pending == {}
+    assert reads.release is not None
+    reads.release.set()
