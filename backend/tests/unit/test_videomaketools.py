@@ -425,6 +425,25 @@ async def test_lint_errors_are_listed_and_hold_back_the_stills() -> None:
     assert isinstance(out, ToolOutput) and out.result_brief == "1 errors"
 
 
+async def test_editor_only_warnings_are_counted_in_one_line_not_listed() -> None:
+    rig = _rig()
+    rig.sidecar.findings = [
+        {"code": "font", "severity": "warning", "message": "unknown font"},
+        *[
+            {"code": "studio_missing_editable_id", "severity": "warning", "message": "no id"}
+            for _ in range(5)
+        ],
+        {"code": "timeline_track_too_dense", "severity": "warning", "message": "dense"},
+    ]
+    out = await rig.call("check_video", {"html": PAGE})
+    assert "Lint: 0 error(s), 7 warning(s):" in out
+    assert "- warning font: unknown font" in out and "no id" not in out
+    assert (
+        "- 6 advisory warnings about the HyperFrames editor, not the video"
+        " (studio_missing_editable_id, timeline_track_too_dense): ignore them." in out
+    )
+
+
 async def test_edits_revise_the_draft_and_the_snapshot_round_runs_once() -> None:
     rig = _rig()
     await rig.call("check_video", {"html": PAGE})

@@ -101,6 +101,7 @@ class _Row:
     blob_sha256: str
     media_type: str = "image/jpeg"
     bpm: int = 96
+    lyric_check: dict | None = None
 
 
 class _ById:
@@ -588,6 +589,36 @@ async def test_a_generated_track_hints_its_bpm_and_resolves_by_prefix(env: _Env)
     await env.call(audio=MUSIC[:8])
     assert env.hints == [84.0]
     assert env.manifest()["track"]["name"] == "track.flac"
+
+
+async def test_a_checked_song_s_sung_lines_reach_the_page_timed(env: _Env) -> None:
+    check = {
+        "state": "done",
+        "lines": [
+            {"n": 1, "text": "Neon rain", "section": "verse", "status": "sung",
+             "start_ms": 12500, "end_ms": 15000},
+            {"n": 2, "text": "Lost line", "section": "verse", "status": "skipped",
+             "start_ms": None, "end_ms": None},
+            {"n": 3, "text": "More than human", "section": "chorus", "status": "changed",
+             "start_ms": 30000, "end_ms": 33250},
+        ],
+    }  # fmt: skip
+    row = _Row(uuid.UUID(MUSIC), env.blobs.add(b"flac"), "audio/flac", lyric_check=check)
+    env.music.add(row)
+    out = await env.call(audio=MUSIC)
+    assert "2 sung lines are timed for JBFX.lyrics" in out
+    js = env.blobs.data[env.manifest()["track"]["audio_data_sha256"]].decode()
+    data = json.loads(js.removeprefix("window.__audio=").rstrip().rstrip(";"))
+    assert data["lyrics"] == [
+        {"text": "Neon rain", "section": "verse", "start": 12.5, "end": 15.0},
+        {"text": "More than human", "section": "chorus", "start": 30.0, "end": 33.25},
+    ]
+
+
+def test_an_unchecked_or_failed_song_times_no_lyrics() -> None:
+    assert vat.sung_lines(None) == []
+    assert vat.sung_lines({"state": "failed", "lines": []}) == []
+    assert vat.sung_lines({"state": "running"}) == []
 
 
 async def test_audio_failures_are_sentences(env: _Env, monkeypatch: pytest.MonkeyPatch) -> None:

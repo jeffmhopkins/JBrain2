@@ -798,3 +798,84 @@ console.log(JSON.stringify({bottom0, lifted: before[0].el.style.bottom,
     assert got["lifted"] == got["after"] == "165.3px"
     # A page that places its own captions keeps them where it put them.
     assert got["own"] == "3%" and got.get("ownLater") is None
+
+
+@needs_node
+def test_a_shot_names_its_own_transition_dip_and_morph_among_them(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(12), shots = ["a", "b", "c", "d"].map((id) => makeEl("", id));
+const p = JBFX.slides(tl, [shots[0], {el: shots[1], transition: "dip"},
+  {el: shots[2], transition: "morph"}, shots[3]], {to: 12, kenBurns: false, transition: "push"});
+const dip = tl.tweens.filter((t) => t[3] === "div" && "opacity" in t[1])
+  .map((t) => [t[0].opacity, t[1].opacity, t[2]]);
+const at = (t) => { tl.seek(t); return shots.map((s) => s.style.filter || ""); };
+console.log(JSON.stringify({kinds: p.slice(1).map((s) => s.kind), dip, mid: at(6.4),
+  calm: at(7.5)}));
+""",
+        with_track=False,
+    )
+    assert got["kinds"] == ["dip", "morph", "push"]
+    # Into black over the half before the cut at 3 s, out of it over the half after.
+    assert got["dip"] == [[0, 1, 2.6], [1, 0, 3]]
+    # Mid-morph both shots warp; off the cut nothing is filtered.
+    assert [f.startswith("url(#jbfx-f") for f in got["mid"]] == [False, True, True, False]
+    assert not any(f.startswith("url(") for f in got["calm"])
+
+
+@needs_node
+def test_slides_takes_a_container_of_shots_timed_by_cuts(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(8), box = makeEl("", "shots");
+for (const id of ["a", "b", "c"]) box.appendChild(makeEl("", id));
+const p = JBFX.slides(tl, box, {to: 8, kenBurns: false,
+  cuts: [0, {start: 2, transition: "flash"}, 5]});
+let missed = "";
+try { JBFX.slides(makeTl(8), makeEl("", "empty")); } catch (e) { missed = e.message; }
+console.log(JSON.stringify({p: p.map((s) => [s.el.id, s.start, s.dur, s.kind]), missed}));
+""",
+        with_track=False,
+    )
+    assert got["p"] == [["a", 0, 2, "crossfade"], ["b", 2, 3, "flash"], ["c", 5, 3, "crossfade"]]
+    assert got["missed"].startswith("slides: no shots")
+
+
+@needs_node
+def test_fade_in_end_card_and_a_shot_long_ken_burns(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(10);
+JBFX.fadeIn(tl, {duration: 2});
+JBFX.endCard(tl, makeEl("The End", "end"), {dur: 3});
+const shot = makeEl("", "shot"), pic = makeEl("", "pic");
+shot.getAttribute = (k) => ({"data-start": "4", "data-duration": "2.5"}[k] ?? null);
+pic.getAttribute = () => null;
+pic.parentNode = shot;
+JBFX.kenBurns(pic, tl, {});
+console.log(JSON.stringify(tl.tweens.map((t) => [t[3], t[2], t[1].duration])));
+""",
+        with_track=False,
+    )
+    assert got == [["div", 0, 2], ["end", 7, 1], ["pic", 4, 2.5]]
+
+
+@needs_node
+def test_lyrics_are_captions_timed_from_the_sung_lines(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+JBAudio.lyrics = [{text: "Neon rain", section: "verse", start: 1, end: 2.5},
+  {text: "More than human", section: "Chorus 2", start: 3, end: 5}];
+const tl = makeTl(8);
+const all = JBFX.lyrics(tl), chorus = JBFX.lyrics(makeTl(8), {sections: ["chorus"]});
+console.log(JSON.stringify({all: all.map((l) => [l.el.children[0].textContent, l.start, l.dur]),
+  chorus: chorus.length}));
+""",
+        with_track=True,
+    )
+    assert got["all"] == [["Neon rain", 0.85, 3.15], ["More than human", 2.85, 3.65]]
+    assert got["chorus"] == 1

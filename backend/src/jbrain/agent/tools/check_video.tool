@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 10
+version: 11
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -80,14 +80,21 @@ shot from its start (the first from frame 0) and hides it after the next cut, so
 animate a shot's visibility yourself; `captions` sit above a `letterbox`'s bottom bar on
 their own:
 - scenes and transitions: `cutTimes(n, {on: "bar"|"beat"})` (n scene starts on the bar grid),
-  `slides(tl, shots, {transition, duration})` (shots are elements or {el, start, dur}; times
-  from cutTimes when left out; each drifts, Ken Burns by turns; transition "crossfade", "push",
-  "wipe", "zoom", "flash", "whip" (motion-blurred pan), "glitch" (slices and RGB split),
-  "dissolve" (noise burn), "iris", or a list taking turns), `fadeOut(tl, {duration, color})`
-  (the picture only: give the `<audio>` its own `data-fade-out`), `hueCycle(el, tl, {period})`;
+  `slides(tl, shots, {transition, duration, cuts})` (shots are elements, {el, start, dur,
+  transition}, or one container whose children are the shots: write `<div id="shots"
+  data-shots="p1.png p2.png p3.png"></div>` with the picture names and the build fills it with
+  one full-frame shot each, then `slides(tl, "#shots", {cuts: [{start, dur, transition}]})`,
+  by index; times from cutTimes when left out; each drifts, Ken Burns by turns; transition
+  "crossfade", "push", "wipe", "zoom", "flash", "dip" (through black, or `dipColor`), "morph"
+  (a liquid warp from one shot into the next), "whip" (motion-blurred pan), "glitch" (slices
+  and RGB split), "dissolve" (noise burn), "iris", or a list taking turns; a shot's own
+  `transition` brings it in), `fadeIn(tl, {duration, color})` (up from black at the start),
+  `fadeOut(tl, {duration, color})` (the picture only: give the `<audio>` its own
+  `data-fade-out`), `hueCycle(el, tl, {period})`;
 - camera: `kenBurns(el, tl, {start, duration, from: {scale, x, y}, to: {scale, x, y}})` (x, y
-  in percent of the element; `zoom: 1.09` is shorthand for the end scale; slides already
-  drifts every shot's picture, so add it only to what slides does not move), `shake(el, tl,
+  in percent of the element; `zoom: 1.09` is shorthand for the end scale; with no duration it
+  lasts the timed element it sits in; slides already drifts every shot's picture, so add it
+  only to what slides does not move), `shake(el, tl,
   {on: "bar"|"beat", at, amount, decay, seed})`, `parallax([back, ..., front], tl, {x, y,
   zoom})` (x, y the nearest layer's travel in percent of the frame, default 4 and 1.5; zoom
   how much it grows, default 0.04; layers drift by depth, never showing edges),
@@ -105,7 +112,9 @@ their own:
 - text: `kinetic(el, tl, {style: "pop"|"slide"|"wave"|"blur"|"typeOn", start, dur})` (letters or
   words, SplitText when loaded), `karaoke(el, tl, {times: [word starts]})` (a lyric lit word by
   word), `captions(tl, [{text, start, dur}], {style: "box"|"shadow"})` (bottom-centred, built
-  for you), `titleCard(tl, el, {start, dur, style: "rise"|"fade"|"zoom"|"track"})`,
+  for you), `lyrics(tl, {style, sections: ["chorus"]})` (the song's sung lines as captions,
+  timed from what the box heard: never type lyric times in), `titleCard(tl, el, {start, dur,
+  style: "rise"|"fade"|"zoom"|"track"})`, `endCard(tl, el, {dur: 4, style})` (holds to the end),
   `lowerThird(tl, el, {start, dur})`, `countUp(tl, el, {from, to, start, dur, decimals,
   prefix})`, `scramble(tl, el, {start, dur})`, `typewriter(el, tl, {start, cps})`, `fitText(el)`;
 - looks: `particles(ctx, t, {kind: "embers"|"snow"|"stars"|"bokeh"|"dust"})`,
@@ -114,17 +123,18 @@ their own:
   `palette(colors, u)`, `fbm(x, y, seed)`, `noise1`/`noise2`, `hash`, `rng(seed)`.
 
     <script src="vendor/gsap.min.js"></script><script src="vendor/jb-fx.js"></script>
-    ... <div class="shot" id="s1"><img src="assets/a.png"></div> (s2, s3 the same)
+    ... <div id="shots" data-shots="p1.png p2.png p3.png"></div>
     <div id="fx"></div>
     <audio id="track" src="assets/song.mp3" data-start="0" data-duration="30"
     data-volume="0.9" data-fade-out="2"></audio>
     <script>const tl = gsap.timeline({paused: true}); window.__timelines = {main: tl};
     tl.to({}, {duration: 30}, 0);
     const cuts = JBFX.cutTimes(3, {to: 30});
-    JBFX.slides(tl, ["#s1", "#s2", "#s3"], {transition: "crossfade"});
+    JBFX.slides(tl, "#shots", {transition: "crossfade", cuts: [{}, {transition: "dip"}, {}]});
     JBFX.captions(tl, [{text: "Six a.m.", start: cuts[0] + 0.5, dur: 4},
       {text: "She runs the house", start: cuts[1] + 0.5, dur: 4}]);
-    JBFX.grade("#root", {look: "warm", strength: 0.7}); JBFX.fadeOut(tl, {duration: 2});
+    JBFX.grade("#root", {look: "warm", strength: 0.7});
+    JBFX.fadeIn(tl); JBFX.fadeOut(tl, {duration: 2});
     const fx = JBFX.canvas("#fx");
     JBFX.drawLoop(tl, (t) => { JBFX.clear(fx); JBFX.lightLeak(fx, t); JBFX.filmLook(fx, t);
       JBFX.vignette(fx); });</script>

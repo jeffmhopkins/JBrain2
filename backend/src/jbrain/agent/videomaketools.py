@@ -222,18 +222,40 @@ def apply_edits(page: str, edits: object) -> str:
     return page
 
 
+# HyperFrames warnings about how its Studio editor would show a page, not how it renders: one
+# per nested shot, image or timed element, they made up 270 of the lines a week of real videos
+# read back on every revision (2026-12-17). Counted in one line, never listed.
+_ADVISORY = frozenset(
+    {
+        "nested_structure_needs_subcomposition",
+        "timeline_track_too_dense",
+        "duplicate_media_discovery_risk",
+        "studio_missing_editable_id",
+        "composition_file_too_large",
+    }
+)
+
+
 def _findings(report: dict[str, object]) -> tuple[int, int, list[str]]:
     listed = report.get("findings")
     found = [f for f in listed if isinstance(f, dict)] if isinstance(listed, list) else []
     errors = [f for f in found if str(f.get("severity", "error")) == "error"]
     warnings = [f for f in found if f not in errors]
+    advisory = [f for f in warnings if isinstance(f.get("code"), str) and f["code"] in _ADVISORY]
+    shown = [f for f in warnings if f not in advisory]
     lines = []
-    for finding in (errors + warnings)[:_MAX_FINDINGS]:
+    for finding in (errors + shown)[:_MAX_FINDINGS]:
         what = str(finding.get("message") or finding.get("code") or "a finding")
         code = finding.get("code")
         label = f"{finding.get('severity', 'error')}" + (f" {code}" if code else "")
         where = f" (line {finding['line']})" if finding.get("line") else ""
         lines.append(f"- {label}{where}: {what[:200]}")
+    if advisory:
+        codes = ", ".join(sorted({str(f["code"]) for f in advisory}))
+        lines.append(
+            f"- {len(advisory)} advisory warning{'s' if len(advisory) != 1 else ''} about the"
+            f" HyperFrames editor, not the video ({codes}): ignore them."
+        )
     return len(errors), len(warnings), lines
 
 

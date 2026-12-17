@@ -1606,12 +1606,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "358ebfa8562aabab208b23355e3b01b4780faf9d0a8067a4814445663ce675b0",
         ),
-        # v10: kenBurns and parallax options spelled out, dur for duration, and slides and
-        # captions own a shot's visibility and the letterbox clearance.
+        # v11: data-shots lists, per-shot transitions with dip and morph, fadeIn, endCard,
+        # lyrics, and a kenBurns that lasts its shot.
         "check_video.tool": (
             "check_video",
-            10,
-            "21115e27b93f40d8b7051e36937b45a218df78eedd7cd7ab4432e81bbab85eb1",
+            11,
+            "9450138d45a3415199011c4ab6f63ea65d8faa07bda72bb3d3dd35e39484f13e",
         ),
         "read_video.tool": (
             "read_video",

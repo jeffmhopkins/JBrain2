@@ -71,6 +71,9 @@ _NARRATION_AIR_S = 1.0
 _PICTURE_EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}
 # What Chromium in the sidecar plays; the other uploadable containers (mkv, mpeg) it does not.
 _CLIP_EXT = {"video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm"}
+# (bytes, sha, media type, bpm hint, sung lines) of a track.
+_Source = tuple[bytes, str, str, float | None, list[dict[str, Any]]]
+
 _AUDIO_EXT = {
     "audio/mpeg": "mp3",
     "audio/wav": "wav",
@@ -227,12 +230,14 @@ def build_video_asset_handlers(
             entry |= {"width": width, "height": height}
         return entry
 
-    async def track_source(raw: str, ctx: ToolContext) -> tuple[bytes, str, str, float | None]:
-        """(bytes, sha, media type, bpm hint) of the audio named by `raw`."""
+    async def track_source(raw: str, ctx: ToolContext) -> _Source:
+        """(bytes, sha, media type, bpm hint, sung lines) of the audio named by `raw`."""
         _not_a_hash(raw)
         row = await music_of(raw, ctx)
+        sung: list[dict[str, Any]] = []
         if row is not None:
             sha, media_type, hint = row.blob_sha256, row.media_type, float(row.bpm)
+            sung = sung_lines(row.lyric_check)
         else:
             info = await attachment_of(raw, ctx)
             if info is None:
@@ -253,7 +258,7 @@ def build_video_asset_handlers(
             raise _Refused(f"Audio {raw} is no longer available on the box.") from None
         if len(data) > MAX_MEDIA_BYTES:
             raise _Refused("The audio file is over 100 MB, too large for a video.")
-        return data, sha, media_type, hint
+        return data, sha, media_type, hint, sung
 
     async def _chat_work(session: AsyncSession, chat: uuid.UUID) -> list[str]:
         """The chat's pages and videos, newest first, as lines: what a later turn, which may
@@ -327,22 +332,25 @@ def build_video_asset_handlers(
             row = await assets.save(session, chat, manifest)
         return _summary(str(row.id), manifest, saved=True)
 
-    async def _track(source: tuple[bytes, str, str, float | None], ctx: ToolContext) -> dict:
-        data, sha, media_type, hint = source
+    async def _track(source: _Source, ctx: ToolContext) -> dict:
+        data, sha, media_type, hint, sung = source
         if ctx.emit_progress is not None:
             ctx.emit_progress(0, 0, None, "Finding the track's beats and bars")
         try:
             analysis = await run_analysis(data, bpm_hint=hint)
         except audio_data.AudioDataError as exc:
             raise _Refused(f"{exc} Try another file (MP3, WAV, M4A, OGG or FLAC).") from None
-        data_sha = await blobs.put(audio_data.to_js(analysis))
-        return {
+        data_sha = await blobs.put(audio_data.to_js(analysis, sung))
+        entry = {
             "name": f"track.{_AUDIO_EXT.get(media_type, 'audio')}",
             "sha256": sha,
             "media_type": media_type,
             **analysis.track_fields(),
             "audio_data_sha256": data_sha,
         }
+        if sung:
+            entry["lyric_lines"] = len(sung)
+        return entry
 
     async def _speak(lines: list[str], ctx: ToolContext) -> list[dict[str, Any]]:
         # Imported here: the api package imports the agent tools at startup.
@@ -539,6 +547,27 @@ def _orientation(width: int, height: int) -> str:
     return "landscape" if width > height else "portrait"
 
 
+def sung_lines(found: dict | None) -> list[dict[str, Any]]:
+    """The lyric check's heard lines, in seconds, for the page's JBFX.lyrics: a line never
+    heard (skipped, or with no times) is left out rather than guessed at."""
+    if not found or found.get("state") != "done":
+        return []
+    out: list[dict[str, Any]] = []
+    for ln in found.get("lines") or []:
+        start, end = ln.get("start_ms"), ln.get("end_ms")
+        if ln.get("status") == "skipped" or not isinstance(start, int) or not isinstance(end, int):
+            continue
+        out.append(
+            {
+                "text": str(ln.get("text") or ""),
+                "section": str(ln.get("section") or ""),
+                "start": round(start / 1000, 3),
+                "end": round(max(end, start) / 1000, 3),
+            }
+        )
+    return out
+
+
 def _clock(seconds: float) -> str:
     whole = round(seconds)
     return f"{whole // 60}:{whole % 60:02d}"
@@ -561,9 +590,11 @@ def _track_line(track: dict[str, Any]) -> str:
         trust = " (which beat starts the bar is a guess; cuts still land every 4 beats)"
     shown = ", ".join(f"{t:.2f}" for t in downbeats[:_BARS_SHOWN])
     more = ", …" if len(downbeats) > _BARS_SHOWN else ""
+    sung = int(track.get("lyric_lines") or 0)
+    lyrics = f" {sung} sung lines are timed for JBFX.lyrics." if sung else ""
     return (
         f"{head}, {bpm:g} BPM, {len(downbeats)} bars, downbeat confidence {confidence:.2f}"
-        f"{trust}; bar every {bar_s:.2f} s; bars at {shown}{more} s."
+        f"{trust}; bar every {bar_s:.2f} s; bars at {shown}{more} s.{lyrics}"
     )
 
 

@@ -120,6 +120,19 @@ _DURATION = (
 )
 
 
+# An element listing pictures by asset name, `data-shots="p1.png p2.png"`, filled with one
+# full-frame shot per name at build time, so a slideshow is one line in the page, not a
+# hand-copied block per picture.
+_SHOTS = re.compile(
+    r"""(<[A-Za-z][\w-]*\b[^>]*?\sdata-shots\s*=\s*(["'])(.*?)\2[^>]*>)""", re.DOTALL
+)
+_SHOT = (
+    '<div class="jbfx-shot" style="position:absolute;inset:0;overflow:hidden">'
+    '<img src="assets/{name}" alt="" style="width:100%;height:100%;object-fit:cover;'
+    'display:block"></div>'
+)
+
+
 class VideoProjectError(ValueError):
     """The page or its assets cannot make a project. The message is fit for Jerv or the card."""
 
@@ -162,6 +175,34 @@ def follow_limit_for(html: str) -> float:
             break
     seconds = min(seconds, SIDECAR_MAX_VIDEO_S)
     return SIDECAR_BASE_S + SIDECAR_S_PER_VIDEO_S * seconds + FOLLOW_MARGIN_S
+
+
+def expand_shots(html: str, manifest: dict[str, Any] | None) -> str:
+    """`html` with every data-shots list filled with its pictures, each name checked against
+    the manifest's pictures so a typo fails the check rather than rendering a blank shot."""
+    pictures = {
+        str(p.get("name")) for p in (manifest or {}).get("pictures") or [] if isinstance(p, dict)
+    }
+
+    def fill(match: re.Match[str]) -> str:
+        names = match.group(3).split()
+        if not names:
+            raise VideoProjectError("a data-shots list names no pictures")
+        unknown = [n for n in names if n not in pictures]
+        if unknown:
+            raise VideoProjectError(
+                "data-shots names " + ", ".join(unknown[:3]) + ", which is not one of the"
+                " video's pictures (use the names video_assets lists, like p1.png)"
+            )
+        return match.group(1) + "".join(_SHOT.format(name=n) for n in names)
+
+    out, n = _SHOTS.subn(fill, html)
+    if n < html.count("data-shots"):
+        raise VideoProjectError(
+            'a data-shots list must be written data-shots="p1.png p2.png", in quotes, on the'
+            " element that holds the shots"
+        )
+    return out
 
 
 def _helper() -> bytes:
@@ -240,6 +281,7 @@ async def check_project(
     """Everything `build_project` would refuse, found without reading an asset: the files the
     project takes from the BlobStore, each stat'd, with their total held under 1 GB."""
     _check_page(html)
+    expand_shots(html, manifest)
     manifest = manifest or {}
     parts: list[_Part] = []
     seen: set[str] = set()
@@ -283,7 +325,7 @@ async def build_project(
             raise VideoProjectError(f"{part.what} is over 100 MB")
         total += len(data)
         files[part.path] = data
-    html, _ = with_track(html, manifest)
+    html, _ = with_track(expand_shots(html, manifest), manifest)
     if manifest and manifest.get("track"):
         files[JB_AUDIO_PATH] = jb_audio if jb_audio is not None else _helper()
         html = inject_audio_scripts(html)
