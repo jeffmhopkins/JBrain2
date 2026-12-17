@@ -1203,7 +1203,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # in the row) so a follow-up turn re-reads/continues it via read_artifact instead of a
         # network re-fetch. Its own AgentSessionRepo (app.state.agent_sessions is built later).
         app.state.tool_artifacts = ToolArtifactRepo(maker, AgentSessionRepo(maker))
-        # Names, notes and keeper marks on a chat's artifacts (migration 0316).
+        # Names, notes and Final / Source marks on a chat's artifacts (migrations 0316, 0320).
         app.state.artifact_labels = ArtifactLabelRepo(maker, AgentSessionRepo(maker))
         # The 24h paywall/bot-wall skip list (docs/archive/DOMAIN_HEALTH_PLAN.md): global SYSTEM
         # reference data (app.blocked_domains), so it needs only the sessionmaker — it reads and

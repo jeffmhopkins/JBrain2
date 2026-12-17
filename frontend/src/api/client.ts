@@ -73,12 +73,26 @@ import type { SdrBands, SpectrumRange } from "../sdrBands";
 import type { SdrRadios } from "../sdrRadios";
 import type { SdrListening, SdrRecordingState, SdrState } from "../sdrSession";
 
-/** A name, note and keeper mark on one of a chat's artifacts (`agent/artifacts.ts` keys). */
+/** Where an artifact stands in the work: a finished piece, an approved part a final was
+ * built from, or (unmarked) a draft. */
+export type ArtifactRole = "" | "final" | "source";
+
+/** A name, note and Final / Source mark on one of a chat's artifacts (`agent/artifacts.ts`
+ * keys). A source's `source_for` is the key of the final it fed. */
 export interface ArtifactLabel {
   key: string;
   name: string;
   note: string;
-  keeper: boolean;
+  role: ArtifactRole;
+  source_for: string;
+}
+
+/** The fields a label change sets; the rest keep their value. */
+export interface ArtifactLabelChange {
+  name?: string;
+  note?: string;
+  role?: ArtifactRole;
+  source_for?: string;
 }
 
 export interface Principal {
@@ -9220,7 +9234,7 @@ export const api = {
     return (await response.json()) as SessionContextView;
   },
 
-  /** The names, notes and keeper marks on this chat's artifacts, keyed as the shelf keys
+  /** The names, notes and Final / Source marks on this chat's artifacts, keyed as the shelf keys
    * them (`agent/artifacts.ts`). Jerv sets them too (`name_artifact`). */
   async listArtifactLabels(sessionId: string): Promise<ArtifactLabel[]> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/artifact-labels`;
@@ -9231,7 +9245,7 @@ export const api = {
    * cleared of everything comes back empty and is gone. */
   async setArtifactLabel(
     sessionId: string,
-    change: { key: string; name?: string; note?: string; keeper?: boolean },
+    change: { key: string } & ArtifactLabelChange,
   ): Promise<ArtifactLabel> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/artifact-labels`;
     return (await (await request(path, jsonInit("PUT", change))).json()) as ArtifactLabel;

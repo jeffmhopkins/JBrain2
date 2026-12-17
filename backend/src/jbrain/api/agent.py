@@ -733,8 +733,8 @@ def get_artifact_labels(request: Request) -> ArtifactLabelRepo:
 async def _artifact_label_blocks(
     request: Request, owner_ctx: SessionContext, session: AgentSessionInfo
 ) -> list[LlmMessage]:
-    """The chat's named, noted and keeper artifacts, re-injected each turn so "use the
-    keeper" finds its id without a search. Nothing when the chat has no labels, so an
+    """The chat's named, noted and marked (final / source) artifacts, re-injected each turn so
+    "use the final" finds its id without a search. Nothing when the chat has no labels, so an
     ordinary chat's prompt is unchanged. Volatile suffix, best-effort, like the block above."""
     repo = get_artifact_labels(request)
     resolved = await repo.session_context(owner_ctx, str(session.id))

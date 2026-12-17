@@ -1419,7 +1419,7 @@ def build_registry(
             # `save_report`, a research plan's last task: files jerv's own report in the
             # library after checking each citation against the pages its tools read.
             **build_report_handlers(maker),
-            # Names, notes and keepers on the chat's artifacts, and the search over them.
+            # Names, notes and Final / Source marks on a chat's artifacts, and their search.
             **build_artifact_label_handlers(
                 ArtifactLabelRepo(maker, AgentSessionRepo(maker)),
                 AgentTranscript(maker, TurnAttachmentRepo(maker, AgentSessionRepo(maker))),

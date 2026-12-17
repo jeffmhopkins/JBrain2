@@ -17310,8 +17310,9 @@ button.small {
   width: 60%;
   height: 60%;
 }
-/* Names, notes and keepers (owner 2026-12-16, mock C "label where you look"): the shelf
-   shows them and filters by them; they are set where a thing is looked at. */
+/* Names, notes and Final / Source marks (owner 2026-12-16, mock C "label where you look";
+   Final and Source 2026-12-17): the shelf shows them and filters by them; they are set where
+   a thing is looked at. */
 .fb-shell .art-find {
   display: flex;
   gap: calc(8px * var(--font-scale));
@@ -17344,6 +17345,11 @@ button.small {
   background: var(--amber-tint);
   color: var(--warn-text);
 }
+.fb-shell .art-find-keep.art-find-source.on {
+  border-color: color-mix(in srgb, var(--violet) 45%, transparent);
+  background: var(--violet-tint);
+  color: var(--violet);
+}
 /* A named picture's name over a scrim at its foot, as a video's title sits. */
 .fb-shell .art-tile-name {
   position: absolute;
@@ -17360,7 +17366,8 @@ button.small {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Amber fill with dark ink, as every amber badge: the keeper reads at a glance. */
+/* Amber fill with dark ink, as every amber badge: a final reads at a glance. A source wears
+   the same badge in violet, a part of the work rather than the result. */
 .fb-shell .art-tile-star {
   position: absolute;
   right: calc(5px * var(--font-scale));
@@ -17381,6 +17388,11 @@ button.small {
 .fb-shell .art-tile-star.art-tile-star-card {
   top: auto;
   bottom: calc(8px * var(--font-scale));
+}
+.fb-shell .art-tile-star.art-tile-source {
+  background: var(--violet);
+  color: #fff;
+  font-size: calc(10px * var(--font-scale));
 }
 .art-label {
   display: flex;
@@ -17455,6 +17467,28 @@ button.small {
   background: var(--amber);
   color: #0e0f11;
   font-weight: 600;
+}
+.art-label .art-label-pill.art-label-source {
+  border-color: var(--violet);
+  background: var(--violet);
+  color: #fff;
+  font-weight: 600;
+}
+.art-label-for {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.art-label-viewer .art-label-for {
+  color: #c9ccd1;
+}
+.art-label-in.art-label-select {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  font-size: var(--fs-secondary);
 }
 .art-label .art-label-pill.art-label-save {
   border-color: var(--green);
