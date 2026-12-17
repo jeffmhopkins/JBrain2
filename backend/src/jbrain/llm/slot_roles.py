@@ -258,6 +258,20 @@ QWEN4_POOL: Final = dataclasses.replace(
     ),
 )
 
+# Qwen4 on the Gufo engine (GUFO_ENGINE_PLAN §4 "Pool shape"): the same roles and caps over
+# fourteen sessions, but a pool Gufo shares by demand-mapped pages rather than llama.cpp's
+# allocated cells, so its size is an owner choice among three (§3: with the weights it is one of
+# the two largest costs on the box). Its per-request context (1M) is kept apart from the pool
+# size: an unsaved pool is priced at `n_ctx`, never at the context window
+# (`LocalModel.default_window`).
+GUFO_QWEN4_POOL_CELLS: Final = (1_048_576, 1_572_864, 2_097_152)
+GUFO_QWEN4_POOL: Final = dataclasses.replace(
+    QWEN4_POOL,
+    cell_choices=GUFO_QWEN4_POOL_CELLS,
+    trial_cells=(),
+    slot_choices=(),
+)
+
 # The role a task lands in when its caller names none. `agent.turn` defaults to the interactive
 # slot: the chat is its one caller that cannot name itself (the AgentLoop default), so every
 # background caller must pass its own role, or it evicts jerv's prefix.

@@ -21,7 +21,9 @@ def _services() -> dict:
 
 def test_each_engine_is_the_service_the_engine_module_names() -> None:
     services = _services()
-    for name in engine.ENGINES:
+    # Every engine a switch can start; Gufo's service arrives with the rest of its wave, and
+    # it is unselectable until then (GUFO_ENGINE_PLAN G2).
+    for name in engine.SELECTABLE:
         assert engine.SERVICE[name] in services, name
 
 
