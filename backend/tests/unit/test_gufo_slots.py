@@ -14,6 +14,8 @@ from typing import Any
 import httpx
 import pytest
 
+from jbrain.coder import llm_route as coder_route
+from jbrain.growbot import prefix as growbot_prefix
 from jbrain.llm import (
     FakeLlmClient,
     LlmRouter,
@@ -26,8 +28,8 @@ from jbrain.llm import (
 )
 from jbrain.llm.kv_pool_guard import KvPoolGuard
 from jbrain.llm.local_gateway import LocalGatewayClient, LocalGatewayError
-from jbrain.llm.openai_slot_fit import strip_client_overrides
-from jbrain.llm.slot_roles import SlotCapError, SlotRole
+from jbrain.llm.openai_slot_fit import pinned_request, strip_client_overrides
+from jbrain.llm.slot_roles import WARM_ROLE, SlotCapError, SlotRole
 from tests.unit.streamed import whole_answer
 
 GUFO = local_catalog.GUFO_QWEN4_ID
@@ -207,3 +209,67 @@ async def test_the_router_still_holds_the_role_cap_on_gufo() -> None:
             "agent.turn", system="s", messages=[UserMessage(huge)], slot_role=SlotRole.INTERACTIVE
         )
     assert fake.converse_calls == []
+
+
+async def test_a_watched_gufo_turn_keeps_the_base_budget_with_no_tender() -> None:
+    fake = FakeLlmClient()
+    router = LlmRouter(
+        {"local": fake},
+        {"agent.turn": ("local", _served(GUFO))},
+        pool_guard=_untouchable_guard(),
+        slot_placer=_NoPlacer(),  # type: ignore[arg-type]
+    )
+    await router.converse(
+        "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384, fill_slot=True
+    )
+    assert fake.converse_calls[0]["max_tokens"] == 16_384
+
+
+# --- the shared relay, the gateway's own pins, growbot -------------------------------------
+
+
+async def test_a_relayed_gufo_request_is_never_placed_or_pinned() -> None:
+    payload: dict[str, Any] = {"model": _served(GUFO), "messages": []}
+    async with pinned_request(
+        _untouchable_guard(),
+        _served(GUFO),
+        payload,
+        100,
+        SlotRole.INTERACTIVE,
+        placer=_NoPlacer(),  # type: ignore[arg-type]
+        key="k",
+    ) as slot:
+        assert slot is None
+    assert "id_slot" not in payload
+
+
+async def test_the_gateway_picks_no_slot_for_a_gufo_warm_or_probe() -> None:
+    def handle(req: httpx.Request) -> httpx.Response:
+        raise AssertionError("gufo's slots are never read to pick one")
+
+    gw = LocalGatewayClient("http://gw:8080/v1", transport=httpx.MockTransport(handle))
+    gw.set_slot_picker(lambda model, role: 0)
+    assert await gw.slot_for(_served(GUFO), WARM_ROLE) is None
+
+
+def test_growbot_keeps_no_creature_slot_on_gufo() -> None:
+    assert not growbot_prefix.pooled(_served(GUFO))
+    assert growbot_prefix.pooled(_served(Q8E))
+
+
+def test_the_coder_scrub_keeps_only_the_standard_usage_counts() -> None:
+    chunk: dict[str, Any] = {
+        "usage": {
+            "prompt_tokens": 10,
+            "completion_tokens": 2,
+            "total_tokens": 12,
+            "cached_tokens": 9,
+            "prompt_tokens_details": {"cached_tokens": 9},
+            "cache_hit": True,
+        },
+        "timings": {"cache_n": 9},
+    }
+    out: dict[str, Any] = {}
+    coder_route.scrub(chunk, out)
+    assert chunk == {"usage": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12}}
+    assert out == {"cached_tokens": 9, "prompt_tokens": 10, "completion_tokens": 2}

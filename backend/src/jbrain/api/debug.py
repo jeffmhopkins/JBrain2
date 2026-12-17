@@ -5340,6 +5340,12 @@ async def slot_probe(
             status_code=400, detail=f"several models resident ({', '.join(resident)}); name one"
         )
     request.state.debug_detail = f"slot probe {served} ({engine})"
+    if not local_catalog.pins_slots(served):
+        raise HTTPException(
+            status_code=409,
+            detail=f"{served} has no slots to save or restore (its engine "
+            "floats sessions and keeps its own prefix cache)",
+        )
     try:
         n_slots = len(await gateway.slots(served))
     except LocalGatewayError as exc:

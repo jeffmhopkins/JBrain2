@@ -1399,11 +1399,13 @@ class LlmRouter:
         # to press Stop, and a fixed cap only cut a long think off with no answer. A plan step
         # the owner has open is watched too (`owner_watching`), though it runs in the scheduled
         # slot: the base cap cut one off inside a 16k-token tool call (2026-12-17). Only through
-        # the guard, which tends a placed call's room as it grows.
+        # the guard, which tends a placed call's room as it grows: an unpinned call (Gufo's
+        # are all unpinned) has no tender, so it keeps the base stop point.
         if (
             fill_slot
             and (role is SlotRole.INTERACTIVE or owner_watching)
             and self._pool_guard is not None
+            and local_catalog.pins_slots(model)
         ):
             max_tokens = max(max_tokens, min(pool.cap(role) - prompt_tokens, FILL_SLOT_MAX_TOKENS))
         if self._pool_guard is None or not local_catalog.pins_slots(model):
@@ -1412,7 +1414,7 @@ class LlmRouter:
             admission = slot_roles.admit(
                 pool, role, prompt_tokens=prompt_tokens, max_tokens=max_tokens
             )
-            yield (slot if local_catalog.pins_slots(model) else None), admission.max_tokens
+            yield slot, admission.max_tokens
             return
         # The owner is watching the interactive turn; it gives up on a full pool far sooner
         # than a background job, which the worker defers and retries anyway.

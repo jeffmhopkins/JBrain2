@@ -253,7 +253,7 @@ Paths are under `backend/src/jbrain` unless shown otherwise; `app.py`, `gateway.
 | Slot work | `llm/kv_prefix.py` `_eligible` (gates on catalog restore flags); `warm_keeper.py` (gates on `pool_of`, then a slot-pinned prime and `restore_if_lost`); the F4 conversation save; `kv_pool_guard.py` and its erase; `slot_probe.py`; `growbot/prefix.py` `pooled()` | All gated on `pins_slots`, so nothing calls slot save, restore or erase on Gufo; the keeper keeps the sole model loaded and keeps priming jerv's prefix without `id_slot` (which seeds Gufo's own prefix cache), and drops the slot-pinned prime, `restore_if_lost`, and per-slot role tending. A test asserts no `/slots/{id}?action=` request reaches a gufo entry |
 | Role caps | `slot_roles.admit` under a pool | Unchanged, and the gateway also refuses a prompt above `/props` `max_prompt_tokens` before sending it |
 | Request fields | Effort via `chat_template_kwargs` (`apply_local_reasoning`, with `QWEN4_EFFORT_LEVELS`), `preserve_thinking`, `reasoning_budget_tokens`, `response_format` json_schema strict; samplers `top_k`, `min_p`, `presence_penalty`, `frequency_penalty`, `repeat_penalty` (`openai_compat.py`) | Gufo reads the reasoning fields (`gufo:src/protocol/chat_request/src/reasoning.rs`); its levels are low / high / xhigh and off, which `QWEN4_EFFORT_LEVELS` already sends, and it refuses a request whose top-level `reasoning_effort` and template-kwargs effort disagree, so only one is ever sent (a test). It documents these samplers; `reasoning_budget_message` is ignored, so it is not sent. G0 and the G3 probe send each sampler to confirm none is refused |
-| Relayed client payloads | `external_llm`, `jcode_llm`, `growbot_llm` pass client fields through; `openai_slot_fit.strip_client_overrides` removes only `id_slot`, `slot_id`, `n_predict`, `n`, `n_cmpl` | On gufo the relays also strip the fields Gufo rejects (§1), so a client's `logit_bias` is dropped rather than failing the call; the G3 probe covers a relayed request |
+| Relayed client payloads | `external_llm`, `jcode_llm`, `growbot_llm` pass client fields through; `openai_slot_fit.strip_client_overrides` removes only `id_slot`, `slot_id`, `n_predict`, `n`, `n_cmpl` | On gufo the relays also strip the fields Gufo rejects (§1), so a client's `logit_bias` is dropped rather than failing the call; the G3 probe covers a relayed request. G2 strips the per-request speculation fields and a top-level effort beside the template's; the rest of the list lands in G3, best as an allowlist, and G3 also confirms Gufo takes no field that names a session or cache entry |
 | Errors | `llm/retry.py` retries 429 and every status ≥ 500 | On gufo: retry 429 and 503 `memory_pressure` / `insufficient_memory` / loading with backoff; never retry 507 `insufficient_memory_permanent` or 413; treat 503 `device_lost` as the engine down, retried only once llama-swap has restarted it |
 | Load readiness | `local_gateway` treats a model as loaded once `GET /upstream/{model}/health` answers | Gufo's `/health` only says the process is alive; on gufo the probe reads `/ready` |
 | `/slots` and template readers | The switch's drain (`engine_switch.py` reads `is_processing`), `prefill_meter.py` (`id_task`), router `_prompt_reader` (by `id_slot`), `slot_map` busy reads, `agent/context_view.py` slot fill, `api/ops.py` warmup, `api/llm_settings.py` speculation flag; jcode's `coder/llm_route.py` sizes every prompt with `/apply-template` first | G0 checks Gufo's `/slots` returns each field these read (the drain is the switch's safety check) and that Gufo's `POST /apply-template` answers as llama-server's does |
@@ -388,6 +388,15 @@ parses, a tool call round-trips (also with thinking off and no "No explanation."
 ingest, research and jcode complete on Gufo with no 4xx in the gateway log, and, with the pool
 at 2M with the 16 GiB cache on q8_0 K/V (and, only if G1 left the engine on F16, at 1M and then
 1.5M with an 8 GiB cache), a klein render beside a long chat fails neither and Gufo logs no `queue_budget_exceeded` (the result settles §3's estimate).
+
+*Open: the Coder sandbox shares Gufo's prefix cache.* On llama-server a jcode call is pinned to
+a slot of its own and never sent unpinned. On Gufo every call floats, and Gufo restores the
+longest matching prefix into any session, so a hostile sandbox could time its first chunk to
+test whether a guessed prefix (jerv's system prompt and a guessed turn) is cached. The route
+already strips `timings` and every `usage` field but the three standard counts, which hides the
+cache numbers but not the wall clock. G3 checks whether Gufo has a per-request cache namespace
+to set on Coder calls; if it has none, the owner decides whether Coder runs on Gufo before the
+engine becomes selectable.
 
 ### G4 — Cache and Ops ◻️
 `--cache-ram-bytes` and `--cache-disk-bytes` as owner settings (the disk one reuses the F4

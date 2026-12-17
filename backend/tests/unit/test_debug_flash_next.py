@@ -1563,3 +1563,16 @@ def test_the_probe_never_defaults_to_a_warm_slot(monkeypatch: pytest.MonkeyPatch
     # A server on another layout, or a model without a pool: the last two.
     assert slot_probe.default_slots("qwen3.8-flash-next", 20) == (18, 19)
     assert slot_probe.default_slots("gpt-oss-120b", 4) == (2, 3)
+
+
+def test_slot_probe_refuses_an_engine_that_pins_no_slots(
+    box: tuple[TestClient, str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Gufo: its sessions float, so there is no slot to save, restore or erase.
+    client, key, _ = box
+    upstream = _Upstream()
+    monkeypatch.setattr(debug, "_UPSTREAM_TRANSPORT", httpx.MockTransport(upstream))
+    monkeypatch.setattr(debug.local_catalog, "pins_slots", lambda served: False)
+    resp = _probe(client, key)
+    assert resp.status_code == 409 and "no slots" in resp.json()["detail"]
+    assert upstream.calls == []
