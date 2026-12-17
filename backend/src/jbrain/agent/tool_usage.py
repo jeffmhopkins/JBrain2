@@ -3,9 +3,12 @@
 Two catalog decisions need this and nothing else gives it: which tools stay fully loaded on
 every turn (the hot core, `docs/plans/TOOL_CATALOG_PLAN.md`) and which tools nobody reaches
 for (candidates to merge or cut). A tool call is a `run_steps` row of kind `tool`; the
-persona is its session's `agent`. What a turn was OFFERED comes from the run's `call_stamp`,
-which records the persona's allowlist, so a tool that is allowlisted but never called shows up
-as such rather than as a missing row.
+persona is its session's `agent`. What a turn LISTED comes from the run's `call_stamp`, which
+records the persona's allowlist, so a tool that is allowlisted but never called shows up as such
+rather than as a missing row. The allowlist is wider than what the model was sent: a turn hides
+tools behind runtime gates (on-request tools, the vision and video swaps) and a box without the
+radio, music or video service never registers theirs. So zero calls against many listed turns is
+a lead to check, not proof that a tool was offered and passed over.
 
 Counts and names only: no arguments or results are read, so a firewalled conversation
 contributes the same thing as any other, a number.
@@ -29,7 +32,7 @@ _CALLS = text(
     " JOIN app.runs r ON r.id = st.run_id"
     " JOIN app.agent_sessions s ON s.id = r.session_id"
     " WHERE st.kind = 'tool'"
-    "   AND st.at >= now() - make_interval(days => :days)"
+    "   AND r.started_at >= now() - make_interval(days => :days)"
     "   AND (cast(:persona AS text) IS NULL OR s.agent = :persona)"
     " GROUP BY s.agent, st.name"
 )
@@ -63,8 +66,8 @@ class ToolUsage:
     failed: int
     sessions: int
     last_at: datetime | None
-    # Turns whose stamp listed this tool; None when the persona has no fixed list.
-    offered_turns: int | None
+    # Turns whose stamped allowlist named this tool; None when the persona has no fixed list.
+    listed_turns: int | None
 
 
 @dataclass(frozen=True)
@@ -104,7 +107,7 @@ async def tool_usage(
                 failed=int(hit["failed"]) if hit else 0,
                 sessions=int(hit["sessions"]) if hit else 0,
                 last_at=hit["last_at"] if hit else None,
-                offered_turns=offered.get(key, 0 if persona_name in listed_personas else None),
+                listed_turns=offered.get(key, 0 if persona_name in listed_personas else None),
             )
         )
     rows.sort(key=lambda r: (r.persona, -r.calls, r.tool))

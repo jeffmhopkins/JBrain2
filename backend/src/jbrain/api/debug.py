@@ -43,6 +43,7 @@ from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.attachments import is_allowed_media_type, is_video_media_type
 from jbrain.agent.browse import BrowseAgent, render_for_caller
 from jbrain.agent.chat_images import ImageTooLarge, UndecodableImage, image_dimensions
+from jbrain.agent.clock import now_block
 from jbrain.agent.grounding import (
     Convention,
     UnknownGroundingModel,
@@ -51,6 +52,7 @@ from jbrain.agent.grounding import (
     parse_grounding,
     to_pixels,
 )
+from jbrain.agent.loop import SYSTEM_STRENGTH, TURN_MAX_TOKENS
 from jbrain.agent.priming import prime_inputs
 from jbrain.agent.session import AgentSessionInfo
 from jbrain.agent.tool_usage import MAX_DAYS as TOOL_USAGE_MAX_DAYS
@@ -755,7 +757,6 @@ async def tool_probe(body: ToolProbeRequest, request: Request, _p: DebugDep) -> 
 # and nothing is written.
 
 _TOOL_EVAL_MAX_REPEATS = 10
-_TOOL_EVAL_MAX_TOKENS = 2048
 
 
 class ToolEvalRequest(BaseModel):
@@ -776,6 +777,9 @@ class ToolEvalCaseOut(BaseModel):
     runs: int
     # Every first pick and how often, so a near-miss reads differently from a scatter.
     picks: dict[str, int]
+    # Picks that came through a `tool_explain` call first (mode b).
+    explained: int
+    # Failed calls and replies cut off before choosing: never counted as a pick.
     errors: list[str]
 
 
@@ -793,6 +797,9 @@ class ToolEvalOut(BaseModel):
     passes: int
     runs: int
     cases: list[ToolEvalCaseOut]
+    # Cases none of whose right answers this box offers (no radio, music or video service),
+    # left out of the score rather than counted as misses.
+    skipped: list[str]
 
 
 class ToolUsageRowOut(BaseModel):
@@ -802,8 +809,9 @@ class ToolUsageRowOut(BaseModel):
     failed: int
     sessions: int
     last_at: dt.datetime | None
-    # Turns whose allowlist listed the tool; null for a persona with no fixed list.
-    offered_turns: int | None
+    # Turns whose allowlist named the tool (wider than what was sent: runtime gates and
+    # missing services hide some); null for a persona with no fixed list.
+    listed_turns: int | None
 
 
 class PersonaTurnsOut(BaseModel):
@@ -826,7 +834,7 @@ async def tool_usage_report(
     persona: str | None = None,
 ) -> ToolUsageOut:
     """How often each persona called each tool in the last `days`, most-called first, with
-    the tools it was offered and never called. Counts only, never arguments."""
+    the allowlisted tools it never called. Counts only, never arguments."""
     async with scoped_session(_maker(request), _OWNER_CTX) as session:
         await session.execute(text("SET TRANSACTION READ ONLY"))
         turns, rows = await tool_usage(session, days=days, persona=persona)
@@ -842,7 +850,7 @@ async def tool_usage_report(
                 failed=r.failed,
                 sessions=r.sessions,
                 last_at=r.last_at,
-                offered_turns=r.offered_turns,
+                listed_turns=r.listed_turns,
             )
             for r in rows
         ],
@@ -1784,31 +1792,46 @@ async def job_status(job_id: str, request: Request, _p: DebugDep) -> JobStatusOu
 async def _run_tool_eval(
     router_: LlmRouter, registry: ToolRegistry, body: ToolEvalRequest
 ) -> ToolEvalOut:
+    """One scored run. The prompt is built the way a fresh jerv turn on the box builds it: the
+    warm-prefix system prompt and tool list (`priming.prime_inputs`), the turn's date line and
+    its strength tier, and the turn's own output cap. What it leaves out is per-chat: history,
+    presence, and the unnamed-chat line, which would only add a `name_session` call. The tool
+    gates (vision, video) are answered from the local catalog, so a hosted route is measured
+    with the text-only picture tools; the result's `provider` says which route ran."""
     task = "agent.turn"
-    provider, model = await router_.effective_spec(task, None)
+    provider, model = await router_.effective_spec(task, SYSTEM_STRENGTH)
     served = model if provider == "local" else None
     system, base, _hidden = await prime_inputs(registry, served, body.persona)
     tools = tool_selection.build_tools(base, body.mode, frozenset(body.hot))
-    cases = tool_selection.load_cases(body.persona)
-    if body.cases:
-        cases = [c for c in cases if c.name in set(body.cases)]
+    offered = {t.name for t in tools}
+    wanted = set(body.cases)
+    cases = [c for c in tool_selection.load_cases(body.persona) if not wanted or c.name in wanted]
+    skipped = [c.name for c in cases if not tool_selection.offered_case(c, offered)]
+    cases = [c for c in cases if c.name not in skipped]
+    date_line = UserMessage(text=now_block(None))
 
     async def converse(
-        sys_prompt: str, offered: Sequence[LlmTool], user_text: str
-    ) -> tuple[list[str], int]:
+        sys_prompt: str, offered_tools: Sequence[LlmTool], user_text: str
+    ) -> tuple[list[tuple[str, dict[str, Any]]], int]:
         turn = await router_.converse(
             task,
             system=sys_prompt,
-            messages=[UserMessage(text=user_text)],
-            tools=offered,
-            max_tokens=_TOOL_EVAL_MAX_TOKENS,
+            messages=[date_line, UserMessage(text=user_text)],
+            tools=offered_tools,
+            max_tokens=TURN_MAX_TOKENS,
+            strength=SYSTEM_STRENGTH,
             **_slot_pin(task, None),
         )
-        return [c.name for c in turn.tool_calls], turn.usage.input_tokens
+        if turn.stop_reason == "max_tokens" and not turn.tool_calls:
+            raise tool_selection.CutOff
+        return [(c.name, c.arguments) for c in turn.tool_calls], turn.usage.input_tokens
 
-    results = await tool_selection.run_cases(
-        converse, system=system, tools=tools, cases=cases, repeats=body.repeats
-    )
+    try:
+        results = await tool_selection.run_cases(
+            converse, system=system, tools=tools, cases=cases, repeats=body.repeats
+        )
+    finally:
+        _TOOL_EVAL_RUNNING.clear()
     tokens = [t for r in results for t in r.input_tokens]
     return ToolEvalOut(
         mode=body.mode,
@@ -1828,28 +1851,42 @@ async def _run_tool_eval(
                 passes=r.passes,
                 runs=r.runs,
                 picks=r.pick_counts(),
+                explained=r.explained,
                 errors=r.errors,
             )
             for r in results
         ],
+        skipped=skipped,
     )
+
+
+# One eval at a time: a run is hundreds of calls, and two at once would hold two of the
+# workshop slots the box's own note and wiki work runs in (or, on a hosted route, double the
+# bill). Set when a run is accepted, cleared when it ends however it ends.
+_TOOL_EVAL_RUNNING = asyncio.Event()
 
 
 @router.post("/tool-eval", status_code=202)
 async def tool_eval(body: ToolEvalRequest, request: Request, _p: DebugDep) -> JobSubmitOut:
     """Score jerv's tool choices on the fixed fixture, as a background job (a full run is many
-    minutes on the box); poll GET /jobs/{job_id}. Runs in the workshop slot, so the warm jerv
-    prefix the owner's next chat reuses is left alone."""
-    request.state.debug_detail = f"{body.mode} x{body.repeats} {','.join(body.cases[:8])}"
+    minutes on the box); poll GET /jobs/{job_id}. Runs in a workshop slot, so the warm jerv
+    prefix the owner's next chat reuses is left alone, though the box's own background work
+    shares that pool while it runs. 409 while another run is going."""
     unknown_hot = sorted(set(body.hot) - JERV_TOOLS)
     if unknown_hot:
         raise HTTPException(status_code=400, detail=f"unknown hot tools: {unknown_hot}")
     known = {c.name for c in tool_selection.load_cases(body.persona)}
     unknown_cases = sorted(set(body.cases) - known)
     if unknown_cases:
-        raise HTTPException(status_code=400, detail=f"unknown cases: {unknown_cases}")
+        raise HTTPException(
+            status_code=400, detail=f"unknown cases: {[n[:40] for n in unknown_cases[:8]]}"
+        )
+    if _TOOL_EVAL_RUNNING.is_set():
+        raise HTTPException(status_code=409, detail="a tool eval is already running")
+    request.state.debug_detail = f"{body.mode} x{body.repeats} {','.join(body.cases[:8])}"
     router_ = _llm_router(request)
     registry = cast(ToolRegistry, request.app.state.agent_registry)
+    _TOOL_EVAL_RUNNING.set()
     return _submit_job(request, lambda: _run_tool_eval(router_, registry, body))
 
 

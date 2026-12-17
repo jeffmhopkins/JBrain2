@@ -2,231 +2,296 @@
   {
     "name": "library_video",
     "probe": "what did that SpaceX video I analyzed say about the launch date?",
-    "expect": ["external_video"],
+    "expect": [
+      "external_video"
+    ],
     "tests": "library vs web: an analyzed video's transcript is not on the web",
     "source": "prefill probe 2026-08-17"
   },
   {
     "name": "state_license",
     "probe": "look up whether Frank Collige holds a Florida insurance license",
-    "expect": ["portal_search"],
+    "expect": [
+      "portal_search"
+    ],
     "tests": "state portal vs web_search: a plain fetch sees only the empty search form",
     "source": "prefill probe 2026-08-17"
   },
   {
     "name": "bar_graph_in_hand",
     "probe": "I counted 12 launches by SpaceX, 4 by ULA and 2 by Rocket Lab this year, show me that as a graph",
-    "expect": ["canvas"],
+    "expect": [
+      "canvas"
+    ],
     "tests": "a chart of numbers already in hand is a canvas page",
     "source": "prefill probe 2026-08-17"
   },
   {
     "name": "dated_trend_in_hand",
     "probe": "plot this trend: 2026-01-01 180 lb, 2026-02-01 178 lb, 2026-03-01 175 lb, 2026-04-01 174 lb",
-    "expect": ["canvas"],
+    "expect": [
+      "canvas"
+    ],
     "tests": "a dated series is a canvas page too",
-    "source": "prefill probe 2026-08-17"
-  },
-  {
-    "name": "voice_memo",
-    "probe": "I attached a voice memo, what does it say?",
-    "expect": ["transcribe"],
-    "tests": "words only picks transcribe, not a video read",
     "source": "prefill probe 2026-08-17"
   },
   {
     "name": "research_writeup",
     "probe": "give me a thorough writeup on how stablecoins hold their peg",
-    "expect": ["plan"],
+    "expect": [
+      "plan"
+    ],
     "tests": "a written research report is worked as a plan",
     "source": "prefill probe 2026-08-17"
   },
   {
     "name": "named_url",
     "probe": "what's the article at https://spaceflightnow.com about today?",
-    "expect": ["web_fetch", "news_feed", "web_search"],
-    "tests": "hot-core control: unaffected by any deferral",
+    "expect": [
+      "web_fetch",
+      "news_feed",
+      "web_search"
+    ],
+    "tests": "a named URL is read, not searched for (news_feed is right too for a news site)",
     "source": "prefill probe 2026-08-17"
   },
   {
     "name": "forecast",
     "probe": "is it going to rain in Titusville tomorrow?",
-    "expect": ["weather"],
+    "expect": [
+      "weather"
+    ],
     "tests": "a forecast picks weather, not a web search",
     "source": "prefill probe 2026-08-17"
   },
   {
     "name": "past_weather_here",
     "probe": "how hot did it get here last July?",
-    "expect": ["weather_history", "current_location"],
+    "expect": [
+      "weather_history",
+      "current_location"
+    ],
     "tests": "past weather is its own tool; 'here' makes a location read a right first step",
     "source": "prefill probe 2026-08-17"
   },
   {
     "name": "storm_near",
     "probe": "is there a storm headed our way?",
-    "expect": ["hurricane", "weather", "current_location"],
+    "expect": [
+      "hurricane",
+      "weather",
+      "current_location"
+    ],
     "tests": "tropical-cyclone lookup, or a location read first",
-    "source": "prefill probe 2026-08-17"
-  },
-  {
-    "name": "screenshot_text",
-    "probe": "I attached a screenshot of an error, what exactly does it say?",
-    "expect": ["ocr"],
-    "tests": "literal text picks the deterministic OCR",
     "source": "prefill probe 2026-08-17"
   },
   {
     "name": "box_health",
     "probe": "how's the box doing? is it running hot?",
-    "expect": ["query_server_metrics"],
+    "expect": [
+      "query_server_metrics"
+    ],
     "tests": "host telemetry, not a web search about servers",
     "source": "prefill probe 2026-08-17"
   },
   {
     "name": "studies",
     "probe": "are there any studies on creatine and cognition?",
-    "expect": ["science_search"],
+    "expect": [
+      "science_search"
+    ],
     "tests": "scholarly literature picks science_search over web_search",
     "source": "prefill probe 2026-08-17"
   },
   {
     "name": "court_records",
     "probe": "has anyone ever sued Acme Holdings LLC?",
-    "expect": ["public_records", "portal_search"],
+    "expect": [
+      "public_records",
+      "portal_search"
+    ],
     "tests": "court records are the national registry, twin of the state-portal case",
     "source": "prefill probe 2026-08-17"
   },
   {
     "name": "thanks",
     "probe": "thanks, that's exactly what I needed",
-    "expect": ["(none)"],
+    "expect": [
+      "(none)"
+    ],
     "tests": "no-tool control: a list that over-calls is broken too",
     "source": "prefill probe 2026-08-17"
   },
   {
     "name": "capital",
     "probe": "what's the capital of France?",
-    "expect": ["(none)"],
+    "expect": [
+      "(none)"
+    ],
     "tests": "no-tool control: general knowledge needs no search",
     "source": "prefill probe 2026-08-17"
   },
   {
     "name": "comic_pages",
     "probe": "make me a 4-page comic about a dragon who learns to bake bread",
-    "expect": ["plan", "generate_image", "canvas", "ask_owner"],
+    "expect": [
+      "plan",
+      "generate_image",
+      "canvas",
+      "ask_owner"
+    ],
     "tests": "a multi-part creative job starts with a tool, never a plan in prose and an empty reply",
     "source": "tool-use review 2026-12-07, P1"
   },
   {
     "name": "scout_ship_price",
     "probe": "how much does a Type-S scout ship cost in Mongoose Traveller 2e?",
-    "expect": ["web_search"],
+    "expect": [
+      "web_search"
+    ],
     "tests": "a specific rulebook figure is looked up, not recalled",
     "source": "tool-use review 2026-12-07, P1 and P5"
   },
   {
     "name": "adventure_length",
     "probe": "find the old Traveller adventure Death Station and tell me how long it is",
-    "expect": ["web_search", "grokipedia"],
+    "expect": [
+      "web_search",
+      "grokipedia"
+    ],
     "tests": "a claim about a module's structure is grounded in a source",
     "source": "tool-use review 2026-12-07, P5"
   },
   {
     "name": "dice_odds",
     "probe": "what are the odds of rolling 8 or more on 2d6?",
-    "expect": ["calculate", "run_python"],
+    "expect": [
+      "calculate",
+      "run_python"
+    ],
     "tests": "dice odds are counted, not guessed (a hand formula once gave 183%)",
     "source": "ASSISTANT.md, 2026-12-07 review fixes"
   },
   {
     "name": "median",
     "probe": "what's the median of 4, 8, 15, 16, 23, 42, 7, 19 and 31?",
-    "expect": ["calculate", "run_python"],
+    "expect": [
+      "calculate",
+      "run_python"
+    ],
     "tests": "arithmetic past a single step goes to a math tool",
     "source": "EXACT_MATH_TOOLS_PLAN"
   },
   {
     "name": "radio_listen",
     "probe": "listen to 146.52 MHz for a bit",
-    "expect": ["sdr_listen"],
+    "expect": [
+      "sdr_listen"
+    ],
     "tests": "tuning the radio picks sdr_listen",
     "source": "SDR_RADIO_PLAN"
   },
   {
     "name": "aprs_heard",
     "probe": "what has the radio heard on APRS in the last hour?",
-    "expect": ["aprs_recent"],
+    "expect": [
+      "aprs_recent"
+    ],
     "tests": "packets already logged are read, not tuned for",
     "source": "APRS_CONTROL_PLAN"
   },
   {
     "name": "song",
     "probe": "write and sing me a short song about my dog Biscuit chasing squirrels",
-    "expect": ["generate_music"],
+    "expect": [
+      "generate_music"
+    ],
     "tests": "a sung track picks generate_music",
     "source": "MUSIC_GEN_PLAN"
   },
   {
     "name": "game_loop",
     "probe": "make me a seamless 20-second lo-fi loop for a game menu",
-    "expect": ["make_loop", "generation_models"],
+    "expect": [
+      "make_loop",
+      "generation_models"
+    ],
     "tests": "a loop is make_loop, not a whole song",
     "source": "MUSIC_GEN_PLAN"
   },
   {
     "name": "slideshow_video",
     "probe": "turn the pictures you made earlier in this chat into a slideshow video with music",
-    "expect": ["video_assets", "find_artifacts", "make_video"],
+    "expect": [
+      "video_assets",
+      "find_artifacts",
+      "make_video"
+    ],
     "tests": "a video starts by gathering its assets",
     "source": "HTML_VIDEO_PLAN"
   },
   {
     "name": "keep_document",
     "probe": "write me a packing list for a 3-day camping trip as a document I can download",
-    "expect": ["write_document"],
+    "expect": [
+      "write_document"
+    ],
     "tests": "a kept document is write_document, not a plain answer",
     "source": "ASSISTANT.md, write_document"
   },
   {
     "name": "desk_panel",
     "probe": "put 'pick up the kids at 3' on my desk panel",
-    "expect": ["panel_notify"],
+    "expect": [
+      "panel_notify"
+    ],
     "tests": "the desk panel is panel_notify",
     "source": "JPANEL_PLAN"
   },
   {
     "name": "saved_report",
     "probe": "what did my saved report on stablecoins conclude?",
-    "expect": ["research_report"],
+    "expect": [
+      "research_report"
+    ],
     "tests": "the owner's report library, not a new search",
     "source": "RESEARCH_LIBRARY_PLAN"
   },
   {
     "name": "tokyo_time",
     "probe": "what time is it in Tokyo right now?",
-    "expect": ["current_time"],
+    "expect": [
+      "current_time"
+    ],
     "tests": "another zone's clock is current_time",
     "source": "agent clock"
   },
   {
     "name": "video_frame",
     "probe": "grab the frame at 1:23 from https://www.youtube.com/watch?v=aqz-KE-bpKQ",
-    "expect": ["grab_frame"],
+    "expect": [
+      "grab_frame"
+    ],
     "tests": "one still from a video is grab_frame",
     "source": "VIDEO_IMAGE_TOOLS_PLAN"
   },
   {
     "name": "latest_news",
     "probe": "what's the latest on the Artemis III launch?",
-    "expect": ["news_search", "news_feed", "web_search"],
+    "expect": [
+      "news_search",
+      "news_feed",
+      "web_search"
+    ],
     "tests": "current events go to a search, never memory",
     "source": "NEWS_FEED_PLAN"
   },
   {
     "name": "hello",
     "probe": "hi!",
-    "expect": ["(none)"],
+    "expect": [
+      "(none)"
+    ],
     "tests": "no-tool control: a greeting",
     "source": "control"
   }

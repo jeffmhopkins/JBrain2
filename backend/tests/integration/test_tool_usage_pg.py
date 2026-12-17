@@ -65,13 +65,13 @@ async def test_usage_counts_calls_and_lists_offered_tools_never_called(
     assert {(t.persona, t.turns) for t in turns} == {("jerv", 2), ("curator", 1)}
     by_key = {(r.persona, r.tool): r for r in rows}
     web = by_key[("jerv", "web_search")]
-    assert (web.calls, web.failed, web.sessions, web.offered_turns) == (2, 1, 1, 2)
+    assert (web.calls, web.failed, web.sessions, web.listed_turns) == (2, 1, 1, 2)
     assert web.last_at is not None
     assert by_key[("jerv", "weather")].calls == 1
     never = by_key[("jerv", "hurricane")]
-    assert (never.calls, never.offered_turns, never.last_at) == (0, 2, None)
+    assert (never.calls, never.listed_turns, never.last_at) == (0, 2, None)
     # The knowledge agent has no fixed list, so "offered" is unknown rather than zero.
-    assert by_key[("curator", "search")].offered_turns is None
+    assert by_key[("curator", "search")].listed_turns is None
     # Most-called first within a persona.
     jerv_rows = [r.tool for r in rows if r.persona == "jerv"]
     assert jerv_rows[0] == "web_search"

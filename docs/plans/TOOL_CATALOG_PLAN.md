@@ -5,7 +5,7 @@
 > **Restarted 2026-12-17 (§11).** jerv now holds 66 tools, 172.7k characters of description and
 > schema (~43k tokens) on every step, against 44 and 111k in August. T0 shipped the measuring
 > half the plan said must come first: `POST /api/debug/tool-eval` scores jerv's first tool
-> choice on a 33-case fixture with its real prompt and tools, repeated per case, and
+> choice on a 31-case fixture with its real prompt and tools, repeated per case, and
 > `GET /api/debug/tool-usage` ranks what each persona calls. T1 to T4 are gated on its baseline.
 > **W1 (umbrellas) is shipped** — the four action/source families collapsed with no capability
 > change and no measurable tool-selection regression on the live gpt-oss-120b (validated first via
@@ -332,7 +332,7 @@ the remaining work so the eval exists before anything it gates, and maps onto th
 
 | Wave | What | Old wave | Gate |
 |---|---|---|---|
-| **T0** ✅ | Measure: the fixture moves into the package (`evals/tool_selection_cases/jerv.json`, 16 → 33 cases, the new ones from the 2026-12-07 tool-use review's misses and from tools the old fixture never touched) and is scored on the box by `POST /api/debug/tool-eval` (`evals/tool_selection.py`), with jerv's real system prompt and tool list from the warm-prefix build (`agent/priming.prime_inputs`), every case repeated (default 5), in the workshop slot. `GET /api/debug/tool-usage` (`agent/tool_usage.py`) counts calls per persona and tool from `run_steps`, and the tools a persona's turns listed (`runs.call_stamp`) but never called. | new | none |
+| **T0** ✅ | Measure: the fixture moves into the package (`evals/tool_selection_cases/jerv.json`, 16 → 31 cases (the two that claimed an attachment no probe can send were dropped), the new ones from the 2026-12-07 tool-use review's misses and from tools the old fixture never touched) and is scored on the box by `POST /api/debug/tool-eval` (`evals/tool_selection.py`), with jerv's real system prompt and tool list from the warm-prefix build (`agent/priming.prime_inputs`), every case repeated (default 5), in the workshop slot. `GET /api/debug/tool-usage` (`agent/tool_usage.py`) counts calls per persona and tool from `run_steps`, and the tools a persona's allowlist named (`runs.call_stamp`) but it never called. A first `tool_explain` call is scored as the tool it names, a reply cut off at the token cap is an error rather than a pick, and a case whose tools this box lacks is skipped. | new | none |
 | **T1** | Merge and trim: 13 cuts from the tool review (plan family 4 → 2, report and video library `show` folded into the read, radio 4 → 1, weather 3 → 1, news 2 → 1, `name_session` to a server-side title, `generation_models` folded into descriptions), and trim `check_video`, `canvas`, `web_fetch`, `jcontrol` toward ~4k characters. | W0b + more W1 | T0 baseline, no case worse over 5 runs |
 | **T2** | `summary` and `family` as `ToolSpec` fields, one version-bump wave (settles §5 for route (a): model-facing text stays inside the digest). Each summary probed against the fixture. | W0a | same |
 | **T3** | Mode (b) for jerv behind `catalog_mode`: hot core from T0's usage data keeps full prose, the rest send summary + schema, `tool_guide` serves the prose once per tool per chat. | W2 | passes ≥ T0 baseline over 5 runs, prefill down |

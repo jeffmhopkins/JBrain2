@@ -9,7 +9,14 @@ measured and nothing needs a terminal.
 A case is one owner message and the tools that are a right FIRST move for it. Only the first
 proposed call is scored, and no handler ever runs: the model is shown the schemas and its
 reply is read, the same as `/api/debug/tool-probe`. A case whose right answer is no tool at
-all expects `NO_TOOL`, since a list that over-calls is as broken as one that mis-routes.
+all expects `NO_TOOL`, since a list that over-calls is as broken as one that mis-routes. A
+first call to `tool_explain` is scored by the tool it asks about, since reading the guide
+before calling is exactly what mode (b) asks for; such picks are also counted apart. A reply
+cut off by its token cap, and a call that failed, are errors, never a pick: a model that ran
+out of room before choosing has not chosen "no tool".
+
+A case none of whose expected tools the box offers (the radio, music or video tools on a box
+without that hardware or service) is skipped and reported as such, not scored as a miss.
 
 Single runs are noise (the August probe saw a baseline case score 3 of 5), so every case is
 run `repeats` times and reported as passes out of runs, with every pick kept, never a lone
@@ -30,7 +37,7 @@ from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from jbrain.llm.types import LlmTool
 
@@ -265,11 +272,23 @@ def tool_chars(tools: Sequence[LlmTool]) -> int:
 BOOKKEEPING: frozenset[str] = frozenset({"name_session"})
 
 
-def first_pick(names: Sequence[str]) -> str:
-    """What a reply chose: its first call that is not bookkeeping, or `NO_TOOL` for a plain
-    answer."""
-    chosen = [n for n in names if n not in BOOKKEEPING]
-    return chosen[0] if chosen else NO_TOOL
+def first_pick(calls: Sequence[tuple[str, dict[str, Any]]]) -> tuple[str, bool]:
+    """What a reply chose, and whether it chose it by asking `tool_explain` first: its first
+    call that is not bookkeeping (a `tool_explain` call standing for the tool it names), or
+    `NO_TOOL` for a plain answer."""
+    chosen = [(n, a) for n, a in calls if n not in BOOKKEEPING]
+    if not chosen:
+        return NO_TOOL, False
+    name, args = chosen[0]
+    if name == EXPLAIN_TOOL.name:
+        asked = args.get("name") if isinstance(args, dict) else None
+        return (asked if isinstance(asked, str) and asked else name), True
+    return name, False
+
+
+def offered_case(case: SelectionCase, offered: Collection[str]) -> bool:
+    """Whether the box offers at least one right answer for `case`, so it can be scored."""
+    return any(e == NO_TOOL or e in offered for e in case.expect)
 
 
 @dataclass
@@ -279,6 +298,8 @@ class CaseResult:
     picks: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     input_tokens: list[int] = field(default_factory=list)
+    # How many picks came through a `tool_explain` call first.
+    explained: int = 0
 
     @property
     def runs(self) -> int:
@@ -292,9 +313,16 @@ class CaseResult:
         return dict(Counter(self.picks).most_common())
 
 
-# One converse: (system, tools, the owner's message) -> (called tool names, prompt tokens).
-# The api layer supplies it over the LLM router, so this module never touches a provider.
-Converse = Callable[[str, Sequence[LlmTool], str], Awaitable[tuple[list[str], int]]]
+class CutOff(Exception):
+    """The reply hit its token cap before it finished: no choice was made."""
+
+
+# One converse: (system, tools, the owner's message) -> (the calls as (name, arguments),
+# prompt tokens). The api layer supplies it over the LLM router, so this module never touches
+# a provider; it raises `CutOff` for a reply that ran out of room.
+Converse = Callable[
+    [str, Sequence[LlmTool], str], Awaitable[tuple[list[tuple[str, dict[str, Any]]], int]]
+]
 
 
 async def run_cases(
@@ -312,11 +340,16 @@ async def run_cases(
         result = CaseResult(name=case.name, expect=case.expect)
         for _ in range(repeats):
             try:
-                names, prompt_tokens = await converse(system, tools, case.probe)
+                calls, prompt_tokens = await converse(system, tools, case.probe)
+            except CutOff:
+                result.errors.append("cut off at the token cap before choosing")
+                continue
             except Exception as exc:  # noqa: BLE001 - one bad call is a data point, not the end
                 result.errors.append(str(exc)[:300])
                 continue
-            result.picks.append(first_pick(names))
+            pick, explained = first_pick(calls)
+            result.picks.append(pick)
+            result.explained += explained
             result.input_tokens.append(prompt_tokens)
         results.append(result)
     return results
