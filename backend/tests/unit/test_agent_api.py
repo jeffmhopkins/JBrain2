@@ -307,6 +307,19 @@ class HangStreamClient:
         await asyncio.sleep(60)  # canceled by the (patched-tiny) turn wall-clock
 
 
+class SwallowingStreamClient:
+    """Streams a partial answer, goes quiet past the idle watchdog, swallows the cancel the
+    watchdog sends, and then finishes: what a router stuck behind a slot tender did on the box
+    (2026-12-17). Its late frames land on an expiring watchdog."""
+
+    async def converse_stream(self, **_kw):  # type: ignore[no-untyped-def]
+        yield TextChunk(text="working ")
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.sleep(60)
+        yield TextChunk(text="done")
+        yield LlmTurn("working done", (), "end_turn", LlmUsage(7, 3))
+
+
 @pytest.fixture
 def client(
     repo: FakeAuthRepo,
@@ -2091,6 +2104,28 @@ def test_chat_turn_idle_watchdog_force_ends_a_stalled_turn(
     assert resp.status_code == 200
     assert sse_events(resp.text)[-1] == {"type": "done", "stop_reason": "turn_timeout"}
     assert runlog.finished[-1]["stop_reason"] == "turn_timeout"
+
+
+def test_a_frame_landing_on_an_expiring_watchdog_does_not_fail_the_turn(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    runlog: FakeRunLog,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rescheduling an expiring watchdog raised RuntimeError and ended the turn as an error,
+    losing the tool calls its last round had just written."""
+    import jbrain.api.agent as agent_mod
+
+    monkeypatch.setattr(agent_mod, "_TURN_IDLE_S", 0.1)
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"xai": cast(LlmClient, SwallowingStreamClient())}, {"agent.turn": ("xai", "grok-4.3")}
+    )
+    resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"})
+    assert resp.status_code == 200
+    assert runlog.finished[-1]["stop_reason"] != "error"
 
 
 def test_chat_turn_timeout_persists_the_partial_turn(
