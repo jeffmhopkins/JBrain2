@@ -1517,10 +1517,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "aa506e5826104d10d056bc22af4094565dfa998f380bf14fc3adbe452445db76",
         ),
         # Names, notes and keepers on a chat's artifacts, and the search over them.
+        # v2: a picture, track or video made earlier in the same turn is named by its id.
         "name_artifact.tool": (
             "name_artifact",
-            1,
-            "087ce0fa51483badb5e8af606576586fcfe603421950be3002bfa936451cc45a",
+            2,
+            "05269b8e06bfbe32dfceafaf90158c6fd7548dd26398507d774e080933777387",
         ),
         "find_artifacts.tool": (
             "find_artifacts",
