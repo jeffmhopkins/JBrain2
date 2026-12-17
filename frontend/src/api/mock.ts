@@ -95,7 +95,7 @@ const PRINCIPAL: Principal = {
   label: "Mock device",
 };
 
-// Per-chat artifact labels (name, note, keeper), keyed by session then artifact key.
+// Per-chat artifact labels (name, note, Final / Source), keyed by session then artifact key.
 const mockArtifactLabels: Record<string, Record<string, ArtifactLabel>> = {};
 const mockUpdate = { state: "none" as "none" | "running" | "exited", ticks: 0 };
 const mockRebuild = { state: "none" as "none" | "running" | "exited", ticks: 0 };
@@ -2620,8 +2620,9 @@ async function daveTranscript() {
   ];
 }
 
-// A jerv chat of renders with names, a note and keepers already set, so the Artifacts
-// shelf, its search and the viewer's Keep / Name controls have something to show.
+// A jerv chat of renders with names, a note, a final and its source already set, so the
+// Artifacts shelf, its search and the viewer's Final / Source / Name controls have something
+// to show.
 const RENDERS_SESSION = {
   id: "jerv-poster-renders",
   title: "Fox poster renders",
@@ -2669,10 +2670,17 @@ mockArtifactLabels[RENDERS_SESSION.id] = {
   "img:mock-render-fox-1": {
     key: "img:mock-render-fox-1",
     name: "Fox hero",
-    note: "The light Jeff liked. Base for the poster.",
-    keeper: true,
+    note: "The light Jeff liked. The poster.",
+    role: "final",
+    source_for: "",
   },
-  "img:mock-render-logo": { key: "img:mock-render-logo", name: "Logo B", note: "", keeper: false },
+  "img:mock-render-logo": {
+    key: "img:mock-render-logo",
+    name: "Logo B",
+    note: "",
+    role: "source",
+    source_for: "img:mock-render-fox-1",
+  },
 };
 
 // The live-scan GUI gate's chat (docs/mocks/minecraft-scan-on-map/, variant A): "Is
@@ -6784,14 +6792,22 @@ export const mockFetch: typeof fetch = async (input, init) => {
       const change = JSON.parse(String(init?.body ?? "{}")) as Partial<ArtifactLabel> & {
         key: string;
       };
-      const cur = shelf[change.key] ?? { key: change.key, name: "", note: "", keeper: false };
-      const next = {
+      const cur = shelf[change.key] ?? {
+        key: change.key,
+        name: "",
+        note: "",
+        role: "" as const,
+        source_for: "",
+      };
+      const next: ArtifactLabel = {
         key: change.key,
         name: change.name ?? cur.name,
         note: change.note ?? cur.note,
-        keeper: change.keeper ?? cur.keeper,
+        role: change.source_for ? "source" : (change.role ?? cur.role),
+        source_for: change.source_for ?? cur.source_for,
       };
-      if (next.name || next.note || next.keeper) shelf[change.key] = next;
+      if (next.role !== "source") next.source_for = "";
+      if (next.name || next.note || next.role) shelf[change.key] = next;
       else delete shelf[change.key];
       return json(next);
     }

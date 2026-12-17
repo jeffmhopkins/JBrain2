@@ -10,15 +10,22 @@ not to the session list.
 import contextlib
 import uuid
 from datetime import datetime
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from jbrain.agent import chat_shares, context_view
 from jbrain.agent.agents import DEFAULT_AGENT, OWNER_AGENTS, is_owner_agent
-from jbrain.agent.artifact_labels import MAX_NAME, MAX_NOTE, ArtifactLabelRepo, LabelConflict
+from jbrain.agent.artifact_labels import (
+    MAX_KEY,
+    MAX_NAME,
+    MAX_NOTE,
+    ArtifactLabelRepo,
+    Label,
+    LabelConflict,
+)
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, EngineSessionRescope
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
 from jbrain.api.deps import PrincipalDep, owner_only
@@ -276,16 +283,36 @@ class ArtifactLabelOut(BaseModel):
     key: str
     name: str
     note: str
-    keeper: bool
+    # '' (a draft), final or source; a source's `source_for` is its final's key.
+    role: str
+    source_for: str
+
+    @classmethod
+    def of(cls, lb: Label) -> "ArtifactLabelOut":
+        return cls(key=lb.key, name=lb.name, note=lb.note, role=lb.role, source_for=lb.source_for)
 
 
 class ArtifactLabelSet(BaseModel):
     # The panel's artifact key (`img:<id>`, `att:<id>`, ...). A field left out keeps its
-    # value; clearing name, note and keeper removes the label.
-    key: str = Field(min_length=3, max_length=400)
+    # value; clearing name, note and role removes the label. A `source_for` makes a source.
+    key: str = Field(min_length=3, max_length=MAX_KEY)
     name: str | None = Field(default=None, max_length=MAX_NAME * 2)
     note: str | None = Field(default=None, max_length=MAX_NOTE * 2)
+    role: Literal["", "final", "source"] | None = None
+    source_for: str | None = Field(default=None, max_length=MAX_KEY)
+    # A PWA cached from before Final and Source still sends its star as `keeper`.
     keeper: bool | None = None
+
+    @model_validator(mode="after")
+    def _one_meaning(self) -> "ArtifactLabelSet":
+        # The rule name_artifact holds jerv to: a link is a source's, and never to itself.
+        if self.source_for and self.role in ("", "final"):
+            raise ValueError("source_for links a source; it can't go with that role")
+        if self.source_for and self.source_for == self.key:
+            raise ValueError("an artifact can't be a source for itself")
+        if self.role is None and self.keeper is not None:
+            self.role = "final" if self.keeper else ""
+        return self
 
 
 def _artifact_labels(request: Request) -> ArtifactLabelRepo:
@@ -296,23 +323,21 @@ def _artifact_labels(request: Request) -> ArtifactLabelRepo:
 async def list_artifact_labels(
     request: Request, principal: PrincipalDep, session_id: str
 ) -> list[ArtifactLabelOut]:
-    """The names, notes and keeper marks on this chat's artifacts, for the Artifacts panel."""
+    """The names, notes and Final / Source marks on this chat's artifacts, for the panel."""
     repo = _artifact_labels(request)
     resolved = await repo.session_context(ctx_for(principal), session_id)
     if resolved is None:
         raise HTTPException(status_code=404, detail="no such chat")
     labels = await repo.list(resolved[0], session_id)
-    return [
-        ArtifactLabelOut(key=lb.key, name=lb.name, note=lb.note, keeper=lb.keeper) for lb in labels
-    ]
+    return [ArtifactLabelOut.of(lb) for lb in labels]
 
 
 @router.put("/{session_id}/artifact-labels")
 async def set_artifact_label(
     request: Request, principal: PrincipalDep, session_id: str, body: ArtifactLabelSet
 ) -> ArtifactLabelOut:
-    """Name, note or star one of this chat's artifacts. Returns the label as stored; a label
-    cleared of everything comes back empty (and is gone)."""
+    """Name, note or mark (final or source) one of this chat's artifacts. Returns the label
+    as stored; a label cleared of everything comes back empty (and is gone)."""
     repo = _artifact_labels(request)
     resolved = await repo.session_context(ctx_for(principal), session_id)
     if resolved is None:
@@ -326,15 +351,16 @@ async def set_artifact_label(
             domain_code=domain,
             name=body.name,
             note=body.note,
-            keeper=body.keeper,
+            role=body.role,
+            source_for=body.source_for,
         )
     except LabelConflict as exc:
         raise HTTPException(
             status_code=409, detail="labelled under a scope this chat no longer has"
         ) from exc
     if label is None:
-        return ArtifactLabelOut(key=body.key, name="", note="", keeper=False)
-    return ArtifactLabelOut(key=label.key, name=label.name, note=label.note, keeper=label.keeper)
+        return ArtifactLabelOut.of(Label(body.key, "", ""))
+    return ArtifactLabelOut.of(label)
 
 
 def turn_out(t: TurnRecord) -> TurnOut:

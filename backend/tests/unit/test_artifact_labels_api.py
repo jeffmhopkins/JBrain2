@@ -37,18 +37,23 @@ class FakeLabelRepo:
     async def list(self, ctx: SessionContext, session_id: str) -> list[Label]:
         return [lb for (sid, _), lb in self.rows.items() if sid == session_id]
 
-    async def set(self, ctx, session_id, key, *, domain_code, name=None, note=None, keeper=None):  # type: ignore[no-untyped-def]
+    async def set(  # type: ignore[no-untyped-def]
+        self, ctx, session_id, key, *, domain_code, name=None, note=None, role=None, source_for=None
+    ):
         if key == "img:taken":
             raise LabelConflict(key)
-        self.calls.append({"key": key, "name": name, "note": note, "keeper": keeper})
-        cur = self.rows.get((session_id, key), Label(key, "", "", False))
+        self.calls.append(
+            {"key": key, "name": name, "note": note, "role": role, "source_for": source_for}
+        )
+        cur = self.rows.get((session_id, key), Label(key, "", ""))
         cur = replace(
             cur,
             name=cur.name if name is None else name,
             note=cur.note if note is None else note,
-            keeper=cur.keeper if keeper is None else keeper,
+            role=("source" if source_for else cur.role) if role is None else role,
+            source_for=cur.source_for if source_for is None else source_for,
         )
-        if not (cur.name or cur.note or cur.keeper):
+        if not (cur.name or cur.note or cur.role):
             self.rows.pop((session_id, key), None)
             return None
         self.rows[(session_id, key)] = cur
@@ -69,7 +74,11 @@ def test_label_routes_require_the_owner(client: TestClient, labels: FakeLabelRep
     assert labels.calls == []
 
 
-def test_owner_names_stars_and_clears_a_label(
+def _out(key: str, name: str = "", note: str = "", role: str = "", source_for: str = ""):  # type: ignore[no-untyped-def]
+    return {"key": key, "name": name, "note": note, "role": role, "source_for": source_for}
+
+
+def test_owner_names_marks_and_clears_a_label(
     client: TestClient,  # noqa: F811
     repo: FakeAuthRepo,  # noqa: F811
     labels: FakeLabelRepo,
@@ -78,24 +87,57 @@ def test_owner_names_stars_and_clears_a_label(
     assert client.get("/api/sessions/s1/artifact-labels").json() == []
 
     resp = client.put(
-        "/api/sessions/s1/artifact-labels", json={"key": "img:a", "name": "hero", "keeper": True}
+        "/api/sessions/s1/artifact-labels", json={"key": "img:a", "name": "hero", "role": "final"}
     )
     assert resp.status_code == 200
-    assert resp.json() == {"key": "img:a", "name": "hero", "note": "", "keeper": True}
+    assert resp.json() == _out("img:a", "hero", role="final")
     # Only the fields sent change.
     resp = client.put("/api/sessions/s1/artifact-labels", json={"key": "img:a", "note": "why"})
-    assert resp.json() == {"key": "img:a", "name": "hero", "note": "why", "keeper": True}
-    assert labels.calls[-1] == {"key": "img:a", "name": None, "note": "why", "keeper": None}
+    assert resp.json() == _out("img:a", "hero", "why", "final")
+    assert labels.calls[-1] == {
+        "key": "img:a",
+        "name": None,
+        "note": "why",
+        "role": None,
+        "source_for": None,
+    }
+    # A source names the final it fed.
+    src = client.put(
+        "/api/sessions/s1/artifact-labels",
+        json={"key": "music:m", "role": "source", "source_for": "img:a"},
+    )
+    assert src.json() == _out("music:m", role="source", source_for="img:a")
     assert client.get("/api/sessions/s1/artifact-labels").json() == [
-        {"key": "img:a", "name": "hero", "note": "why", "keeper": True}
+        _out("img:a", "hero", "why", "final"),
+        _out("music:m", role="source", source_for="img:a"),
     ]
 
     cleared = client.put(
         "/api/sessions/s1/artifact-labels",
-        json={"key": "img:a", "name": "", "note": "", "keeper": False},
+        json={"key": "img:a", "name": "", "note": "", "role": ""},
     )
-    assert cleared.json() == {"key": "img:a", "name": "", "note": "", "keeper": False}
-    assert client.get("/api/sessions/s1/artifact-labels").json() == []
+    assert cleared.json() == _out("img:a")
+    assert [r["key"] for r in client.get("/api/sessions/s1/artifact-labels").json()] == ["music:m"]
+
+
+def test_a_role_the_box_does_not_know_is_refused(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    labels: FakeLabelRepo,
+) -> None:
+    login(client, repo)
+    for body in (
+        {"key": "img:a", "role": "keeper"},
+        {"key": "img:a", "keeper": True, "role": "draft"},
+        {"key": "img:a", "source_for": "x" * 401},
+        {"key": "img:a", "role": "final", "source_for": "img:b"},
+        {"key": "img:a", "source_for": "img:a"},
+    ):
+        assert client.put("/api/sessions/s1/artifact-labels", json=body).status_code == 422
+    assert labels.calls == []
+    # A PWA cached from before Final and Source still stars a final.
+    old = client.put("/api/sessions/s1/artifact-labels", json={"key": "img:a", "keeper": True})
+    assert old.json()["role"] == "final"
 
 
 def test_label_routes_404_a_chat_the_owner_cannot_see(
@@ -128,7 +170,7 @@ async def test_the_turn_block_names_the_chats_labels(
     # No labels: nothing is added to the turn.
     assert await agent_api._artifact_label_blocks(request, owner, info) == []
 
-    labels.rows[(info.id, "img:abc")] = Label("img:abc", "hero", "", True)
+    labels.rows[(info.id, "img:abc")] = Label("img:abc", "hero", "", "final")
     transcript.turns[info.id] = [
         TurnRecord(
             role="assistant",
@@ -140,7 +182,7 @@ async def test_the_turn_block_names_the_chats_labels(
     ]
     blocks = await agent_api._artifact_label_blocks(request, owner, info)
     assert len(blocks) == 1 and isinstance(blocks[0], UserMessage)
-    assert '- img:abc · image ★ keeper named "hero" (fox)' in blocks[0].text
+    assert '- img:abc · image ★ final named "hero" (fox)' in blocks[0].text
 
     hidden = replace(info, id="ghost")
     assert await agent_api._artifact_label_blocks(request, owner, hidden) == []

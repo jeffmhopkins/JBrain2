@@ -1,6 +1,6 @@
 ---
 name: find_artifacts
-version: 2
+version: 3
 permission: read
 cost_class: cheap
 params:
@@ -21,16 +21,23 @@ params:
       description: >-
         Only what this plan's steps made (optional): the plan's key (plan:<plan id>) as a
         kind=plan search lists it.
-    keepers_only:
-      type: boolean
-      description: Only the artifacts marked as keepers (optional).
+    role:
+      type: string
+      enum: [final, source]
+      description: Only the finals, or only the sources (optional).
+    source_for:
+      type: string
+      description: >-
+        Only the sources of this final (optional): its key or id, as a role=final search
+        lists it.
 ---
 Search the artifacts of THIS chat (every image, canvas or rendered page, music track, video,
 research report, document, plan and attached file it holds, newest first) by name, note or
 title. A thing a plan's step made says "made for plan:<id>"; pass `plan` to list one plan's
 work.
 Each line starts with the artifact's key (img:<image id>, music:<id>, doc:<title>,
-att:<attachment id>, ...), then its kind, its keeper mark, its name and title, and its note.
-An image's id is the part of its key after "img:", for edit_image, analyze_image and the other
-image tools. Use this when the owner refers to something made earlier ("the keeper from this
-morning", "the blue logo") and its id isn't in front of you, rather than guessing an id.
+att:<attachment id>, ...), then its kind, its mark (★ final, or ◆ source for the final it
+fed), its name and title, and its note. An image's id is the part of its key after "img:",
+for edit_image, analyze_image and the other image tools. Use this when the owner refers to
+something made earlier ("the final from this morning", "the blue logo", "the pictures in the
+video") and its id isn't in front of you, rather than guessing an id.

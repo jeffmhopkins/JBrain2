@@ -1516,18 +1516,20 @@ def test_sidecars_pinned_to_their_versions() -> None:
             4,
             "aa506e5826104d10d056bc22af4094565dfa998f380bf14fc3adbe452445db76",
         ),
-        # Names, notes and keepers on a chat's artifacts, and the search over them.
+        # Names, notes and Final / Source marks on a chat's artifacts, and the search over them.
         # v2: a picture, track or video made earlier in the same turn is named by its id.
+        # v3: Final / Source replace the keeper mark (`role`, `source_for`).
         "name_artifact.tool": (
             "name_artifact",
-            2,
-            "05269b8e06bfbe32dfceafaf90158c6fd7548dd26398507d774e080933777387",
+            3,
+            "d549c4560d3e1e1120af003831466c6d6b3ee3fe22da7d6a8acd427b6bad54fb",
         ),
         # v2: a chat's plans are artifacts, and `plan` lists what one plan's steps made.
+        # v3: filter by `role`, or to one final's sources (`source_for`).
         "find_artifacts.tool": (
             "find_artifacts",
-            2,
-            "ae1512d71bc9a16c97043a1227ee61c924e74e860badc4e3b9127a27b900e5b3",
+            3,
+            "13f204c5ccb69d56314ee467186627cbb097c0a63e080a5b1a301c059ce3d975",
         ),
         "read_artifact.tool": (
             "read_artifact",

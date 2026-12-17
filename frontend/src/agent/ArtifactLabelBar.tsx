@@ -1,12 +1,20 @@
-// The name, note and Keep controls of one artifact, shown where it is looked at (owner
-// 2026-12-16, mock C "label where you look"): at the foot of the full-screen viewer and
-// under a track's, report's or document's card in the Artifacts panel. Keep is one tap;
-// Name / Edit opens the two fields in place, so the viewer never stacks a sheet over itself.
+// The name, note and Final / Source controls of one artifact, shown where it is looked at
+// (owner 2026-12-16, mock C "label where you look"): at the foot of the full-screen viewer
+// and under a track's, report's or document's card in the Artifacts panel. Final and Source
+// are one tap each (owner 2026-12-17: the finished piece, and the approved parts it was built
+// from; unmarked is a draft); Name / Edit opens the two fields in place, so the viewer never
+// stacks a sheet over itself.
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { ArtifactLabel } from "../api/client";
+import type { ArtifactLabel, ArtifactLabelChange } from "../api/client";
 
-export type LabelChange = { name?: string; note?: string; keeper?: boolean };
+export type LabelChange = ArtifactLabelChange;
+
+/** A final a source can be linked to: its key, and what the shelf calls it. */
+export interface FinalRef {
+  key: string;
+  title: string;
+}
 
 const MAX_NAME = 120;
 const MAX_NOTE = 1000;
@@ -22,6 +30,12 @@ interface Props {
   tone: "viewer" | "panel";
   /** Leave out the name line: a sheet already titled with it. */
   bare?: boolean;
+  /** The chat's other finals, which a source names the one it fed from. */
+  finals?: readonly FinalRef[];
+  /** A final's source count, and where its Built from pill opens them (left out where the
+   * sources already show below the bar). */
+  sources?: number;
+  onSources?: (() => void) | undefined;
 }
 
 export function ArtifactLabelBar({
@@ -31,11 +45,20 @@ export function ArtifactLabelBar({
   onChange,
   tone,
   bare = false,
+  finals = [],
+  sources = 0,
+  onSources,
 }: Props): ReactNode {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(label?.name ?? "");
   const [note, setNote] = useState(label?.note ?? "");
-  const keeper = label?.keeper ?? false;
+  const role = label?.role ?? "";
+  const linked = label?.source_for ?? "";
+  // A link to a final no longer marked still shows, so it can be seen and changed.
+  const options =
+    linked && !finals.some((f) => f.key === linked)
+      ? [...finals, { key: linked, title: "a final no longer marked" }]
+      : finals;
   const named = Boolean(label?.name);
   // Leaving the form unmounts what held focus: hand it back to Name / Edit, not the page.
   const editBtn = useRef<HTMLButtonElement>(null);
@@ -120,11 +143,29 @@ export function ArtifactLabelBar({
           <div className="art-label-pills">
             <button
               type="button"
-              className={`art-label-pill${keeper ? " art-label-keep" : ""}`}
-              aria-pressed={keeper}
-              onClick={() => onChange({ keeper: !keeper })}
+              className={`art-label-pill${role === "final" ? " art-label-keep" : ""}`}
+              aria-pressed={role === "final"}
+              onClick={() => onChange({ role: role === "final" ? "" : "final" })}
             >
-              {keeper ? "★ Keeper" : "☆ Keep"}
+              {role === "final" ? "★ Final" : "☆ Final"}
+            </button>
+            <button
+              type="button"
+              className={`art-label-pill${role === "source" ? " art-label-source" : ""}`}
+              aria-pressed={role === "source"}
+              onClick={() => {
+                // With one final in the chat, that is the one it fed.
+                const only = finals.length === 1 ? finals[0]?.key : undefined;
+                onChange(
+                  role === "source"
+                    ? { role: "" }
+                    : only
+                      ? { role: "source", source_for: only }
+                      : { role: "source" },
+                );
+              }}
+            >
+              {role === "source" ? "◆ Source" : "◇ Source"}
             </button>
             <button
               ref={editBtn}
@@ -134,7 +175,34 @@ export function ArtifactLabelBar({
             >
               {named || label?.note ? "✎ Edit" : "✎ Name"}
             </button>
+            {role === "final" && sources > 0 && onSources && (
+              <button type="button" className="art-label-pill" onClick={onSources}>
+                Built from · {sources}
+              </button>
+            )}
           </div>
+          {role === "source" &&
+            (options.length > 0 ? (
+              <label className="art-label-for">
+                <span>Source for</span>
+                <select
+                  className="art-label-in art-label-select"
+                  value={linked}
+                  onChange={(e) => onChange({ source_for: e.target.value })}
+                >
+                  <option value="">No final yet</option>
+                  {options.map((f) => (
+                    <option key={f.key} value={f.key}>
+                      {f.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <p className="art-label-text">
+                Mark the finished piece ☆ Final to link this source to it.
+              </p>
+            ))}
         </>
       )}
       {error && (

@@ -230,12 +230,14 @@ describe("plans on the shelf", () => {
 
 describe("shelfMatch", () => {
   const a = { key: "img:1", kind: "image", origin: "made", title: "a red fox" } as const;
-  it("needs every word in the title, name or note, and a keeper when asked", () => {
-    const label = { name: "Hero", note: "poster base", keeper: false };
-    expect(shelfMatch(a, label, "fox POSTER", false)).toBe(true);
-    expect(shelfMatch(a, label, "fox zebra", false)).toBe(false);
-    expect(shelfMatch(a, undefined, "", false)).toBe(true);
-    expect(shelfMatch(a, label, "", true)).toBe(false);
-    expect(shelfMatch(a, { ...label, keeper: true }, "hero", true)).toBe(true);
+  it("needs every word in the title, name or note, and the mark when asked", () => {
+    const label = { name: "Hero", note: "poster base", role: "" };
+    expect(shelfMatch(a, label, "fox POSTER")).toBe(true);
+    expect(shelfMatch(a, label, "fox zebra")).toBe(false);
+    expect(shelfMatch(a, undefined, "")).toBe(true);
+    expect(shelfMatch(a, label, "", "final")).toBe(false);
+    expect(shelfMatch(a, { ...label, role: "final" }, "hero", "final")).toBe(true);
+    expect(shelfMatch(a, { ...label, role: "final" }, "", "source")).toBe(false);
+    expect(shelfMatch(a, { ...label, role: "source" }, "", "source")).toBe(true);
   });
 });

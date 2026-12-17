@@ -193,7 +193,7 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # YouTube transcript can be paged section-by-section across turns instead of
         # re-fetched from the top (CROSS_TURN_TOOL_RESULTS_PLAN.md).
         "read_artifact",
-        # Name, note or mark as a keeper an artifact of the chat, and search them by name
+        # Name, note or mark (final / source) a chat's artifact, and search them by name
         # (migration 0316): a long chat's renders stay findable without hunting for ids.
         "name_artifact",
         "find_artifacts",
