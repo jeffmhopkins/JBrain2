@@ -1273,7 +1273,11 @@ class LlmRouter:
         probe = self._slots_probe if provider == local_catalog.LOCAL_PROVIDER else None
         async with (
             self._tracked(task, provider, model) as call,
-            box_events.lazy_span(box_events.PREFILL, model, detail=detail) as (
+            # The run's ref rides on the row so a chat reads only its own prefill: a scheduled
+            # task's "what gmail_search returned" once showed over the owner's open chat.
+            box_events.lazy_span(
+                box_events.PREFILL, model, detail=detail, ref=model_calls.current().ref
+            ) as (
                 publish,
                 prefill_done,
             ),

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { agentStatus, compactingPrefill, modelLoadStatus, planWaitingStatus } from "./status";
+import type { ModelLoad } from "../api/client";
+import {
+  agentStatus,
+  compactingPrefill,
+  loadForChat,
+  modelLoadStatus,
+  planWaitingStatus,
+} from "./status";
 import { type TranscriptMessage, applyEvent } from "./transcript";
 
 function asst(over: Partial<TranscriptMessage> = {}): TranscriptMessage {
@@ -280,5 +287,48 @@ describe("compactingPrefill", () => {
     expect(compactingPrefill([USER, asst({ tools: [] })])).toBe(false);
     expect(compactingPrefill([USER, asst({ compacted: true, streaming: false })])).toBe(false);
     expect(compactingPrefill([USER])).toBe(false);
+  });
+});
+
+describe("loadForChat", () => {
+  // 05:01 on 2026-12-17: the music-video chat read "Reading what gmail_search returned" while
+  // the 05:00 Email overview task read its search results. A prefill is one run's wait.
+  const prefill = (ref?: string | null): ModelLoad => ({
+    model: "qwen4-35b-a3b-q8e",
+    at_ms: 1,
+    percent: 0.8,
+    kind: "prefill",
+    reading: "what gmail_search returned",
+    ...(ref === undefined ? {} : { ref }),
+  });
+
+  it("shows this chat's own prefill", () => {
+    expect(loadForChat(prefill("chat:s1"), "s1")).toEqual(prefill("chat:s1"));
+  });
+
+  it("hides another run's prefill", () => {
+    expect(loadForChat(prefill("task:t1"), "s1")).toBeNull();
+    expect(loadForChat(prefill("chat:s2"), "s1")).toBeNull();
+    expect(loadForChat(prefill(null), "s1")).toBeNull();
+    expect(loadForChat(prefill("chat:s1"), undefined)).toBeNull();
+  });
+
+  it("keeps a model load box-wide, since nothing moves until it lands", () => {
+    const loading: ModelLoad = {
+      model: "gpt-oss-120b",
+      at_ms: 1,
+      percent: 0.4,
+      kind: "model_load",
+    };
+    expect(loadForChat(loading, "s1")).toBe(loading);
+  });
+
+  it("shows an older box's unnamed prefill as before", () => {
+    expect(loadForChat(prefill(), "s1")).toEqual(prefill());
+  });
+
+  it("is null with no load", () => {
+    expect(loadForChat(null, "s1")).toBeNull();
+    expect(loadForChat(undefined, "s1")).toBeNull();
   });
 });

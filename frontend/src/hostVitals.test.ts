@@ -374,6 +374,24 @@ describe("useModelLoad", () => {
     });
   });
 
+  it("carries whose prefill it is, and leaves an older box's unnamed", async () => {
+    // A chat shows only its own prefill (`loadForChat`): a scheduled task's "what gmail_search
+    // returned" once showed over the owner's open chat. An empty owner is none.
+    const { useModelLoad } = await load();
+    opsVitals.mockResolvedValue({ gpu_busy_percent: null, loading: null });
+
+    const line = renderHook(() => useModelLoad());
+    await waitFor(() => expect(FakeSource.open).toHaveLength(1));
+
+    const prefill = { model: "qwen4", at_ms: 5, percent: 0.8, kind: "prefill" };
+    FakeSource.open[0]?.send(90, { ...prefill, ref: "task:abc" });
+    expect(line.result.current?.ref).toBe("task:abc");
+    FakeSource.open[0]?.send(90, { ...prefill, ref: "" });
+    expect(line.result.current?.ref).toBeNull();
+    FakeSource.open[0]?.send(90, prefill);
+    expect(line.result.current && "ref" in line.result.current).toBe(false);
+  });
+
   it("holds the stream open for a reader that only wants the load", async () => {
     // The chat status line may be the only thing watching — the top bar's chart is a
     // separate reader, and a screen can be showing one without the other.

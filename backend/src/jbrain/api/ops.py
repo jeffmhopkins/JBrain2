@@ -678,6 +678,9 @@ async def _read_load_in_flight(request: Request) -> dict[str, object] | None:
         # (`llm.prefill.PrefillRate`) — the top bar's prefill trace. Null until it has moved
         # twice, and through a load's weights read, which is not a prefill.
         "tps": row.get("prefill_tps"),
+        # Whose prefill it is ("chat:<uuid>", "task:<uuid>", or empty): the newest open row is
+        # the box's, not the chat's, and a chat filters out another run's reading by this.
+        "ref": row.get("ref") or None,
     }
 
 
