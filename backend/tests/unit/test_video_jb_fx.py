@@ -1190,3 +1190,49 @@ console.log(JSON.stringify({
     ]
     assert got["clip"] == "text"
     assert got["caps"] == [[2, -160]]
+
+
+@needs_node
+def test_beat_cut_tricks_punch_stutter_and_montage(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(12), pic = makeEl("", "pic");
+JBFX.zoomPunch(pic, tl, {at: [2], decay: 0.5, amount: 0.1});
+JBFX.stutter(pic, tl, {at: [5], len: 0.4, rate: 10, seed: 3});
+function look(t) { tl.seek(t); return [pic.style.scale, pic.style.translate, pic.style.filter]; }
+const firstPunch = JSON.stringify(look(2.25)), firstStutter = JSON.stringify(look(5.15));
+for (const t of [9, 5.05, 2.1, 0]) look(t);
+const imgs = ["a.png", "b.png", "c.png"].map((src) => {
+  const box = makeEl("", src), im = makeEl("", "img");
+  im.tagName = "IMG";
+  im.src = src;
+  box.querySelector = () => im;
+  return box;
+});
+const mon = makeTl(12);
+const cells = JBFX.montage(mon, imgs, {layout: "2x2", start: 4, dur: 4});
+console.log(JSON.stringify({
+  punch: JSON.parse(firstPunch), stutter: JSON.parse(firstStutter),
+  same: firstPunch === JSON.stringify(look(2.25)) && firstStutter === JSON.stringify(look(5.15)),
+  rest: look(3), srcs: cells.map((c) => c.children[0].src),
+  pops: mon.tweens.filter((x) => x[0].scale === 1.15).map((x) => x[2]),
+  frame: mon.tweens.filter((x) => x[1].duration === 0.001).map((x) => [x[2], x[1].autoAlpha]),
+}));
+""",
+        with_track=False,
+    )
+    # A quarter of a 0.5 s decay in: (1 - 0.5)^2 of the punch.
+    assert got["punch"][0] == "1.0250" and got["punch"][2].startswith("brightness(1.0")
+    assert got["stutter"][1] != "0.00px 0.00px" and got["same"]
+    assert got["rest"] == ["1.0000", "0.00px 0.00px", "none"]
+    assert got["srcs"] == ["a.png", "b.png", "c.png", "a.png"]
+    # Cells pop in on the 120 BPM beats from the montage's start.
+    assert got["pops"] == [4, 4.5, 5, 5.5]
+    assert got["frame"] == [[4, 1], [8, 0]]
+
+
+def test_the_mirror_looks_are_listed() -> None:
+    src = (Path(ad.__file__).parent / "jb_gl.js").read_text()
+    for name in ("mirror", "mirrorV", "quad"):
+        assert re.search(rf"^    {name}: \[\"style\"", src, re.M), name

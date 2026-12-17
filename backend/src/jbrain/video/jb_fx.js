@@ -1851,6 +1851,75 @@
     });
   }
 
+  // A scale punch on each hit (beats by default) dying over `decay`, with a touch of
+  // brightness; through nudge and filt, so it adds to a shake, a grade or a react.
+  function zoomPunch(target, tl, o) {
+    var e = el(target), times = hitList(o, tl, "beat"), amt = opt(o, "amount", 0.06);
+    var dec = opt(o, "decay", 0.25), br = opt(o, "flash", 0.15);
+    return drawLoop(tl, function (t) {
+      var h = hitAt(times, t, dec), k = h ? h[0] : 0;
+      nudge(e, "punch", 0, 0, 0, 1 + amt * k);
+      filt(e, "punch", k > 0.01 && br ? "brightness(" + (1 + br * k).toFixed(3) + ")" : "");
+    });
+  }
+
+  // A stutter on each hit (bars by default): for `len` s the element jumps between three
+  // seeded positions and sizes in steps of 1/`rate` s, like a few frames caught repeating.
+  function stutter(target, tl, o) {
+    var e = el(target), times = hitList(o, tl, "bar"), len = opt(o, "len", 0.35);
+    var rate = opt(o, "rate", 12), amt = opt(o, "amount", 0.03), seed = opt(o, "seed", 1);
+    var W = frameSize()[0];
+    return drawLoop(tl, function (t) {
+      var h = hitAt(times, t, len);
+      if (!h) {
+        nudge(e, "stutter", 0, 0, 0, 1);
+        filt(e, "stutter", "");
+        return;
+      }
+      var f = Math.floor(h[1] * rate) % 3, s = seed * 131 + h[2] * 17;
+      nudge(e, "stutter", (hash(f, s, 1) - 0.5) * 2 * amt * W, 0, 0, 1 + hash(f, s, 2) * amt * 2);
+      filt(e, "stutter", f === 1 ? "contrast(1.25) saturate(1.3)" : "");
+    });
+  }
+
+  var GRIDS = { split: [2, 1], "3col": [3, 1], "2x2": [2, 2], "3x3": [3, 3] };
+
+  // Several pictures at once in a grid over the frame from `start` for `dur` (a chorus), each
+  // cell popping in on its own beat (all at start with on: null) and pushing in slowly. Cells
+  // copy the pictures (an img's src), so the shots underneath keep their own moves.
+  function montage(tl, pics, o) {
+    var d = root.document, g = GRIDS[opt(o, "layout", "2x2")] || GRIDS["2x2"], n = g[0] * g[1];
+    var start = opt(o, "start", 0), dur = opt(o, "dur", 4), host = rootEl();
+    var src = typeof pics === "string" ? Array.prototype.slice.call(d.querySelectorAll(pics))
+      : [].concat(pics).map(function (x) { return el(x && x.el ? x.el : x); });
+    var imgs = src.map(function (e) {
+      return e && (e.tagName === "IMG" ? e : e.querySelector && e.querySelector("img"));
+    }).filter(Boolean);
+    if (!imgs.length) throw new Error("JBFX.montage: no img among the pictures given");
+    var box = d.createElement("div"), on = opt(o, "on", "beat");
+    box.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;display:grid;" +
+      "grid-template-columns:repeat(" + g[0] + ",1fr);grid-template-rows:repeat(" + g[1] +
+      ",1fr);gap:" + opt(o, "gap", 6) + "px;background:" + opt(o, "color", "#000000") +
+      ";visibility:hidden;z-index:" + opt(o, "z", 50);
+    var beats = on ? grid(on, 1, start - 1e-6, start + dur, tl) : [], cells = [];
+    for (var i = 0; i < n; i++) {
+      var cell = d.createElement("div"), im = d.createElement("img");
+      cell.style.cssText = "position:relative;overflow:hidden;visibility:hidden";
+      im.src = imgs[i % imgs.length].src;
+      im.style.cssText = "width:100%;height:100%;object-fit:cover;display:block";
+      cell.appendChild(im);
+      box.appendChild(cell);
+      cells.push(cell);
+      var at = beats[i] !== undefined ? beats[i] : start;
+      tw(tl, cell, { autoAlpha: 0, scale: 1.15 }, { autoAlpha: 1, scale: 1 }, 0.35, at, "power3.out");
+      tw(tl, im, { scale: 1.04 }, { scale: 1.14 }, dur, start, "none");
+    }
+    if (host) host.appendChild(box);
+    tw(tl, box, FROM0, TO1, 0.001, start);
+    tw(tl, box, TO1, FROM0, 0.001, start + dur, "none", false);
+    return cells;
+  }
+
   // A soft flash over the frame on each hit (bars by default), for a drawLoop.
   function beatFlash(target, t, o) {
     var ctx = ctxOf(target), b = box(ctx, o), h = hitAt(hitList(o, null, "bar", t + 1e-6), t,
@@ -2125,6 +2194,9 @@
     react: react,
     kinetic: kinetic,
     karaoke: karaoke,
+    zoomPunch: zoomPunch,
+    stutter: stutter,
+    montage: montage,
     // For jb-gl.js, appended to this file: not part of the page-facing API.
     _u: { el: el, opt: opt, frameSize: frameSize, hitList: hitList, hitAt: hitAt },
   };

@@ -1610,10 +1610,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # lyrics, and a kenBurns that lasts its shot. v12: "gl:<Name>" shader cuts and glCut.
         # v13: shaderLook. v14: lyric presets (stomp, slot, drop, flip, stretch), on-beat parts,
         # a sweep karaoke, kinetic captions and lyrics.
+        # v15: zoomPunch, stutter, montage, mirror looks.
         "check_video.tool": (
             "check_video",
-            14,
-            "307758169c8ce8427fa2817010472ee44b0b02f1a6d8f65b43666540bb913243",
+            15,
+            "918020af76aeb097af43978dfe48ce198dc4dd12a7eb94eeaf20beece42200b4",
         ),
         "read_video.tool": (
             "read_video",

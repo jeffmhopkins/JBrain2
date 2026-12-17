@@ -623,3 +623,10 @@ cards) and stretch (letters snapped back from a stretch). `on: "beat"` lands one
 per beat instead of a fixed stagger. `karaoke` gains `style: "sweep"`, each word's colour
 wiping across while it is sung, set from t. `captions` and `lyrics` take `kinetic` (and `on`),
 so the song's sung lines come in with a style. `jb_fx.js`'s size cap rose to 100 KB for these.
+
+**Beat-cut tricks (2026-12-17).** `zoomPunch` (a scale punch with a flash on each kick) and
+`stutter` (an element jumping between three seeded positions in whole steps for a moment, like
+frames caught repeating) go through `nudge` and `filt`, so they add to a shake, a grade or a
+react. `montage` lays copies of several pictures in a split, 3-column, 2x2 or 3x3 grid over the
+frame for a stretch such as a chorus, a cell popping in on each beat, while the shots underneath
+keep their own moves. Mirror, vertical mirror and quad join `shaderLook`'s style looks.

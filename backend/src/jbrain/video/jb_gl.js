@@ -489,6 +489,22 @@
       "  col *= 1.0 - 0.6 * u_k * pow(length(d) * 1.2, 3.0);",
       "  return vec4(col, 1.0);",
       "}"]],
+    // The left half mirrored onto the right (mirrorV: the top onto the bottom), and quad both.
+    mirror: ["style", [
+      "vec4 look(vec2 uv) {",
+      "  vec2 q = vec2(uv.x < 0.5 ? uv.x : 1.0 - uv.x, uv.y);",
+      "  return mix(pic(uv), pic(q), u_k);",
+      "}"]],
+    mirrorV: ["style", [
+      "vec4 look(vec2 uv) {",
+      "  vec2 q = vec2(uv.x, uv.y > 0.5 ? uv.y : 1.0 - uv.y);",
+      "  return mix(pic(uv), pic(q), u_k);",
+      "}"]],
+    quad: ["style", [
+      "vec4 look(vec2 uv) {",
+      "  vec2 q = vec2(uv.x < 0.5 ? uv.x : 1.0 - uv.x, uv.y > 0.5 ? uv.y : 1.0 - uv.y);",
+      "  return mix(pic(uv), pic(q), u_k);",
+      "}"]],
     // Six mirrored wedges turning slowly, mixed in by strength.
     kaleido: ["style", [
       "vec4 look(vec2 uv) {",
