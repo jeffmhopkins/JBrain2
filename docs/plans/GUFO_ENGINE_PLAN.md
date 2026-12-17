@@ -394,7 +394,8 @@ a slot of its own and never sent unpinned. On Gufo every call floats, and Gufo r
 longest matching prefix into any session, so a hostile sandbox could time its first chunk to
 test whether a guessed prefix (jerv's system prompt and a guessed turn) is cached. The route
 already strips `timings` and every `usage` field but the three standard counts, which hides the
-cache numbers but not the wall clock. G3 checks whether Gufo has a per-request cache namespace
+cache numbers but not the wall clock; G3 also makes the chunk's top level an allowlist, since
+only llama-server's `timings` is dropped there today. G3 checks whether Gufo has a per-request cache namespace
 to set on Coder calls; if it has none, the owner decides whether Coder runs on Gufo before the
 engine becomes selectable.
 

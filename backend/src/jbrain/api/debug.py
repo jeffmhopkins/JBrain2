@@ -5312,9 +5312,9 @@ async def slot_probe(
 
     **Overwrites both slots' caches** — pick slots no live workload is pinned to (on
     Flash-Next, not slot 0's persona). 409 when no model is resident (this never loads one),
-    when the model serves fewer than two slots, or when the server runs without
-    `--slot-save-path` (llama-server refuses every slot action then). 400 for a bad slot pair
-    or neither/both of `prompt` and `synth_tokens`."""
+    when its engine pins no slots (Gufo), when the model serves fewer than two slots, or when
+    the server runs without `--slot-save-path` (llama-server refuses every slot action then).
+    400 for a bad slot pair or neither/both of `prompt` and `synth_tokens`."""
     if (body.prompt is None) == (body.synth_tokens is None):
         raise HTTPException(status_code=400, detail="give exactly one of prompt, synth_tokens")
     gateway = _gateway(request)
