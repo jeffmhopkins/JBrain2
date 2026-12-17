@@ -26,7 +26,7 @@ Q8_ENGRAM="/models/${ENGRAM#"$MODELS"/}"
 # The plain model llama.cpp measures its own q8_0 agreement on: its shard 2 carries the
 # IQ4_NL table, which stays on the CPU (the tensor exceeds Vulkan's 4 GiB binding limit).
 LLAMA_MODEL="/models/$PLAIN/$QUANT/$S1"
-LLAMA_SERVICE=flash-next
+LLAMA_IMAGE=jbrain2-flash-next:local
 LLAMA_BINARY=/opt/llama.cpp/bin/llama-server
 # Small serves for the token checks: two sessions, a 128k window, a pool that holds both.
 SMALL="--sessions 2 --context 131072"
@@ -34,11 +34,33 @@ SMALL_POOL="--shared-state-tokens 262144"
 
 g1_fail() { g1_rc=1; log "FAILED: $*"; }
 
+# Seconds a long step may take and still leave the trap time to clean up before the
+# reaper's 6 h (which removes only the containers, not the scratch, volume or images).
+budget() {
+  _b=$(( $(left) - 1800 ))
+  [ "$_b" -gt 60 ] || _b=60
+  echo "$_b"
+}
+
+# A timed `client` run: `timeout` stops the compose CLI, not the container it started,
+# and a leftover would hold the name every later `client` call uses.
+client_timed() {
+  _crc=0
+  timeout "$(budget)" docker compose --profile gufo-probe run --rm --no-deps -T \
+    --name "$CLIENT" gufo-probe-client "$@" || _crc=$?
+  docker rm -f "$CLIENT" >/dev/null 2>&1 || true
+  return "$_crc"
+}
+
 # Starts $SERVE from compose service $1 with `gufo serve … llm` and the rest, and waits for
 # /ready. 0 when it serves; otherwise its log is shown and the container removed.
 serve_up() {
   _svc="$1"
   shift
+  if [ "$(left)" -lt 2400 ]; then
+    log "out of time before serving $_svc"
+    return 1
+  fi
   docker rm -f "$SERVE" >/dev/null 2>&1 || true
   log "serve ($_svc): $*"
   compose run -d --no-deps --name "$SERVE" "$_svc" gufo serve \
@@ -91,24 +113,31 @@ quiet() {
 }
 
 docker volume rm "$CACHE_VOLUME" >/dev/null 2>&1 || true
+# A kept scratch folder holds the last run's answers; a step that fails this time must not
+# be compared on them.
+rm -f "$SCRATCH"/greedy-*.log "$SCRATCH/bench.log" "$SCRATCH/gputests.log"
 
 # --- build ---------------------------------------------------------------------------------
 
 log "building the patched Gufo image and its GPU tests from this checkout"
 started=$(date +%s)
 build_rc=0
-quiet docker compose --profile gufo build gufo || build_rc=$?
+# This re-tags jbrain2-gufo:local from this checkout, the same image an update builds.
+quiet timeout "$(budget)" docker compose --profile gufo build gufo || build_rc=$?
 engine_s=$(( $(date +%s) - started ))
 tests_rc=0
-quiet docker compose --profile gufo-probe build gufo-gputests || tests_rc=$?
+quiet timeout "$(budget)" docker compose --profile gufo-probe build gufo-gputests || tests_rc=$?
 result build "{\"engine_rc\":$build_rc,\"engine_s\":$engine_s,\"gputests_rc\":$tests_rc,\"total_s\":$(( $(date +%s) - started ))}"
 if [ "$build_rc" -ne 0 ]; then
   g1_fail "the patched image did not build"
   g1_rc=6
+  result g1 "{\"rc\":$g1_rc}"
   return 0
 fi
-source_line=$(docker run --rm --entrypoint cat "$PATCHED_IMAGE" /opt/gufo-source.txt 2>/dev/null | head -n 1)
-want_rocr=$(docker run --rm --entrypoint cat "$PATCHED_IMAGE" /opt/gufo-rocr.txt 2>/dev/null | head -n 1)
+# Fixed reads of our own image, with nothing it does not need.
+inspect() { docker run --rm --network none --cap-drop ALL --read-only "$@"; }
+source_line=$(inspect --entrypoint cat "$PATCHED_IMAGE" /opt/gufo-source.txt 2>/dev/null | head -n 1)
+want_rocr=$(inspect --entrypoint cat "$PATCHED_IMAGE" /opt/gufo-rocr.txt 2>/dev/null | head -n 1)
 log "patched source: $source_line"
 
 # --- Gufo's GPU tests ------------------------------------------------------------------------
@@ -116,12 +145,14 @@ log "patched source: $source_line"
 if [ "$tests_rc" -eq 0 ]; then
   log "Gufo's qwen4exp GPU tests"
   rm -f "$SCRATCH/.gt-rc"
-  { compose run --rm --no-deps -T --name "$GPUTESTS" gufo-gputests; echo "$?" > "$SCRATCH/.gt-rc"; } \
+  { timeout "$(budget)" docker compose --profile gufo-probe run --rm --no-deps -T \
+      --name "$GPUTESTS" gufo-gputests; echo "$?" > "$SCRATCH/.gt-rc"; } \
     2>&1 | tee "$SCRATCH/gputests.log" | quote
   gt_rc=$(cat "$SCRATCH/.gt-rc" 2>/dev/null || echo 1)
   summary=$(grep -c '] passed in' "$SCRATCH/gputests.log" || true)
   failed=$(grep '] failed in' "$SCRATCH/gputests.log" | sed 's/^\[\([^]]*\)\].*/\1/' | tr '\n' ' ')
   result gputests "{\"rc\":$gt_rc,\"passed\":${summary:-0},\"failed\":\"${failed% }\"}"
+  docker rm -f "$GPUTESTS" >/dev/null 2>&1 || true
   [ "$gt_rc" -eq 0 ] || g1_fail "GPU tests"
 else
   result gputests '{"rc":null,"error":"the GPU-test image did not build"}'
@@ -151,13 +182,23 @@ if serve_up gufo-probe-patched --model "$STOCK_MODEL" --ngram-table "$SHARD2_TAB
   [ "$rocr_ok" = true ] || g1_fail "the loaded ROCm runtime is not the patched one"
   greedy patched-f16 --image
   stop_serve
-  digests=$(docker run --rm -v "$CACHE_VOLUME:/c:ro" --entrypoint sh "$PATCHED_IMAGE" \
+  digests=$(inspect -v "$CACHE_VOLUME:/c:ro" --entrypoint sh "$PATCHED_IMAGE" \
     -c 'ls /c/gufo/gguf-sha256-v1 2>/dev/null | wc -l' 2>/dev/null | tr -dc 0-9)
   if serve_up gufo-probe-patched --model "$STOCK_MODEL" --ngram-table "$SHARD2_TABLE" \
       --mmproj "$MMPROJ_PATH" --served-model-name probe $SMALL $SMALL_POOL --kv-type f16 \
       --speculative mtp; then
     second_ms=$(load_ms)
-    result restart "{\"first_load_ms\":${first_ms:-null},\"second_load_ms\":${second_ms:-null},\"digests\":${digests:-0}}"
+    # The digests were cached, and the second load did not hash 20 GiB again.
+    restart_ok=false
+    if [ "${digests:-0}" -gt 0 ] && [ -n "$first_ms" ] && [ -n "$second_ms" ] \
+        && [ "$second_ms" -lt "$first_ms" ]; then
+      restart_ok=true
+    fi
+    result restart "{\"first_load_ms\":${first_ms:-null},\"second_load_ms\":${second_ms:-null},\"digests\":${digests:-0},\"ok\":$restart_ok}"
+    [ "$restart_ok" = true ] || g1_fail "the second start did not skip the weight hash"
+  else
+    result restart '{"error":"the second start did not serve"}'
+    g1_fail "the patched image did not serve a second time"
   fi
   stop_serve
 else
@@ -181,12 +222,10 @@ client compare "/models/$SCRATCH_NAME/greedy-patched-f16.log" \
 
 llama_up() {
   docker rm -f "$LLAMA" >/dev/null 2>&1 || true
-  docker compose --profile "$LLAMA_SERVICE" run -d --no-deps --name "$LLAMA" \
-    --entrypoint "$LLAMA_BINARY" "$LLAMA_SERVICE" -m "$LLAMA_MODEL" -ngl 999 \
-    -ot per_layer_token_embd=CPU -c 131072 -np 1 -fa on -ctk "$1" -ctv "$1" \
-    --host 0.0.0.0 --port 8080 >/dev/null || return 1
-  # Its own network has no route to the client; this one joins it for the run only.
-  docker network connect "${COMPOSE_PROJECT_NAME:-jbrain}_gufo_probe" "$LLAMA" || return 1
+  [ "$(left)" -gt 2400 ] || return 1
+  compose run -d --no-deps --name "$LLAMA" --entrypoint "$LLAMA_BINARY" gufo-probe-llama \
+    -m "$LLAMA_MODEL" -ngl 999 -ot per_layer_token_embd=CPU -c 131072 -np 1 -fa on \
+    -ctk "$1" -ctv "$1" --host 0.0.0.0 --port 8080 >/dev/null || return 1
   _waited=0
   while [ "$_waited" -lt "$LOAD_WAIT_S" ]; do
     [ "$(docker inspect -f '{{.State.Running}}' "$LLAMA" 2>/dev/null)" = "true" ] || break
@@ -197,7 +236,11 @@ llama_up() {
   docker logs --tail 40 "$LLAMA" 2>&1 | quote
   return 1
 }
-if [ -f "$MODELS/$PLAIN/$QUANT/$S1" ]; then
+if [ ! -f "$MODELS/$PLAIN/$QUANT/$S1" ]; then
+  result agree_llama_q8 '{"error":"the plain qwen4-35b-a3b model is not installed"}'
+elif ! docker image inspect "$LLAMA_IMAGE" >/dev/null 2>&1; then
+  result agree_llama_q8 '{"error":"the flash-next image is not built"}'
+else
   for kv in f16 q8_0; do
     if llama_up "$kv"; then
       client greedy "http://$LLAMA:8080" "llama-$kv" > "$SCRATCH/greedy-llama-$kv.log" 2>&1 || true
@@ -209,20 +252,27 @@ if [ -f "$MODELS/$PLAIN/$QUANT/$S1" ]; then
   done
   client compare "/models/$SCRATCH_NAME/greedy-llama-f16.log" \
     "/models/$SCRATCH_NAME/greedy-llama-q8_0.log" agree_llama_q8 || true
-else
-  result agree_llama_q8 '{"error":"the plain qwen4-35b-a3b model is not installed"}'
 fi
 
 # --- P4 speed at 32k ---------------------------------------------------------------------------
 
 for kv in f16 q8_0; do
-  out=$(compose run --rm --no-deps -T --name "$RUN" gufo-probe-patched gufo bench \
+  if [ "$(left)" -lt 2400 ]; then
+    result "bench_$kv" '{"error":"out of time"}'
+    continue
+  fi
+  out=$(timeout "$(budget)" docker compose --profile gufo-probe run --rm --no-deps -T --name "$RUN" gufo-probe-patched gufo bench \
     -m "$STOCK_MODEL" --ngram-table "$Q8_ENGRAM" --kv-type "$kv" -p 2048 -n 128 -d 32768 -r 2 2>&1)
   echo "$out" | quote
   pp=$(echo "$out" | awk -F'|' '/pp2048 @ d32768/ {gsub(/ /,"",$(NF-1)); split($(NF-1),a,"±"); print a[1]}')
   tg=$(echo "$out" | awk -F'|' '/tg128 @ d32768/ {gsub(/ /,"",$(NF-1)); split($(NF-1),a,"±"); print a[1]}')
-  result "bench_$kv" "{\"pp_32k\":${pp:-null},\"tg_32k\":${tg:-null}}"
+  docker rm -f "$RUN" >/dev/null 2>&1 || true
+  result "bench_$kv" "{\"pp_32k\":${pp:-null},\"tg_32k\":${tg:-null}}" | tee -a "$SCRATCH/bench.log"
 done
+
+# P4's judged exit: q8_0 agrees with F16 at least as well as llama.cpp's q8_0 does, and is
+# within 10% of F16 at 32k. The pool's 15% check needs G0's F16 rate and is read by hand.
+client verdict "/models/$SCRATCH_NAME" || g1_fail "P4's agreement or speed"
 
 # --- 2M x 14 x 1M with the projector and the Q8 engram, then needles ------------------------
 
@@ -236,14 +286,10 @@ for kv in q8_0 f16; do
       --mmproj "$MMPROJ_PATH" --served-model-name probe $FULL $YARN --kv-type "$kv" \
       --speculative mtp; then
     gpu_mem "loaded_$kv"
-    budget=$(( $(left) - 1800 ))
-    [ "$budget" -gt 60 ] || budget=60
     if [ "$kv" = q8_0 ]; then
-      timeout "$budget" docker compose --profile gufo-probe run --rm --no-deps -T --name "$CLIENT" \
-        gufo-probe-client full "$URL" "$kv" 131072,524288,1048576 || g1_fail "the full q8_0 load's checks"
+      client_timed full "$URL" "$kv" 131072,524288,1048576 || g1_fail "the full q8_0 load's checks"
     else
-      timeout "$budget" docker compose --profile gufo-probe run --rm --no-deps -T --name "$CLIENT" \
-        gufo-probe-client full "$URL" "$kv" "" || true
+      client_timed full "$URL" "$kv" "" || true
     fi
     gpu_mem "after_$kv"
   else
@@ -258,7 +304,10 @@ done
 if serve_up gufo-probe-patched --model "$STOCK_MODEL" --ngram-table "$Q8_ENGRAM" \
     --mmproj "$MMPROJ_PATH" --served-model-name probe --sessions 4 --context 131072 \
     --shared-state-tokens 262144 --kv-type q8_0 --speculative mtp; then
-  client poolimage "$URL" || g1_fail "an image against a full pool"
+  client_timed poolimage "$URL" || g1_fail "an image against a full pool"
+else
+  result pool_image '{"error":"did not serve"}'
+  g1_fail "the pool-image serve"
 fi
 stop_serve
 gpu_mem after_requests
@@ -268,7 +317,7 @@ gpu_mem after_requests
 if [ "$(left)" -gt 3600 ]; then
   log "throwaway build with every extension (a break in a model sharing the patched code)"
   all_rc=0
-  quiet docker build -f src/deploy/Dockerfile.gufo --build-arg 'GUFO_EXTENSIONS=*' \
+  quiet timeout "$(budget)" docker build -f src/deploy/Dockerfile.gufo --build-arg 'GUFO_EXTENSIONS=*' \
     -t jbrain2-gufo-all:probe src || all_rc=$?
   docker image rm jbrain2-gufo-all:probe >/dev/null 2>&1 || true
   result all_extensions "{\"rc\":$all_rc}"
@@ -277,4 +326,7 @@ else
   result all_extensions '{"rc":null,"error":"out of time"}'
 fi
 
+if [ "$KEEP" != 1 ]; then
+  docker image rm jbrain2-gufo-gputests:local >/dev/null 2>&1 || true
+fi
 result g1 "{\"rc\":$g1_rc}"

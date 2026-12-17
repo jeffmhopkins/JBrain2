@@ -5630,17 +5630,17 @@ def parse_gufo_probe(log: str) -> dict[str, object]:
 async def start_gufo_probe(
     body: GufoProbeIn, request: Request, settings: SettingsDep, _p: DebugDep
 ) -> dict[str, object]:
-    """**Measure stock Gufo on the box** (GUFO_ENGINE_PLAN G0) — no terminal.
+    """**Measure Gufo on the box** (GUFO_ENGINE_PLAN G0 and G1) — no terminal.
 
-    A FIXED supervisor job; the only input is `keep_scratch`. It stops the running engine
-    (unloading resident models first so the ledger is discharged, as the perplexity job
-    does), pulls Gufo's runtime image by the digest pinned in `docker-compose.yml`, fetches
-    shard 2 and the BF16 projector into `local-models/.gufo-probe` if the box lacks them
-    (about 12.4 GB), and records the weight hashes against Gufo's lock, the GGUF header,
-    `gufo diagnose`, `gufo bench` at depth 0 / 8k / 32k, the largest session count that
-    loads at 1M context, every llama-server route our readers use, each sampler field we
-    send, streamed prefill progress, short-code decode with MTP, one request past 262,144
-    tokens and a needle near 1M. Then it puts the engine back.
+    A FIXED supervisor job; its only inputs are `keep_scratch` and `stage`. Stage g0 stops the
+    running engine (unloading resident models first so the ledger is discharged, as the perplexity
+    job does), pulls Gufo's runtime image by the digest pinned in `docker-compose.yml`, fetches
+    shard 2 and the BF16 projector into `local-models/.gufo-probe` if the box lacks them (about 12.4
+    GB), and records the weight hashes against Gufo's lock, the GGUF header, `gufo diagnose`, `gufo
+    bench` at depth 0 / 8k / 32k, the largest session count that loads at 1M context, every
+    llama-server route our readers use, each sampler field we send, streamed prefill progress,
+    short-code decode with MTP, one request past 262,144 tokens and a needle near 1M. Then it puts
+    the engine back.
 
     `stage: "g1"` runs G1's on-box exit instead: it builds our patched image and its GPU
     tests from the box's checkout, runs those tests, and checks the patched build against

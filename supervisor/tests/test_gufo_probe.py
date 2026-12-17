@@ -236,7 +236,12 @@ def test_the_probe_network_has_no_gateway_and_no_other_member() -> None:
         for name, svc in doc["services"].items()
         if "gufo_probe" in (svc.get("networks") or [])
     }
-    assert members == {"gufo-probe", "gufo-probe-client", "gufo-probe-patched"}
+    assert members == {
+        "gufo-probe",
+        "gufo-probe-client",
+        "gufo-probe-patched",
+        "gufo-probe-llama",
+    }
     for name in members:
         assert doc["services"][name]["networks"] == ["gufo_probe"]
     # The GPU tests need no peer at all.
@@ -245,7 +250,7 @@ def test_the_probe_network_has_no_gateway_and_no_other_member() -> None:
 
 def test_the_g1_services_are_locked_down_like_the_stock_one() -> None:
     services = yaml.safe_load(COMPOSE.read_text())["services"]
-    for name in ("gufo-probe-patched", "gufo-gputests"):
+    for name in ("gufo-probe-patched", "gufo-gputests", "gufo-probe-llama"):
         svc = services[name]
         assert svc["profiles"] == ["gufo-probe"]
         assert "restart" not in svc
@@ -258,6 +263,11 @@ def test_the_g1_services_are_locked_down_like_the_stock_one() -> None:
     assert "./local-models:/models:ro" in patched["volumes"]
     assert services["gufo-gputests"]["build"]["target"] == "gputests"
     assert "volumes" not in services["gufo-gputests"]
+    # llama.cpp gets the weights read-only and nothing else: no slot files, no build.
+    llama = services["gufo-probe-llama"]
+    assert llama["image"] == services["flash-next"]["image"]
+    assert llama["volumes"] == ["./local-models:/models:ro"]
+    assert llama["pull_policy"] == "never" and "build" not in llama
 
 
 # --- the inner script ---------------------------------------------------------
@@ -285,7 +295,11 @@ case "$*" in
   *"/opt/gufo-rocr.txt"*) echo /nix/store/abc-rocr ;;
   *"/opt/gufo-source.txt"*) echo "deadbeef patches" ;;
   exec*) echo "7f00 r-xp 0 0 1 /nix/store/abc-rocr/lib/libhsa-runtime64.so.1.18" ;;
-  logs*) echo "event=load_completed kind=text elapsed_ms=9100 model=probe" ;;
+  logs*)
+    # Each load faster than the last, as a cached weight digest makes the second.
+    n=$(cat "$LOG.ms" 2>/dev/null || echo 10000)
+    echo $((n - 900)) > "$LOG.ms"
+    echo "event=load_completed kind=text elapsed_ms=$n model=probe" ;;
   *"/c:ro"*) echo "  3" ;;
   *"gufo-gputests"*) echo "[qwen4exp.attention_ops] passed in 2.0 s" ;;
   *"gufo-probe-client greedy"*)
@@ -450,18 +464,17 @@ def test_stage_g1_builds_our_image_and_runs_every_check(tmp_path: Path) -> None:
         "full http://jbrain-gufo-probe-serve:8080 q8_0 131072,524288,1048576" in c
         for c in calls
     )
-    # llama.cpp's own q8_0 agreement, on its own image, joined to the probe network.
+    # llama.cpp's own q8_0 agreement, from its locked-down probe service.
     llama = [c for c in calls if "--name jbrain-gufo-probe-llama" in c]
-    assert any("-ctk q8_0 -ctv q8_0" in c for c in llama)
-    assert any(
-        c.startswith("network connect jbrain_gufo_probe jbrain-gufo-probe-llama")
-        for c in calls
-    )
+    assert any("gufo-probe-llama" in c and "-ctk q8_0 -ctv q8_0" in c for c in llama)
+    assert not any(c.startswith("network connect") for c in calls)
+    assert any("gufo-probe-client verdict /models/.gufo-probe" in c for c in calls)
     for name in ("equal_stock_patched", "agree_gufo_q8", "agree_llama_q8"):
         assert f"RESULT {name} " in out
     assert 'RESULT bench_q8_0 {"pp_32k":3140.21,"tg_32k":58.68}' in out
     assert (
-        'RESULT restart {"first_load_ms":9100,"second_load_ms":9100,"digests":3}' in out
+        'RESULT restart {"first_load_ms":10000,"second_load_ms":9100,"digests":3,'
+        '"ok":true}' in out
     )
     assert any("poolimage" in c for c in calls)
     assert any(
@@ -482,6 +495,7 @@ def test_stage_g1_stops_when_our_image_does_not_build(tmp_path: Path) -> None:
 
     assert rc == 6, out
     assert "  | nix: build failed" in out
+    assert 'RESULT g1 {"rc":6}' in out
     assert not any("gufo serve" in c for c in calls)
 
 
@@ -769,3 +783,87 @@ def test_ready_falls_back_to_health_for_llama_cpp() -> None:
         )
     finally:
         server.shutdown()
+
+
+def _stub_full(monkeypatch: pytest.MonkeyPatch, found: bool) -> None:
+    monkeypatch.setattr(gufo_probe, "wait_ready", lambda base, timeout_s=0: 1.0)
+    monkeypatch.setattr(gufo_probe, "_one_decode", lambda base, f: {"status": 200})
+    monkeypatch.setattr(gufo_probe, "_metrics", lambda base: {})
+    monkeypatch.setattr(gufo_probe, "_long_limit", lambda base: 1 << 21)
+    monkeypatch.setattr(
+        gufo_probe, "long_report", lambda base, n, at: {"status": 200, "found": found}
+    )
+
+
+def test_a_needle_that_answers_but_is_not_found_fails_the_full_load(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _stub_full(monkeypatch, found=False)
+    assert gufo_probe.full_report("http://x", "q8_0", [131072]) == 4
+    _stub_full(monkeypatch, found=True)
+    assert gufo_probe.full_report("http://x", "q8_0", [131072, 1048576]) == 0
+    assert "RESULT needle_q8_0_1024k " in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("filled", "image", "rc"),
+    [([200, 200, 200], 200, 0), ([200, 200, 200], 503, 4), ([200, 500, 200], 200, 4)],
+)
+def test_the_pool_image_fails_on_a_refused_image_or_fill(
+    monkeypatch: pytest.MonkeyPatch, filled: list[int], image: int, rc: int
+) -> None:
+    monkeypatch.setattr(
+        gufo_probe,
+        "pool_image_report",
+        lambda base: {"filled": filled, "image_status": image},
+    )
+    assert gufo_probe.main(["poolimage", "http://x"]) == rc
+
+
+def test_compare_treats_an_errored_greedy_run_as_missing(tmp_path: Path) -> None:
+    a = _greedy_log(tmp_path / "a.log", "a", {"code": [1]})
+    b = tmp_path / "b.log"
+    b.write_text('[gufo-probe] RESULT greedy_b {"error": "not ready"}\n')
+    got = gufo_probe.compare_report(a, str(b))
+    assert "error" in got and "b.log" in got["error"]
+    assert gufo_probe.main(["compare", a, str(b), "agree_llama_q8"]) == 1
+
+
+def _bench(folder: Path, f16: tuple[float, float], q8: tuple[float, float]) -> None:
+    lines = [
+        f'[gufo-probe] RESULT bench_{kv} {{"pp_32k":{pp},"tg_32k":{tg}}}'
+        for kv, (pp, tg) in (("f16", f16), ("q8_0", q8))
+    ]
+    (folder / "bench.log").write_text("\n".join(lines) + "\n")
+
+
+def test_the_verdict_holds_q8_to_llama_cpp_s_agreement_and_f16_s_speed(
+    tmp_path: Path,
+) -> None:
+    same = {"long": [1, 2, 3, 4], "code": [5, 6]}
+    _greedy_log(tmp_path / "greedy-patched-f16.log", "f", {**same, "image": [7]})
+    _greedy_log(tmp_path / "greedy-patched-q8.log", "q", {**same, "image": [8]})
+    # llama.cpp ran no image prompt, so only long and code are compared.
+    _greedy_log(tmp_path / "greedy-llama-f16.log", "lf", same)
+    _greedy_log(
+        tmp_path / "greedy-llama-q8_0.log", "lq", {"long": [1, 2, 9, 9], "code": [5, 6]}
+    )
+    _bench(tmp_path, (3140.0, 58.7), (3000.0, 57.0))
+
+    got = gufo_probe.verdict_report(str(tmp_path))
+
+    assert got["agreement"] == {
+        "prompts": ["code", "long"],
+        "gufo_q8": 1.0,
+        "llama_q8": 0.75,
+        "ok": True,
+    }
+    assert got["speed"]["ok"] is True and got["ok"] is True
+
+    _bench(tmp_path, (3140.0, 58.7), (2500.0, 57.0))
+    slow = gufo_probe.verdict_report(str(tmp_path))
+    assert slow["speed"]["pp_32k"]["ratio"] < 0.9 and slow["ok"] is False
+
+    (tmp_path / "greedy-llama-q8_0.log").unlink()
+    assert "error" in gufo_probe.verdict_report(str(tmp_path))["agreement"]
+    assert gufo_probe.main(["verdict", str(tmp_path)]) == 1

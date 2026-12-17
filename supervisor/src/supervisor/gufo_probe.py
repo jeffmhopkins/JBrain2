@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import struct
 import sys
 import threading
@@ -177,18 +178,26 @@ def post(
 
 
 def wait_ready(base: str, timeout_s: float = READY_TIMEOUT_S) -> float | None:
-    """Seconds until `/ready` answered 200, or None. `/health` only says the process is
-    alive, which is why the gateway will read `/ready` on this engine."""
+    """Seconds until the server answered ready, or None (see `_ready`)."""
     start = time.monotonic()
     while time.monotonic() - start < timeout_s:
         try:
-            status, _ = get(base, "/ready", timeout=10)
-            if status == 200:
+            if _ready(base):
                 return time.monotonic() - start
         except OSError:
             pass
         time.sleep(5)
     return None
+
+
+def _ready(base: str) -> bool:
+    """`/ready`, since Gufo's `/health` only says the process is alive (which is why
+    the gateway will read `/ready` on this engine). llama.cpp, measured beside Gufo in
+    G1, has no `/ready`: its `/health` answers 200 only once the model is loaded."""
+    status = get(base, "/ready", timeout=5)[0]
+    if status == 404:
+        status = get(base, "/health", timeout=5)[0]
+    return status == 200
 
 
 def chat(messages: list[dict[str, Any]], **fields: Any) -> dict[str, Any]:
@@ -710,14 +719,24 @@ def _last_result(path: str, prefix: str) -> dict[str, Any] | None:
     return found
 
 
+def _answers(run: dict[str, Any] | None) -> dict[str, dict[str, Any]] | None:
+    """The per-prompt answers of a greedy run, or None for a run that errored before
+    answering (its result is `{"error": …}`, not prompts)."""
+    if run is None or "error" in run:
+        return None
+    if not all(isinstance(v, dict) for v in run.values()):
+        return None
+    return cast(dict[str, dict[str, Any]], run)
+
+
 def compare_report(path_a: str, path_b: str) -> dict[str, Any]:
     """Token agreement of two greedy runs, prompt by prompt: identical text, the tokens
     they share before the first difference, and that share of the longer answer."""
-    a = _last_result(path_a, "greedy_")
-    b = _last_result(path_b, "greedy_")
+    a = _answers(_last_result(path_a, "greedy_"))
+    b = _answers(_last_result(path_b, "greedy_"))
     if a is None or b is None:
         missing = [p for p, v in ((path_a, a), (path_b, b)) if v is None]
-        return {"error": f"no greedy result in {', '.join(missing)}"}
+        return {"error": f"no greedy answers in {', '.join(missing)}"}
     prompts: dict[str, Any] = {}
     for name in sorted(set(a) & set(b)):
         ra, rb = a[name], b[name]
@@ -751,6 +770,65 @@ def compare_report(path_a: str, path_b: str) -> dict[str, Any]:
     }
 
 
+def verdict_report(folder: str) -> dict[str, Any]:
+    """P4's judged exit (GUFO_ENGINE_PLAN G1) from this run's own results: q8_0 agrees
+    with F16 at least as well as llama.cpp's q8_0 does with its F16, over the prompts
+    both measured, and q8_0's prefill and decode at 32k are within 10% of F16's. Reads
+    the run's `greedy-<tag>.log` files and `bench.log` in `folder`."""
+
+    def log(name: str) -> str:
+        return os.path.join(folder, name)
+
+    out: dict[str, Any] = {}
+    ok = True
+    gufo = _compare_files(log("greedy-patched-f16.log"), log("greedy-patched-q8.log"))
+    llama = _compare_files(log("greedy-llama-f16.log"), log("greedy-llama-q8_0.log"))
+    if "error" in gufo or "error" in llama:
+        out["agreement"] = {"error": gufo.get("error") or llama.get("error")}
+        ok = False
+    else:
+        common = sorted(set(gufo["prompts"]) & set(llama["prompts"]))
+
+        def share(rep: dict[str, Any]) -> float | None:
+            got = [rep["prompts"][n].get("share") for n in common]
+            vals = [g for g in got if isinstance(g, float | int)]
+            return round(sum(vals) / len(vals), 4) if len(vals) == len(common) else None
+
+        g, ll = share(gufo), share(llama)
+        agree = g is not None and ll is not None and g >= ll
+        out["agreement"] = {
+            "prompts": common,
+            "gufo_q8": g,
+            "llama_q8": ll,
+            "ok": agree,
+        }
+        ok = ok and agree
+    speed: dict[str, Any] = {}
+    try:
+        f16 = _last_result(log("bench.log"), "bench_f16")
+        q8 = _last_result(log("bench.log"), "bench_q8_0")
+    except OSError:
+        f16 = q8 = None
+    for key in ("pp_32k", "tg_32k"):
+        a = (f16 or {}).get(key)
+        b = (q8 or {}).get(key)
+        if isinstance(a, float | int) and isinstance(b, float | int) and a > 0:
+            speed[key] = {"f16": a, "q8_0": b, "ratio": round(b / a, 4)}
+        else:
+            speed[key] = {"error": "not measured"}
+    speed_ok = all("ratio" in v and v["ratio"] >= 0.9 for v in speed.values())
+    out["speed"] = {**speed, "ok": speed_ok}
+    out["ok"] = ok and speed_ok
+    return out
+
+
+def _compare_files(path_a: str, path_b: str) -> dict[str, Any]:
+    try:
+        return compare_report(path_a, path_b)
+    except OSError as exc:
+        return {"error": str(exc)}
+
+
 def full_report(base: str, tag: str, targets: list[int]) -> int:
     """The 2M x 14 x 1M load: that it serves a request, its pool, then needles."""
     ready_s = wait_ready(base)
@@ -758,29 +836,36 @@ def full_report(base: str, tag: str, targets: list[int]) -> int:
         emit(f"full_{tag}", {"loaded": False})
         return 3
     failed = 0
+    got: dict[str, Any] = {}
 
     def smoke() -> object:
-        return {
-            "loaded": True,
-            "decode": _one_decode(base, _OURS),
-            "metrics": _metrics(base),
-        }
+        got["decode"] = _one_decode(base, _OURS)
+        return {"loaded": True, "decode": got["decode"], "metrics": _metrics(base)}
 
-    failed += not _section(f"full_{tag}", smoke)
+    ok = _section(f"full_{tag}", smoke)
+    failed += not ok or got["decode"].get("status") != 200
     limit = _long_limit(base)
     for target in targets:
         n = min(target, limit)
-        failed += not _section(
-            f"needle_{tag}_{target // 1024}k", lambda n=n: long_report(base, n, 0.4)
-        )
+
+        def needle(n: int = n) -> object:
+            got["needle"] = long_report(base, n, 0.4)
+            return got["needle"]
+
+        got.pop("needle", None)
+        ok = _section(f"needle_{tag}_{target // 1024}k", needle)
+        # A needle that answers but is not found is a failed check, not a pass.
+        failed += not ok or not got["needle"].get("found")
     return 4 if failed else 0
 
 
 def pool_image_report(
-    base: str, conversations: int = 3, tokens: int = 70_000
+    base: str, conversations: int = 3, tokens: int = 86_000
 ) -> dict[str, Any]:
     """An image against a pool already full of idle cached conversations: P2 charges
-    images to the pool, and a short pool must reclaim idle state before it refuses."""
+    images to the pool, and a short pool must reclaim idle state before it refuses.
+    Three of 86k fill the 262,144-token pool the serve is given (`gufo-probe-g1.sh`)
+    to within the image's own rows, so the image takes the reclaim path."""
     filled: list[int] = []
     for i in range(conversations):
         text = f"Conversation {i}. " + build_haystack(base, tokens, 0.5)
@@ -799,14 +884,6 @@ def pool_image_report(
         "error": image["error"],
         "metrics": _metrics(base),
     }
-
-
-def _ready(base: str) -> bool:
-    status = get(base, "/ready", timeout=5)[0]
-    if status == 404:
-        # llama.cpp, measured beside Gufo in G1, has no /ready.
-        status = get(base, "/health", timeout=5)[0]
-    return status == 200
 
 
 def main(argv: list[str]) -> int:
@@ -834,11 +911,7 @@ def main(argv: list[str]) -> int:
         )
         return 0 if ok else 4
     if len(argv) == 4 and argv[0] == "compare":
-        got: dict[str, Any]
-        try:
-            got = compare_report(argv[1], argv[2])
-        except OSError as exc:
-            got = {"error": str(exc)}
+        got = _compare_files(argv[1], argv[2])
         emit(argv[3], got)
         same = "error" not in got and got["of"] > 0 and got["identical"] == got["of"]
         return 0 if same else 1
@@ -847,12 +920,25 @@ def main(argv: list[str]) -> int:
         return full_report(argv[1].rstrip("/"), argv[2], targets)
     if len(argv) == 2 and argv[0] == "poolimage":
         base = argv[1].rstrip("/")
-        ok = _section("pool_image", lambda: pool_image_report(base))
-        return 0 if ok else 4
+        pool: dict[str, Any] = {}
+
+        def run() -> object:
+            pool.update(pool_image_report(base))
+            return pool
+
+        ok = _section("pool_image", run)
+        served = pool.get("image_status") == 200 and all(
+            s == 200 for s in pool.get("filled", [None])
+        )
+        return 0 if ok and served else 4
+    if len(argv) == 2 and argv[0] == "verdict":
+        got = verdict_report(argv[1].rstrip("/"))
+        emit("p4_verdict", got)
+        return 0 if got.get("ok") else 1
     print(
         "usage: gufo_probe header <shard1> <engram> | ready <url> | serve <url>"
         " | greedy <url> <tag> [--image] | compare <a> <b> <name>"
-        " | full <url> <tag> <targets> | poolimage <url>",
+        " | full <url> <tag> <targets> | poolimage <url> | verdict <folder>",
         file=sys.stderr,
     )
     return 64

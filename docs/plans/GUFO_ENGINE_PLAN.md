@@ -416,15 +416,20 @@ patches. Where the build differs from §3:
 (`POST /llm/gufo-probe` `{"stage": "g1"}`, `deploy/gufo-probe-g1.sh`). It builds `jbrain2-gufo:local`
 and a GPU-test image (`Dockerfile.gufo`'s `gputests` target: Gufo's own `checked` package with the
 `qwen4exp` CTest label for gfx1151, packed by Gufo's `linux_artifact.py` and run by its
-`ctest_bundle.py`, with no network). It then runs every check above in that order, each a `RESULT`
-line: `rocr` (the loaded `libhsa-runtime64` is the image's patched one), `restart` (the first and
-second load times and the weight digests cached), `equal_stock_patched`, `agree_gufo_q8` and
-`agree_llama_q8` (llama.cpp's own q8_0 vs F16, the same prompts, on shard 1 through the
-flash-next image), `bench_f16` and `bench_q8_0` at 32k, `full_q8_0` and `full_f16` (14 sessions at
-1M over a 2M pool with the Q8 engram and projector, the logged pool, needles at 128k, 512k and 1M
-on q8_0), `pool_image`, and the throwaway every-extension build when time allows. The YaRN steps do
-not apply: G0 measured the Q8 file's native context at 1,048,576, so no factor above 1 is used.
-The results are still to come.
+`ctest_bundle.py`, with no network). It then runs the checks above in that order, each a `RESULT`
+line: `rocr` (the loaded `libhsa-runtime64` is the image's patched one), `restart` (the weight
+digests cached and the second load faster), `equal_stock_patched`, `agree_gufo_q8` and
+`agree_llama_q8` (llama.cpp's own q8_0 vs F16 on the plain model's shard 1, from the flash-next
+image as a locked-down service on the probe network; it runs no image, so P4's verdict compares
+the prompts both ran), `bench_f16` and `bench_q8_0` at 32k, `p4_verdict` (the agreement and 10%
+speed checks, judged), `full_q8_0` and `full_f16` (14 sessions at 1M over a 2M pool with the Q8
+engram and projector, the logged pool, needles at 128k, 512k and 1M on q8_0, each judged found),
+`pool_image` (three ~86k conversations fill a 262,144-token pool before the image), and the
+throwaway every-extension build when time allows. Two checks are read by hand from the results:
+the pool against G0's F16 rate (15%), and that the third greedy prompt resumed from cache on both
+builds (two sessions, so it should reuse the first prompt's cached document; the server log shows
+it). The YaRN steps do not apply: G0 measured the Q8 file's native context at 1,048,576, so no
+factor above 1 is used. The results are still to come.
 
 ### G2 — The engine, with slot work off ◐
 *Landed so far (2026-12-17):* the engine identity (`gufo` in `llm/engine.py`, kept out of
