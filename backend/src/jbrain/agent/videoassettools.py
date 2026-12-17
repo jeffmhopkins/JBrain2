@@ -34,6 +34,7 @@ from jbrain.agent.chat_images import (
     resolve_source,
     sniff_image_media_type,
 )
+from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.videomaketools import MAX_REVISIONS
 from jbrain.db.session import scoped_session
@@ -320,8 +321,9 @@ def build_video_asset_handlers(
             _check_counts(manifest, new_lines=len(lines), new_track=source is not None)
             if source is not None:
                 manifest["track"] = await _track(source, ctx)
+            spoken: list[dict[str, Any]] = manifest["narration"]
+            said = len(spoken)
             if lines:
-                spoken: list[dict[str, Any]] = manifest["narration"]
                 for entry in await _speak(lines, ctx):
                     spoken.append({"name": f"n{_next_index(spoken, 'n')}.wav", **entry})
         except _Refused as exc:
@@ -330,7 +332,14 @@ def build_video_asset_handlers(
 
         async with scoped_session(maker, ctx.session) as session:
             row = await assets.save(session, chat, manifest)
-        return _summary(str(row.id), manifest, saved=True)
+        summary = _summary(str(row.id), manifest, saved=True)
+        if not lines:
+            return summary
+        return ToolOutput(
+            str(summary),
+            result_brief=summary.result_brief,
+            view=narration_view(str(row.id), spoken[said:]),
+        )
 
     async def _track(source: _Source, ctx: ToolContext) -> dict:
         data, sha, media_type, hint, sung = source
@@ -595,6 +604,22 @@ def _track_line(track: dict[str, Any]) -> str:
     return (
         f"{head}, {bpm:g} BPM, {len(downbeats)} bars, downbeat confidence {confidence:.2f}"
         f"{trust}; bar every {bar_s:.2f} s; bars at {shown}{more} s.{lyrics}"
+    )
+
+
+def narration_view(manifest_id: str, lines: list[dict[str, Any]]) -> ViewPayload:
+    """The `narration_lines` card: the lines this call recorded, each an artifact the owner
+    can play. Only the new ones, so a later call that keeps them doesn't show them twice. No
+    URL or digest (invariant #9): the card fetches a line by manifest id and name."""
+    return ViewPayload(
+        view="narration_lines",
+        surface="inline",
+        data={
+            "manifest_id": manifest_id,
+            "lines": [
+                {"name": n["name"], "text": n["text"], "duration_s": n["duration_s"]} for n in lines
+            ],
+        },
     )
 
 

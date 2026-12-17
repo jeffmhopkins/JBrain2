@@ -15048,6 +15048,83 @@ button.small {
   line-height: 1.55;
   color: var(--text);
 }
+/* The narration lines one video_assets call recorded (agent/views/narrationCard.tsx): the
+   document card's head with a teal mic, then a row per line, its play button, words and
+   length. The playing row takes the teal tint. */
+.fb-shell .tv-narr-head {
+  display: flex;
+  align-items: center;
+  gap: calc(9px * var(--font-scale));
+}
+.fb-shell .tv-narr-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(30px * var(--font-scale));
+  height: calc(30px * var(--font-scale));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--teal) 13%, transparent);
+  color: var(--teal);
+  flex: none;
+}
+.fb-shell .tv-narr-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  color: var(--text);
+}
+.fb-shell .tv-narr-meta,
+.fb-shell .tv-narr-len {
+  font-size: calc(11px * var(--font-scale));
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.fb-shell .tv-narr-lines {
+  list-style: none;
+  margin: calc(8px * var(--font-scale)) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(2px * var(--font-scale));
+}
+.fb-shell .tv-narr-line {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  padding: calc(4px * var(--font-scale)) calc(6px * var(--font-scale));
+  border-radius: 8px;
+}
+.fb-shell .tv-narr-line.on {
+  background: color-mix(in srgb, var(--teal) 13%, transparent);
+}
+.fb-shell .tv-narr-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(28px * var(--font-scale));
+  height: calc(28px * var(--font-scale));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  flex: none;
+}
+.fb-shell .tv-narr-line.on .tv-narr-play {
+  border-color: var(--teal);
+  color: var(--teal);
+}
+.fb-shell .tv-narr-text {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-secondary);
+  line-height: 1.4;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
 /* jerv's Markdown document (agent/views/documentCard.tsx): a titled card whose body reads like
    a reply. In the chat it previews its opening lines behind a fade; opened from Artifacts it
    reads in full under a row of labelled Share / Download / Copy buttons. */

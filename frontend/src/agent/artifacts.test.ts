@@ -45,6 +45,36 @@ describe("collectArtifacts", () => {
     expect(got[1]).toMatchObject({ made: "canvas" });
   });
 
+  it("shelves each recording of narration as one audio tile, however many lines", () => {
+    const got = collectArtifacts([
+      assistant(
+        view("narration_lines", {
+          manifest_id: "m-a",
+          lines: [{ name: "n1.wav", text: "Once upon a time." }],
+        }),
+      ),
+      assistant(
+        view("narration_lines", {
+          manifest_id: "m-b",
+          lines: [{ name: "n2.wav", text: "Then.\nmore" }, { name: "n3.wav" }],
+        }),
+        view("narration_lines", { manifest_id: "m-c", lines: [{}, {}, {}] }),
+        view("narration_lines", { manifest_id: "m-d", lines: [{ text: "\n  Hi" }] }),
+        view("narration_lines", { manifest_id: "m-e", lines: [{ text: "\n  Hi" }, 3] }),
+        view("narration_lines", { manifest_id: "m-d", lines: [] }),
+        view("narration_lines", { lines: [{ text: "x" }] }),
+      ),
+    ]);
+    // The same keys and titles as the backend's fold (test_artifact_labels).
+    expect(got.map((a) => [a.key, a.kind, a.title])).toEqual([
+      ["narr:m-e", "audio", "2 narration lines · Hi"],
+      ["narr:m-d", "audio", "Narration"],
+      ["narr:m-c", "audio", "3 narration lines"],
+      ["narr:m-b", "audio", "2 narration lines · Then."],
+      ["narr:m-a", "audio", "Once upon a time."],
+    ]);
+  });
+
   it("shelves a document once, keeping its newest version", () => {
     const got = collectArtifacts([
       assistant(view("markdown_document", { title: "Packing list", markdown: "- socks" })),

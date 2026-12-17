@@ -4115,6 +4115,12 @@ export function sdrRecordingUrl(id: string): string {
   return `/api/sdr/recordings/${encodeURIComponent(id)}/audio`;
 }
 
+/** One narration line `video_assets` recorded, by its manifest and its name there. Played
+ *  straight from the owner-only route, as a rendered video is. */
+export function narrationLineUrl(manifestId: string, name: string): string {
+  return `/api/videos/assets/${encodeURIComponent(manifestId)}/narration/${encodeURIComponent(name)}`;
+}
+
 /** A rendered video's MP4, played straight from the route (it answers Range, so iOS can seek)
  *  rather than through a Blob as a track is: a video is too large to hold in memory whole. */
 export function generatedVideoUrl(id: string): string {

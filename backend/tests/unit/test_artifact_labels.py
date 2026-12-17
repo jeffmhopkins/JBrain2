@@ -104,6 +104,38 @@ def test_the_fold_keys_and_orders_like_the_panel() -> None:
     assert by["att:att-photo"] == ChatArtifact("att:att-photo", "image", "beach.jpg", "upload")
 
 
+def test_a_recording_of_narration_lines_is_one_audio_artifact() -> None:
+    turns = [
+        TurnRecord(
+            role="assistant",
+            content="spoke",
+            tools=[
+                _view(
+                    "narration_lines",
+                    manifest_id="m-a",
+                    lines=[{"name": "n1.wav", "text": "Once upon a time."}],
+                ),
+                _view(
+                    "narration_lines",
+                    manifest_id="m-b",
+                    lines=[{"name": "n2.wav", "text": "Then.\nmore"}, {"name": "n3.wav"}],
+                ),
+                _view("narration_lines", manifest_id="m-c", lines=[{}, {}, {}]),
+                _view("narration_lines", manifest_id="m-d", lines=[{"text": "\n  Hi"}]),
+                _view("narration_lines", manifest_id="m-e", lines=[{"text": "\n  Hi"}, 3]),
+            ],
+        )
+    ]
+    # The panel's titles for the same payloads (artifacts.test.ts).
+    assert [(a.key, a.kind, a.title) for a in chat_artifacts(turns)] == [
+        ("narr:m-e", "audio", "2 narration lines · Hi"),
+        ("narr:m-d", "audio", "Narration"),
+        ("narr:m-c", "audio", "3 narration lines"),
+        ("narr:m-b", "audio", "2 narration lines · Then."),
+        ("narr:m-a", "audio", "Once upon a time."),
+    ]
+
+
 def test_the_fold_skips_payloads_with_no_id() -> None:
     turns = [
         TurnRecord(
@@ -116,6 +148,8 @@ def test_the_fold_skips_payloads_with_no_id() -> None:
                 _view("deep_research_report", question="q"),
                 _view("video_analysis"),
                 _view("image_set", source_id="s", crops=[]),
+                _view("narration_lines", manifest_id="m", lines=[]),
+                _view("narration_lines", lines=[{"text": "x"}]),
                 _view("weather_card", place="x"),
                 {"id": "c", "view": {"view": "generated_image", "data": "bad"}},
             ],

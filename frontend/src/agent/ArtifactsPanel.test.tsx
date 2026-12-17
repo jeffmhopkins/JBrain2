@@ -411,6 +411,40 @@ describe("ArtifactsPanel", () => {
     expect(made.querySelector(".art-card-kind")?.textContent).toBe("video");
   });
 
+  it("shelves a recording of narration lines as one tile that opens on its lines", () => {
+    render(
+      <ArtifactsPanel
+        messages={[
+          {
+            ...streamingAssistant(),
+            streaming: false,
+            views: [
+              {
+                view: "narration_lines",
+                surface: "inline" as const,
+                data: {
+                  manifest_id: "m1",
+                  lines: [
+                    { name: "n1.wav", text: "Once upon a time.", duration_s: 2 },
+                    { name: "n2.wav", text: "The end.", duration_s: 1 },
+                  ],
+                },
+                refs: [],
+              },
+            ],
+          },
+        ]}
+        onClose={vi.fn()}
+      />,
+    );
+    const name = "2 narration lines · Once upon a time. · audio · made in this chat";
+    const tile = screen.getByRole("button", { name });
+    expect(tile.querySelector(".art-card-wave")).toBeNull();
+    fireEvent.click(tile);
+    expect(screen.getByText("Narration · 2 lines")).toBeInTheDocument();
+    expect(screen.getByText("The end.")).toBeInTheDocument();
+  });
+
   it("draws an audio tile's waveform from its own sound", async () => {
     const fetchUpload = vi.spyOn(api, "fetchChatAttachment").mockResolvedValue(new Blob(["x"]));
     const fetchTrack = vi.spyOn(api, "fetchMusicAudio").mockResolvedValue(new Blob(["y"]));
