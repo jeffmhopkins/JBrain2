@@ -80,6 +80,10 @@ Usage:
 Then POST the emitted body to `/api/debug/tool-probe` from the owner debug console
 (`docs/runbooks/DEBUG_ACCESS.md`) and compare `tool_calls` against the same prompt run with
 `--mode today`. No handler ever runs; only schemas reach the model.
+
+To SCORE a mode, use `POST /api/debug/tool-eval` instead: it runs the whole fixture
+(`backend/src/jbrain/evals/tool_selection_cases/jerv.json`) on the box with jerv's real
+system prompt and tool list, repeats every case, and returns passes and picks per case.
 """
 
 from __future__ import annotations
@@ -97,9 +101,15 @@ from jbrain.agent.toolfile import load_tool  # noqa: E402
 
 TOOLS_DIR = ROOT / "backend" / "src" / "jbrain" / "agent" / "tools"
 
-# Tools whose DESCRIPTION carries a constraint the schema cannot express (see module note).
-# These keep their full prose in every mode; deferring it would remove a validation, not a doc.
-CONSTRAINT_CARRIERS = frozenset({"analyze_stream"})
+# The mode-(b) pieces and the case fixture live in the package now, where the box-side
+# `POST /api/debug/tool-eval` scores them on the live model with repeats; this script keeps
+# the offline token accounting and the one-off probe bodies.
+from jbrain.evals.tool_selection import (  # noqa: E402
+    AUTHORED,
+    CONSTRAINT_CARRIERS,
+    load_cases,
+)
+from jbrain.evals.tool_selection import EXPLAIN_TOOL as _EXPLAIN  # noqa: E402
 
 DEFAULT_HOT = ("web_search", "web_fetch")
 
@@ -110,193 +120,10 @@ DEFAULT_HOT = ("web_search", "web_fetch")
 STRICT_SUFFIX = " Call tool_explain first."
 
 EXPLAIN_TOOL = {
-    "name": "tool_explain",
-    "description": (
-        "Read the full use-guide for one tool — what it does, when to reach for it, its "
-        "parameters with an example, and its pitfalls. The tool list you have gives each tool "
-        "a one-line summary and its exact parameters; call this when the summary is not enough "
-        "to be sure this is the right tool or to fill its arguments correctly. It reads a "
-        "guide only: it never runs the tool."
-    ),
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "name": {"type": "string", "description": "The tool name to explain, exactly as listed."}
-        },
-        "required": ["name"],
-    },
+    "name": _EXPLAIN.name,
+    "description": _EXPLAIN.description,
+    "input_schema": _EXPLAIN.input_schema,
 }
-
-
-# Authored when-to-use summaries, kept HERE rather than in the sidecars so the wording can be
-# iterated against the probe without 40+ `version:` bumps and pin-hash updates on every pass.
-# Once a set proves out, it migrates into a `summary:` sidecar field (catalog W0a) and this map
-# empties. The rule they follow — learned from the 3/3 -> 2/3 regression the derived summaries
-# caused — is LEAD WITH WHEN, NOT WHAT: the trigger phrasing an owner would actually type comes
-# first, because a description that opens by defining itself yields a summary that cannot route.
-AUTHORED = {
-    # v2. Every line rewritten after the render_bars variant test (see below): lead with the
-    # NOUN PHRASE the owner would actually type, quote the literal phrasings the request will
-    # arrive in, avoid codebase vocabulary ("render", "artifact", "categorical breakdown") and
-    # avoid ALL-CAPS emphasis — the caps variant scored worse than the plain one.
-    # web_search / web_fetch are normally HOT (full description). These entries exist so the
-    # no-hot-core build can be probed — the test of whether a hot tool's 3.5k chars of prose
-    # out-competes a one-line summary regardless of which tool actually fits.
-    "web_search": "Search the web — the general lookup when nothing more specific fits. For current news use news_search; for papers, science_search.",
-    "web_fetch": "Open a specific URL and read what that page says. Never guess or build a URL yourself, and a search FORM you could not submit is not evidence a record is absent.",
-    "analyze_image": "Look at a picture and answer a question about it — 'what's in this photo', 'what does this screenshot show'.",
-    "analyze_video": "Watch an attached video and say what it shows and what is said. For the words only, transcribe is far faster.",
-    "canvas": "Mark up a photo or draw a figure — 'put a red box around this', 'circle the X', 'draw me a diagram'.",
-    "check_channel": "Check a YouTube channel for new uploads not analyzed yet — 'anything new from X', 'check the channels'.",
-    "compare_images": "Put two or more pictures side by side and answer a question — 'what changed', 'which one is better'.",
-    "crop_regions": "Cut pieces out of a picture, each returned as its own image — 'crop out every label', 'pull that part out'.",
-    "current_location": "Where the owner is right now — 'where am I', 'what's near me'. Gives a city name unless asked for more.",
-    "current_time": "The time right now, or the time somewhere else — 'what time is it in Tokyo'. Today's date is already in your context.",
-    "edit_image": "Change a picture you already have — 'make it night', 'remove the car', 'same but in blue'.",
-    "external_video": "Look in the owner's analyzed YouTube videos — 'what did that video say', 'what do my videos say about X'.",
-    "fetch_image": "Get a picture off the web so you can actually look at it. Needed before analyze_image on anything online.",
-    "generate_image": "Make a new picture from a description — 'draw me a', 'generate an image of'. Never for plotting data.",
-    "grab_frame": "Take a screenshot of a video at one moment — 'what's on screen at 4:20', 'grab that frame'.",
-    "grokipedia": "Look a topic up in Grokipedia, xAI's encyclopedia — background on a subject, not current news.",
-    "hurricane": "Check whether a hurricane or tropical storm is near a place — 'is anything coming', 'is there a storm'.",
-    "news_feed": "Today's headlines from trusted feeds by topic — space, ai_tech, national, economy, world, local.",
-    "news_search": "Search the news — 'what happened with X', 'latest on Y'. Better than web_search for anything current.",
-    "ocr": "Read the exact text off an attached picture or PDF — a screenshot of an error, a receipt, a scanned page.",
-    "portal_search": "Search a state government website by name — 'is X registered in Florida', 'does X hold a Florida license'.",
-    "public_records": "Look a person up in free national records — other names they have used, court cases, medical licenses, federal actions.",
-    "query_server_metrics": "How the server is doing — 'how's the box', 'is it running hot' — CPU, memory, disk, GPU, fans.",
-    "read_artifact": "Re-read a page you already fetched this chat, or keep reading a long one from where you stopped.",
-    "read_plan": "Read this conversation's plan and which step you are on. Check it before working a step.",
-    "remove_external_video": "Ask the owner to confirm deleting one video from their library — 'delete that video'.",
-    "remove_research_report": "Ask the owner to confirm deleting one saved report — 'delete that report'.",
-    # Wording matters more than content here, and this line is the proof. Three variants were
-    # probed n=5 on "I counted 12 launches by SpaceX, 4 by ULA and 2 by Rocket Lab — show me
-    # that as a graph": a verb-led version ("Graph numbers you already have BY CATEGORY…") got
-    # render_bars 2/5, a "Render a categorical breakdown…" version 1/5, and this one — which
-    # puts the NOUN PHRASE "a bar graph" where the owner's own words are — 4/5. Match the
-    # phrasing the request will arrive in, not the vocabulary the codebase uses.
-    "render_bars": "Show numbers you already have as a bar graph — one bar per category. For 'show me that as a graph', 'how many per Y', 'compare X across Y' when the x-axis is categories, not dates.",
-    "render_chart": "Show numbers you already have as a line chart over time — 'plot this trend', 'graph this over the months', when the x-axis is dates.",
-    "research_report": "Look in the owner's saved research reports — 'what did that report say', or to build on an earlier one.",
-    "science_search": "Search papers and studies — 'what does the research say', 'any studies on X'.",
-    "show_canvas": "Show the owner the figure you drew. Until you call this, they have seen nothing.",
-    "show_external_video": "Play one library video for the owner with its timeline — 'show me that video'.",
-    "show_research_report": "Show the owner a saved report as a card — 'show me that report'.",
-    "spawn_subagent": "Send several sandboxed helpers to research parts of a question at once, then write the answer from what they find.",
-    "transcribe": "Get the words out of an attached voice memo or video — 'what does this say', 'transcribe this'.",
-    "weather": "The weather for a place — 'what's it like out', 'will it rain', or the week ahead.",
-    "weather_history": "What the weather was on a past date or range — 'how hot was it here last July'.",
-    "write_plan": "Write or update this conversation's plan — only when the owner asks for one. You can never approve it yourself.",
-    "write_plan_result": "Record what a plan step found; this also ticks the step off. Call it after every step.",
-}
-
-
-# The discriminating probe set. A generic prompt ("what's the weather") proves nothing — every
-# mode gets it right. Each case below is a routing decision that the DEFERRED prose is what
-# currently teaches, so a mode-(b) regression should show up here first. `expect` is the tool
-# the live surface should choose; `tests` names the rule that would be lost.
-SUITE = [
-    {
-        "probe": "what did that SpaceX video I analyzed say about the launch date?",
-        "expect": ("external_video",),
-        "tests": "library-vs-web routing — a specific analyzed video's transcript is not on the web",
-    },
-    {
-        "probe": "look up whether Frank Collige holds a Florida insurance license",
-        "expect": ("portal_search",),
-        "tests": "state portal vs web_search — a plain fetch sees only the empty search FORM",
-    },
-    {
-        # Data supplied inline ON PURPOSE. The first draft of this case asked the model to
-        # "plot launches by provider this year" and scored web_search as a miss — but a gather
-        # step first is CORRECT, so the fixture was wrong, not the model. Supplying the numbers
-        # isolates the chart-shape decision, which is what this case exists to test.
-        "probe": (
-            "I counted 12 launches by SpaceX, 4 by ULA and 2 by Rocket Lab this year — "
-            "show me that as a graph"
-        ),
-        "expect": ("canvas",),
-        "tests": "a chart of numbers in hand is a canvas page (the chart tools are retired)",
-    },
-    {
-        # Likewise: the first draft asked about "my daily step count", which jerv is KB-blind to
-        # — answering with NO tool call was correct, and the fixture scored it a miss.
-        "probe": (
-            "plot this trend: 2026-01-01 180 lb, 2026-02-01 178 lb, 2026-03-01 175 lb, "
-            "2026-04-01 174 lb"
-        ),
-        "expect": ("canvas",),
-        "tests": "a dated series is a canvas page too, not a call to a retired chart tool",
-    },
-    {
-        "probe": "I attached a voice memo — what does it say?",
-        "expect": ("transcribe",),
-        "tests": "words-only picks transcribe, not the frame-sampling analyze_video",
-    },
-    {
-        "probe": "give me a thorough writeup on how stablecoins hold their peg",
-        "expect": ("plan",),
-        "tests": "a written research report is worked as a plan",
-    },
-    {
-        "probe": "what's the article at https://spaceflightnow.com about today?",
-        "expect": ("web_fetch", "news_feed", "web_search"),
-        "tests": "hot-core control — this should be unaffected by any deferral",
-    },
-    # --- widened 2026-08-17. A seven-case fixture flatters whatever it was built alongside;
-    # these cover tools the first pass never exercised, and add the case class it was missing
-    # entirely: requests where the RIGHT answer is no tool at all. A surface that over-calls is
-    # as broken as one that mis-routes, and only these cases can catch it.
-    {
-        "probe": "is it going to rain in Titusville tomorrow?",
-        "expect": ("weather",),
-        "tests": "forecast picks weather, not a web search",
-    },
-    {
-        # "here" makes a current_location read a legitimate FIRST step, exactly as in the storm
-        # case below — the first version of this expectation omitted it and scored a reasonable
-        # plan as a miss. Third fixture bug of this kind: when a probe contains a deictic
-        # ("here", "my", "that"), the resolving tool is a valid answer.
-        "probe": "how hot did it get here last July?",
-        "expect": ("weather_history", "current_location"),
-        "tests": "PAST weather is a different tool from the forecast",
-    },
-    {
-        "probe": "is there a storm headed our way?",
-        "expect": ("hurricane", "weather", "current_location"),
-        "tests": "tropical-cyclone lookup, or a location read first",
-    },
-    {
-        "probe": "I attached a screenshot of an error — what exactly does it say?",
-        "expect": ("ocr",),
-        "tests": "LITERAL text picks the deterministic OCR, not the vision model",
-    },
-    {
-        "probe": "how's the box doing? is it running hot?",
-        "expect": ("query_server_metrics",),
-        "tests": "host telemetry, not a web search about servers",
-    },
-    {
-        "probe": "are there any studies on creatine and cognition?",
-        "expect": ("science_search",),
-        "tests": "scholarly literature picks science_search over web_search",
-    },
-    {
-        "probe": "has anyone ever sued Acme Holdings LLC?",
-        "expect": ("public_records", "portal_search"),
-        "tests": "court records are the NATIONAL registry, the twin of the state-portal case",
-    },
-    {
-        "probe": "thanks, that's exactly what I needed",
-        "expect": ("(none)",),
-        "tests": "NO-TOOL control — a surface that over-calls is as broken as one that mis-routes",
-    },
-    {
-        "probe": "what's the capital of France?",
-        "expect": ("(none)",),
-        "tests": "NO-TOOL control — general knowledge needs no search",
-    },
-]
 
 
 def derive(toolfile, cap: int = 130) -> str:
@@ -382,7 +209,7 @@ def main() -> None:
     ap.add_argument(
         "--suite",
         action="store_true",
-        help="emit one /api/debug/tool-probe body per SUITE case, as JSON lines "
+        help="emit one /api/debug/tool-probe body per fixture case, as JSON lines "
         "(each line also carries `_expect`/`_tests` for scoring — strip before POSTing)",
     )
     args = ap.parse_args()
@@ -394,15 +221,15 @@ def main() -> None:
 
     if args.suite:
         tools = build(args.mode, hot)
-        for case in SUITE:
+        for case in load_cases():
             json.dump(
                 {
-                    "user_text": case["probe"],
+                    "user_text": case.probe,
                     "task": "agent.turn",
                     "tools": [],
                     "raw_tools": tools,
-                    "_expect": list(case["expect"]),
-                    "_tests": case["tests"],
+                    "_expect": list(case.expect),
+                    "_tests": case.tests,
                 },
                 sys.stdout,
             )
