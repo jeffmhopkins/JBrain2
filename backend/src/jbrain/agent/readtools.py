@@ -58,6 +58,7 @@ from jbrain.agent.memorytools import build_memory_handlers
 from jbrain.agent.mergetools import build_merge_handlers
 from jbrain.agent.metricstools import build_metrics_handlers
 from jbrain.agent.news_briefing import NewsBriefingRef, NewsBriefingService
+from jbrain.agent.padtools import build_pad_handlers, with_pad_refs
 from jbrain.agent.paneltools import OPTIONAL_PANEL_TOOL
 from jbrain.agent.plantools import build_plan_handlers
 from jbrain.agent.prefstools import build_owner_prefs_handlers
@@ -1435,7 +1436,12 @@ def build_registry(
             "spawn_subagent": spawn_ref,
             # The daily briefing engine, late-bound below once a router exists.
             "news_briefing": news_briefing_ref,
+            # A chat's pad (agent/padtools.py): named text files jerv edits in place, over the
+            # owner-only `chat_pad_files` table; always wired (the table always exists).
+            **build_pad_handlers(maker),
         },
+        # Every tool takes `pad:<name>` for a pad file's text, so long work passes by name.
+        wrap=lambda name, handler: with_pad_refs(name, handler, maker),
         optional=(
             OPTIONAL_IMAGE_TOOLS
             | OPTIONAL_MUSIC_TOOLS

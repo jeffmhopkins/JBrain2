@@ -1652,7 +1652,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # without one drops the sidecar from the registry and no persona is offered a tool
         # that would only ever report itself unavailable.
         python_handlers = (
-            build_python_handlers(app.state.pysandbox) if app.state.pysandbox.configured else None
+            build_python_handlers(app.state.pysandbox, maker)
+            if app.state.pysandbox.configured
+            else None
         )
         # jerv's `browse` sub-agent (docs/plans/BROWSER_AGENT_PLAN.md): our own loop, through
         # the LLM adapter, over the fenced playwright-mcp `browser` sidecar. On app.state so

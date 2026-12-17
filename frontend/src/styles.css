@@ -40633,3 +40633,74 @@ button.lyc-pill {
   margin: 0;
   color: var(--rose);
 }
+
+/* The chat's pad in the Artifacts panel (agent/PadFiles.tsx): file rows above the shelf, and
+   a file open as a numbered, colored listing with its versions. */
+.fb-shell .art-pad {
+  margin-bottom: calc(12px * var(--font-scale));
+}
+.fb-shell .art-pad-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--font-scale));
+}
+.fb-shell .art-pad-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  padding: calc(8px * var(--font-scale)) calc(10px * var(--font-scale));
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.fb-shell .art-pad-ic {
+  display: inline-flex;
+  color: var(--text-3);
+}
+.fb-shell .art-pad-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fb-shell .art-pad-meta {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.fb-shell .art-pad-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(6px * var(--font-scale));
+  margin-bottom: calc(8px * var(--font-scale));
+}
+.fb-shell .art-pad-version {
+  flex: 1;
+  min-width: 0;
+  padding: calc(6px * var(--font-scale)) calc(8px * var(--font-scale));
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  font-size: var(--fs-secondary);
+}
+.fb-shell .art-pad-code {
+  max-width: 100%;
+}
+.fb-shell .art-pad-code code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+  white-space: pre;
+}

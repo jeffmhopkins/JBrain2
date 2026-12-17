@@ -41,6 +41,7 @@ import {
   VideoIcon,
 } from "../components/icons";
 import { ArtifactLabelBar, type FinalRef, type LabelChange } from "./ArtifactLabelBar";
+import { PadFileView, PadShelf, usePadFiles } from "./PadFiles";
 import {
   type Artifact,
   collectArtifacts,
@@ -345,6 +346,9 @@ export function ArtifactsPanel({
       ? everything.filter((a) => labels[a.key]?.source_for === key).length
       : 0;
   const labelled = Boolean(sessionId);
+  // The chat's pad files, read again as the chat moves on (a turn that edited one).
+  const [padFiles, rereadPad] = usePadFiles(sessionId, shown, messages.length);
+  const [padOpen, setPadOpen] = useState<string | null>(null);
   // What is open, as a trail: a plan opens over the shelf, and a thing its steps made opens
   // over the plan, so Back from that thing returns to the plan rather than the shelf.
   const [trail, setTrail] = useState<Artifact[]>([]);
@@ -507,6 +511,37 @@ export function ArtifactsPanel({
     </div>
   );
 
+  if (padOpen && sessionId) {
+    return (
+      <section className="panel-content" aria-label={padOpen}>
+        <div className="panel-bar">
+          <button
+            type="button"
+            className="back"
+            aria-label="Back to artifacts"
+            onClick={() => setPadOpen(null)}
+          >
+            ‹
+          </button>
+          <span className="ttl">{padOpen}</span>
+          <span className="sub">pad</span>
+        </div>
+        <div className="panel-body art-viewer">
+          <PadFileView
+            sessionId={sessionId}
+            name={padOpen}
+            stamp={messages.length}
+            onChanged={rereadPad}
+            onDeleted={() => {
+              setPadOpen(null);
+              rereadPad();
+            }}
+          />
+        </div>
+      </section>
+    );
+  }
+
   if (open) {
     return (
       <section className="panel-content" aria-label={labels[open.key]?.name || open.title}>
@@ -630,7 +665,8 @@ export function ArtifactsPanel({
                 : "Nothing matches."}
           </div>
         )}
-        {everything.length === 0 && (
+        <PadShelf files={padFiles} onOpen={setPadOpen} />
+        {everything.length === 0 && padFiles.length === 0 && (
           <div className="panel-empty">
             Nothing here yet. Images, music, reports, documents, plans and the files you attach in
             this chat collect here.

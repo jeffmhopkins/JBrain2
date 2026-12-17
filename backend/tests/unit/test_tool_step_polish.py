@@ -313,6 +313,10 @@ _AUTHORS_BRIEF = {
     "save_report",
     "write_document",
     "news_briefing",
+    "pad_read",
+    "pad_write",
+    "pad_edit",
+    "pad_delete",
 }
 
 # Tools that need no authored brief, because their result is already STRUCTURED and

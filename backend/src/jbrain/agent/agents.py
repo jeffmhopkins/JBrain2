@@ -193,6 +193,12 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # YouTube transcript can be paged section-by-section across turns instead of
         # re-fetched from the top (CROSS_TURN_TOOL_RESULTS_PLAN.md).
         "read_artifact",
+        # The chat's pad (agent/padtools.py): text files kept and edited in place, so long
+        # work (a video page, a document) is fixed by find-and-replace, never retyped.
+        "pad_read",
+        "pad_write",
+        "pad_edit",
+        "pad_delete",
         # Name, note or mark (final / source) a chat's artifact, and search them by name
         # (migration 0316): a long chat's renders stay findable without hunting for ids.
         "name_artifact",

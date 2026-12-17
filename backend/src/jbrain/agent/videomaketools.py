@@ -33,7 +33,9 @@ import structlog
 
 from jbrain.agent.chat_images import model_view
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.padtools import EditError, apply_edits, has_pad
 from jbrain.db.session import scoped_session
+from jbrain.models.pad import PadError, PadRepo
 from jbrain.models.video import (
     GeneratedVideo,
     GeneratedVideoRepo,
@@ -199,28 +201,6 @@ def snapshot_times(arguments: dict, duration: float) -> list[float]:
     if not MIN_SNAPSHOTS <= len(raw) <= MAX_SNAPSHOTS:
         raise _Invalid(f"at takes {MIN_SNAPSHOTS} to {MAX_SNAPSHOTS} times.")
     return [round(min(max(0.0, float(t)), last), 2) for t in raw]
-
-
-def apply_edits(page: str, edits: object) -> str:
-    """Each {find, replace} in order, on the page as it then stands. A find that is missing
-    or ambiguous refuses the whole set, naming it, so a fix never lands half-applied."""
-    if not isinstance(edits, list) or not edits:
-        raise _Invalid("edits must be a list of {find, replace} pairs.")
-    for edit in edits:
-        if not isinstance(edit, dict):
-            raise _Invalid("each edit must be an object with find and replace.")
-        find, replace = edit.get("find"), edit.get("replace")
-        if not isinstance(find, str) or not find or not isinstance(replace, str):
-            raise _Invalid("each edit needs a non-empty find and a replace string.")
-        count = page.count(find)
-        if count != 1:
-            where = "does not occur" if count == 0 else f"occurs {count} times"
-            raise _Invalid(
-                f"The find {find[:80]!r} {where} in the page; each find must occur exactly"
-                " once. Nothing was changed: widen it with nearby text and try again."
-            )
-        page = page.replace(find, replace, 1)
-    return page
 
 
 # HyperFrames warnings about how its Studio editor would show a page, not how it renders: one
@@ -443,6 +423,7 @@ def build_video_make_handlers(
     assets: VideoAssetsRepo,
     drafts: VideoDraftRepo,
     videos: GeneratedVideoRepo,
+    pad: PadRepo | None = None,
     wait_s: float = WAIT_S,
     progress_s: float = PROGRESS_S,
 ) -> dict[str, ToolHandler]:
@@ -453,6 +434,32 @@ def build_video_make_handlers(
     # so a restart that forgets this costs one more set of stills, never an endless loop.
     snapped: set[uuid.UUID] = set()
     stills_log = StillsLog()
+    pad_files = pad or PadRepo()
+
+    async def to_pad(
+        ctx: ToolContext, chat: uuid.UUID, name: str, page: str, by: str, *, keep: bool = False
+    ) -> str:
+        """Put a page the model never wrote (or must now fix by hand) in the chat's pad, so it
+        reads and edits the real text instead of recalling it; the sentence says where. With
+        `keep`, a file already there is left as it is: it may hold the model's fixes."""
+        if not has_pad(ctx):
+            return ""
+        use = f' pad_read and pad_edit it, and pass html="pad:{name}".'
+        try:
+            async with scoped_session(maker, ctx.session) as session:
+                if keep and (there := await pad_files.get(session, chat, name)) is not None:
+                    if there != page:
+                        return f" Its page is in the pad as {name}, with changes made there:{use}"
+                    return f" Its page is in the pad as {name}:{use}"
+                version = await pad_files.put(session, chat, name, page, by)
+        except PadError as exc:
+            return f" Its page could not be put in the pad: {exc}"
+        older = (
+            f" (version {version}; pad_read diff={version - 1} shows what it replaced)"
+            if version > 1
+            else ""
+        )
+        return f" Its page is in the pad as {name}{older}:{use}"
 
     async def current_manifest(ctx: ToolContext, chat: uuid.UUID) -> VideoAssets | None:
         async with scoped_session(maker, ctx.session) as session:
@@ -555,14 +562,20 @@ def build_video_make_handlers(
         if chat is None:
             return _NO_CHAT
         modes = [k for k in ("html", "draft_id", "recipe") if arguments.get(k)]
-        if len(modes) != 1:
+        # draft_id with html is a revision that replaces the draft's whole page, so a page kept
+        # in the pad ("pad:video.html") revises its draft without being typed out again.
+        replacing = set(modes) == {"draft_id", "html"}
+        if len(modes) != 1 and not replacing:
             return (
-                "check_video needs exactly one of html (a new page), draft_id with edits (a"
-                " fix to a draft), or recipe with params (a recipe's page as a draft)."
+                "check_video needs exactly one of html (a new page), draft_id with edits or"
+                " html (a fix to a draft), or recipe with params (a recipe's page as a draft)."
             )
-        mode = modes[0]
-        if arguments.get("edits") and mode != "draft_id":
-            return "edits go with a draft_id: they change a stored draft's page."
+        mode = "draft_id" if replacing else modes[0]
+        if arguments.get("edits") and (mode != "draft_id" or replacing):
+            return (
+                "edits go with a draft_id alone: they change a stored draft's page. To replace"
+                " the page, give draft_id and html instead."
+            )
         manifest = await current_manifest(ctx, chat)
         manifest_id = manifest.id if manifest else None
         try:
@@ -579,10 +592,23 @@ def build_video_make_handlers(
                 if found.rounds >= MAX_REVISIONS:
                     return (
                         f"Draft {found.id} has had its {MAX_REVISIONS} revisions. Don't revise"
-                        " it again: render it with make_video as it is, or use"
+                        " it again: render it with make_video as it is, fix its page in the pad"
+                        ' and start a new draft from it (check_video html="pad:<name>"), or use'
                         f' recipe="{nearest_recipe(page)}", and tell the owner which.'
+                    ) + await to_pad(
+                        ctx,
+                        chat,
+                        f"video-{str(found.id)[:8]}.html",
+                        page,
+                        "check_video, out of revisions",
+                        keep=True,
                     )
-                page = apply_edits(page, arguments.get("edits"))
+                if replacing:
+                    page = arguments["html"] if isinstance(arguments["html"], str) else ""
+                    if not page.strip():
+                        return "html must be the page's text."
+                else:
+                    page = apply_edits(page, arguments.get("edits"), "page")
                 if len(page.encode()) > MAX_HTML_BYTES:
                     return "Those edits take the page over 2 MB; nothing was changed."
                 sha = await blobs.put(page.encode())
@@ -638,10 +664,17 @@ def build_video_make_handlers(
                     draft = await drafts.create(
                         session, agent_session_id=chat, html_sha256=sha, manifest_id=manifest_id
                     )
-        except _Invalid as exc:
+        except (_Invalid, EditError) as exc:
             return str(exc)
         left = MAX_REVISIONS - draft.rounds
         head = f"Draft {draft.id} stored ({left} revision{'s' if left != 1 else ''} left)."
+        if mode == "recipe":
+            # One file per recipe, so trying recipes does not fill the pad: a new try is a
+            # new version of it.
+            recipe = re.sub(r"[^A-Za-z0-9._-]", "-", str(arguments.get("recipe")))[:40]
+            head += await to_pad(
+                ctx, chat, f"recipe-{recipe}.html", page, f"check_video, recipe {recipe}"
+            )
         if with_track(page, manifest.manifest if manifest else None)[1]:
             head += (
                 " The page played no audio, so the chat's track plays from 0 s"
@@ -679,8 +712,16 @@ def build_video_make_handlers(
             # fail: the model did exactly that with a draft its last edit broke (2026-12-17).
             parts.append(
                 "The renderer refuses a page with lint errors and this draft has no revisions"
-                " left, so make_video cannot render it. Start a new draft with check_video html"
-                f' (the whole page, fixed), or use make_video recipe="{nearest_recipe(page)}".'
+                " left, so make_video cannot render it. Fix the page in the pad and start a new"
+                " draft from it, never by typing the page out again, or use make_video"
+                f' recipe="{nearest_recipe(page)}".'
+                + await to_pad(
+                    ctx,
+                    chat,
+                    f"video-{str(draft.id)[:8]}.html",
+                    page,
+                    "check_video, out of revisions",
+                )
             )
         elif errors:
             parts.append("Fix them with check_video draft_id + edits before taking stills.")
@@ -763,8 +804,19 @@ def build_video_make_handlers(
         names = _names(manifest)
         lines.append("Assets: " + (", ".join(names) if names else "none"))
         lines.append(
-            f"Draft {draft.id} holds its page: revise it with check_video draft_id + edits and"
-            " render it with make_video. The page itself is not shown here."
+            f"Draft {draft.id} holds its page: revise it with check_video draft_id + edits (or"
+            " html from the pad) and render it with make_video. The page itself is not shown"
+            " here."
+            # Keyed by the video, so reading it again is a new version of one file, not
+            # another file filling the pad.
+            + await to_pad(
+                ctx,
+                chat,
+                f"video-{str(row.id)[:8]}.html",
+                page,
+                f"read_video {str(row.id)[:8]}",
+                keep=True,
+            )
             + (
                 f" For a {row.recipe} video, make_video recipe={row.recipe} with changed params"
                 " is simpler."

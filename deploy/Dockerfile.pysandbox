@@ -41,6 +41,10 @@ RUN python -c "import server" \
 # write.
 USER nobody
 
+# A run handed a chat's pad kills every other process of this uid before and after it
+# (server.py `sweep`), which only the container makes safe.
+ENV PYSANDBOX_SWEEP=1
+
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \

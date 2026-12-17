@@ -88,6 +88,26 @@ export interface ArtifactLabel {
   source_for: string;
 }
 
+/** One of a chat's pad files (agent/padtools.py): text the agent keeps and edits in place.
+ * `version` is its newest kept version; a versions list carries one row per version. */
+export interface PadFile {
+  name: string;
+  size: number;
+  lines: number;
+  version: number;
+  updated_at: string;
+  /** A version's note of what saved it ("pad_edit, 2 changes", "restored v3"). */
+  note?: string;
+}
+
+export interface PadText {
+  name: string;
+  version: number;
+  content: string;
+  /** Set when `content` is the unified diff from this version to `version`. */
+  diff_from?: number | null;
+}
+
 /** The fields a label change sets; the rest keep their value. */
 export interface ArtifactLabelChange {
   name?: string;
@@ -9259,6 +9279,48 @@ export const api = {
   ): Promise<ArtifactLabel> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/artifact-labels`;
     return (await (await request(path, jsonInit("PUT", change))).json()) as ArtifactLabel;
+  },
+
+  /** The chat's pad files, by name. */
+  async listPad(sessionId: string): Promise<PadFile[]> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/pad`;
+    return (await (await request(path)).json()) as PadFile[];
+  },
+
+  /** A pad file's text as it stands, or one kept version; with `diff`, what changed from that
+   * version to it, as a unified diff. */
+  async readPad(
+    sessionId: string,
+    name: string,
+    version?: number,
+    diff?: number,
+  ): Promise<PadText> {
+    const params = new URLSearchParams();
+    if (version) params.set("version", String(version));
+    if (diff) params.set("diff", String(diff));
+    const query = params.toString() ? `?${params}` : "";
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/pad/${encodeURIComponent(name)}${query}`;
+    return (await (await request(path)).json()) as PadText;
+  },
+
+  /** A pad file's kept versions, newest first. */
+  async padVersions(sessionId: string, name: string): Promise<PadFile[]> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/pad/${encodeURIComponent(name)}/versions`;
+    return (await (await request(path)).json()) as PadFile[];
+  },
+
+  /** Make a kept version the file's text again, as its newest version. */
+  async restorePad(sessionId: string, name: string, version: number): Promise<PadFile> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/pad/${encodeURIComponent(name)}/restore`;
+    return (await (await request(path, jsonInit("POST", { version }))).json()) as PadFile;
+  },
+
+  /** Delete a pad file and every kept version of it. */
+  async deletePad(sessionId: string, name: string): Promise<void> {
+    await request(
+      `/api/sessions/${encodeURIComponent(sessionId)}/pad/${encodeURIComponent(name)}`,
+      { method: "DELETE" },
+    );
   },
 
   async getTranscript(sessionId: string): Promise<TranscriptTurn[]> {

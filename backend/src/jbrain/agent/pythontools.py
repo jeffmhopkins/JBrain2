@@ -11,9 +11,10 @@ feature, not plumbing — see that module and `deploy/pysandbox/server.py` for w
 `docs/reference/ASSISTANT.md`'s "no code execution in the agent" is intact with this tool
 shipped, and `docs/archive/EXACT_MATH_TOOLS_PLAN.md` for the decision record.
 
-**It is sent the model's snippet and nothing else.** No note body, no lab value, no location
+**It is sent the model's snippet and nothing else**, plus, with `pad: true`, the chat's pad:
+files the model itself wrote (agent/padtools.py). No note body, no lab value, no location
 fix, no session context — the sandbox has no way to fetch anything, so the only owner data
-that could ever reach it is data a handler put there, and this one puts none. That is why
+that could ever reach it is data a handler put there, and this one puts none of its own. That is why
 the tool is `web`-classed: not because it egresses (it cannot), but because `web` is the
 opt-in, never-in-the-wildcard gate, and a tool that executes model-authored code must be
 granted per persona rather than absorbed by a wildcard.
@@ -22,11 +23,16 @@ granted per persona rather than absorbed by a wildcard.
 from __future__ import annotations
 
 import re
+import uuid
+from typing import TYPE_CHECKING
 
 import structlog
 
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.padtools import chat_of, has_pad
+from jbrain.db.session import scoped_session
+from jbrain.models.pad import PadError, PadRepo, line_count
 from jbrain.pysandbox import (
     DEFAULT_TIMEOUT_SECONDS,
     MAX_TIMEOUT_SECONDS,
@@ -35,6 +41,9 @@ from jbrain.pysandbox import (
     PySandboxError,
     Ran,
 )
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 log = structlog.get_logger()
 
@@ -80,6 +89,7 @@ _CHECK_FAILED = (
     " fix the code and run it again; do not answer with these numbers."
 )
 _CHECK_LINE_CHARS = 200
+_VERSION_REF = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]{0,63})@([0-9]{1,6})")
 
 
 def failed_check(ran: Ran) -> str | None:
@@ -194,16 +204,89 @@ def run_view(ran: Ran, code: str, timeout: float) -> ViewPayload:
     )
 
 
-def build_python_handlers(sandbox: PySandboxClient) -> dict[str, ToolHandler]:
+def _size(n: int) -> str:
+    return f"{n} B" if n < 1000 else f"{n / 1000:.1f} KB"
+
+
+def build_python_handlers(
+    sandbox: PySandboxClient,
+    maker: async_sessionmaker[AsyncSession] | None = None,
+    pad: PadRepo | None = None,
+) -> dict[str, ToolHandler]:
     """The `run_python` tool. Built only when a sandbox URL is configured; otherwise the
     sidecar is dropped from the registry and the tool simply does not exist on that box
-    (the same graceful degrade as the image/transcribe tools)."""
+    (the same graceful degrade as the image/transcribe tools). With `maker`, a call with
+    `pad: true` works on the chat's pad files (agent/padtools.py)."""
+    pads = pad or PadRepo()
 
-    async def run_python_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
+    async def load_pad(
+        ctx: ToolContext, wanted: list[str]
+    ) -> tuple[uuid.UUID, dict[str, str], dict[str, str], dict[str, int]] | str:
+        chat = chat_of(ctx)
+        if maker is None or chat is None or not has_pad(ctx):
+            return "pad: true needs a chat with a pad; this one has none, so nothing ran."
+        old: dict[str, str] = {}
+        async with scoped_session(maker, ctx.session) as session:
+            # The version each file was sent at: a save over one that moved on during the run
+            # (the owner restored or deleted it) is refused, not laid over the change.
+            snap = await pads.snapshot(session, chat)
+            files = {name: text for name, (text, _) in snap.items()}
+            base = {name: version for name, (_, version) in snap.items()}
+            for ref in wanted:
+                match = _VERSION_REF.fullmatch(ref)
+                text = (
+                    await pads.get_version(session, chat, match.group(1), int(match.group(2)))
+                    if match
+                    else None
+                )
+                if text is None:
+                    return (
+                        f"versions: the pad has no {ref!r} (give name@N, as pad_read"
+                        " history=true lists them), so nothing ran."
+                    )
+                old[ref] = text
+        return chat, files, old, base
+
+    async def save_pad(ctx: ToolContext, chat: uuid.UUID, ran: Ran, base: dict[str, int]) -> str:
+        if ran.files is None and ran.error:
+            return "pad: the run failed before its files came back, so nothing was saved."
+        if ran.files is None:
+            return (
+                "pad: the sandbox on this box is older and returned no files, so nothing was"
+                " saved (Ops → Update brings it up to date)."
+            )
+        if not ran.files:
+            return "pad: no file was made or changed."
+        saved: list[str] = []
+        try:
+            async with scoped_session(maker, ctx.session) as session:  # type: ignore[arg-type]
+                for name, text in ran.files.items():
+                    await pads.put(
+                        session, chat, name, text, "run_python", expect=base.get(name, 0)
+                    )
+                    saved.append(f"{name} ({line_count(text)} lines, {_size(len(text.encode()))})")
+        except PadError as exc:
+            # One transaction, so a refused file saves none of them: the run can be redone.
+            return f"pad: nothing was saved: {exc}"
+        return "pad: saved " + ", ".join(saved) + "."
+
+    async def run_python_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
         code = str(arguments.get("code", ""))
         timeout = _requested_timeout(arguments.get("timeout_seconds"))
+        raw = arguments.get("versions")
+        wanted = [str(v) for v in raw] if isinstance(raw, list) else []
+        chat: uuid.UUID | None = None
+        files: dict[str, str] | None = None
+        old: dict[str, str] = {}
+        base: dict[str, int] = {}
+        # Asking for old versions is asking for the pad: they are read beside its files.
+        if arguments.get("pad") is True or wanted:
+            loaded = await load_pad(ctx, wanted)
+            if isinstance(loaded, str):
+                return loaded
+            chat, files, old, base = loaded
         try:
-            ran = await sandbox.run(code, timeout_seconds=timeout)
+            ran = await sandbox.run(code, timeout_seconds=timeout, files=files, versions=old)
         except PySandboxError as exc:
             # The sandbox being unreachable is not the model's mistake, so the message says
             # what to do about it rather than inviting a retry of the same call.
@@ -219,8 +302,13 @@ def build_python_handlers(sandbox: PySandboxClient) -> dict[str, ToolHandler]:
             # arguments under the owner's own RLS scope. A second, unscoped copy in the
             # container logs is a domain-firewall hole for no debugging gain.
         )
+        text = format_run(ran)
+        if chat is not None:
+            # Saved even when the code failed partway: what it wrote before the error is
+            # work, and the report names every file, so nothing changes unseen.
+            text += "\n" + await save_pad(ctx, chat, ran, base)
         return ToolOutput(
-            format_run(ran),
+            text,
             view=run_view(ran, code, timeout),
             result_brief=run_brief(ran),
         )
