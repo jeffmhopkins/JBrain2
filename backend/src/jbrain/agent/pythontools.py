@@ -255,7 +255,7 @@ def build_python_handlers(
         try:
             async with scoped_session(maker, ctx.session) as session:  # type: ignore[arg-type]
                 for name, text in ran.files.items():
-                    await pads.put(session, chat, name, text)
+                    await pads.put(session, chat, name, text, "run_python")
                     saved.append(f"{name} ({line_count(text)} lines, {_size(len(text.encode()))})")
         except PadError as exc:
             # One transaction, so a refused file saves none of them: the run can be redone.

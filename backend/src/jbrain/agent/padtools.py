@@ -221,7 +221,7 @@ def _version(value: object) -> int | None:
 def history_lines(name: str, kept: list[PadEntry]) -> str:
     rows = [
         f"- version {e.version}: {e.lines} lines, {_size(e.size)},"
-        f" {e.updated_at:%Y-%m-%d %H:%M} UTC"
+        f" {e.updated_at:%Y-%m-%d %H:%M} UTC" + (f", by {e.note}" if e.note else "")
         for e in kept
     ]
     return "\n".join(
@@ -334,7 +334,9 @@ def build_pad_handlers(
             async with scoped_session(maker, ctx.session) as session:
                 old = await pad.get(session, chat, name) if append else None
                 text = (old or "") + content
-                version = await pad.put(session, chat, name, text)
+                version = await pad.put(
+                    session, chat, name, text, "pad_write, appended" if append else "pad_write"
+                )
         except PadError as exc:
             return str(exc)
         verb = "Added to" if append and old is not None else "Wrote"
@@ -357,7 +359,10 @@ def build_pad_handlers(
                 if text is None:
                     return f"The pad has no file {name}. pad_read with no name lists the files."
                 changed = apply_edits(text, edits)
-                version = await pad.put(session, chat, name, changed)
+                count = len(edits) if isinstance(edits, list) else 0
+                version = await pad.put(
+                    session, chat, name, changed, f"pad_edit, {count} change(s)"
+                )
         except (PadError, EditError) as exc:
             return str(exc)
         assert isinstance(edits, list)

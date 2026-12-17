@@ -147,12 +147,13 @@ async def test_each_save_is_a_numbered_version_and_only_the_last_are_kept(
     repo = PadRepo()
     async with scoped_session(maker, owner) as s:
         assert await repo.put(s, chat, "a.md", "one") == 1
-        assert await repo.put(s, chat, "a.md", "two") == 2
+        assert await repo.put(s, chat, "a.md", "two", "pad_edit, 1 change(s)") == 2
         # Unchanged text is no new version.
         assert await repo.put(s, chat, "a.md", "two") == 2
     async with scoped_session(maker, owner) as s:
         assert await repo.get_version(s, chat, "a.md", 1) == "one"
-        assert [e.version for e in await repo.history(s, chat, "a.md")] == [2, 1]
+        history = await repo.history(s, chat, "a.md")
+        assert [(e.version, e.note) for e in history] == [(2, "pad_edit, 1 change(s)"), (1, "")]
         assert (await repo.list(s, chat))[0].version == 2
         for i in range(MAX_VERSIONS + 3):
             await repo.put(s, chat, "a.md", f"v{i}")

@@ -35,7 +35,7 @@ from jbrain.db.session import scoped_session
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_prefix, local_catalog, slot_roles
 from jbrain.llm.router import TASK_DEFAULTS, spec_on_engine
-from jbrain.models.pad import PadRepo
+from jbrain.models.pad import PadEntry, PadRepo
 
 log = structlog.get_logger()
 
@@ -375,6 +375,19 @@ class PadFileOut(BaseModel):
     lines: int
     version: int
     updated_at: datetime
+    # A version's note of what saved it ("pad_edit, 2 changes", "restored v3").
+    note: str = ""
+
+    @classmethod
+    def of(cls, e: PadEntry) -> "PadFileOut":
+        return cls(
+            name=e.name,
+            size=e.size,
+            lines=e.lines,
+            version=e.version,
+            updated_at=e.updated_at,
+            note=e.note,
+        )
 
 
 class PadTextOut(BaseModel):
@@ -403,12 +416,7 @@ async def list_pad(request: Request, principal: PrincipalDep, session_id: str) -
     chat = _chat_key(session_id)
     async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
         entries = await PadRepo().list(db, chat)
-    return [
-        PadFileOut(
-            name=e.name, size=e.size, lines=e.lines, version=e.version, updated_at=e.updated_at
-        )
-        for e in entries
-    ]
+    return [PadFileOut.of(e) for e in entries]
 
 
 @router.get("/{session_id}/pad/{name}/versions")
@@ -421,12 +429,7 @@ async def pad_versions(
         kept = await PadRepo().history(db, chat, name)
     if not kept:
         raise HTTPException(status_code=404, detail="no such file")
-    return [
-        PadFileOut(
-            name=e.name, size=e.size, lines=e.lines, version=e.version, updated_at=e.updated_at
-        )
-        for e in kept
-    ]
+    return [PadFileOut.of(e) for e in kept]
 
 
 @router.get("/{session_id}/pad/{name}")
@@ -476,15 +479,9 @@ async def restore_pad(
         text = await repo.get_version(db, chat, name, body.version)
         if text is None:
             raise HTTPException(status_code=404, detail="no such version")
-        await repo.put(db, chat, name, text)
+        await repo.put(db, chat, name, text, f"restored v{body.version}")
         entry = next(e for e in await repo.list(db, chat) if e.name == name)
-    return PadFileOut(
-        name=entry.name,
-        size=entry.size,
-        lines=entry.lines,
-        version=entry.version,
-        updated_at=entry.updated_at,
-    )
+    return PadFileOut.of(entry)
 
 
 def turn_out(t: TurnRecord) -> TurnOut:

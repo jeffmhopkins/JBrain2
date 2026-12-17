@@ -96,6 +96,8 @@ export interface PadFile {
   lines: number;
   version: number;
   updated_at: string;
+  /** A version's note of what saved it ("pad_edit, 2 changes", "restored v3"). */
+  note?: string;
 }
 
 export interface PadText {

@@ -13,6 +13,7 @@ class FakePad:
     def __init__(self) -> None:
         self.files: dict[uuid.UUID, dict[str, str]] = {}
         self.versions: dict[tuple[uuid.UUID, str], dict[int, str]] = {}
+        self.notes: dict[tuple[uuid.UUID, str, int], str] = {}
 
     async def list(self, _s: object, chat: uuid.UUID) -> list[PadEntry]:
         now = datetime.now(UTC)
@@ -36,11 +37,15 @@ class FakePad:
         now = datetime.now(UTC)
         kept = self.versions.get((chat, name), {})
         return [
-            PadEntry(name, len(t.encode()), line_count(t), now, v)
+            PadEntry(
+                name, len(t.encode()), line_count(t), now, v, self.notes.get((chat, name, v), "")
+            )
             for v, t in sorted(kept.items(), reverse=True)
         ]
 
-    async def put(self, _s: object, chat: uuid.UUID, name: str, content: str) -> int:
+    async def put(
+        self, _s: object, chat: uuid.UUID, name: str, content: str, note: str = ""
+    ) -> int:
         check_name(name)
         mine = self.files.setdefault(chat, {})
         check_put(name, content, set(mine))
@@ -50,6 +55,7 @@ class FakePad:
             return latest
         mine[name] = content
         kept[latest + 1] = content
+        self.notes[(chat, name, latest + 1)] = note
         for old in [v for v in kept if v <= latest + 1 - MAX_VERSIONS]:
             del kept[old]
         return latest + 1

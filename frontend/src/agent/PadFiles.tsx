@@ -201,7 +201,8 @@ export function PadFileView({
           <option value="">Current{newest !== null ? ` (v${newest})` : ""}</option>
           {versions.slice(1).map((v) => (
             <option key={v.version} value={v.version}>
-              v{v.version} · {v.lines} lines · {new Date(v.updated_at).toLocaleString()}
+              v{v.version} · {v.note || `${v.lines} lines`} ·{" "}
+              {new Date(v.updated_at).toLocaleString()}
             </option>
           ))}
         </select>

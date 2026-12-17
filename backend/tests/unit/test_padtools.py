@@ -328,6 +328,7 @@ async def test_every_save_is_a_version_to_read_diff_and_restore() -> None:
     history = str(await tools["pad_read"]({"name": "v.html", "history": True}, _ctx()))
     assert history.index("version 2:") < history.index("version 1:")
     assert 'content="pad:v.html@N"' in history
+    assert "by pad_edit, 1 change(s)" in history and "by pad_write" in history
     diff = str(await tools["pad_read"]({"name": "v.html", "diff": 1}, _ctx()))
     assert "--- v.html version 1" in diff and "-b" in diff and "+B" in diff
     old = str(await tools["pad_read"]({"name": "v.html", "version": 1}, _ctx()))

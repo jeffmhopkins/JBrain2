@@ -71,6 +71,9 @@ def test_owner_lists_reads_and_restores_a_pad_file(
     assert [v["version"] for v in versions] == [2, 1]
     restored = client.post(f"/api/sessions/{CHAT}/pad/video.html/restore", json={"version": 1})
     assert restored.status_code == 200 and restored.json()["version"] == 3
+    assert restored.json()["note"] == ""
+    newest = client.get(f"/api/sessions/{CHAT}/pad/video.html/versions").json()[0]
+    assert newest["note"] == "restored v1"
     assert pad.files[CHAT]["video.html"] == "one\n"
 
 

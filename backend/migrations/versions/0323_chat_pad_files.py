@@ -7,8 +7,8 @@ find-and-replace, reads a range of, and hands to any tool as `pad:<name>` ends t
 same firewall as `video_drafts` (0309), and the files go with their chat.
 
 `chat_pad_versions` keeps the text of each save, numbered per file (the file's `version` is
-the newest), the last 20 of them, so an edit that went wrong is undone by restoring one
-(owner 2026-12-17: "revisions control too").
+the newest) with a note of what saved it, the last 20 of them, so an edit that went wrong is
+undone by restoring one (owner 2026-12-17: "revisions control too").
 
 Revision ID: 0323
 Revises: 0322
@@ -45,6 +45,7 @@ def upgrade() -> None:
             name text NOT NULL CHECK (name ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'),
             version int NOT NULL CHECK (version >= 1),
             content text NOT NULL,
+            note text NOT NULL DEFAULT '',
             created_at timestamptz NOT NULL DEFAULT now(),
             PRIMARY KEY (agent_session_id, name, version)
         )
@@ -59,7 +60,7 @@ def upgrade() -> None:
         )
         op.execute(f"GRANT SELECT, INSERT, DELETE ON app.{table} TO jbrain_app")
     op.execute("GRANT UPDATE (content, version, updated_at) ON app.chat_pad_files TO jbrain_app")
-    op.execute("GRANT UPDATE (content, created_at) ON app.chat_pad_versions TO jbrain_app")
+    op.execute("GRANT UPDATE (content, note, created_at) ON app.chat_pad_versions TO jbrain_app")
 
 
 def downgrade() -> None:

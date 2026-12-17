@@ -436,13 +436,13 @@ def build_video_make_handlers(
     stills_log = StillsLog()
     pad_files = pad or PadRepo()
 
-    async def to_pad(ctx: ToolContext, chat: uuid.UUID, key: uuid.UUID, page: str) -> str:
+    async def to_pad(ctx: ToolContext, chat: uuid.UUID, key: uuid.UUID, page: str, by: str) -> str:
         """Put a page the model never wrote (or must now fix by hand) in the chat's pad, so it
         reads and edits the real text instead of recalling it; the sentence says where."""
         name = f"video-{str(key)[:8]}.html"
         try:
             async with scoped_session(maker, ctx.session) as session:
-                await pad_files.put(session, chat, name, page)
+                await pad_files.put(session, chat, name, page, by)
         except PadError as exc:
             return f" Its page could not be put in the pad: {exc}"
         return (
@@ -651,7 +651,9 @@ def build_video_make_handlers(
         left = MAX_REVISIONS - draft.rounds
         head = f"Draft {draft.id} stored ({left} revision{'s' if left != 1 else ''} left)."
         if mode == "recipe":
-            head += await to_pad(ctx, chat, draft.id, page)
+            head += await to_pad(
+                ctx, chat, draft.id, page, f"check_video, recipe {arguments.get('recipe')}"
+            )
         if with_track(page, manifest.manifest if manifest else None)[1]:
             head += (
                 " The page played no audio, so the chat's track plays from 0 s"
@@ -691,7 +693,8 @@ def build_video_make_handlers(
                 "The renderer refuses a page with lint errors and this draft has no revisions"
                 " left, so make_video cannot render it. Fix the page in the pad and start a new"
                 " draft from it, never by typing the page out again, or use make_video"
-                f' recipe="{nearest_recipe(page)}".' + await to_pad(ctx, chat, draft.id, page)
+                f' recipe="{nearest_recipe(page)}".'
+                + await to_pad(ctx, chat, draft.id, page, "check_video, out of revisions")
             )
         elif errors:
             parts.append("Fix them with check_video draft_id + edits before taking stills.")
@@ -777,7 +780,7 @@ def build_video_make_handlers(
             f"Draft {draft.id} holds its page: revise it with check_video draft_id + edits (or"
             " html from the pad) and render it with make_video. The page itself is not shown"
             " here."
-            + await to_pad(ctx, chat, draft.id, page)
+            + await to_pad(ctx, chat, draft.id, page, f"read_video {str(row.id)[:8]}")
             + (
                 f" For a {row.recipe} video, make_video recipe={row.recipe} with changed params"
                 " is simpler."

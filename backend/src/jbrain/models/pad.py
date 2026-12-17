@@ -78,6 +78,8 @@ class PadVersion(Base):
     name: Mapped[str] = mapped_column(Text, primary_key=True)
     version: Mapped[int] = mapped_column(Integer, primary_key=True)
     content: Mapped[str] = mapped_column(Text)
+    # What saved it ("pad_edit, 2 changes", "run_python", "restored v3"), for the history.
+    note: Mapped[str] = mapped_column(Text, server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -88,6 +90,7 @@ class PadEntry:
     lines: int
     updated_at: datetime
     version: int = 1
+    note: str = ""
 
 
 def line_count(text: str) -> int:
@@ -131,13 +134,13 @@ class PadRepo:
     async def history(self, session: AsyncSession, chat: uuid.UUID, name: str) -> list[PadEntry]:
         """The file's kept versions, the newest first."""
         rows = await session.execute(
-            select(PadVersion.version, PadVersion.content, PadVersion.created_at)
+            select(PadVersion.version, PadVersion.content, PadVersion.created_at, PadVersion.note)
             .where(PadVersion.agent_session_id == chat, PadVersion.name == name)
             .order_by(PadVersion.version.desc())
         )
         return [
-            PadEntry(name, len(content.encode()), line_count(content), created, version)
-            for version, content, created in rows
+            PadEntry(name, len(content.encode()), line_count(content), created, version, note)
+            for version, content, created, note in rows
         ]
 
     async def all(self, session: AsyncSession, chat: uuid.UUID) -> dict[str, str]:
@@ -146,7 +149,9 @@ class PadRepo:
         )
         return {name: content for name, content in rows}
 
-    async def put(self, session: AsyncSession, chat: uuid.UUID, name: str, content: str) -> int:
+    async def put(
+        self, session: AsyncSession, chat: uuid.UUID, name: str, content: str, note: str = ""
+    ) -> int:
         """Create or replace one file, inside the pad's limits, and keep the text as its next
         version. The version it is now at; a save that changes nothing makes no new one."""
         check_name(name)
@@ -179,12 +184,16 @@ class PadRepo:
         # A file made again after its versions were pruned can meet an old number: the newer
         # text wins it.
         ver = insert(PadVersion).values(
-            agent_session_id=chat, name=name, version=version, content=content
+            agent_session_id=chat, name=name, version=version, content=content, note=note[:200]
         )
         await session.execute(
             ver.on_conflict_do_update(
                 index_elements=[PadVersion.agent_session_id, PadVersion.name, PadVersion.version],
-                set_={"content": ver.excluded.content, "created_at": func.now()},
+                set_={
+                    "content": ver.excluded.content,
+                    "note": ver.excluded.note,
+                    "created_at": func.now(),
+                },
             )
         )
         await session.execute(
