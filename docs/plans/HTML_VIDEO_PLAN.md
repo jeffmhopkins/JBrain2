@@ -608,3 +608,11 @@ for a name not listed, the cut is a crossfade, and `check_video` hints at the un
 612 ms a frame, so a 0.8 s cut adds 1 to 15 s of render; `check_video` lists each one's
 cost. Effects that keep state between frames (Milkdrop/Butterchurn feedback, particle sims)
 stay out, since frames render in parallel and in any order.
+
+**Shader looks (2026-12-17).** `JBFX.shaderLook(shots, tl, {look, on, at, band, amount})`
+redraws each shot's picture through one of our own fragment shaders on a WebGL canvas inside
+the shot, using the same picture placement as the shader cuts. The hit looks (shockwave,
+zoomBlur, rgbSplit, glitch, twist, bulge, pixelate) ride the beat grid, `at` times or a band
+of the track and hide the canvas between hits, so the plain picture shows. The style looks
+(halftone, crt, kaleido) hold at `amount`. Each costs 20 to 50 ms a 1080p frame (zoomBlur
+about 225), only while it draws.

@@ -924,6 +924,7 @@ function shot(id) {
     offsetWidth: 640, offsetHeight: 360, fit: "cover", getBoundingClientRect: () => rect(0, 0, 640,
     360)};
   const s = makeEl("", id);
+  pic.parentNode = s;
   s.parentNode = host;
   host.children.push(s);
   Object.defineProperty(s, "nextSibling", {get: () => host.children[host.children.indexOf(s) + 1]
@@ -1072,4 +1073,81 @@ def test_the_gl_shaders_ship_inside_the_library() -> None:
     assert js.startswith((here / "jb_fx.js").read_bytes())
     assert js.endswith((here / "jb_gl.js").read_bytes())
     assert b"gl-transitions contributors" in js
-    assert len((here / "jb_gl.js").read_bytes()) < 80_000
+    # The shaders are source text; the cap is there so the catalog grows on purpose.
+    assert len((here / "jb_gl.js").read_bytes()) < 100_000
+
+
+@needs_node
+def test_a_shader_look_rides_its_hits_and_a_style_holds(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + """
+const tl = makeTl(6), a = shot("a"), b = shot("b");
+const hit = JBFX.shaderLook(a, tl, {look: "shockwave", at: [1, 3], decay: 0.5});
+const style = JBFX.shaderLook([b], tl, {look: "halftone", amount: 0.7});
+const none = JBFX.shaderLook(a, tl, {look: "noSuchLook"});
+const cv = (e) => e.children.find((x) => x.tagName === "CANVAS");
+function at(t) {
+  glLog.length = 0;
+  tl.seek(t);
+  const k = glLog.filter((x) => x[0] === "uniform1f" && x[1] === "u_k").map((x) => x[2]);
+  return JSON.stringify([cv(a).style.display, cv(b).style.display, k]);
+}
+const first = at(1.2);
+for (const t of [5, 0.4, 3.1, 1.19]) at(t);
+console.log(JSON.stringify({hit, style, none, same: first === at(1.2),
+  frames: [0.5, 1.2, 2, 3.25].map((t) => JSON.parse(at(t)))}));
+""",
+        with_track=False,
+    )
+    assert got["hit"] is True and got["style"] is True and got["none"] is False
+    assert got["same"]
+    # Between hits the shot shows bare; on one, the look at (1 - since/decay)^2; the style
+    # look draws every frame at its amount.
+    assert got["frames"] == [
+        ["none", "block", [0.7]],
+        ["block", "block", [0.36, 0.7]],
+        ["none", "block", [0.7]],
+        ["block", "block", [0.25, 0.7]],
+    ]
+
+
+@needs_node
+def test_shader_looks_leave_the_picture_alone_without_webgl(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        "console.log(JSON.stringify([JBFX.shaderLook(makeEl('', 'a'), makeTl(4), {}),"
+        " JBFX.shaderLooks]));",
+        with_track=False,
+    )
+    assert got[0] is False
+    assert set(got[1]) >= {"shockwave", "zoomBlur", "rgbSplit", "glitch", "halftone", "crt"}
+
+
+@needs_node
+def test_a_shader_look_skips_bare_pictures_and_hidden_shots(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + """
+const tl = makeTl(6), a = shot("a"), bare = a.querySelector();
+const onBare = JBFX.shaderLook(bare, tl, {look: "crt"});
+const viaList = JBFX.shaderLook([{el: a}], tl, {look: "crt", amount: 0.5});
+const cv = a.children.find((x) => x.tagName === "CANVAS");
+tl.seek(1);
+const shown = cv.style.display;
+a.style.visibility = "hidden";
+tl.seek(2);
+console.log(JSON.stringify({onBare, viaList, shown, hidden: cv.style.display,
+  hostCanvases: host.children.filter((x) => x.tagName === "CANVAS").length}));
+""",
+        with_track=False,
+    )
+    assert got == {
+        "onBare": False,
+        "viaList": True,
+        "shown": "block",
+        "hidden": "none",
+        "hostCanvases": 0,
+    }

@@ -1809,7 +1809,8 @@
   // Times for a hit helper: `at` (one time or a list), else the beat or bar grid.
   function hitList(o, tl, kind, upto) {
     var at = opt(o, "at", null);
-    if (at !== null) return [].concat(at);
+    // hitAt walks back from the end, so the times must be in order.
+    if (at !== null) return [].concat(at).sort(function (a, b) { return a - b; });
     var to = Math.min(opt(o, "to", Infinity), upto === undefined ? Infinity : upto);
     return grid(opt(o, "on", kind), Math.max(1, opt(o, "every", 1) | 0), opt(o, "from", 0), to, tl);
   }
@@ -2077,6 +2078,6 @@
     kinetic: kinetic,
     karaoke: karaoke,
     // For jb-gl.js, appended to this file: not part of the page-facing API.
-    _u: { el: el, opt: opt, frameSize: frameSize },
+    _u: { el: el, opt: opt, frameSize: frameSize, hitList: hitList, hitAt: hitAt },
   };
 })(typeof window !== "undefined" ? window : this);

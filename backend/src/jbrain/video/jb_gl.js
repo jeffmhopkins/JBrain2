@@ -1,5 +1,5 @@
 /*
- * jb-gl.js: WebGL shader transitions for video pages (HTML_VIDEO_PLAN.md, V4). The api ships
+ * jb-gl.js: WebGL shader cuts and looks for video pages (HTML_VIDEO_PLAN.md, V4). The api ships
  * it appended to jb-fx.js, so a page loads both with one tag and reaches it through JBFX.
  *
  * HyperFrames' Chrome runs WebGL on SwiftShader, on the CPU: at 1080p a transition here costs
@@ -385,6 +385,197 @@
     return true;
   }
 
+  // ---- looks: a shot's picture redrawn through a shader, driven by the beat or a band
+
+  // Our own shaders (not gl-transitions). Each reads the picture through pic(uv) and has
+  // u_k, its strength this frame (0 leaves the picture as it is), u_since (seconds since the
+  // hit that set it), u_t and u_seed.
+  var LOOK_HEAD = [
+    "precision highp float;",
+    "varying vec2 v_uv;",
+    "uniform sampler2D u_img;",
+    "uniform vec4 u_box, u_clip;",
+    "uniform vec2 u_size;",
+    "uniform float u_k, u_since, u_t, u_seed, ratio;",
+    "vec4 pic(vec2 uv) {",
+    "  vec2 p = vec2(clamp(uv.x, 0.0, 1.0), 1.0 - clamp(uv.y, 0.0, 1.0)) * u_size;",
+    "  vec2 q = (p - u_box.xy) / u_box.zw;",
+    "  if (p.x < u_clip.x || p.y < u_clip.y || p.x > u_clip.z || p.y > u_clip.w ||",
+    "      q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return vec4(0.0);",
+    "  return texture2D(u_img, q);",
+    "}",
+    "float u_hash(vec2 p) {",
+    "  return fract(sin(dot(p, vec2(12.9898, 78.233)) + u_seed) * 43758.5453);",
+    "}",
+    "vec2 u_asp(vec2 v) { return vec2(v.x * ratio, v.y); }",
+    "",
+  ].join("\n");
+
+  // name: [the look's GLSL, does the beat drive it ("hit") or is it a style held at `amount`]
+  var LOOKS = {
+    // A ring of refraction racing out from the centre on each hit.
+    shockwave: ["hit", [
+      "vec4 look(vec2 uv) {",
+      "  vec2 d = u_asp(uv - 0.5); float r = u_since * 1.6, dist = length(d);",
+      "  float x = (dist - r) / 0.09;",
+      "  if (abs(x) >= 1.0 || dist < 1e-4) return pic(uv);",
+      "  float w = (1.0 - x * x) * u_k;",
+      "  vec4 c = pic(uv - normalize(d) / vec2(ratio, 1.0) * w * 0.04 * sign(x));",
+      "  return vec4(c.rgb * (1.0 + 0.25 * w), c.a);",
+      "}"]],
+    // A radial motion blur toward the centre: the punch-in of a kick.
+    zoomBlur: ["hit", [
+      "vec4 look(vec2 uv) {",
+      "  vec4 s = vec4(0.0);",
+      "  for (int i = 0; i < 16; i++) s += pic(mix(uv, vec2(0.5), float(i) / 15.0 * 0.12 * u_k));",
+      "  return s / 16.0;",
+      "}"]],
+    // Red and blue pulled apart sideways.
+    rgbSplit: ["hit", [
+      "vec4 look(vec2 uv) {",
+      "  vec2 o = vec2(0.014 * u_k, 0.0); vec4 c = pic(uv);",
+      "  return vec4(pic(uv + o).r, c.g, pic(uv - o).b, c.a);",
+      "}"]],
+    // Rows torn sideways by seeded amounts that change 15 times a second, with a colour split.
+    glitch: ["hit", [
+      "vec4 look(vec2 uv) {",
+      "  float row = floor(uv.y * 28.0), f = floor(u_t * 15.0);",
+      "  float tear = step(1.0 - 0.55 * u_k, u_hash(vec2(row, f)));",
+      "  vec2 q = uv + vec2((u_hash(vec2(row + 7.0, f)) - 0.5) * 0.18 * u_k * tear, 0.0);",
+      "  vec2 o = vec2(0.01 * u_k, 0.0); vec4 c = pic(q);",
+      "  return vec4(pic(q + o).r, c.g, pic(q - o).b, c.a);",
+      "}"]],
+    // The middle of the frame wrung round.
+    twist: ["hit", [
+      "vec4 look(vec2 uv) {",
+      "  vec2 d = u_asp(uv - 0.5); float r = length(d), f = max(0.0, 1.0 - r / 0.6);",
+      "  float a = 2.6 * u_k * f * f, s = sin(a), c = cos(a);",
+      "  d = mat2(c, -s, s, c) * d;",
+      "  return pic(d / vec2(ratio, 1.0) + 0.5);",
+      "}"]],
+    // A fish-eye swell from the centre.
+    bulge: ["hit", [
+      "vec4 look(vec2 uv) {",
+      "  vec2 d = u_asp(uv - 0.5); float r = length(d), R = 0.55;",
+      "  if (r >= R) return pic(uv);",
+      "  d *= mix(1.0, pow(r / R, 0.6), u_k);",
+      "  return pic(d / vec2(ratio, 1.0) + 0.5);",
+      "}"]],
+    // Blocks that grow with the hit.
+    pixelate: ["hit", [
+      "vec4 look(vec2 uv) {",
+      "  vec2 cell = vec2(2.0 + 46.0 * u_k) / u_size;",
+      "  return pic((floor(uv / cell) + 0.5) * cell);",
+      "}"]],
+    // Ink dots sized by darkness, on paper, mixed in by strength.
+    halftone: ["style", [
+      "vec4 look(vec2 uv) {",
+      "  float s = 9.0, a = 0.785; mat2 m = mat2(cos(a), -sin(a), sin(a), cos(a));",
+      "  vec2 p = m * (uv * u_size / s), cell = floor(p) + 0.5;",
+      "  vec4 c = pic((transpose_(m) * cell) * s / u_size);",
+      "  float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));",
+      "  float dot_ = 1.0 - smoothstep(-0.06, 0.06, length(p - cell) - 0.62 * sqrt(1.0 - l));",
+      "  vec4 o = pic(uv);",
+      "  return vec4(mix(o.rgb, mix(vec3(0.96, 0.94, 0.88), c.rgb * 0.55, dot_), u_k), o.a);",
+      "}"]],
+    // A curved tube: barrel bend, scanlines, a little colour fringe and a dark rim.
+    crt: ["style", [
+      "vec4 look(vec2 uv) {",
+      "  vec2 d = uv - 0.5; d *= 1.0 + 0.12 * u_k * dot(d, d) * 4.0; vec2 q = d + 0.5;",
+      "  if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return vec4(0.0, 0.0, 0.0, 1.0);",
+      "  vec2 o = vec2(0.0015 * u_k, 0.0); vec4 c = pic(q);",
+      "  vec3 col = vec3(pic(q + o).r, c.g, pic(q - o).b);",
+      "  col *= 1.0 - 0.28 * u_k * (0.5 + 0.5 * sin(q.y * u_size.y * 3.14159));",
+      "  col *= 1.0 - 0.6 * u_k * pow(length(d) * 1.2, 3.0);",
+      "  return vec4(col, 1.0);",
+      "}"]],
+    // Six mirrored wedges turning slowly, mixed in by strength.
+    kaleido: ["style", [
+      "vec4 look(vec2 uv) {",
+      "  vec2 d = u_asp(uv - 0.5); float a = atan(d.y, d.x) + u_t * 0.2, w = 6.2831853 / 6.0;",
+      "  a = abs(mod(a, w) - w * 0.5); vec2 q = length(d) * vec2(cos(a), sin(a));",
+      "  vec4 k = pic(q / vec2(ratio, 1.0) + 0.5), o = pic(uv);",
+      "  return mix(o, k, u_k);",
+      "}"]],
+  };
+  // GLSL ES 1.00 has no transpose(): halftone's rotation is orthonormal, so it is this.
+  var LOOK_LIB = "mat2 transpose_(mat2 m) { return mat2(m[0][0], m[1][0], m[0][1], m[1][1]); }\n";
+  // Straight alpha, as for the cuts: a look that averages samples past the picture's edge
+  // (pic's empty vec4(0)) returns premultiplied colour, so it is divided back out.
+  var LOOK_MAIN = "\nvoid main() { vec4 c = look(v_uv);" +
+    " gl_FragColor = c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0); }";
+
+  // How strong a look is at t: a hit look rides the latest beat or bar (or `at` times), a style
+  // holds at `amount`, and with `band` either one follows that band of the track instead, its
+  // "since" cycling every 0.8 s so a shockwave's ring still travels.
+  function strength(o, tl, hit) {
+    var amt = U.opt(o, "amount", 1), name = U.opt(o, "band", null), dec = U.opt(o, "decay", 0.5);
+    var times = hit && !name ? U.hitList(o, tl, "beat") : null;
+    return function (t) {
+      if (name) return [amt * FX.band(t, name, U.opt(o, "smoothing", 0.6)), t % 0.8];
+      if (!hit) return [amt, t];
+      var h = U.hitAt(times, t, dec);
+      return h ? [amt * h[0], h[1]] : [0, 9];
+    };
+  }
+
+  // Redraws each target's picture through look `name` on a canvas over it, frame by frame.
+  // Targets are shots holding a picture: an element, a list (slides' own list too) or a
+  // selector (every match). A bare picture has no shot of its own to put the canvas in (it
+  // would land with the cuts' canvas over every shot), so it is skipped. With nothing to draw
+  // (no WebGL, an unknown look) the picture shows as it is and this returns false.
+  function shaderLook(target, tl, o) {
+    var name = U.opt(o, "look", "shockwave"), def = LOOKS[name];
+    var list = typeof target === "string" ? root.document.querySelectorAll(target) : target;
+    var els = (list && typeof list.length === "number" && !list.tagName
+      ? Array.prototype.slice.call(list) : [list]).map(function (x) {
+      return x && x.el ? x.el : U.el(x);
+    }).filter(Boolean);
+    if (!def) return false;
+    var src = LOOK_HEAD + LOOK_LIB + def[1].join("\n") + LOOK_MAIN, ok = false;
+    els.forEach(function (e, i) {
+      var p = pictureOf(e);
+      if (!drawable(e) || p === e || !p.parentNode) return;
+      var sf = surface(p.parentNode, [p]), prog = sf && compile(sf, "look:" + name, src);
+      if (!prog) return;
+      ok = true;
+      var k = strength(o, tl, def[0] === "hit"), seed = U.opt(o, "seed", 1) + i * 17;
+      // A shot slides has hidden costs nothing: autoAlpha is already applied when this runs.
+      FX.drawLoop(tl, function (t) {
+        var v = k(t), off = e.style.visibility === "hidden" || e.style.opacity === "0";
+        if (off || !(v[0] > 0.002 && drawLook(sf, prog, p, v, t, seed))) hide(sf);
+      });
+    });
+    return ok;
+  }
+
+  function drawLook(sf, prog, p, v, t, seed) {
+    var gl = sf.gl;
+    if (!natural(p)) return false;
+    show(sf);
+    fit(sf);
+    gl.viewport(0, 0, sf.cv.width, sf.cv.height);
+    gl.useProgram(prog);
+    if (!texture(sf, p, 0)) return false;
+    var f = place(sf, p, null), L = function (n) {
+      return gl.getUniformLocation(prog, n);
+    };
+    gl.uniform1i(L("u_img"), 0);
+    gl.uniform4fv(L("u_box"), f.box);
+    gl.uniform4fv(L("u_clip"), f.clip);
+    gl.uniform2f(L("u_size"), sf.cv.width, sf.cv.height);
+    gl.uniform1f(L("u_k"), v[0]);
+    gl.uniform1f(L("u_since"), v[1]);
+    gl.uniform1f(L("u_t"), t);
+    gl.uniform1f(L("u_seed"), seed);
+    gl.uniform1f(L("ratio"), sf.cv.width / sf.cv.height);
+    gl.bindBuffer(gl.ARRAY_BUFFER, sf.buf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return true;
+  }
+
   // ---- the catalog (generated from gl-transitions.json; see the header)
 
   var GLT = {
@@ -446,6 +637,8 @@
 
   FX._gl = { prepare: prepare, runCuts: runCuts };
   FX.glCut = glCut;
+  FX.shaderLook = shaderLook;
+  FX.shaderLooks = Object.keys(LOOKS);
   // Name -> rough ms per 1080p frame on SwiftShader, for choosing and for check_video.
   FX.glTransitions = Object.keys(GLT).reduce(function (m, k) {
     m[k] = GLT[k].ms;

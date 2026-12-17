@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 12
+version: 13
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -115,6 +115,13 @@ their own:
   `bloom(el, {strength})`, `chromatic(el, tl, {on: "bar", at, amount})` (RGB split hits), and
   drawers `filmLook(ctx, t, {weave: el})` (grain, flicker, dust, scratches, gate weave),
   `lightLeak(ctx, t)`, `beatFlash(ctx, t, {on: "bar"})`, `grain`, `vignette`, `scanlines`;
+- shader looks: `shaderLook(shots, tl, {look, on: "beat"|"bar", every, at, decay, band,
+  amount})` redraws each shot's picture through a WebGL look on its hits (beats by default,
+  `at` times, or riding `band: "bass"`) and leaves it bare between them: "shockwave" (a ring
+  racing out), "zoomBlur" (the punch of a kick), "rgbSplit", "glitch" (torn rows), "twist",
+  "bulge", "pixelate"; or held as a style at `amount` (0 to 1): "halftone", "crt", "kaleido".
+  `shots` is a shot holding a picture (not a bare img), a list or a selector ("#shots > *");
+  one look per shot; a hidden shot costs nothing; looks drop during a "gl:" cut;
 - audio-reactive: `react(el, tl, {prop: "scale"|"brightness"|"glow"|"opacity"|"blur", band:
   "bass"|"mid"|"high"|"level", amount})`, `spectrum(ctx, t, {style: "bars"|"ring"|"wave",
   colors, gain, floor})`, `oscilloscope` ("wave" or "lissajous"), `waveform`, `meter`,
