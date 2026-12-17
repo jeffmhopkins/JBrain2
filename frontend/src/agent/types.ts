@@ -472,6 +472,15 @@ export interface TranscriptTurn {
   /** Why an assistant turn's run ended ("end_turn", "repetition", "budget", …), so a reopened
    * failed turn still shows its failure. Null/absent for user turns and run-less turns. */
   stop_reason?: string | null;
+  /** A plan auto-continuation turn's place in its plan, drawn as the "Continuing plan" divider
+   * above it. Null/absent for every turn the owner started. */
+  continuation?: PlanContinuation | null;
+}
+
+/** Which step an auto-continued plan turn set out to do, of how many the plan has. */
+export interface PlanContinuation {
+  step: number;
+  of: number;
 }
 
 /** A session's still-running detached turn, looked up after a full PWA reload
@@ -494,6 +503,8 @@ export interface LiveRun {
    * ends, so an attach mid-turn shows his bubble from this; absent or "" for a turn he did
    * not type (a plan step). */
   question?: string;
+  /** Set when the live turn is a plan auto-continuation step: the divider above its bubble. */
+  continuation?: PlanContinuation;
 }
 
 /** A turn starting or ending anywhere on the box (GET /api/chat/events): how an open chat

@@ -1398,11 +1398,12 @@ def test_session_transcript_endpoint_replays_stored_turns(
             reasoning="checked the birthday note",
             elapsed_ms=112_000,
         ),
+        TurnRecord("assistant", "Step done.", continuation={"step": 5, "of": 9}),
     ]
     resp = client.get("/api/sessions/sess-1/transcript")
     assert resp.status_code == 200
     data = resp.json()
-    assert [t["role"] for t in data] == ["user", "assistant"]
+    assert [t["role"] for t in data] == ["user", "assistant", "assistant"]
     assert data[1]["content"] == "March 19, 1986."
     assert data[1]["tools"][0]["sources"][0]["note_id"] == "n1"
     # The stored reasoning replays so the "thinking" disclosure reopens (collapsed).
@@ -1410,6 +1411,8 @@ def test_session_transcript_endpoint_replays_stored_turns(
     assert data[0]["reasoning"] == ""
     # The turn's total wall time rides on the assistant turn for its "Thought for …" label.
     assert data[1]["elapsed_ms"] == 112_000
+    # A plan step that started itself carries its place, for the "Continuing plan" divider.
+    assert [t["continuation"] for t in data] == [None, None, {"step": 5, "of": 9}]
     assert data[0]["elapsed_ms"] is None
 
 
@@ -5445,3 +5448,18 @@ def test_session_context_leaves_the_live_parts_null_when_nothing_is_wired(
     sessions_store.add(AgentSessionInfo("sess-1", "Hello", "active", ("general",), (), NOW, NOW))
     body = client.get("/api/sessions/sess-1/context").json()
     assert body["pool"] is None and body["disk"] is None
+
+
+def test_session_live_run_carries_a_plan_steps_place(
+    client: TestClient, repo: FakeAuthRepo
+) -> None:
+    """A plan step found while it streams draws its "Continuing plan" divider at once."""
+    login(client, repo)
+    live = _LiveTurn("sess-1")
+    client.app.state.live_turns["run-xyz"] = live  # type: ignore[attr-defined]
+    assert client.get("/api/chat/sessions/sess-1/live-run").json()["continuation"] is None
+    live.continuation = {"step": 5, "of": 9}
+    assert client.get("/api/chat/sessions/sess-1/live-run").json()["continuation"] == {
+        "step": 5,
+        "of": 9,
+    }

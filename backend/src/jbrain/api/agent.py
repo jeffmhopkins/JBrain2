@@ -2584,6 +2584,9 @@ class LiveRunOut(BaseModel):
     # What the owner said to begin the turn, which the stored transcript holds only once it
     # ends: an attaching client shows it as his bubble ("" for a turn he did not type).
     question: str = ""
+    # A plan auto-continuation's `{"step": n, "of": m}`, so the attaching client draws the
+    # "Continuing plan" divider above the step as it streams; null for any other turn.
+    continuation: dict[str, Any] | None = None
 
 
 @router.get("/chat/sessions/{session_id}/live-run", response_model=LiveRunOut)
@@ -2622,6 +2625,7 @@ async def session_live_run(request: Request, session_id: str) -> LiveRunOut:
                 frame_index=live.frame_index,
                 elapsed_ms=elapsed_ms,
                 question=getattr(live, "question", ""),
+                continuation=getattr(live, "continuation", None),
             )
     raise HTTPException(status_code=404, detail="no live run for session")
 

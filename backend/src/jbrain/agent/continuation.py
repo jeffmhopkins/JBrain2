@@ -55,6 +55,7 @@ from jbrain.models.plan import (
     PlanRepo,
     chain_spent,
     plan_has_work,
+    step_position,
 )
 
 if TYPE_CHECKING:
@@ -308,6 +309,14 @@ class PlanContinuationRunner:
             # this turn actually recorded a step (ticking its box) or finished the work but
             # skipped recording it (which would otherwise re-run the same step forever).
             progress_before = _progress(plan)
+            # Read before the step runs: the turn ticks its own box, and the divider names the
+            # step it set out to do.
+            position = step_position(plan)
+            continuation = (
+                {"step": position[0], "of": position[1]} if position is not None else None
+            )
+            # On the broker before the next await: the turn is already discoverable by session.
+            live.continuation = continuation
             # Count the fire now — a real turn is about to run. A claim that was skipped/
             # aborted above never reaches here, so a collision never burns a continuation.
             # Stamp the step's start in the same breath so `complete_step` can record how long
@@ -384,6 +393,7 @@ class PlanContinuationRunner:
                         assistant_text=executed.result.text,
                         tools=executed.tools,
                         reasoning=executed.reasoning,
+                        continuation=continuation,
                     )
                 # Persist the meter seed so a client that reopens the chat AFTER the continuation
                 # (its live stream gone) still sees the true context fill, not a stale foreground

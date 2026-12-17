@@ -213,6 +213,31 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     expect(result.current.messages.at(-1)?.streaming).toBe(false);
   });
 
+  it("marks a reattached plan step as the plan continuing, snapshot or not", async () => {
+    // A plan step starts by itself after the pause between steps; the client finds it through
+    // the live-run poll, and the divider must stand above it while it streams, not only once
+    // the stored transcript catches up.
+    for (const snapshot of [null, { role: "assistant" as const, content: "Step", tools: [] }]) {
+      const sessionLiveRun = vi.fn(async () => ({
+        runId: "r9",
+        snapshot,
+        frameIndex: 0,
+        elapsedMs: 0,
+        continuation: { step: 5, of: 9 },
+      }));
+      const chatResume = vi.fn(async function* (): AsyncGenerator<ChatEvent> {
+        yield { type: "text_delta", text: " five" };
+        yield { type: "done", stop_reason: "end_turn" };
+      });
+      const listSessions = vi.fn(async () => [session({ id: "A", last_run_status: "running" })]);
+      const d = deps({ sessionLiveRun, chatResume, listSessions });
+      const { result, unmount } = renderHook(() => useFullBrain("fullbrain", d));
+      await waitFor(() => expect(result.current.messages.at(-1)?.text).toMatch(/five$/));
+      expect(result.current.messages.at(-1)?.continuation).toEqual({ step: 5, of: 9 });
+      unmount();
+    }
+  });
+
   it("seeds the reattach bubble from the snapshot and resumes at its frame offset", async () => {
     // The eviction case: a long deep-research turn emitted more frames than the live buffer
     // holds, so a fresh reload can't replay from frame 0 (the card's early frames are gone).

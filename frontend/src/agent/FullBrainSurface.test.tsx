@@ -155,6 +155,28 @@ describe("FullBrainSurface", () => {
     expect(getTranscript).toHaveBeenCalledWith("s1");
   });
 
+  it("draws the continuing-plan divider above an auto-continued step only", async () => {
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [
+        { role: "user", content: "make the video", tools: [] },
+        { role: "assistant", content: "Plan drafted.", tools: [] },
+        {
+          role: "assistant",
+          content: "Song rendered.",
+          tools: [],
+          continuation: { step: 5, of: 9 },
+        },
+      ],
+    );
+    render(<Harness d={deps({ getTranscript })} />);
+    await waitFor(() => expect(screen.getByText("Song rendered.")).toBeInTheDocument());
+    const dividers = [...document.querySelectorAll(".fb-plan-continue")];
+    expect(dividers).toHaveLength(1);
+    expect(dividers[0]?.textContent).toContain("Continuing plan · step 5 of 9");
+    // It sits directly above the step's bubble, not the owner's turn or the first answer.
+    expect(dividers[0]?.nextElementSibling?.textContent).toContain("Song rendered.");
+  });
+
   it("shows a code_run step's view INSTEAD of repeating it as prose", async () => {
     // Found by rendering the real app, not by a test: the step drew its `code_run` view and
     // then the fixed cascade printed the model-facing summary underneath it — the same

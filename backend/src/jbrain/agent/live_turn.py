@@ -73,6 +73,9 @@ class _LiveTurn:
         # that attaches mid-turn — a reload, or a PWA watching a turn the desk panel started —
         # shows his message from this rather than an answer to nothing.
         self.question = ""
+        # A plan auto-continuation step's `{"step": n, "of": m}`, for the attaching client's
+        # "Continuing plan" divider; None for every turn the owner started.
+        self.continuation: dict[str, Any] | None = None
         # What drives the turn: "agent" (the /chat loop) or "coder" (a Coder session's
         # runner, C3). Coder turns have their own budget and never count toward jerv's
         # concurrent-turn cap (`counts_toward_agent_cap`).

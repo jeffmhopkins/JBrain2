@@ -325,9 +325,11 @@ class _FakeRunLog:
 class _FakeTranscript:
     def __init__(self) -> None:
         self.answers: list[str] = []
+        self.continuations: list[object] = []
 
     async def record_answer(self, ctx: object, *, session_id: str, **kwargs: object) -> None:
         self.answers.append(session_id)
+        self.continuations.append(kwargs.get("continuation"))
 
 
 async def test_sweep_tick_fires_a_due_continuation(maker: async_sessionmaker) -> None:
@@ -365,6 +367,8 @@ async def test_sweep_tick_fires_a_due_continuation(maker: async_sessionmaker) ->
     # No client presence registered → the step runs on the ordinary bounded budget.
     assert executor.calls[0]["supervised"] is False
     assert transcript.answers == [sid]  # recorded answer-only
+    # The step it set out to do, so the chat marks where the plan carried on by itself.
+    assert transcript.continuations == [{"step": 1, "of": 2}]
     async with scoped_session(maker, owner) as s:
         plan = await PlanRepo().get_by_id(s, pid)
         assert plan is not None and plan.continuations_used == 1  # the fire was counted

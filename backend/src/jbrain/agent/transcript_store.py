@@ -108,6 +108,8 @@ class TurnRecord:
     # Why the assistant turn's run ended (`app.runs.stop_reason`), so a reopened turn that
     # failed (a loop, a budget) still says so; None for user turns and run-less turns.
     stop_reason: str | None = None
+    # A plan auto-continuation turn's `{"step": n, "of": m}`; None for every other turn.
+    continuation: dict[str, Any] | None = None
 
 
 class AgentTranscript:
@@ -190,6 +192,7 @@ class AgentTranscript:
         reasoning: str = "",
         wire: dict[str, Any] | None = None,
         plan: list[dict[str, Any]] | None = None,
+        continuation: dict[str, Any] | None = None,
     ) -> None:
         """Append ONLY an assistant turn — no user turn — for a completion the owner didn't
         type. The deferred-analysis auto-resume is driven by a server-authored system notice,
@@ -206,6 +209,7 @@ class AgentTranscript:
                     reasoning=reasoning,
                     wire=wire,
                     plan=plan,
+                    continuation=continuation,
                 )
             )
 
@@ -314,6 +318,7 @@ class AgentTranscript:
                 wire=r.wire if with_wire else None,
                 plan=r.plan,
                 stop_reason=stop_reason if r.role == "assistant" else None,
+                continuation=r.continuation,
             )
             for r, started_at, stop_reason in rows
         ]

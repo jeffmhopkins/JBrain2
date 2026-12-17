@@ -207,6 +207,9 @@ class AgentTurn(Base):
     wire: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     # A Coder turn's latest plan (`TranscriptAccumulator.plan`); None for every other turn.
     plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
+    # A plan auto-continuation turn's place in its plan (`{"step": n, "of": m}`), so the chat
+    # marks where the plan carried on by itself; None for every turn the owner started.
+    continuation: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
