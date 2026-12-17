@@ -76,7 +76,7 @@ from jbrain.agent.loop import AgentLoop, guardrails_for_effort
 from jbrain.agent.media_results import MediaResults
 from jbrain.agent.memory import MemoryService
 from jbrain.agent.minecrafttools import chat_intro as minecraft_chat_intro
-from jbrain.agent.plantools import plan_sanction, plan_text
+from jbrain.agent.plantools import plan_feed_text, plan_sanction
 from jbrain.agent.prefstools import with_standing_instructions
 from jbrain.agent.readtools import (
     canvas_hidden_tools,
@@ -763,9 +763,11 @@ PLAN_STATE_UNKNOWN_BLOCK = (
     " working it.)"
 )
 
-# A plan block longer than this (its notes can run to tens of thousands of characters) is sent
-# but not recorded: every recorded copy replays in each later turn, and one re-read of the turn
-# costs less than carrying a long plan once per turn.
+# The plan block's size, and a block longer than this is sent but not recorded: every recorded
+# copy replays in each later turn. `_plan_blocks` fits the block under it by sending only the
+# newest notes (`plantools.plan_feed_text`): the whole notes ran to ~14k characters in the
+# Replicant video chat, so every turn went unrecorded and each answer to a question re-read the
+# chat from the turn before it (24.8k tokens, measured on the box 2026-12-17).
 PLAN_RECORD_MAX_CHARS = 8_000
 
 # Sent in place of the plan when the chat's plan is a draft again, because earlier turns replay
@@ -787,9 +789,9 @@ async def _plan_blocks(
     the "follow this" framing (an injected web page can talk jerv into drafting a plan,
     never into approving one); a draft gets `PLAN_NOT_IN_FORCE_BLOCK` instead, because earlier
     turns replay the plan block they were sent. Owner-only table read under the full owner
-    ctx; placed before the turn's question and recorded with the turn (up to
-    `PLAN_RECORD_MAX_CHARS`), so the next turn's prompt extends this one; best-effort (a
-    hiccup must never break the turn)."""
+    ctx; placed before the turn's question and recorded with the turn, so the next turn's prompt
+    extends this one, which is why it carries only the notes that fit `PLAN_RECORD_MAX_CHARS`;
+    best-effort (a hiccup must never break the turn)."""
     if session.agent != "jerv":
         return []
     async with scoped_session(request.app.state.session_maker, owner_ctx) as db:
@@ -808,9 +810,9 @@ async def _plan_blocks(
         " Keep the card current with `update_task` (mark a task active, add a progress line at"
         " each milestone or sub-tasks when it breaks into steps, then done with a one-line"
         " result) and record each task's findings with `task_note`.)"
-        f"\n\nCurrent plan (status: {state}):\n{plan_text(plan)}"
+        f"\n\nCurrent plan (status: {state}):\n"
     )
-    return [UserMessage(text=body)]
+    return [UserMessage(text=body + plan_feed_text(plan, PLAN_RECORD_MAX_CHARS - len(body)))]
 
 
 # How many recent research reports the cross-turn reference block names — the most recent few,

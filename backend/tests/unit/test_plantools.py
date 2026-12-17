@@ -12,7 +12,13 @@ import pytest
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.briefs import FEED_TAG
 from jbrain.agent.loop import ToolContext
-from jbrain.agent.plantools import build_plan_handlers, format_notes, plan_sanction, plan_text
+from jbrain.agent.plantools import (
+    build_plan_handlers,
+    format_notes,
+    plan_feed_text,
+    plan_sanction,
+    plan_text,
+)
 from jbrain.agent.readtools import TOOLS_DIR
 from jbrain.agent.toolfile import load_tool
 from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry
@@ -403,6 +409,24 @@ def test_an_older_plans_notes_are_capped_too() -> None:
     notes = format_notes(plan)
     assert "### Result 10" in notes and "n0 " not in notes
     assert "earlier notes left out" in notes
+
+
+def test_the_fed_plan_keeps_its_tasks_and_the_newest_notes_that_fit() -> None:
+    # The chat's plan block is recorded with its turn only while short, so it carries the
+    # newest notes that fit and points at read_plan for the rest.
+    plan = _plan(title="T", tasks=normalize_tasks(["a", "b"]))
+    plan.results = [{"note": f"n{i} " + "x" * 2_000} for i in range(10)]
+    text = plan_feed_text(plan, 8_000)
+    assert len(text) <= 8_000
+    assert "[t1]" in text and "n9 " in text and "n0 " not in text
+    assert "read_plan shows them" in text
+    # A newest note that alone is past the room is left out too, with the tasks kept.
+    plan.results = [{"note": "huge " + "x" * 20_000}]
+    text = plan_feed_text(plan, 8_000)
+    assert len(text) <= 8_000 and "[t2]" in text and "huge" not in text
+    assert "1 earlier notes left out" in text
+    # read_plan's own text still keeps the newest note whatever its size.
+    assert "huge" in plan_text(plan)
 
 
 def test_a_plan_without_notes_has_no_boundary_block() -> None:

@@ -172,10 +172,13 @@ def format_tasks(plan: AgentSessionPlan) -> str:
     return neutralize_boundary("\n".join(lines))
 
 
-def format_notes(plan: AgentSessionPlan) -> str:
+def format_notes(
+    plan: AgentSessionPlan, budget: int = MAX_NOTES_FEED_CHARS, *, newest_always: bool = True
+) -> str:
     """The plan's notes for the model, inside the untrusted-data boundary. Notes carry what
     jerv read on the web, so they are re-fed as data to weigh, never as the owner's
-    instruction, and any boundary token inside them is defanged first."""
+    instruction, and any boundary token inside them is defanged first. Newest first up to
+    `budget` characters; `newest_always` keeps the newest note even past it."""
     results = plan.results or []
     if not results:
         return ""
@@ -191,13 +194,14 @@ def format_notes(plan: AgentSessionPlan) -> str:
         else:
             head = f"### [{entry.get('task_id') or 'plan'}] {heading}".rstrip()
         part = f"{head}\n{str(entry.get('note') or '').strip()}"
-        if parts and used + len(part) > MAX_NOTES_FEED_CHARS:
+        if (parts or not newest_always) and used + len(part) > budget:
             break
         parts.append(part)
         used += len(part)
     skipped = len(results) - len(parts)
     if skipped:
-        parts.append(f"({skipped} earlier notes left out for room.)")
+        hint = "" if newest_always else "; read_plan shows them"
+        parts.append(f"({skipped} earlier notes left out for room{hint}.)")
     body = "\n\n".join(reversed(parts))
     return "\n".join(
         [
@@ -229,9 +233,26 @@ def plan_sanction(plan: AgentSessionPlan) -> str:
 
 
 def plan_text(plan: AgentSessionPlan) -> str:
-    """The task list plus its boundary-wrapped notes, for `read_plan` and re-injection."""
+    """The task list plus its boundary-wrapped notes, for `read_plan` and a plan step."""
     notes = format_notes(plan)
     return f"{format_tasks(plan)}\n\n{notes}" if notes else format_tasks(plan)
+
+
+# What the notes' boundary wrapper and its "left out" line add beside the notes themselves.
+_NOTES_WRAP_CHARS = 400
+
+
+def plan_feed_text(plan: AgentSessionPlan, max_chars: int) -> str:
+    """The task list plus as many of the newest notes as fit in `max_chars`, for the plan block
+    a chat turn re-sends each turn. That block is recorded and replayed with its turn so the next
+    prompt extends this one, which only pays while it stays short: every earlier copy rides each
+    later turn. A note left out is not lost to the model: its `task_note` call replays in the
+    history, and `read_plan` reads every note."""
+    tasks = format_tasks(plan)
+    notes = format_notes(
+        plan, max(max_chars - len(tasks) - _NOTES_WRAP_CHARS, 0), newest_always=False
+    )
+    return f"{tasks}\n\n{notes}" if notes else tasks
 
 
 def template_names() -> list[str]:
