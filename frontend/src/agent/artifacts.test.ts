@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectArtifacts, isMine, shelfMatch } from "./artifacts";
+import { collectArtifacts, isMine, planProgress, planWork, shelfMatch } from "./artifacts";
 import { type TranscriptMessage, streamingAssistant, userMessage } from "./transcript";
 import type { ViewPayload } from "./types";
 
@@ -147,6 +147,84 @@ describe("collectArtifacts", () => {
       ["img:page", "page"],
       ["img:base", undefined],
     ]);
+  });
+});
+
+describe("plans on the shelf", () => {
+  const card = (id: string, status: string, tasks: unknown[] | null = [], title = "Trip") =>
+    view("plan_card", { plan_id: id, title, status, tasks, body: "" });
+
+  it("shelves each plan once, as its newest write", () => {
+    const got = collectArtifacts([
+      assistant(card("p1", "not_approved", [{ id: "1", title: "Pack", status: "todo" }])),
+      assistant(card("p1", "in_work", [{ id: "1", title: "Pack", status: "done" }])),
+    ]);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ key: "plan:p1", kind: "plan", origin: "made", title: "Trip" });
+    expect(got[0] && planProgress(got[0])).toEqual({ done: 1, total: 1 });
+  });
+
+  it("titles a Markdown plan by its heading", () => {
+    const got = collectArtifacts([
+      assistant(
+        view("plan_card", { plan_id: "p0", body: "# Old way\n- [ ] a", status: "approved" }),
+      ),
+    ]);
+    expect(got[0]?.title).toBe("Old way");
+    expect(got[0] && planProgress(got[0])).toBeNull();
+  });
+
+  it("counts a task's sub-tasks in its place", () => {
+    const [plan] = collectArtifacts([
+      assistant(
+        card("p1", "in_work", [
+          {
+            id: "1",
+            title: "Book",
+            status: "active",
+            subtasks: [
+              { id: "1a", title: "Hotel", status: "done" },
+              { id: "1b", title: "Car", status: "todo" },
+            ],
+          },
+          { id: "2", title: "Pack", status: "skipped" },
+        ]),
+      ),
+    ]);
+    expect(plan && planProgress(plan)).toEqual({ done: 2, total: 3 });
+  });
+
+  it("ties what a plan's step made to that plan, and nothing else", () => {
+    const got = collectArtifacts([
+      assistant(view("generated_image", { image_id: "before" })),
+      // A draft does no work: what its turn shows is not the plan's.
+      assistant(card("p1", "not_approved"), view("generated_image", { image_id: "draft" })),
+      // Made before the step wrote the plan, in the same turn: still the step's work.
+      assistant(
+        view("generated_image", { image_id: "s1" }),
+        view("markdown_document", { title: "Notes", markdown: "x" }),
+        card("p1", "in_work"),
+      ),
+      // A turn that wrote no plan made nothing for one.
+      assistant(view("generated_image", { image_id: "chat" })),
+      assistant(card("p2", "in_work"), view("generated_image", { image_id: "s2" })),
+    ]);
+    const plan = (k: string) => got.find((a) => a.key === k);
+    expect(plan("img:s1")).toMatchObject({ plan: "plan:p1" });
+    expect(plan("doc:Notes")).toMatchObject({ plan: "plan:p1" });
+    expect(plan("img:s2")).toMatchObject({ plan: "plan:p2" });
+    for (const k of ["img:before", "img:draft", "img:chat", "plan:p1"])
+      expect(plan(k)).not.toHaveProperty("plan");
+    expect(planWork(got, "plan:p1").map((a) => a.key)).toEqual(["doc:Notes", "img:s1"]);
+  });
+
+  it("keeps a thing's plan when a later turn, or another plan, shows it again", () => {
+    const got = collectArtifacts([
+      assistant(view("generated_image", { image_id: "c1" }), card("p1", "in_work")),
+      assistant(view("generated_image", { image_id: "c1" })),
+      assistant(view("generated_image", { image_id: "c1" }), card("p2", "in_work")),
+    ]);
+    expect(got.find((a) => a.key === "img:c1")).toMatchObject({ plan: "plan:p1" });
   });
 });
 

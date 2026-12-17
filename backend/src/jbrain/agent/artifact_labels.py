@@ -15,9 +15,10 @@ firewall enforced by Postgres on every query (CLAUDE.md rule 3).
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from sqlalchemy import delete, func, select
@@ -47,9 +48,11 @@ class ChatArtifact:
     """One thing on the chat's shelf, keyed exactly as the panel keys it."""
 
     key: str
-    kind: str  # image | audio | video | report | document | file
+    kind: str  # image | audio | video | report | document | plan | file
     title: str
     origin: str  # made | upload
+    # The plan whose step made it (`plan:<id>`), as the panel ties a plan's work to its tile.
+    plan: str = ""
 
 
 ImageFinder = Callable[[SessionContext, str], Awaitable["ChatArtifact | None"]]
@@ -91,6 +94,35 @@ _IMAGE_ORIGIN = {
     "jstream": "From JStream",
     "jcontrol": "From JControl",
 }
+
+
+_PLAN_HEADING = re.compile(r"^\s*#{1,6}\s+(.*)$", re.MULTILINE)
+
+
+def _plan_title(d: dict[str, Any]) -> str:
+    heading = _PLAN_HEADING.search(_str(d.get("body")))
+    return (
+        _first_line(_str(d.get("title")))
+        or _first_line(heading.group(1) if heading else "")
+        or "Plan"
+    )
+
+
+def _turn_plan(tools: Sequence[Any]) -> str:
+    """The plan a turn worked (the panel's `turnPlan`): the last plan its tools wrote past its
+    draft. A step always writes its plan, a draft does no work, and a turn that wrote no plan
+    made nothing for one."""
+    for step in reversed(tools):
+        view = step.get("view") if isinstance(step, dict) else None
+        if not isinstance(view, dict) or view.get("view") != "plan_card":
+            continue
+        d = view.get("data")
+        if not isinstance(d, dict):
+            continue
+        pid = _str(d.get("plan_id"))
+        if pid and _str(d.get("status")) != "not_approved":
+            return f"plan:{pid}"
+    return ""
 
 
 def _from_view(view: dict[str, Any]) -> ChatArtifact | None:
@@ -143,6 +175,11 @@ def _from_view(view: dict[str, Any]) -> ChatArtifact | None:
                 return None
             title = _first_line(_str(d.get("filename"))) or "Video analysis"
             return ChatArtifact(f"video:{vid}", "video", title, "made")
+        case "plan_card":
+            pid = _str(d.get("plan_id"))
+            if not pid:
+                return None
+            return ChatArtifact(f"plan:{pid}", "plan", _plan_title(d), "made")
         case "image_set":
             sid = _str(d.get("source_id"))
             crops = d.get("crops")
@@ -174,22 +211,30 @@ def chat_artifacts(turns: Sequence[TurnRecord]) -> list[ChatArtifact]:
     """Every artifact in the chat, newest first, each once — the panel's `collectArtifacts`."""
     seen: set[str] = set()
     out: list[ChatArtifact] = []
+    # The earliest plan step that showed a thing owns it: the walk runs newest first, so an
+    # older plan step overwrites, and a later turn (or another plan) showing it can't move it.
+    plan_of: dict[str, str] = {}
 
-    def add(a: ChatArtifact | None) -> None:
-        if a is not None and a.key not in seen:
+    def add(a: ChatArtifact | None, plan: str = "") -> None:
+        if a is None:
+            return
+        if plan and a.kind != "plan":
+            plan_of[a.key] = plan
+        if a.key not in seen:
             seen.add(a.key)
             out.append(a)
 
     for turn in reversed(turns):
+        plan = _turn_plan(turn.tools)
         for step in reversed(turn.tools):
             view = step.get("view") if isinstance(step, dict) else None
             if isinstance(view, dict):
-                add(_from_view(view))
+                add(_from_view(view), plan)
         for att in reversed(turn.attachments):
             add(_from_upload(att))
     # An uploaded video and its analysis are one thing, as on the panel.
     return [
-        a
+        replace(a, plan=plan_of[a.key]) if a.key in plan_of and a.origin == "made" else a
         for a in out
         if not (a.origin == "upload" and a.kind == "video" and f"video:{a.key[4:]}" in seen)
     ]
@@ -203,6 +248,7 @@ _KEY_KIND = {
     "video": "video",
     "report": "report",
     "doc": "document",
+    "plan": "plan",
 }
 
 
@@ -374,6 +420,8 @@ def describe(a: ChatArtifact | None, key: str, label: Label | None) -> str:
         parts.append(f"({_one_line(a.title)})")
     if a and a.origin == "upload":
         parts.append("· the owner attached it")
+    if a and a.plan:
+        parts.append(f"· made for {a.plan}")
     line = " ".join(parts)
     if label and label.note:
         line += f" — note: {_one_line(label.note)}"
@@ -507,10 +555,25 @@ def build_artifact_label_handlers(
         if isinstance(got, str):
             return got
         _, _, artifacts, by_key = got
+        plan_ref = str(arguments.get("plan", "")).strip()
+        plan_key = ""
+        if plan_ref:
+            plans = match_artifact(plan_ref, [a for a in artifacts if a.kind == "plan"])
+            if len(plans) != 1:
+                if not plans:
+                    return (
+                        f"No plan {plan_ref!r} in this chat. find_artifacts with kind=plan lists"
+                        " them."
+                    )
+                return f"{plan_ref!r} names more than one plan in this chat; pass its whole key."
+            plan_key = plans[0].key
+            artifacts = [a for a in artifacts if a.plan == plan_key]
         shelf: list[tuple[str, ChatArtifact | None]] = [(a.key, a) for a in artifacts]
         # A label on an artifact the stored transcript doesn't hold yet (named this turn).
+        # Such a thing is not known to be any plan's, so a plan's list leaves it out.
         known = {a.key for a in artifacts}
-        shelf += [(k, None) for k in by_key if k not in known]
+        if not plan_key:
+            shelf += [(k, None) for k in by_key if k not in known]
         words = query.split()
         hits = [
             (k, a)
@@ -522,15 +585,23 @@ def build_artifact_label_handlers(
         if not hits:
             what = "keepers" if keepers_only else "artifacts"
             where = f" matching {query!r}" if query else ""
+            pool = (
+                f"{plan_key} made {len(artifacts)}"
+                if plan_key
+                else f"{len(artifacts)} artifacts in all"
+            )
             return ToolOutput(
-                f"No {what}{where} in this chat ({len(artifacts)} artifacts in all).",
+                f"No {what}{where} in this chat ({pool}).",
                 result_brief="none found",
             )
         shown = hits[:MAX_FIND_RESULTS]
         more = len(hits) - len(shown)
         body = "\n".join(describe(a, k, by_key.get(k)) for k, a in shown)
         tail = f"\n(+{more} older — narrow the query to see them.)" if more > 0 else ""
-        head = f"{len(hits)} of {len(artifacts)} artifacts in this chat, newest first:\n"
+        pool = f"artifacts {plan_key} made" if plan_key else "artifacts in this chat"
+        head = f"{len(hits)} of the {len(artifacts)} {pool}, newest first:\n"
+        if not plan_key:
+            head = f"{len(hits)} of {len(artifacts)} {pool}, newest first:\n"
         return ToolOutput(
             head + body + tail,
             result_brief=f"{len(hits)} found",
