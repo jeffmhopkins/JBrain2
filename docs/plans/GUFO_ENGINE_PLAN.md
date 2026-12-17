@@ -332,10 +332,12 @@ patches. Where the build differs from §3:
   server's fit check then refuses a cap that does not fit beside the sessions' fixed state.
 - P2 drops the per-session vision term only when the cap is set, and only then do images charge
   the pool (Gufo's automatic shared fit, without the flag, still reserves image rows up front). A
-  full pool fails an image request with the retryable `memory_pressure` error instead of queueing
-  inside Gufo; one larger than the whole pool is refused as permanent. Admission still counts
-  only K/V, so a lone request whose K/V fills the pool can be told to retry an image no retry will
-  fit: G2's client bounds its retries rather than looping.
+  short pool first reclaims idle sessions' cached state, as admission does (keeping any a disk
+  write still reads), and only then fails the image with the retryable `memory_pressure` error
+  instead of queueing inside Gufo; an image larger than the whole pool is refused as permanent.
+  Admission still counts only K/V, so a lone request whose K/V fills the pool can be told to retry
+  an image no retry will fit: G2's client bounds its retries rather than looping. G1's on-box
+  exit adds an image request against a pool already full of idle cached conversations.
 - P3's `--ngram-table` is accepted by `serve`, `bench` and `prompt`, and folds the table's identity
   into the disk-cache fingerprint as planned.
 P4 (`0004-kv-q8.patch`) and the on-box exit checks are still to come.
