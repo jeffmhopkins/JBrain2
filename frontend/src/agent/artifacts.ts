@@ -249,12 +249,13 @@ function fromUpload(a: {
 export function collectArtifacts(messages: readonly TranscriptMessage[]): Artifact[] {
   const seen = new Set<string>();
   const out: Artifact[] = [];
-  // The plan each made thing was made for. A thing shown again later (a canvas re-shown by
-  // an unrelated turn) keeps the plan its plan-step appearance gave it.
+  // The plan each made thing was made for: the earliest plan step that showed it. The walk
+  // runs newest first, so an older plan step overwrites a newer one, and a later turn that
+  // shows it again (a canvas re-shown by an unrelated turn, or by another plan) can't move it.
   const planOf = new Map<string, string>();
   const add = (a: Artifact | null, plan?: string) => {
     if (!a) return;
-    if (plan && a.kind !== "plan" && !planOf.has(a.key)) planOf.set(a.key, plan);
+    if (plan && a.kind !== "plan") planOf.set(a.key, plan);
     if (seen.has(a.key)) return;
     seen.add(a.key);
     out.push(a);

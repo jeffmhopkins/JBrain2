@@ -371,6 +371,70 @@ export function ArtifactsPanel({
     else openOver(a);
   };
 
+  // The long-press menu and the full-screen viewer stand over the shelf and over an open
+  // plan alike: a picture a plan made opens and is labelled from inside the plan.
+  const overlays = (
+    <>
+      {menu &&
+        shown &&
+        // Out of the panel's stacking context, so the sheet covers the composer too.
+        createPortal(
+          <Sheet title={labels[menu.key]?.name || menu.title} onClose={() => setMenu(null)}>
+            <ArtifactLabelBar
+              tone="panel"
+              bare
+              title={menu.title}
+              label={labels[menu.key]}
+              error={labelErrors[menu.key]}
+              onChange={(c) => setLabel(menu.key, c)}
+            />
+            {!(menu.kind === "file" && !("view" in menu)) && (
+              <button
+                type="button"
+                className="sheet-action"
+                onClick={() => {
+                  setMenu(null);
+                  const inWork = work.some((w) => w.key === menu.key);
+                  tap(menu, inWork ? galleryOf(work) : gallery);
+                }}
+              >
+                Open
+              </button>
+            )}
+          </Sheet>,
+          document.body,
+        )}
+      {lightbox && shown && lightbox.items[lightbox.at] && (
+        <Lightbox
+          src={lightbox.items[lightbox.at]?.src ?? ""}
+          alt={lightbox.items[lightbox.at]?.alt ?? ""}
+          // The order is the snapshot's; the names are live, so a rename reads at once.
+          items={lightbox.items.map((it) => ({ ...it, alt: labels[it.key]?.name || it.title }))}
+          startIndex={lightbox.at}
+          onClose={() => setLightbox(null)}
+          footer={
+            labelled
+              ? (i) => {
+                  const item = lightbox.items[i];
+                  return item && canLabel(item.key) ? (
+                    <ArtifactLabelBar
+                      // One bar per still: a half-typed name never carries to the next.
+                      key={item.key}
+                      tone="viewer"
+                      title={item.title}
+                      label={labels[item.key]}
+                      error={labelErrors[item.key]}
+                      onChange={(c) => setLabel(item.key, c)}
+                    />
+                  ) : null;
+                }
+              : undefined
+          }
+        />
+      )}
+    </>
+  );
+
   if (open) {
     return (
       <section className="panel-content" aria-label={labels[open.key]?.name || open.title}>
@@ -441,6 +505,7 @@ export function ArtifactsPanel({
             <video controls autoPlay playsInline src={chatAttachmentUrl(open.attachmentId)} />
           ) : null}
         </div>
+        {overlays}
       </section>
     );
   }
@@ -512,63 +577,7 @@ export function ArtifactsPanel({
           </div>
         )}
       </div>
-      {menu &&
-        shown &&
-        // Out of the panel's stacking context, so the sheet covers the composer too.
-        createPortal(
-          <Sheet title={labels[menu.key]?.name || menu.title} onClose={() => setMenu(null)}>
-            <ArtifactLabelBar
-              tone="panel"
-              bare
-              title={menu.title}
-              label={labels[menu.key]}
-              error={labelErrors[menu.key]}
-              onChange={(c) => setLabel(menu.key, c)}
-            />
-            {!(menu.kind === "file" && !("view" in menu)) && (
-              <button
-                type="button"
-                className="sheet-action"
-                onClick={() => {
-                  setMenu(null);
-                  const inWork = work.some((w) => w.key === menu.key);
-                  tap(menu, inWork ? galleryOf(work) : gallery);
-                }}
-              >
-                Open
-              </button>
-            )}
-          </Sheet>,
-          document.body,
-        )}
-      {lightbox && shown && lightbox.items[lightbox.at] && (
-        <Lightbox
-          src={lightbox.items[lightbox.at]?.src ?? ""}
-          alt={lightbox.items[lightbox.at]?.alt ?? ""}
-          // The order is the snapshot's; the names are live, so a rename reads at once.
-          items={lightbox.items.map((it) => ({ ...it, alt: labels[it.key]?.name || it.title }))}
-          startIndex={lightbox.at}
-          onClose={() => setLightbox(null)}
-          footer={
-            labelled
-              ? (i) => {
-                  const item = lightbox.items[i];
-                  return item && canLabel(item.key) ? (
-                    <ArtifactLabelBar
-                      // One bar per still: a half-typed name never carries to the next.
-                      key={item.key}
-                      tone="viewer"
-                      title={item.title}
-                      label={labels[item.key]}
-                      error={labelErrors[item.key]}
-                      onChange={(c) => setLabel(item.key, c)}
-                    />
-                  ) : null;
-                }
-              : undefined
-          }
-        />
-      )}
+      {overlays}
     </section>
   );
 }

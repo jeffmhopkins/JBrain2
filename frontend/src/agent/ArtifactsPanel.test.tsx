@@ -249,12 +249,19 @@ describe("ArtifactsPanel", () => {
             data: { question: "Fox dens", report_md: "Dens." },
             refs: [],
           },
+          {
+            view: "generated_image",
+            surface: "inline" as const,
+            data: { image_id: "g2", prompt: "a den map" },
+            refs: [],
+          },
           plan,
         ],
       },
     ];
-    render(<ArtifactsPanel messages={turns} onClose={vi.fn()} />);
-    const tile = screen.getByRole("button", { name: /^Fox study · plan · 1\/2/ });
+    vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+    render(<ArtifactsPanel messages={turns} sessionId="s1" onClose={vi.fn()} />);
+    const tile = await screen.findByRole("button", { name: /^Fox study · plan · 1\/2/ });
     // On the shelf, the plan's report says whose it is; the chat's own report doesn't.
     expect(screen.getByRole("button", { name: /^Fox dens .*made for a plan/ })).toBeInTheDocument();
     expect(
@@ -263,12 +270,24 @@ describe("ArtifactsPanel", () => {
     fireEvent.click(tile);
     // The live plan card reads the plan itself.
     await waitFor(() => expect(getPlan).toHaveBeenCalledWith("p1"));
-    expect(screen.getByText("Made for this plan · 1")).toBeInTheDocument();
+    expect(screen.getByText("Made for this plan · 2")).toBeInTheDocument();
     const work = document.querySelector(".art-plan-work") as HTMLElement;
     expect(within(work).queryByText("Why foxes?")).toBeNull();
+    // A picture the plan made opens full-screen and takes its menu from inside the plan,
+    // paging through the plan's stills only.
+    const still = within(work).getByRole("button", { name: /^a den map · / });
+    fireEvent.click(still);
+    expect(document.querySelector(".fb-lightbox")).not.toBeNull();
+    expect(document.querySelector(".fb-lightbox")?.textContent ?? "").not.toMatch(/\d+ \/ \d+/);
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.contextMenu(still);
+    // The plan's own Keep, and the picture's in its menu.
+    expect(screen.getAllByRole("button", { name: "☆ Keep" })).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(document.querySelector(".fb-lightbox")).not.toBeNull();
     fireEvent.click(within(work).getByText("Fox dens"));
     fireEvent.click(screen.getByRole("button", { name: "Back to the plan" }));
-    expect(screen.getByText("Made for this plan · 1")).toBeInTheDocument();
+    expect(screen.getByText("Made for this plan · 2")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
     expect(screen.getByLabelText("Artifacts")).toBeInTheDocument();
   });

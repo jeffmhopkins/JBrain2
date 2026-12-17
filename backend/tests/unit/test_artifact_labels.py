@@ -360,13 +360,22 @@ def _plan_turns() -> list[TurnRecord]:
                 card("in_work"),
             ],
         ),
-        # A turn that wrote no plan made nothing for one; a re-shown thing keeps its plan.
+        # A turn that wrote no plan made nothing for one; a re-shown thing keeps its plan,
+        # even when another plan's step shows it again.
         TurnRecord(
             role="assistant",
             content="",
             tools=[
                 _view("generated_image", image_id="i1"),
                 _view("generated_image", image_id="chat"),
+            ],
+        ),
+        TurnRecord(
+            role="assistant",
+            content="",
+            tools=[
+                _view("generated_image", image_id="i1"),
+                _view("plan_card", plan_id="other", title="Other", status="in_work"),
             ],
         ),
     ]
@@ -404,10 +413,8 @@ async def test_find_lists_one_plans_work() -> None:
     plans = await h["find_artifacts"]({"kind": "plan"}, _ctx())
     assert f"- plan:{PLAN} · plan (Fox study)" in plans
     work = await h["find_artifacts"]({"plan": "eeeeeeee"}, _ctx())
-    assert work.startswith("2 of 2 artifacts")
+    assert work.startswith(f"2 of the 2 artifacts plan:{PLAN} made")
     assert "img:i1" in work and "doc:Den notes" in work and "img:chat" not in work
-    assert "no plan" in await h["find_artifacts"]({"plan": "plan:nope"}, _ctx())
+    assert "No plan 'plan:nope'" in await h["find_artifacts"]({"plan": "plan:nope"}, _ctx())
     none = await h["find_artifacts"]({"plan": PLAN, "query": "zebra"}, _ctx())
-    assert none.endswith(
-        f"matching 'zebra' made for plan:{PLAN} in this chat (2 artifacts in all)."
-    )
+    assert none == f"No artifacts matching 'zebra' in this chat (plan:{PLAN} made 2)."

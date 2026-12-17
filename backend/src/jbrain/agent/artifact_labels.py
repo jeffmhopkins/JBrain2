@@ -211,14 +211,15 @@ def chat_artifacts(turns: Sequence[TurnRecord]) -> list[ChatArtifact]:
     """Every artifact in the chat, newest first, each once — the panel's `collectArtifacts`."""
     seen: set[str] = set()
     out: list[ChatArtifact] = []
-    # A thing shown again by a later turn keeps the plan its plan-step appearance gave it.
+    # The earliest plan step that showed a thing owns it: the walk runs newest first, so an
+    # older plan step overwrites, and a later turn (or another plan) showing it can't move it.
     plan_of: dict[str, str] = {}
 
     def add(a: ChatArtifact | None, plan: str = "") -> None:
         if a is None:
             return
         if plan and a.kind != "plan":
-            plan_of.setdefault(a.key, plan)
+            plan_of[a.key] = plan
         if a.key not in seen:
             seen.add(a.key)
             out.append(a)
@@ -559,8 +560,12 @@ def build_artifact_label_handlers(
         if plan_ref:
             plans = match_artifact(plan_ref, [a for a in artifacts if a.kind == "plan"])
             if len(plans) != 1:
-                which = "more than one plan" if plans else "no plan"
-                return f"{plan_ref!r} names {which} in this chat; pass the plan's whole key."
+                if not plans:
+                    return (
+                        f"No plan {plan_ref!r} in this chat. find_artifacts with kind=plan lists"
+                        " them."
+                    )
+                return f"{plan_ref!r} names more than one plan in this chat; pass its whole key."
             plan_key = plans[0].key
             artifacts = [a for a in artifacts if a.plan == plan_key]
         shelf: list[tuple[str, ChatArtifact | None]] = [(a.key, a) for a in artifacts]
@@ -580,16 +585,23 @@ def build_artifact_label_handlers(
         if not hits:
             what = "keepers" if keepers_only else "artifacts"
             where = f" matching {query!r}" if query else ""
-            where += f" made for {plan_key}" if plan_key else ""
+            pool = (
+                f"{plan_key} made {len(artifacts)}"
+                if plan_key
+                else f"{len(artifacts)} artifacts in all"
+            )
             return ToolOutput(
-                f"No {what}{where} in this chat ({len(artifacts)} artifacts in all).",
+                f"No {what}{where} in this chat ({pool}).",
                 result_brief="none found",
             )
         shown = hits[:MAX_FIND_RESULTS]
         more = len(hits) - len(shown)
         body = "\n".join(describe(a, k, by_key.get(k)) for k, a in shown)
         tail = f"\n(+{more} older — narrow the query to see them.)" if more > 0 else ""
-        head = f"{len(hits)} of {len(artifacts)} artifacts in this chat, newest first:\n"
+        pool = f"artifacts {plan_key} made" if plan_key else "artifacts in this chat"
+        head = f"{len(hits)} of the {len(artifacts)} {pool}, newest first:\n"
+        if not plan_key:
+            head = f"{len(hits)} of {len(artifacts)} {pool}, newest first:\n"
         return ToolOutput(
             head + body + tail,
             result_brief=f"{len(hits)} found",

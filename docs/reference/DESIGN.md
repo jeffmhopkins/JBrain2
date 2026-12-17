@@ -2060,8 +2060,8 @@ notes move as it works, with its own controls), and under it **Made for this pla
 shelf's tiles for what its steps made. A thing belongs to a plan when the turn that made it
 wrote that plan past its draft (a step always ticks, notes or narrates its plan; a draft does
 no work; a turn that wrote no plan made nothing for one, however long a plan stays open, so a
-stopped plan never claims the chat's later pictures), and keeps it when a later turn shows
-it again. On the shelf those tiles wear a *plan* tag (*page · plan* on a rendered page) and
+stopped plan never claims the chat's later pictures), and stays with the first plan whose
+step showed it when a later turn, or another plan, shows it again. On the shelf those tiles wear a *plan* tag (*page · plan* on a rendered page) and
 say *made for a plan* to a screen reader; inside the plan the tag would only repeat the
 heading, so it is dropped. A thing opened from the plan goes back to the plan (*Back to the
 plan*); a still pages through the plan's stills, not the shelf's. Keep, Name and the long

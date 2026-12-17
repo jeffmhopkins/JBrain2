@@ -218,10 +218,11 @@ describe("plans on the shelf", () => {
     expect(planWork(got, "plan:p1").map((a) => a.key)).toEqual(["doc:Notes", "img:s1"]);
   });
 
-  it("keeps a thing's plan when a later turn shows it again", () => {
+  it("keeps a thing's plan when a later turn, or another plan, shows it again", () => {
     const got = collectArtifacts([
       assistant(view("generated_image", { image_id: "c1" }), card("p1", "in_work")),
       assistant(view("generated_image", { image_id: "c1" })),
+      assistant(view("generated_image", { image_id: "c1" }), card("p2", "in_work")),
     ]);
     expect(got.find((a) => a.key === "img:c1")).toMatchObject({ plan: "plan:p1" });
   });
