@@ -192,6 +192,52 @@ def is_prefilling(slot: dict[str, object]) -> bool:
     return True
 
 
+def decoded_tokens(slot: dict[str, object]) -> int | None:
+    """Tokens a busy slot has written of its answer, or None while it is not writing (idle,
+    or still eating its prompt)."""
+    if not slot.get("is_processing"):
+        return None
+    next_token = slot.get("next_token")
+    if isinstance(next_token, list) and next_token:
+        head = next_token[0]
+        if isinstance(head, dict):
+            n = head.get("n_decoded")
+            if isinstance(n, int) and n > 0:
+                return n
+    return None
+
+
+def prompt_size(slots: Sequence[dict[str, object]], slot_id: int | None) -> tuple[int, int] | None:
+    """(prompt tokens, of them from the cache) of the slot that has just begun answering.
+    Its prefill is over, so `n_prompt_tokens_processed` is every fresh token and the prompt
+    is that plus `n_prompt_tokens_cache`, the reused prefix. `n_prompt_tokens` is the
+    fallback only: while busy it can read a batch past the work (the schema above).
+    Unpinned, it answers only when the model has one busy slot, since with two it cannot
+    tell which is this call's."""
+    busy = [s for s in slots if s.get("is_processing")]
+    if slot_id is None and len(busy) != 1:
+        return None
+    writing = [
+        s
+        for s in busy
+        if decoded_tokens(s) is not None and (slot_id is None or s.get("id") == slot_id)
+    ]
+    if len(writing) != 1:
+        return None
+    slot = writing[0]
+    cached = slot.get("n_prompt_tokens_cache")
+    reused = cached if isinstance(cached, int) and cached > 0 else 0
+    processed = slot.get("n_prompt_tokens_processed")
+    window = slot.get("n_prompt_tokens")
+    if isinstance(processed, int) and processed > 0:
+        total = processed + reused
+    elif isinstance(window, int) and window > 0:
+        total = window
+    else:
+        return None
+    return total, min(reused, total)
+
+
 def _processed(slots: Sequence[dict[str, object]], slot_id: int | None) -> int | None:
     """Tokens the prefilling slot has eaten so far — the exact counter, not the estimate."""
     slot = _prefilling_slot(slots, slot_id)

@@ -286,3 +286,43 @@ def _collect(sink: list[float]):  # noqa: ANN202 - a two-line test helper
         sink.append(value)
 
     return publish
+
+
+def _writing(
+    slot_id: int, processed: int, cache: int, decoded: int, window: int = 0
+) -> dict[str, object]:
+    return {
+        "id": slot_id,
+        "is_processing": True,
+        "n_prompt_tokens_processed": processed,
+        "n_prompt_tokens": window,
+        "n_prompt_tokens_cache": cache,
+        "next_token": [{"n_decoded": decoded}],
+    }
+
+
+def test_the_prompt_size_is_read_off_the_slot_that_began_answering() -> None:
+    # A running call's page read "Prompt in —" until its usage came with the last chunk
+    # (owner, 2026-12-17). Past prefill the fresh tokens plus the reused prefix are the
+    # prompt; the window can run a batch past it.
+    assert prefill.prompt_size([_writing(0, 18_000, 12_000, 3, window=32_048)], None) == (
+        30_000,
+        12_000,
+    )
+    # A body without the processed count falls back on the window.
+    slot = _writing(0, 0, 500, 3, window=9_000)
+    assert prefill.prompt_size([slot], None) == (9_000, 500)
+
+
+def test_two_busy_slots_need_a_pin_to_say_which_is_this_call() -> None:
+    prefilling = {"id": 2, "is_processing": True, "next_token": []}
+    slots = [_writing(0, 30_000, 0, 3), _writing(1, 1_000, 8_000, 400)]
+    assert prefill.prompt_size(slots, None) is None
+    # Another call still reading makes an unpinned read just as unsure.
+    assert prefill.prompt_size([_writing(0, 30_000, 0, 3), prefilling], None) is None
+    assert prefill.prompt_size([*slots, prefilling], 1) == (9_000, 8_000)
+
+
+def test_a_slot_with_no_prompt_count_or_not_answering_says_nothing() -> None:
+    assert prefill.prompt_size([_writing(0, 0, 0, 3)], None) is None
+    assert prefill.prompt_size([_writing(0, 100, 0, 0)], None) is None

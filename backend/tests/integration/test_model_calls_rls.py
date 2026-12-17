@@ -426,3 +426,64 @@ async def test_a_call_keeps_its_output_over_time_for_its_speed_graph(
     assert counts[-1] == 60
     assert counts[0] == 20
     assert await model_calls.call_trace(wired, NON_OWNER, uuid.UUID(found["id"])) is None
+
+
+async def test_speed_follows_a_model_whose_only_call_is_still_writing(
+    wired: async_sessionmaker,
+) -> None:
+    """A long first answer on a model with nothing finished in the window drew no decode line
+    (owner, 2026-12-17): the running call's model is listed, last, with its columns."""
+    now = datetime.now(tz=UTC)
+    async with scoped_session(wired, OWNER) as session:
+        await session.execute(
+            text(
+                "INSERT INTO app.model_calls (started_at, first_token_at, caller, model, local,"
+                " status, kind, token_trace) VALUES (:at, :ft, 'assistant', 'writing', true,"
+                " 'ok', 'Chat', CAST(:trace AS jsonb))"
+            ),
+            {
+                "at": now - timedelta(seconds=120),
+                "ft": now - timedelta(seconds=60),
+                "trace": json.dumps([[60_000, 0], [90_000, 600], [119_000, 1180]]),
+            },
+        )
+    found = await model_calls.speed(wired, OWNER, seconds=900, buckets=90, now=now)
+    (writing,) = found["models"]
+    assert (writing["model"], writing["local"], writing["calls"]) == ("writing", True, 0)
+    cols = [v for v in writing["decode_cols"] if v is not None]
+    assert cols and max(cols) == pytest.approx(20, abs=0.5)
+
+
+async def test_a_running_call_reads_its_prompt_from_the_engine_until_its_usage(
+    wired: async_sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The running row carries the prompt the slot reported, so its page shows a prompt and a
+    prefill speed while it writes; the server's usage replaces it, and a call stopped with
+    none keeps it."""
+    monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.02)
+    async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m") as call:
+        await _until_open(wired)
+        call.progress(10)
+        call.prompt_seen(input_tokens=30_000, cached_tokens=12_000)
+        running: dict[str, object] = {"input_tokens": None}
+        for _ in range(100):
+            (running,) = (await model_calls.window(wired, OWNER, seconds=60))["running"]
+            if running["input_tokens"] is not None:
+                break
+            await asyncio.sleep(0.02)
+        assert (running["input_tokens"], running["cached_tokens"]) == (30_000, 12_000)
+        assert running["prefill_tps"] is not None
+        call.failed("stopped")  # settles with no usage reported
+    await _settled()
+    (stopped,) = (await model_calls.window(wired, OWNER, seconds=60))["calls"]
+    assert (stopped["input_tokens"], stopped["cached_tokens"]) == (30_000, 12_000)
+
+    async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m") as call:
+        await _until_open(wired)
+        call.progress(10)
+        call.prompt_seen(input_tokens=30_000, cached_tokens=12_000)
+        await asyncio.sleep(0.1)
+        call.usage(input_tokens=31_000, output_tokens=40, cached_tokens=11_000)
+    await _settled()
+    newest = (await model_calls.window(wired, OWNER, seconds=60))["calls"][0]
+    assert (newest["input_tokens"], newest["cached_tokens"]) == (31_000, 11_000)

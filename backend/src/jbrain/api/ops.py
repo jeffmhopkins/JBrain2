@@ -1010,6 +1010,9 @@ class VitalsSampleOut(BaseModel):
     # The box-wide prefill speed that second, tokens/sec; null while nothing reads a prompt,
     # and on the host history's downsampled points, which do not keep it.
     prefill: float | None = None
+    # Each writing model's decode speed that second, the mean over its streams; null while
+    # nothing writes, and on the downsampled points.
+    decode: dict[str, float] | None = None
 
 
 class VitalsHistoryOut(BaseModel):

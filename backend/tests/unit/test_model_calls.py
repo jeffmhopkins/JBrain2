@@ -616,3 +616,71 @@ async def test_only_a_watched_stream_opens_a_prefill_row(
     ):
         pass
     assert opened == ["your prompt"]
+
+
+async def test_a_running_call_writes_the_prompt_the_engine_saw(
+    writes: Writes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A local stream's usage comes with its last chunk, so the prompt the slot reported as
+    the answer began rides the live writes, and a settle with no usage keeps it."""
+    monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.01)
+    async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
+        call.progress(5)
+        call.prompt_seen(input_tokens=0, cached_tokens=0)  # no count: nothing to say
+        await asyncio.sleep(0.05)
+        call.prompt_seen(input_tokens=30_000, cached_tokens=12_000)
+        await asyncio.sleep(0.05)
+    await _drain()
+    live = [p for sql, p in writes if "live_tokens = :live_tokens" in sql]
+    assert (live[0]["seen_input"], live[0]["seen_cached"]) == (None, None)
+    assert (live[-1]["seen_input"], live[-1]["seen_cached"]) == (30_000, 12_000)
+    settle_sql, settled = writes[-1]
+    assert settled["input_tokens"] is None
+    assert "COALESCE(CAST(:input_tokens AS integer), input_tokens)" in settle_sql
+
+
+async def test_a_local_call_reads_its_prompt_off_the_engine_as_it_begins_answering() -> None:
+    """The router's narration reads the slot once, in the background, when the first part
+    streams: the stream never waits on it, and a read that fails says nothing."""
+    from jbrain.llm import router as router_mod
+
+    outcome: dict[str, Any] = {"status": "ok", "error": "", "live_tokens": None}
+    outcome.update(model_calls._NO_USAGE)
+    call = model_calls.Call(outcome)
+    asked: list[str] = []
+
+    async def probe(model: str) -> list[dict[str, object]]:
+        asked.append(model)
+        return [
+            {
+                "id": 2,
+                "is_processing": True,
+                "n_prompt_tokens": 8000,
+                "n_prompt_tokens_cache": 6000,
+                "next_token": [{"n_decoded": 1}],
+            }
+        ]
+
+    async def settle() -> None:
+        return None
+
+    reader = router_mod._prompt_reader(probe, "qwen", 2, call)
+    assert reader is not None
+    live = router_mod._Live(call, settle, lambda: None, reader)
+    await live.part(TextChunk(text="Hello"))
+    await live.part(TextChunk(text=" there"))
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    live.close()
+    assert asked == ["qwen"]
+    assert (outcome["seen_input"], outcome["seen_cached"]) == (8000, 6000)
+
+    async def broken(model: str) -> list[dict[str, object]]:
+        raise RuntimeError("gateway gone")
+
+    quiet: dict[str, Any] = {}
+    reader = router_mod._prompt_reader(broken, "qwen", None, model_calls.Call(quiet))
+    assert reader is not None
+    await reader()
+    assert "seen_input" not in quiet
+    assert router_mod._prompt_reader(None, "cloud", None, call) is None
