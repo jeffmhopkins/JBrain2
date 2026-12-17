@@ -66,7 +66,10 @@ describe("narration_lines", () => {
   it("resumes a paused line, and an aborted load of the last line leaves the new row on", async () => {
     let abort: (e: unknown) => void = () => {};
     vi.mocked(HTMLMediaElement.prototype.play).mockImplementationOnce(
-      () => new Promise((_ok, no) => (abort = no)),
+      () =>
+        new Promise((_ok, no) => {
+          abort = no;
+        }),
     );
     const { container } = show(DATA);
     const audio = container.querySelector("audio") as HTMLAudioElement;
