@@ -61,6 +61,13 @@
     "",
   ].join("\n");
   var CUT_MAIN = "\nvoid main() { gl_FragColor = transition(v_uv); }";
+  // The canvas is straight alpha. The older shaders mix a picture with u_pick's empty
+  // vec4(0) and so return premultiplied colour, which would darken a letterbox twice: those
+  // divide it back out. The ones below already return straight colour.
+  var CUT_MAIN_PREMUL = "\nvoid main() { vec4 c = transition(v_uv);" +
+    " gl_FragColor = c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0); }";
+  var STRAIGHT = { LiquidFill: 1, VhsTracking: 1, ImpactFrames: 1, WaterDrop: 1, HeatHaze: 1,
+    SpeedLines: 1, LightningFlash: 1, KickSnare: 1 };
 
   // The old shot goes off just before the canvas does, so no frame shows both shots bare.
   var QUICK = 0.001;
@@ -87,24 +94,33 @@
     if (!gl || !root.WebGLRenderingContext || !(gl instanceof root.WebGLRenderingContext)) {
       return (host.__jbglSurface = null);
     }
-    var z = null, last = null, kids = Array.prototype.slice.call(host.children || []);
-    (above || []).forEach(function (e) {
+    cv.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;" +
+      "pointer-events:none;display:none";
+    var buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    var sf = (host.__jbglSurface = { cv: cv, gl: gl, buf: buf, host: host, progs: {},
+      shown: false, tex: new WeakMap(), cuts: [], tls: [], shots: [] });
+    stack(sf, above);
+    return sf;
+  }
+
+  // Each cut added to a surface may bring later shots, so the canvas moves to sit after the
+  // last of all of them, at the highest z-index among them (at build time, not per frame).
+  function stack(sf, shots) {
+    (shots || []).forEach(function (e) {
+      if (sf.shots.indexOf(e) < 0) sf.shots.push(e);
+    });
+    var host = sf.host, cv = sf.cv, z = null, last = null;
+    var kids = Array.prototype.slice.call(host.children || []);
+    sf.shots.forEach(function (e) {
       var zi = parseInt(root.getComputedStyle(e).zIndex, 10);
       if (zi === zi && (z === null || zi > z)) z = zi;
       if (kids.indexOf(e) > kids.indexOf(last)) last = e;
     });
-    cv.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;" +
-      "pointer-events:none;display:none;z-index:" + (z === null ? "auto" : z);
-    if (last && last.nextSibling !== undefined && host.insertBefore) {
-      host.insertBefore(cv, last.nextSibling);
-    } else {
-      host.appendChild(cv);
-    }
-    var buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    return (host.__jbglSurface = { cv: cv, gl: gl, buf: buf, host: host, progs: {}, shown: false,
-      tex: new WeakMap(), cuts: [], tls: [] });
+    cv.style.zIndex = z === null ? "auto" : String(z);
+    if (last && host.insertBefore) host.insertBefore(cv, last.nextSibling || null);
+    else if (cv.parentNode !== host) host.appendChild(cv);
   }
 
   function compile(sf, key, src) {
@@ -160,6 +176,8 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     try {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic);
+      // A picture past MAX_TEXTURE_SIZE sets an error rather than throwing.
+      if (gl.getError() !== gl.NO_ERROR) throw new Error("upload");
     } catch (e) {
       // A cross-origin picture taints: it never uploads, so nothing is kept for it.
       gl.deleteTexture(tex);
@@ -300,18 +318,29 @@
 
   // A cut ready to draw over the shots in `host`, or null (so the caller falls back) when the
   // name is unknown, the browser has no WebGL, or the shader will not compile.
-  function prepare(name, params, host, shots) {
-    var key = lookup(GLT, name), sf = key && host ? surface(host, shots) : null;
+  function drawable(e) {
+    return /^(IMG|VIDEO|CANVAS)$/.test(pictureOf(e).tagName || "");
+  }
+
+  // `pair` is the two shots the cut joins, `shots` every shot on the host (for stacking).
+  function prepare(name, params, host, pair, shots) {
+    var key = lookup(GLT, name);
+    // A shot with no picture would leave the canvas empty: a crossfade suits it better.
+    if (!key || !host || !pair.every(drawable)) return null;
+    var sf = surface(host, shots);
     if (!sf) return null;
-    var t = GLT[key], prog = compile(sf, key, CUT_HEAD + t.glsl + CUT_MAIN);
+    stack(sf, shots);
+    var t = GLT[key], main = STRAIGHT[key] ? CUT_MAIN : CUT_MAIN_PREMUL;
+    var prog = compile(sf, key, CUT_HEAD + t.glsl + main);
     if (!prog) return null;
     return { name: key, sf: sf, prog: prog, types: t.types,
       params: Object.assign({}, t.params, params || {}) };
   }
 
   // Every cut on a surface, from slides or glCut, goes on its list, and one loop per surface
-  // and timeline draws whichever holds t and hides the canvas otherwise: a loop per cut would
-  // hide what an earlier one had just drawn.
+  // and timeline draws the latest-starting cut that holds t (its incoming shot is the one on
+  // top) and hides the canvas otherwise: a loop per cut would hide what an earlier one had
+  // just drawn. One timeline per host: a second one's loop would hide the first's frame.
   function addCut(tl, cut) {
     var sf = cut.spec.sf;
     cut.tl = tl;
@@ -319,11 +348,12 @@
     if (sf.tls.indexOf(tl) >= 0) return;
     sf.tls.push(tl);
     FX.drawLoop(tl, function (t) {
+      var on = null;
       for (var i = 0; i < sf.cuts.length; i++) {
         var c = sf.cuts[i], u = (t - c.start) / c.d;
-        if (c.tl === tl && u >= 0 && u < 1 && drawCut(c.spec, c.a, c.b, u)) return;
+        if (c.tl === tl && u >= 0 && u < 1 && (!on || c.start >= on.start)) on = c;
       }
-      hide(sf);
+      if (!(on && drawCut(on.spec, on.a, on.b, (t - on.start) / on.d))) hide(sf);
     });
   }
 
@@ -341,7 +371,7 @@
   function glCut(tl, from, to, o) {
     var a = U.el(from), b = U.el(to), start = U.opt(o, "start", 0), d = U.opt(o, "duration", 1);
     var spec = prepare(U.opt(o, "name", "CrossWarp"), U.opt(o, "params", null), b.parentNode,
-      [a, b]);
+      [a, b], [a, b]);
     if (!spec) {
       tl.fromTo(b, { autoAlpha: 0 }, { autoAlpha: 1, duration: d, ease: "power1.out" }, start);
       tl.fromTo(a, { autoAlpha: 1 }, { autoAlpha: 0, duration: d, ease: "power2.in",

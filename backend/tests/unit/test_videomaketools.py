@@ -860,3 +860,4 @@ def test_a_shader_cut_the_library_lacks_gets_a_hint() -> None:
         "<script>JBFX.glCut(tl, '#a', '#b', {start: 2, name: 'Wobble'});'GL:Fizz'</script>"
     )
     assert own is not None and "Wobble, Fizz" in own and "they crossfade" in own
+    assert gl_cut_hint("<script>JBFX.glCut(tl, a, b, {name: 'gl:CrossWarp'});</script>") is None

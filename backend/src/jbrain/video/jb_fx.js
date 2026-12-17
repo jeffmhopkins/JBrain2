@@ -1215,8 +1215,8 @@
       // A shader cut ("gl:CrossWarp", jb-gl.js) draws both shots on a canvas above them, so
       // underneath it is a hard cut at its end; one that cannot run is a crossfade.
       if (/^gl:/i.test(kind)) {
-        s.gl = root.JBFX._gl ? root.JBFX._gl.prepare(kind, s.params, e.parentNode, list.map(
-          function (x) { return x.el; })) : null;
+        s.gl = root.JBFX._gl ? root.JBFX._gl.prepare(kind, s.params, e.parentNode, [a, e],
+          list.map(function (x) { return x.el; })) : null;
         if (s.gl) {
           gl = true;
           tw(tl, e, FROM0, TO1, quick, c);

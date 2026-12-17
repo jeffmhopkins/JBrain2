@@ -902,6 +902,7 @@ function makeGl(canvas) {
       if (k === "getShaderParameter" || k === "getProgramParameter") return () => true;
       if (k === "getUniformLocation") return (p, n) => n;
       if (k === "texImage2D") return () => { uploads++; };
+      if (k === "getError") return () => "NO_ERROR";
       if (quiet.has(k)) return () => ({});
       return (...a) => { glLog.push([k, ...a.map((v) => (v && typeof v === "object" &&
         v.length > 1 ? Array.from(v).map(r) : r(v)))]); };
@@ -912,12 +913,21 @@ const rect = (x, y, w, h) => ({left: x, top: y, width: w, height: h, right: x + 
 global.getComputedStyle = (e) => ({zIndex: "auto", objectFit: e.fit || "fill",
   objectPosition: "50% 50%"});
 const host = makeEl("", "host");
+host.insertBefore = (c, before) => {
+  const kids = host.children.filter((x) => x !== c), at = kids.indexOf(before);
+  if (at < 0) kids.push(c); else kids.splice(at, 0, c);
+  host.children = kids;
+  c.parentNode = host;
+};
 function shot(id) {
   const pic = {tagName: "IMG", complete: true, naturalWidth: 1600, naturalHeight: 900,
     offsetWidth: 640, offsetHeight: 360, fit: "cover", getBoundingClientRect: () => rect(0, 0, 640,
     360)};
   const s = makeEl("", id);
   s.parentNode = host;
+  host.children.push(s);
+  Object.defineProperty(s, "nextSibling", {get: () => host.children[host.children.indexOf(s) + 1]
+    || null});
   s.querySelector = () => pic;
   s.getBoundingClientRect = () => rect(0, 0, 640, 360);
   return s;
@@ -1013,16 +1023,19 @@ JBFX.glCut(tl, a, b, {name: "CrossWarp", start: 2, duration: 1});
 JBFX.glCut(tl, b, c, {name: "BurnThrough", start: 6, duration: 1,
   params: {burnColor: "#ff8800"}});
 const cv = host.children.filter((x) => x.tagName === "CANVAS");
+const order = host.children.map((x) => x.id || x.tagName);
 function at(t) { glLog.length = 0; tl.seek(t); return [cv[0].style.display, glLog.slice()]; }
 const first = at(2.5), second = at(6.5);
 const pick = (log, name) => log.filter((x) => x[1] === name).map((x) => x.slice(2));
-console.log(JSON.stringify({canvases: cv.length, shown: [first[0], second[0], at(4)[0]],
+console.log(JSON.stringify({order, canvases: cv.length, shown: [first[0], second[0], at(4)[0]],
   firstDrew: first[1].some((x) => x[0] === "drawArrays"), toBox: pick(second[1], "u_toBox"),
   toClip: pick(second[1], "u_toClip"), burn: pick(second[1], "burnColor")}));
 """,
         with_track=False,
     )
     assert got["canvases"] == 1
+    # The second cut brought a later shot, so the canvas moved after it, over all three.
+    assert got["order"] == ["a", "b", "c", "CANVAS"]
     assert got["shown"] == ["block", "block", "none"]
     assert got["firstDrew"]
     assert got["toBox"] == [[[0, 140, 640, 360]]]
@@ -1048,6 +1061,9 @@ def test_every_gl_transition_declares_what_it_reads() -> None:
         assert set(json.loads(params)) == set(declared), name
         assert re.search(r"vec4 transition\s*\(\s*vec2", code) and "sampler2D" not in code, name
         assert int(ms) <= 700, name
+        # The runner's own names: a shader redefining one would not compile and crossfade.
+        assert not re.search(r"\bu_\w+|\b(getFromColor|getToColor)\s*\(\s*vec2\s+\w+\)\s*\{", code)
+        assert not re.search(r"uniform\s+\w+\s+(progress|ratio)\b", code), name
 
 
 def test_the_gl_shaders_ship_inside_the_library() -> None:

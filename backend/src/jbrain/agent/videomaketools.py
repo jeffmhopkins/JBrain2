@@ -325,7 +325,9 @@ def jbfx_hint(page: str) -> str | None:
 
 
 # A "gl:Name" transition, or the name a glCut call is given (no prefix there).
-_GL_CUT = re.compile(r"""["'`]gl:([A-Za-z]\w*)|glCut\([^)]*?\bname:\s*["'`]([A-Za-z]\w*)""", re.I)
+_GL_CUT = re.compile(
+    r"""["'`]gl:([A-Za-z]\w*)|glCut\([^)]*?\bname:\s*["'`](?:gl:)?([A-Za-z]\w*)""", re.I
+)
 
 
 def gl_cut_hint(page: str) -> str | None:
