@@ -12,10 +12,19 @@ The "local" provider must exist now so going all-local is config, not
 refactor — docs/reference/ANALYSIS.md "Privacy routing".
 """
 
+import asyncio
 import contextlib
 import dataclasses
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Coroutine,
+    Mapping,
+    Sequence,
+)
 from typing import Any, Protocol
 
 import httpx
@@ -482,6 +491,35 @@ def _report(call: model_calls.Call, usage: LlmUsage) -> None:
     )
 
 
+# One `/slots` read for a call's prompt size; past it the call's own usage will do.
+_PROMPT_READ_TIMEOUT_S = 5.0
+
+
+def _prompt_reader(
+    probe: prefill.SlotsReader | None,
+    model: str,
+    id_slot: int | None,
+    call: model_calls.Call,
+) -> Callable[[], Coroutine[Any, Any, None]] | None:
+    """What a local call reads from the engine as it begins answering: its prompt size, so its
+    running row has a prompt and a prefill speed before the usage that ends it."""
+    if probe is None:
+        return None
+
+    async def read() -> None:
+        try:
+            async with asyncio.timeout(_PROMPT_READ_TIMEOUT_S):
+                slots = await probe(model)
+        except Exception:  # noqa: BLE001 — an instrument may never fail the call it narrates
+            log.info("llm.prompt_size_unread", model=model, exc_info=True)
+            return
+        size = prefill.prompt_size(slots, id_slot)
+        if size is not None:
+            call.prompt_seen(input_tokens=size[0], cached_tokens=size[1])
+
+    return read
+
+
 async def _nothing_to_settle() -> None:
     """The prefill row a call with none closes."""
 
@@ -499,10 +537,13 @@ class _Live:
         call: model_calls.Call,
         prefill_done: Callable[[], Awaitable[None]],
         stop_watch: Callable[[], None],
+        read_prompt: Callable[[], Coroutine[Any, Any, None]] | None = None,
     ) -> None:
         self.call = call
         self._prefill_done = prefill_done
         self._stop_watch = stop_watch
+        self._read_prompt = read_prompt
+        self._prompt_task: asyncio.Task[None] | None = None
         self.begun = False
         self._chars = 0
 
@@ -513,7 +554,15 @@ class _Live:
         if not self.begun:
             self.begun = True
             await self._prefill_done()
+            if self._read_prompt is not None:
+                # In the background: a `/slots` read waits out a batch, and the stream it
+                # describes must not.
+                self._prompt_task = asyncio.create_task(self._read_prompt())
         self._stop_watch()
+
+    def close(self) -> None:
+        if self._prompt_task is not None and not self._prompt_task.done():
+            self._prompt_task.cancel()
 
     async def part(self, part: StreamPart) -> None:
         await self.begin()
@@ -1266,11 +1315,20 @@ class LlmRouter:
         it gets its vitals row but no prefill row. That row feeds the chat's status line,
         which would otherwise say "Reading your prompt…" over the owner's own turn for a
         wiki rewrite the worker happened to be reading."""
+        probe = self._slots_probe if provider == local_catalog.LOCAL_PROVIDER else None
         if detail is None:
             async with self._tracked(task, provider, model) as call:
-                yield _Live(call, _nothing_to_settle, lambda: None)
+                live = _Live(
+                    call,
+                    _nothing_to_settle,
+                    lambda: None,
+                    _prompt_reader(probe, model, id_slot, call),
+                )
+                try:
+                    yield live
+                finally:
+                    live.close()
             return
-        probe = self._slots_probe if provider == local_catalog.LOCAL_PROVIDER else None
         async with (
             self._tracked(task, provider, model) as call,
             # The run's ref rides on the row so a chat reads only its own prefill: a scheduled
@@ -1289,7 +1347,13 @@ class LlmRouter:
                 slot_id=id_slot,
             ) as stop_watch,
         ):
-            yield _Live(call, prefill_done, stop_watch)
+            live = _Live(
+                call, prefill_done, stop_watch, _prompt_reader(probe, model, id_slot, call)
+            )
+            try:
+                yield live
+            finally:
+                live.close()
 
     @contextlib.asynccontextmanager
     async def _slot_pin(

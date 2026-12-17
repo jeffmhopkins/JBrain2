@@ -254,6 +254,9 @@ export interface VitalsHistorySample {
   /** The box-wide prefill speed that second; null while nothing reads a prompt, and absent
    *  on the host history's downsampled points. */
   prefill?: number | null;
+  /** Each writing model's decode speed that second, the mean over its streams; null while
+   *  nothing writes, absent on downsampled points and from an older box. */
+  decode?: Record<string, number> | null;
 }
 
 /** One thing the box DID that the GPU trace can be read against — a model load, the
