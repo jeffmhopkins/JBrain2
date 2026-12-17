@@ -2088,7 +2088,10 @@ on a picture, under the length on a video and at the foot of a glyph card (whose
 holds the person mark). Above the shelf sit a **search field** (every word must be in the
 title, name or note) and two chips, **★ Finals** (amber tint when on) and **◆ Sources**
 (violet tint), one on at a time. An open final (a track, video, report or document) lists its
-sources under **Built from · N**, a tile grid like a plan's *Made for this plan*. Labels are
+sources under **Built from · N**, a tile grid like a plan's *Made for this plan* (a source
+opened there goes **Back** to the final). A picture opens in the viewer, which has no room for
+a grid, so a final's label bar there (and in the long-press sheet) carries a **Built from · N**
+pill that opens it on the panel, sources under its card. Labels are
 set **where the thing is looked at** (`ArtifactLabelBar`, `.art-label`): in the `Lightbox`
 footer (the viewer takes a `footer` render prop), and in a box under the panel bar when a
 track, report or document is open. It shows the name (or the prompt, muted) and the note, a

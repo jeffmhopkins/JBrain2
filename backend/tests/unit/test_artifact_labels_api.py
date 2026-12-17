@@ -130,9 +130,14 @@ def test_a_role_the_box_does_not_know_is_refused(
         {"key": "img:a", "role": "keeper"},
         {"key": "img:a", "keeper": True, "role": "draft"},
         {"key": "img:a", "source_for": "x" * 401},
+        {"key": "img:a", "role": "final", "source_for": "img:b"},
+        {"key": "img:a", "source_for": "img:a"},
     ):
         assert client.put("/api/sessions/s1/artifact-labels", json=body).status_code == 422
     assert labels.calls == []
+    # A PWA cached from before Final and Source still stars a final.
+    old = client.put("/api/sessions/s1/artifact-labels", json={"key": "img:a", "keeper": True})
+    assert old.json()["role"] == "final"
 
 
 def test_label_routes_404_a_chat_the_owner_cannot_see(

@@ -382,6 +382,15 @@ async def test_a_source_link_is_checked() -> None:
     assert "can't go with that role" in clash
     assert "role must be" in await h["name_artifact"]({"artifact": IMG_A, "role": "hero"}, _ctx())
     assert "role must be" in await h["find_artifacts"]({"role": "keeper"}, _ctx())
+    # An empty filter is no filter; a final's sources are never finals.
+    assert (await h["find_artifacts"]({"role": ""}, _ctx())).startswith("10 of 10")
+    both = await h["find_artifacts"]({"role": "final", "source_for": "v1"}, _ctx())
+    assert "can't go with role=final" in both
+    # The final is found outside a plan filter, and as made this turn.
+    fresh = ChatArtifact("genvideo:ffffffff-6666", "video", "new cut", "made")
+    made = _handlers(FakeLabels(), fresh)
+    found = await made["find_artifacts"]({"source_for": "ffffffff"}, _ctx())
+    assert found == "No sources for genvideo:ffffffff-6666 in this chat (10 artifacts in all)."
 
 
 async def test_a_label_the_chat_can_no_longer_read_is_refused_cleanly() -> None:

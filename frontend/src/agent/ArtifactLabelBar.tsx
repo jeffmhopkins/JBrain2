@@ -32,6 +32,10 @@ interface Props {
   bare?: boolean;
   /** The chat's other finals, which a source names the one it fed from. */
   finals?: readonly FinalRef[];
+  /** A final's source count, and where its Built from pill opens them (left out where the
+   * sources already show below the bar). */
+  sources?: number;
+  onSources?: (() => void) | undefined;
 }
 
 export function ArtifactLabelBar({
@@ -42,6 +46,8 @@ export function ArtifactLabelBar({
   tone,
   bare = false,
   finals = [],
+  sources = 0,
+  onSources,
 }: Props): ReactNode {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(label?.name ?? "");
@@ -169,6 +175,11 @@ export function ArtifactLabelBar({
             >
               {named || label?.note ? "✎ Edit" : "✎ Name"}
             </button>
+            {role === "final" && sources > 0 && onSources && (
+              <button type="button" className="art-label-pill" onClick={onSources}>
+                Built from · {sources}
+              </button>
+            )}
           </div>
           {role === "source" &&
             (options.length > 0 ? (

@@ -14,7 +14,7 @@ from typing import Any, Literal, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from jbrain.agent import chat_shares, context_view
 from jbrain.agent.agents import DEFAULT_AGENT, OWNER_AGENTS, is_owner_agent
@@ -300,6 +300,19 @@ class ArtifactLabelSet(BaseModel):
     note: str | None = Field(default=None, max_length=MAX_NOTE * 2)
     role: Literal["", "final", "source"] | None = None
     source_for: str | None = Field(default=None, max_length=MAX_KEY)
+    # A PWA cached from before Final and Source still sends its star as `keeper`.
+    keeper: bool | None = None
+
+    @model_validator(mode="after")
+    def _one_meaning(self) -> "ArtifactLabelSet":
+        # The rule name_artifact holds jerv to: a link is a source's, and never to itself.
+        if self.source_for and self.role in ("", "final"):
+            raise ValueError("source_for links a source; it can't go with that role")
+        if self.source_for and self.source_for == self.key:
+            raise ValueError("an artifact can't be a source for itself")
+        if self.role is None and self.keeper is not None:
+            self.role = "final" if self.keeper else ""
+        return self
 
 
 def _artifact_labels(request: Request) -> ArtifactLabelRepo:

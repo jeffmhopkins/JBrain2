@@ -689,9 +689,24 @@ describe("ArtifactsPanel", () => {
       expect(set).toHaveBeenLastCalledWith("s1", { key: "img:g1", source_for: "" });
       fireEvent.keyDown(document, { key: "Escape" });
 
-      // The final lists what it was built from.
+      // The final lists what it was built from, and a source opened there goes Back to it.
       fireEvent.click(screen.getByRole("button", { name: /^Why foxes\?/ }));
       expect(screen.getByText(/^Built from · /)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /^memo\.m4a/ }));
+      expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+    });
+
+    it("opens a picture final's sources from its viewer", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([
+        { key: "img:g1", name: "", note: "", role: "final", source_for: "" },
+        { key: "att:a3", name: "", note: "", role: "source", source_for: "img:g1" },
+      ]);
+      render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+      fireEvent.click(await screen.findByRole("button", { name: /^a fox · .* · final$/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Built from · 1" }));
+      expect(document.querySelector(".fb-lightbox")).toBeNull();
+      expect(screen.getByText("Built from · 1")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^memo\.m4a/ })).toBeInTheDocument();
     });
 
     it("labels a report on its card, and offers nothing without a saved chat", async () => {

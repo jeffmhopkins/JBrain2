@@ -651,13 +651,15 @@ def build_artifact_label_handlers(
     async def find_artifacts_tool(arguments: dict, ctx: ToolContext) -> str:
         query = str(arguments.get("query", "")).strip().lower()
         kind = str(arguments.get("kind", "")).strip().lower()
-        role = _role_arg(arguments)
+        # A model often fills an optional filter with "" or "none": that is no filter.
+        role = _role_arg(arguments) or None
         if role is not None and role not in (FINAL, SOURCE):
             return f"role must be final or source, not {arguments.get('role')!r}."
         got = await _catalog(ctx)
         if isinstance(got, str):
             return got
         _, _, artifacts, by_key = got
+        whole_chat = artifacts
         plan_ref = str(arguments.get("plan", "")).strip()
         plan_key = ""
         if plan_ref:
@@ -674,15 +676,14 @@ def build_artifact_label_handlers(
         final_key = ""
         feeds_ref = str(arguments.get("source_for", "")).strip()
         if feeds_ref:
-            finals = match_artifact(feeds_ref, artifacts)
-            if len(finals) != 1:
-                return (
-                    f"No artifact {feeds_ref!r} in this chat; find_artifacts with role=final"
-                    " lists the finals."
-                    if not finals
-                    else f"{feeds_ref!r} names more than one artifact; pass its whole key."
-                )
-            final_key = finals[0].key
+            if role == FINAL:
+                return "source_for lists a final's sources; it can't go with role=final."
+            # The final is looked up in the whole chat (a plan filter narrows only what is
+            # listed), and as name_artifact links one: a thing made this turn too.
+            final = await _resolve(ctx, feeds_ref, whole_chat)
+            if isinstance(final, str):
+                return f"source_for: {final}"
+            final_key = final.key
             role = SOURCE
         shelf: list[tuple[str, ChatArtifact | None]] = [(a.key, a) for a in artifacts]
         # A label on an artifact the stored transcript doesn't hold yet (named this turn).

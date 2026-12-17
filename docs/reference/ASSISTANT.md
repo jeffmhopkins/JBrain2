@@ -974,7 +974,8 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   final's sources (`source_for`). A chat with any label gets a DATA-framed **"Named
   artifacts"** block in the volatile suffix (finals, then sources, at most 20); a chat without
   labels gets nothing, so its prompt is unchanged. The owner's side is
-  `GET`/`PUT /api/sessions/{id}/artifact-labels` (`role` is `""`, `final` or `source`).
+  `GET`/`PUT /api/sessions/{id}/artifact-labels` (`role` is `""`, `final` or `source`; a
+  link with another role or to itself is refused, and an old PWA's `keeper` still means final).
 
   **A fetched address must have come from somewhere** (`agent/url_provenance.py`, owner
   decision 2026-10-08). Asked for a file in one of the owner's repos, jerv's first `web_fetch`

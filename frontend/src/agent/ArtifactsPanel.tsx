@@ -332,6 +332,11 @@ export function ArtifactsPanel({
     [everything, labels],
   );
   const finalsBut = (key: string) => finals.filter((f) => f.key !== key);
+  // How many sources a final has, for its bar's Built from pill.
+  const sourceCount = (key: string) =>
+    labels[key]?.role === "final"
+      ? everything.filter((a) => labels[a.key]?.source_for === key).length
+      : 0;
   const labelled = Boolean(sessionId);
   // What is open, as a trail: a plan opens over the shelf, and a thing its steps made opens
   // over the plan, so Back from that thing returns to the plan rather than the shelf.
@@ -412,6 +417,11 @@ export function ArtifactsPanel({
               title={menu.title}
               label={labels[menu.key]}
               finals={finalsBut(menu.key)}
+              sources={sourceCount(menu.key)}
+              onSources={() => {
+                setMenu(null);
+                openOver(menu);
+              }}
               error={labelErrors[menu.key]}
               onChange={(c) => setLabel(menu.key, c)}
             />
@@ -451,6 +461,14 @@ export function ArtifactsPanel({
                       title={item.title}
                       label={labels[item.key]}
                       finals={finalsBut(item.key)}
+                      sources={sourceCount(item.key)}
+                      // A still opens in the viewer, which has no room for a grid: its
+                      // sources open on the panel, under the picture's own card.
+                      onSources={() => {
+                        const a = everything.find((x) => x.key === item.key);
+                        setLightbox(null);
+                        if (a) openOver(a);
+                      }}
                       error={labelErrors[item.key]}
                       onChange={(c) => setLabel(item.key, c)}
                     />
@@ -489,7 +507,13 @@ export function ArtifactsPanel({
           <button
             type="button"
             className="back"
-            aria-label={trail.length > 1 ? "Back to the plan" : "Back to artifacts"}
+            aria-label={
+              trail.length < 2
+                ? "Back to artifacts"
+                : trail[trail.length - 2]?.kind === "plan"
+                  ? "Back to the plan"
+                  : "Back"
+            }
             onClick={() => setTrail((t) => t.slice(0, -1))}
           >
             ‹
