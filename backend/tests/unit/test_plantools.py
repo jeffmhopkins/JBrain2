@@ -146,6 +146,9 @@ def test_step_position_counts_the_way_the_card_does() -> None:
     body = "## Plan\n- [x] one\n* [X] two\n- [ ] three\n- [ ] four\n\nNotes: x"
     legacy = AgentSessionPlan(title="T", body=body, tasks=None, status="in_work", results=[])
     assert step_position(legacy) == (3, 4)
+    # The first open box, as `tick_next_step` and the card read it, even out of order.
+    legacy.body = "- [x] a\n- [ ] b\n- [x] c\n- [ ] d"
+    assert step_position(legacy) == (2, 4)
     legacy.body = "- [x] one"
     assert step_position(legacy) is None
 

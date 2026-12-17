@@ -512,12 +512,11 @@ def step_position(plan: AgentSessionPlan) -> tuple[int, int] | None:
         if current is None:
             return None
         return next(i for i, t in enumerate(tasks) if t is current) + 1, len(tasks)
-    body = plan.body or ""
-    total = len(_ANY_BOX.findall(body))
-    open_ = len(_UNCHECKED.findall(body))
-    if open_ == 0:
+    boxes = [m.group(0) for m in _ANY_BOX.finditer(plan.body or "")]
+    current = next((i for i, box in enumerate(boxes) if box.rstrip().endswith("[ ]")), None)
+    if current is None:
         return None
-    return total - open_ + 1, total
+    return current + 1, len(boxes)
 
 
 def public_tasks(tasks: list | None) -> list | None:

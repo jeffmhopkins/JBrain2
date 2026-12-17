@@ -315,6 +315,8 @@ class PlanContinuationRunner:
             continuation = (
                 {"step": position[0], "of": position[1]} if position is not None else None
             )
+            # On the broker before the next await: the turn is already discoverable by session.
+            live.continuation = continuation
             # Count the fire now — a real turn is about to run. A claim that was skipped/
             # aborted above never reaches here, so a collision never burns a continuation.
             # Stamp the step's start in the same breath so `complete_step` can record how long
@@ -340,7 +342,6 @@ class PlanContinuationRunner:
             # a `data:` SSE frame — byte-identical to the /chat drive loop — onto the broker.
             acc = TranscriptAccumulator()
             live.acc = acc
-            live.continuation = continuation
             # A step the owner is actively watching (a recent live-run poll) runs SUPERVISED —
             # the lifted per-turn budget — so a long step isn't cut off with "hit the budget"
             # while they monitor it and can Stop. Fired with no client present, it keeps the
