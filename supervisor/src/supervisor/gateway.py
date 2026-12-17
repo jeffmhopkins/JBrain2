@@ -97,9 +97,10 @@ def _refresh_command(service: str) -> str:
     )
 
 
-# The two on-box LLM engines (backend `jbrain.llm.engine.SERVICE`). Never both up: on a
-# 128 GB box their footprints together are a freeze (FLASH_NEXT_ENGINE_PLAN §4d).
-ENGINE_SERVICES = ("local-llm", "flash-next")
+# The on-box LLM engines (backend `jbrain.llm.engine.SERVICE`). Never two up: on a
+# 128 GB box any two footprints together are a freeze (FLASH_NEXT_ENGINE_PLAN §4d,
+# GUFO_ENGINE_PLAN).
+ENGINE_SERVICES = ("local-llm", "flash-next", "gufo")
 FLASH_NEXT_SERVICE = "flash-next"
 # Docker states in which an engine container holds (or is about to re-take) its memory.
 # ONE definition, mirrored in backend `jbrain.llm.engine.UP_STATES`,

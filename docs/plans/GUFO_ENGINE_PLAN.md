@@ -241,9 +241,9 @@ Paths are under `backend/src/jbrain` unless shown otherwise; `app.py`, `gateway.
 | Two-engine assumptions | `llm/residency.py` (`next(e for e in ENGINES if e != own)`), `api/llm_settings.py` `_remap_note`, `llm/smoketest.py` branching on `FLASH_NEXT` | Rewritten for three engines |
 | Sole model and switch | `local_catalog.flash_models`, `served_flash_model` (also used by `llama_swap_config.py`), `sole_model`, `remap_for_engine`, `load_blocked_reason` assume every non-standard engine is flash-next; `engine_switch.py` branches on `FLASH_NEXT` for the model pick, the installed check and `llm_local_flash_model`; `engine_effort.levels_for`; `api/engine.py` snapshot fields `flash_model`/`flash_models` and `_served_id`, which `FlashModelSheet` reads | Generalized to "engines with a sole model", each with its own selected-model setting; the switch picks, checks and remaps per engine |
 | Per-engine effort | Migration `0220_llm_engine_effort` constrains `engine IN ('flash-next')` | A migration widening the check to `gufo` (its downgrade deletes gufo rows before narrowing it), and a gufo row in the existing `backend/tests/integration/test_llm_engine_effort_rls.py` |
-| Compose and image | `deploy/docker-compose.yml` `flash-next` service; `deploy/Dockerfile.flash-next` | A `gufo` service and profile: `/dev/kfd` + `/dev/dri`, video/render groups, `memlock: -1`, `restart: unless-stopped` like every service (Gufo exits 75 on a GPU reset, and it must come back after a reboot), the network alias `local-llm` that `JBRAIN_LOCAL_LLM_URL` points at, `gufo` added to the service-name deny lists in `deploy/egress/squid.conf` and `deploy/coder-egress/squid.conf` (`test_browser_compose.py` checks them), weights read-only, a writable cache-disk volume, and `XDG_CACHE_HOME` on a persistent volume owned by the container's user with no group or other permissions (Gufo silently ignores a digest cache that is not owner-only), because with the disk cache on Gufo hashes every weight file in full at start unless a saved digest exists (`gufo:src/formats/gguf/cpp/gguf_identity.cpp`), and llama-swap's `healthCheckTimeout` sized for that first hash of about 58 GB, with the API's own load-probe timeout (`local_gateway.py`, today `max(timeout, 120 s)` on `/upstream/{model}/health`) raised to match on gufo, with a test, or the switch's smoke load gives up and rolls back on a cold first start. `deploy/Dockerfile.gufo` (§2) |
+| Compose and image | `deploy/docker-compose.yml` `flash-next` service; `deploy/Dockerfile.flash-next` | A `gufo` service and profile: `/dev/kfd` + `/dev/dri`, video/render groups, `memlock: -1`, `restart: unless-stopped` like every service (Gufo exits 75 on a GPU reset, and it must come back after a reboot), the network alias `local-llm` that `JBRAIN_LOCAL_LLM_URL` points at, `gufo` added to the service-name deny lists in `deploy/egress/squid.conf` and `deploy/coder-egress/squid.conf` (`test_browser_compose.py` checks them), weights read-only, and `XDG_CACHE_HOME` on a persistent volume (the weight-digest cache; G4 adds the disk prompt cache there) owned by the container's user with no group or other permissions (Gufo silently ignores a digest cache that is not owner-only), because Gufo hashes every weight file in full at start unless a saved digest exists (`gufo:src/formats/gguf/cpp/gguf_identity.cpp`), and llama-swap's `healthCheckTimeout` sized for that first hash of about 58 GB, with the API's own load-probe timeout (`local_gateway.py`, today `max(timeout, 120 s)` on `/upstream/{model}/health`) raised to match on gufo, with a test, or the switch's smoke load gives up and rolls back on a cold first start. `deploy/Dockerfile.gufo` (§2) |
 | Selecting, building, stopping | `deploy/local-engine.sh`; `update-inner.sh` (including its hardcoded `rm -sf local-llm flash-next`); `local-models-sync.sh` (`for svc in local-llm flash-next`, `--engine`); `rebuild-inner.sh` and `refresh-inner.sh` (`local-llm\|flash-next)` cases) | Each learns the third engine, so a gufo rebuild never starts beside a live engine. Ops → Update builds the image when a gufo entry is installed or queued |
-| Launch line | `llm/llama_swap_config.py` `render()`, plus `launch_line`, `served_shape_from_config` and `served_pool_cells_from_config` (read by `cli.py`), all llama-server flags | A `gufo` branch: `gufo serve --host 127.0.0.1 --port ${PORT} llm --model <shard 1> --ngram-table <Q8_0 engram> --served-model-name … --sessions 14 --context 1048576 [--enable-yarn] --shared-state-tokens … --mmproj <BF16> --speculative mtp --cache-ram-bytes … --cache-disk … --cache-disk-bytes …`, `--enable-yarn` only when the GGUF's native context is below 1M, `checkEndpoint: /ready`, a long `healthCheckTimeout`; the readers parse it; a golden file pins it |
+| Launch line | `llm/llama_swap_config.py` `render()`, plus `launch_line`, `served_shape_from_config` and `served_pool_cells_from_config` (read by `cli.py`), all llama-server flags | A `gufo` branch: `gufo serve --host 127.0.0.1 --port ${PORT} llm --model <shard 1> --ngram-table <Q8_0 engram> --served-model-name … --sessions 14 --context 1048576 [--enable-yarn] --shared-state-tokens … --mmproj <BF16> --speculative mtp --cache-ram-bytes …` (the disk tier, `--cache-disk … --cache-disk-bytes …`, comes back in G4), `--enable-yarn` only when the GGUF's native context is below 1M, `checkEndpoint: /ready`, a long `healthCheckTimeout`; the readers parse it; a golden file pins it |
 | Operator flags | `llm/launch_flags.py` `EXTRA_ARG_FLAGS` (llama-server only) | A separate gufo allowlist with bounds: `--speculative`, `--reasoning-budget`, `--max-pending`, `--stall-timeout-ms`, the cache flags; the K/V type (G2) is a costed setting, not an extra arg |
 | Flags read off the entry | `local_catalog` `is_speculative` / `is_mtp_speculative` test `--spec-type` (driving `MTP_OVERHEAD_GB`, `effective_slots`, `kv_prefix._eligible`, `launch_flags`, the speculation display); `cpu_mapped_tensor_patterns` reads `-ot …=CPU`, and `local_weights.drop_weights_page_cache_except_mapped` (called from the load sweep in `local_gateway.py`) drops the entry's whole folder from the page cache otherwise | Both made engine-aware: speculation read from the gufo `--speculative` value; one helper resolves "the folders an entry serves from" (its own and its `weights_from` base), and every page-cache drop site uses it: the load sweep, `_relieve_before_admission`, the drop beside the load, `drop_page_cache` behind `POST /llm/drop-page-cache` (which builds its keep set from served ids), and `_drop_mapped_residue` on unload (which today drops only the unloading model's own folder). While a gufo entry serves, its base folder counts as resident and mapped, so the Q8 engram that Gufo reads from the SSD on every token is never dropped, and on unload it is; a test covers each site |
 | Catalog and memory | `llm/local_catalog.py` `_qwen4`, `footprint_gb`, `load_footprint_gb`, `declared_gb`; `llm/residency.py` | `qwen4-35b-a3b-q8e-gufo` with footprint terms from §3 (weights, pool, fixed per session, cache RAM, projector); no checkpoint or `-cram` terms; the pool term follows the K/V type setting |
@@ -408,8 +408,18 @@ and the effort migration. Then the pinning and slot-work gates: every slot-work 
 slot save, restore, erase or probe on an engine that does not pin, jcode's route admits a Gufo
 call on the jcode cap alone, and `openai_slot_fit.strip_client_overrides` drops a relayed
 request's speculation fields and a top-level `reasoning_effort` beside the template's own (the
-G3 shaping our own adapter already met). Still to come: the weights sync
-and layout, the compose service, supervisor and deploy scripts, the squid deny lists, page
+G3 shaping our own adapter already met). Then the service: the `gufo` compose service (its own
+profile, image and config, the `local-llm` alias, ROCm devices and memlock, every capability
+dropped, a `gufo_cache` volume), `deploy/local-engine.sh` taking three engines (every other
+engine released before one starts, each ready alternative created stopped, Gufo's image built
+and dropped by its own catalog answer), the update's engine removal, the model sync's
+`llama-swap.gufo.yaml` render and removal, the supervisor's `ENGINE_SERVICES` and Coder smoke
+targets, and both squid deny lists. The service runs with a read-only root, and Gufo's disk
+prompt cache is left off for now: it would persist every cached prompt, firewalled-domain and
+knowledge-base chats included, past the rule `kv_conversation.cache_allowed` holds the standard
+engine's disk cache to, so G4 brings it back only with a per-request "do not persist" that rule
+drives (the RAM cache stays on). Uninstalling Gufo drops its image and its `gufo_cache` volume.
+Still to come: the weights sync and layout, page
 cache keep rule, `/ready` load probe, the remaining two-engine readers, `fail_smoke`, the
 pinned-request count, the PWA selector and the docs it names. One deliberate narrowing: the
 Gufo engine has one entry, so it has no selected-model setting yet (`local_catalog.gufo_model`
@@ -450,6 +460,9 @@ ingest, research and jcode complete on Gufo with no 4xx in the gateway log, and,
 at 2M with the 16 GiB cache on q8_0 K/V (and, only if G1 left the engine on F16, at 1M and then
 1.5M with an 8 GiB cache), a klein render beside a long chat fails neither and Gufo logs no `queue_budget_exceeded` (the result settles §3's estimate).
 
+G3 also confirms Gufo never fetches an `image_url` itself (only inline images), since it sits
+on the `internal` network, which has a route out, like the other two engines.
+
 *Open: the Coder sandbox shares Gufo's prefix cache.* On llama-server a jcode call is pinned to
 a slot of its own and never sent unpinned. On Gufo every call floats, and Gufo restores the
 longest matching prefix into any session, so a hostile sandbox could time its first chunk to
@@ -461,7 +474,9 @@ to set on Coder calls; if it has none, the owner decides whether Coder runs on G
 engine becomes selectable.
 
 ### G4 — Cache and Ops ◻️
-`--cache-ram-bytes` and `--cache-disk-bytes` as owner settings (the disk one reuses the F4
+`--cache-ram-bytes` and `--cache-disk-bytes` as owner settings (the disk tier only once a
+request can opt out of it, so a chat `kv_conversation.cache_allowed` keeps in RAM is never
+written; G2 ships with the disk tier off; the disk one reuses the F4
 conversation budget setting and its default), the pool size picker, and the shared-state and cache gauges
 on the vitals and the pool sheet. **Exit:** a 200k-token chat reopened after an engine restart
 reports `cache_n` close to its prompt, and the second turn of a long chat starts writing within

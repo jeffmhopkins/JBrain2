@@ -15,8 +15,8 @@ CODER_SMOKE_TARGETS (builder C's smoke driver reads it; the sandbox's env, JSON)
       "host_lan": ["192.168.1.20", "fd00::20", "fe80::1c2:3ff:fe04:506"],
       "lan_hosts": ["192.168.1.1"],
       "services": {"db": ["172.18.0.5"], "api": [...], "supervisor": [...],
-                   "local-llm": [...], "flash-next": [...], "embed": [...],
-                   "worker": [...]},
+                   "local-llm": [...], "flash-next": [...], "gufo": [...],
+                   "embed": [...], "worker": [...]},
       "coder_core": {"bridge": "10.230.0.1", "egress": "10.230.0.2",
                      "api": "10.230.0.3", "gateway": "10.230.0.33"},
       "jbc": {"subnet": "10.231.0.0/28", "bridge": "10.231.0.1",
@@ -160,6 +160,7 @@ SMOKE_TARGET_SERVICES = (
     "supervisor",
     "local-llm",
     "flash-next",
+    "gufo",
     "embed",
     "worker",
 )
