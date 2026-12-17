@@ -207,6 +207,9 @@ export interface TranscriptMessage {
    * reported on the turn (`LoopNote`), the first retried, a second ending the turn. Live-only;
    * a reopened turn that ended on a loop says so through `stopReason`. */
   loops?: number;
+  /** Why the latest of those rounds was stopped, and whether the turn gave up on it. */
+  loopCause?: "repetition" | "cut_off";
+  loopGaveUp?: boolean;
   /** Reflexion's flag on this turn — absent until a `verdict` event lands. */
   verdict?: Verdict;
   /** Neutral provenance: the turn answered from the model's own knowledge with no
@@ -374,6 +377,8 @@ export function applyEvent(
     }
     case "loop_stopped":
       next.loops = (next.loops ?? 0) + 1;
+      next.loopCause = event.cause ?? "repetition";
+      next.loopGaveUp = !event.retrying;
       // The looped round's call never ran; its draft goes with it.
       next.draftCall = undefined;
       break;

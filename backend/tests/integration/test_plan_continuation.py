@@ -27,6 +27,7 @@ from jbrain.agent.continuation import (
     PlanContinuationRunner,
     maybe_schedule_continuation,
 )
+from jbrain.agent.contracts import ToolCallEvent, ToolResultEvent
 from jbrain.agent.live_turn import _LiveTurn
 from jbrain.agent.loop import ToolContext
 from jbrain.agent.plantools import build_plan_handlers
@@ -36,6 +37,7 @@ from jbrain.api.agent import PLAN_NOT_IN_FORCE_BLOCK, PLAN_RECORD_MAX_CHARS, _pl
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.llm.errors import LlmToolArgumentsError
 from jbrain.models.plan import FOREGROUND_LIMITS, PlanRepo, chain_spent
 from jbrain.tasks.scheduler import _owner_principal_id
 from tests.conftest import docker_available
@@ -1019,3 +1021,44 @@ async def test_a_continuation_that_asks_leaves_its_task_open(
     assert [t["status"] for t in plan.tasks] == ["todo", "todo"]
     assert plan.results == []
     assert plan.continuation_due_at is None
+
+
+class _FailingAfterWorkExecutor:
+    """Runs some tools, then fails as a step did on the box when the output cap cut a tool
+    call off (2026-12-17)."""
+
+    async def run_turn(self, **kwargs: object) -> _FakeExecuted:
+        acc = kwargs["acc"]
+        acc.feed(ToolCallEvent(id="c1", name="web_search", arguments={"q": "strix halo"}))  # type: ignore[attr-defined]
+        acc.feed(ToolResultEvent(tool_call_id="c1", ok=True, summary="3 results"))  # type: ignore[attr-defined]
+        raise LlmToolArgumentsError("local: streamed tool_call arguments were not a JSON object")
+
+
+class _KeepingTranscript:
+    def __init__(self) -> None:
+        self.recorded: list[dict] = []
+
+    async def record_answer(self, ctx: object, *, session_id: str, **kwargs: object) -> None:
+        self.recorded.append({"sid": session_id, **kwargs})
+
+
+async def test_a_failed_step_keeps_the_work_it_did(maker: async_sessionmaker) -> None:
+    owner = await _owner(maker)
+    sid, pid = await _chat(maker, owner, body=_OPEN, status="approved")
+    async with scoped_session(maker, owner) as s:
+        await PlanRepo().schedule_continuation(s, pid, delay_s=0)
+    transcript = _KeepingTranscript()
+    runner = PlanContinuationRunner(
+        maker=maker,
+        executor=_FailingAfterWorkExecutor(),  # type: ignore[arg-type]
+        runlog=_FakeRunLog(),  # type: ignore[arg-type]
+        transcript=transcript,  # type: ignore[arg-type]
+        live_turns={},
+        owner_principal_id=lambda: _owner_principal_id(maker),
+    )
+    await runner.tick()
+    assert len(transcript.recorded) == 1
+    kept = transcript.recorded[0]
+    assert kept["sid"] == sid and kept["run_id"] == "run-1"
+    assert [t["name"] for t in kept["tools"]] == ["web_search"]  # type: ignore[index]
+    assert kept["continuation"] == {"step": 1, "of": 2}
