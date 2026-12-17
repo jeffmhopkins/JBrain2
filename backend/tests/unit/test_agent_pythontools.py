@@ -150,6 +150,10 @@ def test_a_failed_assert_leads_the_result_and_says_not_to_answer() -> None:
         "check sum == 1: False",
         "verify: mismatch between rows and total",
         "SANITY: probabilities wrong",
+        "sanity check ok: False",
+        "checks passed: False",
+        "checks: 3 passed, 2 failed",
+        "sanity check failed",
     ],
 )
 def test_a_printed_check_that_failed_is_caught(line: str) -> None:
@@ -165,6 +169,13 @@ def test_a_printed_check_that_failed_is_caught(line: str) -> None:
         "check passed: no false readings\n",
         "failure rate 3%\n",
         "False\n",
+        "any check failed: False\n",
+        '{"name": "a", "verified": False}\n',
+        "check for invalid rows: 0 found\n",
+        "sanity check: no mismatch\n",
+        "checks: 5 passed, 0 failed\n",
+        "check: mismatches = 0\n",
+        "sanity check passed: True\n",
     ],
 )
 def test_ordinary_output_is_not_called_a_failed_check(stdout: str) -> None:

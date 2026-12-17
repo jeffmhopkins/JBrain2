@@ -153,14 +153,14 @@ def _checked_factorial(value: sympy.Expr) -> sympy.Expr:
 # Dice odds, exact. Models get these wrong by formula rather than by arithmetic: the
 # 2026-12-07 tool review caught `calculate` fed hand-built 2d6 formulas that came back as 183%
 # "probabilities". Counting every outcome here leaves the model only the target to choose.
-# The caps keep the outcome table small (100d100 is 10,000 totals) so it builds in well
+# The caps keep the outcome table small (50d100 is 5,000 totals) so it builds in well
 # under a second.
 MAX_DICE = 100
 MAX_DICE_SIDES = 1_000
-MAX_DICE_TOTALS = 10_000
+MAX_DICE_TOTALS = 5_000
 
 
-@lru_cache(maxsize=32)
+@lru_cache(maxsize=8)
 def _dice_counts(n: int, sides: int) -> tuple[int, ...]:
     """How many of the sides**n rolls give each total, indexed from the lowest (n)."""
     counts = [1]
@@ -179,7 +179,9 @@ def _dice_counts(n: int, sides: int) -> tuple[int, ...]:
     return tuple(counts)
 
 
-def _dice_ints(name: str, n: sympy.Expr, sides: sympy.Expr, total: sympy.Expr) -> tuple[int, ...]:
+def _dice_ints(
+    name: str, n: sympy.Expr, sides: sympy.Expr, total: sympy.Expr
+) -> tuple[int, int, int]:
     if not (n.is_Integer and sides.is_Integer and total.is_Integer):
         raise MathError(f"ValueError: {name}(dice, sides, total) takes whole numbers")
     dice, faces, target = int(n), int(sides), int(total)

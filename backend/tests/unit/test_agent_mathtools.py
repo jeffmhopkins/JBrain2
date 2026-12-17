@@ -195,9 +195,9 @@ def test_the_traveller_2d_examples_from_the_description() -> None:
 
 
 def test_a_big_pool_stays_exact_and_within_one() -> None:
-    whole = evaluate("dice_at_least(100, 100, 100)")
+    whole = evaluate("dice_at_least(50, 100, 50)")
     assert _exact(whole) == "1"
-    half = evaluate("dice_at_least(100, 100, 5051) + dice_at_most(100, 100, 5050)")
+    half = evaluate("dice_at_least(50, 100, 2526) + dice_at_most(50, 100, 2525)")
     assert _exact(half) == "1"
 
 
@@ -210,7 +210,7 @@ def test_a_big_pool_stays_exact_and_within_one() -> None:
         ("dice_at_least(101, 6, 7)", "1 to 100 dice"),
         ("dice_at_least(2, 0, 7)", "1 to 100 dice"),
         ("dice_at_least(2, 1001, 7)", "1 to 100 dice"),
-        ("dice_exactly(20, 1000, 7)", "dice x sides"),
+        ("dice_exactly(100, 100, 7)", "dice x sides"),
         ("dice_at_most(2, 6)", "dice_at_most()"),
     ],
 )
