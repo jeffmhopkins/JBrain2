@@ -222,3 +222,77 @@ def test_the_fit_is_deterministic() -> None:
     first = [(len(q.question), len(q.blocks)) for q in _asked(args)]
     second = [(len(q.question), len(q.blocks)) for q in _asked(args)]
     assert first == second
+
+
+def test_a_candidate_list_keeps_each_option_whole() -> None:
+    """The tool takes one entry per option because a comma list cannot say where a phrase
+    ends: "Both good, go ahead as-is" came out as two tappable answers (owner,
+    2026-12-17). The stored string joins on the semicolon the PWA splits on, and an entry's
+    own semicolon is softened so it cannot cut that entry in two."""
+    from jbrain.agent.asktools import _asked
+
+    (q,) = _asked(
+        {
+            "questions": [
+                {
+                    "question": "Lock the look?",
+                    "candidates": ["Both good, go ahead as-is", "Re-roll A (darker; moodier)", " "],
+                    "recommended": "Re-roll A",
+                }
+            ]
+        }
+    )
+
+    assert q.candidates == "Both good, go ahead as-is; Re-roll A (darker, moodier)"
+    assert q.recommended == "Re-roll A"
+
+
+@pytest.mark.parametrize(
+    ("candidates", "recommended", "kept"),
+    [
+        ("A, B", "B", "B"),
+        ("Sarah Whitfield (sister, 12 notes), Sarah Chen (work)", "Sarah Whitfield", True),
+        ("Sarah Whitfield (sister, 12 notes), Sarah Chen (work)", "Sarah Chen (work)", True),
+        ("Both good, go ahead as-is; Re-roll A", "Both good, go ahead as-is", True),
+        ("Both good, go ahead as-is; Re-roll A", "Both good", ""),
+        ("A, B", "C", ""),
+    ],
+)
+def test_the_recommendation_must_name_one_option(
+    candidates: str, recommended: str, kept: str | bool
+) -> None:
+    """A recommendation the card cannot mark is dropped. It may name the whole entry or
+    the name before its parenthetical, which is the label the card shows; the old split on
+    every comma matched neither once a detail carried a comma."""
+    from jbrain.agent.asktools import _asked
+
+    (q,) = _asked(
+        {
+            "questions": [
+                {"question": "Which?", "candidates": candidates, "recommended": recommended}
+            ]
+        }
+    )
+
+    assert q.recommended == (recommended if kept is True else kept)
+
+
+def test_a_one_option_list_keeps_its_commas() -> None:
+    """With one entry there is no semicolon between entries, so the stored string ends in
+    one: without it the PWA falls back to commas and offers "Yes" and "go ahead" apart."""
+    from jbrain.agent.asktools import _asked
+
+    (q,) = _asked(
+        {
+            "questions": [
+                {
+                    "question": "Paint the frames?",
+                    "candidates": ["Yes, go ahead"],
+                    "recommended": "Yes, go ahead",
+                }
+            ]
+        }
+    )
+
+    assert q.candidates == "Yes, go ahead;"
+    assert q.recommended == "Yes, go ahead"

@@ -1,0 +1,56 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../../frontend/src/styles/tokens.css"><link rel="stylesheet" href="frame.css"><style>
+.qc { border: 1px solid color-mix(in srgb, var(--amber) 30%, var(--border)); border-radius: var(--r-card);
+  background: var(--surface); box-shadow: var(--shadow-card); padding: 10px 12px 12px; }
+.qc-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.qc-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+.qc-title { flex: 1; margin: 0; font-size: var(--fs-micro); font-weight: 650; color: var(--warn-text); letter-spacing: .03em; }
+.qc-pill { font-size: var(--fs-micro); color: var(--text-2); padding: 2px 8px; border-radius: var(--r-pill); border: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.qc-q { position: relative; padding: 0 0 0 14px; }
+.qc-q + .qc-q { margin-top: 14px; }
+.qc-q::before { content: ""; position: absolute; left: 0; top: 2px; bottom: 2px; width: 2px; border-radius: 1px; background: var(--amber); }
+.qc-q.ok::before { background: color-mix(in srgb, var(--amber) 40%, var(--border)); }
+.qc-tag { display: inline-flex; align-items: center; gap: 5px; margin: 0 0 5px; padding: 2px 8px 2px 6px; border-radius: var(--r-pill);
+  background: var(--surface-2); font-size: var(--fs-micro); color: var(--text-2); }
+.qc-text { margin: 0; font-size: var(--fs-note); font-weight: 600; line-height: 1.35; }
+.qc-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.qc-grid > * { flex: 1 1 calc(50% - 3px); }
+.qc-opt { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; padding: 7px 10px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text); font: inherit; text-align: left; }
+.qc-opt.wide { flex-basis: 100%; }
+.qc-name { font-size: var(--fs-secondary); font-weight: 500; padding-right: 14px; }
+.qc-det { font-size: var(--fs-micro); color: var(--text-2); line-height: 1.3; }
+.qc-opt.picked { border-color: var(--amber); background: var(--amber-tint); }
+.qc-opt.picked::after { content: ""; position: absolute; top: 7px; right: 8px; width: 14px; height: 14px; border-radius: 50%; background: var(--amber); }
+.qc-opt .ck { position: absolute; top: 7px; right: 8px; width: 14px; height: 14px; color: var(--bg); display: grid; place-items: center; z-index: 1; }
+.qc-opt .ck svg { width: 10px; height: 10px; }
+.qc-rec { color: var(--steel-text); font-weight: 600; font-size: 9.5px; letter-spacing: .03em; }
+.qc-else { flex-basis: 100%; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 10px; border-radius: 10px;
+  border: 1px dashed var(--border); color: var(--text-3); font-size: var(--fs-secondary); }
+.qc.condensed .qc-q.ok .qc-grid { display: none; }
+</style></head>
+<body><p class="title">C · Tidy chips</p><p class="sub">The smallest change from today: same all-at-once chips, but in an even two-column grid with the detail in sans, a check on the pick, an amber rail per question, "blocks" as a quiet tag, and the escape as a full-width type-here row. Cheapest to build; still busy with three or more questions.</p><div class="row"><div class="col"><div class="cap">Dark <span>· live, Q1 picked</span></div><div class="phone">
+  <div class="topbar">Replicant Sci-Fi Music Video</div>
+  <div class="thread"><div class="img-tail"><i></i><small>1024 × 576 · seed 731204 · flux2-klein-9b</small></div>
+    <div class="strip"><span><b>Thought</b> for 4m 54s</span><span><b>Worked</b> · 11 steps</span></div>
+    
+<section class="qc">
+  <div class="qc-head"><span class="qc-dot"></span><p class="qc-title">2 QUESTIONS FOR YOU</p><span class="qc-pill">1 of 2 picked</span></div>
+  <div class="qc-q ok"><span class="qc-tag"><svg viewBox="0 0 16 16" width="10" height="10"><path d="M5 3v10M11 3v10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg> blocks painting the ~10 frames in this look</span><p class="qc-text">Do these two concept frames lock as the look for the whole video, or should I re-roll one first?</p><div class="qc-grid"><button class="qc-opt wide"><span class="qc-name">Both good, go ahead as-is</span><span class="qc-rec">SUGGESTED</span></button><button class="qc-opt picked"><span class="ck"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="qc-name">Re-roll A</span><span class="qc-det">darker face, flare off the eyes</span></button><button class="qc-opt"><span class="qc-name">Re-roll B</span><span class="qc-det">more magenta, drop the rooftop figure</span></button><button class="qc-opt"><span class="qc-name">Re-roll both</span></button><div class="qc-else"><svg viewBox="0 0 16 16" width="13" height="13"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg> Something else…</div></div></div>
+  <div class="qc-q"><span class="qc-tag"><svg viewBox="0 0 16 16" width="10" height="10"><path d="M5 3v10M11 3v10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg> blocks how long the finished video runs</span><p class="qc-text">The track is 140 s and its last sung line ends at 2:01, past the original 2-minute mark. Should the video run the track's full length?</p><div class="qc-grid"><button class="qc-opt"><span class="qc-name">Run the full 140 s</span><span class="qc-det">10 shots at 14 s, no line clipped</span><span class="qc-rec">SUGGESTED</span></button><button class="qc-opt"><span class="qc-name">Hold 120 s</span><span class="qc-det">the closing line clips under the fade</span></button><div class="qc-else"><svg viewBox="0 0 16 16" width="13" height="13"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg> Something else…</div></div></div>
+</section></div>
+  <div class="composer"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div>
+    <div class="carry"><b>1 of 2</b> answered — send when ready, or just reply</div><div class="ph">Ask the web, or work a problem…</div></div>
+</div></div><div class="col"><div class="cap">Light <span>· live, Q1 picked</span></div><div class="phone" data-theme="light">
+  <div class="topbar">Replicant Sci-Fi Music Video</div>
+  <div class="thread"><div class="img-tail"><i></i><small>1024 × 576 · seed 731204 · flux2-klein-9b</small></div>
+    <div class="strip"><span><b>Thought</b> for 4m 54s</span><span><b>Worked</b> · 11 steps</span></div>
+    
+<section class="qc">
+  <div class="qc-head"><span class="qc-dot"></span><p class="qc-title">2 QUESTIONS FOR YOU</p><span class="qc-pill">1 of 2 picked</span></div>
+  <div class="qc-q ok"><span class="qc-tag"><svg viewBox="0 0 16 16" width="10" height="10"><path d="M5 3v10M11 3v10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg> blocks painting the ~10 frames in this look</span><p class="qc-text">Do these two concept frames lock as the look for the whole video, or should I re-roll one first?</p><div class="qc-grid"><button class="qc-opt wide"><span class="qc-name">Both good, go ahead as-is</span><span class="qc-rec">SUGGESTED</span></button><button class="qc-opt picked"><span class="ck"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="qc-name">Re-roll A</span><span class="qc-det">darker face, flare off the eyes</span></button><button class="qc-opt"><span class="qc-name">Re-roll B</span><span class="qc-det">more magenta, drop the rooftop figure</span></button><button class="qc-opt"><span class="qc-name">Re-roll both</span></button><div class="qc-else"><svg viewBox="0 0 16 16" width="13" height="13"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg> Something else…</div></div></div>
+  <div class="qc-q"><span class="qc-tag"><svg viewBox="0 0 16 16" width="10" height="10"><path d="M5 3v10M11 3v10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg> blocks how long the finished video runs</span><p class="qc-text">The track is 140 s and its last sung line ends at 2:01, past the original 2-minute mark. Should the video run the track's full length?</p><div class="qc-grid"><button class="qc-opt"><span class="qc-name">Run the full 140 s</span><span class="qc-det">10 shots at 14 s, no line clipped</span><span class="qc-rec">SUGGESTED</span></button><button class="qc-opt"><span class="qc-name">Hold 120 s</span><span class="qc-det">the closing line clips under the fade</span></button><div class="qc-else"><svg viewBox="0 0 16 16" width="13" height="13"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg> Something else…</div></div></div>
+</section></div>
+  <div class="composer"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div>
+    <div class="carry"><b>1 of 2</b> answered — send when ready, or just reply</div><div class="ph">Ask the web, or work a problem…</div></div>
+</div></div></div></body></html>

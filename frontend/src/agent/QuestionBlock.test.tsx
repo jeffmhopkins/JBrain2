@@ -66,8 +66,10 @@ describe("the question block", () => {
   it("puts the question in plain words, with what it blocks", () => {
     block();
     expect(screen.getByText("Which Dr. Chen?")).toBeInTheDocument();
-    expect(screen.getByText('blocks · resolve_entity("Dr. Chen")')).toBeInTheDocument();
-    expect(screen.getByText("2 questions · answers ride with your next send")).toBeInTheDocument();
+    expect(
+      screen.getByText((_, el) => el?.textContent === 'Blocks resolve_entity("Dr. Chen")'),
+    ).toBeInTheDocument();
+    expect(screen.getByText("2 questions for you")).toBeInTheDocument();
   });
 
   // The candidate context is the point, not an ornament: "Dr. Alice Chen, cardiology, 4
@@ -201,6 +203,22 @@ describe("the question block", () => {
       expect(screen.queryByRole("button", { name: "Something else" })).not.toBeInTheDocument();
       expect(screen.getByText("the locum")).toBeInTheDocument();
     });
+  });
+
+  it("counts the rows the draft has answered, beside the rows it counts", () => {
+    block({ answers: { q38035b59: "Dr. Alice Chen" } });
+    expect(screen.getByRole("img", { name: "1 of 2 answered" })).toBeInTheDocument();
+  });
+
+  // The owner's pick of three mocks (docs/mocks/question-card/): a spent block is a
+  // receipt of what was said, not the form again with one box ticked.
+  it("keeps only the option a frozen row was answered with", () => {
+    block({
+      reply: ownerTurnText("", QUESTIONS, { qf2011e6f: "amlodipine", q38035b59: "Dr. Ray Chen" }),
+    });
+    expect(screen.getByRole("button", { name: /Dr\. Ray Chen/ })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Dr\. Alice Chen/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /answered/ })).not.toBeInTheDocument();
   });
 
   it("says out loud that nothing here sends", () => {
