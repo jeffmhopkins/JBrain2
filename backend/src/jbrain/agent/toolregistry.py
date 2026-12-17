@@ -276,6 +276,7 @@ def load_registry(
     handlers: Mapping[str, ToolHandler],
     *,
     optional: Collection[str] = (),
+    wrap: Callable[[str, ToolHandler], ToolHandler] | None = None,
 ) -> ToolRegistry:
     """Load every `.tool` sidecar under `tools_dir` and bind it to its handler.
 
@@ -288,6 +289,8 @@ def load_registry(
     so a feature like image generation can be gated off entirely (graceful degrade,
     docs/archive/IMAGE_GEN_PLAN.md). The strict pairing still holds for every other sidecar,
     and a handler still always needs a sidecar.
+
+    `wrap` decorates every bound handler by name (the pad's `pad:<name>` arguments).
     """
     loaded = [load_tool(path) for path in sorted(tools_dir.glob("*.tool"))]
     handler_names = set(handlers)
@@ -301,7 +304,9 @@ def load_registry(
         raise ToolRegistryError(f"sidecars without handlers: {sorted(missing_handlers)}")
     if missing_sidecars := handler_names - sidecar_names:
         raise ToolRegistryError(f"handlers without sidecars: {sorted(missing_sidecars)}")
+
     # Duplicate sidecar names (same name in two files) surface in ToolRegistry.
-    return ToolRegistry(
-        [RegisteredTool(toolfile=tf, handler=handlers[tf.spec.name]) for tf in kept]
-    )
+    def bound(name: str) -> ToolHandler:
+        return wrap(name, handlers[name]) if wrap is not None else handlers[name]
+
+    return ToolRegistry([RegisteredTool(toolfile=tf, handler=bound(tf.spec.name)) for tf in kept])

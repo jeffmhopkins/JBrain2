@@ -8,6 +8,7 @@ not to the session list.
 """
 
 import contextlib
+import difflib
 import uuid
 from datetime import datetime
 from typing import Any, Literal, cast
@@ -30,9 +31,11 @@ from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, EngineSessi
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
+from jbrain.db.session import scoped_session
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_prefix, local_catalog, slot_roles
 from jbrain.llm.router import TASK_DEFAULTS, spec_on_engine
+from jbrain.models.pad import PadRepo
 
 log = structlog.get_logger()
 
@@ -364,6 +367,124 @@ async def set_artifact_label(
     if label is None:
         return ArtifactLabelOut.of(Label(body.key, "", ""))
     return ArtifactLabelOut.of(label)
+
+
+class PadFileOut(BaseModel):
+    name: str
+    size: int
+    lines: int
+    version: int
+    updated_at: datetime
+
+
+class PadTextOut(BaseModel):
+    name: str
+    version: int
+    content: str
+    # With `diff`: `content` is the unified diff from that version to this one.
+    diff_from: int | None = None
+
+
+class PadRestore(BaseModel):
+    version: int = Field(ge=1)
+
+
+def _chat_key(session_id: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="no such chat") from exc
+
+
+@router.get("/{session_id}/pad")
+async def list_pad(request: Request, principal: PrincipalDep, session_id: str) -> list[PadFileOut]:
+    """The chat's pad files (agent/padtools.py), for the Artifacts panel. Owner-only RLS on
+    the table is the firewall; an unknown chat simply has none."""
+    chat = _chat_key(session_id)
+    async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
+        entries = await PadRepo().list(db, chat)
+    return [
+        PadFileOut(
+            name=e.name, size=e.size, lines=e.lines, version=e.version, updated_at=e.updated_at
+        )
+        for e in entries
+    ]
+
+
+@router.get("/{session_id}/pad/{name}/versions")
+async def pad_versions(
+    request: Request, principal: PrincipalDep, session_id: str, name: str
+) -> list[PadFileOut]:
+    """A pad file's kept versions, newest first."""
+    chat = _chat_key(session_id)
+    async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
+        kept = await PadRepo().history(db, chat, name)
+    if not kept:
+        raise HTTPException(status_code=404, detail="no such file")
+    return [
+        PadFileOut(
+            name=e.name, size=e.size, lines=e.lines, version=e.version, updated_at=e.updated_at
+        )
+        for e in kept
+    ]
+
+
+@router.get("/{session_id}/pad/{name}")
+async def read_pad(
+    request: Request,
+    principal: PrincipalDep,
+    session_id: str,
+    name: str,
+    version: int | None = None,
+    diff: int | None = None,
+) -> PadTextOut:
+    """A pad file's text: as it stands, or one kept version; with `diff`, what changed from
+    that version to it, as a unified diff."""
+    chat = _chat_key(session_id)
+    repo = PadRepo()
+    async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
+        if version is None:
+            entry = next((e for e in await repo.list(db, chat) if e.name == name), None)
+            text = await repo.get(db, chat, name) if entry else None
+            version = entry.version if entry else 0
+        else:
+            text = await repo.get_version(db, chat, name, version)
+        old = await repo.get_version(db, chat, name, diff) if diff is not None else None
+    if text is None or (diff is not None and old is None):
+        raise HTTPException(status_code=404, detail="no such file")
+    if old is None:
+        return PadTextOut(name=name, version=version, content=text)
+    changes = difflib.unified_diff(
+        old.splitlines(keepends=True),
+        text.splitlines(keepends=True),
+        f"{name} version {diff}",
+        f"{name} version {version}",
+        n=3,
+    )
+    return PadTextOut(name=name, version=version, content="".join(changes), diff_from=diff)
+
+
+@router.post("/{session_id}/pad/{name}/restore")
+async def restore_pad(
+    request: Request, principal: PrincipalDep, session_id: str, name: str, body: PadRestore
+) -> PadFileOut:
+    """Make a kept version the file's text again, as its newest version: the owner undoing an
+    edit that went wrong. Nothing is lost, since the version it replaces is kept too."""
+    chat = _chat_key(session_id)
+    repo = PadRepo()
+    async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
+        text = await repo.get_version(db, chat, name, body.version)
+        if text is None:
+            raise HTTPException(status_code=404, detail="no such version")
+        await repo.put(db, chat, name, text)
+        entry = next(e for e in await repo.list(db, chat) if e.name == name)
+    return PadFileOut(
+        name=entry.name,
+        size=entry.size,
+        lines=entry.lines,
+        version=entry.version,
+        updated_at=entry.updated_at,
+    )
 
 
 def turn_out(t: TurnRecord) -> TurnOut:

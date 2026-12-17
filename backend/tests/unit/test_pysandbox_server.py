@@ -392,3 +392,76 @@ def test_every_containment_chip_names_a_control_that_is_really_declared() -> Non
         "the owner is shown these containment chips under every run, but the declarations "
         f"that make them true are gone from the compose file / Dockerfile: {broken}"
     )
+
+
+# --- The chat's pad as files -------------------------------------------------
+
+
+def test_pad_files_are_read_and_written_in_the_working_folder(tmp_path: Path) -> None:
+    """The pad reaches the code as ordinary files in its scratch directory, and what it
+    writes there comes back: only text files with plain names that it made or changed."""
+    server = _load_server()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    sent = {"video.html": "<!-- SHOTS -->", "keep.md": "same"}
+    for name, body in sent.items():
+        (scratch / name).write_text(body)
+    code = (
+        "from pathlib import Path\n"
+        "p = Path('video.html')\n"
+        "p.write_text(p.read_text().replace('<!-- SHOTS -->', '<div>1</div>'))\n"
+        "Path('shots.py').write_text('n = 3')\n"
+        "Path('blob.bin').write_bytes(b'\\xff\\xfe\\x00')\n"
+        "Path('sub').mkdir()\n"
+        "Path('sub/inner.txt').write_text('x')\n"
+        "Path('.hidden').write_text('x')\n"
+    )
+    assert _run(code, tmp_path)["ok"] is True
+    assert server._changed_files(str(scratch), sent) == {
+        "shots.py": "n = 3",
+        "video.html": "<div>1</div>",
+    }
+
+
+def test_a_symlink_out_of_the_scratch_is_never_read_back(tmp_path: Path) -> None:
+    server = _load_server()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    secret = tmp_path / "secret.txt"
+    secret.write_text("not yours")
+    (scratch / "link.txt").symlink_to(secret)
+    assert server._changed_files(str(scratch), {}) == {}
+
+
+@pytest.mark.parametrize(
+    ("files", "said"),
+    [
+        ({"../x": "a"}, "not a plain file name"),
+        ({"a/b": "a"}, "not a plain file name"),
+        ({".env": "a"}, "not a plain file name"),
+        ({"big.txt": "x" * 1_000_001}, "over 1 MB"),
+        ({f"f{i}": "x" for i in range(25)}, "at most 24 files"),
+    ],
+)
+def test_bad_pad_files_are_refused_before_anything_runs(files: dict, said: str) -> None:
+    server = _load_server()
+    assert said in server._refuse_files(files)
+    assert server._refuse_files(None) is None and server._refuse_files({"a.md": "x"}) is None
+
+
+def test_earlier_versions_sit_in_a_folder_that_is_never_read_back(tmp_path: Path) -> None:
+    server = _load_server()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    server._place(str(scratch), {"v.html": "new"}, {"v.html@1": "old part"})
+    code = (
+        "from pathlib import Path\n"
+        "old = Path('versions/v.html@1').read_text()\n"
+        "Path('v.html').write_text('new + ' + old)\n"
+        "Path('versions/v.html@1').write_text('scribbled')\n"
+    )
+    assert _run(code, tmp_path)["ok"] is True
+    assert server._changed_files(str(scratch), {"v.html": "new"}) == {"v.html": "new + old part"}
+    assert "not a file@version" in server._refuse_versions({"../x@1": "a"})
+    assert "not a file@version" in server._refuse_versions({"v.html": "a"})
+    assert server._refuse_versions(None) is None

@@ -38,6 +38,7 @@ from jbrain.video import render
 from jbrain.video.recipes import RecipeError, RecipePage
 from jbrain.video.render import VideoBusyError, VideoRenderService
 from jbrain.videorender import VideoRenderClient
+from tests.unit.pad_fakes import FakePad
 from tests.unit.test_video_project import MemBlobs
 from tests.unit.test_video_render_service import (
     CHAT,
@@ -161,6 +162,7 @@ class Rig:
     assets: Assets
     drafts: Drafts
     blobs: MemBlobs
+    pad: FakePad
     progress: list[tuple[int, int, str | None]] = field(default_factory=list)
 
     def ctx(self, *, chat: uuid.UUID | None = CHAT, see: bool = True) -> ToolContext:
@@ -179,7 +181,7 @@ class Rig:
 def _rig(*, wait_s: float = 5.0, url: str = "http://videorender") -> Rig:
     sidecar = Sidecar()
     blobs = MemBlobs()
-    videos, assets, drafts = FakeVideos(), Assets(), Drafts()
+    videos, assets, drafts, pad = FakeVideos(), Assets(), Drafts(), FakePad()
     client = VideoRenderClient(url, transport=httpx.MockTransport(sidecar.handler))
     service = VideoRenderService(
         object(),  # type: ignore[arg-type]
@@ -199,10 +201,11 @@ def _rig(*, wait_s: float = 5.0, url: str = "http://videorender") -> Rig:
         assets=assets,  # type: ignore[arg-type]
         drafts=drafts,  # type: ignore[arg-type]
         videos=videos,  # type: ignore[arg-type]
+        pad=pad,  # type: ignore[arg-type]
         wait_s=wait_s,
         progress_s=0.02,
     )
-    return Rig(tools, service, sidecar, videos, assets, drafts, blobs)
+    return Rig(tools, service, sidecar, videos, assets, drafts, blobs, pad)
 
 
 @pytest.fixture
@@ -516,9 +519,39 @@ async def test_a_last_revision_that_fails_lint_asks_for_a_new_draft_not_a_render
         "check_video",
         {"draft_id": str(draft.id), "edits": [{"find": ">two<", "replace": ">deux<"}]},
     )
-    assert "make_video cannot render it" in out and "check_video html" in out
+    assert "make_video cannot render it" in out and "never by typing the page out" in out
     assert "render it with make_video as it is" not in out
     assert "Fix them with check_video draft_id" not in out
+    # The broken page waits in the pad, so the fix is an edit, not a page recalled.
+    name = f"video-{str(draft.id)[:8]}.html"
+    assert rig.pad.files[CHAT][name] == PAGE.replace(">two<", ">deux<")
+    assert f'html="pad:{name}"' in out
+
+
+async def test_a_whole_new_page_revises_a_draft() -> None:
+    rig = _rig()
+    draft = rig.drafts.add(await rig.blobs.put(PAGE.encode()))
+    fixed = PAGE.replace(">two<", ">deux<")
+    out = await rig.call("check_video", {"draft_id": str(draft.id), "html": fixed})
+    assert f"Draft {draft.id} stored (2 revisions left)." in out
+    assert rig.blobs.data[draft.html_sha256].decode() == fixed
+    assert len(rig.drafts.rows) == 1
+    both = await rig.call(
+        "check_video",
+        {"draft_id": str(draft.id), "html": fixed, "edits": [{"find": "a", "replace": "b"}]},
+    )
+    assert both.startswith("edits go with a draft_id alone")
+    blank = await rig.call("check_video", {"draft_id": str(draft.id), "html": "  "})
+    assert blank == "html must be the page's text." and draft.rounds == 1
+
+
+async def test_a_spent_draft_points_at_the_pad() -> None:
+    rig = _rig()
+    draft = rig.drafts.add(await rig.blobs.put(PAGE.encode()))
+    draft.rounds = MAX_REVISIONS
+    out = await rig.call("check_video", {"draft_id": str(draft.id), "html": PAGE})
+    assert "has had its 3 revisions" in out
+    assert 'check_video html="pad:<name>"' in out
 
 
 async def test_another_chats_draft_is_a_miss() -> None:
@@ -538,6 +571,8 @@ async def test_a_recipe_becomes_a_draft_for_hand_tuning(recipe_calls: list) -> N
     assert rig.blobs.data[draft.html_sha256].decode() == PAGE
     assert recipe_calls[0]["size"] == (1080, 1080)
     assert "Lint is clean." in out
+    name = f"video-{str(draft.id)[:8]}.html"
+    assert rig.pad.files[CHAT][name] == PAGE and f'html="pad:{name}"' in out
     bad = await rig.call("check_video", {"recipe": "slideshow", "params": {"bad": 1}})
     assert bad.startswith("bad is not")
 
@@ -605,6 +640,8 @@ async def test_read_video_gives_an_outline_and_a_fresh_draft_never_the_page() ->
     assert draft.manifest_id == manifest.id
     assert f"Draft {draft.id}" in out
     assert isinstance(out, ToolOutput) and out.result_brief == "2 scenes"
+    # The page is not poured into the context, but it is in the pad to read and edit.
+    assert rig.pad.files[CHAT][f"video-{str(draft.id)[:8]}.html"] == PAGE
 
 
 async def test_read_video_keeps_to_this_chat() -> None:

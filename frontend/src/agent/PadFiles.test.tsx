@@ -1,0 +1,80 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { type PadFile, api } from "../api/client";
+import { ArtifactsPanel } from "./ArtifactsPanel";
+import { PadFileView, padLang } from "./PadFiles";
+
+const file = (version: number, lines = 2): PadFile => ({
+  name: "video.html",
+  size: 40,
+  lines,
+  version,
+  updated_at: "2026-12-17T15:00:00Z",
+});
+
+describe("the pad in the Artifacts panel", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("colors a file by its extension, and leaves an unknown one plain", () => {
+    expect(padLang("video.html")).toBe("xml");
+    expect(padLang("shots.py")).toBe("python");
+    expect(padLang("notes.md")).toBe("markdown");
+    expect(padLang("README")).toBe("text");
+    expect(padLang("data.xyz")).toBe("text");
+  });
+
+  it("lists the chat's pad files and opens one as a numbered listing", async () => {
+    vi.spyOn(api, "listPad").mockResolvedValue([file(2)]);
+    vi.spyOn(api, "padVersions").mockResolvedValue([file(2), file(1, 1)]);
+    const read = vi
+      .spyOn(api, "readPad")
+      .mockResolvedValue({ name: "video.html", version: 2, content: "<div>\n</div>\n" });
+    render(<ArtifactsPanel messages={[]} sessionId="s1" onClose={vi.fn()} />);
+    expect(await screen.findByText("Pad · 1")).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing here yet/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("video.html"));
+    await waitFor(() =>
+      expect(read).toHaveBeenCalledWith("s1", "video.html", undefined, undefined),
+    );
+    await waitFor(() => expect(document.querySelector(".md-gutter")?.textContent).toBe("1\n2"));
+    expect(document.querySelector(".art-pad-code code")?.textContent).toBe("<div>\n</div>\n");
+    fireEvent.click(screen.getByLabelText("Back to artifacts"));
+    expect(screen.getByText("Pad · 1")).toBeInTheDocument();
+  });
+
+  it("reads an older version, shows its changes, and restores it", async () => {
+    vi.spyOn(api, "padVersions").mockResolvedValue([file(3), file(2), file(1)]);
+    const read = vi.spyOn(api, "readPad").mockImplementation(async (_s, name, version, diff) => ({
+      name,
+      version: version ?? 3,
+      content: diff ? "--- a\n+++ b\n-old\n+new\n" : `text of v${version ?? 3}`,
+      diff_from: diff ?? null,
+    }));
+    const restore = vi.spyOn(api, "restorePad").mockResolvedValue(file(4));
+    const changed = vi.fn();
+    render(<PadFileView sessionId="s1" name="video.html" onChanged={changed} />);
+    expect(await screen.findByText("text of v3")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Version"), { target: { value: "2" } });
+    expect(await screen.findByText("text of v2")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Changes"));
+    await waitFor(() => expect(read).toHaveBeenLastCalledWith("s1", "video.html", 2, 1));
+    expect(screen.queryByText("Copy")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Restore v2"));
+    await waitFor(() => expect(restore).toHaveBeenCalledWith("s1", "video.html", 2));
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+  });
+
+  it("says when a version changed nothing", async () => {
+    vi.spyOn(api, "padVersions").mockResolvedValue([file(2), file(1)]);
+    vi.spyOn(api, "readPad").mockImplementation(async (_s, name, version, diff) => ({
+      name,
+      version: version ?? 2,
+      content: diff ? "" : "same",
+      diff_from: diff ?? null,
+    }));
+    render(<PadFileView sessionId="s1" name="video.html" />);
+    await screen.findByText("same");
+    fireEvent.click(screen.getByText("Changes"));
+    expect(await screen.findByText("No changes from v1.")).toBeInTheDocument();
+  });
+});

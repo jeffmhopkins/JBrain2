@@ -11,10 +11,12 @@ database credentials, no blob volume and no route off the box — the same shape
 api has with `htmlrender` and ComfyUI. The api makes an HTTP call; the blast radius is this
 image.
 
-**What the api may send, and what it may never send.** Code and a timeout. Never owner
-content: a note body, a lab result, a location fix or an email is not something to paste
-into a sandbox, and the tool's handler is written so it cannot. The model composes a
-snippet from what it already has in context; the sandbox has no way to fetch anything else.
+**What the api may send, and what it may never send.** Code, a timeout and, when the model
+asks, the chat's pad files: text the model itself wrote into the pad, which reaches the
+scratch directory as files and leaves with it. Never owner content a handler fetched: a note
+body, a lab result, a location fix or an email is not something to paste into a sandbox,
+and the tool's handler is written so it cannot. The model composes a snippet (and its pad)
+from what it already has in context; the sandbox has no way to fetch anything else.
 
 **One process per call, and it is killed, not asked to stop.** Each request gets a fresh
 scratch directory under the tmpfs, a child started in its own session with rlimits applied
@@ -33,6 +35,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import resource
 import shutil
 import signal
@@ -75,9 +78,22 @@ app = FastAPI()
 _slots = asyncio.Semaphore(MAX_CONCURRENT)
 
 
+# The chat's pad files a run may be handed (`files`), each landing in the scratch directory
+# under its own plain name, and what comes back: a file the code wrote or changed there.
+# Mirrors `jbrain.models.pad`: no folders, so a name can never point outside the scratch.
+PAD_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+# Earlier versions the code asked for, as `versions/<name>@<n>`: there to read and copy from,
+# never read back, since only the top level of the scratch returns to the pad.
+VERSION_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[0-9]{1,6}")
+MAX_PAD_FILES = 24
+MAX_PAD_FILE_BYTES = 1_000_000
+
+
 class RunRequest(BaseModel):
     code: str
     timeout_seconds: float = Field(default=DEFAULT_TIMEOUT_SECONDS, gt=0)
+    files: dict[str, str] | None = None
+    versions: dict[str, str] | None = None
 
 
 class RunResponse(BaseModel):
@@ -92,6 +108,8 @@ class RunResponse(BaseModel):
     error: str | None = None
     truncated: bool = False
     duration_ms: int = 0
+    # Only when the request carried `files`: the ones the code made or changed, by name.
+    files: dict[str, str] | None = None
 
 
 def _apply_limits() -> None:
@@ -135,20 +153,75 @@ async def run(request: RunRequest) -> RunResponse:
         return RunResponse(
             error=f"ValueError: that snippet is too long (limit {MAX_CODE_BYTES // 1000}KB)"
         )
+    if (refused := _refuse_files(request.files) or _refuse_versions(request.versions)) is not None:
+        return RunResponse(error=refused)
     timeout = min(request.timeout_seconds, MAX_TIMEOUT_SECONDS)
     try:
         await asyncio.wait_for(_slots.acquire(), timeout=QUEUE_TIMEOUT_SECONDS)
     except TimeoutError:
         return RunResponse(error="BusyError: the sandbox is busy — try again in a moment")
     try:
-        return await _execute(request.code, timeout)
+        return await _execute(request.code, timeout, request.files, request.versions)
     finally:
         _slots.release()
 
 
-async def _execute(code: str, timeout: float) -> RunResponse:
+def _refuse_files(files: dict[str, str] | None) -> str | None:
+    if not files:
+        return None
+    if len(files) > MAX_PAD_FILES:
+        return f"ValueError: at most {MAX_PAD_FILES} files"
+    for name, text in files.items():
+        if not PAD_NAME.fullmatch(name):
+            return f"ValueError: {name!r} is not a plain file name"
+        if len(text.encode("utf-8")) > MAX_PAD_FILE_BYTES:
+            return f"ValueError: {name} is over {MAX_PAD_FILE_BYTES // 1_000_000} MB"
+    return None
+
+
+def _refuse_versions(versions: dict[str, str] | None) -> str | None:
+    if not versions:
+        return None
+    if len(versions) > MAX_PAD_FILES:
+        return f"ValueError: at most {MAX_PAD_FILES} versions"
+    for name, text in versions.items():
+        if not VERSION_NAME.fullmatch(name):
+            return f"ValueError: {name!r} is not a file@version name"
+        if len(text.encode("utf-8")) > MAX_PAD_FILE_BYTES:
+            return f"ValueError: {name} is over {MAX_PAD_FILE_BYTES // 1_000_000} MB"
+    return None
+
+
+def _changed_files(scratch: str, sent: dict[str, str]) -> dict[str, str]:
+    """The plain-named text files in the scratch directory that the code made or changed.
+    Anything else it left there (a folder, a binary, an oversized file) stays behind with the
+    scratch: the pad holds text."""
+    changed: dict[str, str] = {}
+    for entry in sorted(os.scandir(scratch), key=lambda e: e.name):
+        if not PAD_NAME.fullmatch(entry.name) or not entry.is_file(follow_symlinks=False):
+            continue
+        if entry.stat(follow_symlinks=False).st_size > MAX_PAD_FILE_BYTES:
+            continue
+        try:
+            text = Path(entry.path).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if sent.get(entry.name) != text:
+            changed[entry.name] = text
+        if len(changed) >= MAX_PAD_FILES:
+            break
+    return changed
+
+
+async def _execute(
+    code: str,
+    timeout: float,
+    files: dict[str, str] | None = None,
+    versions: dict[str, str] | None = None,
+) -> RunResponse:
     started = time.monotonic()
     scratch = tempfile.mkdtemp(prefix="run-", dir=tempfile.gettempdir())
+    _place(scratch, files, versions)
     # Outside the scratch directory the child's filesystem guard confines the code to, so a
     # snippet cannot overwrite the envelope that reports on it.
     result_path = f"{scratch}.json"
@@ -177,10 +250,22 @@ async def _execute(code: str, timeout: float) -> RunResponse:
                 error=f"TimeoutError: the code ran longer than {timeout:g}s and was stopped",
                 duration_ms=_elapsed(started),
             )
-        return _read_result(result_path, process.returncode, started)
+        response = _read_result(result_path, process.returncode, started)
+        if files is not None:
+            response.files = _changed_files(scratch, files)
+        return response
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
         Path(result_path).unlink(missing_ok=True)
+
+
+def _place(scratch: str, files: dict[str, str] | None, versions: dict[str, str] | None) -> None:
+    for name, text in (files or {}).items():
+        Path(scratch, name).write_text(text, encoding="utf-8")
+    if versions:
+        Path(scratch, "versions").mkdir()
+        for name, text in versions.items():
+            Path(scratch, "versions", name).write_text(text, encoding="utf-8")
 
 
 def _read_result(result_path: str, returncode: int | None, started: float) -> RunResponse:

@@ -850,6 +850,10 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
     # so do the archivist's memory tools (owner-only scratchpad, archivist-only) — they
     # sit with the web tools here.
     web = {
+        # The chat's pad (agent/padtools.py): its own text files, jerv's by allowlist.
+        "pad_read",
+        "pad_write",
+        "pad_edit",
         "web_search",
         "news_search",
         "science_search",
@@ -1369,10 +1373,28 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "94c87228079c565b83e2a755da6ea8f1edad7a91934384a96d30410e33976085",
         ),
         # v2: checks are asserts, and a failed check means the numbers are not reported.
+        # v3: `pad` and `versions`, the chat's pad files in the working folder.
         "run_python.tool": (
             "run_python",
-            2,
-            "6604daf1e1d7e5099fdc98951e4493252eee543f87579b06aab4ac2c17e52f61",
+            3,
+            "273c90347c35709fec8dd50d224bf72a8dfce0c3b943d00f85e4612f0d451625",
+        ),
+        # The chat's pad (agent/padtools.py): text files kept, read by line, edited in
+        # place and versioned, so long work is never retyped from memory.
+        "pad_read.tool": (
+            "pad_read",
+            1,
+            "65a120ec5f00a06d15135685cafff2b40facae6643b36876dbbd3bf1eefd14f2",
+        ),
+        "pad_write.tool": (
+            "pad_write",
+            1,
+            "5ce88836f23be08c8787c1c9b8d7b6e1431950b4136dbcf971c32a4f8b2da57f",
+        ),
+        "pad_edit.tool": (
+            "pad_edit",
+            1,
+            "c5fbec2cbb9a360bb4addc9a31b0a920ccad423ad46677a30f32d7685a5ed007",
         ),
         "current_location.tool": (
             "current_location",
@@ -1611,10 +1633,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v13: shaderLook. v14: lyric presets (stomp, slot, drop, flip, stretch), on-beat parts,
         # a sweep karaoke, kinetic captions and lyrics.
         # v15: zoomPunch, stutter, montage, mirror looks. v16: data-depth and depthParallax.
+        # v17: pages are written in the pad and passed as html="pad:<name>"; draft_id with
+        # html replaces a draft's page as a revision.
         "check_video.tool": (
             "check_video",
-            16,
-            "395fb4baa9c092dc26205d8c302855693ee31a9271f2748f73bf93d3f3838a52",
+            17,
+            "960976e5ec2a247879b94a0274fe2f44cc8fec427fab8ff0f71de761c7a83bdf",
         ),
         "read_video.tool": (
             "read_video",
@@ -1815,10 +1839,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "f0bdc322b5eb960826364956260b292a46dba15d86a9639faab1ff6a14f6fa4c",
         ),
+        # v2: a long document is written in the pad and passed as markdown="pad:<name>".
         "write_document.tool": (
             "write_document",
-            1,
-            "799f39b2dd31d7ceb603c4958818f01f3e1f78cba4f35a0a02189fd0bf0d2e75",
+            2,
+            "819c7f8841057d5f6735ad5221501967e0da6750df08d5cb180abb772218bfda",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

@@ -142,6 +142,10 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "read_artifact",
             "name_artifact",
             "find_artifacts",
+            # The chat's pad: its own text files, kept and edited in place.
+            "pad_read",
+            "pad_write",
+            "pad_edit",
             "grokipedia",
             "public_records",
             "portal_search",
@@ -795,8 +799,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v93",
-            "82949a1cf6dc5d7715b956bc5f5c6e2e3a3f2ff76ccb3a7234a56ee866e9afaf",
+            "agent-jerv-v94",
+            "f3bb8ceeaa46ff24725fe1d69f0c6e15e8d1f39d079064c569bb304aa0cc2c37",
         ),
         "archivist": (
             "agent-archivist-v16",
