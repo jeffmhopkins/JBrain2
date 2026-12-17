@@ -327,7 +327,7 @@ engine stays installed as the fallback.
 
 ## 6. Risks
 
-- **GPU compute queues.** gfx1151 has 8 compute queues across every process, `serve llm` keeps 3, and past the limit the firmware time-slices them even when idle (about 26 W more, `gufo:docs/internal/server.md`). Today's engine is Vulkan; on ROCm it shares that budget with ComfyUI's ROCm processes. G0 records the queue budget with klein resident and G3 requires no `queue_budget_exceeded`.
+- **GPU compute queues.** gfx1151 has 8 compute queues across every process, `serve llm` keeps 3, and past the limit the firmware time-slices them even when idle (about 26 W more, Gufo's internal server notes). Today's engine is Vulkan; on ROCm it shares that budget with ComfyUI's ROCm processes. G0 records the queue budget with klein resident and G3 requires no `queue_budget_exceeded`.
 - **The 2M pool at F16 crowds ComfyUI out.** About 89 GiB with a 16 GiB cache. If that leaves
   too little, the owner runs 1.5M or 1M, or a smaller cache. The real fix is a quantized K/V
   cache in Gufo (q8 K/V would bring 2M to about 24 GiB), a larger upstream change than these
