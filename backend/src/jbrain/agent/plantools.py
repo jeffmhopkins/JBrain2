@@ -194,10 +194,11 @@ def format_notes(
         else:
             head = f"### [{entry.get('task_id') or 'plan'}] {heading}".rstrip()
         part = f"{head}\n{str(entry.get('note') or '').strip()}"
-        if (parts or not newest_always) and used + len(part) > budget:
+        # The "\n\n" each note is joined by counts too: many short notes outgrew the budget.
+        if (parts or not newest_always) and used + len(part) + 2 > budget:
             break
         parts.append(part)
-        used += len(part)
+        used += len(part) + 2
     skipped = len(results) - len(parts)
     if skipped:
         hint = "" if newest_always else "; read_plan shows them"
@@ -246,13 +247,18 @@ def plan_feed_text(plan: AgentSessionPlan, max_chars: int) -> str:
     """The task list plus as many of the newest notes as fit in `max_chars`, for the plan block
     a chat turn re-sends each turn. That block is recorded and replayed with its turn so the next
     prompt extends this one, which only pays while it stays short: every earlier copy rides each
-    later turn. A note left out is not lost to the model: its `task_note` call replays in the
-    history, and `read_plan` reads every note."""
+    later turn. A note left out is still there for `read_plan`, which reads every note."""
     tasks = format_tasks(plan)
-    notes = format_notes(
-        plan, max(max_chars - len(tasks) - _NOTES_WRAP_CHARS, 0), newest_always=False
-    )
-    return f"{tasks}\n\n{notes}" if notes else tasks
+    budget = max_chars - len(tasks) - _NOTES_WRAP_CHARS
+    while budget > 0:
+        notes = format_notes(plan, budget, newest_always=False)
+        text = f"{tasks}\n\n{notes}" if notes else tasks
+        if len(text) <= max_chars:
+            return text
+        budget -= len(text) - max_chars
+    if not plan.results:
+        return tasks
+    return f"{tasks}\n\n({len(plan.results)} notes left out for room; read_plan shows them.)"
 
 
 def template_names() -> list[str]:

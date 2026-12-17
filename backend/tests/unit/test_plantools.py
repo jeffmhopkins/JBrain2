@@ -15,6 +15,7 @@ from jbrain.agent.loop import ToolContext
 from jbrain.agent.plantools import (
     build_plan_handlers,
     format_notes,
+    format_tasks,
     plan_feed_text,
     plan_sanction,
     plan_text,
@@ -427,6 +428,12 @@ def test_the_fed_plan_keeps_its_tasks_and_the_newest_notes_that_fit() -> None:
     assert "1 earlier notes left out" in text
     # read_plan's own text still keeps the newest note whatever its size.
     assert "huge" in plan_text(plan)
+    # Many short notes: the separators between them count against the room too.
+    plan.results = [{"note": "done " * 6} for _ in range(200)]
+    assert len(plan_feed_text(plan, 8_000)) <= 8_000
+    # A task list that leaves no room for notes says how many there are, outside the boundary.
+    text = plan_feed_text(plan, len(format_tasks(plan)) + 100)
+    assert FEED_TAG not in text and "200 notes left out" in text
 
 
 def test_a_plan_without_notes_has_no_boundary_block() -> None:
