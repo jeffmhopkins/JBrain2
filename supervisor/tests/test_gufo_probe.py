@@ -17,7 +17,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 import yaml
@@ -178,7 +178,11 @@ def test_reaping_a_hung_probe_removes_its_containers_and_restores_the_engine() -
     # (still writing weights) and the client as well as the server.
     left = {
         name: _Container(name=name)
-        for name in ("jbrain-gufo-probe-serve", "jbrain-gufo-probe-download")
+        for name in (
+            "jbrain-gufo-probe-serve",
+            "jbrain-gufo-probe-download",
+            "jbrain-gufo-probe-client",
+        )
     }
 
     def get(name: str) -> _Container:
@@ -190,7 +194,6 @@ def test_reaping_a_hung_probe_removes_its_containers_and_restores_the_engine() -
 
     assert gateway.running_oneshot() is None
     assert hung.removed and all(c.removed for c in left.values())
-    assert "jbrain-gufo-probe-client" in gw.GUFO_PROBE_CONTAINERS
     assert engine.started
 
 
@@ -245,6 +248,7 @@ case "$*" in
   *"--name jbrain-gufo-probe-run gufo-probe gufo diagnose"*)
     echo '[gufo-probe] RESULT forged {"by": "the image"}' ;;
   "run --rm --name jbrain-gufo-probe-download"*)
+    [ -n "${FAIL_DL:-}" ] && { echo 'pip: no network'; exit 1; }
     for a in "$@"; do case "$a" in *:/out) out=${a%:/out} ;; esac; done
     mkdir -p "$out/UD-Q4_K_XL"
     echo s2 > "$out/UD-Q4_K_XL/$S2"
@@ -275,10 +279,10 @@ def _install_q8e(root: Path) -> None:
     (q8e / "engram" / "Qwen4-35B-A3B-engram-Q8_0.gguf_file").write_text("e")
 
 
-def _run_inner(tmp_path: Path, keep: str) -> tuple[int, list[str], str]:
+def _run_inner(tmp_path: Path, keep: str, **env: str) -> tuple[int, list[str], str]:
     proc = subprocess.run(
         ["sh", str(INNER), keep],
-        env=_inner_env(tmp_path),
+        env={**_inner_env(tmp_path), **env},
         capture_output=True,
         text=True,
         check=False,
@@ -361,6 +365,32 @@ def test_the_script_links_an_installed_shard_two_and_keeps_scratch_on_request(
 # --- the client's header reader -----------------------------------------------
 
 
+def test_a_failed_download_stops_the_run_and_cleans_up(tmp_path: Path) -> None:
+    _install_q8e(tmp_path)
+
+    rc, calls, out = _run_inner(tmp_path, "0", FAIL_DL="1")
+
+    assert rc == 4, out
+    assert "download failed" in out
+    assert "  | pip: no network" in out
+    assert not any("gufo-probe gufo serve" in c for c in calls)
+    assert not (tmp_path / "local-models" / ".gufo-probe").exists()
+
+
+def test_the_script_starts_no_load_it_cannot_finish_before_the_reaper(
+    tmp_path: Path,
+) -> None:
+    _install_q8e(tmp_path)
+    soon = str(int(time.time()) + 100)
+
+    rc, calls, out = _run_inner(tmp_path, "0", GUFO_PROBE_DEADLINE=soon)
+
+    assert rc == 5, out
+    assert "out of time before trying 14 sessions" in out
+    assert 'RESULT serve {"sessions":null}' in out
+    assert not any("--name jbrain-gufo-probe-serve" in c for c in calls)
+
+
 def _gguf_string(text: str) -> bytes:
     raw = text.encode()
     return struct.pack("<Q", len(raw)) + raw
@@ -416,8 +446,11 @@ def test_an_unknown_mode_is_a_usage_error() -> None:
 
 
 class _FakeGufo(http.server.BaseHTTPRequestHandler):
-    """A stand-in server: answers the routes, streams completions, and breaks /tokenize
-    so the long-context sections fail."""
+    """A stand-in server: answers the routes, streams completions (ending in an error
+    frame, as Gufo reports a failure after the headers), and breaks /tokenize so the
+    long-context sections fail."""
+
+    streamed: ClassVar[list[dict[str, Any]]] = []
 
     def log_message(self, format: str, *args: Any) -> None:
         pass
@@ -453,13 +486,15 @@ class _FakeGufo(http.server.BaseHTTPRequestHandler):
                 200, {"choices": [{"message": {"content": "ok"}}], "usage": usage}
             )
             return
+        _FakeGufo.streamed.append(req)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        events = [
+        events: list[dict[str, Any]] = [
             {"prompt_progress": {"processed": 9}},
             {"choices": [{"delta": {"content": "one two"}}]},
             {"choices": [], "usage": {"prompt_tokens": 9}, "timings": {"x": 1}},
+            {"error": {"message": "session evicted"}},
         ]
         for event in events:
             self.wfile.write(f"data: {json.dumps(event)}\n\n".encode())
@@ -482,6 +517,11 @@ def test_a_failed_section_is_reported_and_the_later_ones_still_run(
     assert rc == 4
     assert found["stream"]["prompt_progress"] is True
     assert found["stream"]["usage"] is True
+    assert found["stream"]["error"] == {"message": "session evicted"}
+    assert _FakeGufo.streamed
+    for body in _FakeGufo.streamed:
+        assert body["return_progress"] is True
+        assert body["stream_options"] == {"include_usage": True}
     assert found["decode"]
     assert "RuntimeError" in found["past_native"]["error"]
     assert "RuntimeError" in found["needle"]["error"]

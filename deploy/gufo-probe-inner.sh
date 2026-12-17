@@ -48,7 +48,7 @@ HF_HUB=huggingface_hub==2.8.0
 # The supervisor reaps a one-shot at 6 h without running this script's trap, so the run
 # ends itself first: no load attempt starts with under an hour left, and the request
 # checks are cut off 10 minutes before the deadline.
-DEADLINE=$(( $(date +%s) + 5 * 3600 + 30 * 60 ))
+DEADLINE=${GUFO_PROBE_DEADLINE:-$(( $(date +%s) + 5 * 3600 + 30 * 60 ))}
 LOAD_WAIT_S=1200
 left() { echo $(( DEADLINE - $(date +%s) )); }
 # Output from the third-party image is indented, so nothing it prints can pass for one of
@@ -104,10 +104,15 @@ want=""
 if [ -n "$want" ]; then
   log "fetching$want at $REV (shard 2 is 11.5 GB, the projector 0.9 GB)"
   # $PWD: the daemon resolves -v on the host, where the project dir has the same path.
-  docker run --rm --name "$DL" -e REPO="$REPO" -e REV="$REV" -e WANT="$want" \
+  # Through `quote` like every other third-party output; the pipeline hides the exit
+  # status, so success is a marker file.
+  rm -f "$SCRATCH/.dl-ok"
+  { docker run --rm --name "$DL" -e REPO="$REPO" -e REV="$REV" -e WANT="$want" \
     -e HF_HUB="$HF_HUB" -v "$PWD/$SCRATCH/dl:/out" "$PY_IMAGE" sh -c \
     'pip install --quiet "$HF_HUB" && hf download "$REPO" $WANT --revision "$REV" --local-dir /out' \
-    || { log "download failed"; exit 4; }
+    && : > "$SCRATCH/.dl-ok"; } 2>&1 | quote
+  [ -f "$SCRATCH/.dl-ok" ] || { log "download failed"; exit 4; }
+  rm -f "$SCRATCH/.dl-ok"
   [ -f "$SCRATCH/dl/$QUANT/$S2" ] && mv "$SCRATCH/dl/$QUANT/$S2" "$SCRATCH/$QUANT/$S2"
   [ -f "$SCRATCH/dl/$MMPROJ" ] && mv "$SCRATCH/dl/$MMPROJ" "$SCRATCH/mmproj/$MMPROJ"
   rm -rf "$SCRATCH/dl"

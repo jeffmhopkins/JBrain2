@@ -481,6 +481,7 @@ def long_report(base: str, target_tokens: int, needle_at: float) -> dict[str, An
     usage = got["usage"] if isinstance(got["usage"], dict) else {}
     return {
         "status": got["status"],
+        "target_tokens": target_tokens,
         "prompt_tokens": usage.get("prompt_tokens"),
         "wall_s": round(wall, 1),
         "prompt_progress": got["prompt_progress"],
