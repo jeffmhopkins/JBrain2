@@ -1,0 +1,590 @@
+"""GUFO_ENGINE_PLAN G0: the probe's client side, run by deploy/gufo-probe-inner.sh
+in the `gufo-probe-client` service (the supervisor's own image, on a network with no
+gateway).
+
+Three modes; `header` and `serve` print `[gufo-probe] RESULT <name> <json>` lines,
+which the debug route parses:
+
+- `header <shard 1> <engram file>`: what Gufo will read before it loads anything — the
+  native context length (whether 1M needs YaRN) and the engram tensor's shape and type.
+- `ready <base url>`: exit 0 once `/ready` answers 200, for the script's load wait.
+- `serve <base url>`: the request checks against a running `gufo serve` — readiness,
+  the llama-server-shaped routes our readers use, each sampler field we send, a streamed
+  call's progress, decode speed on short code, one request past 262,144 tokens and a
+  needle near the served context.
+
+Stdlib only: the image has no reason to carry an HTTP client for a one-shot."""
+
+from __future__ import annotations
+
+import json
+import struct
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Callable
+from typing import IO, Any, cast
+
+TAG = "[gufo-probe]"
+ENGRAM_TENSOR = "per_layer_token_embd.weight"
+# The native context Qwen4 ships (262,144) is what a request must exceed to prove YaRN
+# or a raised context is really serving, not a silent truncation.
+PAST_NATIVE_TOKENS = 300_000
+NEEDLE_TARGET_TOKENS = 1_000_000
+NEEDLE = "The vault code for the observatory is violet-otter-4172."
+NEEDLE_ANSWER = "violet-otter-4172"
+READY_TIMEOUT_S = 30 * 60
+LONG_TIMEOUT_S = 90 * 60
+SHORT_TIMEOUT_S = 300
+ROUTES = ("/health", "/ready", "/props", "/slots")
+
+
+def emit(name: str, value: object) -> None:
+    print(f"{TAG} RESULT {name} {json.dumps(value, sort_keys=True)}", flush=True)
+
+
+def note(text: str) -> None:
+    print(f"{TAG} {text}", flush=True)
+
+
+# --- GGUF header ------------------------------------------------------------------
+
+_SCALARS = {
+    0: "<B",
+    1: "<b",
+    2: "<H",
+    3: "<h",
+    4: "<I",
+    5: "<i",
+    6: "<f",
+    7: "<?",
+    10: "<Q",
+    11: "<q",
+    12: "<d",
+}
+_STRING, _ARRAY = 8, 9
+
+
+def _read(f: IO[bytes], fmt: str) -> Any:
+    size = struct.calcsize(fmt)
+    data = f.read(size)
+    if len(data) != size:
+        raise ValueError("truncated GGUF header")
+    return struct.unpack(fmt, data)[0]
+
+
+def _string(f: IO[bytes]) -> str:
+    n = cast(int, _read(f, "<Q"))
+    return f.read(n).decode("utf-8", errors="replace")
+
+
+def _value(f: IO[bytes], kind: int) -> Any:
+    if kind in _SCALARS:
+        return _read(f, _SCALARS[kind])
+    if kind == _STRING:
+        return _string(f)
+    if kind == _ARRAY:
+        item = cast(int, _read(f, "<I"))
+        n = cast(int, _read(f, "<Q"))
+        # Long arrays (the tokenizer's vocabulary) are read past, not kept.
+        items = [_value(f, item) for _ in range(n)]
+        return items if n <= 16 else f"<{n} items>"
+    raise ValueError(f"unknown GGUF value type {kind}")
+
+
+def read_gguf_header(path: str) -> dict[str, Any]:
+    """Metadata keys and tensor infos of one GGUF file, reading no tensor data."""
+    with open(path, "rb") as f:
+        if f.read(4) != b"GGUF":
+            raise ValueError(f"{path} is not a GGUF file")
+        version = cast(int, _read(f, "<I"))
+        n_tensors = cast(int, _read(f, "<Q"))
+        n_kv = cast(int, _read(f, "<Q"))
+        meta: dict[str, Any] = {}
+        for _ in range(n_kv):
+            key = _string(f)
+            meta[key] = _value(f, cast(int, _read(f, "<I")))
+        tensors: dict[str, dict[str, Any]] = {}
+        for _ in range(n_tensors):
+            name = _string(f)
+            n_dims = cast(int, _read(f, "<I"))
+            dims = [cast(int, _read(f, "<Q")) for _ in range(n_dims)]
+            ggml_type = cast(int, _read(f, "<I"))
+            _read(f, "<Q")
+            tensors[name] = {"dims": dims, "type": ggml_type}
+    return {"version": version, "meta": meta, "tensors": tensors}
+
+
+def header_report(shard1: str, engram: str) -> dict[str, Any]:
+    trunk = read_gguf_header(shard1)
+    meta = trunk["meta"]
+    ctx = {k: v for k, v in meta.items() if k.endswith(".context_length")}
+    table = read_gguf_header(engram)
+    tensor = table["tensors"].get(ENGRAM_TENSOR)
+    return {
+        "architecture": meta.get("general.architecture"),
+        "context_length": ctx,
+        "split_count": meta.get("split.count"),
+        "engram_tensor": tensor,
+        "engram_split_count": table["meta"].get("split.count"),
+    }
+
+
+# --- HTTP -------------------------------------------------------------------------
+
+
+def _request(
+    base: str, method: str, path: str, body: object | None, timeout: float
+) -> tuple[int, Any]:
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(
+        base + path,
+        data=data,
+        method=method,
+        headers={"Content-Type": "application/json"} if data is not None else {},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read()
+            status = resp.status
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        status = exc.code
+    text = raw.decode("utf-8", errors="replace")
+    try:
+        return status, json.loads(text)
+    except ValueError:
+        return status, text[:2000]
+
+
+def get(base: str, path: str, timeout: float = SHORT_TIMEOUT_S) -> tuple[int, Any]:
+    return _request(base, "GET", path, None, timeout)
+
+
+def post(
+    base: str, path: str, body: object, timeout: float = SHORT_TIMEOUT_S
+) -> tuple[int, Any]:
+    return _request(base, "POST", path, body, timeout)
+
+
+def wait_ready(base: str, timeout_s: float = READY_TIMEOUT_S) -> float | None:
+    """Seconds until `/ready` answered 200, or None. `/health` only says the process is
+    alive, which is why the gateway will read `/ready` on this engine."""
+    start = time.monotonic()
+    while time.monotonic() - start < timeout_s:
+        try:
+            status, _ = get(base, "/ready", timeout=10)
+            if status == 200:
+                return time.monotonic() - start
+        except OSError:
+            pass
+        time.sleep(5)
+    return None
+
+
+def chat(messages: list[dict[str, Any]], **fields: Any) -> dict[str, Any]:
+    return {"model": "probe", "messages": messages, **fields}
+
+
+def _user(text: str) -> list[dict[str, Any]]:
+    return [{"role": "user", "content": text}]
+
+
+def _content(body: Any) -> str:
+    try:
+        return str(body["choices"][0]["message"]["content"] or "")
+    except (KeyError, IndexError, TypeError):
+        return ""
+
+
+# Each field our request shaping sends (llm/openai_compat.py and the slot code), tried
+# alone so one refusal does not hide another.
+SAMPLER_FIELDS: dict[str, dict[str, Any]] = {
+    "temperature": {"temperature": 0.7},
+    "top_p": {"top_p": 0.9},
+    "top_k": {"top_k": 20},
+    "min_p": {"min_p": 0.05},
+    "presence_penalty": {"presence_penalty": 0.5},
+    "frequency_penalty": {"frequency_penalty": 0.5},
+    "repeat_penalty": {"repeat_penalty": 1.05},
+    "seed": {"seed": 7},
+    "stop": {"stop": ["\n\n"]},
+    "reasoning_effort": {"reasoning_effort": "low"},
+    "chat_template_kwargs": {"chat_template_kwargs": {"enable_thinking": False}},
+    "cache_prompt": {"cache_prompt": True},
+    "id_slot": {"id_slot": 0},
+    "json_schema": {
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "probe",
+                "schema": {
+                    "type": "object",
+                    "properties": {"ok": {"type": "boolean"}},
+                    "required": ["ok"],
+                },
+            },
+        }
+    },
+    "tools": {
+        "tools": [
+            {
+                "type": "function",
+                "function": {
+                    "name": "get_time",
+                    "description": "The current time",
+                    "parameters": {"type": "object", "properties": {}},
+                },
+            }
+        ],
+        "tool_choice": "auto",
+    },
+}
+
+
+def sampler_report(base: str) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for name, extra in SAMPLER_FIELDS.items():
+        status, body = post(
+            base,
+            "/v1/chat/completions",
+            chat(_user("Reply with one word."), max_tokens=16, **extra),
+        )
+        out[name] = {
+            "status": status,
+            "error": None if status == 200 else body,
+        }
+    return out
+
+
+def stream_chat(base: str, body: dict[str, Any], timeout: float) -> dict[str, Any]:
+    """One streamed completion, read to the end. Streaming with `return_progress` keeps
+    bytes flowing through a long prefill, where a plain request sends nothing for longer
+    than any per-read socket timeout could sensibly allow."""
+    req = urllib.request.Request(
+        base + "/v1/chat/completions",
+        data=json.dumps(
+            {
+                **body,
+                "stream": True,
+                "return_progress": True,
+                "stream_options": {"include_usage": True},
+            }
+        ).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    out: dict[str, Any] = {
+        "status": 200,
+        "chunks": 0,
+        "prompt_progress": False,
+        "usage": None,
+        "timings": None,
+        "content": "",
+        "error": None,
+    }
+    parts: list[str] = []
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            for raw in resp:
+                line = raw.decode("utf-8", errors="replace").strip()
+                if not line.startswith("data:") or line.endswith("[DONE]"):
+                    continue
+                out["chunks"] += 1
+                try:
+                    event = json.loads(line[5:])
+                except ValueError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                out["prompt_progress"] = (
+                    out["prompt_progress"] or "prompt_progress" in event
+                )
+                out["usage"] = event.get("usage") or out["usage"]
+                out["timings"] = event.get("timings") or out["timings"]
+                if "error" in event:
+                    out["error"] = event["error"]
+                for choice in event.get("choices") or []:
+                    delta = choice.get("delta") if isinstance(choice, dict) else None
+                    if isinstance(delta, dict) and delta.get("content"):
+                        parts.append(str(delta["content"]))
+    except urllib.error.HTTPError as exc:
+        out["status"] = exc.code
+        out["error"] = exc.read().decode("utf-8", errors="replace")[:2000]
+    out["content"] = "".join(parts)
+    return out
+
+
+def stream_report(base: str) -> dict[str, Any]:
+    """Whether a stream carries `prompt_progress` (the vitals' prefill meter)."""
+    got = stream_chat(
+        base, chat(_user("Count from one to five."), max_tokens=32), SHORT_TIMEOUT_S
+    )
+    return {
+        "status": got["status"],
+        "chunks": got["chunks"],
+        "prompt_progress": got["prompt_progress"],
+        "usage": bool(got["usage"]),
+        "timings": bool(got["timings"]),
+        "error": got["error"],
+    }
+
+
+_CODE_PROMPT = (
+    "Write a Python function that parses an ISO 8601 date string into a datetime, "
+    "with type hints and a docstring. Only the code."
+)
+# Our own sampling, with thinking on: Gufo's published speeds are greedy with thinking
+# off, which flatters speculation.
+_OURS = {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0.0}
+
+
+def _one_decode(base: str, fields: dict[str, Any]) -> dict[str, Any]:
+    start = time.monotonic()
+    status, body = post(
+        base,
+        "/v1/chat/completions",
+        chat(_user(_CODE_PROMPT), max_tokens=256, **fields),
+    )
+    wall = time.monotonic() - start
+    usage = body.get("usage", {}) if isinstance(body, dict) else {}
+    return {
+        "status": status,
+        "completion_tokens": int(usage.get("completion_tokens") or 0),
+        "wall_s": round(wall, 2),
+        "timings": body.get("timings") if isinstance(body, dict) else None,
+    }
+
+
+def _concurrent(base: str, users: int, fields: dict[str, Any]) -> dict[str, Any]:
+    results: list[dict[str, Any]] = [{} for _ in range(users)]
+
+    def run(i: int) -> None:
+        results[i] = _one_decode(base, fields)
+
+    start = time.monotonic()
+    threads = [threading.Thread(target=run, args=(i,)) for i in range(users)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    wall = time.monotonic() - start
+    tokens = sum(int(r.get("completion_tokens") or 0) for r in results)
+    return {
+        "users": users,
+        "wall_s": round(wall, 2),
+        "aggregate_tok_s": round(tokens / wall, 1) if wall > 0 else None,
+        "statuses": sorted({int(r.get("status") or 0) for r in results}),
+    }
+
+
+def decode_report(base: str, sessions: int) -> dict[str, Any]:
+    """Short-code decode: greedy with thinking off (Gufo's published shape), then our
+    own sampling with thinking on, then 8 and 14 users at once (Gufo publishes nothing
+    above 8). The timings carry the draft acceptance that shows which MTP head
+    serves."""
+    greedy = {"temperature": 0, "chat_template_kwargs": {"enable_thinking": False}}
+    return {
+        "greedy": [_one_decode(base, greedy) for _ in range(3)],
+        "ours_thinking": [_one_decode(base, _OURS) for _ in range(3)],
+        "concurrent": [
+            _concurrent(base, n, _OURS) for n in (8, 14) if n <= max(sessions, 1)
+        ],
+    }
+
+
+_WORDS = [
+    "river",
+    "stone",
+    "lantern",
+    "copper",
+    "meadow",
+    "signal",
+    "harbor",
+    "quiet",
+    "orchard",
+    "ember",
+    "canyon",
+    "velvet",
+    "glacier",
+    "thunder",
+    "pocket",
+    "marble",
+    "willow",
+    "cipher",
+    "falcon",
+    "ribbon",
+    "summit",
+    "cobalt",
+    "prairie",
+    "anchor",
+    "beacon",
+    "sparrow",
+    "tundra",
+    "saffron",
+    "compass",
+    "lattice",
+]
+
+
+def filler(n_sentences: int, seed: int = 12345) -> list[str]:
+    """Deterministic, varied sentences: repetition would let a cache or the model
+    shortcut the long-context checks."""
+    state = seed
+    out: list[str] = []
+    for i in range(n_sentences):
+        words: list[str] = []
+        for _ in range(9):
+            state = (state * 1103515245 + 12345) & 0x7FFFFFFF
+            words.append(_WORDS[state % len(_WORDS)])
+        out.append(f"Entry {i}: the {' '.join(words)}.")
+    return out
+
+
+def tokens_of(base: str, text: str) -> int:
+    status, body = post(base, "/tokenize", {"content": text}, timeout=LONG_TIMEOUT_S)
+    if status != 200 or not isinstance(body, dict):
+        raise RuntimeError(f"/tokenize answered {status}")
+    return len(cast(list[Any], body.get("tokens", [])))
+
+
+def build_haystack(base: str, target_tokens: int, needle_at: float) -> str:
+    sample = filler(200)
+    per_sentence = tokens_of(base, " ".join(sample)) / len(sample)
+    count = max(1, int(target_tokens / per_sentence))
+    sentences = filler(count)
+    sentences.insert(int(count * needle_at), NEEDLE)
+    return " ".join(sentences)
+
+
+def long_report(base: str, target_tokens: int, needle_at: float) -> dict[str, Any]:
+    text = build_haystack(base, target_tokens, needle_at)
+    question = (
+        text
+        + "\n\nSomewhere above is one sentence about a vault code. "
+        + "What is the vault code? Answer with the code only."
+    )
+    start = time.monotonic()
+    got = stream_chat(
+        base,
+        chat(
+            _user(question),
+            max_tokens=64,
+            temperature=0,
+            chat_template_kwargs={"enable_thinking": False},
+        ),
+        LONG_TIMEOUT_S,
+    )
+    wall = time.monotonic() - start
+    answer = got["content"]
+    usage = got["usage"] if isinstance(got["usage"], dict) else {}
+    return {
+        "status": got["status"],
+        "target_tokens": target_tokens,
+        "prompt_tokens": usage.get("prompt_tokens"),
+        "wall_s": round(wall, 1),
+        "prompt_progress": got["prompt_progress"],
+        "found": NEEDLE_ANSWER in answer.lower(),
+        "answer": answer[:200],
+        "timings": got["timings"],
+        "error": got["error"],
+    }
+
+
+def _section(name: str, run: Callable[[], object]) -> bool:
+    """Emit one section's result, or its error: a failed or timed-out request must not
+    cost the sections after it (the 1M needle is last and is the headline number)."""
+    try:
+        emit(name, run())
+    except Exception as exc:  # any failure is a finding, not a crash
+        emit(name, {"error": repr(exc)[:2000]})
+        return False
+    return True
+
+
+def _metrics(base: str) -> dict[str, Any]:
+    status, metrics = get(base, "/metrics")
+    lines = metrics.splitlines() if isinstance(metrics, str) else []
+    keep = [
+        ln
+        for ln in lines
+        if not ln.startswith("#") and ("shared_state" in ln or "session" in ln)
+    ]
+    return {"status": status, "lines": keep[:80]}
+
+
+def _long_limit(base: str) -> int:
+    props = get(base, "/props")[1]
+    cap = props.get("max_prompt_tokens") if isinstance(props, dict) else None
+    return int(cap) - 1024 if isinstance(cap, int) and cap > 0 else NEEDLE_TARGET_TOKENS
+
+
+def _sessions(base: str) -> int:
+    slots = get(base, "/slots")[1]
+    return len(slots) if isinstance(slots, list) else 1
+
+
+def serve_report(base: str) -> int:
+    ready_s = wait_ready(base)
+    emit("ready", {"seconds": None if ready_s is None else round(ready_s, 1)})
+    if ready_s is None:
+        return 3
+
+    def route(path: str) -> Callable[[], object]:
+        def run() -> object:
+            status, body = get(base, path)
+            return {"status": status, "body": body}
+
+        return run
+
+    def template() -> object:
+        status, body = post(base, "/apply-template", {"messages": _user("hello")})
+        return {"status": status, "body": body}
+
+    sections: list[tuple[str, Callable[[], object]]] = [
+        *[(f"route{p.replace('/', '_')}", route(p)) for p in ROUTES],
+        ("route_apply_template", template),
+        ("metrics", lambda: _metrics(base)),
+        ("stream", lambda: stream_report(base)),
+        ("samplers", lambda: sampler_report(base)),
+        ("decode", lambda: decode_report(base, _sessions(base))),
+        (
+            "past_native",
+            lambda: long_report(base, min(PAST_NATIVE_TOKENS, _long_limit(base)), 0.5),
+        ),
+        (
+            "needle",
+            lambda: long_report(
+                base, min(NEEDLE_TARGET_TOKENS, _long_limit(base)), 0.4
+            ),
+        ),
+    ]
+    failed = [name for name, run in sections if not _section(name, run)]
+    return 4 if failed else 0
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) == 3 and argv[0] == "header":
+        try:
+            emit("header", header_report(argv[1], argv[2]))
+        except (OSError, ValueError) as exc:
+            emit("header", {"error": str(exc)})
+            return 2
+        return 0
+    if len(argv) == 2 and argv[0] == "ready":
+        try:
+            return 0 if get(argv[1].rstrip("/"), "/ready", timeout=5)[0] == 200 else 1
+        except OSError:
+            return 1
+    if len(argv) == 2 and argv[0] == "serve":
+        return serve_report(argv[1].rstrip("/"))
+    print(
+        "usage: gufo_probe header <shard1> <engram> | ready <url> | serve <url>",
+        file=sys.stderr,
+    )
+    return 64
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
