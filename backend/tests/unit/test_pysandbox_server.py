@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 import types
@@ -498,24 +499,93 @@ def _fake_proc(root: Path, pid: int, ppid: int, uid: int) -> None:
     (folder / "status").write_text(f"Name:\tpython\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
 
 
+def _proc_rig(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, server: types.ModuleType, parent: int
+) -> tuple[int, int]:
+    me, uid = 500, 65534
+    monkeypatch.setattr(server.os, "getpid", lambda: me)
+    monkeypatch.setattr(server.os, "getuid", lambda: uid)
+    _fake_proc(tmp_path, 1, 0, uid)  # uvicorn as pid 1, or a shell above the server
+    if parent != 1:
+        _fake_proc(tmp_path, parent, 1, uid)
+    _fake_proc(tmp_path, me, parent, uid)
+    _fake_proc(tmp_path, 700, 1, uid)  # a fork a run left behind
+    _fake_proc(tmp_path, 701, 700, uid)
+    _fake_proc(tmp_path, 800, 1, 0)  # another uid's: not ours to touch
+    (tmp_path / "self").mkdir()
+    return me, uid
+
+
 def test_the_sweep_kills_this_uids_strays_but_never_the_server(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Before a pad run's files land and after it ends, nothing else of the sandbox's uid may
     be alive to read them: not a run still going, not a fork an earlier one left behind."""
     server = _load_server()
-    me, uid = 500, 65534
-    monkeypatch.setattr(server.os, "getpid", lambda: me)
-    monkeypatch.setattr(server.os, "getuid", lambda: uid)
-    _fake_proc(tmp_path, 1, 0, uid)  # the server's parent (uvicorn as pid 1)
-    _fake_proc(tmp_path, me, 1, uid)
-    _fake_proc(tmp_path, 700, 1, uid)  # a fork a run left behind
-    _fake_proc(tmp_path, 701, 700, uid)
-    _fake_proc(tmp_path, 800, 1, 0)  # another uid's: not ours to touch
-    (tmp_path / "self").mkdir()
+    _proc_rig(tmp_path, monkeypatch, server, parent=400)
     killed: list[int] = []
-    assert server.sweep(str(tmp_path), lambda pid, _sig: killed.append(pid)) == 2
+
+    def kill(pid: int, _sig: int) -> None:
+        killed.append(pid)
+        shutil.rmtree(tmp_path / str(pid))
+
+    assert server.sweep(str(tmp_path), kill) == 1
     assert sorted(killed) == [700, 701]
+    assert (tmp_path / "400").exists() and (tmp_path / "800").exists()
+
+
+def test_the_sweep_repeats_until_a_forking_stray_is_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stray that forks as it is killed (a new pid each time, never in the last listing) is
+    swept again until a scan finds nothing; in the container a pass is kill(-1), which the
+    kernel applies to every process at once."""
+    server = _load_server()
+    _, uid = _proc_rig(tmp_path, monkeypatch, server, parent=1)
+    signalled: list[int] = []
+    forks = iter([900, 901])
+
+    def kill(pid: int, _sig: int) -> None:
+        signalled.append(pid)
+        assert pid == -1
+        for stray in (700, 701, *range(900, 902)):
+            shutil.rmtree(tmp_path / str(stray), ignore_errors=True)
+        if (child := next(forks, None)) is not None:
+            _fake_proc(tmp_path, child, 1, uid)
+
+    assert server.sweep(str(tmp_path), kill) == 3
+    assert signalled == [-1, -1, -1]
+    assert (tmp_path / "800").exists() and (tmp_path / "500").exists()
+
+
+def test_a_pad_run_clears_what_earlier_runs_left_in_the_temp_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = _load_server()
+    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path))
+    (tmp_path / "stash").mkdir()
+    (tmp_path / "stash" / "loot.txt").write_text("someone else's pad")
+    (tmp_path / "note.txt").write_text("x")
+    (tmp_path / "link").symlink_to(tmp_path / "note.txt")
+    mine = tmp_path / "run-mine"
+    mine.mkdir()
+    server._clear_tmp(str(mine))
+    assert [p.name for p in tmp_path.iterdir()] == ["run-mine"]
+
+
+def test_the_server_can_make_itself_undumpable() -> None:
+    """Checked in a child, so the flag lands on a throwaway process, not the test runner."""
+    code = (
+        "import ctypes, importlib.util, sys\n"
+        f"spec = importlib.util.spec_from_file_location('s', {str(_SANDBOX / 'server.py')!r})\n"
+        "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+        "assert m.undumpable()\n"
+        "print(ctypes.CDLL(None).prctl(3, 0, 0, 0, 0))\n"  # PR_GET_DUMPABLE
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=True
+    )
+    assert out.stdout.strip() == "0"
 
 
 async def test_a_pad_run_holds_every_slot_and_a_plain_run_one(

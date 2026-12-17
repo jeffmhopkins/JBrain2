@@ -32,7 +32,9 @@ log = structlog.get_logger()
 # timeout, sized above the sidecar's own ceiling plus its queue wait, so a slow-but-legal run
 # comes back as the sandbox's own TimeoutError — a message the model can act on — rather than
 # as a transport failure that says nothing about the code.
-_TIMEOUT = httpx.Timeout(90.0)
+# A pad run may wait 30 s for the box to itself, run 60 s, then sweep and read its files
+# back: past that the api would report a run that finished as unreachable.
+_TIMEOUT = httpx.Timeout(120.0)
 
 # Mirrors the sidecar's cap so an oversized snippet fails here, cheaply, with a message the
 # tool can hand the model rather than as a 422 from a container.

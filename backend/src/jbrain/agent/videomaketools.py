@@ -436,21 +436,30 @@ def build_video_make_handlers(
     stills_log = StillsLog()
     pad_files = pad or PadRepo()
 
-    async def to_pad(ctx: ToolContext, chat: uuid.UUID, key: uuid.UUID, page: str, by: str) -> str:
+    async def to_pad(
+        ctx: ToolContext, chat: uuid.UUID, name: str, page: str, by: str, *, keep: bool = False
+    ) -> str:
         """Put a page the model never wrote (or must now fix by hand) in the chat's pad, so it
-        reads and edits the real text instead of recalling it; the sentence says where."""
+        reads and edits the real text instead of recalling it; the sentence says where. With
+        `keep`, a file already there is left as it is: it may hold the model's fixes."""
         if not has_pad(ctx):
             return ""
-        name = f"video-{str(key)[:8]}.html"
+        use = f' pad_read and pad_edit it, and pass html="pad:{name}".'
         try:
             async with scoped_session(maker, ctx.session) as session:
-                await pad_files.put(session, chat, name, page, by)
+                if keep and (there := await pad_files.get(session, chat, name)) is not None:
+                    if there != page:
+                        return f" Its page is in the pad as {name}, with changes made there:{use}"
+                    return f" Its page is in the pad as {name}:{use}"
+                version = await pad_files.put(session, chat, name, page, by)
         except PadError as exc:
             return f" Its page could not be put in the pad: {exc}"
-        return (
-            f" Its page is in the pad as {name}: pad_read and pad_edit it, and pass"
-            f' html="pad:{name}".'
+        older = (
+            f" (version {version}; pad_read diff={version - 1} shows what it replaced)"
+            if version > 1
+            else ""
         )
+        return f" Its page is in the pad as {name}{older}:{use}"
 
     async def current_manifest(ctx: ToolContext, chat: uuid.UUID) -> VideoAssets | None:
         async with scoped_session(maker, ctx.session) as session:
@@ -583,9 +592,16 @@ def build_video_make_handlers(
                 if found.rounds >= MAX_REVISIONS:
                     return (
                         f"Draft {found.id} has had its {MAX_REVISIONS} revisions. Don't revise"
-                        " it again: render it with make_video as it is, start a new draft from"
-                        ' the fixed page in the pad (check_video html="pad:<name>"), or use'
+                        " it again: render it with make_video as it is, fix its page in the pad"
+                        ' and start a new draft from it (check_video html="pad:<name>"), or use'
                         f' recipe="{nearest_recipe(page)}", and tell the owner which.'
+                    ) + await to_pad(
+                        ctx,
+                        chat,
+                        f"video-{str(found.id)[:8]}.html",
+                        page,
+                        "check_video, out of revisions",
+                        keep=True,
                     )
                 if replacing:
                     page = arguments["html"] if isinstance(arguments["html"], str) else ""
@@ -653,8 +669,11 @@ def build_video_make_handlers(
         left = MAX_REVISIONS - draft.rounds
         head = f"Draft {draft.id} stored ({left} revision{'s' if left != 1 else ''} left)."
         if mode == "recipe":
+            # One file per recipe, so trying recipes does not fill the pad: a new try is a
+            # new version of it.
+            recipe = re.sub(r"[^A-Za-z0-9._-]", "-", str(arguments.get("recipe")))[:40]
             head += await to_pad(
-                ctx, chat, draft.id, page, f"check_video, recipe {arguments.get('recipe')}"
+                ctx, chat, f"recipe-{recipe}.html", page, f"check_video, recipe {recipe}"
             )
         if with_track(page, manifest.manifest if manifest else None)[1]:
             head += (
@@ -696,7 +715,13 @@ def build_video_make_handlers(
                 " left, so make_video cannot render it. Fix the page in the pad and start a new"
                 " draft from it, never by typing the page out again, or use make_video"
                 f' recipe="{nearest_recipe(page)}".'
-                + await to_pad(ctx, chat, draft.id, page, "check_video, out of revisions")
+                + await to_pad(
+                    ctx,
+                    chat,
+                    f"video-{str(draft.id)[:8]}.html",
+                    page,
+                    "check_video, out of revisions",
+                )
             )
         elif errors:
             parts.append("Fix them with check_video draft_id + edits before taking stills.")
@@ -784,7 +809,14 @@ def build_video_make_handlers(
             " here."
             # Keyed by the video, so reading it again is a new version of one file, not
             # another file filling the pad.
-            + await to_pad(ctx, chat, row.id, page, f"read_video {str(row.id)[:8]}")
+            + await to_pad(
+                ctx,
+                chat,
+                f"video-{str(row.id)[:8]}.html",
+                page,
+                f"read_video {str(row.id)[:8]}",
+                keep=True,
+            )
             + (
                 f" For a {row.recipe} video, make_video recipe={row.recipe} with changed params"
                 " is simpler."

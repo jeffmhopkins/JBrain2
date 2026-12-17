@@ -16,7 +16,14 @@ from jbrain.agent.jmolt_night import jmolt_run_context
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.models.pad import MAX_FILES, MAX_HISTORY_BYTES, MAX_VERSIONS, PadError, PadRepo
+from jbrain.models.pad import (
+    MAX_CHAT_HISTORY_BYTES,
+    MAX_FILES,
+    MAX_HISTORY_BYTES,
+    MAX_VERSIONS,
+    PadError,
+    PadRepo,
+)
 from tests.conftest import docker_available
 from tests.integration.test_rls import database_url  # noqa: F401
 
@@ -235,3 +242,40 @@ async def test_history_is_trimmed_by_bytes_but_keeps_the_newest(
     assert kept[0].version == 10
     assert sum(e.size for e in kept) <= MAX_HISTORY_BYTES
     assert len(kept) == MAX_HISTORY_BYTES // size
+
+
+async def test_history_across_the_chat_is_trimmed_oldest_first(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner(maker)
+    chat = await _chat(maker, owner)
+    repo = PadRepo()
+    size = 900_000
+    async with scoped_session(maker, owner) as s:
+        for f in range(5):
+            for i in range(6):
+                await repo.put(s, chat, f"f{f}.txt", str(i) * size)
+        kept = [await repo.history(s, chat, f"f{f}.txt") for f in range(5)]
+        total = sum(e.size for history in kept for e in history)
+        newest = [history[0].version for history in kept]
+        first = await repo.history(s, chat, "f0.txt")
+    assert total <= MAX_CHAT_HISTORY_BYTES and newest == [6] * 5
+    # The oldest file's early versions went first.
+    assert min(e.version for e in first) > 1
+
+
+async def test_a_save_built_on_an_old_version_is_refused(maker: async_sessionmaker) -> None:
+    owner = await _owner(maker)
+    chat = await _chat(maker, owner)
+    repo = PadRepo()
+    async with scoped_session(maker, owner) as s:
+        await repo.put(s, chat, "a.md", "one")
+        await repo.put(s, chat, "a.md", "two")
+    with pytest.raises(PadError, match="is at version 2"):
+        async with scoped_session(maker, owner) as s:
+            await repo.put(s, chat, "a.md", "from v1", expect=1)
+    with pytest.raises(PadError, match="was deleted"):
+        async with scoped_session(maker, owner) as s:
+            await repo.put(s, chat, "gone.md", "x", expect=3)
+    async with scoped_session(maker, owner) as s:
+        assert await repo.put(s, chat, "a.md", "three", expect=2) == 3

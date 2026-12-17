@@ -27,10 +27,12 @@ MAX_FILE_BYTES = 1_000_000
 # Each save keeps the text it wrote as a numbered version, so an edit that went wrong is
 # undone by restoring one (owner 2026-12-17: "revisions control too"); the oldest past this go.
 MAX_VERSIONS = 20
-# What one chat's pad may hold in all, its files as they stand and each file's kept versions:
-# 24 files of 1 MB, each with 20 versions, would be half a gigabyte a chat.
+# What one chat's pad may hold: 24 files of 1 MB, each with 20 versions, would be half a
+# gigabyte a chat. The files as they stand are capped (a write past it is refused), and the
+# kept versions are trimmed oldest first, per file and across the chat, never refused.
 MAX_TOTAL_BYTES = 8_000_000
 MAX_HISTORY_BYTES = 6_000_000
+MAX_CHAT_HISTORY_BYTES = 24_000_000
 # The folder run_python puts earlier versions in (`versions/<name>@<n>`): never a file's name.
 RESERVED = frozenset({"versions"})
 # A plain file name: what run_python sees as a file in its working folder, so no folders,
@@ -122,13 +124,16 @@ class PadRepo:
             for name, content, updated, version in rows
         ]
 
-    async def get(self, session: AsyncSession, chat: uuid.UUID, name: str) -> str | None:
+    async def get(
+        self, session: AsyncSession, chat: uuid.UUID, name: str, *, lock: bool = False
+    ) -> str | None:
+        """With `lock`, the row stays locked to the transaction's end: a read that a save in
+        the same transaction builds on (an edit, an append) can't be overtaken in between."""
+        query = select(PadFile.content).where(
+            PadFile.agent_session_id == chat, PadFile.name == name
+        )
         return (
-            await session.execute(
-                select(PadFile.content).where(
-                    PadFile.agent_session_id == chat, PadFile.name == name
-                )
-            )
+            await session.execute(query.with_for_update() if lock else query)
         ).scalar_one_or_none()
 
     async def get_version(
@@ -163,10 +168,20 @@ class PadRepo:
         return {name: content for name, content in rows}
 
     async def put(
-        self, session: AsyncSession, chat: uuid.UUID, name: str, content: str, note: str = ""
+        self,
+        session: AsyncSession,
+        chat: uuid.UUID,
+        name: str,
+        content: str,
+        note: str = "",
+        *,
+        expect: int | None = None,
     ) -> int:
         """Create or replace one file, inside the pad's limits, and keep the text as its next
-        version. The version it is now at; a save that changes nothing makes no new one."""
+        version. The version it is now at; a save that changes nothing makes no new one.
+
+        `expect` is the version the new text was built from (0: the file did not exist):
+        a save over a file that moved on since is refused, not laid over what changed."""
         check_name(name)
         # Locked, so two saves to one file (a turn's edit, the owner's restore) can't both
         # read version N and both write N+1.
@@ -186,6 +201,11 @@ class PadRepo:
                 )
             )
         ).one_or_none()
+        if expect is not None and (old[1] if old is not None else 0) != expect:
+            now = f"is at version {old[1]}" if old is not None else "was deleted"
+            raise PadError(
+                f"{name} {now} since this run read it, so its result was not saved over that."
+            )
         if old is not None and old[0] == content:
             return old[1]
         version = old[1] + 1 if old is not None else 1
@@ -248,6 +268,44 @@ class PadRepo:
                     PadVersion.agent_session_id == chat,
                     PadVersion.name == name,
                     PadVersion.version <= cut,
+                )
+            )
+        await self._trim_chat_history(session, chat)
+
+    async def _trim_chat_history(self, session: AsyncSession, chat: uuid.UUID) -> None:
+        """Past MAX_CHAT_HISTORY_BYTES across the chat, its oldest versions go; each file's
+        newest (the file as it stands) always stays."""
+        rows = (
+            await session.execute(
+                select(
+                    PadVersion.name,
+                    PadVersion.version,
+                    func.octet_length(PadVersion.content),
+                    PadFile.version,
+                )
+                .join(
+                    PadFile,
+                    (PadFile.agent_session_id == PadVersion.agent_session_id)
+                    & (PadFile.name == PadVersion.name),
+                )
+                .where(PadVersion.agent_session_id == chat)
+                .order_by(PadVersion.created_at, PadVersion.version)
+            )
+        ).all()
+        total = sum(size for _, _, size, _ in rows)
+        drop: list[tuple[str, int]] = []
+        for name, version, size, current in rows:
+            if total <= MAX_CHAT_HISTORY_BYTES:
+                break
+            if version != current:
+                drop.append((name, version))
+                total -= size
+        for name, version in drop:
+            await session.execute(
+                delete(PadVersion).where(
+                    PadVersion.agent_session_id == chat,
+                    PadVersion.name == name,
+                    PadVersion.version == version,
                 )
             )
 

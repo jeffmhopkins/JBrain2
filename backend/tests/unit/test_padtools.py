@@ -290,6 +290,23 @@ async def test_run_python_with_the_pad_sends_its_files_and_saves_what_changed() 
     assert pad.files[CHAT] == {"video.html": "<div>1</div>\n", "s.py": "x"}
 
 
+async def test_a_file_changed_during_the_run_is_not_saved_over() -> None:
+    """The owner restored a version while the code ran: the run's result is refused, not laid
+    over the restore."""
+    pad = FakePad()
+    await pad.put(None, CHAT, "v.md", "one")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        pad.files[CHAT]["v.md"] = "restored"
+        pad.versions[(CHAT, "v.md")][2] = "restored"
+        return httpx.Response(200, json={"ok": True, "files": {"v.md": "from the run"}})
+
+    client = PySandboxClient("http://pysandbox:8000", transport=httpx.MockTransport(handler))
+    run = build_python_handlers(client, object(), pad)["run_python"]  # type: ignore[arg-type]
+    out = str(await run({"code": "...", "pad": True}, _ctx()))
+    assert "nothing was saved" in out and pad.files[CHAT]["v.md"] == "restored"
+
+
 async def test_run_python_without_the_pad_sends_no_files() -> None:
     seen: list[dict] = []
     run = build_python_handlers(_sandbox(seen, {"ok": True, "result": "2"}))["run_python"]
@@ -424,7 +441,9 @@ async def test_delete_takes_the_file_and_its_versions() -> None:
     tools = _tools(pad)
     await tools["pad_write"]({"name": "d.md", "content": "one"}, _ctx())
     await tools["pad_write"]({"name": "d.md", "content": "two"}, _ctx())
-    assert await tools["pad_delete"]({"name": "d.md"}, _ctx()) == "Deleted d.md and its versions."
+    assert (
+        str(await tools["pad_delete"]({"name": "d.md"}, _ctx())) == "Deleted d.md and its versions."
+    )
     assert "d.md" not in pad.files[CHAT] and (CHAT, "d.md") not in pad.versions
     assert "nothing was deleted" in await tools["pad_delete"]({"name": "d.md"}, _ctx())
     assert "this turn has none" in await tools["pad_delete"]({"name": "d.md"}, _ctx(None))

@@ -16,6 +16,7 @@ not this code, is the firewall.
 
 from __future__ import annotations
 
+import asyncio
 import difflib
 import re
 import uuid
@@ -323,9 +324,11 @@ def build_pad_handlers(
         if against is not None:
             if old is None:
                 return f"{name} has no version {against}; history=true lists the kept ones."
-            return ToolOutput(
-                diff_lines(f"{name} version {against}", this, old, text), result_brief="diff"
+            # Off the event loop: two 1 MB versions can keep difflib busy for seconds.
+            changes = await asyncio.to_thread(
+                diff_lines, f"{name} version {against}", this, old, text
             )
+            return ToolOutput(changes, result_brief="diff")
         needle = arguments.get("find")
         if isinstance(needle, str) and needle:
             return ToolOutput(find_lines(this, text, needle), result_brief=this)
@@ -346,7 +349,7 @@ def build_pad_handlers(
         try:
             name = check_name(arguments.get("name"))
             async with scoped_session(maker, ctx.session) as session:
-                old = await pad.get(session, chat, name) if append else None
+                old = await pad.get(session, chat, name, lock=True) if append else None
                 text = (old or "") + content
                 version = await pad.put(
                     session, chat, name, text, "pad_write, appended" if append else "pad_write"
@@ -369,7 +372,7 @@ def build_pad_handlers(
         try:
             name = check_name(arguments.get("name"))
             async with scoped_session(maker, ctx.session) as session:
-                text = await pad.get(session, chat, name)
+                text = await pad.get(session, chat, name, lock=True)
                 if text is None:
                     return f"The pad has no file {name}. pad_read with no name lists the files."
                 changed = apply_edits(text, edits)
@@ -394,7 +397,7 @@ def build_pad_handlers(
             result_brief=f"{name} · {len(edits)} edits",
         )
 
-    async def pad_delete(arguments: dict, ctx: ToolContext) -> str:
+    async def pad_delete(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
         chat = chat_of(ctx)
         if chat is None:
             return _NO_CHAT
@@ -406,7 +409,7 @@ def build_pad_handlers(
             gone = await pad.delete(session, chat, name)
         if not gone:
             return f"The pad has no file {name}; nothing was deleted."
-        return f"Deleted {name} and its versions."
+        return ToolOutput(f"Deleted {name} and its versions.", result_brief=f"{name} deleted")
 
     return {
         "pad_read": pad_read,

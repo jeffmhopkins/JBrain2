@@ -221,13 +221,16 @@ def build_python_handlers(
 
     async def load_pad(
         ctx: ToolContext, wanted: list[str]
-    ) -> tuple[uuid.UUID, dict[str, str], dict[str, str]] | str:
+    ) -> tuple[uuid.UUID, dict[str, str], dict[str, str], dict[str, int]] | str:
         chat = chat_of(ctx)
         if maker is None or chat is None or not has_pad(ctx):
             return "pad: true needs a chat with a pad; this one has none, so nothing ran."
         old: dict[str, str] = {}
         async with scoped_session(maker, ctx.session) as session:
             files = await pads.all(session, chat)
+            # The version each file was sent at: a save over one that moved on during the run
+            # (the owner restored or deleted it) is refused, not laid over the change.
+            base = {e.name: e.version for e in await pads.list(session, chat)}
             for ref in wanted:
                 match = _VERSION_REF.fullmatch(ref)
                 text = (
@@ -241,9 +244,9 @@ def build_python_handlers(
                         " history=true lists them), so nothing ran."
                     )
                 old[ref] = text
-        return chat, files, old
+        return chat, files, old, base
 
-    async def save_pad(ctx: ToolContext, chat: uuid.UUID, ran: Ran) -> str:
+    async def save_pad(ctx: ToolContext, chat: uuid.UUID, ran: Ran, base: dict[str, int]) -> str:
         if ran.files is None and ran.error:
             return "pad: the run failed before its files came back, so nothing was saved."
         if ran.files is None:
@@ -257,7 +260,9 @@ def build_python_handlers(
         try:
             async with scoped_session(maker, ctx.session) as session:  # type: ignore[arg-type]
                 for name, text in ran.files.items():
-                    await pads.put(session, chat, name, text, "run_python")
+                    await pads.put(
+                        session, chat, name, text, "run_python", expect=base.get(name, 0)
+                    )
                     saved.append(f"{name} ({line_count(text)} lines, {_size(len(text.encode()))})")
         except PadError as exc:
             # One transaction, so a refused file saves none of them: the run can be redone.
@@ -272,12 +277,13 @@ def build_python_handlers(
         chat: uuid.UUID | None = None
         files: dict[str, str] | None = None
         old: dict[str, str] = {}
+        base: dict[str, int] = {}
         # Asking for old versions is asking for the pad: they are read beside its files.
         if arguments.get("pad") is True or wanted:
             loaded = await load_pad(ctx, wanted)
             if isinstance(loaded, str):
                 return loaded
-            chat, files, old = loaded
+            chat, files, old, base = loaded
         try:
             ran = await sandbox.run(code, timeout_seconds=timeout, files=files, versions=old)
         except PySandboxError as exc:
@@ -299,7 +305,7 @@ def build_python_handlers(
         if chat is not None:
             # Saved even when the code failed partway: what it wrote before the error is
             # work, and the report names every file, so nothing changes unseen.
-            text += "\n" + await save_pad(ctx, chat, ran)
+            text += "\n" + await save_pad(ctx, chat, ran, base)
         return ToolOutput(
             text,
             view=run_view(ran, code, timeout),

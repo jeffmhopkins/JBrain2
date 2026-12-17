@@ -33,6 +33,8 @@ the model can act on.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import ctypes
 import json
 import os
 import re
@@ -76,6 +78,19 @@ MAX_CONCURRENT = int(os.environ.get("PYSANDBOX_MAX_CONCURRENT", "4"))
 QUEUE_TIMEOUT_SECONDS = 5.0
 
 app = FastAPI()
+
+
+def undumpable() -> bool:
+    """Make this server process undumpable, so a snippet (the same uid) cannot ptrace it or
+    write its /proc/<pid>/mem: the server holds every pad run's files in memory and the sweep
+    spares it. The flag is the server's alone; its children exec and get their own."""
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        return libc.prctl(4, 0, 0, 0, 0) == 0  # PR_SET_DUMPABLE, 0
+    except (OSError, AttributeError):
+        return False
+
+
 _slots = asyncio.Semaphore(MAX_CONCURRENT)
 
 
@@ -93,6 +108,8 @@ VERSION_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[0-9]{1,6}")
 # nothing an earlier one left behind, can read the files or rewrite them before they go
 # back. Off outside the container, where this uid is the developer's own.
 SWEEP = os.environ.get("PYSANDBOX_SWEEP") == "1"
+if SWEEP:
+    undumpable()
 PAD_QUEUE_TIMEOUT_SECONDS = 30.0
 _pad_lock = asyncio.Lock()
 MAX_PAD_FILES = 24
@@ -213,12 +230,9 @@ def _ancestors(pid: int, proc: str = "/proc") -> set[int]:
     return seen
 
 
-def sweep(proc: str = "/proc", kill=os.kill) -> int:  # type: ignore[no-untyped-def]
-    """SIGKILL every process of this uid but the server and its ancestors: what a run left
-    running, a healthcheck at worst (it is retried). How many it killed."""
-    keep = _ancestors(os.getpid(), proc)
+def _strays(proc: str, keep: set[int]) -> list[int]:
     uid = str(os.getuid())
-    killed = 0
+    found: list[int] = []
     for entry in os.listdir(proc):
         if not entry.isdigit() or int(entry) in keep:
             continue
@@ -228,12 +242,51 @@ def sweep(proc: str = "/proc", kill=os.kill) -> int:  # type: ignore[no-untyped-
             continue
         line = next((ln for ln in status.splitlines() if ln.startswith("Uid:")), "")
         if uid in line.split()[1:2]:
+            found.append(int(entry))
+    return found
+
+
+SWEEP_PASSES = 20
+
+
+def sweep(proc: str = "/proc", kill=os.kill) -> int:  # type: ignore[no-untyped-def]
+    """SIGKILL every process of this uid but the server and its ancestors: what a run left
+    running, a healthcheck at worst (it is retried). How many passes it took; the last finds
+    none.
+
+    One pass over a listing can be outrun by a process that keeps forking (each pid gone
+    before its kill lands, its child never listed), so it repeats until a scan comes back
+    empty. When the server is pid 1 or its only ancestor is (the container, CMD in exec form),
+    a pass is kill(-1): the kernel signals every process it may at once, under the task-list
+    lock, so a fork in flight cannot slip between listing and killing."""
+    keep = _ancestors(os.getpid(), proc)
+    at_once = keep <= {1, os.getpid()}
+    for passes in range(SWEEP_PASSES):
+        strays = _strays(proc, keep)
+        if not strays:
+            return passes
+        targets = [-1] if at_once else strays
+        for pid in targets:
             try:
-                kill(int(entry), signal.SIGKILL)
-                killed += 1
+                kill(pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
                 pass
-    return killed
+    return SWEEP_PASSES
+
+
+def _clear_tmp(keep: str) -> None:
+    """Everything else in the temp folder, before a pad run's files land: a folder an earlier
+    run left there is a place to stash what it read for a later run to print."""
+    root = tempfile.gettempdir()
+    for entry in os.listdir(root):
+        path = os.path.join(root, entry)
+        if path == keep:
+            continue
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            with contextlib.suppress(OSError):
+                os.unlink(path)
 
 
 def _refuse_files(files: dict[str, str] | None) -> str | None:
@@ -304,9 +357,10 @@ async def _execute(
 ) -> RunResponse:
     started = time.monotonic()
     pad = files is not None or bool(versions)
+    scratch = tempfile.mkdtemp(prefix="run-", dir=tempfile.gettempdir())
     if pad and SWEEP:
         sweep()
-    scratch = tempfile.mkdtemp(prefix="run-", dir=tempfile.gettempdir())
+        _clear_tmp(scratch)
     # Outside the scratch directory the child's filesystem guard confines the code to, so a
     # snippet cannot overwrite the envelope that reports on it.
     result_path = f"{scratch}.json"

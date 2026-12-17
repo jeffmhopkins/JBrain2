@@ -6,7 +6,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from jbrain.models.pad import MAX_VERSIONS, PadEntry, check_name, check_put, line_count
+from jbrain.models.pad import MAX_VERSIONS, PadEntry, PadError, check_name, check_put, line_count
 
 
 class FakePad:
@@ -24,7 +24,9 @@ class FakePad:
             for n, t in sorted(self.files.get(chat, {}).items())
         ]
 
-    async def get(self, _s: object, chat: uuid.UUID, name: str) -> str | None:
+    async def get(
+        self, _s: object, chat: uuid.UUID, name: str, *, lock: bool = False
+    ) -> str | None:
         return self.files.get(chat, {}).get(name)
 
     async def all(self, _s: object, chat: uuid.UUID) -> dict[str, str]:
@@ -44,10 +46,21 @@ class FakePad:
         ]
 
     async def put(
-        self, _s: object, chat: uuid.UUID, name: str, content: str, note: str = ""
+        self,
+        _s: object,
+        chat: uuid.UUID,
+        name: str,
+        content: str,
+        note: str = "",
+        *,
+        expect: int | None = None,
     ) -> int:
         check_name(name)
         mine = self.files.setdefault(chat, {})
+        if expect is not None:
+            now = max(self.versions.get((chat, name), {1: ""})) if name in mine else 0
+            if now != expect:
+                raise PadError(f"{name} moved on since this run read it, so it was not saved.")
         check_put(name, content, {n: len(t.encode()) for n, t in mine.items()})
         kept = self.versions.setdefault((chat, name), {})
         latest = max(kept, default=0)

@@ -572,8 +572,11 @@ async def test_a_recipe_becomes_a_draft_for_hand_tuning(recipe_calls: list) -> N
     assert rig.blobs.data[draft.html_sha256].decode() == PAGE
     assert recipe_calls[0]["size"] == (1080, 1080)
     assert "Lint is clean." in out
-    name = f"video-{str(draft.id)[:8]}.html"
+    name = "recipe-slideshow.html"
     assert rig.pad.files[CHAT][name] == PAGE and f'html="pad:{name}"' in out
+    # Trying the recipe again is a version of the same file, not another file.
+    await rig.call("check_video", {"recipe": "slideshow", "aspect": "square"})
+    assert list(rig.pad.files[CHAT]) == [name]
     bad = await rig.call("check_video", {"recipe": "slideshow", "params": {"bad": 1}})
     assert bad.startswith("bad is not")
 
@@ -644,9 +647,12 @@ async def test_read_video_gives_an_outline_and_a_fresh_draft_never_the_page() ->
     # The page is not poured into the context, but it is in the pad to read and edit.
     name = f"video-{str(row.id)[:8]}.html"
     assert rig.pad.files[CHAT][name] == PAGE
-    # Reading it again is the same file, not another one filling the pad.
-    await rig.call("read_video", {"video_id": str(row.id)[:8]})
-    assert list(rig.pad.files[CHAT]) == [name]
+    # Reading it again is the same file, not another one filling the pad, and fixes made
+    # there are kept, not laid over by the rendered page.
+    rig.pad.files[CHAT][name] = PAGE + "<!-- fixed -->"
+    again = await rig.call("read_video", {"video_id": str(row.id)[:8]})
+    assert list(rig.pad.files[CHAT]) == [name] and "with changes made there" in again
+    assert rig.pad.files[CHAT][name].endswith("<!-- fixed -->")
 
 
 async def test_read_video_keeps_to_this_chat() -> None:
