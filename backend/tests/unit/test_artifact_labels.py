@@ -333,3 +333,81 @@ async def test_a_label_the_chat_can_no_longer_read_is_refused_cleanly() -> None:
     labels.set = conflict  # type: ignore[method-assign]
     out = await _handlers(labels)["name_artifact"]({"artifact": IMG_A, "name": "n"}, _ctx())
     assert "can no longer read" in out
+
+
+PLAN = "eeeeeeee-5555-4555-8555-555555555555"
+
+
+def _plan_turns() -> list[TurnRecord]:
+    def card(status: str, **extra: Any) -> dict[str, Any]:
+        return _view("plan_card", plan_id=PLAN, title="Fox study", status=status, **extra)
+
+    return [
+        TurnRecord(role="assistant", content="", tools=[_view("generated_image", image_id="i0")]),
+        # A draft does no work: what its turn shows is not the plan's.
+        TurnRecord(
+            role="assistant",
+            content="",
+            tools=[card("not_approved"), _view("generated_image", image_id="draft")],
+        ),
+        # Made before the step wrote the plan, in the same turn: still the step's work.
+        TurnRecord(
+            role="assistant",
+            content="",
+            tools=[
+                _view("generated_image", image_id="i1"),
+                _view("markdown_document", title="Den notes", markdown="x"),
+                card("in_work"),
+            ],
+        ),
+        # A turn that wrote no plan made nothing for one; a re-shown thing keeps its plan.
+        TurnRecord(
+            role="assistant",
+            content="",
+            tools=[
+                _view("generated_image", image_id="i1"),
+                _view("generated_image", image_id="chat"),
+            ],
+        ),
+    ]
+
+
+def test_the_fold_shelves_a_plan_and_ties_its_steps_work_to_it() -> None:
+    by = {a.key: a for a in chat_artifacts(_plan_turns())}
+    assert by[f"plan:{PLAN}"] == ChatArtifact(f"plan:{PLAN}", "plan", "Fox study", "made")
+    assert by["img:i1"].plan == f"plan:{PLAN}"
+    assert by["doc:Den notes"].plan == f"plan:{PLAN}"
+    assert [by[k].plan for k in ("img:i0", "img:draft", "img:chat")] == ["", "", ""]
+    assert "· made for plan:" in describe(by["img:i1"], "img:i1", None)
+
+
+def test_a_markdown_plan_is_titled_by_its_heading() -> None:
+    turns = [
+        TurnRecord(
+            role="assistant",
+            content="",
+            tools=[_view("plan_card", plan_id="p0", body="# Old way\n- [ ] a", status="approved")],
+        )
+    ]
+    assert chat_artifacts(turns)[0].title == "Old way"
+
+
+async def test_find_lists_one_plans_work() -> None:
+    async def no_image(ctx: SessionContext, ref: str) -> ChatArtifact | None:
+        return None
+
+    h = build_artifact_label_handlers(
+        FakeLabels(),  # type: ignore[arg-type]
+        FakeTranscript(_plan_turns()),  # type: ignore[arg-type]
+        no_image,
+    )
+    plans = await h["find_artifacts"]({"kind": "plan"}, _ctx())
+    assert f"- plan:{PLAN} · plan (Fox study)" in plans
+    work = await h["find_artifacts"]({"plan": "eeeeeeee"}, _ctx())
+    assert work.startswith("2 of 2 artifacts")
+    assert "img:i1" in work and "doc:Den notes" in work and "img:chat" not in work
+    assert "no plan" in await h["find_artifacts"]({"plan": "plan:nope"}, _ctx())
+    none = await h["find_artifacts"]({"plan": PLAN, "query": "zebra"}, _ctx())
+    assert none.endswith(
+        f"matching 'zebra' made for plan:{PLAN} in this chat (2 artifacts in all)."
+    )

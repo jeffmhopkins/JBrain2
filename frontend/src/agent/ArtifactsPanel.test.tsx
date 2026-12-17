@@ -199,6 +199,80 @@ describe("ArtifactsPanel", () => {
     expect(screen.getByLabelText("Artifacts")).toBeInTheDocument();
   });
 
+  it("opens a plan live, with what its steps made, and goes back to it", async () => {
+    const plan = {
+      view: "plan_card",
+      surface: "inline" as const,
+      data: {
+        session_id: "s1",
+        plan_id: "p1",
+        title: "Fox study",
+        status: "in_work",
+        body: "",
+        tasks: [
+          { id: "1", title: "Read up", status: "done" as const },
+          { id: "2", title: "Write it up", status: "todo" as const },
+        ],
+        results: [{ task_id: "1", note: "Foxes cache food." }],
+      },
+      refs: [],
+    };
+    const getPlan = vi.spyOn(api, "getPlan").mockResolvedValue({
+      plan_id: "p1",
+      session_id: "s1",
+      title: "Fox study",
+      tasks: plan.data.tasks,
+      body: "",
+      status: "in_work",
+      updated_at: "2026-12-16T00:00:00Z",
+      results: plan.data.results,
+      continuation_due_at: null,
+      awaiting_owner: false,
+      continuations_used: 1,
+      max_continuations: 20,
+      background: false,
+      chain_tokens: 0,
+      max_chain_tokens: 3_000_000,
+      chain_started_at: null,
+      max_chain_seconds: 10_800,
+      budget_spent: false,
+    });
+    const turns = [
+      ...messages,
+      {
+        ...streamingAssistant(),
+        streaming: false,
+        views: [
+          {
+            view: "deep_research_report",
+            surface: "inline" as const,
+            data: { question: "Fox dens", report_md: "Dens." },
+            refs: [],
+          },
+          plan,
+        ],
+      },
+    ];
+    render(<ArtifactsPanel messages={turns} onClose={vi.fn()} />);
+    const tile = screen.getByRole("button", { name: /^Fox study · plan · 1\/2/ });
+    // On the shelf, the plan's report says whose it is; the chat's own report doesn't.
+    expect(screen.getByRole("button", { name: /^Fox dens .*made for a plan/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Why foxes\? · report · made in this chat$/ }),
+    ).toBeInTheDocument();
+    fireEvent.click(tile);
+    // The live plan card reads the plan itself.
+    await waitFor(() => expect(getPlan).toHaveBeenCalledWith("p1"));
+    expect(screen.getByText("Made for this plan · 1")).toBeInTheDocument();
+    const work = document.querySelector(".art-plan-work") as HTMLElement;
+    expect(within(work).queryByText("Why foxes?")).toBeNull();
+    fireEvent.click(within(work).getByText("Fox dens"));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the plan" }));
+    expect(screen.getByText("Made for this plan · 1")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
+    expect(screen.getByLabelText("Artifacts")).toBeInTheDocument();
+  });
+
   it("opens a document in full, with share, download and copy", () => {
     const doc = [
       {

@@ -582,6 +582,7 @@ export function FullBrainSurface({
             sessionId={fb.active?.id}
             onClose={() => setPanel("none")}
             shown={panel === "artifacts"}
+            onPlanChanged={fb.reloadSessions}
           />
         )}
       </aside>

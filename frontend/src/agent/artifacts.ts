@@ -8,7 +8,7 @@
 import type { TranscriptMessage } from "./transcript";
 import type { ViewPayload } from "./types";
 
-export type ArtifactKind = "image" | "audio" | "video" | "report" | "document" | "file";
+export type ArtifactKind = "image" | "audio" | "video" | "report" | "document" | "plan" | "file";
 
 export type Artifact =
   // A still the chat shows: jerv's render/edit/canvas/rendered page, or an owner upload.
@@ -27,6 +27,8 @@ export type Artifact =
       width?: number;
       height?: number;
       attachmentId?: string;
+      /** The plan whose step made it (`plan:<id>`), so the plan's tile lists its work. */
+      plan?: string;
     }
   // A view the dock re-renders through the tool-view registry when tapped: a music track
   // (its own player), a rendered video, a research report, a video analysis, a set of crops.
@@ -39,6 +41,7 @@ export type Artifact =
       title: string;
       view: ViewPayload;
       mine?: boolean;
+      plan?: string;
     }
   // An owner upload the browser plays or opens natively.
   | {
@@ -74,6 +77,48 @@ const IMAGE_ORIGIN: Record<string, string> = {
 // The tile's tag for a still that is more than a picture: a page laid out over one (a
 // caption, a stat panel) looks like its source photo in a thumbnail without it.
 const IMAGE_TAG: Record<string, string> = { html: "page", canvas: "canvas" };
+
+const PLAN_HEADING = /^\s*#{1,6}\s+(.*)$/m;
+
+function planTitle(d: Record<string, unknown>): string {
+  const heading = str(d.body).match(PLAN_HEADING)?.[1] ?? "";
+  return firstLine(str(d.title)) || firstLine(heading) || "Plan";
+}
+
+/** A plan's tasks done of all, from the plan write the chat holds (sub-tasks count apart
+ * from their parent, as the card ticks them); null for a Markdown plan from before tasks. */
+export function planProgress(a: Artifact): { done: number; total: number } | null {
+  if (!("view" in a) || a.view.view !== "plan_card" || !Array.isArray(a.view.data.tasks))
+    return null;
+  let done = 0;
+  let total = 0;
+  const count = (t: unknown) => {
+    if (!t || typeof t !== "object") return;
+    const status = (t as { status?: unknown }).status;
+    total += 1;
+    if (status === "done" || status === "skipped") done += 1;
+  };
+  for (const t of a.view.data.tasks as unknown[]) {
+    const subs = (t as { subtasks?: unknown })?.subtasks;
+    if (Array.isArray(subs) && subs.length > 0) subs.forEach(count);
+    else count(t);
+  }
+  return { done, total };
+}
+
+/** The plan a turn worked, as `plan:<id>`: the last plan its tools wrote that was past its
+ * draft. A plan's step always writes it (a task ticked, a note, a progress line), so what
+ * that turn made was made for the plan; a draft turn does no work, and a turn that wrote
+ * no plan made nothing for one, however long a plan stays open around it. */
+function turnPlan(views: readonly ViewPayload[]): string | undefined {
+  for (let j = views.length - 1; j >= 0; j--) {
+    const v = views[j];
+    if (v?.view !== "plan_card") continue;
+    const id = str(v.data.plan_id);
+    if (id && str(v.data.status) !== "not_approved") return `plan:${id}`;
+  }
+  return undefined;
+}
 
 function fromView(v: ViewPayload): Artifact | null {
   const d = v.data;
@@ -151,6 +196,11 @@ function fromView(v: ViewPayload): Artifact | null {
         view: v,
       };
     }
+    case "plan_card": {
+      const id = str(d.plan_id);
+      if (!id) return null;
+      return { key: `plan:${id}`, kind: "plan", origin: "made", title: planTitle(d), view: v };
+    }
     case "image_set": {
       const id = str(d.source_id);
       const crops = Array.isArray(d.crops) ? d.crops.length : 0;
@@ -199,17 +249,23 @@ function fromUpload(a: {
 export function collectArtifacts(messages: readonly TranscriptMessage[]): Artifact[] {
   const seen = new Set<string>();
   const out: Artifact[] = [];
-  const add = (a: Artifact | null) => {
-    if (!a || seen.has(a.key)) return;
+  // The plan each made thing was made for. A thing shown again later (a canvas re-shown by
+  // an unrelated turn) keeps the plan its plan-step appearance gave it.
+  const planOf = new Map<string, string>();
+  const add = (a: Artifact | null, plan?: string) => {
+    if (!a) return;
+    if (plan && a.kind !== "plan" && !planOf.has(a.key)) planOf.set(a.key, plan);
+    if (seen.has(a.key)) return;
     seen.add(a.key);
     out.push(a);
   };
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (!m) continue;
+    const plan = turnPlan(m.views);
     for (let j = m.views.length - 1; j >= 0; j--) {
       const v = m.views[j];
-      if (v) add(fromView(v));
+      if (v) add(fromView(v), plan);
     }
     const atts = m.attachments ?? [];
     for (let j = atts.length - 1; j >= 0; j--) {
@@ -223,12 +279,19 @@ export function collectArtifacts(messages: readonly TranscriptMessage[]): Artifa
   return out.flatMap((a): Artifact[] => {
     if (a.origin === "upload" && a.kind === "video" && seen.has(`video:${a.attachmentId}`))
       return [];
-    if ("view" in a && a.view.view === "video_analysis") {
-      const id = str(a.view.data.attachment_id);
-      if (id && uploads.has(id)) return [{ ...a, mine: true }];
+    const plan = planOf.get(a.key);
+    const withPlan = plan && a.origin === "made" ? { ...a, plan } : a;
+    if ("view" in withPlan && withPlan.view.view === "video_analysis") {
+      const id = str(withPlan.view.data.attachment_id);
+      if (id && uploads.has(id)) return [{ ...withPlan, mine: true }];
     }
-    return [a];
+    return [withPlan];
   });
+}
+
+/** What a plan's steps made, in the shelf's order. */
+export function planWork(artifacts: readonly Artifact[], planKey: string): Artifact[] {
+  return artifacts.filter((a) => "plan" in a && a.plan === planKey);
 }
 
 /** The owner sent this: an upload, or the analysis that stands in for one. */
