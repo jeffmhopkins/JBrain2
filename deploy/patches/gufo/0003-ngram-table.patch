@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 17 Dec 2026 20:37:32 +0000
-Subject: [PATCH] feat(qwen4): --ngram-table takes the n-gram table from
+Subject: [PATCH 3/3] feat(qwen4): --ngram-table takes the n-gram table from
  another GGUF
 
 The trunk still binds and checks its own table; the named file's
@@ -13,7 +13,7 @@ entries made with one table never restore under another.
  src/families/qwen/qwen4exp_engine/drivers.cpp |  11 +-
  src/families/qwen/qwen4exp_engine/engine.cpp  |   7 +-
  src/families/qwen/qwen4exp_engine/engine.hpp  |   4 +
- src/families/qwen/qwen4exp_engine/runner.cpp  |  25 ++++
+ src/families/qwen/qwen4exp_engine/runner.cpp  |  31 +++-
  .../qwen/qwen4exp_engine/weight_source.cpp    |  44 +++++-
  .../qwen/qwen4exp_engine/weight_source.hpp    |  11 +-
  src/families/qwen/qwen4exp_model/weights.cpp  |  35 +++--
@@ -21,7 +21,7 @@ entries made with one table never restore under another.
  src/models/qwen4_35b_a3b/extension.json       |  13 ++
  tests/families/qwen/qwen4exp/CMakeLists.txt   |   8 ++
  .../qwen/qwen4exp/ngram_table_option_test.cpp | 133 ++++++++++++++++++
- 11 files changed, 278 insertions(+), 20 deletions(-)
+ 11 files changed, 282 insertions(+), 22 deletions(-)
  create mode 100644 tests/families/qwen/qwen4exp/ngram_table_option_test.cpp
 
 diff --git a/src/families/qwen/qwen4exp_engine/drivers.cpp b/src/families/qwen/qwen4exp_engine/drivers.cpp
@@ -106,10 +106,10 @@ index e42feb88..ae5da9a4 100644
  
  class Session;
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index d980d48c..21e436f2 100644
+index 673ce179..2642a6a7 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
-@@ -1121,6 +1121,13 @@ namespace {
+@@ -1124,6 +1124,13 @@ namespace {
  
  using Fingerprints = Qwen4expCacheIdentities;
  
@@ -123,7 +123,7 @@ index d980d48c..21e436f2 100644
  /// What the GGUF and non-GGUF entry points share once the artifact's native
  /// context and draft path are known. `fingerprints` fills the disk cache
  /// identities the options leave empty, after the model has loaded.
-@@ -1162,6 +1169,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1165,6 +1172,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
      }
      shared_state_tokens = static_cast<std::size_t>(*tokens);
    }
@@ -131,7 +131,7 @@ index d980d48c..21e436f2 100644
    const bool use_mtp =
        options.speculative.backend == ext::TextSpeculativeBackend::kMtp;
    const bool use_dflash =
-@@ -1200,6 +1208,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1203,6 +1211,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
            .traits = &traits,
            .ops = &ops,
            .tp_communicator = std::move(tp_communicator),
@@ -139,12 +139,19 @@ index d980d48c..21e436f2 100644
        },
        std::move(stages), std::move(weights), &load_error);
    if (!model) {
-@@ -1332,6 +1341,22 @@ std::shared_ptr<ext::TextModelRunner> CreateGgufRunner(
-     if (model_fingerprint->empty()) {
+@@ -1352,9 +1361,27 @@ std::shared_ptr<ext::TextModelRunner> CreateGgufRunner(
+                                      std::string* fingerprint_error) {
+     std::string* model_fingerprint = &ids->model;
+     std::string* draft_fingerprint = &ids->draft;
+-    if (model_fingerprint->empty()) {
++    {
        try {
-         *model_fingerprint = core::GgufIdentityHex(*reader);
+-        *model_fingerprint = core::GgufIdentityHex(*reader);
++        if (model_fingerprint->empty())
++          *model_fingerprint = core::GgufIdentityHex(*reader);
 +        // Another n-gram table gives other tokens: cache entries made with
-+        // one table must never restore under the other.
++        // one table must never restore under the other, so the table folds
++        // into a given fingerprint too.
 +        const std::string table = NgramTablePath(options.provider_options);
 +        if (!table.empty()) {
 +          std::string open_error;
@@ -536,3 +543,6 @@ index 00000000..edf67654
 +  OpensBesideTheTrunk();
 +  return 0;
 +}
+-- 
+2.43.0
+

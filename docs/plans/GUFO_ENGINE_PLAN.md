@@ -330,8 +330,12 @@ patches. Where the build differs from §3:
 - P1's `--shared-state-tokens` is a provider option of the Qwen4 extension (`extension.json`) that
   sets a new `shared_state_cap_bytes` field on the runner's resource claim, not a Rust CLI flag; the
   server's fit check then refuses a cap that does not fit beside the sessions' fixed state.
-- P2 drops the per-session vision term only when the cap is set. A full pool fails an image request
-  with the retryable `memory_pressure` error instead of queueing inside Gufo; the caller retries.
+- P2 drops the per-session vision term only when the cap is set, and only then do images charge
+  the pool (Gufo's automatic shared fit, without the flag, still reserves image rows up front). A
+  full pool fails an image request with the retryable `memory_pressure` error instead of queueing
+  inside Gufo; one larger than the whole pool is refused as permanent. Admission still counts
+  only K/V, so a lone request whose K/V fills the pool can be told to retry an image no retry will
+  fit: G2's client bounds its retries rather than looping.
 - P3's `--ngram-table` is accepted by `serve`, `bench` and `prompt`, and folds the table's identity
   into the disk-cache fingerprint as planned.
 P4 (`0004-kv-q8.patch`) and the on-box exit checks are still to come.

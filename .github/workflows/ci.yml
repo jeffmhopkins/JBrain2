@@ -665,11 +665,6 @@ jobs:
       - if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.full == 'true'
         run: npm run build
 
-  # Documentation freshness — enforces docs/DOC_LIFECYCLE.md: no stale migration
-  # counters in prose, no shipped plan still labeled active, every doc carries a
-  # freshness header, every directory index names its folder. Pure bash/grep/awk
-  # over docs/ — no deps to install, so it always runs (fast, and a code change can
-  # still leave a doc stale). Errors fail; warnings don't.
   # The Gufo engine image applies carried patches to a pinned upstream commit
   # (docs/plans/GUFO_ENGINE_PLAN.md G1) and is built only on the box, so this is the one place
   # a patch that stopped applying shows up before the owner's Ops -> Update does. It needs
@@ -678,8 +673,13 @@ jobs:
     needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 10  # a blobless clone and a few patches
+    # It clones untrusted upstream code: no write token in reach of it.
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - if: needs.changes.outputs.gufo == 'true' || needs.changes.outputs.full == 'true'
         run: |
           set -euo pipefail
@@ -688,6 +688,11 @@ jobs:
           git -C "$RUNNER_TEMP/gufo" checkout --detach "$(tr -d '[:space:]' < deploy/patches/gufo/PIN)"
           bash deploy/patches/gufo/apply-gufo-patches.sh "$RUNNER_TEMP/gufo"
 
+  # Documentation freshness — enforces docs/DOC_LIFECYCLE.md: no stale migration
+  # counters in prose, no shipped plan still labeled active, every doc carries a
+  # freshness header, every directory index names its folder. Pure bash/grep/awk
+  # over docs/ — no deps to install, so it always runs (fast, and a code change can
+  # still leave a doc stale). Errors fail; warnings don't.
   docs:
     runs-on: ubuntu-latest
     timeout-minutes: 5  # ~10s observed

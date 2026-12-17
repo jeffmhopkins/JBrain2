@@ -55,12 +55,15 @@ def test_the_gateway_is_the_other_engines_gateway() -> None:
 
 
 def test_the_binary_cache_is_gufos_own_and_checked_against_the_flake() -> None:
-    """Trusting a binary cache is the one trust decision the Nix build adds (§2); the key is
-    pinned here and the build refuses a flake that no longer names it."""
-    assert _arg("GUFO_CACHE") == "https://gufo.cachix.org"
-    assert _arg("GUFO_CACHE_KEY").startswith("gufo.cachix.org-1:")
+    """Trusting a binary cache is the one trust decision the Nix build adds (§2). The cache and
+    key are constants, never build args: they are written into nix.conf, where an arg carrying
+    a newline could add `require-sigs = false`. The build refuses a flake that no longer names
+    the key, matched as a whole line."""
     text = _DOCKERFILE.read_text()
-    assert 'grep -Fq "${GUFO_CACHE_KEY}" /src/gufo/flake.nix' in text
+    assert not re.search(r"^ARG GUFO_CACHE", text, re.M)
+    assert "GUFO_CACHE=https://gufo.cachix.org " in text
+    assert re.search(r"GUFO_CACHE_KEY=gufo\.cachix\.org-1:[A-Za-z0-9+/]{43}=$", text, re.M)
+    assert 'grep -Fqx "      \\"${GUFO_CACHE_KEY}\\"" /src/gufo/flake.nix' in text
 
 
 def test_the_image_runs_the_hip_free_tests_and_checks_the_patched_rocm() -> None:

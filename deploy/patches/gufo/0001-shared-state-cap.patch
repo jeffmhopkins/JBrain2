@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 17 Dec 2026 20:35:35 +0000
-Subject: [PATCH] feat(qwen4): --shared-state-tokens fixes the sessions' shared
- K/V pool
+Subject: [PATCH 1/3] feat(qwen4): --shared-state-tokens fixes the sessions'
+ shared K/V pool
 
 The sessions share an operator-sized pool of demand-mapped state even when
 all of them would fit at full context, refused below one full context or
@@ -10,14 +10,14 @@ when every session's fixed state plus the pool exceeds free memory. Wide
 copy verification narrows to leave room for it.
 ---
  src/ext/text.hpp                             |  6 ++
- src/families/qwen/qwen4exp_engine/runner.cpp | 43 ++++++++-
+ src/families/qwen/qwen4exp_engine/runner.cpp | 64 ++++++++++++-
  src/models/qwen4_35b_a3b/extension.json      | 11 +++
  src/runtime/mem/account.cpp                  | 48 ++++++++++
  src/runtime/mem/account.hpp                  | 18 ++++
  src/serving/text/text_model_runner.cpp       | 37 ++++++--
  tests/runtime/mem/CMakeLists.txt             |  5 +
  tests/runtime/mem/shared_cap_test.cpp        | 96 ++++++++++++++++++++
- 8 files changed, 251 insertions(+), 13 deletions(-)
+ 8 files changed, 270 insertions(+), 15 deletions(-)
  create mode 100644 tests/runtime/mem/shared_cap_test.cpp
 
 diff --git a/src/ext/text.hpp b/src/ext/text.hpp
@@ -38,7 +38,7 @@ index 52d5ebdc..a87ffef5 100644
  
  /// The automatic RAM prompt-cache budget the claim allows for `sessions`:
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index dfdca836..b0a5d841 100644
+index dfdca836..95378c33 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
 @@ -24,6 +24,7 @@
@@ -125,7 +125,38 @@ index dfdca836..b0a5d841 100644
    const bool use_mtp =
        options.speculative.backend == ext::TextSpeculativeBackend::kMtp;
    const bool use_dflash =
-@@ -1246,6 +1282,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1229,11 +1265,28 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+                           : gufo::core::SessionMode::kAutoregressive;
+     const std::uint64_t sessions =
+         std::max<std::size_t>(1, options.session_count);
+-    const std::uint64_t per_session = model->SessionBytes(mode, max_context);
+-    const std::uint64_t claimed =
++    // Under --shared-state-tokens the sessions hold their fixed state plus
++    // one shared cap, which may be more than every session at full context.
++    const std::uint64_t whole = model->SessionBytes(mode, max_context);
++    const std::uint64_t demand =
++        shared_state_tokens != 0
++            ? std::min<std::uint64_t>(
++                  whole, model->DemandMappedBytes(mode, max_context))
++            : 0;
++    const std::uint64_t per_session = whole - demand;
++    const std::uint64_t shared =
++        shared_state_tokens != 0
++            ? gufo::mem::SharedStateCapBytes(demand, shared_state_tokens,
++                                             max_context)
++            : 0;
++    const std::uint64_t held =
+         per_session > std::numeric_limits<std::uint64_t>::max() / sessions
+             ? std::numeric_limits<std::uint64_t>::max()
+             : per_session * sessions;
++    const std::uint64_t claimed =
++        held > std::numeric_limits<std::uint64_t>::max() - shared
++            ? std::numeric_limits<std::uint64_t>::max()
++            : held + shared;
+     const std::uint64_t fixed =
+         gufo::mem::HostFreeFloorBytes() + model->DeferredScratchBytes();
+     model->PlaceNgramTable(claimed > std::numeric_limits<std::uint64_t>::max() -
+@@ -1246,6 +1299,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
        std::move(model), max_context, use_mtp,
        options.speculative.max_draft_tokens, runner_ids.model, runner_ids.draft,
        runner_ids.model_scheme, runner_ids.draft_scheme);
@@ -412,3 +443,6 @@ index 00000000..09e47e7e
 +  std::puts("shared_cap_test: ok");
 +  return 0;
 +}
+-- 
+2.43.0
+

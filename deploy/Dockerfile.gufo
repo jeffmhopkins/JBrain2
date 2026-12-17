@@ -34,9 +34,10 @@ ARG GUFO_EXTENSIONS=qwen4_35b_a3b
 # The binary cache Gufo's flake names in its nixConfig. ROCm 10.1 comes from Gufo's own nixpkgs
 # fork, and building it from source would take hours; trusting this cache and key is the price
 # (GUFO_ENGINE_PLAN.md §2). The key is copied from the flake at the pin; a key the flake no
-# longer names makes the substitution fail rather than trust something new.
-ARG GUFO_CACHE=https://gufo.cachix.org
-ARG GUFO_CACHE_KEY=gufo.cachix.org-1:rfZe3n4lHINgyoACKzs5EthIZmBNvEyCCtufUpth0PE=
+# longer names makes the build fail rather than trust something new. Both are constants, not
+# build args: they land in nix.conf, where an arg could add lines that switch signing off.
+ENV GUFO_CACHE=https://gufo.cachix.org \
+    GUFO_CACHE_KEY=gufo.cachix.org-1:rfZe3n4lHINgyoACKzs5EthIZmBNvEyCCtufUpth0PE=
 # The ONE upstream clone source; CI's apply check reads it from here too.
 ARG GUFO_REPO=https://github.com/gufo-org/gufo
 COPY deploy/patches/gufo/ /jbrain/patches/
@@ -54,9 +55,11 @@ RUN set -eux; \
     pin="${GUFO_COMMIT:-$(tr -d '[:space:]' < /jbrain/patches/PIN)}"; \
     printf '%s' "$pin" | grep -Eq '^[0-9a-f]{40}$' \
         || { echo "FATAL: GUFO_COMMIT must be a full 40-char commit SHA, got '$pin'"; exit 1; }; \
-    git clone --filter=blob:none "${GUFO_REPO}" /src/gufo; \
+    # A full clone: Nix's git+file fetcher (getFlake) may refuse a partial clone's
+    # extensions.partialclone.
+    git clone "${GUFO_REPO}" /src/gufo; \
     git -C /src/gufo checkout --detach "$pin"; \
-    grep -Fq "${GUFO_CACHE_KEY}" /src/gufo/flake.nix \
+    grep -Fqx "      \"${GUFO_CACHE_KEY}\"" /src/gufo/flake.nix \
         || { echo "FATAL: Gufo's flake at $pin no longer names the cache key ${GUFO_CACHE_KEY}"; exit 1; }; \
     bash /jbrain/patches/apply-gufo-patches.sh /src/gufo /jbrain/patches
 
