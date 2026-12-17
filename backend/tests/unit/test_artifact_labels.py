@@ -121,10 +121,15 @@ def test_a_recording_of_narration_lines_is_one_audio_artifact() -> None:
                     lines=[{"name": "n2.wav", "text": "Then.\nmore"}, {"name": "n3.wav"}],
                 ),
                 _view("narration_lines", manifest_id="m-c", lines=[{}, {}, {}]),
+                _view("narration_lines", manifest_id="m-d", lines=[{"text": "\n  Hi"}]),
+                _view("narration_lines", manifest_id="m-e", lines=[{"text": "\n  Hi"}, 3]),
             ],
         )
     ]
+    # The panel's titles for the same payloads (artifacts.test.ts).
     assert [(a.key, a.kind, a.title) for a in chat_artifacts(turns)] == [
+        ("narr:m-e", "audio", "2 narration lines · Hi"),
+        ("narr:m-d", "audio", "Narration"),
         ("narr:m-c", "audio", "3 narration lines"),
         ("narr:m-b", "audio", "2 narration lines · Then."),
         ("narr:m-a", "audio", "Once upon a time."),

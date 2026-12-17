@@ -59,12 +59,16 @@ describe("collectArtifacts", () => {
           lines: [{ name: "n2.wav", text: "Then.\nmore" }, { name: "n3.wav" }],
         }),
         view("narration_lines", { manifest_id: "m-c", lines: [{}, {}, {}] }),
+        view("narration_lines", { manifest_id: "m-d", lines: [{ text: "\n  Hi" }] }),
+        view("narration_lines", { manifest_id: "m-e", lines: [{ text: "\n  Hi" }, 3] }),
         view("narration_lines", { manifest_id: "m-d", lines: [] }),
         view("narration_lines", { lines: [{ text: "x" }] }),
       ),
     ]);
     // The same keys and titles as the backend's fold (test_artifact_labels).
     expect(got.map((a) => [a.key, a.kind, a.title])).toEqual([
+      ["narr:m-e", "audio", "2 narration lines · Hi"],
+      ["narr:m-d", "audio", "Narration"],
       ["narr:m-c", "audio", "3 narration lines"],
       ["narr:m-b", "audio", "2 narration lines · Then."],
       ["narr:m-a", "audio", "Once upon a time."],

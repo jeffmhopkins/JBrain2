@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ShareModeContext } from "../shareMode";
+import { claimPlayer, releasePlayer } from "./chatPlayers";
 import { narrationLines } from "./narrationCard";
 import { ToolView } from "./registry";
 
@@ -60,6 +61,45 @@ describe("narration_lines", () => {
     fireEvent.click(screen.getByRole("button", { name: "Play line: The end." }));
     fireEvent.ended(audio);
     expect(screen.getByRole("button", { name: "Play line: The end." })).toBeTruthy();
+  });
+
+  it("resumes a paused line, and an aborted load of the last line leaves the new row on", async () => {
+    let abort: (e: unknown) => void = () => {};
+    vi.mocked(HTMLMediaElement.prototype.play).mockImplementationOnce(
+      () => new Promise((_ok, no) => (abort = no)),
+    );
+    const { container } = show(DATA);
+    const audio = container.querySelector("audio") as HTMLAudioElement;
+    fireEvent.click(screen.getByRole("button", { name: "Play line: Once upon a time." }));
+    fireEvent.click(screen.getByRole("button", { name: "Play line: The end." }));
+    await act(async () => abort(new DOMException("switched", "AbortError")));
+    expect(screen.getByRole("button", { name: "Pause line: The end." })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Pause line: The end." }));
+    const set = vi.spyOn(audio, "src", "set");
+    fireEvent.click(screen.getByRole("button", { name: "Play line: The end." }));
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it("clears only its own row when a line fails to play", async () => {
+    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValueOnce(new Error("gone"));
+    show(DATA);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Play line: Once upon a time." }));
+    });
+    expect(screen.getByRole("button", { name: "Play line: Once upon a time." })).toBeTruthy();
+  });
+
+  it("pauses a music card's track when a line starts, and the other way round", () => {
+    const { container } = show(DATA);
+    const line = container.querySelector("audio") as HTMLAudioElement;
+    const track = document.createElement("audio");
+    claimPlayer(track);
+    fireEvent.play(line);
+    expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+    vi.mocked(HTMLMediaElement.prototype.pause).mockClear();
+    claimPlayer(track);
+    expect(HTMLMediaElement.prototype.pause).toHaveBeenCalledTimes(1);
+    releasePlayer(track);
   });
 
   it("renders nothing without a manifest or lines, and a placeholder in a share", () => {

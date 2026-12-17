@@ -147,11 +147,11 @@ def _narration_title(lines: list[Any]) -> str:
     """The panel's `narrationTitle`: one line reads as its words; several lead with the count,
     so a recording of many lines reads as one thing."""
     first = lines[0].get("text") if isinstance(lines[0], dict) else ""
-    text = _str(first).strip()
+    text = _str(first)
     if len(lines) == 1:
         return _first_line(text) or "Narration"
     head = f"{len(lines)} narration lines"
-    return _first_line(f"{head} · {text}" if text else head)
+    return _first_line(f"{head} · {text.strip()}" if text.strip() else head)
 
 
 def _from_view(view: dict[str, Any]) -> ChatArtifact | None:

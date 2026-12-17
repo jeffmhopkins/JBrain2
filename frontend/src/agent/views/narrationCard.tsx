@@ -10,6 +10,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { narrationLineUrl } from "../../api/client";
 import { MicIcon, PauseSolidIcon, PlaySolidIcon } from "../../components/icons";
 import { fmtTime } from "../../screens/MusicPlayer";
+import { claimPlayer, releasePlayer } from "./chatPlayers";
 
 export interface NarrationLine {
   name: string;
@@ -29,20 +30,17 @@ export function narrationLines(data: Record<string, unknown>): NarrationLine[] {
   });
 }
 
-// One line plays at a time across every narration card, as the music cards do.
-let current: HTMLAudioElement | null = null;
-
 export function NarrationCard({ data }: { data: Record<string, unknown> }): ReactNode {
   const manifest = typeof data.manifest_id === "string" ? data.manifest_id : "";
   const lines = narrationLines(data);
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState<string | null>(null);
-  useEffect(
-    () => () => {
-      if (current === audioRef.current) current = null;
-    },
-    [],
-  );
+  useEffect(() => {
+    const el = audioRef.current;
+    return () => {
+      if (el) releasePlayer(el);
+    };
+  }, []);
   if (!manifest || lines.length === 0) return null;
   const total = lines.reduce((s, l) => s + l.durationS, 0);
   const toggle = (name: string) => {
@@ -52,12 +50,19 @@ export function NarrationCard({ data }: { data: Record<string, unknown> }): Reac
       audio.pause();
       return;
     }
-    if (current && current !== audio) current.pause();
-    current = audio;
-    audio.pause();
-    audio.src = narrationLineUrl(manifest, name);
+    const url = narrationLineUrl(manifest, name);
+    // A paused line picks up where it stopped; another line starts from its beginning.
+    if (audio.getAttribute("src") !== url) {
+      audio.pause();
+      audio.src = url;
+    }
     setPlaying(name);
-    void audio.play().catch(() => setPlaying(null));
+    audio.play().catch((e: unknown) => {
+      // Switching lines aborts the last line's play() while it still loads: that is not
+      // this line failing, so only a real failure clears the row, and only its own.
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      setPlaying((p) => (p === name ? null : p));
+    });
   };
   return (
     <div className="tv-narr">
@@ -97,10 +102,16 @@ export function NarrationCard({ data }: { data: Record<string, unknown> }): Reac
         hidden
         // A pause raised by switching lines lands after the next line started: only a pause
         // that left the player stopped clears the row.
+        onPlay={(e) => claimPlayer(e.currentTarget)}
         onPause={(e) => {
-          if (e.currentTarget.paused) setPlaying(null);
+          if (!e.currentTarget.paused) return;
+          releasePlayer(e.currentTarget);
+          setPlaying(null);
         }}
-        onEnded={() => setPlaying(null)}
+        onEnded={(e) => {
+          releasePlayer(e.currentTarget);
+          setPlaying(null);
+        }}
       />
     </div>
   );
