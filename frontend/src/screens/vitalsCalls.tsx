@@ -2,7 +2,7 @@
 // how fast it read and wrote (docs/mocks/vitals-v2/, mock A). The speeds over time are lines
 // on the graph itself (vitalsSpeedLines.ts); the range's slowest calls fold into this list.
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import {
   type CallTrace,
@@ -123,6 +123,69 @@ function CallNumbers({ call }: { call: ModelCall }) {
   );
 }
 
+/** Who set a call going, on its title line, when that was not the owner's own app: a
+ *  debug-console call is never passed off as his (owner, 2026-12-17). */
+function Via({ via }: { via: string }) {
+  return via === "" ? null : <span className="kind via">{via}</span>;
+}
+
+/** How long a newly read stretch of a call's text takes to type out. The server narrates a
+ *  running call every two seconds; typing each stretch over most of that keeps the line
+ *  moving between reads rather than jumping once per read. */
+const TYPE_MS = 1800;
+const TYPE_TICK_MS = 50;
+/** How much of the line's old end is looked for in the new text to find where the new
+ *  writing starts. Long enough that a repeated word does not match by chance. */
+const ANCHOR = 24;
+
+/** The characters `next` adds past the end of `prev`. The server keeps only the newest stretch
+ *  of a call's text, so the two overlap anywhere, not at the start; with no overlap (a fresh
+ *  call, or more written between reads than the stretch holds) all of it is new. */
+export function addedSince(prev: string, next: string): number {
+  if (prev === "") return next.length;
+  const anchor = prev.slice(-ANCHOR);
+  const at = next.lastIndexOf(anchor);
+  return at < 0 ? next.length : next.length - (at + anchor.length);
+}
+
+function reducedMotion(): boolean {
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+}
+
+/** One line of what a running call is writing this second, its newest words at the right
+ *  edge, typed out as they arrive (owner, 2026-12-17: "a 1 line streaming stream of text
+ *  from the turn that's active"). */
+export function LiveLine({ text }: { text: string }) {
+  const flat = text.replace(/\s+/g, " ");
+  // Characters of `flat` not typed yet. The line mounts whole: only writing that arrives
+  // while it is on screen is typed out.
+  const [pending, setPending] = useState(0);
+  const last = useRef(flat);
+  useEffect(() => {
+    const added = addedSince(last.current, flat);
+    last.current = flat;
+    if (added === 0 || reducedMotion()) {
+      setPending(0);
+      return;
+    }
+    setPending(added);
+    const step = Math.max(1, Math.ceil(added / (TYPE_MS / TYPE_TICK_MS)));
+    const timer = setInterval(() => {
+      setPending((p) => {
+        const left = Math.max(0, p - step);
+        if (left === 0) clearInterval(timer);
+        return left;
+      });
+    }, TYPE_TICK_MS);
+    return () => clearInterval(timer);
+  }, [flat]);
+  return (
+    <span className="vc-live" aria-label={`writing: ${flat}`}>
+      <span>{flat.slice(0, flat.length - pending)}</span>
+    </span>
+  );
+}
+
 function Stripe({ activity }: { activity: string }) {
   return <span className="vc-stripe" style={{ background: activityColor(activity) }} />;
 }
@@ -146,6 +209,7 @@ function RunningCall({
         <span className="vc-what">
           <i className="vitals-dot run" />
           <span className="t">{callTitle(call)}</span>
+          <Via via={call.via} />
           {!call.local && <span className="kind">cloud</span>}
           <span className="el">{formatDuration(now - call.started_ms)}</span>
         </span>
@@ -160,6 +224,7 @@ function RunningCall({
             </>
           )}
         </span>
+        {!reading && call.live_text && <LiveLine text={call.live_text} />}
         <CallNumbers call={call} />
       </span>
       <ChevronRightIcon size={16} />
@@ -186,6 +251,7 @@ export function CallRow({
       <span className="vc-body">
         <span className="vc-what">
           <span className="t">{callTitle(call)}</span>
+          <Via via={call.via} />
           {!call.local && <span className="kind">cloud</span>}
           {ended && <span className="kind bad">{call.status}</span>}
           <span className="el dim">
@@ -209,7 +275,8 @@ function sameGroup(g: ModelCallGroup, c: ModelCall): boolean {
     g.caller === c.caller &&
     g.who === c.who &&
     g.label === c.label &&
-    g.model === c.model
+    g.model === c.model &&
+    g.via === c.via
   );
 }
 
@@ -241,6 +308,7 @@ function GroupRow({
         <span className="vc-body">
           <span className="vc-what">
             <span className="t">{callTitle(group)}</span>
+            <Via via={group.via} />
             {!group.local && <span className="kind">cloud</span>}
             <span className="el dim">
               {formatDuration(group.busy_ms)}
@@ -468,6 +536,7 @@ export function CallDetail({
           <div className="vc-hero-title">{callTitle(call)}</div>
           {where !== "" && <div className="vc-where">{where}</div>}
           {call.purpose !== "" && <div className="vc-why">{call.purpose}</div>}
+          {running && call.live_text && <LiveLine text={call.live_text} />}
           {call.error !== "" && <div className="vc-error">{call.error}</div>}
         </section>
 
@@ -528,6 +597,7 @@ export function CallDetail({
           {call.task !== "" && <Field k="task" v={call.task} mono />}
           <Field k="caller" v={call.caller} />
           <Field k="process" v={call.source} />
+          {call.via !== "" && <Field k="set going by" v={call.via} />}
           {call.ref !== "" && <Field k="belongs to" v={call.ref} mono />}
         </section>
         {turnAction}

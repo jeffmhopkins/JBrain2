@@ -15,6 +15,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from jbrain import model_calls
 from jbrain.api import endpoint as endpoint_api
 from jbrain.api.debug import VisionRequest, _jsonable, _run_vision
 from jbrain.auth import service as auth_service
@@ -517,6 +518,29 @@ def test_complete_returns_output_and_resolved_model(debug_client: tuple[TestClie
     assert body["text"] == "echo:hello"
     assert body["provider"] == "local" and body["model"] == "gpt-oss-120b"
     assert body["output_tokens"] == 5
+
+
+def test_a_call_through_the_token_is_listed_as_the_token_holders(
+    debug_client: tuple[TestClient, str],
+) -> None:
+    """Box vitals names a debug-console call as such, never as the owner's own turn (owner,
+    2026-12-17)."""
+    client, key = debug_client
+    seen: list[str] = []
+    router = _StubRouter()
+    original = router.complete
+
+    async def complete(task: str, **kw: Any) -> LlmResult:
+        seen.append(model_calls.current().via)
+        return await original(task, **kw)
+
+    router.complete = complete  # type: ignore[method-assign]
+    _state(client).llm_router = router
+    resp = client.post(
+        "/api/debug/complete", headers=_auth(key), json={"system": "s", "user_text": "hi"}
+    )
+    assert resp.status_code == 200
+    assert seen == [model_calls.DEBUG_TOKEN]
 
 
 def test_complete_accepts_a_sampling_override(debug_client: tuple[TestClient, str]) -> None:

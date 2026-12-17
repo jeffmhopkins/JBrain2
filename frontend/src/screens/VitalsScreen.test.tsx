@@ -1006,6 +1006,7 @@ function group(over: Partial<ModelCallGroup> = {}): ModelCallGroup {
     who: "Dave",
     label: "think",
     model: "qwen3-vl-30b",
+    via: "",
     local: true,
     calls: 214,
     running: 0,
@@ -1043,10 +1044,12 @@ function call(over: Partial<ModelCall> = {}): ModelCall {
     subject: "",
     ref: "persona:1",
     purpose: "Choosing its next move",
+    via: "",
     input_tokens: null,
     cached_tokens: null,
     output_tokens: null,
     live_tokens: null,
+    live_text: null,
     first_token_ms: null,
     prefill_tps: null,
     decode_tps: null,
@@ -1104,6 +1107,35 @@ describe("every model call", () => {
     expect(screen.getByText("decode 31 t/s")).toBeInTheDocument();
     expect(screen.getByText(/92% cached/)).toBeInTheDocument();
     expect(screen.queryByText("assistant turn")).not.toBeInTheDocument();
+  });
+
+  it("says a call came through the debug token and shows a line of what it is writing", async () => {
+    // The report: two bare "assistant turn" cards the owner had to ask about (2026-12-17).
+    const debug = gm();
+    Object.assign(debug, {
+      kind: "",
+      subject: "",
+      purpose: "",
+      via: "debug token",
+      live_text: "Let me check\nthe gateway logs",
+    });
+    opsVitalsCalls.mockResolvedValue(
+      calls({ groups: [group({ running: 1, via: "debug token" })], running: [debug] }),
+    );
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    expect((await screen.findAllByText("debug token")).length).toBeGreaterThan(0);
+    expect(screen.getByText("Let me check the gateway logs")).toBeInTheDocument();
+  });
+
+  it("shows no live line while a call is still reading its prompt", async () => {
+    opsVitalsCalls.mockResolvedValue(
+      calls({ running: [call({ live_text: "stale words", first_token_ms: null })] }),
+    );
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    expect(await screen.findByText("reading the prompt…")).toBeInTheDocument();
+    expect(screen.queryByText("stale words")).not.toBeInTheDocument();
   });
 
   it("names an undescribed call by its caller rather than leaving it blank", async () => {

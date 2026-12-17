@@ -684,3 +684,74 @@ async def test_a_local_call_reads_its_prompt_off_the_engine_as_it_begins_answeri
     await reader()
     assert "seen_input" not in quiet
     assert router_mod._prompt_reader(None, "cloud", None, call) is None
+
+
+async def test_a_running_call_writes_the_newest_of_what_it_is_writing(
+    writes: Writes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A running card shows one line of what the call is writing (owner, 2026-12-17), so the
+    row keeps only the newest stretch of it, rides the live write, and drops it at the end."""
+    monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.01)
+    async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
+        call.wrote("Thinking about it. ")
+        call.progress(5)
+        await asyncio.sleep(0.05)
+        call.wrote("x" * 500 + "the end")
+        call.progress(130)
+        await asyncio.sleep(0.05)
+    await _drain()
+    live = [p["live_text"] for sql, p in writes if "live_text = :live_text" in sql]
+    assert live[0] == "Thinking about it. "
+    assert len(live[-1]) == model_calls._TAIL_MAX and live[-1].endswith("the end")
+    sql, _ = writes[-1]
+    assert "live_text = NULL" in sql
+
+
+def test_the_tap_keeps_what_a_proxied_stream_wrote() -> None:
+    outcome = _tapped(
+        [
+            b'data: {"choices":[{"delta":{"reasoning_content":"hmm "}}]}\n\n',
+            b'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n',
+            b'data: {"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"{}"}}]}}]}\n',
+        ]
+    )
+    assert outcome["live_text"] == "hmm Hello{}"
+
+
+async def test_the_router_narrates_what_a_call_is_writing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(model_calls.Call, "wrote", lambda _self, text: seen.append(text))
+    router = LlmRouter({"xai": FakeLlmClient(["ok"])}, {"agent.turn": ("xai", "grok-4.3")})
+    streamed = [
+        part.text
+        async for part in router.converse_stream(
+            "agent.turn", system="s", messages=[UserMessage(text="hi")]
+        )
+        if isinstance(part, TextChunk)
+    ]
+    assert streamed and "".join(seen) == "".join(streamed)
+
+
+async def test_a_call_says_who_set_it_going(writes: Writes) -> None:
+    """A debug-console call is listed as the token holder's: the mark outlives any scope
+    opened under it and reaches a task started after it."""
+
+    async def job() -> None:
+        with model_calls.about(activity=model_calls.CHAT, kind="Chat"):
+            async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+                pass
+
+    async def request() -> None:
+        model_calls.mark_via(model_calls.DEBUG_TOKEN)
+        await asyncio.create_task(job())
+
+    await asyncio.create_task(request())
+    async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+        pass
+    await _drain()
+    marked, own = (p for sql, p in writes if "INSERT" in sql)
+    assert (marked["via"], marked["kind"]) == ("debug token", "Chat")
+    # The mark ended with the task that set it: the owner's own calls carry none.
+    assert own["via"] == ""
