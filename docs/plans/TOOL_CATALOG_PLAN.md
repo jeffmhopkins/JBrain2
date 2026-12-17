@@ -338,6 +338,34 @@ the remaining work so the eval exists before anything it gates, and maps onto th
 | **T3** | Mode (b) for jerv behind `catalog_mode`: hot core from T0's usage data keeps full prose, the rest send summary + schema, `tool_guide` serves the prose once per tool per chat. | W2 | passes ≥ T0 baseline over 5 runs, prefill down |
 | **T4** | Only if T3 still leaves a real context problem: long-tail schemas behind a fixed `tool_guide` + `use_tool(name, arguments)` pair (server-validated arguments), which keeps the tools array, and so the prefix cache, unchanged. Answers §7 without arming mid-turn. | W3 | T3's gate plus the bad-argument rate |
 
-Running T0's baseline: `POST /api/debug/tool-eval` `{"mode": "today", "repeats": 5}` and then
-`{"mode": "b", "repeats": 5}`, split with `cases` if a run outlasts the job's patience; record
-the totals, per-case passes and mean prompt tokens here before T1 starts.
+### T0 baseline (recorded 2026-12-17)
+
+`POST /api/debug/tool-eval`, 31 cases × 5 runs, Qwen4 35B-A3B (`qwen4-35b-a3b-q8e`) on the box,
+hot core `web_search` + `web_fetch`. No case was skipped, no call failed or was cut off.
+
+| Mode | Tools | Tool chars | Mean prompt tokens | Passes |
+|---|---|---|---|---|
+| `today` | 65 | 171.0k | 56.8k | **131 / 155** (84.5%) |
+| `b` | 66 | 81.6k | 32.0k | **142 / 155** (91.6%) |
+
+Mode (b) cut the prompt by 44% and scored higher, with no case worse. It gained on
+`research_writeup` (1 → 4, `plan`), `comic_pages` (2 → 4), `song` (3 → 5), `game_loop` (1 → 4,
+`make_loop` over `calculate`) and `keep_document` (4 → 5). It never called `tool_explain`.
+
+Misses common to both modes, to take into T1/T2:
+
+- **Charts of numbers in hand** (`bar_graph_in_hand`, `dated_trend_in_hand`): 0/5 in both. The
+  model picks `run_python` (once `calculate`) to compute before drawing, never `canvas` first. A
+  description problem in `canvas`/`run_python`, or a fixture that should accept a compute step;
+  decide before T1 trims `canvas`.
+- **`comic_pages` / `song` picking `generation_models`** first is what jerv's prompt tells it to
+  do before researching how to prompt the models; the fixture should probably accept it (and T1
+  folds that tool into the descriptions anyway).
+- **`keep_document` picking `pad_write`** once: the draft pad shipped after the fixture was
+  written; accept it or say in the summaries which is for what.
+
+The 30-day usage read (`GET /api/debug/tool-usage`) behind the hot core: `web_fetch` 448 calls,
+`web_search` 200, `edit_image` 191, `generate_image` 138, `update_task` 118, `run_python` 111,
+`name_session` 91; 15 of jerv's tools were never called (the radio and APRS tools,
+`public_records`, `portal_search`, `science_search`, `weather_history`, `transcribe`,
+`current_location`, `panel_notify`, `save_report`, and the library show/remove tools).
