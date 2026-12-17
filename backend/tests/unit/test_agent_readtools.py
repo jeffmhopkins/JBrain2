@@ -1542,10 +1542,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v2: text over the picture goes on a canvas page, not render_html (FIGURE_TOOL_PLAN F2).
         # v3 (generate) and v4 (edit): `model`, standard or hd, the FLUX.2 klein 9B (owner,
         # 2026-12-15).
+        # v6: picks hd itself for a crowded scene, a face close-up or a retry.
         "generate_image.tool": (
             "generate_image",
-            5,
-            "45a1ed2e3949dc61eac43dba72af62df700ca256c7aa5be70dc2e6199dd22283",
+            6,
+            "8980bc965aaf97f104ba9c6c57a3ad1703e87d45fb22c0f2727d55107266ac92",
         ),
         # v3: `seconds`, and loops cut clear of the track's intro and ending (owner, 2026-12-14).
         "make_loop.tool": (
@@ -1574,10 +1575,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v3: ...on a canvas page, since render_html folded into canvas (FIGURE_TOOL_PLAN F2).
         # v5: look at the source before editing one part of it, and at the result before
         # describing it (tool-use review 2026-12-07).
+        # v6: picks hd itself for a crowded scene, a face close-up or a retry.
         "edit_image.tool": (
             "edit_image",
-            5,
-            "ab62763e8afc68d5480e7aef3e056fea9c3a01a649dac93f8e670c62d8420031",
+            6,
+            "13e9396f990b2512c55472bfb2966117283db9540dd560d7bd5156999c35b8dd",
         ),
         "transcribe.tool": (
             "transcribe",
