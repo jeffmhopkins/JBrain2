@@ -1,6 +1,6 @@
 # JBrain2 — Roadmap
 
-> **Status:** Living · **Last verified:** 2026-12-15
+> **Status:** Living · **Last verified:** 2026-12-17
 
 Each phase ends with something used daily. Phases 1–4 make it a daily phone
 companion; 5–6 add the self-organizing wiki; 7 extends to family and devices.
@@ -276,6 +276,7 @@ The location + family + intake slices shipped; build records are under
   desktop sub-agent (J3) is next; J0, the headless release in JControl, is the box's last
   missing piece.
 
+- **Gufo engine for Qwen4** — Scheduled (`plans/GUFO_ENGINE_PLAN.md`) — Qwen4-35B-A3B on Gufo, an MIT Strix Halo engine with about 3x llama.cpp's prefill and 2x its decode with speculation (published numbers), as a third engine in Ops → Engine with the llama.cpp pooled engine as the fallback, and patches that give it a fixed-size shared 2M pool. G0 measures on the box first.
 - **GrowBot on the box** — In progress, G1, G2 and G4 shipped (G2 built; first real flash pending) (`plans/GROWBOT_PLAN.md`) — the GrowBot desk robot's brain run entirely on the box under `growbot/`: the upstream creature app vendored with a patch set, a `/api` shim onto the local LLM, whisper and Kokoro, a keyed LAN relay in place of Cloudflare's, its own `jbrain.local:8444` origin with a no-egress CSP, and the Pico flashed from PWA → Endpoints; settings, the creature and switchable profiles live on the box, owned by the PWA.
 
 - **GrowBot policy drive** — In progress (`plans/GROWBOT_POLICY_DRIVE_PLAN.md`) — GrowBot_Training's
