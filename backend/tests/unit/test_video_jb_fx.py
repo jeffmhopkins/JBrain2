@@ -755,7 +755,7 @@ console.log(JSON.stringify({at0: first(at0), late: first(late)}));
 
 
 @needs_node
-def test_helpers_take_dur_or_duration_and_a_scale_written_as_a_zoom(tmp_path: Path) -> None:
+def test_a_duration_helper_takes_dur_and_a_scale_written_as_a_zoom(tmp_path: Path) -> None:
     got = _run(
         tmp_path,
         """
@@ -764,19 +764,15 @@ JBFX.kenBurns(makeEl("", "k1"), kb, {start: 0, dur: 7.5, zoom: 1.09});
 JBFX.kenBurns(makeEl("", "k2"), kb, {start: 7.5, duration: 4, zoom: 0.06});
 JBFX.parallax([makeEl("", "back"), makeEl("", "front")], par, {zoom: 1.05});
 JBFX.parallax([makeEl("", "back"), makeEl("", "front")], same, {zoom: 0.05});
-const box = makeTl(12);
-JBFX.letterbox(box, {at: 1, duration: 0.5});
 console.log(JSON.stringify({
   kb: kb.tweens.map((x) => [x[3], x[2], x[1].duration, x[1].scale]),
   par: par.tweens.map((x) => x[1].scale), same: same.tweens.map((x) => x[1].scale),
-  box: box.tweens.map((x) => x[1].duration),
 }));
 """,
         with_track=False,
     )
     assert got["kb"] == [["k1", 0, 7.5, 1.09], ["k2", 7.5, 4, 1.1]]
     assert got["par"] == got["same"]
-    assert got["box"] == [0.5]
 
 
 @needs_node

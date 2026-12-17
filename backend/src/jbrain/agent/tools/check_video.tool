@@ -74,10 +74,11 @@ pulse, Ken Burns, captions, transitions, cuts, grades and film looks; never rede
 or noise, and never redraw a scope or bandsAt bars by hand. Drawers take `(ctx, t, {x, y, w,
 h, ...})` inside `JBFX.drawLoop(tl, (t) => ...)` (the one way to drive a canvas), on
 `JBFX.canvas(el)`. Filter and move helpers on one element add up (grade first); a filter
-you tween yourself goes on a wrapper, since theirs replace it each frame. Timed helpers take
-`dur` or `duration` alike. `slides` shows each shot from its start (the first from frame 0)
-and hides it after the next cut, so never animate a shot's visibility yourself; `captions`
-sit above a `letterbox`'s bottom bar on their own:
+you tween yourself goes on a wrapper, since theirs replace it each frame. A helper that
+reads `duration` (kenBurns, parallax, slides, fadeOut) also takes `dur`. `slides` shows each
+shot from its start (the first from frame 0) and hides it after the next cut, so never
+animate a shot's visibility yourself; `captions` sit above a `letterbox`'s bottom bar on
+their own:
 - scenes and transitions: `cutTimes(n, {on: "bar"|"beat"})` (n scene starts on the bar grid),
   `slides(tl, shots, {transition, duration})` (shots are elements or {el, start, dur}; times
   from cutTimes when left out; each drifts, Ken Burns by turns; transition "crossfade", "push",
@@ -89,7 +90,8 @@ sit above a `letterbox`'s bottom bar on their own:
   drifts every shot's picture, so add it only to what slides does not move), `shake(el, tl,
   {on: "bar"|"beat", at, amount, decay, seed})`, `parallax([back, ..., front], tl, {x, y,
   zoom})` (x, y the nearest layer's travel in percent of the frame, default 4 and 1.5; zoom
-  how much it grows, default 0.04; layers drift by depth, never showing edges), `focusPull(el, tl, {from: 14, to: 0, start, dur})` (rack focus),
+  how much it grows, default 0.04; layers drift by depth, never showing edges),
+  `focusPull(el, tl, {from: 14, to: 0, start, dur})` (rack focus),
   `letterbox(tl, {ratio: 2.39, at, until})`, `spin(el, tl, {turns, zoom})`, `coverScale`;
 - finish: `grade(el, {look: "warm"|"teal-orange"|"noir"|"vintage"|"vivid"|"cool", strength})`,
   `bloom(el, {strength})`, `chromatic(el, tl, {on: "bar", at, amount})` (RGB split hits), and

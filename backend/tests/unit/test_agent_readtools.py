@@ -1606,12 +1606,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "358ebfa8562aabab208b23355e3b01b4780faf9d0a8067a4814445663ce675b0",
         ),
-        # v10: kenBurns and parallax options spelled out, dur or duration, and slides and
+        # v10: kenBurns and parallax options spelled out, dur for duration, and slides and
         # captions own a shot's visibility and the letterbox clearance.
         "check_video.tool": (
             "check_video",
             10,
-            "dd31c6ea814f9f46a7a10255e80207f1b70116867a3c807e9bce7ad65e514921",
+            "21115e27b93f40d8b7051e36937b45a218df78eedd7cd7ab4432e81bbab85eb1",
         ),
         "read_video.tool": (
             "read_video",

@@ -61,9 +61,10 @@
     return ctx;
   }
 
-  // Half the helpers grew up on `dur` and half on `duration`, and a page writes whichever it
-  // remembers: an ignored `dur` ran a 7.5 s Ken Burns for the whole 140 s video (2026-12-17).
-  var ALIAS = { dur: "duration", duration: "dur" };
+  // An ignored `dur` ran a 7.5 s Ken Burns for the whole 140 s video (2026-12-17), so a helper
+  // that reads `duration` takes `dur` too. Not the other way: where a helper reads `dur` it can
+  // mean something else (a title's time on screen), and `duration` there stays ignored.
+  var ALIAS = { duration: "dur" };
 
   function opt(o, k, d) {
     if (!o) return d;

@@ -564,8 +564,9 @@ showed four ways a page's own use of `jb-fx.js` went wrong without any error:
   in CSS (`.clip{opacity:0}`), so it opened on 7.5 s of black. `slides` now shows the first
   shot too, from frame 0 or from its start.
 - Half the helpers read `dur` and half `duration`, so a `kenBurns({start, dur: 7.5})` ran for
-  the whole video. Both spellings now work everywhere, and `kenBurns` takes `zoom` as
-  shorthand for its end scale.
+  the whole video. A helper that reads `duration` now takes `dur` too (not the reverse, since
+  a `dur` elsewhere can mean time on screen), and `kenBurns` takes `zoom` as shorthand for
+  its end scale.
 - `parallax({zoom: 1.05})` doubled the layers' scale: zoom is how much they grow (0.04). A
   zoom of 1 or more is now read as a scale.
 - `captions` sat at 8% up, under a 2.39:1 `letterbox`'s bottom bar. They now sit above the bar,
