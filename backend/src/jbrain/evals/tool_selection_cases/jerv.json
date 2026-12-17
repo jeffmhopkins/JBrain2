@@ -185,9 +185,9 @@
     "name": "radio_listen",
     "probe": "listen to 146.52 MHz for a bit",
     "expect": [
-      "sdr_listen"
+      "radio"
     ],
-    "tests": "tuning the radio picks sdr_listen",
+    "tests": "tuning the radio picks radio",
     "source": "SDR_RADIO_PLAN"
   },
   {

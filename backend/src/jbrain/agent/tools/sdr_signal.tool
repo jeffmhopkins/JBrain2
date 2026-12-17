@@ -1,6 +1,6 @@
 ---
 name: sdr_signal
-version: 1
+version: 2
 permission: web
 params:
   type: object
@@ -34,4 +34,4 @@ and another radio may be free; that is not an error, so say which and let the ow
 decide.
 
 Nothing is heard here and nothing is recorded: this is a measurement, not listening.
-If they want to hear it, that is `sdr_listen`.
+If they want to hear it, that is `radio` with `action: listen`.

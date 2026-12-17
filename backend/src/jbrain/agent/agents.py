@@ -99,8 +99,8 @@ ASK_OWNER_TOOL = "ask_owner"
 # analysis, and the host-metrics read.
 # `current_time` is allowlisted explicitly (a default-knowledge tool jerv's closed
 # allowlist could not otherwise reach); `current_location`, `weather`,
-# `analyze_image`, `transcribe`, `analyze_video`, `analyze_stream`, `sdr_listen` and
-# `sdr_stop` are `web`-gated jerv-only tools (`analyze_stream` reads a video URL — live or VOD —
+# `analyze_image`, `transcribe`, `analyze_video`, `analyze_stream` and `radio`
+# are `web`-gated jerv-only tools (`analyze_stream` reads a video URL — live or VOD —
 # via yt-dlp + ffmpeg, docs/archive/STREAM_ANALYSIS_PLAN.md; the SSRF-guarded second
 # outbound leg after web_fetch). `weather` runs directly over the pinned Open-Meteo upstreams (it
 # sends only a public place name / city center, never the owner's precise fix — the
@@ -157,21 +157,18 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # on a turn whose model cannot take video; dropped from the registry without ffmpeg.
         "watch_video",
         "analyze_stream",
-        # The radio pair (SDR_RADIO_PLAN.md D7): tune the owner's USB SDR and release
-        # it. `web`-gated for the same reason as transcribe/analyze_video — an on-box
+        # The radio (SDR_RADIO_PLAN.md D7; one tool since TOOL_CATALOG_PLAN.md T1): tune the
+        # owner's USB SDR, release it, and start or stop APRS logging. `web`-gated for the same reason as transcribe/analyze_video — an on-box
         # sidecar on an internal-only network, jerv-only, with no owner data in the
         # call — and NOT `external`: the tuner is RX-only over the air, so nothing
         # leaves the box and there is no egress payload for invariant #9 to approve.
-        # sdr_listen is what takes the tuner lease, and the composer's radio icon
+        # radio's listen is what takes the tuner lease, and the composer's radio icon
         # exists only while a session holds it, so this allowlist entry is the whole
         # path to that surface. Absent from the registry on a box with no SDR (most
         # boxes), so naming them here is harmless without one.
-        "sdr_listen",
-        "sdr_stop",
-        # Start/stop APRS packet logging. Same `web` gate and same reasoning as the
-        # pair above — it reserves a tuner, so it is a lease operation, not a data one
-        # (APRS_CONTROL_PLAN.md P1a).
-        "sdr_aprs_logging",
+        # APRS logging rides the same `web` gate for the same reason: it reserves a tuner,
+        # so it is a lease operation, not a data one (APRS_CONTROL_PLAN.md P1a).
+        "radio",
         # The APRS heard log. `read` rather than `web` — it reads a table, not the
         # sidecar — but what it reads is UNTRUSTED: packets are transmissions from
         # anyone in range and a callsign forges trivially, so the tool's own prose

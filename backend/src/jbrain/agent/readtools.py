@@ -120,14 +120,12 @@ OPTIONAL_GENMODEL_TOOL = frozenset({"generation_models"})
 # whisper gateway is unconfigured (graceful degrade, like the image tools).
 OPTIONAL_TRANSCRIBE_TOOL = frozenset({"transcribe"})
 # jerv's radio tools, dropped from the registry on a box with no SDR — most boxes.
-# sdr_listen is load-bearing for the GUI as well as the chat: the composer's radio
+# radio is load-bearing for the GUI as well as the chat: the composer's radio
 # icon exists only while a session holds the tuner, so dropping the tool on a
 # radio-less box also correctly means that surface can never appear.
 OPTIONAL_SDR_TOOLS = frozenset(
     {
-        "sdr_listen",
-        "sdr_stop",
-        "sdr_aprs_logging",
+        "radio",
         "aprs_recent",
         # The MEASUREMENT half (F10). Optional for the same reason the control half is:
         # a box with no radio has no band to read and nothing to measure, and a tool

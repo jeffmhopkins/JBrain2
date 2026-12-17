@@ -59,7 +59,7 @@ TOOL_KINDS: dict[str, str] = {
     "web_fetch": LOOKUP,
     "news": LOOKUP,
     "weather": LOOKUP,
-    "sdr_listen": LOOKUP,
+    "radio": LOOKUP,
     "house_sensors": LOOKUP,
     # The cameras answer through a vision agent as text, by the owner's design (2026-12-06), so
     # the world agent writes that agent's analysis.
@@ -276,7 +276,7 @@ def drill_handlers(world: World, log: DrillLog) -> dict[str, Callable[..., Await
                 kind = REFUSED
             if tool == "memory_log":
                 result = _memory_log(args, log, world.now())
-            elif tool == "sdr_listen":
+            elif tool == "radio" and str(args.get("action", "")).strip().lower() == "listen":
                 result = _radio(args)
             elif kind == LOOKUP:
                 result = await world.simulate(tool, args)

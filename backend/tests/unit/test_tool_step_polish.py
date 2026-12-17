@@ -58,6 +58,9 @@ _RETIRED = {
     "show_research_report",
     "show_external_video",
     "check_channel",
+    "sdr_listen",
+    "sdr_stop",
+    "sdr_aprs_logging",
 }
 
 
@@ -290,6 +293,7 @@ _AUTHORS_BRIEF = {
     "remove_external_video",
     "remove_list_item",
     "remove_research_report",
+    "radio",
     "request_rebuild",
     "research_report",
     "run_python",
@@ -298,11 +302,8 @@ _AUTHORS_BRIEF = {
     "scratch_manage",
     "scratch_read",
     "scratch_write",
-    "sdr_aprs_logging",
-    "sdr_listen",
     "sdr_read",
     "sdr_signal",
-    "sdr_stop",
     "spawn_subagent",
     "time_at_place",
     "time_left",

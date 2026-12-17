@@ -1,6 +1,6 @@
 ---
 name: sdr_read
-version: 1
+version: 2
 permission: web
 params:
   type: object
@@ -31,7 +31,7 @@ receives nothing at all.
 
 Use `what=radios` when the answer depends on the hardware: how many dongles are
 attached, which one a job would take, and whether one is already busy. A refusal from
-`sdr_listen` names a radio; this is how you find out what that radio is for.
+`radio` names a radio; this is how you find out what that radio is for.
 
 `live` says how a section can be watched: `fast` is one capture with the radio never
 looking away, `slow` sweeps it in several hops at about a row a second, and `none`

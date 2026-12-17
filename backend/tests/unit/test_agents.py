@@ -120,12 +120,10 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "read_video",
             "watch_video",
             "analyze_stream",
-            # The radio pair: tune the owner's USB SDR and release it. jerv is the only
-            # agent that holds them, and sdr_listen is the only thing that takes the
+            # The radio: tune the owner's USB SDR, release it, log APRS. jerv is the only
+            # agent that holds it, and its listen action is the only thing that takes the
             # tuner lease the composer's radio icon reflects (SDR_RADIO_PLAN.md D7).
-            "sdr_listen",
-            "sdr_stop",
-            "sdr_aprs_logging",
+            "radio",
             # The APRS heard log (APRS_CONTROL_PLAN.md P1) — a `read` tool over a table,
             # whose CONTENTS are untrusted radio traffic from anyone in range.
             "aprs_recent",

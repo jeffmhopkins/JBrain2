@@ -491,10 +491,23 @@ def build_sdr_handlers(
             _signal_reading(body, start_hz, stop_hz), result_brief=_signal_brief(body)
         )
 
+    async def radio(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
+        # One tool for the radio's leases (TOOL_CATALOG_PLAN.md T1): listen, release, and APRS
+        # logging on or off were three tools over the same tuner. The heard log (aprs_recent)
+        # stays apart: it reads a table, is `read`-class, and other personas hold it.
+        action = str(arguments.get("action") or "").strip().lower()
+        if action == "listen":
+            return await sdr_listen(arguments, ctx)
+        if action == "stop":
+            return await sdr_stop(arguments, ctx)
+        if action in ("aprs_on", "aprs_off"):
+            return await sdr_aprs_logging(
+                {**arguments, "enabled": action == "aprs_on"}, ctx
+            )
+        return f"radio needs action= one of listen, stop, aprs_on, aprs_off (got {action!r})."
+
     return {
-        "sdr_listen": sdr_listen,
-        "sdr_stop": sdr_stop,
-        "sdr_aprs_logging": sdr_aprs_logging,
+        "radio": radio,
         "sdr_read": sdr_read,
         "sdr_signal": sdr_signal,
     }

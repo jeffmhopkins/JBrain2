@@ -1124,30 +1124,22 @@ def test_sidecars_pinned_to_their_versions() -> None:
             4,
             "577fac4a370f18732cb7f9cb71a8a4e540ba565f92676c2979cc82622552c50d",
         ),
-        "sdr_aprs_logging.tool": (
-            "sdr_aprs_logging",
-            2,
-            "717e1a57eca5d65391637d97f25ca126dd31f17a417b70780d4bfb82bd463399",
+        # v1 folds sdr_listen, sdr_stop and sdr_aprs_logging (TOOL_CATALOG_PLAN.md T1).
+        "radio.tool": (
+            "radio",
+            1,
+            "0b3086bb969920080abe898d6c546b7376b9faeedbcbb9c08863153e8f9f768c",
         ),
-        "sdr_listen.tool": (
-            "sdr_listen",
-            5,
-            "4c2ed92284771f34baaca365bc1769d7f4bb9a4c6c20772664c28ba7555ebbef",
-        ),
+        # v2 of both: they point at `radio` rather than `sdr_listen`.
         "sdr_read.tool": (
             "sdr_read",
-            1,
-            "4b8e602ddf01178e2a1671834dcbe219ee7a7aefc20bd4a23546118f8d88ada0",
+            2,
+            "4fd70cf13ce79ad96e65073e216d791c97c53f3f4ccf0c25d36c648af063c094",
         ),
         "sdr_signal.tool": (
             "sdr_signal",
-            1,
-            "038b29fe8dfb98e5c329d8bde8709c377025530270d391104f4c0a380ea5723a",
-        ),
-        "sdr_stop.tool": (
-            "sdr_stop",
-            4,
-            "a61c07ba16215aa535a23ee68d4c588970c83f139bfd1e8e28962c0d5b2aacfa",
+            2,
+            "0f50935aad9152e80017eb8f1db83a7e5d5d1c916aac1c8e8fabf3bbd716976a",
         ),
         "search.tool": (
             "search",
@@ -2179,7 +2171,7 @@ def test_the_radio_tools_reach_jerv_and_only_jerv() -> None:
 
     The tools were registered but absent from JERV_TOOLS, so the one agent that is
     supposed to tune the radio could not see them — and `sdr_listen` is the ONLY way
-    to take the tuner lease, so the composer icon and the whole tuner sheet were
+    to take the tuner lease (now `radio`'s listen action), so the composer icon and the whole tuner sheet were
     unreachable no matter what the owner asked for.
 
     They were also `external` rather than `web`, which is the opposite mistake: an
@@ -2194,7 +2186,7 @@ def test_the_radio_tools_reach_jerv_and_only_jerv() -> None:
     async def noop(_args: dict, _ctx: ToolContext) -> ToolOutput:
         return ToolOutput("")
 
-    radio = {"sdr_listen", "sdr_stop"}
+    radio = {"radio"}
     assert radio <= JERV_TOOLS
     registry = ToolRegistry(
         [RegisteredTool(load_tool(TOOLS_DIR / f"{name}.tool"), noop) for name in sorted(radio)]
