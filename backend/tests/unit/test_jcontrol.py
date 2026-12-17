@@ -233,7 +233,7 @@ async def test_the_model_can_never_pair_or_forget(
 
 def test_the_tool_offers_no_pairing_and_no_send_file() -> None:
     text = (Path(jcontroltools.__file__).parent / "tools" / "jcontrol.tool").read_text()
-    assert "enum: [status, find, look, act]" in text
+    assert "enum: [status, find, look, act, show]" in text
     assert "send_file" not in text
 
 
@@ -1534,3 +1534,274 @@ def test_ordinary_keys_are_not_denied(keys: str) -> None:
 def test_owner_text_is_exact_and_long_enough(text: str, ok: bool) -> None:
     said = ("open cmd and run dir, then type hello world",)
     assert jcontroltools.from_owner(text, said) is ok
+
+
+# ---- the tool-use review (Dec 7-13): args the model left out, and blind retries ----
+
+
+@pytest.mark.parametrize(
+    ("args", "guess"),
+    [
+        ({"x": 443, "y": 463, "button": "left"}, "mouse_click"),
+        ({"x": 1, "y": 1, "to_x": 5, "to_y": 5}, "mouse_drag"),
+        ({"x": 1, "y": 1, "down": 3}, "scroll"),
+        ({"keys": "ctrl+s"}, "key_press"),
+        ({"text": "gmail.com"}, "type_text"),
+        ({"window": 7}, "focus_window"),
+    ],
+)
+async def test_an_act_without_tool_names_the_one_its_arguments_look_like(
+    monkeypatch: pytest.MonkeyPatch,
+    secrets: FsInternalSecrets,
+    fake: FakeSidecar,
+    args: dict[str, Any],
+    guess: str,
+) -> None:
+    handler, shot = await _first_shot(monkeypatch, secrets, fake)
+    before = len(fake.calls())
+    out = await handler({"action": "act", "shot": shot, **args}, _ctx())
+    assert f'look like tool="{guess}"' in out and len(fake.calls()) == before
+
+
+async def test_a_keyboard_act_without_shot_uses_the_chats_newest(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    # The review's ctrl+s with no shot, after a run of acts that each returned one.
+    handler, _ = await _first_shot(monkeypatch, secrets, fake)
+    out = await handler({"action": "act", "tool": "key_press", "keys": "ctrl+s"}, _ctx())
+    press, after = fake.calls()[-2:]
+    assert press["arguments"] == {"pc": "Desk PC", "keys": "ctrl+s"}
+    assert after["tool"] == "screenshot" and "Did key_press on Desk PC" in out
+
+
+async def test_a_keyboard_act_naming_another_pc_still_needs_its_shot(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, _ = await _first_shot(monkeypatch, secrets, fake)
+    before = len(fake.calls())
+    out = await handler(
+        {"action": "act", "tool": "key_press", "keys": "ctrl+s", "pc": "Laptop"}, _ctx()
+    )
+    assert "act needs `shot`" in out and len(fake.calls()) == before
+
+
+async def test_a_pointer_act_without_shot_is_told_the_newest(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, shot = await _first_shot(monkeypatch, secrets, fake)
+    out = await handler({"action": "act", "tool": "mouse_click", "x": 1, "y": 1}, _ctx())
+    assert "act needs `shot`" in out and f"your newest is {shot!r}" in out
+    out = await handler(
+        {"action": "act", "tool": "mouse_click", "x": 1, "y": 1, "shot": "stale"}, _ctx()
+    )
+    assert f"pass shot={shot!r}" in out
+
+
+async def test_with_no_screenshot_at_all_an_act_says_how_to_take_one(
+    secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    fake.pcs = [_paired()]
+    handler = _handler(secrets, write=_yes)
+    out = await handler({"action": "act", "tool": "type_text", "text": "hello"}, _ctx())
+    assert "act needs `shot`" in out and 'tool="screenshot"' in out
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"keys": "gmail.com"},
+        {"keys": "hello world"},
+        {"text": "gmail.com"},
+    ],
+)
+async def test_words_sent_as_keys_point_at_type_text(
+    monkeypatch: pytest.MonkeyPatch,
+    secrets: FsInternalSecrets,
+    fake: FakeSidecar,
+    args: dict[str, Any],
+) -> None:
+    handler, shot = await _first_shot(monkeypatch, secrets, fake)
+    before = len(fake.calls())
+    out = await handler({"action": "act", "tool": "key_press", "shot": shot, **args}, _ctx())
+    assert 'tool="type_text"' in out and len(fake.calls()) == before
+
+
+async def test_a_key_sent_as_text_points_at_key_press(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, shot = await _first_shot(monkeypatch, secrets, fake)
+    out = await handler(
+        {"action": "act", "tool": "type_text", "shot": shot, "keys": "enter"}, _ctx()
+    )
+    assert 'tool="key_press"' in out
+
+
+async def test_a_tool_that_errors_inside_jbrain_says_not_to_retry(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    async def broken(_session: Any, _chat: str | None) -> bool:
+        raise RuntimeError("boom")
+
+    handler, shot = await _first_shot(monkeypatch, secrets, fake, text_free=broken)
+    call = {"action": "act", "tool": "type_text", "shot": shot, "text": "gmail.com"}
+    out = await handler(call, _ctx())
+    assert "failed inside JBrain" in out and "don't retry" in out and "screenshot" in out
+    assert out.result_brief == "internal error"
+
+
+async def test_a_tool_failing_twice_in_a_turn_is_not_run_a_third_time(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, shot = await _first_shot(monkeypatch, secrets, fake, text_free=_free)
+    fake.by_tool["type_text"] = {
+        "content": [{"type": "text", "text": "no focus"}],
+        "isError": True,
+    }
+    call = {"action": "act", "tool": "type_text", "shot": shot, "text": "gmail.com"}
+    for spelling in ("gmail.com", "mail.google.com"):
+        out = await handler({**call, "text": spelling}, _ctx())
+        assert "JControl refused type_text" in out
+    before = len(fake.calls())
+    out = await handler({**call, "text": "https://mail.google.com"}, _ctx())
+    assert out.result_brief == "stopped retrying" and len(fake.calls()) == before
+    # Another tool still runs, and the next turn may try type_text again.
+    out = await handler({"action": "act", "tool": "key_press", "keys": "enter"}, _ctx())
+    assert "Did key_press" in out
+    next_turn = replace(_ctx(), run_id="run-2")
+    await handler(call, next_turn)
+    assert fake.calls()[-1]["tool"] == "type_text"
+
+
+async def test_a_success_resets_the_count(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, shot = await _first_shot(monkeypatch, secrets, fake, text_free=_free)
+    refused = {"content": [{"type": "text", "text": "no focus"}], "isError": True}
+    call = {"action": "act", "tool": "type_text", "shot": shot, "text": "gmail.com"}
+    fake.by_tool["type_text"] = refused
+    await handler(call, _ctx())
+    fake.by_tool.pop("type_text")
+    assert "Did type_text" in await handler(call, _ctx())
+    fake.by_tool["type_text"] = refused
+    await handler(call, _ctx())
+    assert "JControl refused type_text" in await handler(call, _ctx())
+
+
+@dataclass
+class FakeImages:
+    rows: dict[str, Any] = field(default_factory=dict)
+
+    async def get(self, _session: Any, image_id: str) -> Any:
+        return self.rows.get(image_id)
+
+
+class _NullSession:
+    async def __aenter__(self) -> object:
+        return object()
+
+    async def __aexit__(self, *_: Any) -> None:
+        return None
+
+
+async def test_show_puts_this_chats_screenshot_in_the_chat_without_taking_another(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, shot = await _first_shot(monkeypatch, secrets, fake)
+    kept = Row(uuid.UUID(shot))
+    images = FakeImages({shot: kept})
+    monkeypatch.setattr(jcontroltools, "scoped_session", lambda *_a: _NullSession())
+    handler = _handler(secrets, maker=object(), blobs=object(), images=images, write=_yes)
+    # A fresh handler holds no shots: take one through it.
+    monkeypatch.setattr(jcontroltools, "persist_chat_image", lambda *a, **k: _async(kept))
+    await handler({"action": "look", "tool": "screenshot", "monitor": 1}, _ctx())
+    before = len(fake.calls())
+    out = await handler({"action": "show", "shot": shot}, _ctx())
+    assert out.view is not None and out.view.view == "generated_image"
+    assert out.view.data["image_id"] == shot and len(fake.calls()) == before
+    other_chat = replace(_ctx(), agent_session_id="chat-2")
+    out = await handler({"action": "show", "shot": shot}, other_chat)
+    assert out.view is None and "isn't a screenshot of this chat" in out
+    assert "needs `shot`" in await handler({"action": "show"}, _ctx())
+
+
+async def test_show_refuses_an_image_that_isnt_a_jcontrol_screenshot(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    other = replace(Row(uuid.uuid4()), provenance="generated")
+    monkeypatch.setattr(jcontroltools, "scoped_session", lambda *_a: _NullSession())
+    monkeypatch.setattr(jcontroltools, "persist_chat_image", lambda *a, **k: _async(other))
+    monkeypatch.setattr(jcontroltools, "SETTLE_S", 0)
+    fake.pcs = [_paired()]
+    fake.result = _shot_result()
+    images = FakeImages({str(other.id): other})
+    handler = _handler(secrets, maker=object(), blobs=object(), images=images)
+    await handler({"action": "look", "tool": "screenshot", "monitor": 1}, _ctx())
+    out = await handler({"action": "show", "shot": str(other.id)}, _ctx())
+    assert out.view is None and "no kept JControl screenshot" in out
+
+
+async def _async(value: Any) -> Any:
+    return value
+
+
+async def test_a_defaulted_shot_still_stages_text_the_owner_didnt_write(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    props = FakeProposals()
+    handler, _ = await _first_shot(monkeypatch, secrets, fake, proposals=props)
+    before = len(fake.calls())
+    out = await handler({"action": "act", "tool": "type_text", "text": "rm -rf /"}, _ctx())
+    assert out.proposal is not None and len(fake.calls()) == before
+    assert props.staged[0][1].nodes[0].preview["pc"] == "Desk PC"
+
+
+async def test_an_old_newest_shot_is_not_assumed(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, _ = await _first_shot(monkeypatch, secrets, fake)
+    later = time.monotonic() + jcontroltools.DEFAULT_SHOT_S + 1
+    monkeypatch.setattr(jcontroltools.time, "monotonic", lambda: later)
+    before = len(fake.calls())
+    out = await handler({"action": "act", "tool": "key_press", "keys": "enter"}, _ctx())
+    assert "too old or of another PC" in out and len(fake.calls()) == before
+
+
+async def test_an_act_whose_screen_after_fails_says_it_ran(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, shot = await _first_shot(monkeypatch, secrets, fake)
+
+    async def broken(*_a: Any, **_k: Any) -> Any:
+        raise RuntimeError("blob store down")
+
+    monkeypatch.setattr(jcontroltools, "persist_chat_image", broken)
+    out = await handler({"action": "act", "tool": "key_press", "keys": "enter"}, _ctx())
+    assert "Did key_press" in out and "It ran" in out and "nothing ran" not in out
+    # The shot from before it no longer frames a keyboard act.
+    out = await handler({"action": "act", "tool": "key_press", "keys": "enter"}, _ctx())
+    assert "act needs `shot`" in out
+
+
+async def test_without_a_run_id_failures_are_not_counted(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    handler, shot = await _first_shot(monkeypatch, secrets, fake, text_free=_free)
+    fake.by_tool["type_text"] = {"content": [{"type": "text", "text": "no"}], "isError": True}
+    ctx = replace(_ctx(), run_id=None)
+    call = {"action": "act", "tool": "type_text", "shot": shot, "text": "gmail.com"}
+    for _ in range(3):
+        assert "JControl refused type_text" in await handler(call, ctx)
+
+
+async def test_show_without_image_storage_says_to_take_a_new_one(
+    monkeypatch: pytest.MonkeyPatch, secrets: FsInternalSecrets, fake: FakeSidecar
+) -> None:
+    monkeypatch.setattr(jcontroltools, "SETTLE_S", 0)
+    fake.pcs = [_paired()]
+    fake.result = _shot_result()
+    handler = _handler(secrets)
+    out = await handler({"action": "look", "tool": "screenshot", "monitor": 1}, _ctx())
+    shot = re.search(r"Screenshot (\S+) \(", str(out))
+    assert shot is not None
+    out = await handler({"action": "show", "shot": shot.group(1)}, _ctx())
+    assert "show=true" in out and out.view is None
