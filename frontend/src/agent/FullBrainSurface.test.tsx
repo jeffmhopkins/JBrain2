@@ -1676,6 +1676,50 @@ describe("FullBrainSurface", () => {
     expect(screen.getByText("here you go")).toBeInTheDocument();
   });
 
+  it("holds a greyed Thinking… in the bubble until the answer's first token", async () => {
+    // A reasoning-only turn: once a thinking phase ends the foot reads "Thought for …", so
+    // without the placeholder the bubble was an empty frame over that chip.
+    let resolveAnswer: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      resolveAnswer = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "reasoning_delta", text: "weighing it" };
+      await gate;
+      yield { type: "text_delta", text: "the answer" };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "hm?" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    const pending = await screen.findByText("Thinking…", { selector: ".fb-answer-pending" });
+    const bubble = pending.closest(".bubble.ai");
+    expect(bubble).not.toBeNull();
+    // The strip under it keeps its rule: it no longer leads the bubble.
+    expect(bubble?.querySelector(".fb-act-foot")).not.toBeNull();
+    expect(bubble?.querySelector(".fb-act-foot.bare")).toBeNull();
+
+    act(() => resolveAnswer());
+    expect(await screen.findByText("the answer")).toBeInTheDocument();
+    expect(document.querySelector(".fb-answer-pending")).toBeNull();
+  });
+
+  it("drops the Thinking… placeholder when a turn settles with no answer", async () => {
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "reasoning_delta", text: "only thoughts" };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "hm?" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    await screen.findByRole("button", { name: /Thought/ });
+    expect(document.querySelector(".fb-answer-pending")).toBeNull();
+  });
+
   it("re-opens the trace when the model thinks again, keeping its answer so far", async () => {
     // Qwen Flash-Next interleaves: it writes, goes back to thinking, then writes again. The
     // text already written must stay on screen while the trace re-opens for the new phase.

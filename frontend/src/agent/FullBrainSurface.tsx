@@ -1448,6 +1448,12 @@ function Bubble({
   // end of the thinking trace: a long argument is minutes of decoding that otherwise showed as
   // nothing at all, and it is the model's working, not its reply.
   const draft = message.streaming ? message.draftCall : undefined;
+  // A live turn with nothing above its foot yet (only reasoning or tool steps so far) holds a
+  // greyed "Thinking…" where the answer will land, so the bubble never reads as a bare empty
+  // frame — once a thinking phase ends the foot says "Thought for …" and, without this line,
+  // the bubble showed only a rule over that chip until the first token.
+  const answerPending =
+    message.streaming && runs.length === 0 && !(message.plan && message.plan.length > 0);
   const activityLine =
     message.reasoning || draft || message.tools.length > 0 || settledAnswer || streamingAudio ? (
       <ActivityLine
@@ -1456,6 +1462,7 @@ function Bubble({
         thinking={message.thinking}
         streaming={message.streaming}
         answerLength={message.text.length}
+        answerPending={answerPending}
         tools={message.tools}
         turnMs={message.streaming ? undefined : message.elapsedMs}
         copyText={settledAnswer ? stripModelCitations(message.text) : ""}
@@ -1601,7 +1608,18 @@ function Bubble({
     generalKnowledge ||
     loopNote !== null ||
     activityLine !== null;
-  if (last === undefined || (last.media && hasFoot)) groups.push({ media: false, nodes: [] });
+  if (last === undefined) {
+    groups.push({
+      media: false,
+      nodes: answerPending
+        ? [
+            <p className="fb-answer-pending" key="pending">
+              Thinking…
+            </p>,
+          ]
+        : [],
+    });
+  } else if (last.media && hasFoot) groups.push({ media: false, nodes: [] });
   return (
     <>
       {calc && (
@@ -1762,6 +1780,7 @@ function ActivityLine({
   thinking,
   streaming,
   answerLength,
+  answerPending = false,
   tools,
   turnMs,
   copyText,
@@ -1777,6 +1796,8 @@ function ActivityLine({
   thinking: boolean;
   streaming: boolean;
   answerLength: number;
+  // A "Thinking…" placeholder sits above the strip, so it doesn't lead the bubble.
+  answerPending?: boolean;
   tools: ToolActivity[];
   /** The settled turn's total wall time (send → settle, or the transcript's `elapsed_ms`);
    * undefined while it streams, or when no figure is known (a pre-feature turn). */
@@ -1941,8 +1962,8 @@ function ActivityLine({
     copyText !== "",
   ]);
   // No top border (and flush to the top) while the line leads a still-thinking
-  // bubble with no answer above it yet.
-  const bare = (thinking || drafting) && answerLength === 0;
+  // bubble with nothing above it yet.
+  const bare = (thinking || drafting) && answerLength === 0 && !answerPending;
 
   return (
     // The line and its disclosure share one foot strip — a single flex child of the

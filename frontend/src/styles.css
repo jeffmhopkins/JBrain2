@@ -11663,6 +11663,12 @@ button.small {
   /* leads a still-thinking bubble (no answer yet): flush to the top, no rule */
   margin-top: 0;
 }
+/* stands where the answer will land while a turn has only reasoning or steps so far */
+.fb-shell .fb-answer-pending {
+  margin: 0;
+  color: var(--text-3);
+  font-style: italic;
+}
 .fb-shell .fb-activity {
   display: flex;
   align-items: center;
