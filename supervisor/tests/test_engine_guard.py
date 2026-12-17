@@ -201,3 +201,55 @@ def test_concurrent_engine_starts_put_up_only_one() -> None:
 
     assert codes == [202, 409], codes
     assert len(gateway.started) == 1, gateway.started
+
+
+# --- the third engine (GUFO_ENGINE_PLAN G2) ------------------------------------
+
+
+def _gufo(gateway: FakeGateway, state: str) -> None:
+    gateway.containers.append(
+        ContainerInfo(
+            service="gufo", state=state, health=None, started_at=None, image="i"
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("standard", "flash"), [("running", "exited"), ("exited", "running")]
+)
+def test_gufo_never_starts_beside_another_engine(
+    client: TestClient, gateway: FakeGateway, standard: str, flash: str
+) -> None:
+    _engines(gateway, standard, flash)
+    _gufo(gateway, "exited")
+
+    resp = client.post("/start", json={"service": "gufo"}, headers=AUTH)
+
+    assert resp.status_code == 409
+    assert gateway.started == []
+
+
+@pytest.mark.parametrize("service", ["local-llm", "flash-next"])
+def test_no_engine_starts_beside_a_running_gufo(
+    client: TestClient, gateway: FakeGateway, service: str
+) -> None:
+    _engines(gateway, "exited", "exited")
+    _gufo(gateway, "running")
+
+    resp = client.post("/start", json={"service": service}, headers=AUTH)
+
+    assert resp.status_code == 409
+    assert "gufo is running" in resp.json()["detail"]
+    assert gateway.started == []
+
+
+def test_restart_all_skips_a_stopped_gufo(
+    client: TestClient, gateway: FakeGateway
+) -> None:
+    _engines(gateway, "running", "exited")
+    _gufo(gateway, "exited")
+
+    resp = client.post("/restart", json={"service": "all"}, headers=AUTH)
+
+    assert resp.status_code == 202
+    assert "gufo" not in gateway.restarted

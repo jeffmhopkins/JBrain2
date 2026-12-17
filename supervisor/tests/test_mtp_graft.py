@@ -304,14 +304,14 @@ def test_the_sync_grafts_on_both_its_paths() -> None:
     )
 
 
-def test_the_sync_defers_while_either_engine_runs() -> None:
+def test_the_sync_defers_while_any_engine_runs() -> None:
     # docker ANDs label filters, so both services in one `docker ps` matches nothing and
     # the graft would run under a live engine: one query per service.
     text = (DEPLOY / "local-models-sync.sh").read_text()
     body = text[
         text.index("graft_mtp() {") : text.index("docker run --rm --name jbrain-mtp")
     ]
-    assert "for svc in local-llm flash-next; do" in body
+    assert "for svc in local-llm flash-next gufo; do" in body
     assert body.count("--filter") == 1 and "return 0" in body
 
 

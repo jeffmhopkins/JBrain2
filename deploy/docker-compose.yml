@@ -662,6 +662,62 @@ services:
       internal:
         aliases: [local-llm]
 
+  # OPT-IN third engine: Gufo (a ROCm engine for Strix Halo, patched for the shared K/V pool,
+  # the Q8_0 engram table and a q8_0 K/V cache) serving Qwen4-35B-A3B behind its own llama-swap
+  # (docs/plans/GUFO_ENGINE_PLAN.md). Like `flash-next`, the ALTERNATIVE to `local-llm`, never a
+  # companion: its own profile, started only by the engine-aware paths (deploy/local-engine.sh)
+  # after the other engines are stopped, and answering at the `local-llm` alias for the same
+  # reason. The image is built from source by deploy/Dockerfile.gufo and runs as its own uid
+  # 10001. ROCm needs /dev/kfd as well as /dev/dri, unlimited locked memory and seccomp off;
+  # every capability is dropped, privilege gain is off and the root is read-only. The weights
+  # mount read-only; Gufo keeps no slot files, so it has no `.kvslots` carve-out.
+  gufo:
+    logging: *logbound
+    profiles: [gufo]
+    image: jbrain2-gufo:local
+    build:
+      context: ./src
+      dockerfile: deploy/Dockerfile.gufo
+    restart: unless-stopped
+    # Its OWN config file (jbrain.llm.engine.CONFIG_FILE), rendered with only Gufo's entry.
+    command:
+      [
+        "llama-swap",
+        "--listen",
+        ":8080",
+        "--config",
+        "/models/llama-swap.gufo.yaml",
+        "--watch-config",
+      ]
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    security_opt:
+      - seccomp=unconfined
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    # A read-only root like `gufo-probe`'s: only /tmp, the home (ROCm's small kernel caches)
+    # and the cache volume below are writable.
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g
+      - /home/gufo:size=256m,uid=10001,gid=10001,mode=0700
+    group_add:
+      - "${VIDEO_GID:-video}"
+      - "${RENDER_GID:-render}"
+    ulimits:
+      memlock: -1
+    volumes:
+      - ./local-models:/models:ro
+      # Gufo's weight-digest cache. A named volume, so it starts with the image's own 0700
+      # gufo-owned directory: Gufo ignores a digest cache that is not owner-only and then
+      # hashes every weight file in full on each start. Its disk prompt cache stays off
+      # (llama_swap_config._render_gufo), so no prompt text lands here.
+      - gufo_cache:/home/gufo/.cache
+    networks:
+      internal:
+        aliases: [local-llm]
+
   # OPT-IN on-box image generation: a ROCm ComfyUI serving FLUX.2 [klein] 4B, the sibling
   # of the local-llm gateway. Guarded by the `comfyui` compose profile so it NEVER
   # starts on a stock deploy — `scripts/comfyui-setup.sh` provisions the weights and
@@ -1686,6 +1742,8 @@ networks:
 
 volumes:
   blobs:
+  # Gufo's weight-digest cache (the gufo service). Rebuilt on demand, so not backed up.
+  gufo_cache:
   # videorender's frame and project scratch. Holds nothing between jobs (server.py wipes it
   # at boot and after every job), so it is not backed up.
   videorender_scratch:

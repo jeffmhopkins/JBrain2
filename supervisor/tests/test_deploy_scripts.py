@@ -1134,7 +1134,7 @@ QUIESCED=" worker"
 docker() {{ echo "docker $*"; }}
 drop_page_cache() {{ echo dropped; }}
 local_engine_read() {{ echo flash-next; }}
-local_engine_flash_next_installed() {{ echo 1; }}
+local_engine_ready() {{ echo flash-next; }}
 local_engine_start() {{ echo "engine-start $1 $2"; }}
 {traps}
 trap on_exit EXIT
@@ -1153,7 +1153,9 @@ def test_a_failed_update_brings_the_removed_engine_back(tmp_path: Path) -> None:
 
     assert result.returncode == 1, "the update must still read as failed"
     assert "restoring quiesced services: worker" in result.stdout
-    assert "engine-start flash-next 1" in result.stdout, result.stdout + result.stderr
+    assert "engine-start flash-next flash-next" in result.stdout, (
+        result.stdout + result.stderr
+    )
 
 
 def test_an_update_that_never_removed_the_engine_leaves_it_alone(
@@ -2204,7 +2206,8 @@ LOCAL_ENGINE = DEPLOY / "local-engine.sh"
 def _fake_docker(tmp_path: Path) -> Path:
     """A `docker` that logs its argv and answers from the environment: any call
     containing $DOCKER_FAIL fails, `ps` lists a container for each service named in
-    $DOCKER_RUNNING, the catalog read prints $DOCKER_CATALOG, the engine read
+    $DOCKER_RUNNING, the catalog read prints $DOCKER_CATALOG ($DOCKER_GUFO_CATALOG
+    for the Gufo engine's, `no` by default), the engine read
     $DOCKER_ENGINE, and the queue reads $DOCKER_QUEUED / $DOCKER_REMOVING."""
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
@@ -2220,7 +2223,10 @@ def _fake_docker(tmp_path: Path) -> Path:
         '    case "$*" in *" $s") echo "id-$s" ;; esac\n'
         "  done ;;\n"
         "esac\n"
-        'case "$*" in *"python -c"*) echo "$DOCKER_CATALOG" ;; esac\n'
+        'case "$*" in\n'
+        '  *"ENGINE=gufo"*"python -c"*) echo "${DOCKER_GUFO_CATALOG-no}" ;;\n'
+        '  *"python -c"*) echo "$DOCKER_CATALOG" ;;\n'
+        "esac\n"
         'case "$*" in *"jbrain.cli local-engine"*) echo "$DOCKER_ENGINE" ;; esac\n'
         'case "$*" in *"local-provision-ids"*) echo "$DOCKER_QUEUED" ;; esac\n'
         'case "$*" in *"local-remove-ids"*) echo "$DOCKER_REMOVING" ;; esac\n'
@@ -2237,6 +2243,7 @@ def _run_engine(
     fail: str = "",
     fail_code: str = "1",
     catalog: str = "no",
+    gufo_catalog: str = "no",
     engine: str = "standard",
     running: str = "",
     queued: str = "",
@@ -2254,6 +2261,7 @@ def _run_engine(
         "DOCKER_FAIL": fail,
         "DOCKER_FAIL_CODE": fail_code,
         "DOCKER_CATALOG": catalog,
+        "DOCKER_GUFO_CATALOG": gufo_catalog,
         "DOCKER_ENGINE": engine,
         "DOCKER_RUNNING": running,
         "DOCKER_QUEUED": queued,
@@ -2477,7 +2485,8 @@ def test_flash_next_detection_is_tri_state(
     assert proc.stdout.strip() == answer
     # The program is multi-line, so its argv spans several log lines.
     logged = "\n".join(calls)
-    assert "IDS=a b" in logged and '"engine", "standard") == "flash-next"' in logged
+    assert "IDS=a b" in logged and "ENGINE=flash-next" in logged
+    assert '"engine", "standard") == engine' in logged
 
 
 def test_an_empty_roster_is_a_clean_no_without_a_container_run(tmp_path: Path) -> None:
@@ -2513,7 +2522,10 @@ def test_installed_ids_come_from_the_automation_written_roster(tmp_path: Path) -
 
 # local_engine_select: the update's engine decision, run against the fake docker.
 
-_SELECT = 'local_engine_select\necho "E=$ENGINE S=$SELECTED_ENGINE R=$FLASH_NEXT_READY"'
+_SELECT = (
+    "local_engine_select\n"
+    'echo "E=$ENGINE S=$SELECTED_ENGINE R=$FLASH_NEXT_READY G=$GUFO_READY"'
+)
 
 
 def test_select_on_a_standard_box_builds_nothing_and_drops_no_live_image(
@@ -2585,6 +2597,7 @@ def test_select_leaves_the_image_alone_when_the_catalog_read_fails(
         _SELECT,
         engine="flash-next",
         catalog="",
+        gufo_catalog="",
         env_file='LOCAL_MODELS=["qwen3.8-flash-next"]\n',
     )
     assert proc.returncode == 0, proc.stderr
@@ -2616,16 +2629,20 @@ def test_select_survives_a_failed_build(tmp_path: Path) -> None:
 
 
 def test_the_update_releases_whichever_engine_is_running() -> None:
-    """A live ~83 GiB Flash-Next left up through the build is the documented freeze —
-    the pre-build release must remove BOTH services and wait for both to be gone."""
+    """A live ~83 GiB Flash-Next (or Gufo) left up through the build is the
+    documented freeze — the pre-build release must remove every engine and wait for
+    all to be gone."""
     lines = _update_lines()
-    remove = _cmd_idx(lines, "rm -sf local-llm flash-next")
-    wait = _cmd_idx(lines, "ps -q local-llm flash-next")
+    remove = _cmd_idx(lines, "rm -sf local-llm flash-next gufo")
+    wait = _cmd_idx(lines, "ps -q local-llm flash-next gufo")
     build = _cmd_idx(lines, "compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build")
     assert remove is not None, "the release must remove both engines"
     assert wait is not None, "and wait for both to be gone"
     assert build is not None and remove < wait < build
-    assert "--profile local-llm --profile flash-next rm -sf" in lines[remove]
+    assert (
+        "--profile local-llm --profile flash-next --profile gufo rm -sf"
+        in lines[remove]
+    )
 
 
 def test_the_update_bounds_every_helper_call() -> None:
@@ -2723,7 +2740,7 @@ def test_the_sync_starts_one_engine_outside_an_update() -> None:
     )
     assert ". src/deploy/local-engine.sh" in text
     start = 'local_engine_start "$(local_engine_read)" '
-    assert start + '"$(local_engine_flash_next_installed)"' in text
+    assert start + '"$(local_engine_ready)"' in text
 
 
 def test_the_sync_renders_flash_next_its_own_config_only_when_installed() -> None:
@@ -2744,7 +2761,8 @@ def test_the_sync_removes_a_stale_flash_next_config_only_on_a_definite_no() -> N
 
 def test_the_sync_never_makes_a_flash_next_model_the_standard_chat_model() -> None:
     text = (DEPLOY / "local-models-sync.sh").read_text()
-    guard = text.index('local_engine_any_flash_next "$activate"')
+    guard = text.index('local_engine_any "$_alt" "$activate"')
+    assert "for _alt in $LOCAL_ENGINE_ALTERNATIVES; do" in text
     assert guard < text.index("jbrain.cli local-activate")
 
 
@@ -2921,7 +2939,7 @@ def test_engine_services_take_the_quiesced_path_before_any_plain_up(
         for ln in (DEPLOY / script).read_text().splitlines()
         if not ln.lstrip().startswith("#")
     ]
-    branch = next(i for i, ln in enumerate(lines) if "local-llm|flash-next)" in ln)
+    branch = next(i for i, ln in enumerate(lines) if "local-llm|flash-next|gufo)" in ln)
     engine = next(i for i, ln in enumerate(lines) if "local_engine_rebuild" in ln)
     plain = next(i for i, ln in enumerate(lines) if "docker compose up -d" in ln)
     assert branch < engine < plain
@@ -3585,3 +3603,231 @@ def test_runsc_is_registered_with_the_flags_the_supervisor_looks_for() -> None:
     assert flags is not None
     assert flags.group(1).split() == [CODER_ALLOW_SUID_FLAG, CODER_ROOT_OVERLAY_FLAG]
     assert text.count("$RUNSC_SESSION_FLAGS)") == 2
+
+
+# --- the third engine: Gufo (GUFO_ENGINE_PLAN G2) ------------------------------
+
+
+def test_gufo_parses_as_its_own_engine() -> None:
+    proc = subprocess.run(
+        ["sh", "-c", f'. {LOCAL_ENGINE}\nlocal_engine_parse "$OUT"'],
+        env={**os.environ, "OUT": "gufo\n"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert proc.stdout.strip() == "gufo"
+
+
+def test_gufo_start_stops_both_other_engines_first(tmp_path: Path) -> None:
+    proc, calls = _run_engine(
+        tmp_path,
+        'local_engine_start gufo "flash-next gufo"\n'
+        'echo "STARTED=$LOCAL_ENGINE_STARTED"',
+        running="local-llm flash-next",
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "STARTED=gufo" in proc.stdout
+    start = _idx(calls, "up -d --no-build gufo")
+    for svc in ("local-llm", "flash-next"):
+        assert _idx(calls, f"stop {svc}") < start
+        assert _idx(calls, f"up --no-start --no-build {svc}") < start
+        assert not any(f"up -d --no-build {svc}" in c for c in calls)
+    assert _idx(calls, "set-local-engine-effective gufo") > start
+    _assert_never_builds(calls)
+
+
+def test_gufo_start_creates_flash_next_only_when_it_can_run(tmp_path: Path) -> None:
+    proc, calls = _run_engine(tmp_path, "local_engine_start gufo gufo")
+    assert proc.returncode == 0, proc.stderr
+    assert any("up -d --no-build gufo" in c for c in calls)
+    assert not any("up --no-start --no-build flash-next" in c for c in calls)
+
+
+def test_a_flash_next_start_stops_a_running_gufo(tmp_path: Path) -> None:
+    proc, calls = _run_engine(
+        tmp_path, 'local_engine_start flash-next "flash-next gufo"', running="gufo"
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert _idx(calls, "stop gufo") < _idx(calls, "up -d --no-build flash-next")
+    assert any("up --no-start --no-build gufo" in c for c in calls)
+    assert not any("up -d --no-build gufo" in c for c in calls)
+
+
+def test_gufo_selected_but_not_ready_falls_back_and_names_it(tmp_path: Path) -> None:
+    proc, calls = _run_engine(
+        tmp_path,
+        'local_engine_start gufo "flash-next"\necho "STARTED=$LOCAL_ENGINE_STARTED"',
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "STARTED=standard" in proc.stdout
+    assert "Gufo is the selected engine but is not installed" in proc.stdout
+    assert "FALLBACK: Gufo stays SELECTED" in proc.stdout
+    assert not any("up -d --no-build gufo" in c for c in calls)
+    assert any("up --no-start --no-build flash-next" in c for c in calls)
+
+
+def test_gufo_that_fails_to_start_falls_back_to_standard(tmp_path: Path) -> None:
+    proc, calls = _run_engine(
+        tmp_path,
+        'local_engine_start gufo gufo\necho "STARTED=$LOCAL_ENGINE_STARTED"',
+        fail="up -d --no-build gufo",
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "STARTED=standard" in proc.stdout
+    assert _idx(calls, "stop gufo") > _idx(calls, "up -d --no-build gufo")
+    assert any("up -d --no-build local-llm" in c for c in calls)
+    assert any("the Gufo engine did not start" in c for c in calls if "effective" in c)
+
+
+def test_standard_start_creates_every_ready_alternative_stopped(tmp_path: Path) -> None:
+    proc, calls = _run_engine(tmp_path, 'local_engine_start standard "flash-next gufo"')
+    assert proc.returncode == 0, proc.stderr
+    start = _idx(calls, "up -d --no-build local-llm")
+    for svc in ("flash-next", "gufo"):
+        assert (
+            _idx(calls, f"stop {svc}")
+            < _idx(calls, f"up --no-start --no-build {svc}")
+            < start
+        )
+
+
+def test_the_ready_list_names_each_alternative_that_can_run(tmp_path: Path) -> None:
+    proc, _ = _run_engine(
+        tmp_path,
+        'echo "READY=[$(local_engine_ready)]"',
+        catalog="no",
+        gufo_catalog="yes",
+        env_file="LOCAL_MODELS=qwen4-35b-a3b-q8e-gufo\n",
+    )
+    assert "READY=[gufo]" in proc.stdout
+    proc, _ = _run_engine(
+        tmp_path,
+        'echo "READY=[$(local_engine_ready)]"',
+        catalog="yes",
+        gufo_catalog="yes",
+        env_file="LOCAL_MODELS=qwen4-35b-a3b-q8e-gufo\n",
+        fail="image inspect jbrain2-gufo",
+    )
+    assert "READY=[flash-next]" in proc.stdout, "no image, not ready"
+
+
+def test_select_builds_gufo_only_when_one_of_its_models_is_installed(
+    tmp_path: Path,
+) -> None:
+    proc, calls = _run_engine(
+        tmp_path,
+        _SELECT,
+        engine="gufo",
+        gufo_catalog="yes",
+        env_file='LOCAL_MODELS=["qwen4-35b-a3b-q8e-gufo"]\n',
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "E=gufo S=gufo R= G=1" in proc.stdout
+    assert any("--profile gufo build gufo" in c for c in calls)
+    assert not any("build flash-next" in c for c in calls)
+    assert any("image rm jbrain2-flash-next:local" in c for c in calls)
+
+
+def test_select_drops_the_gufo_image_on_a_definite_no(tmp_path: Path) -> None:
+    proc, calls = _run_engine(tmp_path, _SELECT, engine="gufo")
+    assert proc.returncode == 0, proc.stderr
+    assert "E=standard S=gufo R= G=" in proc.stdout
+    assert any("image rm jbrain2-gufo:local" in c for c in calls)
+    assert not any("build gufo" in c for c in calls)
+
+
+def test_rebuilding_gufo_while_flash_next_serves_brings_flash_next_back(
+    tmp_path: Path,
+) -> None:
+    proc, calls = _run_oneservice(
+        tmp_path,
+        "rebuild-inner.sh",
+        "gufo",
+        running="flash-next",
+        catalog="yes",
+        gufo_catalog="yes",
+        env_file="LOCAL_MODELS=qwen3.8-flash-next,qwen4-35b-a3b-q8e-gufo\n",
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    stop = _idx(calls, "stop flash-next")
+    build = _idx(calls, "--profile gufo build gufo")
+    create = _idx(calls, "up --no-start --no-build gufo")
+    back = _idx(calls, "up -d --no-build flash-next")
+    assert stop < build < create < back
+    assert not any("up -d --no-build gufo" in c for c in calls)
+
+
+def test_rebuilding_the_serving_gufo_brings_it_back(tmp_path: Path) -> None:
+    # rebuild-inner.sh, never refresh-inner.sh: the refresh resets `src`, which is
+    # this checkout.
+    proc, calls = _run_oneservice(
+        tmp_path,
+        "rebuild-inner.sh",
+        "gufo",
+        running="gufo",
+        gufo_catalog="yes",
+        env_file="LOCAL_MODELS=qwen4-35b-a3b-q8e-gufo\n",
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert _idx(calls, "stop gufo") < _idx(calls, "--profile gufo build gufo")
+    assert _idx(calls, "--profile gufo build gufo") < _idx(
+        calls, "up -d --no-build gufo"
+    )
+    assert not any("up -d --no-build local-llm" in c for c in calls)
+
+
+def test_the_sync_renders_and_removes_gufo_s_own_config_by_its_own_answer() -> None:
+    lines = _logical_lines((DEPLOY / "local-models-sync.sh").read_text())
+    render = [ln for ln in lines if "llama_swap_config --engine gufo" in ln]
+    assert render and all("--user 0" in ln for ln in render)
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    assert 'gufo_answer="$(local_engine_answer gufo "$ids")"' in text
+    assert text.index('if [ "$gufo_answer" = yes ]; then') < text.index(
+        "llama_swap_config --engine gufo"
+    )
+    assert text.index('if [ "$gufo_answer" = no ]') < text.index(
+        'rm -f -- "$PWD/local-models/llama-swap.gufo.yaml"'
+    )
+
+
+def test_the_mtp_graft_waits_for_gufo_too() -> None:
+    # Gufo maps q8e's shard 1 through its link: grafting it under a live Gufo is the
+    # same hazard as under a live llama-server.
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    assert "for svc in local-llm flash-next gufo; do" in text
+
+
+def test_dropping_gufo_also_drops_its_cache_volume(tmp_path: Path) -> None:
+    _, calls = _run_engine(tmp_path, _SELECT)
+    assert any("volume rm jbrain_gufo_cache" in c for c in calls)
+    _, calls = _run_engine(
+        tmp_path,
+        _SELECT,
+        gufo_catalog="",
+        env_file="LOCAL_MODELS=qwen4-35b-a3b-q8e-gufo\n",
+    )
+    assert not any("volume rm" in c for c in calls), "unknown is not no"
+
+
+@pytest.mark.parametrize(
+    ("selected", "back"), [("gufo", "gufo"), ("standard", "local-llm")]
+)
+def test_a_rebuild_with_two_engines_up_brings_back_only_the_selected_one(
+    tmp_path: Path, selected: str, back: str
+) -> None:
+    proc, calls = _run_oneservice(
+        tmp_path,
+        "rebuild-inner.sh",
+        "local-llm",
+        running="local-llm gufo",
+        engine=selected,
+        gufo_catalog="yes",
+        env_file="LOCAL_MODELS=qwen4-35b-a3b-q8e-gufo\n",
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    build = _idx(calls, "--profile local-llm build local-llm")
+    assert _idx(calls, "stop gufo") < build and _idx(calls, "stop local-llm") < build
+    assert _idx(calls, f"up -d --no-build {back}") > build
+    started = [c for c in calls if "up -d --no-build" in c]
+    assert len(started) == 1, started
