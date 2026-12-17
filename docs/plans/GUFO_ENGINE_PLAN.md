@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** Scheduled · **Last verified:** 2026-12-17 · **Waves:** G0◻️ G1◻️ G2◻️ G3◻️ G4◻️ G5◻️ G6◻️
+> **Status:** Scheduled · **Last verified:** 2026-12-17 · **Waves:** G0◻️ G1◻️ G2◻️ G3◻️ G4◻️ G5◻️ G6◻️ G7◻️
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -8,6 +8,8 @@ The research reply recommended it as a switchable engine rather than a straight 
 then asked for this plan: "make a plan to build an engine around this", "I think I would want
 to see if we could patch the 2M pool into it", and "I want to do the engrams the same way too":
 keep serving the Q8_0 engram table beside the Q4 weights, as `qwen4-35b-a3b-q8e` does today.
+Asked whether the F16 K/V cost could be addressed, the owner chose to add a q8_0 K/V cache as
+its own wave (G7, patch P4), after the F16 engine qualifies.
 It is the evidence the Flash-Next plan's F5 ("custom engine track, evidence-gated",
 `FLASH_NEXT_ENGINE_PLAN.md` §6) was waiting for, and it replaces F5 for Qwen4. Flash-Next stays
 on llama.cpp.
@@ -145,8 +147,24 @@ off). Fourteen of them claim about 125 GiB before any K/V, and the load is refus
   the reader to accept a missing shard is not worth 11.5 GB. G0 first confirms Unsloth's
   `engram/…-Q8_0.gguf_file` is a GGUF that holds that tensor (llama.cpp's `--ple` reads it as one).
 
-*Estimate* of size: P1 and P3 a few hundred lines each with tests, P2 larger. The accounting
+- **P4, a q8_0 K/V cache (G7).** Gufo's Qwen4 path stores K and V only as F16 (`__half`
+  throughout `gufo:src/families/qwen/qwen4exp_engine/rocm/kernels_attention.hip.cpp`, and
+  `kv_row * sizeof(__half)` in `executor.cpp` and `executor_passes.cpp`). P4 adds
+  `--kv-type f16|q8_0` (F16 stays the default, so upstream behavior is unchanged): llama.cpp's
+  Q8_0 block (32 values, one F16 scale, 34 bytes) for the main and MTP draft caches. It touches
+  the store kernels (`StoreKvKernel`, the fused store in `PrepareAttentionKernel`), every reader
+  (`AttentionKernel` for decode and the WMMA prefill kernel, which dequantize a tile into LDS
+  and keep their F16 math), `RerotateKeysKernel` (a YaRN factor change dequantizes, rotates and
+  requantizes keys), the session-state declarations and `SessionBytes`, the MTP draft-cache
+  copies in `executor_passes.cpp`, and the continuation layout, whose identity folds in the K/V
+  type so a cache entry saved at one type never restores into the other. Pooled indexer keys
+  stay F32. It is the largest patch, mostly HIP that the HIP-free tests cannot reach, so its
+  checks are on-box (G7), and it is the least likely of the four to land upstream, so we may
+  carry it a long time.
+
+*Estimate* of size: P1 and P3 a few hundred lines each with tests, P2 larger, P4 larger still. The accounting
 lives in `gufo:src/runtime/mem`, which is HIP-free, so those unit tests run in the image build.
+P4's size arithmetic (`SessionBytes`, layout) is HIP-free too; its kernels are not.
 
 ### What it costs after G1 (*estimates*)
 
@@ -182,6 +200,11 @@ counted as used (`host_metrics.py`), and the engram rows Gufo touches sit in tha
 (35 GiB), and klein and music together want the 1M pool with a small cache. A smaller cache moves each line
 by its size. The pool picker shows what each size leaves for ComfyUI, and the owner chooses. The
 DFlash2 drafter adds about 0.3 GiB from G5.
+
+With P4 (G7), K/V and the MTP cache cost about 11.7 KiB a token instead of 22, so a token costs
+about 12.4 KiB: **2M is about 24 GiB, 1.5M about 18, 1M about 12**, and the totals above fall to
+**about 68 / 62 / 56 GiB**. Klein then fits beside the 2M pool with the 16 GiB cache
+(108 - 68 - 6 = 34 GiB, less the engram's page cache), and a cold 1M checkpoint is about 12 GiB.
 
 ### ComfyUI beside a demand-mapped pool
 
@@ -325,13 +348,30 @@ disambiguation layer; `evals/shape_probe.py`; `POST /api/debug/tool-eval`), and 
 no crash in the soak, and the owner picks Gufo as the default engine for Qwen4. The llama.cpp
 engine stays installed as the fallback.
 
+### G7 — q8_0 K/V (P4) ◻️
+Starts after G6, so the qualified F16 engine is the reference it is held to. P4 (§3) in
+`deploy/patches/gufo/` with HIP-free tests for the size arithmetic and the layout identity, the
+image built with it, and `--kv-type` as an owner setting on the gufo flag allowlist (default
+F16 until this wave's exit, then q8_0). The footprint terms and the pool picker read the K/V
+type, with a test, and the residency ledger books the smaller pool. A debug one-shot runs the
+checks against the F16 build on the same box. The PR gets the security-only review agent too,
+since it carries more patched native code. **Exit**, from the debug console and the PWA: greedy
+output on G6's fixed prompts agrees with F16 on at least the share llama.cpp's own q8_0 cache
+agrees with its F16 one (measured in the same one-shot), the needle found at 128k, 512k and 1M,
+prefill and decode at 32k within 10% of F16, a YaRN factor change and a cache restore both
+exercised, a 2M x 14 load whose logged pool is within 15% of §3's 24 GiB, and a klein render
+beside a long chat on the 2M pool with the 16 GiB cache. If any check fails, the setting stays
+on F16 and the plan records why.
+
 ## 6. Risks
 
 - **GPU compute queues.** gfx1151 has 8 compute queues across every process, `serve llm` keeps 3, and past the limit the firmware time-slices them even when idle (about 26 W more, Gufo's internal server notes). Today's engine is Vulkan; on ROCm it shares that budget with ComfyUI's ROCm processes. G0 records the queue budget with klein resident and G3 requires no `queue_budget_exceeded`.
-- **The 2M pool at F16 crowds ComfyUI out.** About 89 GiB with a 16 GiB cache. If that leaves
-  too little, the owner runs 1.5M or 1M, or a smaller cache. The real fix is a quantized K/V
-  cache in Gufo (q8 K/V would bring 2M to about 24 GiB), a larger upstream change than these
-  patches, proposed separately if G6 wants 2M beside ComfyUI.
+- **The 2M pool at F16 crowds ComfyUI out** until G7. About 89 GiB with a 16 GiB cache, so
+  until P4 lands the owner runs 1M (or 1.5M with a small cache) when klein needs room.
+- **P4 is the riskiest patch.** It rewrites the attention kernels' reads, which is where speed
+  and long-context quality live. If G7's checks fail, the engine stays at F16 with the pool
+  sizes above, and nothing earlier depends on it. Carrying it costs a rebase of HIP kernels on
+  every pin bump; G7 offers it upstream once the owner agrees.
 - **1M most likely needs YaRN on Gufo**, at factor 4, which Gufo has not measured on any model.
   If the 1M needle fails, the context drops to what passes and the chat role's cap with it,
   which is an owner decision.
@@ -341,7 +381,7 @@ engine stays installed as the fallback.
   size. Raising the GTT is a host step the PWA cannot do; G0 reports it to the owner as a gap
   rather than working around it.
 - **Pre-1.0 churn and carried patches.** Gufo ships often and may break flags in a minor
-  release, and every pin bump rebases three patches. We pin a commit; the CI apply check, the
+  release, and every pin bump rebases three patches (four from G7). We pin a commit; the CI apply check, the
   render golden file and the switch's smoke test catch a break before the owner sees it.
 - **ROCm on this box.** G0's `gufo diagnose` and the G6 soak are the checks, and the llama.cpp
   engine is one switch away.
@@ -355,5 +395,5 @@ engine stays installed as the fallback.
 ## 7. Not in this plan
 
 Flash-Next on Gufo, Gufo's other services (speech, image, embeddings, reranking), two machines
-over USB4, text LoRA adapters, and a quantized K/V cache in Gufo. Each is a later decision once
+over USB4, text LoRA adapters, and K/V types below q8_0. Each is a later decision once
 Qwen4 runs well here.
