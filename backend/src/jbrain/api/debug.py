@@ -5567,6 +5567,103 @@ async def perplexity_status(
     }
 
 
+# --- Gufo on the box (GUFO_ENGINE_PLAN G0) -----------------------------------------------
+# Stock Gufo measured on this box before any of the engine is built: a supervisor one-shot
+# (`deploy/gufo-probe-inner.sh`) that holds the box like the perplexity job, pulls the
+# digest-pinned upstream image, and reports what the plan's exit needs. Its findings are
+# `[gufo-probe] RESULT <name> <json>` lines; the status route parses them.
+
+_GUFO_RESULT_RE = re.compile(r"^\[gufo-probe\] RESULT (\S+) (\{.*\})\s*$", re.MULTILINE)
+_GUFO_MEM_RE = re.compile(r"^\[gufo-probe\] (\w+) (mem_info_\w+)=(\d+)\s*$", re.MULTILINE)
+
+
+class GufoProbeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The ~12 GB of shard 2 and the BF16 projector it fetches are deleted afterwards unless
+    # kept for a rerun.
+    keep_scratch: bool = False
+
+
+def parse_gufo_probe(log: str) -> dict[str, object]:
+    """The probe's findings, by name (a later line wins), and the GPU memory it read at each
+    stage, in bytes, so the baseline and the loaded footprint are numbers, not log text."""
+    results: dict[str, object] = {}
+    for name, raw in _GUFO_RESULT_RE.findall(log):
+        try:
+            results[name] = json.loads(raw)
+        except ValueError:
+            results[name] = {"unparsed": raw}
+    gpu: dict[str, dict[str, int]] = {}
+    for stage, field, value in _GUFO_MEM_RE.findall(log):
+        gpu.setdefault(stage, {})[field] = int(value)
+    return {"results": results, "gpu": gpu}
+
+
+@router.post("/llm/gufo-probe", status_code=202)
+async def start_gufo_probe(
+    body: GufoProbeIn, request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, object]:
+    """**Measure stock Gufo on the box** (GUFO_ENGINE_PLAN G0) — no terminal.
+
+    A FIXED supervisor job; the only input is `keep_scratch`. It stops the running engine
+    (unloading resident models first so the ledger is discharged, as the perplexity job
+    does), pulls Gufo's runtime image by the digest pinned in `docker-compose.yml`, fetches
+    shard 2 and the BF16 projector into `local-models/.gufo-probe` if the box lacks them
+    (about 12.4 GB), and records the weight hashes against Gufo's lock, the GGUF header,
+    `gufo diagnose`, `gufo bench` at depth 0 / 8k / 32k, the largest session count that
+    loads at 1M context, every llama-server route our readers use, each sampler field we
+    send, streamed prefill progress, short-code decode with MTP, one request past 262,144
+    tokens and a needle near 1M. Then it puts the engine back.
+
+    It needs `qwen4-35b-a3b-q8e` installed and takes one to five hours (it ends itself
+    by 5.5 h, before the one-shot reaper); local calls fail while it runs. Poll
+    `/llm/gufo-probe/status`. 409 while another one-shot or an engine switch is in flight,
+    or when the supervisor predates the job (Ops → Update first)."""
+    engine_api.refuse_while_switching(request, "run the Gufo probe")
+    request.state.debug_detail = f"gufo probe (keep scratch {body.keep_scratch})"
+    busy = await _oneshot_in_flight(request, settings)
+    if busy is not None:
+        raise HTTPException(status_code=409, detail=f"a supervisor one-shot ({busy}) is running")
+    released = await _unload_resident(request, "the Gufo probe needs the box")
+    resp = await _supervisor(request).post(
+        "/gufo-probe", json={"keep_scratch": body.keep_scratch}, headers=_sup_headers(settings)
+    )
+    if resp.status_code == 404:
+        raise HTTPException(
+            status_code=409,
+            detail="the supervisor predates the Gufo probe; run Ops → Update first",
+        )
+    if resp.status_code == 409:
+        raise HTTPException(status_code=409, detail="another one-shot is running")
+    resp.raise_for_status()
+    return {**cast(dict[str, object], resp.json()), "unloaded": released}
+
+
+@router.get("/llm/gufo-probe/status")
+async def gufo_probe_status(
+    request: Request,
+    settings: SettingsDep,
+    _p: DebugDep,
+    tail: Annotated[int, Query(ge=1, le=2000)] = 2000,
+) -> dict[str, object]:
+    """The probe's state and log tail, with its findings parsed (`results`, by name) and the
+    GPU memory it read before the stop, after it, with Gufo loaded and after the requests
+    (`gpu`, bytes). The engine footprint is `before_stop` less `after_stop`."""
+    request.state.debug_detail = f"gufo probe (tail {tail})"
+    resp = await _supervisor(request).get(
+        "/gufo-probe/status", params={"tail": tail}, headers=_sup_headers(settings)
+    )
+    if resp.status_code == 404:
+        raise HTTPException(
+            status_code=409,
+            detail="the supervisor predates the Gufo probe; run Ops → Update first",
+        )
+    resp.raise_for_status()
+    data = cast(dict[str, object], resp.json())
+    return {**data, **parse_gufo_probe(str(data.get("log_tail", "")))}
+
+
 # --- What the panels heard, and asking them to say so now -------------------
 
 

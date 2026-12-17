@@ -73,6 +73,9 @@ class _Supervisor:
         self.perplexity_tail = ""
         self.perplexity_posts: list[dict] = []
         self.perplexity_answer = 202
+        self.gufo_posts: list[dict] = []
+        self.gufo_answer = 202
+        self.gufo_tail = ""
         # Another one-shot kind in flight (update, refresh, ...), or None.
         self.oneshot: str | None = None
         # An older supervisor with no /oneshot route.
@@ -91,6 +94,10 @@ class _Supervisor:
         if url == "/perplexity/status":
             body = {"state": self.perplexity_state, "exit_code": None}
             return _Resp(200, {**body, "log_tail": self.perplexity_tail})
+        if url == "/gufo-probe/status":
+            if self.gufo_answer == 404:
+                return _Resp(404)
+            return _Resp(200, {"state": "exited", "exit_code": 0, "log_tail": self.gufo_tail})
         if url.startswith("/logs/"):
             service = url.removeprefix("/logs/")
             self.events.append(f"logs {service}")
@@ -122,6 +129,12 @@ class _Supervisor:
                 self.perplexity_state = "running"
                 return _Resp(202, {"oneshot": "jbrain-perplexity-1"})
             return _Resp(self.perplexity_answer)
+        if url == "/gufo-probe":
+            self.gufo_posts.append(body)
+            self.events.append("gufo-probe")
+            if self.gufo_answer == 202:
+                return _Resp(202, {"oneshot": "jbrain-gufo-probe-1"})
+            return _Resp(self.gufo_answer)
         return _Resp(404)
 
     async def aclose(self) -> None:
@@ -899,6 +912,87 @@ def test_perplexity_status_parses_the_final_estimate(box: tuple[TestClient, str,
     body = client.get("/api/debug/llm/perplexity/status", headers=_auth(key)).json()
     assert body["ppl"] == 5.8123 and body["ppl_error"] == 0.04117
     assert body["state"] == "exited"
+
+
+# --- Gufo probe one-shot (GUFO_ENGINE_PLAN G0) -------------------------------------------
+
+
+def test_gufo_probe_unloads_then_starts_the_fixed_job(box: tuple[TestClient, str, Any]) -> None:
+    client, key, state = box
+    sup = state.supervisor_client
+
+    resp = client.post("/api/debug/llm/gufo-probe", json={"keep_scratch": True}, headers=_auth(key))
+
+    assert resp.status_code == 202, resp.text
+    assert sup.gufo_posts == [{"keep_scratch": True}]
+    assert sup.events == ["unload gpt-oss-120b", "gufo-probe"]
+    assert resp.json()["unloaded"] == ["gpt-oss-120b"]
+
+
+@pytest.mark.parametrize(
+    "body", [{"args": ["--sessions", "99"]}, {"image": "x"}, {"keep_scratch": "maybe"}]
+)
+def test_gufo_probe_takes_no_free_form_input(box: tuple[TestClient, str, Any], body: dict) -> None:
+    client, key, state = box
+    resp = client.post("/api/debug/llm/gufo-probe", json=body, headers=_auth(key))
+    assert resp.status_code == 422
+    assert state.supervisor_client.gufo_posts == []
+    assert state.local_gateway.unloaded == []
+
+
+def test_gufo_probe_checks_for_a_oneshot_before_unloading(
+    box: tuple[TestClient, str, Any],
+) -> None:
+    client, key, state = box
+    state.supervisor_client.oneshot = "update"
+    resp = client.post("/api/debug/llm/gufo-probe", json={}, headers=_auth(key))
+    assert resp.status_code == 409 and "update" in resp.json()["detail"]
+    assert state.local_gateway.unloaded == []
+    assert state.supervisor_client.gufo_posts == []
+
+
+@pytest.mark.parametrize(("answer", "words"), [(404, "Ops → Update"), (409, "one-shot")])
+def test_gufo_probe_maps_supervisor_refusals(
+    box: tuple[TestClient, str, Any], answer: int, words: str
+) -> None:
+    client, key, state = box
+    state.supervisor_client.gufo_answer = answer
+    resp = client.post("/api/debug/llm/gufo-probe", json={}, headers=_auth(key))
+    assert resp.status_code == 409 and words in resp.json()["detail"]
+
+
+def test_gufo_probe_status_parses_results_and_gpu_memory(
+    box: tuple[TestClient, str, Any],
+) -> None:
+    client, key, state = box
+    state.supervisor_client.gufo_tail = (
+        "[gufo-probe] before_stop mem_info_gtt_used=70000000000\n"
+        "[gufo-probe] after_stop mem_info_gtt_used=1000000000\n"
+        '[gufo-probe] RESULT serve {"sessions": 14, "context": 1048576}\n'
+        "noise from gufo bench\n"
+        '[gufo-probe] RESULT needle {"found": true, "prompt_tokens": 998000}\n'
+        "[gufo-probe] RESULT broken {not json}\n"
+    )
+
+    body = client.get("/api/debug/llm/gufo-probe/status", headers=_auth(key)).json()
+
+    assert body["state"] == "exited"
+    assert body["results"]["serve"] == {"sessions": 14, "context": 1048576}
+    assert body["results"]["needle"]["found"] is True
+    assert body["results"]["broken"] == {"unparsed": "{not json}"}
+    assert body["gpu"] == {
+        "before_stop": {"mem_info_gtt_used": 70000000000},
+        "after_stop": {"mem_info_gtt_used": 1000000000},
+    }
+
+
+def test_gufo_probe_status_against_an_older_supervisor_is_409(
+    box: tuple[TestClient, str, Any],
+) -> None:
+    client, key, state = box
+    state.supervisor_client.gufo_answer = 404
+    resp = client.get("/api/debug/llm/gufo-probe/status", headers=_auth(key))
+    assert resp.status_code == 409 and "Ops → Update" in resp.json()["detail"]
 
 
 # --- edges ------------------------------------------------------------------------------
