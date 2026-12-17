@@ -1607,11 +1607,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "358ebfa8562aabab208b23355e3b01b4780faf9d0a8067a4814445663ce675b0",
         ),
         # v11: data-shots lists, per-shot transitions with dip and morph, fadeIn, endCard,
-        # lyrics, and a kenBurns that lasts its shot.
+        # lyrics, and a kenBurns that lasts its shot. v12: "gl:<Name>" shader cuts and glCut.
         "check_video.tool": (
             "check_video",
-            11,
-            "9450138d45a3415199011c4ab6f63ea65d8faa07bda72bb3d3dd35e39484f13e",
+            12,
+            "82482ba5a8f0ee205e11eeefd596597bc1dc8f44ab62791948cff2f90293bc2f",
         ),
         "read_video.tool": (
             "read_video",

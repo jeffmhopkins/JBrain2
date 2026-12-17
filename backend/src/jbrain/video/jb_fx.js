@@ -1142,11 +1142,12 @@
     var list = items.map(function (it, i) {
       var given = it && typeof it === "object" && "el" in it, c = cuts[i] || {};
       if (typeof c === "number") c = { start: c };
-      var s = given ? { el: el(it.el), start: it.start, dur: it.dur, cut: it.transition }
-        : { el: el(it) };
+      var s = given ? { el: el(it.el), start: it.start, dur: it.dur, cut: it.transition,
+        params: it.params } : { el: el(it) };
       if (s.start === undefined) s.start = c.start;
       if (s.dur === undefined) s.dur = c.dur;
       if (s.cut === undefined) s.cut = c.transition;
+      if (s.params === undefined) s.params = c.params;
       return s;
     });
     var end = opt(o, "to", span(tl)), times = null;
@@ -1183,7 +1184,7 @@
     var list = shots(items, o, tl), kinds = [].concat(opt(o, "transition", "crossfade"));
     var W = frameSize()[0], drift = opt(o, "drift", 0.08), seed = opt(o, "seed", 1), flash = null;
     var dip = null;
-    var live = false;
+    var live = false, gl = false;
     for (var i = 0; i < list.length; i++) {
       var s = list[i], e = s.el, prev = i ? list[i - 1] : null;
       // A shot's own `transition` brings it in; otherwise a list of transitions takes turns.
@@ -1211,6 +1212,19 @@
         continue;
       }
       var c = s.start, a = prev.el, quick = 0.001;
+      // A shader cut ("gl:CrossWarp", jb-gl.js) draws both shots on a canvas above them, so
+      // underneath it is a hard cut at its end; one that cannot run is a crossfade.
+      if (/^gl:/i.test(kind)) {
+        s.gl = root.JBFX._gl ? root.JBFX._gl.prepare(kind, s.params, e.parentNode, [a, e],
+          list.map(function (x) { return x.el; })) : null;
+        if (s.gl) {
+          gl = true;
+          tw(tl, e, FROM0, TO1, quick, c);
+          tw(tl, a, TO1, FROM0, quick, c + d - quick, "none", false);
+          continue;
+        }
+        kind = s.kind = "crossfade";
+      }
       if (CUTFX[kind]) {
         live = true;
         s.fx[kind] = s.fx[kind] || CUTFX[kind]();
@@ -1266,6 +1280,7 @@
         for (var j = 0; j < list.length; j++) cutFx(list, j, t, seed);
       });
     }
+    if (gl) root.JBFX._gl.runCuts(tl, list);
     return list;
   }
 
@@ -2061,5 +2076,7 @@
     react: react,
     kinetic: kinetic,
     karaoke: karaoke,
+    // For jb-gl.js, appended to this file: not part of the page-facing API.
+    _u: { el: el, opt: opt, frameSize: frameSize },
   };
 })(typeof window !== "undefined" ? window : this);

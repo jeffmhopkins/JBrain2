@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 11
+version: 12
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -88,8 +88,19 @@ their own:
   "crossfade", "push", "wipe", "zoom", "flash", "dip" (through black, or `dipColor`), "morph"
   (a liquid warp from one shot into the next), "whip" (motion-blurred pan), "glitch" (slices
   and RGB split), "dissolve" (noise burn), "iris", or a list taking turns; a shot's own
-  `transition` brings it in), `fadeIn(tl, {duration, color})` (up from black at the start),
-  `fadeOut(tl, {duration, color})` (the picture only: give the `<audio>` its own
+  `transition` brings it in), or a shader cut "gl:<Name>" (WebGL drawn from each shot's
+  picture only, so put text outside the shots, where it stays above the cut; `params` on the
+  shot or its cut tunes it, colours as "#ff8800" or [1, 0.5, 0]; ms per 1080p frame in
+  brackets, so keep the slow ones for a few big moments): liquid and melt CrossWarp [40],
+  Morph [54], LiquidFill [58], InkBleed [211], LuminanceMelt [57], WaterDrop [52], Ripple [40],
+  HeatHaze [111], Refraction [259], Swirl [360]; burn and dissolve BurnThrough [54]
+  (`burnColor`), PerlinDissolve [43], Overexposure [31], DreamyZoom [40]; glitch and tape
+  GlitchDisplace [86], GlitchMemories [68], StripDatamoshGlitch [230], VhsTracking [138],
+  TvStatic [33], Pixelize [34]; hits for a drop or a chorus KickSnare [612], Shockwave [60],
+  ImpactFrames [210] (manga ink), SpeedLines [46], LightningFlash [409] (`color`), LensFlare
+  [220] (`color`), Kaleidoscope [80]; `glCut(tl, from, to, {name, start, duration, params})`
+  does one between any two elements' pictures), `fadeIn(tl, {duration, color})` (up from black
+  at the start), `fadeOut(tl, {duration, color})` (the picture only: give the `<audio>` its own
   `data-fade-out`), `hueCycle(el, tl, {period})`;
 - camera: `kenBurns(el, tl, {start, duration, from: {scale, x, y}, to: {scale, x, y}})` (x, y
   in percent of the element; `zoom: 1.09` is shorthand for the end scale; with no duration it

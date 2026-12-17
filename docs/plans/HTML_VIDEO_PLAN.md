@@ -593,3 +593,18 @@ did. Six changes followed:
 - `kenBurns` with no duration lasts the timed element it sits in. A generated track's lyric
   check rides in `audio-data.js` as `lyrics` (sung lines in seconds, unheard lines left out)
   and `JBFX.lyrics` captions them, so lyric times are never typed in.
+
+**Shader cuts (2026-12-17).** HyperFrames already runs its Chrome with SwiftShader WebGL, so a
+cut can be a real fragment shader. `jbrain/video/jb_gl.js` is appended to `vendor/jb-fx.js`
+(one tag still loads everything) and carries 27 transitions from gl-transitions 3.7.0 (MIT,
+the notice kept in the file): liquid and melt, burn and dissolve, glitch and tape, and hits
+for a drop. A `slides` shot whose `transition` is `"gl:<Name>"` (with optional `params`) is
+drawn on one WebGL canvas above the shots for the length of the cut, straight from the two
+shots' pictures as textures, each placed where layout has it that frame, so Ken Burns and
+`object-fit` carry through and text above the shots stays above the cut. Nothing captures the
+DOM and nothing is kept between frames, so it stays a pure function of t; without WebGL, or
+for a name not listed, the cut is a crossfade, and `check_video` hints at the unknown name.
+`JBFX.glCut` does the same between any two elements. Measured at 1080p on 4 cores: 31 to
+612 ms a frame, so a 0.8 s cut adds 1 to 15 s of render; `check_video` lists each one's
+cost. Effects that keep state between frames (Milkdrop/Butterchurn feedback, particle sims)
+stay out, since frames render in parallel and in any order.
