@@ -32,7 +32,7 @@ from jbrain.agent.loop import ToolContext
 from jbrain.agent.plantools import build_plan_handlers
 from jbrain.agent.run_bus import RunBus
 from jbrain.agent.session import AgentSessionRepo
-from jbrain.api.agent import PLAN_NOT_IN_FORCE_BLOCK, _plan_blocks
+from jbrain.api.agent import PLAN_NOT_IN_FORCE_BLOCK, PLAN_RECORD_MAX_CHARS, _plan_blocks
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
@@ -813,6 +813,25 @@ async def test_plan_blocks_only_injects_a_sanctioned_plan(maker: async_sessionma
 
     # A non-jerv agent never receives it.
     assert await _plan_blocks(req, owner, SimpleNamespace(agent="curator", id=sid)) == []  # type: ignore[arg-type]
+
+
+async def test_a_plan_block_with_long_notes_still_fits_its_record(
+    maker: async_sessionmaker,
+) -> None:
+    """The block is recorded with its turn only under `PLAN_RECORD_MAX_CHARS`, so a plan whose
+    notes outgrow it sends the newest that fit and names the rest: sent whole, every turn went
+    unrecorded and each answer to a question re-read the turn before it."""
+    owner = await _owner(maker)
+    sid, pid = await _chat(maker, owner, body="- [ ] do the thing", status="approved")
+    async with scoped_session(maker, owner) as s:
+        for i in range(6):
+            await PlanRepo().append_note(s, pid, note=f"note{i} " + "x" * 3_000, task_id=None)
+    req = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(session_maker=maker)))
+    blocks = await _plan_blocks(req, owner, SimpleNamespace(agent="jerv", id=sid))  # type: ignore[arg-type]
+    text = blocks[0].text  # type: ignore[union-attr]
+    assert len(text) <= PLAN_RECORD_MAX_CHARS
+    assert "do the thing" in text and "note5 " in text and "note0 " not in text
+    assert "read_plan shows them" in text
 
 
 class _RootTreeExecutor:
