@@ -16,13 +16,13 @@ rather than a full HTML body per message.
 """
 
 import asyncio
-import json
 import re
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from email.utils import parseaddr
 
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.readmemo import clears_memo, memoized
 from jbrain.gmail import GmailApi, GmailError, GmailMessage
 from jbrain.gmail.body import render_body
 
@@ -107,42 +107,10 @@ def _clip(text: str, limit: int = 32) -> str:
     return flat if len(flat) <= limit else flat[: limit - 1] + "\u2026"
 
 
-def _memoized(name: str, handler: ToolHandler) -> ToolHandler:
-    """Answer an exact repeat of a read from this turn's memo instead of re-running it.
-
-    The repeat is still answered — with the same result — so nothing the model needed is
-    withheld, but the note in front of it tells the model that this exact call has been made
-    and that rewording or answering is the only way forward. Only a ToolOutput is kept: a
-    bare string is a usage message or a GmailError, and a transient error must stay
-    retryable."""
-
-    async def run(arguments: dict, ctx: ToolContext) -> str:
-        key = name + json.dumps(arguments, sort_keys=True, default=str)
-        if (prior := ctx.read_memo.get(key)) is not None:
-            return ToolOutput(
-                f"[REPEAT: you already made this exact {name} call this turn, and it cannot"
-                " return anything different now. Do not run it again. Change the approach —"
-                " a different query, an older `offset`, a different sender — or answer with"
-                " what you have, saying what you searched.]\n\n" + prior,
-                result_brief="repeat of an earlier call",
-            )
-        out = await handler(arguments, ctx)
-        if isinstance(out, ToolOutput):
-            ctx.read_memo[key] = str(out)
-        return out
-
-    return run
-
-
-def _clears_memo(handler: ToolHandler) -> ToolHandler:
-    """A write can change what a read returns (a label: search after labeling), so the
-    turn's read memo is dropped whenever one runs."""
-
-    async def run(arguments: dict, ctx: ToolContext) -> str:
-        ctx.read_memo.clear()
-        return await handler(arguments, ctx)
-
-    return run
+_REPEAT_HINT = (
+    "Change the approach — a different query, an older `offset`, a different sender — or"
+    " answer with what you have, saying what you searched."
+)
 
 
 def build_gmail_handlers(get_client: GmailClientGetter) -> dict[str, ToolHandler]:
@@ -554,6 +522,6 @@ def build_gmail_handlers(get_client: GmailClientGetter) -> dict[str, ToolHandler
         "gmail_archive": gmail_archive,
         "gmail_bulk_label": gmail_bulk_label,
     }
-    return {name: _memoized(name, h) for name, h in reads.items()} | {
-        name: _clears_memo(h) for name, h in writes.items()
+    return {name: memoized(name, h, hint=_REPEAT_HINT) for name, h in reads.items()} | {
+        name: clears_memo(h) for name, h in writes.items()
     }
