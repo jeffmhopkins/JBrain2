@@ -1,6 +1,6 @@
 ---
 name: edit_image
-version: 5
+version: 6
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -27,7 +27,7 @@ params:
       description: "Up to 2 more images (chat image ids or attachment ids) to draw from: a style to match, an object or outfit to put in, a second character to add (optional)."
     model:
       type: string
-      description: "standard (default, fast: FLUX.2 klein 4B) or hd (klein 9B: finer detail, faces and prompt following, slower and heavier; only when the owner asks for high-def or best quality)."
+      description: "standard (default, fast: FLUX.2 klein 4B) or hd (klein 9B: finer detail, faces and prompt following, about twice as slow and heavier). Pick hd yourself, unasked, for a scene with four or more characters, a close-up where a face must read well, or a second try at a picture the standard model got wrong; otherwise standard, which also suits quick looks and portraits in bulk."
     seed:
       type: integer
       description: Reuse a seed to vary an edit while keeping its look (optional).
