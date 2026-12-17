@@ -18,6 +18,7 @@ import type {
   Decision,
   EnactResult,
   LiveRun,
+  PlanContinuation,
   ProposalDetail,
   RunAnnouncement,
   SessionCreate,
@@ -9378,6 +9379,7 @@ export const api = {
         frame_index: number;
         elapsed_ms?: number;
         question?: string;
+        continuation?: PlanContinuation | null;
       };
       return {
         runId: body.run_id,
@@ -9385,6 +9387,7 @@ export const api = {
         frameIndex: body.frame_index ?? 0,
         elapsedMs: body.elapsed_ms ?? 0,
         ...(body.question ? { question: body.question } : {}),
+        ...(body.continuation ? { continuation: body.continuation } : {}),
       };
     } catch {
       return null;

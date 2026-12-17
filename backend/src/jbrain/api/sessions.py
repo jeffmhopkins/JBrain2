@@ -268,6 +268,9 @@ class TurnOut(BaseModel):
     # Why an assistant turn's run ended ("end_turn", "repetition", "budget", ...), so a
     # reopened failed turn still shows its failure; null for user turns and run-less turns.
     stop_reason: str | None = None
+    # A plan auto-continuation turn's `{"step": n, "of": m}`, drawn as the "Continuing plan"
+    # divider above it; null for every turn the owner started.
+    continuation: dict[str, Any] | None = None
 
 
 @router.get("/{session_id}/transcript")
@@ -374,6 +377,7 @@ def turn_out(t: TurnRecord) -> TurnOut:
         elapsed_ms=t.elapsed_ms,
         plan=t.plan,
         stop_reason=t.stop_reason,
+        continuation=t.continuation,
         attachments=[
             TurnAttachmentOut(
                 id=a.id,

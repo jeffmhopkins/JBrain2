@@ -499,6 +499,27 @@ def plan_has_work(plan: AgentSessionPlan) -> bool:
     )
 
 
+_ANY_BOX = re.compile(r"^\s*[-*+]\s+\[[ xX]\]", re.MULTILINE)
+
+
+def step_position(plan: AgentSessionPlan) -> tuple[int, int] | None:
+    """Which step the plan is on and how many it has, counted the way the card counts them
+    (top-level tasks, else the body's checkboxes) — what the chat's "Continuing plan · step
+    N of M" divider reads. None when there is no step left to be on."""
+    if plan.tasks is not None:
+        tasks = [t for t in plan.tasks if isinstance(t, Mapping)]
+        current = first_open_task(tasks)
+        if current is None:
+            return None
+        return next(i for i, t in enumerate(tasks) if t is current) + 1, len(tasks)
+    body = plan.body or ""
+    total = len(_ANY_BOX.findall(body))
+    open_ = len(_UNCHECKED.findall(body))
+    if open_ == 0:
+        return None
+    return total - open_ + 1, total
+
+
 def public_tasks(tasks: list | None) -> list | None:
     """The tasks as the PWA gets them: a template brief is prompt text, not card content."""
     if tasks is None:

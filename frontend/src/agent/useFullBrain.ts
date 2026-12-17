@@ -360,6 +360,7 @@ export function fromTurn(t: TranscriptTurn): TranscriptMessage {
     ...(t.plan?.length ? { plan: t.plan } : {}),
     // Only a loop stop replays: it is the one failure the bubble itself reports (`LoopNote`).
     ...(t.stop_reason === "repetition" ? { stopReason: t.stop_reason } : {}),
+    ...(t.continuation ? { continuation: t.continuation } : {}),
   };
 }
 
@@ -1397,7 +1398,7 @@ export function useFullBrain(
     if (!live) return;
     // A real send started while we were fetching the id — don't stomp its live turn.
     if (turnSessionRef.current !== null) return;
-    const { runId, snapshot, frameIndex, elapsedMs, question } = live;
+    const { runId, snapshot, frameIndex, elapsedMs, question, continuation } = live;
     // The owner's words lead the in-flight turn: the stored transcript has them only once it
     // ends, and a turn started elsewhere (the desk panel) has no local bubble for them.
     const asked = question ? [userMessage(question)] : [];
@@ -1415,13 +1416,15 @@ export function useFullBrain(
     // "Thought for …" is the whole turn, not just the stretch since this reload.
     const startedAt = Date.now() - elapsedMs;
     const seed = (): TranscriptMessage => {
-      if (!snapshot) return streamingAssistant(startedAt);
+      const step = continuation ? { continuation } : {};
+      if (!snapshot) return { ...streamingAssistant(startedAt), ...step };
       const m = fromTurn(snapshot);
       return {
         ...m,
         streaming: true,
         thinking: m.text === "" && m.reasoning.length > 0,
         startedAt,
+        ...step,
       };
     };
     // Load the settled transcript first (the in-flight turn isn't in it yet). `baseline` is

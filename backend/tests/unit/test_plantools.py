@@ -33,6 +33,7 @@ from jbrain.models.plan import (
     owner_approved,
     plan_has_work,
     render_tasks_body,
+    step_position,
     tasks_from_body,
     tasks_from_markdown,
     tasks_open,
@@ -129,6 +130,24 @@ def test_first_open_task_prefers_the_active_one() -> None:
     assert (first_open_task(tasks) or {}).get("id") == "t3"
     tasks[2]["status"] = "done"
     assert (first_open_task(tasks) or {}).get("id") == "t2"
+
+
+def test_step_position_counts_the_way_the_card_does() -> None:
+    tasks = normalize_tasks(
+        [{"title": "a", "status": "done"}, {"title": "b", "subtasks": ["b1"]}, {"title": "c"}]
+    )
+    plan = AgentSessionPlan(title="T", body="", tasks=tasks, status="in_work", results=[])
+    assert step_position(plan) == (2, 3)  # sub-tasks ride their task, not the count
+    for t in tasks:
+        t["status"] = "done"
+        for st in t.get("subtasks") or []:
+            st["status"] = "done"
+    assert step_position(plan) is None
+    body = "## Plan\n- [x] one\n* [X] two\n- [ ] three\n- [ ] four\n\nNotes: x"
+    legacy = AgentSessionPlan(title="T", body=body, tasks=None, status="in_work", results=[])
+    assert step_position(legacy) == (3, 4)
+    legacy.body = "- [x] one"
+    assert step_position(legacy) is None
 
 
 def test_reapproval_is_needed_only_when_the_approved_work_changes() -> None:

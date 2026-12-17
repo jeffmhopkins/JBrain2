@@ -13734,6 +13734,32 @@ button.small {
   color: var(--text-2);
 }
 
+/* A plan step that started itself after the pause: a centred label between hairlines, the
+   seam between two of the agent's turns rather than a turn of its own. */
+.fb-shell .fb-plan-continue {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  margin: calc(6px * var(--font-scale)) calc(4px * var(--font-scale));
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--font-scale));
+}
+.fb-shell .fb-plan-continue::before,
+.fb-shell .fb-plan-continue::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.fb-shell .fb-plan-continue-lab {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.fb-shell .fb-plan-continue-mark {
+  margin-right: calc(5px * var(--font-scale));
+  font-size: 0.8em;
+}
+
 /* The between-steps plan countdown (JERV_PLANNING_TOOL_PLAN.md): a calm amber line whose
    emphasized tail is the ticking remaining time, with an inline Stop to hold the armed
    auto-continuation — the wait is interruptible right where it's announced. */

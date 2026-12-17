@@ -85,7 +85,14 @@ import {
   nextAutoSection,
   reconcileFoot,
 } from "./transcript";
-import type { ChatAttachment, EntityRef, ProposalRef, ViewPayload, WebSource } from "./types";
+import type {
+  ChatAttachment,
+  EntityRef,
+  PlanContinuation,
+  ProposalRef,
+  ViewPayload,
+  WebSource,
+} from "./types";
 import type { FullBrain } from "./useFullBrain";
 import { usePacedText } from "./usePacedText";
 import { PREVIEW_BLUR_FLOOR, STEP_VIEWS, ToolView } from "./views/registry";
@@ -446,6 +453,7 @@ export function AgentTranscript({
           {fb.messages.map((m, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
             <CoderAskContext.Provider key={i} value={askState(fb, i)}>
+              {m.continuation ? <PlanContinueDivider continuation={m.continuation} /> : null}
               <Bubble
                 // Transcript is append-only; the positional key is stable.
                 // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
@@ -616,6 +624,28 @@ export function ProposalSheet({
         />
       )}
     </aside>
+  );
+}
+
+/** The hairline above a turn the approved plan started by itself after its pause between
+ * steps. Without it a run of step answers stacked with no question between them, which read
+ * as the agent replying to itself (owner 2026-12-17). Quiet on purpose: it marks the seam,
+ * the bubble below carries the work. */
+export function PlanContinueDivider({
+  continuation,
+}: {
+  continuation: PlanContinuation;
+}): ReactNode {
+  const { step, of } = continuation;
+  return (
+    <div className="fb-plan-continue">
+      <span className="fb-plan-continue-lab">
+        <span className="fb-plan-continue-mark" aria-hidden="true">
+          ▶
+        </span>
+        Continuing plan · step {step} of {of}
+      </span>
+    </div>
   );
 }
 
