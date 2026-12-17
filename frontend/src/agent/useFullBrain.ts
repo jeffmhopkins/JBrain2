@@ -57,6 +57,16 @@ export interface ActiveTurn {
   sessionId: string;
   kind: TurnKind;
 }
+/** How many chats may stream at once — the server's own cap (`_MAX_CONCURRENT_TURNS` in
+ * api/agent.py), mirrored so a fifth send is refused here instead of drawing a 429 the
+ * recovery loop would sit on. */
+export const MAX_LIVE_TURNS = 4;
+/** One chat's in-flight turn: Stop aborts the stream and cancels the detached run by id
+ * (null until the stream's synthetic `run` event, or the reattach lookup, names it). */
+interface LiveTurn {
+  controller: AbortController;
+  runId: string | null;
+}
 const IMAGE_TOOLS = new Set(["generate_image", "edit_image"]);
 function turnKind(buffer: TranscriptMessage[] | undefined): TurnKind {
   const last = buffer?.[buffer.length - 1];
@@ -420,19 +430,21 @@ export interface FullBrain {
   openProposal: string | null;
   setOpenProposal: (id: string | null) => void;
   messages: TranscriptMessage[];
+  /** The OPEN chat has a turn streaming. Other chats may be streaming too — each chat
+   * holds at most one turn, but several chats run side by side (up to MAX_LIVE_TURNS). */
   busy: boolean;
-  /** The chat with a turn streaming right now (and what it's doing), or null when
-   * idle — drives the session picker's per-row activity glyph so an in-flight
-   * thinking/render is visible even from another chat. At most one at a time (busy
-   * gates sends). */
-  activeTurn: ActiveTurn | null;
-  /** A turn can be sent only once a session (read scope) is chosen and no stream
-   * is in flight. */
+  /** Every chat with a turn streaming right now (and what each is doing) — drives the
+   * session picker's per-row activity glyph so an in-flight thinking/render is visible
+   * from any chat. Empty when idle. */
+  activeTurns: ActiveTurn[];
+  /** A turn can be sent only once a session (read scope) is chosen, this chat has no
+   * stream in flight, and fewer than MAX_LIVE_TURNS chats are streaming. */
   canSend: boolean;
   /** Live context-window fill for the open chat, or null before the first usage
    * event — drives the composer's context-usage meter. */
   usage: ContextUsage | null;
-  /** Abort the in-flight turn (the composer's Stop button). A no-op when idle; the
+  /** Abort the open chat's in-flight turn (the composer's Stop button), leaving every
+   * other chat's turn running. A no-op when the open chat is idle; the
    * partial answer streamed so far stays on screen, settled as "Stopped". */
   stop: () => void;
   /** `appointmentId` rides a calendar handoff so the agent resolves that exact
@@ -554,13 +566,13 @@ export function useFullBrain(
   const [messagesBySession, setMessagesBySession] = useState<Record<string, TranscriptMessage[]>>(
     {},
   );
-  const [busy, setBusy] = useState(false);
-  // The chat a turn is streaming into right now (reactive twin of turnSessionRef), so
-  // the picker can glyph that row's activity. Null when idle.
-  const [activeTurnSessionId, setActiveTurnSessionId] = useState<string | null>(null);
-  // Live context-window fill from the stream's `usage` events; cleared when the
-  // open chat changes (a different session has its own context).
-  const [usage, setUsage] = useState<ContextUsage | null>(null);
+  // The chats with a turn streaming right now (reactive twin of turnsRef's keys), so the
+  // composer knows whether the OPEN chat is busy and the picker can glyph each live row.
+  const [liveTurnIds, setLiveTurnIds] = useState<readonly string[]>([]);
+  // Live context-window fill from the stream's `usage` events, per chat: two turns
+  // streaming side by side each meter their own context. A chat's entry is dropped when
+  // it is reopened idle, so its persisted fill shows instead of a stale live figure.
+  const [usageBySession, setUsageBySession] = useState<Record<string, ContextUsage>>({});
   // This chat's per-slot fill seen live, laid over the session's stored map; cleared with
   // `usage` when the open chat changes.
   const [liveSlots, setLiveSlots] = useState<Record<string, SlotFill>>({});
@@ -568,16 +580,11 @@ export function useFullBrain(
   // refreshed by each live usage event). It lets the meter render a near-empty bar in
   // a fresh chat — the window is known before the first turn even though the fill isn't.
   const [windowHint, setWindowHint] = useState<number | null>(null);
-  // The in-flight turn's abort handle — the Stop button calls `.abort()`, which
-  // closes the SSE fetch and unwinds the run server-side. Null when idle.
-  const abortRef = useRef<AbortController | null>(null);
-  // The detached turn's server-side run id (from the stream's synthetic `run` event).
-  // Stop cancels against it since aborting the fetch no longer ends the turn. Null when idle.
-  const runIdRef = useRef<string | null>(null);
-  // The session whose turn is streaming right now. The transcript-reload effect leaves
-  // this session's buffer alone (its live turn isn't in the stored transcript yet), and
-  // a chat switch preserves it — so returning to the chat still shows the running turn.
-  const turnSessionRef = useRef<string | null>(null);
+  // Every in-flight turn, by the chat it streams into. The transcript-reload effects leave
+  // a live chat's buffer alone (its turn isn't in the stored transcript yet), and a chat
+  // switch preserves it — so returning to the chat still shows the running turn. Keyed by
+  // session because the server allows one turn per chat (409) but several chats at once.
+  const turnsRef = useRef<Map<string, LiveTurn>>(new Map());
   // Sessions we've already tried to reattach to this mount, so a re-render (or a stale
   // `last_run_status` the reattach couldn't confirm) doesn't re-fire the lookup in a loop.
   const reattachedRef = useRef<Set<string>>(new Set());
@@ -617,11 +624,26 @@ export function useFullBrain(
   // The visible transcript: the active chat's buffer (empty until loaded). A stable
   // empty array keeps the reference steady across renders when there's nothing to show.
   const messages = (activeId !== null ? messagesBySession[activeId] : undefined) ?? EMPTY_MESSAGES;
-  // The live turn's session + what it's doing, recomputed as its buffer streams (so the
+  const busy = activeId !== null && liveTurnIds.includes(activeId);
+  const usage = (activeId !== null ? usageBySession[activeId] : undefined) ?? null;
+  // Each live turn's session + what it's doing, recomputed as its buffer streams (so the
   // glyph flips thinking → rendering when an image tool starts).
-  const activeTurn: ActiveTurn | null = activeTurnSessionId
-    ? { sessionId: activeTurnSessionId, kind: turnKind(messagesBySession[activeTurnSessionId]) }
-    : null;
+  const activeTurns: ActiveTurn[] = liveTurnIds.map((sessionId) => ({
+    sessionId,
+    kind: turnKind(messagesBySession[sessionId]),
+  }));
+  // Claim a chat for a turn — before any await, so a second tap can't start a twin — and
+  // release it when the turn settles. Release only the claim it made: a later turn in the
+  // same chat (after this one settled) owns its own entry.
+  const claimTurn = (sessionId: string, turn: LiveTurn): void => {
+    turnsRef.current.set(sessionId, turn);
+    setLiveTurnIds((prev) => (prev.includes(sessionId) ? prev : [...prev, sessionId]));
+  };
+  const releaseTurn = (sessionId: string, turn: LiveTurn): void => {
+    if (turnsRef.current.get(sessionId) !== turn) return;
+    turnsRef.current.delete(sessionId);
+    setLiveTurnIds((prev) => prev.filter((id) => id !== sessionId));
+  };
   // Update one session's buffer, leaving the others untouched — the streaming reducer
   // and the transcript load both go through here so a turn only ever edits its own chat.
   const setSessionMessages = useCallback(
@@ -782,11 +804,16 @@ export function useFullBrain(
     // A turn is streaming live into this chat's buffer — its in-flight render isn't in
     // the stored transcript yet, so reloading would wipe it. Leave the live buffer be;
     // returning to the chat keeps showing the running turn.
-    if (activeId === turnSessionRef.current) return;
+    if (turnsRef.current.has(activeId)) return;
     let stale = false;
-    // A different chat has its own context — drop the prior meter until this one's
-    // first turn reports usage (token counts aren't part of the stored transcript).
-    setUsage(null);
+    // An idle chat meters from its persisted fill until its next turn reports usage
+    // (token counts aren't part of the stored transcript), not from a figure left over
+    // from a turn earlier in this app session.
+    setUsageBySession((prev) => {
+      if (!(activeId in prev)) return prev;
+      const { [activeId]: _old, ...rest } = prev;
+      return rest;
+    });
     // Kept as-is when already empty: a fresh `{}` would re-render on every pass of this
     // effect even with nothing to clear.
     setLiveSlots((prev) => (Object.keys(prev).length === 0 ? prev : {}));
@@ -813,7 +840,7 @@ export function useFullBrain(
    * is not in the stored transcript yet, so reloading would wipe it. */
   const reloadTranscript = useCallback(() => {
     if (!enabled || activeId === null) return;
-    if (activeId === turnSessionRef.current) return;
+    if (turnsRef.current.has(activeId)) return;
     getTranscript(activeId)
       .then((turns) => setSessionMessages(activeId, () => turns.map(fromTurn)))
       .catch(() => {});
@@ -825,13 +852,13 @@ export function useFullBrain(
   // "still researching…" streaming bubble lingers (with a runaway elapsed timer), until the
   // owner switches chats and back. That was the observed "reopen shows an old turn; re-nav
   // fixes it" bug. On becoming visible again, reload the active chat's settled transcript —
-  // unless a turn is streaming live into it (turnSessionRef), whose in-flight render the stored
+  // unless a turn is streaming live into it (turnsRef), whose in-flight render the stored
   // transcript doesn't hold yet. A genuinely-live continuation is re-found by the plan poll.
   useEffect(() => {
     if (!enabled || activeId === null) return;
     const onVisible = (): void => {
       if (document.visibilityState !== "visible") return;
-      if (activeId === turnSessionRef.current) return;
+      if (turnsRef.current.has(activeId)) return;
       getTranscript(activeId)
         .then((turns) => setSessionMessages(activeId, () => turns.map(fromTurn)))
         .catch(() => {});
@@ -844,28 +871,28 @@ export function useFullBrain(
   // session reports `last_run_status === "running"` but this hook lost the in-memory run
   // handle, so without this the live deep-research/fan component never shows and the rail
   // reads "done". One attempt per session per mount — a null lookup means the status was
-  // stale (a crashed/reaped run), so it isn't retried; `reattach` claims turnSessionRef, so
-  // a live send takes precedence. `reattach` is hoisted (function decl), read fresh here.
+  // stale (a crashed/reaped run), so it isn't retried; `reattach` claims the chat in
+  // turnsRef, so a live send takes precedence. `reattach` is hoisted (function decl), read fresh here.
   useEffect(() => {
     if (!enabled || activeId === null) return;
     if (active?.last_run_status !== "running") return;
-    if (busy || turnSessionRef.current !== null) return;
+    if (turnsRef.current.has(activeId)) return;
     if (reattachedRef.current.has(activeId)) return;
     reattachedRef.current.add(activeId);
     void reattach(activeId);
-  }, [enabled, activeId, active?.last_run_status, busy]);
+  }, [enabled, activeId, active?.last_run_status]);
 
   // A turn started anywhere else — the desk panel's spoken turn, a plan step, another device —
   // announces itself (GET /api/chat/events). The open chat attaches to one in its session the
   // way a reload does (`reattach`: the owner's words, then the live steps and reply), unless
-  // a turn is already streaming into this view (its own send is announced too); every
+  // a turn is already streaming into that chat (its own send is announced too); every
   // announcement refreshes the session list, so a new "Desk panel" chat appears without a
   // pull. The handler is re-read each render so it sees the current chat; the stream itself
   // stays open across chat switches and reconnects after a drop.
   const onRunAnnounced = useRef<(ev: RunAnnouncement) => void>(() => {});
   onRunAnnounced.current = (ev: RunAnnouncement): void => {
     reloadSessions();
-    if (ev.session_id !== activeId || turnSessionRef.current !== null) return;
+    if (ev.session_id !== activeId || turnsRef.current.has(ev.session_id)) return;
     if (ev.type === "run_started") void reattach(ev.session_id);
     else reloadTranscript();
   };
@@ -901,7 +928,7 @@ export function useFullBrain(
   // continuation instead starts ~60s AFTER the owner's turn settled, and a foreground client
   // never re-observes `last_run_status`, so it would otherwise run invisibly (only appearing
   // on the next reload). While the active plan is working, poll its live-run and reattach on
-  // a hit — `reattach` self-guards on `turnSessionRef`, so it never stacks on an in-flight
+  // a hit — `reattach` self-guards on `turnsRef`, so it never stacks on an in-flight
   // turn, and each step is a fresh run_id the next poll picks up. Paused while the tab is
   // hidden; stops once the plan leaves the working states.
   useEffect(() => {
@@ -911,7 +938,7 @@ export function useFullBrain(
     let stopped = false;
     const tick = (): void => {
       if (stopped || document.visibilityState === "hidden") return;
-      if (busy || turnSessionRef.current !== null) return;
+      if (turnsRef.current.has(activeId)) return;
       void reattach(activeId);
     };
     const id = window.setInterval(tick, PLAN_LIVE_POLL_MS);
@@ -919,7 +946,7 @@ export function useFullBrain(
       stopped = true;
       window.clearInterval(id);
     };
-  }, [enabled, activeId, active?.plan_status, busy]);
+  }, [enabled, activeId, active?.plan_status]);
 
   function clearAnswers(sessionId: string): void {
     setAnswerDrafts((prev) => {
@@ -954,14 +981,18 @@ export function useFullBrain(
     const answers = answerList(asked, draft);
     // Returns whether the turn actually STARTED — a caller (the inline-approval card)
     // relies on this to know its outcome message was really delivered, not dropped by
-    // the single-in-flight-turn guard.
-    if ((!text && files.length === 0 && answers.length === 0) || busy) return false;
+    // the one-turn-per-chat guard or the concurrent-turn cap.
+    if (!text && files.length === 0 && answers.length === 0) return false;
     // No scope yet — surface the picker rather than chatting against nothing.
     if (!active) {
       setPanel("sessions");
       return false;
     }
-    setBusy(true);
+    if (turnsRef.current.has(active.id) || turnsRef.current.size >= MAX_LIVE_TURNS) return false;
+    const turnSessionId = active.id;
+    // Claimed before the uploads await, so a double tap can't start a twin turn here.
+    const turn: LiveTurn = { controller: new AbortController(), runId: null };
+    claimTurn(turnSessionId, turn);
     // Upload any staged files first (in order), so their ids ride the turn and the
     // chips render immediately on the user bubble. An upload failure aborts the
     // send WITHOUT touching the transcript — the omnibox keeps the typed text and
@@ -974,7 +1005,7 @@ export function useFullBrain(
           attachments.push(await uploadChatAttachment(active.id, file));
         }
       } catch {
-        setBusy(false);
+        releaseTurn(turnSessionId, turn);
         throw new AttachmentUploadError();
       }
     }
@@ -983,11 +1014,6 @@ export function useFullBrain(
     // Snapshot before the optimistic append so a dropped-stream recovery knows how
     // many turns predate this exchange (the recovery loop waits for the transcript to grow).
     const baseline = messages.length;
-    const turnSessionId = active.id;
-    // Mark which chat this turn streams into, so its buffer survives a switch away and
-    // back, and its own (pre-turn) transcript reload doesn't clobber the live render.
-    turnSessionRef.current = turnSessionId;
-    setActiveTurnSessionId(turnSessionId);
     // What the owner's bubble SAYS. An answers-only send arrives with `message` blank, and
     // the server renders the Q/A pairs into the turn's own text so the words survive a
     // failed clarification append (`clarify.owner_turn_text`); mirroring that here is what
@@ -1024,9 +1050,6 @@ export function useFullBrain(
     // Reuse the note-capture warm fix (only when capture is on and fresh) so the
     // location tool can answer from the phone's current spot.
     const coords = freshCoords();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    runIdRef.current = null;
     const pick = modelOverrides[turnSessionId];
     const effort = effortOverrides[turnSessionId];
     const compact = compactRequests[turnSessionId] === true;
@@ -1063,8 +1086,9 @@ export function useFullBrain(
     // Uploads succeeded and the turn is under way — `send` resolves HERE so the composer
     // clears the typed text and staged files immediately, rather than staying populated
     // for the whole turn (and, on a dropped connection, the multi-minute recovery). The
-    // stream and any reconnect recovery run in the background; `busy` stays true until
-    // they finish, so a second turn can't start and clobber this one's optimistic bubbles.
+    // stream and any reconnect recovery run in the background; this chat stays busy until
+    // they finish, so a second turn can't start in it and clobber this one's optimistic
+    // bubbles (other chats are free to send meanwhile).
     //
     // The block is spent the moment its answers are on a turn: it freezes behind the new
     // user bubble (it is no longer the last message), and the draft it held is gone so a
@@ -1090,23 +1114,23 @@ export function useFullBrain(
     // took `recover()`'s give-up branch and handed everything back, a tap landing inside
     // `resumeLive` returned through its own abort branch and handed back nothing — and
     // which one you got said nothing about whether the server had the turn. Both branches
-    // now ride one predicate (`runIdRef.current === null`, see `recover`): no run id means
+    // now ride one predicate (`turn.runId === null`, see `recover`): no run id means
     // `/chat` never answered, so the answers reached no note and the whole send comes
     // back; a run id means `record_owner_reply` already filed them and the turn stays put,
     // Stopped, with the block frozen over a set the server has closed.
     const spent = answers.length > 0 ? draft : undefined;
     if (answers.length > 0) clearAnswers(turnSessionId);
-    void runTurn(body, controller, turnSessionId, baseline, undefined, 0, spent);
+    void runTurn(body, turn, turnSessionId, baseline, undefined, 0, spent);
     return true;
   }
 
   // Stream one turn to settlement in the background: fold its events into the live
   // bubble, and on a dropped connection recover the finished exchange from the
-  // transcript rather than flashing an error. Owns the turn's busy/abort lifecycle, so
-  // it must always reach its `finally` (hence the broad catch around the stream).
+  // transcript rather than flashing an error. Owns the turn's claim on its chat, so it
+  // must always reach its `finally` (hence the broad catch around the stream).
   async function runTurn(
     body: ChatRequest,
-    controller: AbortController,
+    turn: LiveTurn,
     turnSessionId: string,
     baseline: number,
     // Reattach mode (a full PWA reload): the turn already runs DETACHED server-side, so
@@ -1133,17 +1157,19 @@ export function useFullBrain(
     // This turn's `name_session` calls, by id: their results carry no tool name, so the
     // call is how a result is recognised as the chat naming itself.
     const namingCalls = new Set<string>();
+    const { controller } = turn;
     // Fold one server event into the turn's own chat buffer (not whatever chat is on
     // screen — the owner may be viewing another session while this one streams). Usage
     // rides the whole conversation, so it's tracked apart from the transcript reducer.
     const fold = (event: ChatEvent): void => {
       if (event.type === "usage") {
         if (turnBase === null) turnBase = event.input_tokens;
-        setUsage({
+        const fill: ContextUsage = {
           used: event.input_tokens + event.output_tokens,
           base: turnBase,
           window: event.context_window,
-        });
+        };
+        setUsageBySession((prev) => ({ ...prev, [turnSessionId]: fill }));
         // Keep the seed window current with what the model actually ran against, so a
         // later fresh chat meters against the live figure rather than the probe's.
         setWindowHint(event.context_window);
@@ -1202,7 +1228,7 @@ export function useFullBrain(
     // Stopped; false to fall back to the transcript (the run already finished → 404, or
     // the reconnect dropped again before completing).
     const resumeLive = async (): Promise<boolean> => {
-      const runId = runIdRef.current;
+      const runId = turn.runId;
       if (!runId) return false;
       let settled = false;
       try {
@@ -1292,11 +1318,11 @@ export function useFullBrain(
         // the tap lands in (§3b I6).
         const neverLeft =
           spentAnswers !== undefined &&
-          runIdRef.current === null &&
+          turn.runId === null &&
           unsent(messagesRef.current[turnSessionId]);
         // Compact now rode a turn that never reached the server: ask again on the next one,
         // by the same proof (no run id) the answers above come back by.
-        if (body.compact && runIdRef.current === null) {
+        if (body.compact && turn.runId === null) {
           setCompactRequests((prev) => ({ ...prev, [turnSessionId]: true }));
         }
         setSessionMessages(turnSessionId, (ms) =>
@@ -1325,12 +1351,12 @@ export function useFullBrain(
     try {
       if (resumeRunId) {
         // No fresh POST — the turn is already live and detached. Ride it from the start.
-        runIdRef.current = resumeRunId;
+        turn.runId = resumeRunId;
         await recover();
       } else {
         for await (const event of chat(body, controller.signal)) {
           if (event.type === "run") {
-            runIdRef.current = event.run_id;
+            turn.runId = event.run_id;
             continue;
           }
           framesSeen += 1;
@@ -1347,7 +1373,7 @@ export function useFullBrain(
         mode === "coder" &&
         err instanceof ApiError &&
         !resumeRunId &&
-        runIdRef.current === null
+        turn.runId === null
       ) {
         // A Coder POST answered with an error started no run (the session is stopped, a
         // turn is still reattaching), so riding the recovery loop would hold the composer
@@ -1361,20 +1387,15 @@ export function useFullBrain(
         await recover();
       }
     } finally {
-      // Drop the rate the instant the turn settles; without this the gauge coasts on
-      // the trailing window for a beat after the last token.
-      endTurnRate();
-      abortRef.current = null;
-      // Cleared only now (not before the recovery loop) so a Stop during the multi-minute
-      // recovery still cancels the detached turn by id; a stale id can't linger into
-      // the next turn.
-      runIdRef.current = null;
-      // The turn settled — release its chat so reopening it now reloads the stored
-      // transcript (which carries the finished render) instead of the live buffer, and
-      // drop the picker's activity glyph for it.
-      if (turnSessionRef.current === turnSessionId) turnSessionRef.current = null;
-      setActiveTurnSessionId((cur) => (cur === turnSessionId ? null : cur));
-      setBusy(false);
+      // The turn settled — release its chat (only now, not before the recovery loop, so a
+      // Stop during the multi-minute recovery still cancels the detached turn by id) so
+      // reopening it reloads the stored transcript (which carries the finished render)
+      // instead of the live buffer, and drop the picker's activity glyph for it.
+      releaseTurn(turnSessionId, turn);
+      // Drop the rate the instant the LAST live turn settles; without this the gauge
+      // coasts on the trailing window for a beat after the last token. While another
+      // chat still streams, the shared gauge keeps reading it.
+      if (turnsRef.current.size === 0) endTurnRate();
       // Refresh the session so the panel/top bar pick up server-side changes the
       // turn caused: an auto-generated title (first turn) and the card metadata
       // (turn count, preview, staged count).
@@ -1396,18 +1417,15 @@ export function useFullBrain(
     // No live run — the session's `last_run_status` was stale (a crashed/reaped run the
     // server no longer holds). Leave the stored transcript as-is.
     if (!live) return;
-    // A real send started while we were fetching the id — don't stomp its live turn.
-    if (turnSessionRef.current !== null) return;
+    // A real send started in this chat while we were fetching the id — don't stomp its
+    // live turn. A reattach never counts against the cap: the turn already runs server-side.
+    if (turnsRef.current.has(turnSessionId)) return;
     const { runId, snapshot, frameIndex, elapsedMs, question, continuation } = live;
     // The owner's words lead the in-flight turn: the stored transcript has them only once it
     // ends, and a turn started elsewhere (the desk panel) has no local bubble for them.
     const asked = question ? [userMessage(question)] : [];
-    turnSessionRef.current = turnSessionId;
-    setActiveTurnSessionId(turnSessionId);
-    setBusy(true);
-    const controller = new AbortController();
-    abortRef.current = controller;
-    runIdRef.current = runId;
+    const turn: LiveTurn = { controller: new AbortController(), runId };
+    claimTurn(turnSessionId, turn);
     // The streaming bubble the reattached stream folds into — seeded from the snapshot (the
     // render accumulated so far) so the card/answer show at once, not a blank bubble waiting
     // on frames the buffer may have evicted. `streaming` stays true so the resumed stream
@@ -1440,7 +1458,7 @@ export function useFullBrain(
     }
     void runTurn(
       { session_id: turnSessionId, message: "", history: [] },
-      controller,
+      turn,
       turnSessionId,
       baseline,
       runId,
@@ -1450,11 +1468,13 @@ export function useFullBrain(
 
   // The composer's Stop. The turn runs detached server-side, so cancel it by run id;
   // aborting the fetch only closes our stream (the `send` catch then settles the
-  // partial bubble "stopped"). `busy` clears in the send finally.
+  // partial bubble "stopped"). The chat is released in the turn's finally. Only the OPEN
+  // chat's turn stops — any other chat streaming meanwhile runs on.
   function stop(): void {
-    const runId = runIdRef.current;
-    if (runId) void cancelChatRun(runId).catch(() => {});
-    abortRef.current?.abort();
+    const turn = activeId !== null ? turnsRef.current.get(activeId) : undefined;
+    if (!turn) return;
+    if (turn.runId) void cancelChatRun(turn.runId).catch(() => {});
+    turn.controller.abort();
   }
 
   async function create(body: SessionCreate): Promise<AgentSession> {
@@ -1494,11 +1514,15 @@ export function useFullBrain(
     // Re-opening the current chat must NOT disturb its buffer (its id is unchanged, so
     // the id-keyed effect wouldn't re-fire to repopulate it). On an actual switch, drop
     // the other chats' cached buffers (the effect reloads the opened one) but PRESERVE
-    // the chat with a live turn, so returning to it still shows the running render.
+    // every chat with a live turn, so returning to one still shows its running render.
     if (!switching) return;
     setMessagesBySession((prev) => {
-      const live = turnSessionRef.current;
-      return live && prev[live] ? { [live]: prev[live] } : {};
+      const kept: Record<string, TranscriptMessage[]> = {};
+      for (const id of turnsRef.current.keys()) {
+        const buf = prev[id];
+        if (buf) kept[id] = buf;
+      }
+      return kept;
     });
   }
 
@@ -1541,7 +1565,7 @@ export function useFullBrain(
       return rest;
     });
     // Don't leave the picker's activity glyph pointing at a chat that no longer exists.
-    setActiveTurnSessionId((cur) => (cur === id ? null : cur));
+    setLiveTurnIds((prev) => (prev.includes(id) ? prev.filter((t) => t !== id) : prev));
     if (active?.id === id) setActive(null);
   }
 
@@ -1658,8 +1682,8 @@ export function useFullBrain(
     setOpenProposal,
     messages,
     busy,
-    activeTurn,
-    canSend: !busy && active !== null,
+    activeTurns,
+    canSend: !busy && active !== null && liveTurnIds.length < MAX_LIVE_TURNS,
     usage: displayUsage,
     stop,
     supportsVision,

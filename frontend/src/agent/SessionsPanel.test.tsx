@@ -53,7 +53,7 @@ describe("SessionsPanel", () => {
           session({}), // idle → scope dot
           session({ id: "s2", title: "Lighthouse image", domain_scopes: ["general"] }),
         ]}
-        activeTurn={{ sessionId: "s2", kind: "rendering" }}
+        activeTurns={[{ sessionId: "s2", kind: "rendering" }]}
         onOpen={vi.fn()}
         onCreate={vi.fn()}
         onClose={vi.fn()}
@@ -77,7 +77,7 @@ describe("SessionsPanel", () => {
     render(
       <SessionsPanel
         sessions={[session({ id: "s2", title: "Weekly recap" })]}
-        activeTurn={{ sessionId: "s2", kind: "thinking" }}
+        activeTurns={[{ sessionId: "s2", kind: "thinking" }]}
         onOpen={vi.fn()}
         onCreate={vi.fn()}
         onClose={vi.fn()}
@@ -763,7 +763,7 @@ describe("SessionsPanel", () => {
           session({ id: "p1", title: "Live eval", agent: "jerv", subagent_count: 1 }),
           session({ id: "k1", title: "Pricing", agent: "research", parent_session_id: "p1" }),
         ]}
-        activeTurn={{ sessionId: "p1", kind: "thinking" }}
+        activeTurns={[{ sessionId: "p1", kind: "thinking" }]}
         onOpen={vi.fn()}
         {...noop}
       />,

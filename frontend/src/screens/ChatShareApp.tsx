@@ -61,7 +61,7 @@ function readOnlyChat(chat: SharedChat): FullBrain {
     setOpenProposal: noop,
     messages: chat.turns.map(fromTurn),
     busy: false,
-    activeTurn: null,
+    activeTurns: [],
     canSend: false,
     usage: null,
     stop: noop,

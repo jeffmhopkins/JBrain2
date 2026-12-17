@@ -124,7 +124,7 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     expect(result.current.messages.at(-1)?.text).toContain("here's your cat");
   });
 
-  it("exposes activeTurn — rendering while an image tool runs, cleared when idle", async () => {
+  it("exposes activeTurns — rendering while an image tool runs, cleared when idle", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => {
       release = r;
@@ -141,21 +141,21 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     const d = deps({ chat });
     const { result } = renderHook(() => useFullBrain("fullbrain", d));
     await waitFor(() => expect(result.current.active?.id).toBe("A"));
-    expect(result.current.activeTurn).toBeNull();
+    expect(result.current.activeTurns).toEqual([]);
 
     await act(async () => {
       await result.current.send("draw");
     });
     // The running image tool reads as a render, scoped to its chat.
-    await waitFor(() => expect(result.current.activeTurn?.kind).toBe("rendering"));
-    expect(result.current.activeTurn?.sessionId).toBe("A");
+    await waitFor(() => expect(result.current.activeTurns[0]?.kind).toBe("rendering"));
+    expect(result.current.activeTurns[0]?.sessionId).toBe("A");
 
     await act(async () => {
       release();
       await Promise.resolve();
     });
     // Settled → no live turn.
-    await waitFor(() => expect(result.current.activeTurn).toBeNull());
+    await waitFor(() => expect(result.current.activeTurns).toEqual([]));
   });
 
   it("resumes the live stream on a drop instead of falling back to the transcript", async () => {
@@ -321,7 +321,7 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     expect(chatResume).not.toHaveBeenCalled();
     // No streaming bubble was seeded — the chat reads as settled.
     expect(result.current.messages.at(-1)?.streaming).toBe(false);
-    expect(result.current.activeTurn).toBeNull();
+    expect(result.current.activeTurns).toEqual([]);
   });
 
   it("reloads the active chat's transcript when the PWA resumes from the background", async () => {
@@ -549,13 +549,13 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
       await result.current.send("look it up");
     });
     // A running non-image tool reads as thinking (only image tools are "rendering").
-    await waitFor(() => expect(result.current.activeTurn?.kind).toBe("thinking"));
+    await waitFor(() => expect(result.current.activeTurns[0]?.kind).toBe("thinking"));
 
     await act(async () => {
       release();
       await Promise.resolve();
     });
-    await waitFor(() => expect(result.current.activeTurn).toBeNull());
+    await waitFor(() => expect(result.current.activeTurns).toEqual([]));
   });
 
   it("keeps a thinking turn (reasoning, no answer yet) across a chat switch", async () => {
@@ -601,6 +601,113 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     });
     await waitFor(() => expect(result.current.messages.at(-1)?.streaming).toBe(false));
     expect(result.current.messages.at(-1)?.text).toContain("the answer");
+  });
+});
+
+describe("useFullBrain — several chats stream at once", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  // Each chat's turn holds until its own gate opens, and names a run after its chat.
+  function gatedChat(): {
+    chat: FullBrainDeps["chat"];
+    release: (sessionId: string) => void;
+  } {
+    const gates = new Map<string, () => void>();
+    async function* chat(body: ChatRequest, signal?: AbortSignal): AsyncGenerator<ChatEvent> {
+      yield { type: "run", run_id: `run-${body.session_id}` };
+      yield { type: "text_delta", text: `working on ${body.session_id}` };
+      await new Promise<void>((resolve, reject) => {
+        gates.set(body.session_id, resolve);
+        signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      });
+      yield { type: "text_delta", text: " — done" };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    return { chat, release: (id) => gates.get(id)?.() };
+  }
+
+  it("starts a second chat's turn while the first still streams, and Stop ends only the open one", async () => {
+    const { chat, release } = gatedChat();
+    const d = deps({ chat });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+
+    await act(async () => {
+      await result.current.send("first");
+    });
+    await waitFor(() => expect(result.current.busy).toBe(true));
+
+    // Over to B: A's turn is A's business — B's composer sends, not stops.
+    act(() => result.current.open(session({ id: "B", title: "B" })));
+    await waitFor(() => expect(result.current.active?.id).toBe("B"));
+    expect(result.current.busy).toBe(false);
+    expect(result.current.canSend).toBe(true);
+
+    let started = false;
+    await act(async () => {
+      started = await result.current.send("second");
+    });
+    expect(started).toBe(true);
+    await waitFor(() =>
+      expect(result.current.activeTurns.map((t) => t.sessionId).sort()).toEqual(["A", "B"]),
+    );
+    expect(result.current.busy).toBe(true);
+
+    // Stop on B cancels B's run alone; A keeps streaming.
+    await act(async () => {
+      result.current.stop();
+      await Promise.resolve();
+    });
+    expect(d.cancelChatRun).toHaveBeenCalledTimes(1);
+    expect(d.cancelChatRun).toHaveBeenCalledWith("run-B");
+    await waitFor(() => expect(result.current.activeTurns.map((t) => t.sessionId)).toEqual(["A"]));
+    expect(result.current.messages.at(-1)?.stopReason).toBe("stopped");
+
+    // A still finishes on its own, and its reply lands in A.
+    act(() => result.current.open(session({ id: "A", title: "A" })));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    expect(result.current.messages.at(-1)?.streaming).toBe(true);
+    await act(async () => {
+      release("A");
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.activeTurns).toEqual([]));
+    expect(result.current.messages.at(-1)?.text).toBe("working on A — done");
+  });
+
+  it("refuses a fifth concurrent turn, matching the server's cap of four", async () => {
+    const { chat } = gatedChat();
+    const ids = ["A", "B", "C", "D", "E"];
+    const d = deps({
+      chat,
+      listSessions: vi.fn(async () =>
+        ids.map((id, i) =>
+          session({ id, title: id, last_active_at: `2026-06-0${9 - i}T00:00:00Z` }),
+        ),
+      ),
+    });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+
+    for (const id of ids.slice(0, 4)) {
+      act(() => result.current.open(session({ id, title: id })));
+      await waitFor(() => expect(result.current.active?.id).toBe(id));
+      await act(async () => {
+        expect(await result.current.send(`go ${id}`)).toBe(true);
+      });
+    }
+    await waitFor(() => expect(result.current.activeTurns).toHaveLength(4));
+
+    act(() => result.current.open(session({ id: "E", title: "E" })));
+    await waitFor(() => expect(result.current.active?.id).toBe("E"));
+    expect(result.current.busy).toBe(false);
+    expect(result.current.canSend).toBe(false);
+    let started = true;
+    await act(async () => {
+      started = await result.current.send("one too many");
+    });
+    expect(started).toBe(false);
+    expect(result.current.messages).toHaveLength(0);
   });
 });
 
