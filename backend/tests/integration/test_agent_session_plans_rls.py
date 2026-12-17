@@ -441,6 +441,8 @@ async def test_a_combined_update_keeps_the_halt_and_checks_the_note_first(
     sid = await _new_chat(maker, owner)
     handlers = build_plan_handlers(maker)
     ctx = _ctx(owner, sid)
+    # Another test may leave auto-approve on for this owner, which would re-approve the change.
+    await SqlSettingsStore(maker).upsert(owner, PLANS_AUTO_APPROVE_KEY, False)
     await handlers["plan"]({"tasks": ["a", "b"]}, ctx)
     await _approve(maker, owner, sid)
 
