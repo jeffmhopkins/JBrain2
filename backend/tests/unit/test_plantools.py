@@ -83,6 +83,10 @@ async def test_an_update_with_nothing_in_it_saves_nothing() -> None:
 async def test_a_note_rejects_an_oversized_note() -> None:
     out = await _HANDLERS["update_task"]({"note": "x" * 20_001}, _ctx("sess-1"))
     assert "too long" in out
+    # Combined with a move, the note is checked before the move can commit.
+    both = {"task_id": "t1", "status": "done", "note": "x" * 20_001}
+    out = await _HANDLERS["update_task"](both, _ctx("sess-1"))
+    assert out.startswith("Nothing saved") and "too long" in out
 
 
 def test_normalize_tasks_mints_ids_and_keeps_one_level_of_subtasks() -> None:

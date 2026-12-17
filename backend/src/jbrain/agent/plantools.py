@@ -783,6 +783,22 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         )
         if not moves:
             return await task_note(arguments, ctx)
+        # The note's own limits are checked before the move commits: a note refused after it
+        # would leave a retry of the same call refused by a plan the move just finished.
+        note = str(arguments.get("note") or "").strip()
+        if len(note) > MAX_NOTE_CHARS:
+            return (
+                f"Nothing saved: the note is too long ({len(note)} chars, max"
+                f" {MAX_NOTE_CHARS}). Distill it to what later tasks need and send again."
+            )
+        if ctx.agent_session_id:
+            async with scoped_session(maker, ctx.session) as session:
+                current = await repo.get_active(session, ctx.agent_session_id)
+            if current is not None and len(current.results or []) >= MAX_NOTES:
+                return (
+                    f"Nothing saved: this plan already holds {MAX_NOTES} notes. Send the"
+                    " update without a note, or finish the plan and start a new one."
+                )
         # The move goes first: a bad status or task id then saves nothing, so a retry cannot
         # append the same note twice, and a move that sends the plan back for approval ends
         # the turn (`halt`) before the note is tried on a plan no longer approved.
@@ -799,7 +815,8 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         noted = await task_note(arguments, ctx)
         if not isinstance(noted, ToolOutput):
             return ToolOutput(
-                f"{moved} The note was not saved: {noted}",
+                f"{moved} The note was not saved: {noted} The move stands; send the note"
+                " alone with `update_task` (task_id and note) once that is fixed.",
                 view=moved.view,
                 result_brief=moved.result_brief,
             )

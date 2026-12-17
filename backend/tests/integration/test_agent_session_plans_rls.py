@@ -434,6 +434,41 @@ async def test_one_update_notes_a_task_and_closes_it(maker: async_sessionmaker) 
     assert (await handlers["plan"]({"title": "Renamed"}, ctx)).startswith("Nothing saved")
 
 
+async def test_a_combined_update_keeps_the_halt_and_checks_the_note_first(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner(maker)
+    sid = await _new_chat(maker, owner)
+    handlers = build_plan_handlers(maker)
+    ctx = _ctx(owner, sid)
+    await handlers["plan"]({"tasks": ["a", "b"]}, ctx)
+    await _approve(maker, owner, sid)
+
+    # A note too long to store refuses the whole call before the move commits.
+    long = await handlers["update_task"](
+        {"task_id": "t1", "status": "done", "note": "x" * 20_001}, ctx
+    )
+    assert long.startswith("Nothing saved")
+    assert ((await _active(maker, owner, sid)).tasks or [{}])[0].get("status") == "todo"
+
+    # A plan approved before snapshots goes back to the owner on a breakdown: the turn halts
+    # and the note waits for the approval instead of landing on a draft.
+    async with scoped_session(maker, owner) as session:
+        await session.execute(
+            text(
+                "UPDATE app.agent_session_plans SET approved_snapshot = NULL WHERE session_id = :s"
+            ),
+            {"s": sid},
+        )
+    out = await handlers["update_task"](
+        {"task_id": "t1", "add_subtasks": ["c"], "note": "found A"}, ctx
+    )
+    assert isinstance(out, ToolOutput) and out.halt == AWAITING_APPROVAL
+    assert "note was not saved" in out
+    plan = await _active(maker, owner, sid)
+    assert plan.status == "not_approved" and not plan.results
+
+
 async def test_a_markdown_plan_from_before_tasks_still_finishes(
     maker: async_sessionmaker,
 ) -> None:
