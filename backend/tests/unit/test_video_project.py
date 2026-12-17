@@ -376,3 +376,27 @@ async def test_injection_is_idempotent_and_needs_some_length() -> None:
     del manifest["track"]["duration_s"]
     bare = SILENT.replace(" data-duration='70'", "")
     assert with_track(bare, manifest) == (bare, False)
+
+
+async def test_a_data_shots_list_is_filled_with_one_shot_per_picture() -> None:
+    blobs = MemBlobs()
+    manifest = await _manifest(blobs, track=False)
+    manifest["pictures"].append({"name": "p2.png", "sha256": await blobs.put(b"png")})
+    page = '<div id="shots" class="x" data-shots=" p1.jpg  p2.png p1.jpg"></div><p>after</p>'
+    html = (await build_project(page, manifest, blobs))["index.html"].decode()
+    srcs = [m.split('"')[0] for m in html.split('<img src="')[1:]]
+    assert srcs == ["assets/p1.jpg", "assets/p2.png", "assets/p1.jpg"]
+    assert html.startswith('<div id="shots" class="x" data-shots=')
+    assert html.count('class="jbfx-shot"') == 3 and html.endswith("</div><p>after</p>")
+
+
+@pytest.mark.parametrize(
+    ("listed", "says"),
+    [("p1.jpg p9.png", "data-shots names p9.png"), ("c1.mp4", "names c1.mp4"), ("  ", "no pict")],
+)
+async def test_a_data_shots_list_names_only_the_video_s_pictures(listed: str, says: str) -> None:
+    blobs = MemBlobs()
+    with pytest.raises(VideoProjectError, match=says):
+        await build_project(
+            f"<div data-shots='{listed}'></div>", await _manifest(blobs, track=False), blobs
+        )

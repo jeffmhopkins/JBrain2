@@ -670,8 +670,23 @@
     return times;
   }
 
+  // The timed element (a shot, a clip) a target sits in, or null: its window is the natural
+  // span for a move on it.
+  function window_(e) {
+    for (var p = e; p && p.getAttribute; p = p.parentNode) {
+      if (p.hasAttribute && p.hasAttribute("data-composition-id")) return null;
+      var st = p.getAttribute("data-start"), du = p.getAttribute("data-duration");
+      if (st !== null && du !== null && st !== "" && du !== "") return [+st, +du];
+    }
+    return null;
+  }
+
   function kenBurns(target, tl, o) {
-    var e = el(target), fr = opt(o, "from", {}), to = opt(o, "to", {}), start = opt(o, "start", 0);
+    var e = el(target), fr = opt(o, "from", {}), to = opt(o, "to", {});
+    // Inside a shot, a drift lasts the shot, not the rest of the video.
+    var win = opt(o, "duration", null) === null ? window_(e) : null;
+    var start = opt(o, "start", win ? win[0] : 0);
+    if (win) o = Object.assign({}, o, { duration: Math.max(1, win[0] + win[1] - start) });
     // `zoom` is the shorthand pages reach for: the end scale (1.09), or how much it grows (0.09).
     var zoom = opt(o, "zoom", null);
     if (zoom !== null && opt(to, "scale", null) === null) {
@@ -1110,10 +1125,22 @@
   }
 
   // Each item an element, a selector or {el, start, dur}; missing times come from cutTimes.
+  // `items` may instead be one container (a selector or element) whose children are the shots,
+  // as a data-shots list builds them; `cuts` then times them, by index.
   function shots(items, o, tl) {
-    var list = items.map(function (it) {
-      var given = it && typeof it === "object" && "el" in it;
-      return given ? { el: el(it.el), start: it.start, dur: it.dur } : { el: el(it) };
+    if (!Array.isArray(items)) {
+      var box = el(items);
+      items = box && box.children ? Array.prototype.slice.call(box.children) : [];
+    }
+    var cuts = opt(o, "cuts", []);
+    var list = items.map(function (it, i) {
+      var given = it && typeof it === "object" && "el" in it, c = cuts[i] || {};
+      var s = given ? { el: el(it.el), start: it.start, dur: it.dur, cut: it.transition }
+        : { el: el(it) };
+      if (s.start === undefined) s.start = c.start;
+      if (s.dur === undefined) s.dur = c.dur;
+      if (s.cut === undefined) s.cut = c.transition;
+      return s;
     });
     var end = opt(o, "to", span(tl)), times = null;
     for (var i = 0; i < list.length; i++) {
@@ -1148,11 +1175,12 @@
   function slides(tl, items, o) {
     var list = shots(items, o, tl), kinds = [].concat(opt(o, "transition", "crossfade"));
     var W = frameSize()[0], drift = opt(o, "drift", 0.08), seed = opt(o, "seed", 1), flash = null;
+    var dip = null;
     var live = false;
     for (var i = 0; i < list.length; i++) {
       var s = list[i], e = s.el, prev = i ? list[i - 1] : null;
-      // A list of transitions takes turns, cut by cut.
-      var kind = (s.kind = kinds[(i + kinds.length - 1) % kinds.length]);
+      // A shot's own `transition` brings it in; otherwise a list of transitions takes turns.
+      var kind = (s.kind = s.cut || kinds[(i + kinds.length - 1) % kinds.length]);
       var want = opt(o, "duration", kind === "flash" ? 0.5 : 0.8);
       var d = Math.min(want, s.dur * 0.45, prev ? prev.dur * 0.45 : 9);
       var pic = (e.querySelector && e.querySelector("img,video,canvas")) || e;
@@ -1180,7 +1208,7 @@
         s.fx[kind] = s.fx[kind] || CUTFX[kind]();
         prev.fx[kind] = prev.fx[kind] || CUTFX[kind]();
       }
-      if (kind === "crossfade") {
+      if (kind === "crossfade" || kind === "morph") {
         tw(tl, e, FROM0, TO1, d, c, "power1.out");
         tw(tl, a, TO1, FROM0, d, c, "power2.in", false);
         continue;
@@ -1206,6 +1234,15 @@
         tw(tl, a, Object.assign({ autoAlpha: 1 }, z1), Object.assign({ autoAlpha: 0 }, zout), d, c,
           "power2.in", false);
         continue;
+      } else if (kind === "dip") {
+        // Through a colour (black unless `dipColor`): the old shot is gone and the new one
+        // waiting while the screen is fully covered.
+        dip = dip || overlay(opt(o, "dipColor", "#000000"), 7900);
+        var half = d / 2;
+        tw(tl, dip, { opacity: 0 }, { opacity: 1 }, half, c - half, "power1.in", false);
+        tw(tl, dip, { opacity: 1 }, { opacity: 0 }, half, c, "power1.out", false);
+        tw(tl, a, TO1, FROM0, quick, c, "none", false);
+        continue;
       } else if (kind === "flash") {
         flash = flash || overlay(opt(o, "color", "#ffffff"), 8000);
         var rise = Math.min(0.08, d / 3);
@@ -1230,6 +1267,7 @@
     glitch: rift,
     whip: smear,
     dissolve: burn,
+    morph: warp,
     iris: function () { return null; },
   };
 
@@ -1246,6 +1284,10 @@
           (r + 12).toFixed(2) + "%)";
       } else if (kind === "dissolve" && inn && on) {
         f = fx(u);
+      } else if (kind === "morph" && on) {
+        // Both shots melt as they cross, worst mid-cut, so one seems to turn into the other.
+        var mk = Math.sin(Math.PI * u);
+        if (mk > 0.01) f = fx(mk * W * 0.06);
       } else if (kind === "whip" && on) {
         var bl = Math.pow(Math.sin(Math.PI * u), 4);
         if (bl > 0.01) f = fx(bl * W * 0.03);
@@ -1262,7 +1304,8 @@
       }
     }
     if ("iris" in s.fx) s.el.style.maskImage = s.el.style.webkitMaskImage = mask;
-    if (s.fx.glitch || s.fx.whip || s.fx.dissolve || s.fx.zoom) filt(s.el, "cut", f);
+    var fx = s.fx;
+    if (fx.glitch || fx.whip || fx.dissolve || fx.zoom || fx.morph) filt(s.el, "cut", f);
   }
 
   // Fades a full-frame layer in over the last `duration` s (and out of `in` s at the start).
@@ -1276,6 +1319,14 @@
       tw(tl, ov, { opacity: 1 }, { opacity: 0 }, fin, 0, "power1.out");
     }
     tw(tl, ov, { opacity: 0 }, { opacity: 1 }, dur, Math.max(0, end - dur), "power1.in", false);
+    return ov;
+  }
+
+  // From a colour (black by default) at the start: the opening every music video hand-built.
+  function fadeIn(tl, o) {
+    var ov = overlay(opt(o, "color", "#000000"), 9000), dur = opt(o, "duration", 1.5);
+    ov.style.opacity = "1";
+    tw(tl, ov, { opacity: 1 }, { opacity: 0 }, dur, opt(o, "start", 0), "power1.out");
     return ov;
   }
 
@@ -1354,6 +1405,27 @@
         false);
     }
     return e;
+  }
+
+  // A closing card: comes in `dur` seconds before the end and holds to the last frame.
+  function endCard(tl, target, o) {
+    var end = rootDuration() || span(tl), dur = opt(o, "dur", 4);
+    return titleCard(tl, target, { style: opt(o, "style", "fade"), start: Math.max(0, end - dur) });
+  }
+
+  // The song's sung lines as captions, each on when it is sung and off when the next begins
+  // (or `hold` s after its last word): the lyric check's timing, not times typed in.
+  function lyrics(tl, o) {
+    var A = track(), sung = (A && A.lyrics) || [], lead = opt(o, "lead", 0.15);
+    var hold = opt(o, "hold", 1.5), want = opt(o, "sections", null);
+    var lines = [];
+    for (var i = 0; i < sung.length; i++) {
+      var L = sung[i];
+      if (want && want.indexOf(L.section) < 0) continue;
+      var at = Math.max(0, L.start - lead);
+      lines.push({ text: L.text, start: at, dur: L.end - at + hold });
+    }
+    return lines.length ? captions(tl, lines, o) : [];
   }
 
   // A name strap wiped on from the left, and off to the right when dur ends.
@@ -1501,6 +1573,20 @@
       f.d.setAttribute("scale", slice.toFixed(1));
       f.ro.setAttribute("dx", split.toFixed(2));
       f.co.setAttribute("dx", (-split).toFixed(2));
+      return f.url;
+    };
+  }
+
+  // The picture pushed about by slow cloudy noise: a liquid warp, `px` at its strongest.
+  function warp() {
+    var f = svgFilter([
+      ["feTurbulence", { type: "fractalNoise", baseFrequency: 0.006, numOctaves: 2, seed: 3,
+        result: "n" }],
+      ["feDisplacementMap", { in: "SourceGraphic", in2: "n", scale: 0, xChannelSelector: "R",
+        yChannelSelector: "G", result: "d" }],
+    ]);
+    return function (px) {
+      f.d.setAttribute("scale", px.toFixed(1));
       return f.url;
     };
   }
@@ -1934,7 +2020,10 @@
     cutTimes: cutTimes,
     slides: slides,
     fadeOut: fadeOut,
+    fadeIn: fadeIn,
+    endCard: endCard,
     captions: captions,
+    lyrics: lyrics,
     titleCard: titleCard,
     lowerThird: lowerThird,
     countUp: countUp,

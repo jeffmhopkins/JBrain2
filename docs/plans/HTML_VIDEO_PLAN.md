@@ -574,3 +574,22 @@ showed four ways a page's own use of `jb-fx.js` went wrong without any error:
 
 `check_video` spells out those options. On a draft's last revision with lint errors it now
 says to start a new draft, not "render it as it is", which the renderer refuses.
+
+**FX library from real use (2026-12-17).** Eighteen pages across the owner's video chats made
+about 280 raw GSAP calls for every 70 into `JBFX`, mostly rebuilding what the library almost
+did. Six changes followed:
+
+- `check_video` counts the HyperFrames warnings about its Studio editor (nested shots, dense
+  tracks, duplicate media, missing editable ids, file size) in one line instead of listing
+  them; they were 270 of the lines read back on revisions.
+- A `slides` shot may name its own `transition` (or `cuts[i].transition`), so "hard cut on a
+  section, flash on the chorus" no longer needs a rotating list.
+- A `data-shots="p1.png p2.png"` element is filled at build time (`render.expand_shots`) with
+  one full-frame shot per picture, every name checked against the manifest's pictures, and
+  `slides` takes that container with `cuts` timing its children by index.
+- `fadeIn`, an `endCard`, and a `dip` transition through black (or `dipColor`).
+- A `morph` transition: both shots warped by an SVG displacement map, strongest mid-cut, as
+  they crossfade.
+- `kenBurns` with no duration lasts the timed element it sits in. A generated track's lyric
+  check rides in `audio-data.js` as `lyrics` (sung lines in seconds, unheard lines left out)
+  and `JBFX.lyrics` captions them, so lyric times are never typed in.
