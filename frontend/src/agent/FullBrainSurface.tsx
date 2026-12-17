@@ -1413,6 +1413,7 @@ function Bubble({
       <LoopNote
         cutOff={message.loopCause === "cut_off"}
         gaveUp={message.stopReason === "repetition" || message.loopGaveUp === true}
+        again={(message.loops ?? 0) > 1}
         retrying={message.streaming && message.stopReason === undefined}
       />
     ) : null;
@@ -2314,17 +2315,19 @@ function GeneralKnowledgeNote(): ReactNode {
 // call (`loop_stopped`). The amber warning register (DESIGN.md: warning=amber): it is a failure
 // on the turn, retried or final.
 function LoopNote({
+  again,
   cutOff,
   gaveUp,
   retrying,
 }: {
+  again: boolean;
   cutOff: boolean;
   gaveUp: boolean;
   retrying: boolean;
 }): ReactNode {
   const text = cutOff
     ? gaveUp
-      ? "Stopped: a tool call ran past the output limit again. Try asking for it in smaller pieces."
+      ? `Stopped: a tool call ran past the output limit${again ? " again" : ""}. Try asking for it in smaller pieces.`
       : retrying
         ? "A tool call ran past the output limit. Trying that step again in smaller pieces…"
         : "A tool call ran past the output limit once; that step was redone in smaller pieces."

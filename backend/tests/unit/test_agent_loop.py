@@ -3097,13 +3097,21 @@ async def test_a_round_cut_off_inside_a_tool_call_is_retried_with_a_note() -> No
     """Owner, 2026-12-17: a plan step's 35 minutes of work failed on one tool call the output
     cap cut off mid-arguments. The round is tried again, told to write in smaller pieces."""
     router, fake = _cut_router(1, [LlmTurn("made it", (), "end_turn", LlmUsage(10, 3))])
-    events = await collect(AgentLoop(router, registry_with()))
+    steps: list[tuple[str, bool, int]] = []
+
+    class Recorder:
+        async def step(self, *, idx: int, kind: str, name: str, ok: bool, cost_tokens: int) -> None:
+            steps.append((kind, ok, cost_tokens))
+
+    events = await collect(AgentLoop(router, registry_with(), recorder=Recorder()))
     assert LoopStoppedEvent(retrying=True, cause="cut_off") in events
     assert ReasoningReclassify(text="writing it") in events
     assert DoneEvent(stop_reason="end_turn") in events
     nudge = fake.stream_calls[1]["messages"][-1]
     assert isinstance(nudge, UserMessage) and "smaller calls" in nudge.text
     assert fake.stream_calls[1]["messages"][:-1] == fake.stream_calls[0]["messages"]
+    # What the cut round wrote is charged (~4 chars a token), though its usage never arrived.
+    assert steps[0] == ("model", False, len('writing it{"code": "print(') // 4)
     acc = TranscriptAccumulator()
     for e in events:
         acc.feed(e)

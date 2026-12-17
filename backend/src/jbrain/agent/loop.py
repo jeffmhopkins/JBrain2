@@ -929,12 +929,16 @@ class _CutArgs:
 
     def __init__(self) -> None:
         self.error: LlmToolArgumentsError | None = None
+        # Characters the round generated, for the estimate a cut round is charged.
+        self.chars = 0
 
     async def watch(self, stream: AsyncIterator[StreamPart]) -> AsyncIterator[StreamPart]:
         # Closed with this generator, so an owner's Stop still releases the router's slot pin.
         async with contextlib.aclosing(stream):  # type: ignore[type-var]
             try:
                 async for part in stream:
+                    if isinstance(part, (TextChunk, ReasoningChunk, ToolCallChunk)):
+                        self.chars += len(part.text)
                     yield part
             except LlmToolArgumentsError as exc:
                 self.error = exc
@@ -1735,9 +1739,14 @@ class AgentLoop:
                 (round_text if hide_tool_round_text else answer_parts).append(tail)
                 yield TextDelta(text=tail)
             if cut.error is not None:
-                # Its cost never arrived (the adapter raised before the closing turn), so the
-                # step is recorded as a failed call at zero rather than not at all.
-                await self._record(idx, "model", "converse", ok=False, cost_tokens=0)
+                # Its usage never arrived (the adapter raised before the closing turn), so what
+                # it wrote is charged at ~4 chars a token: up to a whole lifted round, which
+                # the budget must see before it allows another.
+                spent_cut = cut.chars // _CHARS_PER_TOKEN
+                cost += spent_cut
+                if tree is not None:
+                    tree.charge(spent_cut)
+                await self._record(idx, "model", "converse", ok=False, cost_tokens=spent_cut)
                 idx += 1
                 retrying = (
                     cut_retries < _CUT_ARGS_RETRIES

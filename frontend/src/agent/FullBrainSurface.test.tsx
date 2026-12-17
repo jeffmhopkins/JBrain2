@@ -1779,6 +1779,17 @@ describe("FullBrainSurface", () => {
     await screen.findByText(/Stopped: a tool call ran past the output limit again/);
   });
 
+  it("does not say again when the first cut-off round had no room to retry", async () => {
+    const s = scriptedStream();
+    render(<Harness d={deps({ chat: s.chat })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "make it" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    act(() => s.push({ type: "loop_stopped", retrying: false, cause: "cut_off" }));
+    act(() => s.push({ type: "done", stop_reason: "error" }));
+    await screen.findByText(/Stopped: a tool call ran past the output limit\. Try asking/);
+  });
+
   it("still says so when a turn that ended on a loop is reopened", async () => {
     const getTranscript = vi.fn(async () => [
       { role: "user" as const, content: "sing", tools: [], reasoning: "" },
