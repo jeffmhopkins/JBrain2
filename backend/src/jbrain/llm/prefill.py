@@ -192,6 +192,41 @@ def is_prefilling(slot: dict[str, object]) -> bool:
     return True
 
 
+def decoded_tokens(slot: dict[str, object]) -> int | None:
+    """Tokens a busy slot has written of its answer, or None while it is not writing (idle,
+    or still eating its prompt)."""
+    if not slot.get("is_processing"):
+        return None
+    next_token = slot.get("next_token")
+    if isinstance(next_token, list) and next_token:
+        head = next_token[0]
+        if isinstance(head, dict):
+            n = head.get("n_decoded")
+            if isinstance(n, int) and n > 0:
+                return n
+    return None
+
+
+def prompt_size(slots: Sequence[dict[str, object]], slot_id: int | None) -> tuple[int, int] | None:
+    """(prompt tokens, of them from the cache) of the slot that has just begun answering,
+    read once its prefill is over: `n_prompt_tokens` is then the true total (its moving
+    window is clamped there), and `n_prompt_tokens_cache` the reused prefix. Unpinned, it
+    answers only when one slot of the model is writing, since with two it cannot tell
+    which is this call's."""
+    writing = [
+        s
+        for s in slots
+        if decoded_tokens(s) is not None and (slot_id is None or s.get("id") == slot_id)
+    ]
+    if len(writing) != 1:
+        return None
+    total = writing[0].get("n_prompt_tokens")
+    cached = writing[0].get("n_prompt_tokens_cache")
+    if not isinstance(total, int) or total <= 0:
+        return None
+    return total, cached if isinstance(cached, int) and 0 <= cached <= total else 0
+
+
 def _processed(slots: Sequence[dict[str, object]], slot_id: int | None) -> int | None:
     """Tokens the prefilling slot has eaten so far — the exact counter, not the estimate."""
     slot = _prefilling_slot(slots, slot_id)

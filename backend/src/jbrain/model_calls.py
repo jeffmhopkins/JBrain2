@@ -235,14 +235,16 @@ _INSERT = """
 
 _LIVE = """
     UPDATE app.model_calls SET first_token_at = :first_token_at, live_tokens = :live_tokens,
-        token_trace = CAST(:token_trace AS jsonb)
+        token_trace = CAST(:token_trace AS jsonb),
+        input_tokens = CAST(:seen_input AS integer), cached_tokens = CAST(:seen_cached AS integer)
     WHERE id = :id AND ended_at IS NULL
 """
 
 _SETTLE = """
     UPDATE app.model_calls SET ended_at = :ended_at, status = :status, error = :error,
-        first_token_at = :first_token_at, input_tokens = :input_tokens,
-        cached_tokens = :cached_tokens,
+        first_token_at = :first_token_at,
+        input_tokens = COALESCE(CAST(:input_tokens AS integer), input_tokens),
+        cached_tokens = COALESCE(CAST(:cached_tokens AS integer), cached_tokens),
         prompt_ms = :prompt_ms, decode_ms = :decode_ms,
         output_tokens = COALESCE(CAST(:output_tokens AS integer), CAST(:live_tokens AS integer)),
         live_tokens = NULL, token_trace = CAST(:token_trace AS jsonb)
@@ -324,12 +326,17 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
     # One task per call, so the settle can never land before the insert it updates, and a
     # live update can never land after it.
     await _write(_INSERT, row)
-    written: tuple[Any, Any] = (None, None)
+    written: tuple[Any, ...] = (None, None, None, None)
     trace = _Trace(row["started_at"])
     while not done.is_set():
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(done.wait(), _LIVE_EVERY_SECONDS)
-        live = (outcome["first_token_at"], outcome["live_tokens"])
+        live = (
+            outcome["first_token_at"],
+            outcome["live_tokens"],
+            outcome.get("seen_input"),
+            outcome.get("seen_cached"),
+        )
         if not done.is_set() and live != written and live[0] is not None:
             if live[1] is not None:
                 trace.add(datetime.now(tz=UTC), live[1])
@@ -340,6 +347,8 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
                     "first_token_at": live[0],
                     "live_tokens": live[1],
                     "token_trace": trace.json(),
+                    "seen_input": live[2],
+                    "seen_cached": live[3],
                 },
             )
             written = live
@@ -423,6 +432,15 @@ class Call:
         """Output written so far (an estimate is fine: the settle replaces it)."""
         self.first_token()
         self._outcome["live_tokens"] = max(0, int(tokens))
+
+    def prompt_seen(self, *, input_tokens: int, cached_tokens: int) -> None:
+        """The prompt's size as the engine's slot reported it once the model began answering.
+        A local stream's usage only arrives with its last chunk, so without this a running
+        call's page read "Prompt in —" and no prefill speed for the whole answer (owner,
+        2026-12-17). The server's own usage replaces it at the settle."""
+        if input_tokens > 0 and 0 <= cached_tokens <= input_tokens:
+            self._outcome["seen_input"] = input_tokens
+            self._outcome["seen_cached"] = cached_tokens
 
     def usage(
         self,
@@ -1182,6 +1200,28 @@ async def speed(
             }
         )
     decode = _decode_columns(list(traced), grid_start, step, buckets)
+    listed = {m.model for m in models}
+    # A model whose only call in the window is still running has no finished row to rank it,
+    # yet it is what the box is writing for: without it the graph had no model to follow and
+    # drew no decode line over a long answer (owner, 2026-12-17). It joins last, so a model
+    # with finished calls still leads, and carries its running call's decode columns.
+    running = [
+        {
+            "model": model,
+            "local": True,
+            "calls": 0,
+            "prefill_tps": None,
+            "decode_tps": None,
+            "ttft_ms": None,
+            "cache_reuse": None,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "points": [],
+            "decode_cols": cols,
+        }
+        for model, cols in sorted(decode.items())
+        if model not in listed
+    ]
     return {
         "start_ms": _ms(start),
         "grid_start_ms": round(grid_start * 1000),
@@ -1201,6 +1241,7 @@ async def speed(
                 "decode_cols": decode.get(m.model),
             }
             for m in models
-        ],
+        ]
+        + running,
         "slowest": [_call(r, moment) for r in slowest],
     }

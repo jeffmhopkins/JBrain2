@@ -350,7 +350,10 @@ async def test_ops_vitals_stream_asks_only_for_samples_the_client_lacks(
     frames = [frame async for frame in ops.vitals_frames(_stops_after(2), frame)]
 
     assert asked == [None, 1_001_000], "the second tick did not resume from the first"
-    assert b'"samples": [{"at_ms": 1001000, "gpu": 20.0, "prefill": null}]' in frames[0]
+    assert (
+        b'"samples": [{"at_ms": 1001000, "gpu": 20.0, "prefill": null, "decode": null}]'
+        in frames[0]
+    )
     # Nothing new: the frame still ticks (it is the liveness signal) but repeats no sample.
     assert b'"samples": []' in frames[1]
 
@@ -669,7 +672,9 @@ def test_ops_vitals_frame_stamps_each_sample() -> None:
     frame = ops._vitals_frame(_request_with_ring(ring), None)
 
     assert frame["gpu_busy_percent"] == 44.0
-    assert frame["samples"] == [{"at_ms": int(at * 1000), "gpu": 44.0, "prefill": None}]
+    assert frame["samples"] == [
+        {"at_ms": int(at * 1000), "gpu": 44.0, "prefill": None, "decode": None}
+    ]
 
 
 def test_ops_vitals_frame_survives_a_box_with_no_sampler() -> None:

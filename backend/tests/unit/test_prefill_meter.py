@@ -198,3 +198,44 @@ async def test_the_sampler_backs_off_while_the_engine_cannot_be_reached(
         await real_sleep(0)
     assert slept[-1] == 1.0
     await meter.aclose()
+
+
+async def test_writing_slots_are_timed_off_the_engines_count_as_a_mean_per_stream() -> None:
+    # A long answer on a model with nothing else finished in the window drew no decode line
+    # (owner, 2026-12-17): the engine's own count says it is writing whoever narrates it.
+    box = _Box()
+    box.states = {"qwen": "ready", "oss": "ready"}
+    box.slots = {"qwen": [_slot(0, 1, 9000, decoded=100)], "oss": [_slot(3, 5, 0, decoded=10)]}
+    meter = box.meter()
+    await box.tick(meter)
+    assert meter.decode_now() is None  # met mid-answer: the first read is only a baseline
+    box.slots = {"qwen": [_slot(0, 1, 9000, decoded=120)], "oss": [_slot(3, 5, 0, decoded=50)]}
+    assert await box.tick(meter) is None  # writing is not reading
+    assert meter.decode_now() == pytest.approx(30.0)  # (20 + 40) / 2 streams
+
+
+async def test_a_new_answer_in_the_same_slot_is_timed_afresh_and_an_idle_one_drops_out() -> None:
+    box = _Box()
+    meter = box.meter()
+    box.slots["qwen"] = [_slot(0, 1, 0, decoded=10)]
+    await box.tick(meter)
+    box.slots["qwen"] = [_slot(0, 1, 0, decoded=40)]
+    await box.tick(meter)
+    assert meter.decode_now() == pytest.approx(30.0)
+    box.slots["qwen"] = [_slot(0, 2, 0, decoded=500)]
+    await box.tick(meter)
+    assert meter.decode_now() is None
+    box.slots["qwen"] = [{**_slot(0, 2, 0, decoded=520), "is_processing": False}]
+    await box.tick(meter)
+    assert meter.decode_now() is None
+
+
+async def test_the_decode_reading_goes_stale_with_the_sampler() -> None:
+    box = _Box()
+    meter = box.meter()
+    assert meter.decode_reading() is None
+    meter._decode = 25.0  # noqa: SLF001 - a sampler that has since stopped
+    meter._value_at = box.now  # noqa: SLF001
+    assert meter.decode_reading() == 25.0
+    box.now += 60.0
+    assert meter.decode_reading() is None

@@ -83,6 +83,9 @@ export interface VitalsSample {
    *  kept in its one-second ring, so a seeded second carries it too. Optional because an
    *  older box sent it only on the live stream. */
   prefill?: number | null;
+  /** Decode speed in tokens/sec while the box is writing, read off the engine's slots and
+   *  kept in the same ring; absent from an older box. */
+  decode?: number | null;
 }
 
 const history: VitalsSample[] = [];
@@ -141,6 +144,8 @@ interface BoxSample {
   /** The box-wide prefill speed that second, kept beside the reading by the box; absent
    *  from a box that does not keep it. */
   prefill?: number | null;
+  /** The box's decode speed that second; absent from a box that does not keep it. */
+  decode?: number | null;
 }
 
 /** The samples in a frame, or an empty list for anything that isn't one. A box that
@@ -158,6 +163,9 @@ function frameSamples(raw: unknown): BoxSample[] {
     };
     if (entry !== null && typeof entry === "object" && "prefill" in entry) {
       sample.prefill = rate((entry as { prefill?: unknown }).prefill);
+    }
+    if (entry !== null && typeof entry === "object" && "decode" in entry) {
+      sample.decode = rate((entry as { decode?: unknown }).decode);
     }
     return [sample];
   });
@@ -280,6 +288,7 @@ function remember(
       gpu: sample.gpu,
       tps: currentTokenRate(),
       prefill: sample.prefill !== undefined ? sample.prefill : prefill,
+      decode: sample.decode ?? null,
     });
   }
 }
@@ -308,7 +317,7 @@ function append(sample: VitalsSample): void {
  *  is the authority for anything it has seen, and its samples carry the token rate,
  *  which the server never sees (that is measured in the browser off the chat stream). */
 export function seedVitalsHistory(
-  seeds: { at_ms: number; gpu: number | null; prefill?: number | null }[],
+  seeds: { at_ms: number; gpu: number | null; prefill?: number | null; decode?: number | null }[],
 ): void {
   const now = Date.now();
   // Seeds are stamped by the SERVER's clock and bucketed against the browser's, so they
@@ -317,7 +326,12 @@ export function seedVitalsHistory(
   // a several-seconds-old peak in the newest column and draw it as the current reading,
   // which the `<= now` filter is here to refuse.
   const usable = seeds
-    .map((s) => ({ at: s.at_ms + clockOffset, gpu: s.gpu, prefill: s.prefill ?? null }))
+    .map((s) => ({
+      at: s.at_ms + clockOffset,
+      gpu: s.gpu,
+      prefill: s.prefill ?? null,
+      decode: s.decode ?? null,
+    }))
     .filter((s) => s.at <= now);
   if (usable.length === 0) return;
 
@@ -331,7 +345,13 @@ export function seedVitalsHistory(
     // A sample this session saw wins: it carries the token rate, which the server
     // never sees, and its timestamp is on the clock the plot buckets against.
     if (!held.has(second)) {
-      held.set(second, { at: seed.at, gpu: seed.gpu, tps: null, prefill: seed.prefill });
+      held.set(second, {
+        at: seed.at,
+        gpu: seed.gpu,
+        tps: null,
+        prefill: seed.prefill,
+        decode: seed.decode,
+      });
     }
   }
   const merged = [...held.values()].sort((a, b) => a.at - b.at);

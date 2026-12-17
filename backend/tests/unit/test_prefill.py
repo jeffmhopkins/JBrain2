@@ -286,3 +286,35 @@ def _collect(sink: list[float]):  # noqa: ANN202 - a two-line test helper
         sink.append(value)
 
     return publish
+
+
+def _writing(slot_id: int, prompt: int, cache: int, decoded: int) -> dict[str, object]:
+    return {
+        "id": slot_id,
+        "is_processing": True,
+        "n_prompt_tokens": prompt,
+        "n_prompt_tokens_cache": cache,
+        "next_token": [{"n_decoded": decoded}],
+    }
+
+
+def test_the_prompt_size_is_read_off_the_slot_that_began_answering() -> None:
+    # A running call's page read "Prompt in —" until its usage came with the last chunk
+    # (owner, 2026-12-17); once answering, the slot holds the true total and its cached part.
+    prefilling = {"id": 1, "is_processing": True, "n_prompt_tokens": 50, "next_token": []}
+    assert prefill.prompt_size([prefilling, _writing(0, 30_000, 12_000, 3)], None) == (
+        30_000,
+        12_000,
+    )
+
+
+def test_two_answering_slots_need_a_pin_to_say_which_is_this_call() -> None:
+    slots = [_writing(0, 30_000, 0, 3), _writing(1, 9_000, 8_000, 400)]
+    assert prefill.prompt_size(slots, None) is None
+    assert prefill.prompt_size(slots, 1) == (9_000, 8_000)
+
+
+def test_a_slot_with_no_prompt_count_or_not_answering_says_nothing() -> None:
+    assert prefill.prompt_size([_writing(0, 0, 0, 3)], None) is None
+    assert prefill.prompt_size([_writing(0, 100, 0, 0)], None) is None
+    assert prefill.prompt_size([{**_writing(0, 100, 500, 3)}], None) == (100, 0)
