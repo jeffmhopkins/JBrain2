@@ -276,8 +276,9 @@ sessions are refused (31.0 GiB claimed per session, against §3's 30.9) and 4 lo
 them at full context, sharing 26.1 GiB; GTT reads 41.7 GiB loaded. MTP on short code: 143 tok/s
 greedy at 4.2 tokens per step, and 117 tok/s with our sampling and thinking on at 3.2 (about 2x
 ours). Every sampler field we send is accepted, and a stream carries `prompt_progress`, usage
-and timings. 325,821 tokens prefilled at 2,597 tok/s (126 s) and the needle was found. The first run missed three readings to probe bugs (the 1M haystack overshot the context, the
-multi-user decode tried only 8 and 14, and `/metrics` was cut short), fixed for the second.
+and timings. 325,821 tokens prefilled at 2,597 tok/s (126 s) and the needle was found. The first run missed three readings to probe bugs, all fixed for the second: the 1M haystack
+overshot the context; the multi-user decode tried only 8 and 14 users, which cannot run when
+only 4 sessions load at 1M; and the client cut `/metrics` short.
 
 Second run (same day, 19 minutes): **the needle was found at 993,828 tokens** in 478 s (prefill
 1,928 tok/s at that depth, decode 94 tok/s after it); 297,629 tokens again at 2,631 tok/s. With
@@ -286,9 +287,18 @@ each). `gufo_shared_state_bytes` reads 26.1 GiB with no waits, pauses or preempt
 from 41.7 GiB loaded to 64.7 GiB after the long requests, Gufo's RAM prompt cache filling its
 32 GiB budget (it refused one capture for capacity), which G2's pricing has to carry.
 
-**Exit met** on all four: prefill 3.2-3.8x ours at 32k, speculative decode about 2x ours with
-our sampling and thinking on, the needle at 1M, and the per-session state 31.0 GiB against
-§3's 30.9.
+**Exit met** on prefill (3.2-3.8x ours at 32k), speculative decode (about 2x ours with our
+sampling and thinking on), the needle at 1M, and the per-session claim (31.0 GiB against §3's
+30.9). Three readings stay open, none of them a reason to stop, and carry forward:
+- Per-token state. Gufo logs no per-token figure, and the shared pool (26.1 GiB for two
+  full-context sessions, about 13 KiB a token if it were all K/V) does not square with §3's 22
+  KiB; G1 measures K/V per token directly when it checks the q8_0 cache. A lower real cost only
+  makes §3's budget conservative.
+- Resident weights. GTT less the shared pool, the projector and the cache backing leaves about
+  13 GiB, against the 23 GiB §3 books, because GTT does not count the file-backed pages; G2
+  prices from a host-memory reading instead.
+- Today's engine footprint at 2M x 14. The probe unloads resident models before it stops the
+  engine, so its before-and-after reading was empty; G2 reads it from the running engine.
 
 A small PR, then a run from the debug console. The PR adds a supervisor one-shot beside the
 perplexity job: under the engine-switch hold it stops the pooled engine, pulls Gufo's runtime
