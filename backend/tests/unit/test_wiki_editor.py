@@ -13,7 +13,7 @@ from jbrain.agent.readtools import build_registry
 from jbrain.agent.researchtools import build_research_report_handlers
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.weatherhistorytools import build_weather_history_handlers
-from jbrain.agent.weathertools import build_weather_handlers
+from jbrain.agent.weathertools import build_weather_handlers, build_weather_umbrella
 from jbrain.agent.webtools import build_web_handlers
 from jbrain.agent.wikiwritetools import build_wiki_write_handlers
 from jbrain.connectors.base import ConnectorRegistry
@@ -166,15 +166,19 @@ async def test_run_editor_turn_chip_only_when_lever_fires_with_empty_prose() -> 
                 FederalRegisterClient(""),
             ),
             **build_portal_handlers(WebFetcher(), (FlSunbizResolver(""),)),  # portal_search sidecar
-            **build_weather_handlers(WeatherClient("", ""), stub, NwsClient("")),
-            **build_weather_history_handlers(WeatherHistoryClient(""), WeatherClient("", ""), stub),
-            **build_hurricane_handlers(
-                HurricaneClient(""),
-                WeatherClient("", ""),
-                stub,
-                NhcGisClient(""),
-                NwsClient(""),
-                NhcSurgeClient(""),
+            **build_weather_umbrella(
+                build_weather_handlers(WeatherClient("", ""), stub, NwsClient(""))["weather"],
+                build_weather_history_handlers(
+                    WeatherHistoryClient(""), WeatherClient("", ""), stub
+                )["weather_history"],
+                build_hurricane_handlers(
+                    HurricaneClient(""),
+                    WeatherClient("", ""),
+                    stub,
+                    NhcGisClient(""),
+                    NwsClient(""),
+                    NhcSurgeClient(""),
+                )["hurricane"],
             ),
             **build_external_handlers(stub, stub),  # external_video + check_channel sidecars
             **build_research_report_handlers(stub, stub),  # *_research_report sidecars

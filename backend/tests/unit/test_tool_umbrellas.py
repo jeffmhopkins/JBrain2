@@ -40,6 +40,8 @@ def _weather() -> tuple[dict, list[tuple[str, dict]]]:
         ({"when": "storm", "location": "Tampa"}, "storm", None),
         ({"when": "hurricane"}, "storm", None),
         ({"range": "week"}, "forecast", "week"),
+        ({"when": "history", "start_date": "2026-07-01"}, "history", None),
+        ({"when": "now"}, "forecast", "now"),
     ],
 )
 async def test_weather_routes_by_when(arguments: dict, picked: str, rng: str | None) -> None:
@@ -54,7 +56,19 @@ async def test_weather_routes_by_when(arguments: dict, picked: str, rng: str | N
 async def test_news_with_a_category_reads_the_feeds_and_without_one_searches() -> None:
     handlers = build_web_handlers(SearxngClient(""), WebFetcher())  # no feeds wired
     assert "news_search" not in handlers and "news_feed" not in handlers
-    feed = str(await handlers["news"]({"category": "space", "query": "launch"}, CTX))
+    feed = str(await handlers["news"]({"category": "space"}, CTX))
     assert "feeds are not configured" in feed
     empty = str(await handlers["news"]({"query": " "}, CTX))
     assert "needs a `query`" in empty
+
+
+async def test_an_unknown_when_names_the_choices_rather_than_guessing() -> None:
+    tool, seen = _weather()
+    out = await tool["weather"]({"when": "fortnight"}, CTX)
+    assert "today, week, past or storm" in str(out) and not seen
+
+
+async def test_a_category_with_a_query_searches_when_the_feeds_are_off() -> None:
+    handlers = build_web_handlers(SearxngClient(""), WebFetcher())  # no feeds wired
+    out = str(await handlers["news"]({"category": "space", "query": "launch"}, CTX))
+    assert "feeds are not configured" not in out

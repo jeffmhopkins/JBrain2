@@ -1152,7 +1152,10 @@ def build_web_handlers(
         # One `news` tool over the search and the curated feeds (TOOL_CATALOG_PLAN.md T1): the
         # model had to guess between two tools for the same question. A category picks the
         # feeds; anything else is a search.
-        if str(arguments.get("category") or "").strip():
+        feeds_on = feeds is not None and feeds.enabled
+        if str(arguments.get("category") or "").strip() and (
+            feeds_on or not str(arguments.get("query") or "").strip()
+        ):
             return await news_feed_tool(arguments, ctx)
         return await news_search_tool(arguments, ctx)
 

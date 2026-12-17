@@ -82,7 +82,7 @@ EXPLAIN_TOOL = LlmTool(
 AUTHORED: dict[str, str] = {
     "web_search": (
         "Search the web: the general lookup when nothing more specific fits. For current news "
-        "use news_search; for papers, science_search."
+        "use news; for papers, science_search."
     ),
     "web_fetch": (
         "Open a specific URL and read what that page says. Never guess or build a URL "
