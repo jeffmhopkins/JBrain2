@@ -102,8 +102,8 @@ export interface SlotFill {
 /** The composer meter's figure: the chat's own prompt. A plan step runs on the scheduled slot
  * with a short brief instead of the chat, so its usage (or a headline a step stored before the
  * server stopped writing one) read 70k on a chat whose own slot held 226k. When the chat's own
- * slot fill is known, a figure from any other slot gives way to it. A stored headline against
- * another window is a later turn on another route, newer than that slot's figure, so it stands. */
+ * slot fill is known, a figure from any other slot, or the stored headline, gives way to it.
+ * Every chat turn files that slot, so it is never older than the headline. */
 export function chatHeadline(
   live: ContextUsage | null,
   own: SlotFill | undefined,
@@ -111,8 +111,7 @@ export function chatHeadline(
 ): ContextUsage | null {
   if (!own) return live ?? restored;
   const mine = { used: own.used, base: own.used, window: own.window, slot: "interactive" };
-  if (live) return live.slot && live.slot !== "interactive" ? mine : live;
-  return !restored || restored.window === own.window ? mine : restored;
+  return live && (!live.slot || live.slot === "interactive") ? live : mine;
 }
 
 /** Thrown when a chat-attachment upload fails mid-send: the turn is aborted

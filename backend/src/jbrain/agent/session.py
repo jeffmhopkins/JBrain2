@@ -497,15 +497,17 @@ class AgentSessionRepo:
         chat is reopened. `slots` is the turn's per-slot fill (`SlotUsageTally`), merged over
         the stored map so a slot this turn skipped keeps its last figure. Best-effort at the
         call site — it must never block settling a turn (the transcript is the source of
-        truth; this is only the meter's seed). `tokens` None keeps the stored headline: a plan
-        step's fill is not the chat's prompt."""
-        values: dict[str, Any] = {"context_window": window}
+        truth; this is only the meter's seed). `tokens` None keeps the stored headline and its
+        window: a plan step's fill is not the chat's prompt, and the chat may run on another."""
+        values: dict[str, Any] = {}
         if tokens is not None:
-            values["context_tokens"] = tokens
+            values = {"context_tokens": tokens, "context_window": window}
         if slots:
             values["context_slots"] = AgentSession.context_slots.op("||")(
                 cast({k: dict(v) for k, v in slots.items()}, JSONB)
             )
+        if not values:
+            return
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 update(AgentSession)

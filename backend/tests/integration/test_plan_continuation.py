@@ -399,7 +399,7 @@ async def test_continuation_persists_the_context_meter_seed(maker: async_session
     owner = await _owner(maker)
     sid, pid = await _chat(maker, owner, body=_OPEN, status="approved")
     await AgentSessionRepo(maker).record_context(
-        owner, sid, 9000, 5000, slots={"interactive": {"used": 9000, "window": 5000}}
+        owner, sid, 9000, 8000, slots={"interactive": {"used": 9000, "window": 8000}}
     )
     async with scoped_session(maker, owner) as s:
         await PlanRepo().schedule_continuation(s, pid, delay_s=0)
@@ -426,9 +426,9 @@ async def test_continuation_persists_the_context_meter_seed(maker: async_session
             )
         ).one()
     assert row.context_tokens == 9000  # the chat's own prompt, not the step's brief
-    assert row.context_window == 5000
+    assert row.context_window == 8000  # the chat's window, not the step's
     assert row.context_slots == {
-        "interactive": {"used": 9000, "window": 5000},
+        "interactive": {"used": 9000, "window": 8000},
         "scheduled": {"used": 1500, "window": 5000},
     }
 

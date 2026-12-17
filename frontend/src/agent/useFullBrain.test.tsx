@@ -1299,11 +1299,6 @@ describe("chatHeadline", () => {
     expect(chatHeadline(null, own, stored)?.used).toBe(226_000);
   });
 
-  it("keeps a stored headline from another window, a later turn on another route", () => {
-    const cloud = { used: 40_000, base: 40_000, window: 200_000 };
-    expect(chatHeadline(null, own, cloud)).toBe(cloud);
-  });
-
   it("falls back to the live or stored figure when no own slot is known", () => {
     const step = { used: 70_000, base: 70_000, window: 1_000_000, slot: "scheduled" };
     expect(chatHeadline(step, undefined, null)).toBe(step);
