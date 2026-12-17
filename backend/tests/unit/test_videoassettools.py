@@ -675,6 +675,24 @@ async def test_narration_speaks_in_the_owner_voice_and_lands_on_bars(env: _Env) 
     assert out.result_brief == "2 lines, track 2:00"
 
 
+async def test_recorded_lines_come_back_as_one_card_of_only_the_new_lines(env: _Env) -> None:
+    first = await env.call(narration=["First line."])
+    assert first.view is not None and first.view.view == "narration_lines"
+    out = await env.call(narration=["Second line.", "Third line."])
+    assert out.view is not None
+    data = out.view.data
+    assert data["manifest_id"] in out
+    assert [(n["name"], n["text"]) for n in data["lines"]] == [
+        ("n2.wav", "Second line."),
+        ("n3.wav", "Third line."),
+    ]
+    assert all(n["duration_s"] > 0 for n in data["lines"])
+    # By name only: no digest, no URL (invariant #9).
+    assert "sha256" not in str(data) and "/api/" not in str(data)
+    env.attachments.add(ATT_SONG, env.blobs.add(b"song"), "audio/mpeg")
+    assert (await env.call(audio=ATT_SONG)).view is None
+
+
 async def test_narration_without_a_track_spreads_over_its_own_length(env: _Env) -> None:
     out = await env.call(narration="Hello there.")
     (line,) = env.manifest()["narration"]

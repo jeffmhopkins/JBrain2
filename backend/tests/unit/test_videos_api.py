@@ -62,6 +62,29 @@ class _Share:
         return 1
 
 
+class _OwnersAssets(FakeAssets):
+    """Manifests by id, each readable only by the principal it was written under: the
+    owner-only RLS on `app.video_assets` (pinned in test_video_pg)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.owner: dict[uuid.UUID, str] = {}
+
+    def add_for(self, manifest: dict[str, Any], principal: str = "owner-1") -> str:
+        row = self.add(manifest)
+        self.owner[row.id] = principal
+        return str(row.id)
+
+    async def get(self, session: Any, manifest_id: Any) -> Any:
+        try:
+            key = uuid.UUID(str(manifest_id))
+        except ValueError:
+            return None
+        if self.owner.get(key) != session.ctx.principal_id:
+            return None
+        return self.rows.get(key)
+
+
 @dataclass
 class Rig:
     client: TestClient
@@ -72,6 +95,7 @@ class Rig:
     sidecar: FakeSidecar
     mp4: str
     poster: str
+    assets: _OwnersAssets
     # Digests something other than a video still holds (an attachment, say): blob_referenced.
     held: set[str]
 
@@ -93,6 +117,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Rig]:
     repo = FakeVideos()
     held = BlobLocks(repo).install(monkeypatch).held
     sidecar = FakeSidecar()
+    assets = _OwnersAssets()
     service = VideoRenderService(
         object(),  # type: ignore[arg-type]
         blobs,
@@ -108,6 +133,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Rig]:
     app.state.blob_store = blobs
     app.state.generated_video_repo = repo
     app.state.video_render = service
+    app.state.video_assets_repo = assets
     app.dependency_overrides[owner_only] = lambda: OWNER
     app.dependency_overrides[current_debug_principal] = lambda: OWNER
     app.dependency_overrides[get_settings] = lambda: SimpleNamespace()
@@ -117,7 +143,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Rig]:
 
     mp4, poster = asyncio.run(_put())
     with TestClient(app) as client:
-        yield Rig(client, repo, blobs, share, service, sidecar, mp4, poster, held)
+        yield Rig(client, repo, blobs, share, service, sidecar, mp4, poster, assets, held)
 
 
 def _ready(rig: Rig, **over: Any) -> GeneratedVideo:
@@ -376,3 +402,43 @@ def test_full_quality_is_refused_when_the_queue_is_full(rig: Rig) -> None:
     resp = rig.client.post(f"/api/videos/{draft.id}/full-quality")
     assert resp.status_code == 409 and resp.json()["detail"] == render.QUEUE_FULL
     rig.service._live.clear()
+
+
+# ---- narration lines -------------------------------------------------------------------------
+
+
+def _narrated(rig: Rig, principal: str = "owner-1") -> tuple[str, bytes]:
+    wav = b"RIFF\x00\x00\x00\x00WAVEline"
+    sha = asyncio.run(rig.blobs.put(wav))
+    line = {"name": "n1.wav", "sha256": sha, "text": "Hi.", "duration_s": 0.5}
+    return rig.assets.add_for({"narration": [line]}, principal), wav
+
+
+def test_a_narration_line_plays_by_manifest_and_name(rig: Rig) -> None:
+    manifest_id, wav = _narrated(rig)
+    resp = rig.client.get(f"/api/videos/assets/{manifest_id}/narration/n1.wav")
+    assert resp.status_code == 200
+    assert resp.content == wav
+    assert resp.headers["content-type"] == "audio/wav"
+    assert resp.headers["x-content-type-options"] == "nosniff"
+
+
+def test_a_narration_line_another_principal_or_name_cannot_reach_is_a_404(rig: Rig) -> None:
+    theirs, _ = _narrated(rig, principal="someone-else")
+    mine, _ = _narrated(rig)
+    no_lines = rig.assets.add_for({"pictures": []})
+    for path in (
+        f"{theirs}/narration/n1.wav",
+        f"{mine}/narration/n2.wav",
+        f"{no_lines}/narration/n1.wav",
+        f"{uuid.uuid4()}/narration/n1.wav",
+        "not-a-uuid/narration/n1.wav",
+    ):
+        assert rig.client.get(f"/api/videos/assets/{path}").status_code == 404, path
+
+
+def test_a_narration_line_whose_blob_is_gone_is_a_404(rig: Rig) -> None:
+    line = {"name": "n1.wav", "sha256": "0" * 64, "text": "Hi.", "duration_s": 0.5}
+    manifest_id = rig.assets.add_for({"narration": [line]})
+    resp = rig.client.get(f"/api/videos/assets/{manifest_id}/narration/n1.wav")
+    assert resp.status_code == 404

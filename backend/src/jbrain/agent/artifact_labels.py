@@ -143,6 +143,17 @@ def _turn_plan(tools: Sequence[Any]) -> str:
     return ""
 
 
+def _narration_title(lines: list[Any]) -> str:
+    """The panel's `narrationTitle`: one line reads as its words; several lead with the count,
+    so a recording of many lines reads as one thing."""
+    first = lines[0].get("text") if isinstance(lines[0], dict) else ""
+    text = _str(first).strip()
+    if len(lines) == 1:
+        return _first_line(text) or "Narration"
+    head = f"{len(lines)} narration lines"
+    return _first_line(f"{head} · {text}" if text else head)
+
+
 def _from_view(view: dict[str, Any]) -> ChatArtifact | None:
     """The panel's `fromView`, key for key: a drift here would split one artifact's label
     between the panel and jerv (`test_artifact_labels` pins the shared fixtures)."""
@@ -166,6 +177,13 @@ def _from_view(view: dict[str, Any]) -> ChatArtifact | None:
                 return None
             title = _first_line(_str(d.get("prompt"))) or "Music track"
             return ChatArtifact(f"music:{mid}", "audio", title, "made")
+        case "narration_lines":
+            # One tile per recording, however many lines it holds (owner 2026-12-17).
+            mid = _str(d.get("manifest_id"))
+            lines = d.get("lines")
+            if not mid or not isinstance(lines, list) or not lines:
+                return None
+            return ChatArtifact(f"narr:{mid}", "audio", _narration_title(lines), "made")
         case "generated_video":
             vid = _str(d.get("video_id"))
             if not vid:
@@ -262,6 +280,7 @@ _KEY_KIND = {
     "img": "image",
     "crops": "image",
     "music": "audio",
+    "narr": "audio",
     "genvideo": "video",
     "video": "video",
     "report": "report",

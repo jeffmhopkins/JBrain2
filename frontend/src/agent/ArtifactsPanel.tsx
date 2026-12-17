@@ -1,7 +1,7 @@
 // The Artifacts panel (left swipe in a chat; it took the Proposals panel's place, owner
 // 2026-12-14): everything this conversation made or was given — jerv's images, canvases
-// and rendered pages, music, research reports, Markdown documents and video analyses, and the
-// files the owner attached. Per conversation by construction: it is folded from the open chat's own
+// and rendered pages, music, recorded narration, research reports, Markdown documents and video
+// analyses, and the files the owner attached. Per conversation by construction: it is folded from the open chat's own
 // transcript (`collectArtifacts`). A tap opens or plays the thing where it stands: a still
 // in the full-screen viewer, a track or report on its own card here in the panel (a document
 // in full, with Share, Download and Copy), an
@@ -32,6 +32,7 @@ import {
   CheckSquareIcon,
   FileIcon,
   ImageIcon,
+  MicIcon,
   MusicIcon,
   NoteIcon,
   PersonSolidIcon,
@@ -185,7 +186,10 @@ function origin(a: Artifact): string {
 }
 
 function RowIcon({ a }: { a: Artifact }): ReactNode {
-  if (a.kind === "audio") return "view" in a ? <MusicIcon size={18} /> : <SpeakerIcon size={18} />;
+  if (a.kind === "audio") {
+    if (!("view" in a)) return <SpeakerIcon size={18} />;
+    return a.view.view === "narration_lines" ? <MicIcon size={18} /> : <MusicIcon size={18} />;
+  }
   if (a.kind === "video") return <VideoIcon size={18} />;
   if (a.kind === "report" || a.kind === "document") return <NoteIcon size={18} />;
   if (a.kind === "image") return <ImageIcon size={18} />;

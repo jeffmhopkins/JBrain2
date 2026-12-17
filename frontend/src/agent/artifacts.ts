@@ -120,6 +120,17 @@ function turnPlan(views: readonly ViewPayload[]): string | undefined {
   return undefined;
 }
 
+/** One tile per recording, however many lines it holds (owner 2026-12-17: "grouped into one
+ * icon"): one line reads as its words, several lead with the count. The backend's
+ * `_narration_title` folds the same. */
+function narrationTitle(lines: unknown[]): string {
+  const first = lines[0];
+  const text = str(first && typeof first === "object" ? (first as { text?: unknown }).text : "");
+  if (lines.length === 1) return firstLine(text) || "Narration";
+  const head = `${lines.length} narration lines`;
+  return firstLine(text.trim() ? `${head} · ${text.trim()}` : head);
+}
+
 function fromView(v: ViewPayload): Artifact | null {
   const d = v.data;
   switch (v.view) {
@@ -149,6 +160,18 @@ function fromView(v: ViewPayload): Artifact | null {
         kind: "audio",
         origin: "made",
         title: firstLine(str(d.prompt)) || "Music track",
+        view: v,
+      };
+    }
+    case "narration_lines": {
+      const id = str(d.manifest_id);
+      const lines = Array.isArray(d.lines) ? d.lines : [];
+      if (!id || lines.length === 0) return null;
+      return {
+        key: `narr:${id}`,
+        kind: "audio",
+        origin: "made",
+        title: narrationTitle(lines),
         view: v,
       };
     }
