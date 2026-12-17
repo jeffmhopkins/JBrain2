@@ -232,13 +232,66 @@ async def test_a_gated_fetch_in_an_earlier_turn_does_not_count() -> None:
     await _assert_refused(out, fake, browser)
 
 
-async def test_a_paged_or_searched_window_is_not_thin() -> None:
-    """A `find` or an offset window is short by design: it says nothing about the page."""
+async def test_a_paged_window_is_not_thin() -> None:
+    """Past the top the model has already read the page: nothing to open a browser for."""
     fetch = _fetch_handler({"epictheatres.com": _THIN})
     ctx = _turn()
-    await fetch({"url": "https://epictheatres.com/", "find": "Welcome"}, ctx)
     await fetch({"url": "https://epictheatres.com/", "offset": 3}, ctx)
     assert ctx.browser_needed == {}
+
+
+async def test_a_find_that_missed_on_a_thin_page_points_at_browse() -> None:
+    """The travellerrpg.com case: `find` missed on an 83-char bot-check page and jerv read
+    "no match" as "not covered", then answered from memory. Thinness is the whole page's."""
+    fetch = _fetch_handler({"epictheatres.com": _THIN})
+    ctx = _turn()
+    out = str(await fetch({"url": "https://epictheatres.com/", "find": "Death Station"}, ctx))
+    assert "usually not its content" in out
+    assert "Call `browse` now" in out
+    assert ctx.browser_needed == {"epictheatres.com": browse_gate.THIN}
+
+
+async def test_a_bot_wall_says_how_to_get_past_it() -> None:
+    """A hard block names browse (now open for the site) and another copy, never a dead end."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, text="Forbidden")
+
+    fetch = build_web_handlers(
+        SearxngClient(""), WebFetcher(transport=httpx.MockTransport(handle))
+    )["web_fetch"]
+    ctx = _turn()
+    out = str(await fetch({"url": "https://www.ams.org/notices/x.pdf"}, ctx))
+    assert "Blocked by the site, not missing from the web" in out
+    assert "Call `browse` with start_url=https://www.ams.org/notices/x.pdf" in out
+    assert ctx.browser_needed == {"ams.org": browse_gate.BLOCKED}
+    # A caller without the browser gets the other way round only.
+    child = ToolContext(
+        session=SessionContext(principal_kind="owner"),
+        scopes=(),
+        agent_tools=frozenset({"web_fetch"}),
+    )
+    out = str(await fetch({"url": "https://www.ams.org/notices/y.pdf"}, child))
+    assert "Blocked by the site" in out and "browse" not in out
+
+
+async def test_a_paywall_does_not_point_at_browse() -> None:
+    """A browser doesn't get past a subscriber wall; don't spend the site's one browse on it."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(402, text="Payment required")
+
+    fetch = build_web_handlers(
+        SearxngClient(""), WebFetcher(transport=httpx.MockTransport(handle))
+    )["web_fetch"]
+    out = str(await fetch({"url": "https://news.example/a"}, _turn()))
+    assert "Blocked by the site" in out and "browse" not in out
+
+
+async def test_a_find_that_matched_on_a_short_page_gets_no_browse_hint() -> None:
+    fetch = _fetch_handler({"epictheatres.com": _THIN})
+    out = str(await fetch({"url": "https://epictheatres.com/", "find": "Welcome"}, _turn()))
+    assert "Welcome" in out and "Call `browse`" not in out
 
 
 # --- The pieces ---------------------------------------------------------------------------
@@ -271,7 +324,7 @@ def test_what_counts_as_needing_a_browser() -> None:
     assert browse_gate.needs_browser(rich, offset=0, find="") is None
     thin = FetchResult(url="u", title="t", text="x", total_chars=THIN_PAGE_CHARS - 1)
     assert browse_gate.needs_browser(thin, offset=0, find="") == browse_gate.THIN
-    assert browse_gate.needs_browser(thin, offset=0, find="x") is None
+    assert browse_gate.needs_browser(thin, offset=0, find="x") == browse_gate.THIN
     assert browse_gate.needs_browser(thin, offset=5, find="") is None
     gated = FetchResult(url="u", title="t", text="x", total_chars=900, gated=True)
     assert browse_gate.needs_browser(gated, offset=5, find="x") == browse_gate.GATED
@@ -348,6 +401,7 @@ async def test_a_skip_listed_site_opens_browse_without_a_fetch() -> None:
     ctx = _turn()
     out = await fetch({"url": "https://www.epictheatres.com/"}, ctx)
     assert "skipped for the next day" in out
+    assert "Call `browse` with start_url=https://www.epictheatres.com/" in out
     assert ctx.browser_needed == {"epictheatres.com": browse_gate.BLOCKED}
 
 
