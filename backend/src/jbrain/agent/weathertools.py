@@ -36,6 +36,10 @@ _ALERT_TONE_RANK = {"warning": 3, "watch": 2, "advisory": 1}
 _ALERT_SEVERITY_RANK = {"extreme": 4, "severe": 3, "moderate": 2, "minor": 1, "unknown": 0}
 # What `range` values mean "the week ahead"; anything else is the default single day.
 _WEEK_WORDS = frozenset({"week", "weekly", "7day", "7-day", "this week", "next week"})
+# The umbrella's other `when` words: a slip toward an old tool's name still lands right.
+_TODAY_WORDS = frozenset({"today", "now", "tonight", "current"})
+_PAST_WORDS = frozenset({"past", "history", "historical"})
+_STORM_WORDS = frozenset({"storm", "storms", "hurricane", "tropical"})
 
 
 def build_weather_handlers(
@@ -74,6 +78,28 @@ def build_weather_handlers(
                 str(alert["event"]) if alert else f"{forecast_r.temp_f}° {forecast_r.label}"
             ),
         )
+
+    return {"weather": weather_tool}
+
+
+def build_weather_umbrella(
+    forecast: ToolHandler, history: ToolHandler, storm: ToolHandler
+) -> dict[str, ToolHandler]:
+    """The one `weather` tool over forecast, history and storm (TOOL_CATALOG_PLAN.md T1): three
+    tools for one question about one place made the model pick between them, and each repeated
+    the same location rules. The three handlers stay as they were and `when` picks one."""
+
+    async def weather_tool(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
+        when = str(arguments.get("when") or "").strip().lower()
+        if when in _PAST_WORDS or (not when and arguments.get("start_date")):
+            return await history(arguments, ctx)
+        if when in _STORM_WORDS:
+            return await storm(arguments, ctx)
+        if when and when not in _TODAY_WORDS | _WEEK_WORDS:
+            return f'Unknown when "{when}": use today, week, past or storm.'
+        # v4's `range` still means today or week when `when` is absent.
+        rng = when or str(arguments.get("range") or "today")
+        return await forecast({**arguments, "range": rng}, ctx)
 
     return {"weather": weather_tool}
 

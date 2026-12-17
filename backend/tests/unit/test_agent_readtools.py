@@ -32,7 +32,7 @@ from jbrain.agent.readtools import (
 from jbrain.agent.researchtools import build_research_report_handlers
 from jbrain.agent.toolfile import load_tool
 from jbrain.agent.weatherhistorytools import build_weather_history_handlers
-from jbrain.agent.weathertools import build_weather_handlers
+from jbrain.agent.weathertools import build_weather_handlers, build_weather_umbrella
 from jbrain.agent.webtools import build_web_handlers
 from jbrain.agent.wikiwritetools import build_wiki_write_handlers
 from jbrain.connectors.base import ConnectorRegistry
@@ -824,19 +824,23 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
                 FederalRegisterClient(""),
             ),
             **build_portal_handlers(WebFetcher(), (FlSunbizResolver(""),)),
-            **build_weather_handlers(WeatherClient("", ""), object(), NwsClient("")),  # type: ignore[arg-type]
-            **build_weather_history_handlers(
-                WeatherHistoryClient(""),
-                WeatherClient("", ""),
-                object(),  # type: ignore[arg-type]
-            ),
-            **build_hurricane_handlers(
-                HurricaneClient(""),
-                WeatherClient("", ""),
-                object(),  # type: ignore[arg-type]
-                NhcGisClient(""),
-                NwsClient(""),
-                NhcSurgeClient(""),
+            **build_weather_umbrella(
+                build_weather_handlers(WeatherClient("", ""), object(), NwsClient(""))[  # type: ignore[arg-type]
+                    "weather"
+                ],
+                build_weather_history_handlers(
+                    WeatherHistoryClient(""),
+                    WeatherClient("", ""),
+                    object(),  # type: ignore[arg-type]
+                )["weather_history"],
+                build_hurricane_handlers(
+                    HurricaneClient(""),
+                    WeatherClient("", ""),
+                    object(),  # type: ignore[arg-type]
+                    NhcGisClient(""),
+                    NwsClient(""),
+                    NhcSurgeClient(""),
+                )["hurricane"],
             ),
         },
         object(),  # type: ignore[arg-type]  # city geocoder
@@ -856,14 +860,11 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "pad_edit",
         "pad_delete",
         "web_search",
-        "news_search",
+        "news",
         "science_search",
-        "news_feed",
         "web_fetch",
         "current_location",
         "weather",
-        "weather_history",
-        "hurricane",
         "archivist_memory_read",
         "archivist_memory_write",
         # The note conversation's `ask_owner` — always wired (the note_conversations
@@ -1412,23 +1413,19 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # rewording (the 2026-10-03 Titusville turn reworded one query twenty times).
         "web_search.tool": (
             "web_search",
-            7,
-            "7f2fc9f832d66a9e1fb62ad6d7036dc26b5fc7b2589410966d6c386e0d8f243f",
+            8,
+            "6926829193583726757456f79f7b9c771585d95f540ecf233fc67872436f771c",
         ),
-        "news_search.tool": (
-            "news_search",
+        # v1 folds news_search and news_feed into one tool (TOOL_CATALOG_PLAN.md T1).
+        "news.tool": (
+            "news",
             1,
-            "3d67951c5d5cc7da93cb42e57a182f0dcb1b507de44613ecc75a4c68807de952",
+            "7a138d3a87f393e1e893a5c2ede8f8fab23d8ec32f98a21955a845d76da701ad",
         ),
         "science_search.tool": (
             "science_search",
             1,
             "f14a716caf625961f96daf93fcf920b1f19c4fb05048bd0d3a11cb74df058824",
-        ),
-        "news_feed.tool": (
-            "news_feed",
-            1,
-            "97509b710035ac8af6ea5ac2f011767943a0a1af4c941c0a4fd10438a3f1234f",
         ),
         "moltbook.tool": (
             "moltbook",
@@ -1693,20 +1690,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             4,
             "e0f473353030bb0cc2f3b311b16922afdc26502e7d5b2fd3c91a5fe4a6b5b379",
         ),
+        # v5 takes weather_history and hurricane as `when: past|storm` (TOOL_CATALOG_PLAN.md T1).
         "weather.tool": (
             "weather",
-            4,
-            "9cb9ca4b5a348300d763d9b2244141d3bdf4c99bdaaea6613b75fdd31c210d1e",
-        ),
-        "weather_history.tool": (
-            "weather_history",
-            3,
-            "fec732e5f17cdecf54df9efdb6a139ddd19186d584eb7c248a1e71ee57046a82",
-        ),
-        "hurricane.tool": (
-            "hurricane",
-            3,
-            "09606a541b29539f643447c27ba33a13e0219e7cd76a871c14e67d285ba77ad7",
+            5,
+            "c49616eea4516f6e5e3f119b0629a6d311738b224b09034734160665dfda5194",
         ),
         "gmail_search.tool": (
             "gmail_search",

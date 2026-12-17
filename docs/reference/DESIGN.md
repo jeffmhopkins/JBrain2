@@ -3239,7 +3239,7 @@ artifact; never a note, never RAG-indexed.
 
 ### `hurricane_card` tool-view (binding mock: `docs/mocks/hurricane-view/hurricane-combined-tabs.html`; build plan `docs/archive/HURRICANE_TABS_PLAN.md`)
 
-The in-chat **tabbed** card jerv shows after a `hurricane` tool call. A persistent
+The in-chat **tabbed** card jerv shows after a `weather` call with `when: storm` (the `hurricane` tool before T1). A persistent
 storm hero + an official watch/warning banner sit above a tab bar: **Timeline** (the
 local hour-by-hour wind/gust/rain strip), **Track** (the forecast cone + path), and
 **Impact** (the hazard grid). A registered, data-only view like every other — the model

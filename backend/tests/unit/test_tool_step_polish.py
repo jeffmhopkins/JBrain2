@@ -50,6 +50,11 @@ _RETIRED = {
     "render_bars",
     "check_ai_image",
     "check_ai_text",
+    # Folded into `weather` and `news` (TOOL_CATALOG_PLAN.md T1, 2026-12-17).
+    "weather_history",
+    "hurricane",
+    "news_search",
+    "news_feed",
 }
 
 
@@ -205,7 +210,6 @@ _AUTHORS_BRIEF = {
     "gmail_sender_breakdown",
     "grab_frame",
     "home_status",
-    "hurricane",
     "jmolt_observe",
     "journal",
     "mc_goal_create",
@@ -303,7 +307,6 @@ _AUTHORS_BRIEF = {
     "time_left",
     "transcribe",
     "weather",
-    "weather_history",
     "web_fetch",
     "where_is",
     "where_was_i",
@@ -334,8 +337,7 @@ _STRUCTURAL_RESULT = {
     "find_entity",
     "grokipedia",
     "neighborhood",
-    "news_feed",
-    "news_search",
+    "news",
     "portal_search",
     "public_records",
     "read_entity",

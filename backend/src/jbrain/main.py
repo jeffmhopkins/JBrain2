@@ -82,7 +82,7 @@ from jbrain.agent.videotools import build_video_handlers
 from jbrain.agent.videowatchtools import build_video_watch_handlers, whisper_hear
 from jbrain.agent.visiontools import build_compare_handlers
 from jbrain.agent.weatherhistorytools import build_weather_history_handlers
-from jbrain.agent.weathertools import build_weather_handlers
+from jbrain.agent.weathertools import build_weather_handlers, build_weather_umbrella
 from jbrain.agent.webtools import build_web_handlers
 from jbrain.agent.wikiwritetools import build_wiki_write_handlers
 from jbrain.analysis.converse import NOTE_CONVERSE_SPEC
@@ -1316,21 +1316,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             build_portal_handlers(web_fetcher, app.state.portal_resolvers, emit=brain_emit)
         )
         web_handlers.update(
-            build_weather_handlers(weather_client, app.state.city_geocoder, nws_client)
-        )
-        web_handlers.update(
-            build_weather_history_handlers(
-                weather_history_client, weather_client, app.state.city_geocoder
-            )
-        )
-        web_handlers.update(
-            build_hurricane_handlers(
-                hurricane_client,
-                weather_client,
-                app.state.city_geocoder,
-                nhc_gis_client,
-                nws_client,
-                nhc_surge_client,
+            build_weather_umbrella(
+                build_weather_handlers(weather_client, app.state.city_geocoder, nws_client)[
+                    "weather"
+                ],
+                build_weather_history_handlers(
+                    weather_history_client, weather_client, app.state.city_geocoder
+                )["weather_history"],
+                build_hurricane_handlers(
+                    hurricane_client,
+                    weather_client,
+                    app.state.city_geocoder,
+                    nhc_gis_client,
+                    nws_client,
+                    nhc_surge_client,
+                )["hurricane"],
             )
         )
         external_reverse = NominatimReverseClient(settings.external_geocoder_url)

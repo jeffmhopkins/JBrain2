@@ -160,7 +160,6 @@ _TOOL_ARG_KEY = {
     "location_query": "place",
     "where_is": "subject",
     "weather": "location",
-    "hurricane": "location",
 }
 _TOOL_ARG_LEN = 200  # a child tool step's inline preview is short; longer is clamped
 
