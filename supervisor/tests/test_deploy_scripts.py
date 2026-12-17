@@ -3846,8 +3846,8 @@ def test_the_downloader_program_carries_no_bare_quote() -> None:
     # The program sits inside a single-quoted `bash -c '...'`: one apostrophe in a
     # comment ends that string and the whole download fails to parse.
     text = (DEPLOY / "download-local-weights.sh").read_text()
-    start = text.index("<<'\"'\"'PY'\"'\"'\n")
-    body = text[start + 20 : text.index("\nPY\n", start)]
+    start = text.index("bash -c '")
+    body = text[start + len("bash -c '") : text.index("\nPY\n", start)]
     assert "'" not in body.replace("'\"'\"'", "")
 
 
@@ -3952,8 +3952,6 @@ def test_a_linked_install_holds_its_own_shard_a_relative_link_and_a_tucked_proje
 def test_a_second_run_leaves_the_link_alone(tmp_path: Path) -> None:
     proc, _ = _run_downloader(tmp_path, [_BASE, _LINKED])
     assert proc.returncode == 0
-    proc, _ = _run_downloader(tmp_path, [_LINKED])
-    assert proc.returncode == 0, proc.stdout + proc.stderr
     shard1 = (
         tmp_path
         / "models"
@@ -3961,7 +3959,35 @@ def test_a_second_run_leaves_the_link_alone(tmp_path: Path) -> None:
         / "UD-Q4_K_XL"
         / "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
     )
+    before = shard1.lstat().st_ino
+    proc, _ = _run_downloader(tmp_path, [_LINKED])
+    assert proc.returncode == 0, proc.stdout + proc.stderr
     assert shard1.is_symlink()
+    assert shard1.lstat().st_ino == before
+
+
+def test_a_dangling_link_is_redone(tmp_path: Path) -> None:
+    # A link left pointing at nothing (the base pruned after a failed install) would
+    # otherwise be kept forever while the engine treats the shard as missing.
+    proc, _ = _run_downloader(tmp_path, [_BASE, _LINKED])
+    assert proc.returncode == 0
+    shard1 = (
+        tmp_path
+        / "models"
+        / "q8e-gufo"
+        / "UD-Q4_K_XL"
+        / "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
+    )
+    shard1.unlink()
+    shard1.symlink_to("../../nowhere/missing.gguf")
+    proc, _ = _run_downloader(tmp_path, [_LINKED])
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert shard1.is_symlink() and shard1.exists()
+
+
+def test_the_sync_sweeps_a_linked_entry_s_projector_partials() -> None:
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    assert '"$PWD"/local-models/*/mmproj/.cache; do' in text
 
 
 def test_a_linked_install_without_its_base_fails_loudly(tmp_path: Path) -> None:
@@ -3982,3 +4008,8 @@ def test_the_sync_adds_each_linked_entry_s_base_after_the_subtraction() -> None:
         < text.index('manifest="$(catalog -m jbrain.llm.local_catalog')
     )
     assert expand < text.index('KEEP="$ids" sh src/deploy/prune-local-weights.sh')
+
+
+def test_the_sync_disk_check_counts_only_what_a_linked_entry_downloads() -> None:
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    assert 'm.get("own_size_gb") or m.get("size_gb")' in text

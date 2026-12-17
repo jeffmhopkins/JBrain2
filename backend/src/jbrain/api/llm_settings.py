@@ -2176,7 +2176,7 @@ def _refuse_short_disk(
                 f"GB more"
                 + (
                     f" (plus ~{need - _remaining(model) - INSTALL_DISK_MARGIN_GB:.0f} GB for "
-                    "the other queued installs)"
+                    "the other pending downloads)"
                     if pending
                     else ""
                 )
@@ -2247,12 +2247,27 @@ async def queue_local_uninstall(
     _require_uninstallable(settings, model_id)
     ctx = ctx_for(principal)
     removing = await store.llm_local_remove_requested(ctx)
+    # The sync keeps a base while an entry that serves its files stays (`with_bases`), so an
+    # uninstall here would be accepted and then silently undone. Refuse it up front instead,
+    # unless the dependent is itself queued for removal.
+    requested = await store.llm_local_provision_requested(ctx)
+    users = [
+        m.id
+        for m in local_catalog.CATALOG
+        if m.weights_from == model_id
+        and (m.id in settings.local_models or m.id in requested)
+        and m.id not in removing
+    ]
+    if users:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{', '.join(users)} serves files from {model_id}; uninstall it first",
+        )
     if model_id not in removing:
         removing.append(model_id)
         await store.set_llm_local_remove_requested(ctx, removing)
     # Disjoint-set guard: an id can't be queued for both install and uninstall, or
     # the sync's set algebra is ambiguous. Strip it from the install queue here.
-    requested = await store.llm_local_provision_requested(ctx)
     if model_id in requested:
         await store.set_llm_local_provision_requested(ctx, [r for r in requested if r != model_id])
     return await _snapshot(settings, store, ctx, gateway)

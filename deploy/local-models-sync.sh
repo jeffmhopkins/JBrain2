@@ -289,12 +289,13 @@ for m in json.loads(os.environ["MAN"]):
     # filesystem was already full — the same filesystem as the database, the blob store and
     # the backups.
     #
-    # Sized from the catalog's own `size_gb` for the models actually being downloaded, plus a
+    # Sized from the catalog's `own_size_gb` (else `size_gb`: a linked entry downloads only
+    # its own files) for the models actually being downloaded, plus a
     # 10 GB margin for hf's `.cache` staging and the rest of the box. REFUSES rather than
     # warns: the queue persists, so a refusal is a retry after the owner frees space, whereas
     # proceeding is a full disk with a half-downloaded model on it.
     need_gb="$(printf '%s' "$dl_manifest" | python3 -c 'import json,sys
-print(int(sum(m.get("size_gb") or 0 for m in json.load(sys.stdin))) + 10)' 2>/dev/null || echo 0)"
+print(int(sum(m.get("own_size_gb") or m.get("size_gb") or 0 for m in json.load(sys.stdin))) + 10)' 2>/dev/null || echo 0)"
     avail_gb="$(df -BG --output=avail "$PWD/local-models" 2>/dev/null | tail -1 | tr -dc '0-9')"
     if [ -n "$avail_gb" ] && [ "$need_gb" -gt 0 ] && [ "$avail_gb" -lt "$need_gb" ]; then
       say "NOT ENOUGH DISK for [${download_ids}] — need ~${need_gb} GB, only ${avail_gb} GB free."
@@ -417,15 +418,21 @@ KEEP="$ids" sh src/deploy/prune-local-weights.sh "$PWD/local-models" $(cat "$rem
 #    *.gguf live ABOVE .cache, so dropping .cache never touches a usable weight — hf
 #    recreates it on the next download. The `*/` glob matches only direct children, and
 #    the realpath check rejects a symlinked-out cache. Best-effort, like the rest.
-for cache in "$PWD"/local-models/*/.cache; do
+#    A linked entry's projector downloads into its own `mmproj/` folder, so that one
+#    level down is swept the same way.
+for cache in "$PWD"/local-models/*/.cache "$PWD"/local-models/*/mmproj/.cache; do
   [ -d "$cache" ] || continue
   cache_abs="$(realpath "$cache" 2>/dev/null || true)"
   case "$cache_abs" in
     "$PWD"/local-models/*/.cache) : ;;
     *)                            continue ;;
   esac
-  [ "$(dirname "$(dirname "$cache_abs")")" = "$PWD/local-models" ] || continue
-  say "clearing partials: $(basename "$(dirname "$cache_abs")")/.cache"
+  case "$(dirname "$cache_abs")" in
+    "$PWD"/local-models/*/mmproj) model_dir="$(dirname "$(dirname "$cache_abs")")" ;;
+    *)                            model_dir="$(dirname "$cache_abs")" ;;
+  esac
+  [ "$(dirname "$model_dir")" = "$PWD/local-models" ] || continue
+  say "clearing partials: ${cache_abs#"$PWD"/local-models/}"
   rm -rf -- "$cache_abs" || true
 done
 

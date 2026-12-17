@@ -1155,6 +1155,20 @@ def test_uninstall_queues_a_provisioned_model() -> None:
     assert store.values["llm_local_remove_requested"] == ["gpt-oss-120b"]
 
 
+def test_uninstall_of_a_base_is_refused_while_its_linked_entry_stays() -> None:
+    # The sync would keep q8e for the Gufo entry anyway; accepting the uninstall would be a
+    # queued removal that silently never happens.
+    gufo, base = "qwen4-35b-a3b-q8e-gufo", "qwen4-35b-a3b-q8e"
+    c, store = _authed_client(_cloud_settings(local_llm_enabled=True, local_models=[base, gufo]))
+    resp = c.post(f"/api/settings/llm/local-models/{base}/uninstall")
+    assert resp.status_code == 409
+    assert gufo in resp.json()["detail"]
+    assert store.values.get("llm_local_remove_requested", []) == []
+    # Once the Gufo entry is itself queued for removal, the base can go with it.
+    assert c.post(f"/api/settings/llm/local-models/{gufo}/uninstall").status_code == 200
+    assert c.post(f"/api/settings/llm/local-models/{base}/uninstall").status_code == 200
+
+
 def test_uninstall_404_unknown_and_409_unprovisioned_or_hosting_off() -> None:
     c, _ = _authed_client(_local_settings())
     # Not a catalog id.

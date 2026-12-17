@@ -115,9 +115,13 @@ def _link_base_shards(mid, dest, base):
     # holds becomes a RELATIVE link, named exactly like the base file and sitting beside its
     # own shard, because the Gufo split reader looks for the set beside the path it is given
     # and the link must resolve inside the engine container, which mounts the same root.
-    # Never replaces a real file, and a base shard that is missing is a failed install.
+    # Never replaces a real file (a dangling link is redone), skips anything reached through
+    # a planted link out of the folder, and a base shard that is missing is a failed install.
+    real_dest = os.path.realpath(dest)
     for own in glob.glob(os.path.join(dest, "**", "*.gguf"), recursive=True):
         if "/.cache/" in own or os.path.islink(own):
+            continue
+        if not os.path.realpath(own).startswith(real_dest + os.sep):
             continue
         hit = _SHARD.match(os.path.basename(own))
         if not hit:
@@ -127,6 +131,8 @@ def _link_base_shards(mid, dest, base):
         for n in range(1, total + 1):
             name = f"{stem}-{n:05d}-of-{total:05d}.gguf"
             link = os.path.join(os.path.dirname(own), name)
+            if os.path.islink(link) and not os.path.exists(link):
+                os.unlink(link)
             if os.path.lexists(link):
                 continue
             target = os.path.normpath(os.path.join(ROOT, base, rel_dir, name))
