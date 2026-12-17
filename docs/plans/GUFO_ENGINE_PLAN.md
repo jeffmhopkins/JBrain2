@@ -160,7 +160,8 @@ off). Fourteen of them claim about 125 GiB before any K/V, and the load is refus
   convert keys to native rotation (`continuation_adapter.cpp` `CopyNativeKeys`, `CopyRowsIn`;
   `executor.cpp` `CopyNativeKeys`), which with YaRN on make every save, restore and factor step
   another dequantize-rotate-requantize round, and the continuation layout, whose identity folds in the K/V
-  type so a cache entry saved at one type never restores into the other. Pooled indexer keys
+  type so a cache entry saved at one type never restores into the other; the session snapshot header
+  (`SameGeometry` compares `kv_row` in elements) gains the type for the same reason. Pooled indexer keys
   stay F16 (and the raw indexer ring F32); pooling reads that ring, not K, so it needs no change. It is the largest patch, mostly HIP that the HIP-free tests cannot reach, so its
   checks are on-box (G7), and it is the least likely of the four to land upstream, so we may
   carry it a long time.
@@ -357,8 +358,11 @@ Starts after G6, so the qualified F16 engine is the reference it is held to. P4 
 `deploy/patches/gufo/` with HIP-free tests for the size arithmetic and the layout identity, the
 image built with it, and the K/V type as its own owner setting that replaces the entry's default, the way
 `context_window` does, not a free-form extra arg (the cost model never parses `extra_server_args`,
-`local_catalog.py`): `render()` emits `--kv-type` from it, and `_kv_gb`, `footprint_gb`,
-`residency._footprint`, the ledger and the pool picker all read it, with tests (default F16 until
+`local_catalog.py`): `render()` emits `--kv-type` from it, and the setting is resolved once into the effective
+`LocalModel` (its K/V figure), so every pricing path sees it without a new argument: `_kv_gb`,
+`footprint_gb`, `declared_gb` (residency and the gateway's load charge), `load_footprint_gb`
+(gateway and `api/engine.py`), `residency._footprint`, the smoke test, the settings meter, the
+ledger and the pool picker, with a test that each prices q8_0 (default F16 until
 this wave's exit, then q8_0). A debug one-shot runs the
 checks against the F16 build on the same box. The PR gets the security-only review agent too,
 since it carries more patched native code. **Exit**, from the debug console and the PWA: greedy
@@ -366,7 +370,7 @@ output on G6's fixed prompts agrees with F16 on at least the share llama.cpp's o
 agrees with its F16 one (measured in the same one-shot), the needle found at 128k, 512k and 1M,
 prefill and decode at 32k within 10% of F16, the needle and greedy agreement rerun after several
 YaRN factor steps and a save/restore round trip at a factor above 1, a 2M x 14 load whose logged
-pool is within 15% of G0's measured F16 per-token rate times 34/64, and a klein render
+pool is within 15% of G0's measured F16 K/V rate times 34/64 plus the F16 pooled-key rate, and a klein render
 beside a long chat on the 2M pool with the 16 GiB cache. If any check fails, the setting stays
 on F16 and the plan records why.
 
