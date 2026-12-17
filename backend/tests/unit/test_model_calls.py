@@ -595,8 +595,9 @@ async def test_only_a_watched_stream_opens_a_prefill_row(
 
     @contextlib.asynccontextmanager
     async def fake_span(
-        _kind: str, _subject: str, *, detail: str | None = None
+        _kind: str, _subject: str, *, detail: str | None = None, ref: str = ""
     ) -> AsyncIterator[Any]:
+        del ref
         opened.append(detail)
 
         async def publish(_fraction: float, _rate: float | None = None) -> None: ...

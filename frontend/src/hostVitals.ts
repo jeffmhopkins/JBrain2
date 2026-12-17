@@ -413,7 +413,7 @@ function fromFrame(value: unknown): GpuBusy {
  *  start time worth showing. `kind` is absent on an older box and reads as a load. */
 function loadFromFrame(value: unknown): ModelLoad | null {
   if (typeof value !== "object" || value === null) return null;
-  const { model, at_ms: at, percent, kind, reading, tps } = value as Record<string, unknown>;
+  const { model, at_ms: at, percent, kind, reading, tps, ref } = value as Record<string, unknown>;
   if (typeof model !== "string" || model === "") return null;
   if (typeof at !== "number" || !Number.isFinite(at)) return null;
   return {
@@ -424,6 +424,10 @@ function loadFromFrame(value: unknown): ModelLoad | null {
     // Same treatment as `model`: an empty string would put a blank where a phrase goes.
     reading: typeof reading === "string" && reading !== "" ? reading : null,
     tps: rate(tps),
+    // Absent stays absent: an older box names no owner, and its prefill keeps showing.
+    ...("ref" in (value as object)
+      ? { ref: typeof ref === "string" && ref !== "" ? ref : null }
+      : {}),
   };
 }
 

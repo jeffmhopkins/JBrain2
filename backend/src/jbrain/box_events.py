@@ -201,8 +201,8 @@ _INSERT_INSTANT = """
 """
 
 _INSERT_OPEN = """
-    INSERT INTO app.box_events (id, at, ended_at, kind, subject, detail, status, source)
-    VALUES (:id, now(), NULL, :kind, :subject, :detail, 'running', :source)
+    INSERT INTO app.box_events (id, at, ended_at, kind, subject, detail, status, source, ref)
+    VALUES (:id, now(), NULL, :kind, :subject, :detail, 'running', :source, :ref)
 """
 
 _SETTLE = """
@@ -279,7 +279,14 @@ async def span(kind: str, subject: str, *, detail: str | None = None) -> AsyncIt
     reason = detail if detail is not None else _reason.get()
     await _write(
         _INSERT_OPEN,
-        {"id": row, "kind": kind, "subject": subject, "detail": _clip(reason), "source": _source},
+        {
+            "id": row,
+            "kind": kind,
+            "subject": subject,
+            "detail": _clip(reason),
+            "source": _source,
+            "ref": "",
+        },
     )
     token = _open_row.set(row)
     try:
@@ -297,7 +304,7 @@ async def span(kind: str, subject: str, *, detail: str | None = None) -> AsyncIt
 
 @asynccontextmanager
 async def lazy_span(
-    kind: str, subject: str, *, detail: str | None = None
+    kind: str, subject: str, *, detail: str | None = None, ref: str = ""
 ) -> AsyncIterator[tuple[ProgressPublish, Callable[[], Awaitable[None]]]]:
     """A `span` that only comes into existence if something is published to it.
 
@@ -312,6 +319,9 @@ async def lazy_span(
     on a tool round is the page it just fetched and not the owner's question, and a status
     line that says "your prompt" for that is describing the wrong thing (`llm.router`).
     Defaults to the ambient reason (`because`), like every other row here.
+
+    `ref` names whose wait it is ("chat:<uuid>", "task:<uuid>"), so a chat's status line can
+    tell its own prefill from another run's on the same box (`in_flight`).
 
     Yields `(publish, finish)`. FINISH MATTERS: the work being narrated here can end long
     before the block does. A prefill ends at the turn's first token, while the block wraps the
@@ -345,6 +355,7 @@ async def lazy_span(
                     "subject": subject,
                     "detail": _clip(reason),
                     "source": _source,
+                    "ref": ref,
                 },
             )
         await _write(_PROGRESS, _progress_params(row, fraction, rate))
@@ -488,7 +499,7 @@ async def in_flight(
             await session.execute(
                 text(
                     """
-                    SELECT at, kind, subject, detail, source, progress, prefill_tps
+                    SELECT at, kind, subject, detail, source, progress, prefill_tps, ref
                     FROM app.box_events
                     WHERE kind = ANY(:kinds)
                       AND ended_at IS NULL
@@ -511,6 +522,7 @@ async def in_flight(
         "source": row.source,
         "progress": row.progress,
         "prefill_tps": row.prefill_tps,
+        "ref": row.ref,
     }
 
 

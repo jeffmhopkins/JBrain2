@@ -68,6 +68,7 @@ import {
   type AgentStatus,
   agentStatus,
   compactingPrefill,
+  loadForChat,
   modelLoadStatus,
   planWaitingStatus,
 } from "./status";
@@ -423,13 +424,14 @@ export function AgentTranscript({
   // with no turn at all: a load the owner kicked off from Settings, or one the worker
   // started, is the reason the next thing they type will sit there, and saying so before
   // they type it is the point.
-  const loadStatus = modelLoad
+  const ownLoad = loadForChat(modelLoad, fb.active?.id);
+  const loadStatus = ownLoad
     ? modelLoadStatus(
-        modelLoad.model,
-        modelLoad.percent,
-        modelLoad.at_ms,
-        modelLoad.kind,
-        modelLoad.reading,
+        ownLoad.model,
+        ownLoad.percent,
+        ownLoad.at_ms,
+        ownLoad.kind,
+        ownLoad.reading,
         compactingPrefill(fb.messages),
       )
     : null;

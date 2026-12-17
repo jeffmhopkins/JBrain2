@@ -1028,6 +1028,38 @@ async def test_a_local_turn_stuck_in_prefill_is_probed(monkeypatch: pytest.Monke
     assert probed == ["gpt-oss-120b"]
 
 
+async def test_a_prefill_row_names_the_run_it_belongs_to(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The box reports its newest prefill to every open chat, so the row has to say whose it is:
+    # a 05:00 scheduled task's "what gmail_search returned" showed over the owner's chat.
+    from contextlib import asynccontextmanager
+
+    from jbrain import box_events, model_calls
+
+    refs: list[str] = []
+
+    @asynccontextmanager
+    async def lazy_span(kind: str, subject: str, *, detail: str | None = None, ref: str = ""):  # noqa: ANN202
+        refs.append(ref)
+
+        async def publish(fraction: float, rate: float | None = None) -> None:
+            pass
+
+        async def finish() -> None:
+            pass
+
+        yield publish, finish
+
+    monkeypatch.setattr(box_events, "lazy_span", lazy_span)
+    router = LlmRouter(
+        {"local": FakeLlmClient(["quick"])},
+        {"agent.turn": ("local", "gpt-oss-120b")},
+    )
+    with model_calls.about(ref="task:53679f47"):
+        await _drain(router)
+    await _drain(router)
+    assert refs == ["task:53679f47", ""]
+
+
 async def test_a_cloud_turn_is_never_probed(monkeypatch: pytest.MonkeyPatch) -> None:
     # `/slots` belongs to llama-server. A slow Claude turn is slow for reasons no endpoint on
     # this box can see, and probing one would ask the local gateway about a model it isn't
