@@ -698,6 +698,43 @@ services:
       - ./comfyui-models:/opt/ComfyUI/models:ro
     networks: [internal]
 
+  # GUFO_ENGINE_PLAN G0: stock Gufo (an MIT ROCm engine for Strix Halo) measured on this box
+  # by the supervisor's `gufo-probe` one-shot, never started by `up` (its own profile, no
+  # restart). The image is the upstream runtime PINNED BY DIGEST (v0.43.0) — the first
+  # third-party image the supervisor pulls, so a tag can never move under it; a new digest
+  # is a reviewed PR. ROCm needs /dev/kfd as well as /dev/dri and unlimited locked memory.
+  # Weights are read-only; it sits alone with its client on `gufo_probe`, which has no
+  # gateway, so the probe's server can reach nothing and nothing but the client reaches it.
+  gufo-probe:
+    logging: *logbound
+    profiles: [gufo-probe]
+    image: ghcr.io/gufo-org/toolboxes/gufo-runtime@sha256:c4595aabf4e4222b0daa2966e851ef05612c3bc3704e12569fb838c4ae34cf6d
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    security_opt:
+      - seccomp=unconfined
+    group_add:
+      - "${VIDEO_GID:-video}"
+      - "${RENDER_GID:-render}"
+    ulimits:
+      memlock: -1
+    volumes:
+      - ./local-models:/models:ro
+    networks: [gufo_probe]
+
+  # The probe's HTTP side (supervisor/src/supervisor/gufo_probe.py), from the supervisor's own
+  # image so the probe pulls nothing more: header reads of the weights, then the request
+  # checks against the server above.
+  gufo-probe-client:
+    logging: *logbound
+    profiles: [gufo-probe]
+    image: jbrain2-supervisor:local
+    entrypoint: ["/app/.venv/bin/python", "-m", "supervisor.gufo_probe"]
+    volumes:
+      - ./local-models:/models:ro
+    networks: [gufo_probe]
+
   # tts-stt — the box's speech I/O in one always-on container: whisper.cpp speech-to-text
   # (llama-swap on :8080, the api reaches it at http://tts-stt:8080) AND warm Kokoro
   # text-to-speech (tts_server.py on :8801, reached by the api's read-aloud proxy and the
@@ -1571,6 +1608,10 @@ networks:
   # place, so a fresh name is created on the next update with no host step. The old
   # `jcode` network is left as an orphan on boxes that had it; nothing joins it.
   jcode_fenced:
+    internal: true
+  # EGRESS-FREE by declaration: only the Gufo probe's server and its client join it
+  # (GUFO_ENGINE_PLAN G0).
+  gufo_probe:
     internal: true
   # Isolates the job launcher: only `jlaunch` + `api` join it, so a job's arbitrary code
   # has no route to db/supervisor/worker/embed/blobs.
