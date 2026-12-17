@@ -34,6 +34,8 @@ from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.agent import ArtifactLabel
 from jbrain.models.images import GeneratedImageRepo
+from jbrain.models.music import GeneratedMusicRepo
+from jbrain.models.video import GeneratedVideoRepo
 
 MAX_NAME = 120
 MAX_NOTE = 1000
@@ -55,7 +57,7 @@ class ChatArtifact:
     plan: str = ""
 
 
-ImageFinder = Callable[[SessionContext, str], Awaitable["ChatArtifact | None"]]
+ArtifactFinder = Callable[[SessionContext, str], Awaitable["ChatArtifact | None"]]
 
 
 @dataclass(frozen=True)
@@ -455,28 +457,50 @@ def _matches(a: ChatArtifact | None, label: Label | None, words: list[str]) -> b
     return all(w in hay for w in words)
 
 
-def image_finder(maker: async_sessionmaker[AsyncSession]) -> ImageFinder:
-    """Looks up a generated image by id or 8+ character prefix, owner-scoped like the image
-    tools: an image made earlier in THIS turn is not in the stored transcript yet, and the
-    owner's "that's a keeper" on a fresh render is the case `name_artifact` exists for."""
-    images = GeneratedImageRepo()
+def artifact_finder(maker: async_sessionmaker[AsyncSession]) -> ArtifactFinder:
+    """Looks up a picture, track or video this owner made, by id or 8+ character prefix,
+    owner-scoped like the tools that made them: a thing made earlier in THIS turn is not in the
+    stored transcript yet, and naming the turn's finished render is the case `name_artifact`
+    exists for. Images came first; a video was the gap (the pig-mud chat's "No artifact
+    'video:b95d729d'", twice, right after its render). A kind on the ref (`img:`, `music:`,
+    `genvideo:`, or `video:`, which a model writes for a made video too) narrows the lookup."""
+    images, music, videos = GeneratedImageRepo(), GeneratedMusicRepo(), GeneratedVideoRepo()
 
     async def find(ctx: SessionContext, ref: str) -> ChatArtifact | None:
-        raw = ref.removeprefix("img:")
+        kind, _, raw = ref.strip().rpartition(":")
         prefix = id_prefix(raw)
-        if prefix is None:
+        if prefix is None or kind not in _FINDABLE_KINDS:
             return None
+        whole = len(prefix) == 36
         async with scoped_session(maker, ctx) as session:
-            row = (
-                await images.get(session, raw)
-                if len(raw) == 36
-                else await images.get_by_prefix(session, prefix)
-            )
-        if row is None:
-            return None
-        return ChatArtifact(f"img:{row.id}", "image", _first_line(row.prompt) or "Image", "made")
+            if kind in ("", "img"):
+                row = await (
+                    images.get(session, prefix) if whole else images.get_by_prefix(session, prefix)
+                )
+                if row is not None:
+                    title = _first_line(row.prompt) or "Image"
+                    return ChatArtifact(f"img:{row.id}", "image", title, "made")
+            if kind in ("", "music"):
+                track = await (
+                    music.get(session, prefix) if whole else music.get_by_prefix(session, prefix)
+                )
+                if track is not None:
+                    title = _first_line(track.prompt) or "Music track"
+                    return ChatArtifact(f"music:{track.id}", "audio", title, "made")
+            if kind in ("", "genvideo", "video"):
+                video = await (
+                    videos.get(session, prefix) if whole else videos.get_by_prefix(session, prefix)
+                )
+                if video is not None:
+                    title = _first_line(video.title) or "Video"
+                    return ChatArtifact(f"genvideo:{video.id}", "video", title, "made")
+        return None
 
     return find
+
+
+# The kinds `artifact_finder` can look up ("" is a bare id).
+_FINDABLE_KINDS = frozenset({"", "img", "music", "genvideo", "video"})
 
 
 def _truthy(value: Any) -> bool:
@@ -487,7 +511,7 @@ def _truthy(value: Any) -> bool:
 
 
 def build_artifact_label_handlers(
-    labels: ArtifactLabelRepo, transcript: AgentTranscript, find_image: ImageFinder
+    labels: ArtifactLabelRepo, transcript: AgentTranscript, find_made: ArtifactFinder
 ) -> dict[str, ToolHandler]:
     async def _catalog(
         ctx: ToolContext,
@@ -519,7 +543,7 @@ def build_artifact_label_handlers(
         if len(hits) > 1:
             keys = ", ".join(a.key for a in hits[:5])
             return f"{ref!r} matches more than one artifact ({keys}); pass the whole key."
-        target = hits[0] if hits else await find_image(ctx.session, ref)
+        target = hits[0] if hits else await find_made(ctx.session, ref)
         if target is None:
             return (
                 f"No artifact {ref!r} in this chat. Call find_artifacts to list them with"

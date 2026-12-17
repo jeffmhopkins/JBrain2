@@ -9,10 +9,12 @@ import pytest
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from jbrain.agent.artifact_labels import ArtifactLabelRepo, Label, LabelConflict, image_finder
+from jbrain.agent.artifact_labels import ArtifactLabelRepo, Label, LabelConflict, artifact_finder
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.images import GeneratedImageRepo
+from jbrain.models.music import GeneratedMusicRepo
+from jbrain.models.video import GeneratedVideoRepo
 from tests.conftest import docker_available
 from tests.integration.test_rls import OWNER, UNSCOPED, database_url  # noqa: F401
 from tests.integration.test_turn_attachments_rls import (  # noqa: F401
@@ -133,7 +135,7 @@ async def test_session_context_hides_a_chat_the_caller_cannot_see(
     assert await repo.session_context(UNSCOPED, session_id) is None
 
 
-async def test_image_finder_reads_a_fresh_render_by_prefix(
+async def test_the_finder_reads_a_fresh_render_by_prefix(
     maker: async_sessionmaker,  # noqa: F811
 ) -> None:
     pid = await _owner_principal(maker)
@@ -152,12 +154,57 @@ async def test_image_finder_reads_a_fresh_render_by_prefix(
             seed=1,
         )
         image_id = str(row.id)
-    find = image_finder(maker)
+    find = artifact_finder(maker)
     hit = await find(owner, image_id[:8])
     assert hit is not None and hit.key == f"img:{image_id}" and hit.title == "a heron at dawn"
     assert await find(owner, f"img:{image_id}") == hit
     assert await find(owner, "latest") is None
     assert await find(UNSCOPED, image_id) is None
+    assert await find(owner, f"music:{image_id}") is None
+
+
+async def test_the_finder_names_a_track_or_video_made_this_turn(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    # The pig-mud chat named its fresh render `b95d729d`, then `video:b95d729d`: both missed,
+    # because the stored transcript did not hold the video yet and only images had a fallback.
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    async with scoped_session(maker, owner) as session:
+        track = await GeneratedMusicRepo().insert(
+            session,
+            blob_sha256="cd" * 32,
+            media_type="audio/mpeg",
+            model="m",
+            prompt="kids pop, bouncy",
+            duration_s=60.0,
+            bpm=120,
+            keyscale="C major",
+            timesignature="4",
+            steps=8,
+            seed=1,
+            render_seconds=10.0,
+        )
+        video = await GeneratedVideoRepo().insert(
+            session,
+            html_sha256="ef" * 32,
+            width=8,
+            height=8,
+            fps=30,
+            quality="standard",
+            title="Pbbbtt in the Mud",
+        )
+        track_id, video_id = str(track.id), str(video.id)
+    find = artifact_finder(maker)
+    for ref in (video_id[:8], f"video:{video_id[:8]}", f"genvideo:{video_id}"):
+        hit = await find(owner, ref)
+        assert hit is not None and hit.key == f"genvideo:{video_id}", ref
+        assert hit.kind == "video" and hit.title == "Pbbbtt in the Mud"
+    hit = await find(owner, f"music:{track_id[:8]}")
+    assert hit is not None and hit.key == f"music:{track_id}" and hit.kind == "audio"
+    assert await find(owner, f"img:{video_id[:8]}") is None
+    assert await find(owner, f"doc:{video_id[:8]}") is None
+    assert await find(UNSCOPED, video_id) is None
 
 
 async def test_a_multi_scope_chat_stamps_and_reads_general(

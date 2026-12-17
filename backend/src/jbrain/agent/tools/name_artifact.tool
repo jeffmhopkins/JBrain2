@@ -1,6 +1,6 @@
 ---
 name: name_artifact
-version: 1
+version: 2
 permission: mutate
 params:
   type: object
@@ -33,5 +33,6 @@ attached. The label shows on the owner's Artifacts panel and in the named-artifa
 are shown each turn, so you can find the thing again by name in a long chat instead of
 hunting for its id. Use it when the owner says one is a keeper or gives it a name ("that's
 the one", "call this the logo"), and name a result yourself when it is one you will need to
-come back to. An image you made earlier in this turn can be named by its id. Fields you
+come back to. A picture, track or video you made earlier in this turn can be named by its id
+(a video's key is `genvideo:<id>`). Fields you
 leave out keep their value; clearing every field removes the label.

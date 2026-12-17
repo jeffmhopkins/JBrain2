@@ -2660,6 +2660,41 @@ async def test_replayed_thinking_is_not_billed_against_the_cost_guardrail(
     assert result.text == "the answer"
 
 
+async def test_a_cached_prompt_is_not_billed_against_the_cost_guardrail() -> None:
+    # A long chat re-sends ~150k tokens a round, nearly all from the server's cache. Billing
+    # them ended the pig-mud video turn on `budget` right after its render; only the fresh
+    # read and the written tokens count.
+    turns = [
+        LlmTurn(
+            "",
+            (ToolCall(f"c{i}", "search", {"q": str(i)}),),
+            "tool_use",
+            LlmUsage(150_000 + i, 50, cached_tokens=149_000),
+        )
+        for i in range(3)
+    ] + [LlmTurn("the answer", (), "end_turn", LlmUsage(150_500, 50, cached_tokens=150_000))]
+    router, _ = stream_router_local(turns)
+    result = await AgentLoop(
+        router,
+        registry_with(make_tool("search", search)),
+        guardrails=Guardrails(max_cost_tokens=10_000),
+    ).run(session=OWNER, scopes=("general",), conversation=[UserMessage(text="q")])
+    assert result.stop_reason == "end_turn"
+    assert result.text == "the answer"
+
+
+async def test_fresh_prompt_reads_still_spend_the_cost_guardrail() -> None:
+    # The backstop still bites on what the server really reads: an uncached round is billed.
+    step = LlmTurn("", (ToolCall("c1", "search", {"q": "x"}),), "tool_use", LlmUsage(6_000, 10))
+    router, _ = stream_router_local([step, step, LlmTurn("never", (), "end_turn", LlmUsage(1, 1))])
+    result = await AgentLoop(
+        router,
+        registry_with(make_tool("search", search)),
+        guardrails=Guardrails(max_cost_tokens=10_000),
+    ).run(session=OWNER, scopes=("general",), conversation=[UserMessage(text="q")])
+    assert result.stop_reason == "budget"
+
+
 async def test_a_budget_warning_does_not_stop_the_earlier_steps_replaying() -> None:
     # The warning is a user message, but every step keeps its thinking on the wire
     # (`preserve_thinking=true`): dropping it behind a user message is what re-rendered history
