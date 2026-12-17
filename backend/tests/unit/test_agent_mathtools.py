@@ -1,5 +1,8 @@
 """The `calculate` tool: exactness, the closed grammar, and errors a model can act on."""
 
+from fractions import Fraction
+from itertools import product
+
 import pytest
 
 from jbrain.agent.loop import ToolContext
@@ -143,12 +146,78 @@ def test_constants_and_functions_are_exactly_the_published_table() -> None:
     assert "pi" in KNOWN_NAMES and "sqrt" in KNOWN_NAMES
     assert "__import__" not in KNOWN_NAMES and "eval" not in KNOWN_NAMES
     binary = {"atan2", "root", "gcd", "lcm", "binomial"}
+    ternary = {"dice_exactly", "dice_at_least", "dice_at_most"}
     constants = {"pi", "e", "tau", "phi"}
     for name in KNOWN_NAMES:
         if name in constants:
             evaluate(name)
+        elif name in ternary:
+            evaluate(f"{name}(2, 6, 7)")
         else:
             evaluate(f"{name}(2, 3)" if name in binary else f"{name}(1)")
+
+
+# --- Dice odds ----------------------------------------------------------------
+
+
+def _brute(dice: int, sides: int) -> dict[int, int]:
+    counts: dict[int, int] = {}
+    for roll in product(range(1, sides + 1), repeat=dice):
+        counts[sum(roll)] = counts.get(sum(roll), 0) + 1
+    return counts
+
+
+@pytest.mark.parametrize(("dice", "sides"), [(1, 6), (2, 6), (3, 6), (4, 4), (2, 20), (3, 1)])
+def test_dice_odds_match_counting_every_roll(dice: int, sides: int) -> None:
+    """The tool review caught hand-built 2d6 formulas returning 183%: these are counted."""
+    counts = _brute(dice, sides)
+    rolls = sides**dice
+    for total in range(dice - 1, dice * sides + 2):
+        hit = counts.get(total, 0)
+        at_least = sum(c for t, c in counts.items() if t >= total)
+        at_most = sum(c for t, c in counts.items() if t <= total)
+        assert _exact(evaluate(f"dice_exactly({dice}, {sides}, {total})")) == str(
+            Fraction(hit, rolls)
+        )
+        assert _exact(evaluate(f"dice_at_least({dice}, {sides}, {total})")) == str(
+            Fraction(at_least, rolls)
+        )
+        assert _exact(evaluate(f"dice_at_most({dice}, {sides}, {total})")) == str(
+            Fraction(at_most, rolls)
+        )
+
+
+def test_the_traveller_2d_examples_from_the_description() -> None:
+    assert _exact(evaluate("dice_at_least(2, 6, 8)")) == "5/12"
+    assert _exact(evaluate("dice_at_least(2, 6, 8 - 1)")) == "7/12"
+    assert _exact(evaluate("100 * dice_at_least(2, 6, 8)")) == "125/3"
+    assert _exact(evaluate("dice_exactly(2, 6, 7)")) == "1/6"
+
+
+def test_a_big_pool_stays_exact_and_within_one() -> None:
+    whole = evaluate("dice_at_least(100, 100, 100)")
+    assert _exact(whole) == "1"
+    half = evaluate("dice_at_least(100, 100, 5051) + dice_at_most(100, 100, 5050)")
+    assert _exact(half) == "1"
+
+
+@pytest.mark.parametrize(
+    ("expression", "said"),
+    [
+        ("dice_at_least(2.5, 6, 7)", "whole numbers"),
+        ("dice_at_least(2, 6, 7.5)", "whole numbers"),
+        ("dice_at_least(0, 6, 7)", "1 to 100 dice"),
+        ("dice_at_least(101, 6, 7)", "1 to 100 dice"),
+        ("dice_at_least(2, 0, 7)", "1 to 100 dice"),
+        ("dice_at_least(2, 1001, 7)", "1 to 100 dice"),
+        ("dice_exactly(20, 1000, 7)", "dice x sides"),
+        ("dice_at_most(2, 6)", "dice_at_most()"),
+    ],
+)
+def test_bad_dice_arguments_are_one_line_the_model_can_fix(expression: str, said: str) -> None:
+    with pytest.raises(MathError) as info:
+        evaluate(expression)
+    assert said in str(info.value) and "\n" not in str(info.value)
 
 
 # --- Errors the model can act on --------------------------------------------

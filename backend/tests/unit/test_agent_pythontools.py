@@ -18,6 +18,7 @@ from jbrain.agent.pythontools import (
     MAX_BRIEF_CHARS,
     MAX_OBSERVATION_CHARS,
     build_python_handlers,
+    failed_check,
     format_run,
     run_brief,
     run_view,
@@ -131,6 +132,49 @@ def test_a_failure_leads_with_the_error() -> None:
     assert rendered.startswith("error:  NameError: x (line 2)")
     # ...and the output from before the failure is still there, so it can see how far it got.
     assert "step 1" in rendered
+
+
+def test_a_failed_assert_leads_the_result_and_says_not_to_answer() -> None:
+    """The review caught a 0%-every-row dice table sent although its own check said so."""
+    ran = Ran(ok=False, stdout="2: 0.0%\n", error="AssertionError: probabilities sum to 0 (line 9)")
+    rendered = format_run(ran)
+    assert rendered.startswith("A check in this code FAILED")
+    assert "do not answer with these numbers" in rendered
+    assert "failed check: AssertionError: probabilities sum to 0 (line 9)" in rendered
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Sanity check: total = 0.0 -> FAIL",
+        "check sum == 1: False",
+        "verify: mismatch between rows and total",
+        "SANITY: probabilities wrong",
+    ],
+)
+def test_a_printed_check_that_failed_is_caught(line: str) -> None:
+    ran = Ran(ok=True, stdout=f"row 2: 0.0%\n{line}\n", result="0")
+    assert failed_check(ran) == line
+    assert format_run(ran).startswith("A check in this code FAILED")
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    [
+        "row 2: 2.8%\nsanity check: total = 1.0\n",
+        "check passed: no false readings\n",
+        "failure rate 3%\n",
+        "False\n",
+    ],
+)
+def test_ordinary_output_is_not_called_a_failed_check(stdout: str) -> None:
+    ran = Ran(ok=True, stdout=stdout)
+    assert failed_check(ran) is None
+    assert not format_run(ran).startswith("A check")
+
+
+def test_an_ordinary_error_is_not_a_failed_check() -> None:
+    assert failed_check(Ran(ok=False, error="NameError: x (line 2)")) is None
 
 
 def test_stderr_is_reported_apart_from_stdout() -> None:

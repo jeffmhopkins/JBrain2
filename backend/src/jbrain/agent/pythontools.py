@@ -21,6 +21,8 @@ granted per persona rather than absorbed by a wildcard.
 
 from __future__ import annotations
 
+import re
+
 import structlog
 
 from jbrain.agent.contracts import ViewPayload
@@ -51,6 +53,32 @@ def _requested_timeout(raw: object) -> float:
     return max(0.1, min(value, MAX_TIMEOUT_SECONDS))
 
 
+# A snippet's own check that did not hold. The 2026-12-07 tool review caught a dice table that
+# came back 0% on every row while the snippet's own sanity line said so, and the answer went
+# out anyway: a failed check is printed as one more line and read past. An `assert` fails
+# the run outright; a printed check is caught by its words, and either way the result leads
+# with it so the model cannot quote the numbers without first reading that they are wrong.
+_CHECK_WORDS = re.compile(r"\b(sanity|checks?|checked|verify|verified|verification|assert)\b", re.I)
+_FAIL_WORDS = re.compile(r"\b(false|fail(s|ed|ure)?|mismatch(ed)?|wrong|invalid|not ok)\b", re.I)
+_PASS_WORDS = re.compile(r"\bpass(es|ed)?\b", re.I)
+_CHECK_FAILED = (
+    "A check in this code FAILED, so the numbers it computed are wrong. Find the mistake,"
+    " fix the code and run it again; do not answer with these numbers."
+)
+_CHECK_LINE_CHARS = 200
+
+
+def failed_check(ran: Ran) -> str | None:
+    """The line saying a check of the snippet's own failed (an `assert`, or a printed check
+    line that reports a failure), or None when no check failed."""
+    if ran.error and ran.error.startswith("AssertionError"):
+        return ran.error
+    for line in ran.stdout.splitlines():
+        if _CHECK_WORDS.search(line) and _FAIL_WORDS.search(line) and not _PASS_WORDS.search(line):
+            return line.strip()[:_CHECK_LINE_CHARS]
+    return None
+
+
 def format_run(ran: Ran) -> str:
     """Render one execution for the model.
 
@@ -59,6 +87,8 @@ def format_run(ran: Ran) -> str:
     one line. A failure leads with the error, because that is the only part the model needs
     in order to write the next version."""
     blocks: list[str] = []
+    if (check := failed_check(ran)) is not None:
+        blocks.append(f"{_CHECK_FAILED}\nfailed check: {check}")
     if ran.error:
         blocks.append(f"error:  {ran.error}")
     if ran.stdout.strip():
