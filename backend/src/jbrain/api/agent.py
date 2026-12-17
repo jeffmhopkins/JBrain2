@@ -2161,7 +2161,10 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             async with asyncio.timeout(_MAX_TURN_WALL_CLOCK_S):
                 async with asyncio.timeout(_TURN_IDLE_S) as _idle:
                     async for event in stream:
-                        _idle.reschedule(_loop_time() + _TURN_IDLE_S)
+                        # A frame can land in the same tick the watchdog fires; rescheduling an
+                        # expiring timeout raises RuntimeError and threw away a whole turn.
+                        if not _idle.expired():
+                            _idle.reschedule(_loop_time() + _TURN_IDLE_S)
                         acc.feed(event)
                         # Stream the reasoning LIVE (opt-in): buffer deltas, flush a burst to
                         # the display at most every _THINK_FLUSH_S so the wall shows thinking
