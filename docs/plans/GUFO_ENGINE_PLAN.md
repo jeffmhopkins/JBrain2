@@ -8,8 +8,9 @@ The research reply recommended it as a switchable engine rather than a straight 
 then asked for this plan: "make a plan to build an engine around this", "I think I would want
 to see if we could patch the 2M pool into it", and "I want to do the engrams the same way too":
 keep serving the Q8_0 engram table beside the Q4 weights, as `qwen4-35b-a3b-q8e` does today.
-The owner then asked whether the F16 K/V cost could be addressed; the answer is a q8_0 K/V
-cache as its own wave (G7, patch P4), after the F16 engine qualifies.
+The owner then asked whether the F16 K/V cost could be addressed and chose a q8_0 K/V cache as
+its own wave (G7, patch P4), after the F16 engine qualifies: the target is Q4 weights, q8_0 K/V
+and the Q8_0 engram.
 It is the evidence the Flash-Next plan's F5 ("custom engine track, evidence-gated",
 `FLASH_NEXT_ENGINE_PLAN.md` §6) was waiting for, and it replaces F5 for Qwen4. Flash-Next stays
 on llama.cpp.
