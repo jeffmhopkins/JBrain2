@@ -2123,7 +2123,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             # The prior turn's persisted fill seeds the live meter's mid-stream base, so a
             # follow-up turn's running estimate starts at the real carried context (not a
             # char-count guess) and the bar climbs from where it sat instead of dipping.
-            context_seed=session.context_tokens or 0,
+            context_seed=session.chat_prompt,
             # The root of this turn's sub-agent tree (depth 0): a fresh shared fan
             # state owns the tree-wide caps AND the shared token budget (sized off the
             # root's own per-turn cap × the locked spawn multiplier, with the root

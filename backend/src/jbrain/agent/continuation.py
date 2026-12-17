@@ -395,9 +395,10 @@ class PlanContinuationRunner:
                         reasoning=executed.reasoning,
                         continuation=continuation,
                     )
-                # Persist the meter seed so a client that reopens the chat AFTER the continuation
-                # (its live stream gone) still sees the true context fill, not a stale foreground
-                # value. Best-effort — the transcript is the source of truth, not this.
+                # Persist the step's slot fill so a client that reopens the chat AFTER the
+                # continuation (its live stream gone) sees it in the Context sheet. The headline
+                # stays the chat's own: the step ran a short brief on the scheduled slot, and
+                # writing its size there showed a 226k chat as 70k. Best-effort.
                 used = getattr(executed, "context_used", 0)
                 window = getattr(executed, "context_window", 0)
                 if self.sessions is not None and used and window:
@@ -405,7 +406,7 @@ class PlanContinuationRunner:
                         await self.sessions.record_context(
                             owner_ctx,
                             sid,
-                            used,
+                            None,
                             window,
                             slots=getattr(executed, "context_slots", None),
                         )

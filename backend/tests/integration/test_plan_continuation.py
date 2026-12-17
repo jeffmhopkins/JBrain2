@@ -382,6 +382,7 @@ class _ContextExecuted:
     reasoning = ""
     context_used = 1500  # the fullest step's prompt+output
     context_window = 5000  # the model's window it ran against
+    context_slots = {"scheduled": {"used": 1500, "window": 5000}}
 
 
 class _ContextFakeExecutor:
@@ -390,12 +391,16 @@ class _ContextFakeExecutor:
 
 
 async def test_continuation_persists_the_context_meter_seed(maker: async_sessionmaker) -> None:
-    """The meter fix (Gap #2): after a continuation turn settles, the runner persists the turn's
-    context fill onto the AgentSession row via `record_context`, so a client that reopens the
-    chat AFTER the live stream is gone still sees the true context usage instead of a stale
-    foreground value. Gated on `sessions` being wired (production wires it in main.py)."""
+    """After a continuation turn settles, the runner persists the step's slot fill onto the
+    AgentSession row via `record_context`, so a client that reopens the chat AFTER the live
+    stream is gone sees it. The headline stays the chat's own prompt: the step ran a short brief
+    on the scheduled slot, and writing its size there showed a 226k chat as 70k. Gated on
+    `sessions` being wired (production wires it in main.py)."""
     owner = await _owner(maker)
     sid, pid = await _chat(maker, owner, body=_OPEN, status="approved")
+    await AgentSessionRepo(maker).record_context(
+        owner, sid, 9000, 5000, slots={"interactive": {"used": 9000, "window": 5000}}
+    )
     async with scoped_session(maker, owner) as s:
         await PlanRepo().schedule_continuation(s, pid, delay_s=0)
 
@@ -414,13 +419,18 @@ async def test_continuation_persists_the_context_meter_seed(maker: async_session
         row = (
             await s.execute(
                 text(
-                    "SELECT context_tokens, context_window FROM app.agent_sessions WHERE id = :id"
+                    "SELECT context_tokens, context_window, context_slots"
+                    " FROM app.agent_sessions WHERE id = :id"
                 ),
                 {"id": sid},
             )
         ).one()
-    assert row.context_tokens == 1500  # the meter seed the continuation persisted
+    assert row.context_tokens == 9000  # the chat's own prompt, not the step's brief
     assert row.context_window == 5000
+    assert row.context_slots == {
+        "interactive": {"used": 9000, "window": 5000},
+        "scheduled": {"used": 1500, "window": 5000},
+    }
 
 
 async def test_superseded_plan_is_not_run(maker: async_sessionmaker) -> None:

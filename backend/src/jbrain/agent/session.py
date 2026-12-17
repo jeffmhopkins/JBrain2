@@ -23,6 +23,7 @@ from jbrain.agent.agents import ENGINE_ONLY_PERSONAS, agent_for
 from jbrain.agent.contracts import DEFAULT_OWNER_POLICY, PermissionClass, PolicyOutcome
 from jbrain.agent.slot_usage import SlotFill
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.llm.slot_roles import SlotRole
 from jbrain.models.agent import AgentSession, AgentTurn, Run
 from jbrain.models.plan import AgentSessionPlan
 from jbrain.models.proposals import Proposal
@@ -81,6 +82,16 @@ class AgentSessionInfo:
     # A live public share link points at this chat (the Chats row's link glyph). Populated
     # by `list` only.
     shared: bool = False
+
+    @property
+    def chat_prompt(self) -> int:
+        """The chat's own prompt: its conversation slot's last fill. A plan step runs on the
+        scheduled slot with a short brief instead of the chat, so the headline it last wrote
+        was that brief's size, not the chat's (70k shown for a 226k chat). The headline is
+        the fallback for a chat stored before per-slot fill, or one never on the local pool."""
+        fill = self.context_slots.get(SlotRole.INTERACTIVE.value)
+        used = fill.get("used") if isinstance(fill, dict) else None
+        return used if isinstance(used, int) else (self.context_tokens or 0)
 
 
 #: What the desk panel's thread is called until it has a name (`api.panel_agent`): shown in the
@@ -477,7 +488,7 @@ class AgentSessionRepo:
         self,
         ctx: SessionContext,
         session_id: str,
-        tokens: int,
+        tokens: int | None,
         window: int,
         slots: Mapping[str, SlotFill] | None = None,
     ) -> None:
@@ -486,8 +497,11 @@ class AgentSessionRepo:
         chat is reopened. `slots` is the turn's per-slot fill (`SlotUsageTally`), merged over
         the stored map so a slot this turn skipped keeps its last figure. Best-effort at the
         call site — it must never block settling a turn (the transcript is the source of
-        truth; this is only the meter's seed)."""
-        values: dict[str, Any] = {"context_tokens": tokens, "context_window": window}
+        truth; this is only the meter's seed). `tokens` None keeps the stored headline: a plan
+        step's fill is not the chat's prompt."""
+        values: dict[str, Any] = {"context_window": window}
+        if tokens is not None:
+            values["context_tokens"] = tokens
         if slots:
             values["context_slots"] = AgentSession.context_slots.op("||")(
                 cast({k: dict(v) for k, v in slots.items()}, JSONB)

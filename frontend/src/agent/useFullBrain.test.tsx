@@ -12,7 +12,7 @@ import type {
   RunAnnouncement,
   TranscriptTurn,
 } from "./types";
-import { type FullBrainDeps, modeForAgent, useFullBrain } from "./useFullBrain";
+import { type FullBrainDeps, chatHeadline, modeForAgent, useFullBrain } from "./useFullBrain";
 
 function session(over: Partial<AgentSession> = {}): AgentSession {
   return {
@@ -1278,5 +1278,35 @@ describe("useFullBrain — the meter's per-slot fill", () => {
         research: { used: 90_000, window: 512_000 },
       }),
     );
+  });
+});
+
+describe("chatHeadline", () => {
+  const own = { used: 226_000, window: 1_000_000 };
+
+  it("shows the chat's own slot while a plan step streams on the scheduled slot", () => {
+    const step = { used: 70_000, base: 68_000, window: 1_000_000, slot: "scheduled" };
+    expect(chatHeadline(step, own, null)?.used).toBe(226_000);
+  });
+
+  it("keeps a live figure from the chat's own slot, with its carried base", () => {
+    const live = { used: 230_000, base: 226_000, window: 1_000_000, slot: "interactive" };
+    expect(chatHeadline(live, own, null)).toBe(live);
+  });
+
+  it("restores a reopened chat from its own slot over a step's stored headline", () => {
+    const stored = { used: 70_000, base: 70_000, window: 1_000_000 };
+    expect(chatHeadline(null, own, stored)?.used).toBe(226_000);
+  });
+
+  it("keeps a stored headline from another window, a later turn on another route", () => {
+    const cloud = { used: 40_000, base: 40_000, window: 200_000 };
+    expect(chatHeadline(null, own, cloud)).toBe(cloud);
+  });
+
+  it("falls back to the live or stored figure when no own slot is known", () => {
+    const step = { used: 70_000, base: 70_000, window: 1_000_000, slot: "scheduled" };
+    expect(chatHeadline(step, undefined, null)).toBe(step);
+    expect(chatHeadline(null, undefined, null)).toBeNull();
   });
 });
