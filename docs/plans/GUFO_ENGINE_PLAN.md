@@ -354,12 +354,16 @@ patches. Where the build differs from §3:
   q8_0. The engine refuses q8_0 for any attention shape but Qwen4 35B-A3B's whole model (16 query
   heads over 2 K/V heads), so Flash-Next and a TP=2 rank stay on F16. One cost to watch in G1: a
   q8_0 row does not divide a 2 MiB page, so a continuation restore copies K/V rows rather than
-  adopting the cached pages. The HIP-free test (`qwen4exp_kv_type_test`) covers the row arithmetic,
+  adopting the cached pages. Another: re-rotation requantizes, so each dynamic-YaRN factor step
+  (and a cache capture taken at a factor above 1) adds up to about one quantization step to the
+  rotary dimensions of every cached key, which G1's checks after several factor steps measure. The HIP-free test (`qwen4exp_kv_type_test`) covers the row arithmetic,
   the option's spellings, the supported shapes, the layout's row sizes and the identity; the GPU
   checks are new cases in `gufo:tests/families/qwen/qwen4exp/attention_ops_test.cpp` (q8_0 stores
   against ggml's rounding, the fused preparation equal to `StoreKv`, decode within its FP64 limit
   over the dequantized cache, WMMA bit-equal to its F16 route over the staged tiles, and
-  re-rotation), which G1's exit runs on the box beside the checks below.
+  re-rotation), and the fused QKV projection's F32 rows rounding to exactly its F16 cache rows
+  (`gufo:tests/families/qwen/qwen4exp/f16_projection_ops_test.cpp`), which G1's exit runs on the
+  box beside the checks below.
 
 The on-box exit checks are still to come.
 

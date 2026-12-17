@@ -1,6 +1,6 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Thu, 17 Dec 2026 21:13:30 +0000
+Date: Thu, 17 Dec 2026 21:27:42 +0000
 Subject: [PATCH] feat(qwen4): --kv-type q8_0 stores the attention K/V cache as
  Q8_0
 
@@ -36,8 +36,10 @@ snapshots carry their own magic and the cache identity names the type.
  src/models/qwen4_35b_a3b/extension.json       |  13 +
  tests/families/qwen/qwen4exp/CMakeLists.txt   |  10 +
  .../qwen/qwen4exp/attention_ops_test.cpp      | 300 +++++++++++++-
+ .../qwen/qwen4exp/f16_projection_ops_test.cpp |  35 ++
  tests/families/qwen/qwen4exp/kv_type_test.cpp | 168 ++++++++
- 26 files changed, 1190 insertions(+), 253 deletions(-)
+ .../families/qwen/qwen4exp/text_lora_test.cpp |  11 +-
+ 28 files changed, 1232 insertions(+), 257 deletions(-)
  create mode 100644 src/families/qwen/qwen4exp_engine/kv_type.hpp
  create mode 100644 src/families/qwen/qwen4exp_engine/rocm/kv_rows.hip.hpp
  create mode 100644 tests/families/qwen/qwen4exp/kv_type_test.cpp
@@ -2058,7 +2060,7 @@ index cfbdcf1e..c507b250 100644
  target_include_directories(qwen4exp_image_context_test PRIVATE ${PROJECT_SOURCE_DIR})
  target_link_libraries(qwen4exp_image_context_test PRIVATE gufo_qwen_qwen4exp_engine_host)
 diff --git a/tests/families/qwen/qwen4exp/attention_ops_test.cpp b/tests/families/qwen/qwen4exp/attention_ops_test.cpp
-index 95965aaa..1baabfba 100644
+index 95965aaa..43b2e238 100644
 --- a/tests/families/qwen/qwen4exp/attention_ops_test.cpp
 +++ b/tests/families/qwen/qwen4exp/attention_ops_test.cpp
 @@ -489,9 +489,16 @@ void CheckOracleRms() {
@@ -2188,7 +2190,7 @@ index 95965aaa..1baabfba 100644
 +  // Scales unequal across blocks and a zero block (scale 0, codes 0).
 +  auto vf = MakeValues(kv_count, seed ^ 0x3333U, 1.0F);
 +  for (std::size_t i = 0; i < kv_count; ++i)
-+    vf[i] *= static_cast<float>(1 + (i / qfn::kKvQ8BlockValues) % 7);
++    vf[i] *= 1.0F + static_cast<float>((i / qfn::kKvQ8BlockValues) % 7) / 8;
 +  std::fill_n(vf.begin() + qfn::kKvQ8BlockValues, qfn::kKvQ8BlockValues, 0.0F);
 +  std::vector<std::uint32_t> mask(std::size_t{n_tokens} * mask_words);
 +  std::uint32_t state = seed ^ 0x77777777U;
@@ -2398,6 +2400,59 @@ index 95965aaa..1baabfba 100644
      // Structured selections against the sparse path's 1024-block compaction
      // windows and 64-block key tiles. At 131069 the last 512 blocks sit in
      // the final window; 262141 spans all 64 windows of the native context,
+diff --git a/tests/families/qwen/qwen4exp/f16_projection_ops_test.cpp b/tests/families/qwen/qwen4exp/f16_projection_ops_test.cpp
+index e8f9fd2e..34d8b34e 100644
+--- a/tests/families/qwen/qwen4exp/f16_projection_ops_test.cpp
++++ b/tests/families/qwen/qwen4exp/f16_projection_ops_test.cpp
+@@ -22,6 +22,7 @@
+ #include <random>
+ #include <stdexcept>
+ #include <string>
++#include <tuple>
+ #include <utility>
+ #include <vector>
+ 
+@@ -220,6 +221,40 @@ void AttentionCase(std::uint32_t tokens) {
+   Same(gate_q8, gate_f16, "attention gates");
+   Same(keys_q8, keys_f16, "attention keys");
+   Same(values_q8, values_f16, "attention values");
++  // --kv-type q8_0: the epilogue leaves the same rows in F32 by token for
++  // StoreKv, so rounding them to F16 must give the F16 cache (position 0).
++  const std::size_t staged_bytes =
++      std::size_t{tokens} * 2 * 256 * sizeof(float);
++  Device query_s(q_bytes), gate_s(q_bytes), keys_s(staged_bytes),
++      values_s(staged_bytes);
++  if (!q::AttentionF16Gemm(
++          q::DenseWeights::kF16, f16.get(), x.as<__half>(), gamma.as<float>(),
++          gamma.as<float>(), query_s.as<float>(), gate_s.as<float>(),
++          keys_s.get(), values_s.get(), tokens, position.as<std::uint32_t>(),
++          1.0e7F, 1.0e-6F, heads, k, nullptr, nullptr, {}, 2,
++          gufo::models::qwen4exp::KvType::kQ8_0))
++    throw std::runtime_error("AttentionF16Gemm rejected q8_0 staging");
++  CheckHip(hipDeviceSynchronize(), "attention q8_0 staging");
++  Same(query_s, query_f16, "staged attention queries");
++  Same(gate_s, gate_f16, "staged attention gates");
++  for (const auto& [staged, cache, what] :
++       {std::tuple{&keys_s, &keys_f16, "keys"},
++        std::tuple{&values_s, &values_f16, "values"}}) {
++    const auto rows = staged->Download();
++    const auto want = cache->Download();
++    for (std::size_t i = 0; i < want.size() / sizeof(__half); ++i) {
++      float value;
++      std::memcpy(&value, rows.data() + i * sizeof(float), sizeof(float));
++      const __half half = __float2half_rn(value);
++      if (std::memcmp(&half, want.data() + i * sizeof(__half),
++                      sizeof(__half)) != 0) {
++        std::fprintf(stderr, "FAIL staged attention %s: row %zu differs\n",
++                     what, i / 512);
++        ++failures;
++        break;
++      }
++    }
++  }
+ }
+ 
+ /// Decode GEMV over F16 rows across batch widths 1..8: checks genuine FP32
 diff --git a/tests/families/qwen/qwen4exp/kv_type_test.cpp b/tests/families/qwen/qwen4exp/kv_type_test.cpp
 new file mode 100644
 index 00000000..aa95faa0
@@ -2572,6 +2627,28 @@ index 00000000..aa95faa0
 +  std::cout << "qwen4exp kv_type: ok\n";
 +  return 0;
 +}
+diff --git a/tests/families/qwen/qwen4exp/text_lora_test.cpp b/tests/families/qwen/qwen4exp/text_lora_test.cpp
+index da0507b9..d032cd98 100644
+--- a/tests/families/qwen/qwen4exp/text_lora_test.cpp
++++ b/tests/families/qwen/qwen4exp/text_lora_test.cpp
+@@ -287,10 +287,13 @@ struct ExecutorTestAccess {
+           c.AttentionQDim(), 0);
+     probe(il, Executor::kLoraAttnQ, attn.attn_q, c.head_dim, exec.s_.attn_gate,
+           c.AttentionQDim(), 0);
+-    probe(il, Executor::kLoraAttnK, attn.attn_k, c.head_dim, cache.k_cache,
+-          c.AttentionKvDim(), c.head_dim);
+-    probe(il, Executor::kLoraAttnV, attn.attn_v, c.head_dim, cache.v_cache,
+-          c.AttentionKvDim(), c.head_dim);
++    // F16 K/V rows (the executor's default --kv-type).
++    probe(il, Executor::kLoraAttnK, attn.attn_k, c.head_dim,
++          static_cast<const __half*>(cache.k_cache), c.AttentionKvDim(),
++          c.head_dim);
++    probe(il, Executor::kLoraAttnV, attn.attn_v, c.head_dim,
++          static_cast<const __half*>(cache.v_cache), c.AttentionKvDim(),
++          c.head_dim);
+     const auto& gdn = weights.layers[0];
+     const unsigned channels = c.SsmConvChannels(),
+                    pitch = channels + c.SsmValueDim();
 -- 
 2.43.0
 
