@@ -19,7 +19,7 @@ from pathlib import Path
 import structlog
 
 from jbrain import model_calls
-from jbrain.agent.session import AgentSessionRepo, is_unnamed
+from jbrain.agent.session import AgentSessionRepo
 from jbrain.db.session import SessionContext
 from jbrain.llm import LlmRouter
 from jbrain.llm.promptfile import load_prompt
@@ -53,16 +53,24 @@ def clean_title(raw: str) -> str:
     return head[:_MAX_LEN].strip()
 
 
-async def suggest_title(router: LlmRouter, message: str, *, ref: str) -> str:
-    """A title for a chat that opened with `message`, or "" when the model gave nothing."""
+async def suggest_title(
+    router: LlmRouter, message: str, *, ref: str, spec_override: str | None = None
+) -> str:
+    """A title for a chat that opened with `message`, or "" when the model gave nothing. A
+    chat pinned to a model is titled by that model, so its words never leave for the default
+    route (a local-only chat stays on the box)."""
     text = message.strip()[:_MESSAGE_CAP]
     if not text:
         return ""
     with model_calls.about(
-        activity=model_calls.CHAT, kind="Chat", ref=ref, purpose="Naming a chat"
+        activity=model_calls.CHAT, kind="Chat", ref=f"chat:{ref}", purpose="Naming a chat"
     ):
         result = await router.complete(
-            TASK, system=_PROMPT.render(), user_text=text, max_tokens=_MAX_TOKENS
+            TASK,
+            system=_PROMPT.render(),
+            user_text=text,
+            max_tokens=_MAX_TOKENS,
+            spec_override=spec_override,
         )
     return clean_title(result.text or "")
 
@@ -73,26 +81,26 @@ async def title_chat(
     ctx: SessionContext,
     session_id: str,
     message: str,
+    *,
+    spec_override: str | None = None,
 ) -> str:
-    """Name the chat from its opening message; "" when it got no name. The rename happens only
-    if the chat is still unnamed when the title lands: an owner who named it meanwhile wins,
-    the same one-way door the old tool's handler kept."""
-    title = await suggest_title(router, message, ref=session_id)
+    """Name the chat from its opening message; "" when it got no name. The rename is one
+    conditional write that lands only while the chat is still unnamed, so an owner who named
+    it while the title was being written wins: the same one-way door the old tool kept."""
+    title = await suggest_title(router, message, ref=session_id, spec_override=spec_override)
     if not title:
         return ""
-    current = await sessions.get(ctx, session_id)
-    if current is None or not is_unnamed(current):
+    if not await sessions.rename_if_unnamed(ctx, session_id, title):
         return ""
-    await sessions.rename(ctx, session_id, title)
     return title
 
 
 def start_title_job(
     job: Awaitable[str], on_titled: Callable[[str], None] | None = None
 ) -> asyncio.Task[None]:
-    """Run a `title_chat` beside the turn and return its task, which the turn may wait on
-    briefly so the PWA hears the title before the stream closes. Never raises: a failed
-    title only leaves the chat unnamed for the next turn to retry."""
+    """Run a `title_chat` beside the turn. The turn never waits on it: a title that lands
+    after the stream closed reaches the PWA through its own delayed reload. Never raises: a
+    failed title only leaves the chat unnamed for the next turn to retry."""
 
     async def run() -> None:
         try:

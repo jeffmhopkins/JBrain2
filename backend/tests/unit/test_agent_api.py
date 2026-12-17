@@ -23,7 +23,7 @@ from jbrain.agent.contracts import EntityRef, NoteSource, ProposalRef, ToolSpec,
 from jbrain.agent.identity import _ME_FRAME
 from jbrain.agent.loop import ToolOutput
 from jbrain.agent.run_bus import RunBus, RunEvent
-from jbrain.agent.session import AgentSessionInfo
+from jbrain.agent.session import AgentSessionInfo, is_unnamed
 from jbrain.agent.toolfile import ToolFile
 from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry
 from jbrain.agent.transcript_store import TurnRecord
@@ -104,6 +104,13 @@ class FakeAgentSessions:
         info = self._by_id.get(session_id)
         if info is not None:
             self._by_id[session_id] = replace(info, title=title)
+
+    async def rename_if_unnamed(self, ctx, session_id, title):  # type: ignore[no-untyped-def]
+        info = self._by_id.get(session_id)
+        if info is None or not is_unnamed(info):
+            return False
+        self._by_id[session_id] = replace(info, title=title)
+        return True
 
     async def record_context(self, ctx, session_id, tokens, window, slots=None):  # type: ignore[no-untyped-def]
         self.recorded_context = (session_id, tokens, window)

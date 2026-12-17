@@ -30,6 +30,9 @@ import type {
 } from "./types";
 import { STEP_VIEWS } from "./views/registry";
 
+/** How long after a settled turn the PWA looks again for a chat title still being written. */
+const LATE_TITLE_MS = 6000;
+
 export type Panel = "none" | "sessions" | "artifacts";
 
 /** A per-conversation agent-model pick (the omnibox long-press sheet): the local
@@ -569,6 +572,9 @@ export function useFullBrain(
   const { rescopeSession, uploadChatAttachment, getChatCapabilities } = deps;
   const enabled = mode !== null;
   const [sessions, setSessions] = useState<AgentSession[]>([]);
+  // Read at a turn's settle, which runs in a closure from an older render.
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
   const [loaded, setLoaded] = useState(false);
   const [active, setActive] = useState<AgentSession | null>(null);
   // A pending targeted open (requestOpen) — while set, the mode effect won't auto-
@@ -1178,6 +1184,8 @@ export function useFullBrain(
     // new message, no tools yet); later steps in the same turn only stack transient
     // tool I/O on top. Captured once so the meter can shade base vs. transient.
     let turnBase: number | null = null;
+    // Whether the server's title for this chat arrived on the stream (`session_titled`).
+    let titled = false;
     // The fullest research child this turn: children share one slot, so the slot's figure
     // is the one that came closest to its cap (the server files the same peak).
     let researchPeak = -1;
@@ -1237,7 +1245,10 @@ export function useFullBrain(
         if (event.type === "subagent_spawned" && mode !== "coder") reloadSessions();
         // The top bar reads the session list, which otherwise refreshes only at settle —
         // minutes into a research turn. Re-read it so the server's new title shows now.
-        if (event.type === "session_titled") reloadSessions();
+        if (event.type === "session_titled") {
+          titled = true;
+          reloadSessions();
+        }
       }
     };
     // Reconnect to the still-running turn and resume folding its live events from where
@@ -1417,6 +1428,12 @@ export function useFullBrain(
       // turn caused: an auto-generated title (first turn) and the card metadata
       // (turn count, preview, staged count).
       reloadSessions();
+      // The title is written beside the turn and can land after a short turn's stream has
+      // closed; look once more a moment later, while the chat still shows no name.
+      const known = sessionsRef.current.find((s) => s.id === turnSessionId);
+      if (!titled && known && !known.title.trim()) {
+        setTimeout(reloadSessions, LATE_TITLE_MS);
+      }
     }
   }
 

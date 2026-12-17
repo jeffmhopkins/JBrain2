@@ -410,6 +410,23 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     });
   });
 
+  it("looks again for a title still being written after a short unnamed turn settles", async () => {
+    async function* chat(): AsyncGenerator<ChatEvent> {
+      yield { type: "run", run_id: "r1" };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const listSessions = vi.fn(async () => [session({ id: "A", title: "" })]);
+    const d = deps({ chat, listSessions });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    await act(async () => {
+      await result.current.send("go");
+    });
+    expect(timers.mock.calls.some(([, ms]) => ms === 6000)).toBe(true);
+    timers.mockRestore();
+  });
+
   it("does not refresh the sessions for an unrelated tool's result", async () => {
     async function* chat(): AsyncGenerator<ChatEvent> {
       yield { type: "run", run_id: "r1" };

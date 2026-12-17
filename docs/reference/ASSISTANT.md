@@ -460,7 +460,7 @@ message** (`agent/chat_title.py`, since tool catalog T1 replaced jerv's `name_se
 a `session.title` one-shot runs beside the turn in the small slot (`SlotRole.SMALL`, following
 the chat model like `music.title`), so the reply never waits on it and the interactive prefix
 is never evicted. The PWA hears a `session_titled` event on the turn's stream and re-reads
-its chat list; a settled turn waits up to 8 s for the title before closing the stream. Only
+its chat list, and looks once more 6 s after a settle that left the chat unnamed. Only
 personas with `names_chats` (jerv and curator) are titled. "Unnamed" is `session.is_unnamed`:
 no title, or — since firmware-c6 0.0.15 — the desk panel's "Desk panel" placeholder on a
 chat the panel began (`agent_sessions.origin = 'panel'`) whose persona `names_chats`, so a

@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from jbrain.agent.agents import AGENTS
 from jbrain.agent.chat_title import TASK, clean_title, start_title_job, title_chat
+from jbrain.agent.session import is_unnamed
 from jbrain.db.session import SessionContext
 
 _CTX = SessionContext(principal_id="owner", principal_kind="owner")
@@ -31,10 +32,12 @@ class _FakeRepo:
     async def get(self, ctx, session_id):  # noqa: ANN001, ARG002
         return self.session
 
-    async def rename(self, ctx, session_id, title):  # noqa: ANN001, ARG002
+    async def rename_if_unnamed(self, ctx, session_id, title):  # noqa: ANN001, ARG002
+        if self.session is None or not is_unnamed(self.session):
+            return False
         self.renamed.append((session_id, title))
-        if self.session is not None:
-            self.session.title = title
+        self.session.title = title
+        return True
 
 
 class _Router:
@@ -59,6 +62,20 @@ async def test_it_names_an_unnamed_chat_from_its_first_message() -> None:
     assert repo.renamed == [("s-1", "Roof Quote Comparison")]
     assert router.calls[0]["task"] == TASK == "session.title"
     assert router.calls[0]["user_text"] == "compare roof quotes"
+    assert router.calls[0]["spec_override"] is None
+
+
+async def test_a_chat_pinned_to_a_model_is_titled_by_that_model() -> None:
+    router = _Router()
+    await title_chat(
+        router,  # type: ignore[arg-type]
+        _FakeRepo(),  # type: ignore[arg-type]
+        _CTX,
+        "s-1",
+        "hi",
+        spec_override="local:qwen4",
+    )
+    assert router.calls[0]["spec_override"] == "local:qwen4"
 
 
 async def test_an_owner_named_chat_is_never_renamed() -> None:

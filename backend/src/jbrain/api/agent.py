@@ -171,8 +171,6 @@ OwnerDep = Annotated[PrincipalInfo, Depends(owner_only)]
 # running under this cap, and it was deriving its horizon from the note turn's cap alone.
 # Enforced here, spelled once there.
 _MAX_TURN_WALL_CLOCK_S = TURN_WALL_CLOCK.total_seconds()
-# How long a settled turn waits for its chat title before closing the stream (chat_title.py).
-_TITLE_WAIT_S = 8.0
 
 # A PROGRESS watchdog on the turn: force-end it after this long with NO streamed frame
 # (no token, tool step, or sub-agent return). Reset on every frame, so a steadily
@@ -2048,12 +2046,18 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         persisted = False
         # An unnamed chat is named by the server from this message, beside the turn and in the
         # small slot, so the reply never waits on it (agent/chat_title.py). The desk panel's
-        # "Desk panel" placeholder counts as no name (`is_unnamed`). A deferred outcome has no
-        # owner words to name the chat from.
-        title_job = None
-        if profile.names_chats and is_unnamed(session) and not body.deferred_outcome:
-            title_job = start_title_job(
-                title_chat(router, sessions, owner_ctx, str(session.id), body.message),
+        # "Desk panel" placeholder counts as no name (`is_unnamed`). Only the owner's own words
+        # name a chat: a deferred or proposal outcome is server-written.
+        if profile.names_chats and is_unnamed(session) and body.owner_authored:
+            start_title_job(
+                title_chat(
+                    router,
+                    sessions,
+                    owner_ctx,
+                    str(session.id),
+                    body.message,
+                    spec_override=model_override,
+                ),
                 lambda title: live.emit(
                     f"data: {SessionTitledEvent(title=title).model_dump_json()}\n\n".encode()
                 ),
@@ -2245,12 +2249,6 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                             slots=slot_tally.slots,
                         )
                 persisted = True
-                # A short turn can settle before its title lands: give the title a moment, so
-                # the PWA hears it on this stream instead of on the next reload. Never longer:
-                # the stream stays open until this returns.
-                if title_job is not None and not title_job.done():
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(asyncio.shield(title_job), _TITLE_WAIT_S)
                 # Plan auto-continuation (JERV_PLANNING_TOOL_PLAN.md): if this jerv turn
                 # left an owner-approved plan in-work with unchecked steps, arm the next
                 # step ~60s out (owner-interruptible). Best-effort; the settle helper

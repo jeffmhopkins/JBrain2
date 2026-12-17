@@ -483,6 +483,24 @@ class AgentSessionRepo:
                 .values(title=title)
             )
 
+    async def rename_if_unnamed(self, ctx: SessionContext, session_id: str, title: str) -> bool:
+        """Name a chat only while it is still unnamed (`is_unnamed`), in one statement, so a
+        title written in the background never overwrites a name the owner gave meanwhile.
+        Whether it renamed."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = await session.get(AgentSession, uuid.UUID(session_id))
+            if row is None or not is_unnamed(row):
+                return False
+            result = await session.execute(
+                update(AgentSession)
+                .where(
+                    AgentSession.id == uuid.UUID(session_id),
+                    AgentSession.title == row.title,
+                )
+                .values(title=title)
+            )
+        return bool(getattr(result, "rowcount", 0))
+
     async def record_context(
         self,
         ctx: SessionContext,

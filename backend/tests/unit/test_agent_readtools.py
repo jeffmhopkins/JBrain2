@@ -1624,7 +1624,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "check_video.tool": (
             "check_video",
             18,
-            "486a5887e4c1a4eea802dfa29a273b4b5d717259ddd076a120c455b7a2c17cec",
+            "ca206793d13b502c47f5903443115465f26756a6cccc595bf4f0bdfcb4571caa",
         ),
         "read_video.tool": (
             "read_video",
@@ -1810,7 +1810,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "canvas.tool": (
             "canvas",
             15,
-            "1e23754b0790d69dfff07e086dfa2ab4dbd531204aa69b9a8c60f066e8f10aef",
+            "50726d9bdcf357b0ad681e1caf1219b998ace9c31aae6c1c12848251c4fb0988",
         ),
         "crop_regions.tool": (
             "crop_regions",
@@ -1868,7 +1868,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "jcontrol.tool": (
             "jcontrol",
             8,
-            "709b824ba160aa20ab7579a04fbed2d6fa1cf6384227f506ba52256a7b479567",
+            "a288a36e586319550cb79aa17b93bb9da97341881c5496aa37ad9b6c2d7cc751",
         ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
         # v7: `candidates` is a list, one entry per option — a comma string split

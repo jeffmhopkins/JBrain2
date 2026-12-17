@@ -125,7 +125,8 @@ stack (grade first); tween your own filter on a wrapper. Helpers reading `durati
 - maths: `lerp`, `clamp`, `ease(x, name)`, `mix`, `palette(colors, u)`, `fbm`, `noise1`,
   `noise2`, `hash`, `rng(seed)`.
 
-    <div id="shots" data-shots="p1.png p2.png p3.png"></div><div id="fx"></div>
+    <script src="vendor/gsap.min.js"></script><script src="vendor/jb-fx.js"></script>
+    ... <div id="shots" data-shots="p1.png p2.png p3.png"></div><div id="fx"></div>
     <audio id="track" src="assets/song.mp3" data-start="0" data-duration="30"
     data-volume="0.9" data-fade-out="2"></audio>
     <script>const tl = gsap.timeline({paused: true}); window.__timelines = {main: tl};

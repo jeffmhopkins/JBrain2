@@ -73,7 +73,7 @@ params:
           html:
             type: string
             description: >-
-              For html and set: real HTML with inline CSS (flexbox, grid, tables, gradients, rgba all work); give parts you may change an id="..." for edit. No network: a picture from this chat goes in as jbrain-image:<id> (<img src="jbrain-image:<id>"> or url(...)), up to 4 per render.
+              For html and set: real HTML with inline CSS (flexbox, grid, tables, gradients, rgba all work); give parts you may change an id="..." for edit. No network: no external images, fonts, scripts or stylesheets. A picture from this chat goes in as jbrain-image:<id> (<img src="jbrain-image:<id>"> or url(...)) with the FULL image_id a tool returned or the full id of a photo attached to this chat; up to 4 per render.
           find:
             type: string
             description: For edit — text copied exactly from the component's html, matching exactly once (e.g. "left:4%" or "<td id=\"w\">3 kg</td>").
