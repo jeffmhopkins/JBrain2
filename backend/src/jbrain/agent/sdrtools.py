@@ -1,6 +1,6 @@
 """jerv's radio tools: take a radio, and hand it back.
 
-`sdr_listen` is what makes the omnibox radio icon appear. That is not incidental —
+`radio`'s listen action is what makes the omnibox radio icon appear. That is not incidental —
 the icon exists only while a session holds the tuner (the icon IS the lease,
 docs/plans/SDR_RADIO_PLAN.md D7), so a tool that takes the lease is the only thing
 that can put the control surface in front of the owner. Without it the tuner sheet
@@ -8,7 +8,7 @@ is unreachable: nothing else on the box starts a session.
 
 The lease is PER RADIO and the box may have several, so `resolve.for_purpose` picks
 which one before anything is taken, and a refusal names that radio and the job holding
-it — `sdr_listen` returns it plainly rather than waiting. Telling the model which radio
+it — listen returns it plainly rather than waiting. Telling the model which radio
 is held lets it say so; queueing behind an unknown wait would just look like a hang.
 
 Frequency and mode only — never a URL, and bounded here as well as in the api and

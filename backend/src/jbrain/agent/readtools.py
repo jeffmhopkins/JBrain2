@@ -1304,7 +1304,7 @@ def build_registry(
             # the whisper gateway is configured; otherwise its sidecar is dropped below.
             **(transcribe_handlers or {}),
             # jerv's radio tools, present only when the box has an SDR; otherwise
-            # their sidecars are dropped below. sdr_listen is what puts the tuner
+            # their sidecars are dropped below. `radio`'s listen is what puts the tuner
             # icon in the composer, so without it that surface is unreachable.
             **(sdr_handlers or {}),
             # jerv's local video analysis (`web`-gated, on-box), present only when

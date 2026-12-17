@@ -53,3 +53,10 @@ def test_other_tools_may_repeat_with_changing_numbers() -> None:
 
 def test_one_empty_title_is_left_to_the_tool() -> None:
     assert not _feed("plan", {"tasks": [{"id": "t1", "title": ""}, {"id": "t2", "title": "b"}]})
+
+
+def test_a_note_holding_a_table_of_figures_is_not_a_runaway() -> None:
+    """An `update_task` note (T1 folded task_note in) is what a task found; a table of figures
+    repeats once its digits are masked, and dropping it would lose the finding."""
+    rows = "\n".join(f"| 2026-0{m % 9 + 1}-1{m % 9} | {m * 17} | {m * 3}.{m} |" for m in range(200))
+    assert not _feed("update_task", {"task_id": "t1", "note": rows})

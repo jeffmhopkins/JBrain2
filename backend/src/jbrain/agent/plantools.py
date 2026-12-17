@@ -457,7 +457,10 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
                 new_plan=arguments.get("new_plan") is True,
             )
         if arguments.get("tasks") is None:
-            # `plan` with nothing to save reads the plan back (T1 folded `read_plan` in).
+            # `plan` with nothing to save reads the plan back (T1 folded `read_plan` in). A
+            # call that meant to write (a title, a new plan) is told nothing was saved.
+            if any(arguments.get(k) not in (None, "", False) for k in ("title", "new_plan")):
+                return "Nothing saved: give `tasks`, or `template` with its `variables`."
             return await read_plan(arguments, ctx)
         title = " ".join(str(arguments.get("title") or "").split())[:MAX_PLAN_TITLE] or None
         start_new_asked = arguments.get("new_plan") is True
@@ -778,15 +781,31 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
             arguments.get(k) not in (None, "", [])
             for k in ("status", "result", "progress", "add_subtasks")
         )
-        noted = await task_note(arguments, ctx)
-        if not moves or not isinstance(noted, ToolOutput):
-            return noted
+        if not moves:
+            return await task_note(arguments, ctx)
+        # The move goes first: a bad status or task id then saves nothing, so a retry cannot
+        # append the same note twice, and a move that sends the plan back for approval ends
+        # the turn (`halt`) before the note is tried on a plan no longer approved.
         moved = await move_task(arguments, ctx)
         if not isinstance(moved, ToolOutput):
-            return f"{noted.split('. Mark')[0]}. The task itself was not changed: {moved}"
+            return moved
+        if moved.halt:
+            return ToolOutput(
+                f"{moved} The note was not saved: send it once the owner approves.",
+                view=moved.view,
+                halt=moved.halt,
+                result_brief=moved.result_brief,
+            )
+        noted = await task_note(arguments, ctx)
+        if not isinstance(noted, ToolOutput):
+            return ToolOutput(
+                f"{moved} The note was not saved: {noted}",
+                view=moved.view,
+                result_brief=moved.result_brief,
+            )
         return ToolOutput(
-            f"{noted.split('. Mark')[0]}. {moved}",
-            view=moved.view,
+            f"{moved} {noted.split('. Mark')[0]}.",
+            view=noted.view,
             result_brief=moved.result_brief,
         )
 

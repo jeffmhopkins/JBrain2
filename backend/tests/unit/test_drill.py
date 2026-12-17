@@ -1558,3 +1558,12 @@ async def test_the_drill_gives_the_world_its_own_kept_slot() -> None:
     await runner.start(OWNER, "test", "UTC")
     await runner._task  # type: ignore[misc]
     assert seen and {kw["chat_key"] for kw in seen} == {"drill-world-7"}
+
+
+async def test_the_radio_never_lets_the_world_narrate_its_other_actions() -> None:
+    world, log = World(_scenario(), _Llm(), _T0, "UTC"), DrillLog()
+    radio = drill_registry(world, log).get("radio").handler
+    assert "Released" in await radio({"action": "stop"}, _CTX)
+    assert await radio({"action": "aprs_on"}, _CTX) == "APRS logging is on."
+    assert "one of listen" in await radio({"action": "tune"}, _CTX)
+    assert world.llm.calls == []  # type: ignore[attr-defined]

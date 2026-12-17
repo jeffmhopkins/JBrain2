@@ -411,6 +411,29 @@ async def test_task_notes_attach_to_their_task(maker: async_sessionmaker) -> Non
     assert "sub finding" in read and 'source="plan-notes"' in read
 
 
+async def test_one_update_notes_a_task_and_closes_it(maker: async_sessionmaker) -> None:
+    """T1 folded task_note into update_task: a note and a move in one call. The move goes
+    first, so a bad one saves nothing and a retry cannot note twice."""
+    owner = await _owner(maker)
+    sid = await _new_chat(maker, owner)
+    handlers = build_plan_handlers(maker)
+    ctx = _ctx(owner, sid)
+    await handlers["plan"]({"tasks": ["a", "b"]}, ctx)
+    await _approve(maker, owner, sid)
+
+    bad = await handlers["update_task"]({"task_id": "t1", "status": "nope", "note": "x"}, ctx)
+    assert bad.startswith("Nothing saved")
+    both = await handlers["update_task"](
+        {"task_id": "t1", "status": "done", "result": "2 found", "note": "found A, B"}, ctx
+    )
+    assert isinstance(both, ToolOutput) and both.view is not None and "Noted on task t1" in both
+    plan = await _active(maker, owner, sid)
+    assert [r["note"] for r in plan.results] == ["found A, B"]
+    assert (plan.tasks or [])[0]["status"] == "done"
+    # Naming the plan without tasks is a write that saved nothing, not a read.
+    assert (await handlers["plan"]({"title": "Renamed"}, ctx)).startswith("Nothing saved")
+
+
 async def test_a_markdown_plan_from_before_tasks_still_finishes(
     maker: async_sessionmaker,
 ) -> None:
