@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Iterator, Sequence
 from typing import Any, cast
 
 import pytest
@@ -21,6 +21,14 @@ from jbrain.evals import tool_selection as ts
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import LlmTool, LlmTurn, LlmUsage, ToolCall
 from tests.unit.test_debug_api import _auth, debug_client  # noqa: F401 - fixture
+
+
+@pytest.fixture(autouse=True)
+def _no_eval_running() -> Iterator[None]:
+    """A test that fails mid-run must not leave the single-run guard set for the next."""
+    debug._TOOL_EVAL_RUNNING.clear()
+    yield
+    debug._TOOL_EVAL_RUNNING.clear()
 
 
 def _tool(name: str, description: str = "Does a thing. And much more besides.") -> LlmTool:
@@ -272,6 +280,26 @@ async def test_the_eval_route_refuses_an_unknown_case_or_hot_tool() -> None:
             debug.ToolEvalRequest(hot=["not_a_tool"]), request, cast(Any, object())
         )
     assert bad_hot.value.status_code == 400
+
+
+async def test_a_run_that_fails_while_building_its_prompt_frees_the_guard(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def broken_prime(_registry: Any, _served: str | None, _agent: str) -> Any:
+        raise RuntimeError("no route for agent.turn")
+
+    monkeypatch.setattr(debug, "prime_inputs", broken_prime)
+    request = _request(_Router(["weather"]))
+    body = debug.ToolEvalRequest(repeats=1, cases=["forecast"])
+    failed = await debug.tool_eval(body, request, cast(Any, object()))
+    for task in list(request.app.state.debug_job_tasks):
+        await task
+    assert request.app.state.debug_jobs[failed.job_id]["status"] == "error"
+    # Not stuck: the next run is accepted rather than refused as busy.
+    again = await debug.tool_eval(body, request, cast(Any, object()))
+    for task in list(request.app.state.debug_job_tasks):
+        await task
+    assert again.job_id != failed.job_id
 
 
 def test_both_routes_need_a_token(debug_client: tuple[TestClient, str]) -> None:  # noqa: F811

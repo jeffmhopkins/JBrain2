@@ -1826,12 +1826,9 @@ async def _run_tool_eval(
             raise tool_selection.CutOff
         return [(c.name, c.arguments) for c in turn.tool_calls], turn.usage.input_tokens
 
-    try:
-        results = await tool_selection.run_cases(
-            converse, system=system, tools=tools, cases=cases, repeats=body.repeats
-        )
-    finally:
-        _TOOL_EVAL_RUNNING.clear()
+    results = await tool_selection.run_cases(
+        converse, system=system, tools=tools, cases=cases, repeats=body.repeats
+    )
     tokens = [t for r in results for t in r.input_tokens]
     return ToolEvalOut(
         mode=body.mode,
@@ -1862,7 +1859,9 @@ async def _run_tool_eval(
 
 # One eval at a time: a run is hundreds of calls, and two at once would hold two of the
 # workshop slots the box's own note and wiki work runs in (or, on a hosted route, double the
-# bill). Set when a run is accepted, cleared when it ends however it ends.
+# bill). Set when a run is accepted and cleared by the job however it ends, including a
+# failure while it builds the prompt, since a guard left set would 409 every later run until
+# a restart the owner can't do. Job tasks are only cancelled at process exit, which resets it.
 _TOOL_EVAL_RUNNING = asyncio.Event()
 
 
@@ -1886,8 +1885,19 @@ async def tool_eval(body: ToolEvalRequest, request: Request, _p: DebugDep) -> Jo
     request.state.debug_detail = f"{body.mode} x{body.repeats} {','.join(body.cases[:8])}"
     router_ = _llm_router(request)
     registry = cast(ToolRegistry, request.app.state.agent_registry)
+
+    async def work() -> ToolEvalOut:
+        try:
+            return await _run_tool_eval(router_, registry, body)
+        finally:
+            _TOOL_EVAL_RUNNING.clear()
+
     _TOOL_EVAL_RUNNING.set()
-    return _submit_job(request, lambda: _run_tool_eval(router_, registry, body))
+    try:
+        return _submit_job(request, work)
+    except BaseException:
+        _TOOL_EVAL_RUNNING.clear()
+        raise
 
 
 @router.post("/video-async", status_code=202)
