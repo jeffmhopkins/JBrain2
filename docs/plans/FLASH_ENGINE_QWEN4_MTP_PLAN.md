@@ -1,6 +1,6 @@
 # Flash engine: Qwen4-35B-A3B as a second model, and MTP speculation
 
-> **Status:** In progress · **Last verified:** 2026-12-16 · **Waves:** Q1🟡 Q1b✅ Q2🟡 Q3🟡 Q4🟡
+> **Status:** In progress · **Last verified:** 2026-12-17 · **Waves:** Q1🟡 Q1b✅ Q2🟡 Q3🟡 Q4🟡
 
 Scheduled by the owner on 2026-12-05 ("do the modifications so we can try the qwen4 model and
 profile against flash"), with one constraint: **the slots stay exactly as they are** — Qwen4
@@ -33,7 +33,7 @@ revision; §9 records what they changed.
 | **Open upstream follow-ups** (as of 2026-12-04) | [#33682](https://github.com/ggml-org/llama.cpp/pull/33682), [#33685](https://github.com/ggml-org/llama.cpp/pull/33685), [#33673](https://github.com/ggml-org/llama.cpp/issues/33673) | #33682: with a **quantized KV cache (we serve q8_0)** qwen4exp decode attends over the whole cache, so speed falls with depth — fix measured on CUDA only. #33685: stop quantizing qwen4exp control tensors (`hc_*`, `ssm_beta/alpha`, `ple_conv1d`); Unsloth's UD-Q4_K_XL has them at Q8_0, so a merge likely means re-uploads. #33673: draft-mtp depth ≥ 2 crashes on Qwen4 (CUDA, first seen with `-np 2 -kvu`). |
 | **MTP draft-head speculation**: upstream qwen4exp MTP landed as [#29761](https://github.com/ggml-org/llama.cpp/pull/29761) (2026-10-01), benchmarked only at `-np 1`. Multi-slot drafting exists generally ([#22838](https://github.com/ggml-org/llama.cpp/pull/22838)) but is unvalidated on hybrids. | upstream | The cross-slot contamination report is [#28286](https://github.com/ggml-org/llama.cpp/issues/28286) (draft-mtp with `--parallel 4` on gfx1151: one request's text appeared in another's output), auto-closed stale 2026-10-18, **never fixed**. |
 | **Community Flash-Next MTP on Strix Halo** | [drluoto](https://github.com/drluoto/flash-next-strix-halo) (fork, separate FR-Spec Q5_K draft, n-max 3, 2 slots: 61 tok/s short code; @8k 43 code / 32 prose; @32k 38–49), [Anothers](https://github.com/Anothers/qwen38-flash-next-strix-halo) (mainline + 2 PRs, separate `-md` draft, n-max 5, 1 slot: 13.1 → 27.2 tok/s @52k) | Large gains on code, much smaller on prose. Unsloth's Qwen4 guide: ~1.3× on code, ~1.05× on prose, acceptance ~0.68 at depth 2 ([guide](https://unsloth.ai/docs/models/qwen4)). |
-| **gufo** now lists Flash-Next and Qwen4-35B-A3B | [gufo](https://github.com/gufo-org/gufo) | Still ROCm-first with no tagged release. Stays in the Flash-Next plan's F5, untouched here. |
+| **gufo** now lists Flash-Next and Qwen4-35B-A3B | [gufo](https://github.com/gufo-org/gufo) | ROCm-first, untagged when this row was written (tagged releases since, v0.43.0 on 2026-12-17). The Qwen4 side of this is now `GUFO_ENGINE_PLAN.md`; Flash-Next stays in the Flash-Next plan's F5. |
 
 ## 2. The release to use
 

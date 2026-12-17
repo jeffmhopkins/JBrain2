@@ -1,0 +1,417 @@
+# Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
+
+> **Status:** Scheduled · **Last verified:** 2026-12-17 · **Waves:** G0◻️ G1◻️ G2◻️ G3◻️ G4◻️ G5◻️ G6◻️
+
+The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
+that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
+The research reply recommended it as a switchable engine rather than a straight swap. The owner
+then asked for this plan: "make a plan to build an engine around this", "I think I would want
+to see if we could patch the 2M pool into it", and "I want to do the engrams the same way too":
+keep serving the Q8_0 engram table beside the Q4 weights, as `qwen4-35b-a3b-q8e` does today.
+The owner then asked whether the F16 K/V cost could be addressed, chose a q8_0 K/V cache (patch
+P4), and asked for it from the first test: the target is Q4 weights, q8_0 K/V and the Q8_0
+engram, and P4 lands in G1 with the other patches, so every wave from G2 tests on q8_0.
+It is the evidence the Flash-Next plan's F5 ("custom engine track, evidence-gated",
+`FLASH_NEXT_ENGINE_PLAN.md` §6) was waiting for, and it replaces F5 for Qwen4. Flash-Next stays
+on llama.cpp.
+
+Figures are marked as Gufo's published numbers, our measurements, or *estimates*. "M" tokens
+are binary (1M = 1,048,576, our pool's 2M = 2,097,152). Gufo source paths are relative to its
+repository at commit `f3ed1488` (v0.43.0 plus a day), written as `gufo:path`. G0 replaces the
+published numbers and the estimates with measurements from the box before the engine is built.
+
+## 1. What Gufo is
+
+An MIT-licensed C++/HIP inference server for one machine, Strix Halo (`gfx1151`, 128 GB), by
+the author of the kyuz0 toolbox our flash-next image builds on (the repo moved from
+`kyuz0/gufo` to `gufo-org/gufo`). It now ships tagged releases (v0.43.0 on 2026-12-17) under
+semver before 1.0, so a minor release may break the command line. It serves Qwen4-35B-A3B from
+the Unsloth GGUF release we pin (`unsloth/Qwen4-35B-A3B-GGUF` UD-Q4_K_XL at revision
+`400b9113`, our `_QWEN4_HF_REVISION`; `gufo:src/models/qwen4_35b_a3b/models.lock.json` carries
+the file hashes) and speaks the OpenAI API plus llama-server's `/slots`, `/metrics`, `/props`
+and `/tokenize`. It runs behind llama-swap with `/ready` as the check.
+
+### What it would buy (Gufo's published numbers against ours)
+
+| | Ours, llama.cpp Vulkan, `qwen4-35b-a3b-q8e`, 2M x 14 (measured 2026-12-12) | Gufo Q4 (published, ROCm) |
+|---|---|---|
+| Prefill | 820-970 tok/s at 8k-32k | 3,300-3,640 tok/s at 0-32k |
+| Decode, one user, no speculation | 53-63 tok/s | 57-60 tok/s |
+| Decode, one user, speculation | MTP a loss (45-60, 48-52% acceptance) | MTP 125, DFlash2 135; 4.0-4.5 tokens per step |
+| Decode, 8 users together | not measured | MTP 220, DFlash2 242 |
+
+So prefill is about 3.5-4x ours, and speculative decode about 2x. Prefill is the 226k chat
+(*estimate*, extrapolated from the 32k rates: about 4 minutes on ours, about 75 s on Gufo;
+neither engine has been measured that deep). Speculative decode is the full-page rewrite. Gufo
+checks greedy speculative output token for token against plain decoding, so the gain is not
+paid for in output quality.
+
+Sources: Gufo's Qwen4 model page and its internal Qwen4 benchmarks file, both in its
+[docs tree at that commit](https://github.com/gufo-org/gufo/tree/f3ed1488037064e961a484f3bed72d3aa7d779d5)
+(2026-12-07 and 2026-12-13 runs); ours, `FLASH_ENGINE_QWEN4_MTP_PLAN.md` Q1b.
+
+### How it differs from what we built around llama-server
+
+| Our machinery (llama.cpp) | Gufo | Consequence |
+|---|---|---|
+| One `--kv-unified` 2M-cell pool shared by 14 slots | `--sessions N --context C`, one context for every session. A session's K/V lives in demand-mapped regions: a virtual range for the full context, backed by 2 MiB pages only as rows are written (Gufo's internal state-memory doc). When N sessions do not all fit at full context they **share** the K/V memory (`gufo:src/runtime/mem/account.cpp` `FitSessions`): admission reserves prompt + 8,192 output tokens, reclaim drops idle sessions' frontiers cheapest-first, then requests queue | The pool exists for K/V. Two things stop it being our 2M pool: its size comes from device memory free at load, and two kinds of per-session state are reserved for every session up front instead of shared (§3) |
+| Role-pinned slots by `id_slot`, a router placer, a pool guard that erases slots | No slot pinning. Any session serves any request; the cache restores the longest exact prefix checkpoint into whichever session takes it | Our pinning, guard, keeper and prefix store are switched off on this engine, not ported |
+| `KvPrefixStore`: a warm prefix per role, conversations saved to disk through slot save/restore and a carried patch | A RAM cache of prefix checkpoints (`--cache-ram-bytes`) and a disk tier (`--cache-disk`, `--cache-disk-bytes`, `--cache-disk-max-age`) that survives restarts | Same outcome, its own way; the owner's disk budget maps to `--cache-disk-bytes` |
+| q8_0 K/V | F16 K/V only (`gufo:src/families/qwen/qwen4exp_engine/rocm/executor.cpp` `DeclareSessionState`) | 2M tokens of K/V cost about 44 GiB, against about 35 GB for our q8_0 pool (measured 1M→2M growth, `local_catalog._QWEN4_KV_GB_PER_128K`); P4 (G1) adds a q8_0 cache |
+| `qwen4-35b-a3b-q8e`: Q4 GPU weights with the Q8_0 engram table through `--ple` | UD-Q4_K_XL with its IQ4_NL table, or UD-Q8_K_XL with its Q8_0 table, each read from its own model file. The table kernel and row decode already handle IQ4_NL, Q8_0 and BF16 (`gufo:src/families/qwen/qwen4exp_model/weights.cpp`, `ngram.cpp`), but there is no option to take the table from another file, and the reader opens every shard of a split set and fails if one is missing (`gufo:src/formats/gguf/cpp/gguf_reader.cpp`) | Patch P3 (§3) adds that option, so the Q8 engram carries over; shard 2 still has to be on disk |
+| A 1M context, which our catalog treats as Qwen4's native one (`QWEN4_CTX_TRAIN`) | Gufo takes the native context from the GGUF key `qwen4exp.context_length` (`gufo:src/families/qwen/qwen4exp_engine/runner.cpp`). A `--context` above it is refused without `--enable-yarn`, and `--enable-yarn` is refused at or below it (`gufo:src/families/qwen/qwen4exp_model/rope_scaling.cpp`); with YaRN a session scales by whole-number factors as it grows and re-rotates its cached keys (`executor.cpp`). Gufo's Qwen4 docs never mention YaRN; its accuracy figures (factors 1.5625-3.875) are Flash-Next's | Gufo's own source calls 262,144 the shipped native context (`rope_scaling.cpp`) and its Qwen4 benchmarks run at 262,144, so the expected case is `--enable-yarn` at factor 4 for 1M, outside every factor Gufo has measured. G0 reads `qwen4exp.context_length` from shard 1 to confirm, and the 1M needle is a hard G0 gate |
+| Vulkan, `/dev/dri` | ROCm 10.1/HIP: `/dev/kfd` and `/dev/dri`, video/render groups, unlimited memlock; `/dev/accel/accel0` only for `--npu`, which we do not use | ComfyUI already runs on ROCm beside it |
+| Unknown request fields | Ignored silently. Rejected: settings that would change decoding in ways Gufo does not support (for example `logit_bias`, `samplers`, draft or speculative fields, turned-on `mirostat`/`xtc`/`dry`), `n` ≠ 1, `ignore_eos`, `audio`, non-text `modalities`, and an unserved model name (`gufo:src/serving/text/sampling_request.hpp`, `gufo:src/protocol/chat_request/src/chat.rs`) | `id_slot` is harmless; `reasoning_budget_message` is dropped without an error. Our checks test behavior, not just status codes |
+
+## 2. Decisions
+
+| Decision | Choice |
+|---|---|
+| Engine shape | A **third engine**, `gufo`, beside `standard` and `flash-next`: its own compose service and profile, its own image, its own llama-swap config, chosen in Ops → Engine. The switch (drain → stop → start → smoke → rollback, `engine_switch.py`) is reused, after its flash-next-only model pick is generalized to "an engine with a sole model" (§4). Never co-resident with either other engine. |
+| Model and weights | A new catalog entry `qwen4-35b-a3b-q8e-gufo` with `engine="gufo"` and `weights_from="qwen4-35b-a3b-q8e"`. It serves the files the box already holds for q8e (Q4 shard 1 and the Q8_0 engram file). Its own folder adds shard 2 (11.5 GB, which Gufo's reader needs present though the table comes from the engram file), a **relative** symlink named exactly like shard 1 (`…-00001-of-00002.gguf`) pointing at q8e's copy, and the BF16 projector in an `mmproj/` subfolder (about 12.4 GB to download in all). The subfolder matters: with `--mmproj` empty Gufo looks for `mmproj-BF16.gguf` in the shard's folder and its parent and loads it whenever found (`gufo:src/families/qwen/vision/encoder.hip` `Encoder::Open`), and `--mmproj` has no off value, so a projector beside shard 1 could never be turned off. Images are off by leaving `--mmproj` out. Gufo is given the link's own path, never a resolved one, because its split reader looks for shard 2 beside the path it is given (`gufo:src/formats/gguf/cpp/gguf_reader.cpp`); both folders sit under the one `/models` mount, so the link resolves inside the container. The entry's size counts every file Gufo opens exactly once wherever it lives (shard 1 through the link, shard 2, the projector, and the Q8 engram in q8e's folder), and its resident weights subtract the file-backed shard 2 and engram from that same total, so they book about 23 GiB (with a test). Its download globs match shard 2 and the projector only, so `hf download` never replaces the link with a 24.7 GB copy, and `resolve_weight` / `unresolved_ids` count the link and shard 2 as the complete split set. Installing it installs q8e too, and pruning keeps q8e while it is installed. It is **not** built by `_qwen4`, which copies Flash-Next's llama.cpp-shaped fields (`dataclasses.replace`); it is its own `LocalModel` with every field set for Gufo: `engine`, `extra_server_args` (none of llama.cpp's), no `reasoning_format` (a llama-server flag), `image_min_tokens` dropped (Gufo has no such floor; image prompt estimates use Gufo's own image token counts, and G6's OCR check says whether fine print suffers), `gguf_include` matching shard 2 only, no `ple_include` (the engram comes through `weights_from`), `kv_restore_needs_patch` off, `mmproj_include` (BF16), no `mtp_graft_from` (the graft runs on q8e's shard 1, which this entry links to), restore flags off, `recurrent` kept true but irrelevant once `pins_slots` is false, no `checkpoint_gb` or `served_ctx_checkpoints`, per-token K/V figures for both types in place of llama.cpp's `kv_gb_per_128k`, priced by the K/V type setting (default q8_0), its own `runtime_overhead_gb`, `file_backed_gb` covering the Q8 engram and shard 2, and `supports_video=False`. A plain-Q4 sibling (`weights_from="qwen4-35b-a3b"`, its own IQ4_NL table) is a small addition if G6 wants it. For comparison only, G6 adds a Q8-weights sibling on Unsloth's UD-Q8_K_XL, which Gufo's own lock already pins: a standalone entry in its own folder (no `weights_from`, no P3; its 21.8 GB shard 2 is its own Q8_0 table, file-backed), a separate 62 GB download that duplicates the 21.8 GB engram already on disk. Gufo's benchmark on gfx1151 shows about 2,700 tok/s prefill and 34 tok/s plain decode at 32k against Q4's 3,300 and 58, and it holds about 15 GiB more resident, so the engine totals are about 104 / 93 / 82 GiB at F16 and 84 / 78 / 71 GiB after P4 (2M / 1.5M / 1M). G6 qualifies it at 1M. |
+| Fallback | The llama.cpp pooled engine and every one of its settings stay as they are. The owner switches back in Ops → Engine with no deploy. |
+| Image | Gufo **built from source at a pinned commit with our patches**. Gufo's release build applies a patch to ROCm's own runtime (`gufo:.devops/nix/patches/rocr-fixed-cwsr-rocm10.patch`, keeping GPU queues resident under memory pressure, the ComfyUI case) through its Nix flake, so `deploy/Dockerfile.gufo` builds with that flake in a Nix builder stage. That stage trusts Gufo's binary cache (`gufo.cachix.org` and its key, from the flake's `nixConfig`, passed with `--accept-flake-config` or set in `nix.conf`), because ROCm 10.1 comes from Gufo's own nixpkgs fork and building it from source would take hours; G1 logs how many store paths were fetched against built. The patches are applied with `git apply --index` before `nix build`, because the flake builds only files git tracks, and the build fails if any file a patch adds is missing from the source it used. The flake has no option to limit extensions, so the stage overrides the package (`overrideAttrs`) to append `-DGUFO_EXTENSIONS=qwen4_35b_a3b` and to replace the install check (it greps for `Extension selection: discovery`, which an explicit list turns into `explicit`, and then expects another extension's licence file, `gufo:.devops/nix/package.nix`) with a trimmed one, overriding the flake's `default` package (`release` sets the extension lock, which conflicts with an explicit list). It ships the production build; the tests run in a separate step, a HIP-free build (`-DBUILD_TESTING=ON -DENGINE_ENABLE_HIP=OFF`) of Gufo's `src/runtime/mem` and weight-binding tests plus ours, which must pass for the image to build. (`checked = true` would ship an assertion build and run no tests.) The runtime stage receives the whole Nix closure (`nix-store -qR`), because the patched ROCm runtime is reached through a store path; G1 checks at runtime that the patched library is the one loaded. llama-swap is added at the flash-next pin. G1 measures the build on the box; if a Nix build there proves impractical, the fallback is Gufo's runtime image pinned by digest with only the `gufo` binary rebuilt from our patched source against the same ROCm. Never `:latest`. |
+| Pool | The owner's 2M, over 14 sessions at a 1M context with YaRN, once the patches land. As an owner setting the pool is 1M / 1.5M / 2M, because the pool is, with the weights, one of the two largest memory costs on the box (§3), and at the F16 fallback it is the largest. |
+| Images | On, through the BF16 projector passed with `--mmproj`, which takes precedence over Gufo's own lookup (it searches the shard's folder and its parent for `mmproj-BF16.gguf`, `gufo:src/families/qwen/vision/encoder.hip`). BF16 because it is the file Gufo's lock pins and its quality report covers; our F16 file is untested there. |
+| Speculation | MTP from the model's own head first (no extra file). DFlash2 (a 240 MB drafter from `gufo-org/Qwen4-35B-A3B-DFlash2-GGUF`) in G5, once a catalog entry can take a file from a second repository. |
+| Upstream | The patches are written to land upstream (core memory and model-loading work, which Gufo's CONTRIBUTING.md welcomes). P1 and P2 touch code other models share (the qwen4exp engine Flash-Next links, the vision encoder Qwen3.8 27B and Flash-Next use), so P2's per-image reservation does nothing when no shared cap is set, G1 also builds every extension, and Flash-Next's greedy output matching unpatched Gufo is a precondition for the upstream PR, not for our image. Opening a PR on `gufo-org/gufo` is an outside post, so it waits for the owner's yes; until a release carries them, our image applies them from `deploy/patches/gufo/`. |
+| Dev setup | No local toolchain is added: Gufo builds only inside the image on the box. CI gains one step that checks the carried patches apply to the pinned commit (`git apply --check`), which needs only git, so `scripts/dev-setup.sh` and `deploy/ensure-build-tools.sh` do not change. |
+
+## 3. The pool and the engram
+
+### What exists
+
+For Qwen4 the runner (`gufo:src/families/qwen/qwen4exp_engine/runner.cpp` `ResourceClaim`)
+reports a session's bytes, the demand-mapped part of them, and a **capacity**: device memory
+free at load less deferred scratch. `FitSessions` returns early with no sharing when all N
+sessions fit at full context. Otherwise it refuses the load if not even one session fits at full
+context, if `N > capacity / fixed`, or if the fixed state of all N plus one full context's
+demand-mapped state exceeds capacity; else it gives
+the sessions a shared cap of `max(full_sessions x session_bytes - N x fixed, demand_bytes)`,
+with `full_sessions = capacity / session_bytes`. Everything in a session's bytes that is not
+demand-mapped counts as **fixed**, reserved for every session at creation.
+
+### Why 14 x 1M does not load today (*estimates* from the source)
+
+| Per session at a 1M context | Shared? | GiB |
+|---|---|---|
+| K/V: 10 attention layers x 2 heads x 256 x F16 x (K + V) = 20 KiB/token, + 2 KiB for the MTP layer when speculating | yes, demand-mapped | 22 |
+| Vision rows: counted as context x (hidden 2048 x 4 B + 12 B) whenever the projector is loaded (`gufo:src/families/qwen/qwen4exp_engine/engine.cpp` `Model::SessionBytes`). The real storage is allocated per image, sized to that image (`gufo:src/families/qwen/vision/device_input.hip`), so this is a worst-case claim, not memory in use | claimed as fixed | 8.0 |
+| Pooled indexer keys (`block_k`, backed whole at creation): (1M / 4) x 128 x F16 x 11 layers | no | 0.7 |
+| Indexer ring, recurrent and convolution state, speculative rollback rows, the DFlash2 ring | no | ~0.2 |
+
+Each session claims about **8.9 GiB fixed** at 1M with images on (about 0.9 GiB with images
+off). Fourteen of them claim about 125 GiB before any K/V, and the load is refused.
+
+### The patches (G1)
+
+- **P1, fix the pool's size.** A server option, `--shared-state-tokens T`, so the shared cap is
+  T tokens of demand-mapped state, computed from the runner's claim (`demand_bytes x T /
+  context`, rounded up to pages) before any session exists. It applies even when all sessions
+  would fit (today's early return), keeps the rule that one full context must fit (a cap below
+  one context is refused), is refused if `N x fixed` plus the cap exceeds capacity, and also caps
+  Qwen4's copy-verification width, which sizes itself against free memory in `FitCopyRows`,
+  called both from the extension's `CreateRunner` and from `FinalizeRegistration`. Since the extension only sees
+  `ext::TextRunnerOptions` (`gufo:src/ext/text.hpp`), the option is added there, with the
+  extension-API change record Gufo's `tools/ci/check-extension-api.py` requires. Plumbing:
+  the Rust CLI (`gufo:src/cli/dispatch`), `serve_request.cpp`, `text_serve_launch`, the backend
+  load and the `TextRunnerPool` constructor. The existing `gufo_shared_state_charged_bytes` and
+  `_reclaimable_bytes` gauges become visible once sharing is forced, so no new gauge is needed.
+  The n-gram table placement, which copies the table into RAM only on slow storage, is left
+  alone: on the SSD it stays read from the file.
+- **P2, stop reserving what a session may never use.**
+  - *Vision rows:* take the worst-case vision term out of the per-session claim, and reserve against
+    the shared cap at both raw allocation sites, the per-image embeddings
+    (`gufo:src/families/qwen/vision/encoder.hip`), the encoder's per-image scratch (pixels,
+    hidden, work, attention buffers in the same file, sized by patch count and often larger than
+    the embedding), and the rope-position buffer sized to the prompt prefix at 12 B a token
+    (`device_input.hip`), so an image-heavy prompt waits for room
+    instead of running out of memory. Accounting work, not new regions.
+  - *Pooled indexer keys:* change `block_k` from a whole region to a demand-mapped one
+    (`kContext`, `tokens_per_row = compress_ratio`), including `EnsureKv`, which today backs
+    pooled keys whole after a restore, and `MapKvAhead`, which maps ahead only the K/V regions and
+    must also map pooled keys to `end / compress_ratio` (`executor.cpp`). The restore path already shares pooled
+    pages (`gufo:src/families/qwen/qwen4exp_engine/continuation_adapter.cpp`).
+  - Fixed state falls to about 0.2 GiB a session. Gufo's Qwen4 greedy output checks must stay
+    identical.
+- **P3, the Q8 engram table.** A Qwen4 extension option, `--ngram-table PATH`, declared in the
+  extension's own `extension.json` options (extensions already take path options through
+  `provider_options`, so no extension-API change record is needed). `GgufWeightSource` opens a
+  second reader on that file and binds `ple_table` (`per_layer_token_embd.weight`) from it, with
+  today's checks (row count covers every head; IQ4_NL, Q8_0 or BF16). The table is only ever read
+  as a file descriptor plus offset by `Ngram()` (`weight_source.cpp`), never uploaded; `Ngram()`
+  takes that descriptor from the engram reader's regions instead of the trunk's. The option is
+  wired for `serve`, and for the bench and prompt loads (`qwen4exp_engine/drivers.cpp`) so G0-style benches
+  can use it. The model identity (`GgufIdentityHex` of the trunk, `runner.cpp`) folds in
+  the table file's identity, so disk-cache entries made with the IQ4_NL and the Q8_0 table never
+  collide. Shard 2 stays on disk, because the split set is opened whole in three places; teaching
+  the reader to accept a missing shard is not worth 11.5 GB. G0 first confirms Unsloth's
+  `engram/…-Q8_0.gguf_file` is a GGUF that holds that tensor (llama.cpp's `--ple` reads it as one).
+
+- **P4, a q8_0 K/V cache (G1).** Gufo's Qwen4 path stores K and V only as F16 (`__half`
+  throughout `gufo:src/families/qwen/qwen4exp_engine/rocm/kernels_attention.hip.cpp`, and
+  `kv_row * sizeof(__half)` in `executor.cpp` and `executor_passes.cpp`). P4 adds
+  `--kv-type f16|q8_0` (F16 stays the default, so upstream behavior is unchanged): llama.cpp's
+  Q8_0 block (32 values, one F16 scale, 34 bytes) for the main and MTP draft caches. It touches
+  the store kernels (`StoreKvKernel`, the fused store in `PrepareAttentionKernel`, and the fused
+  QKV GEMM epilogue `AttentionF16Gemm` in `kernels_gemm.hip.cpp`, which writes the cache directly
+  on wide prefills), every reader
+  (`AttentionKernel` for decode and the WMMA prefill kernel, which dequantize a tile into LDS
+  and keep their F16 math), `RerotateKeysKernel` (a YaRN factor change dequantizes, rotates and
+  requantizes keys), the session-state declarations and `SessionBytes`, snapshot save and
+  restore of the trunk and MTP K/V (`executor_passes.cpp`), the cache export and import paths that
+  convert keys to native rotation (`continuation_adapter.cpp` `CopyNativeKeys`, `CopyRowsIn`;
+  `executor.cpp` `CopyNativeKeys`), which with YaRN on make every save, restore and factor step
+  another dequantize-rotate-requantize round, and the continuation layout, whose identity folds in the K/V
+  type so a cache entry saved at one type never restores into the other; the session snapshot header
+  (`SameGeometry` compares `kv_row` in elements) gains the type for the same reason. Pooled indexer keys
+  stay F16 (and the raw indexer ring F32); pooling reads that ring, not K, so it needs no change. It is the largest patch, mostly HIP that the HIP-free tests cannot reach, so its
+  checks are on-box (G1's exit), and it is the least likely of the four to land upstream, so we may
+  carry it a long time.
+
+*Estimate* of size: P1 and P3 a few hundred lines each with tests, P2 larger, P4 larger still. The accounting
+lives in `gufo:src/runtime/mem`, which is HIP-free, so those unit tests run in the image build.
+P4's size arithmetic (`SessionBytes`, layout) is HIP-free too; its kernels are not.
+
+### What it costs after G1 (*estimates*)
+
+The default is q8_0 K/V (P4); its figures follow the F16 table below, which is the fallback if
+P4 fails G1's checks and the base the q8_0 figures are derived from.
+
+At F16, with P2, a token in the pool costs about 22 KiB (K/V) + 0.7 KiB (pooled keys), **22.7 KiB, so
+2M is about 45 GiB**. Images take memory only for images actually in a prompt, from the same cap.
+
+The RAM cache matters more than its size suggests. Gufo lends idle cache pages to sessions, and
+lets a checkpoint share a live session's pages instead of copying them, only when the GPU heap
+covers host memory less a floor of MemTotal/16 clamped to 4-8 GiB, about 7.8 GiB here
+(`HeapCoversHost`, `gufo:src/runtime/mem/ledger.cpp`), and the pages can be exported
+(`gufo:src/runtime/hip/state_page_pool.cpp`). This box's GTT is
+MemTotal less 16 GiB (`docs/runbooks/STRIX_HALO_SETUP.md`), so checkpoints are copies: a cold
+1M checkpoint is about 23 GiB, and the cache is booked at its full size.
+
+| Gufo at F16 K/V (fallback), Q4 + Q8 engram, images on, 14 sessions, GiB | 2M | 1.5M | 1M |
+|---|---|---|---|
+| Resident weights (shard 1 with the MTP head; the ~20 GiB Q8 table is read from the SSD) | 23.0 | 23.0 | 23.0 |
+| Projector | 0.9 | 0.9 | 0.9 |
+| Shared pool | 45 | 34 | 23 |
+| Fixed state (14 x ~0.2), deferred scratch | ~4 | ~4 | ~4 |
+| RAM prefix cache (owner-set; copies, see above) | 16 | 16 | 16 |
+| **Total** | **~89** | **~78** | **~67** |
+
+Today's baseline is not settled: `qwen4-35b-a3b-q8e` at 2M x 14 measured 87 GB of GTT (about
+81 GiB) on 2026-12-07, likely with MTP on, which was worth 18.7 GB and was switched off on
+2026-12-12, so today's engine is probably nearer 62-68 GB. G0 measures it. Against that, at F16 a Gufo
+engine at a 2M pool costs about 8 GiB more than the 81 GiB reading, or about 26-31 GiB more than the
+likelier 58-63 GiB, the RAM cache and F16 K/V being most of the difference. The GPU can map about 108 GiB (MemTotal less the 16 GiB reserve). A render needs its co-load
+above a 6 GiB free floor (`MIN_FREE_GTT_GB`), read from host free memory with the page cache
+counted as used (`host_metrics.py`), and the engram rows Gufo touches sit in that page cache. So at F16
+**klein (25 GiB co-load) does not fit beside the 2M pool**; beside 1.5M it needs the RAM cache at
+8 GiB or less (108 - 70 - 6 = 32 GiB, less the engram's page cache); beside 1M it fits with room
+(35 GiB), and klein and music together want the 1M pool with a small cache. A smaller cache moves each line
+by its size. The pool picker shows what each size leaves for ComfyUI, and the owner chooses. The
+DFlash2 drafter adds about 0.3 GiB from G5.
+
+**With P4, the default from G2**, K/V and the MTP cache cost about 11.7 KiB a token instead of 22, so a token costs
+about 12.4 KiB: **2M is about 25 GiB, 1.5M about 19, 1M about 12** (derived: §1's row shows our measured llama.cpp
+q8_0 pool running well above its derived size, so G1 measures it), and the totals above fall to
+**about 69 / 63 / 56 GiB**. Klein then fits beside the 2M pool with the 16 GiB cache
+(108 - 69 - 6 = 33 GiB, less the engram's page cache), and a cold 1M checkpoint is about 12 GiB. Against today's baseline the q8_0 engine at 2M is
+about 12 GiB below the 81 GiB reading, or about 6-11 GiB above the likelier 58-63 GiB.
+
+### ComfyUI beside a demand-mapped pool
+
+Pages the pool has promised but not yet backed look free to the kernel, and ComfyUI's admission
+(`image_gen/render.py` `_admit`) measures free memory. If a render takes them, Gufo does not stop
+running requests for it, but a request that then cannot get its next page fails with "state
+memory exhausted" (`gufo:src/runtime/hip/state_region.cpp`), and with lending off nothing can be
+borrowed to cover it. New requests are refused with 503 `insufficient_memory` only once
+MemAvailable falls more than 2 GiB below Gufo's host reserve. So on this engine, render admission
+takes the smaller of measured free memory and what the residency ledger leaves, where Gufo is
+booked at its full footprint including the whole cap. Model loads already work this way
+(`llm/admission.py` `_available_gb`); renders gain it on this engine.
+
+## 4. Seams in this repo
+
+Paths are under `backend/src/jbrain` unless shown otherwise; `app.py`, `gateway.py` and
+`coder_host.py` are under `supervisor/src/supervisor/`.
+
+| Seam | Today | On the gufo engine |
+|---|---|---|
+| Engine identity | `llm/engine.py` `Engine`, `SERVICE`, `CONFIG_FILE`, `LABEL`; `supervisor/.../gateway.py` `ENGINE_SERVICES`; `app.py` one-engine guard; `coder_host.py` `SMOKE_TARGET_SERVICES`; `cli.py` engine `choices` (used by `local-engine.sh` `set-local-engine-effective`); `frontend/src/api/client.ts` `EngineId`; `frontend/src/screens/OpsScreen.tsx` service list and labels | `gufo` added to each; the guard covers three |
+| Two-engine assumptions | `llm/residency.py` (`next(e for e in ENGINES if e != own)`), `api/llm_settings.py` `_remap_note`, `llm/smoketest.py` branching on `FLASH_NEXT` | Rewritten for three engines |
+| Sole model and switch | `local_catalog.flash_models`, `served_flash_model` (also used by `llama_swap_config.py`), `sole_model`, `remap_for_engine`, `load_blocked_reason` assume every non-standard engine is flash-next; `engine_switch.py` branches on `FLASH_NEXT` for the model pick, the installed check and `llm_local_flash_model`; `engine_effort.levels_for`; `api/engine.py` snapshot fields `flash_model`/`flash_models` and `_served_id`, which `FlashModelSheet` reads | Generalized to "engines with a sole model", each with its own selected-model setting; the switch picks, checks and remaps per engine |
+| Per-engine effort | Migration `0220_llm_engine_effort` constrains `engine IN ('flash-next')` | A migration widening the check to `gufo` (its downgrade deletes gufo rows before narrowing it), and a gufo row in the existing `backend/tests/integration/test_llm_engine_effort_rls.py` |
+| Compose and image | `deploy/docker-compose.yml` `flash-next` service; `deploy/Dockerfile.flash-next` | A `gufo` service and profile: `/dev/kfd` + `/dev/dri`, video/render groups, `memlock: -1`, `restart: unless-stopped` like every service (Gufo exits 75 on a GPU reset, and it must come back after a reboot), the network alias `local-llm` that `JBRAIN_LOCAL_LLM_URL` points at, `gufo` added to the service-name deny lists in `deploy/egress/squid.conf` and `deploy/coder-egress/squid.conf` (`test_browser_compose.py` checks them), weights read-only, a writable cache-disk volume, and `XDG_CACHE_HOME` on a persistent volume owned by the container's user with no group or other permissions (Gufo silently ignores a digest cache that is not owner-only), because with the disk cache on Gufo hashes every weight file in full at start unless a saved digest exists (`gufo:src/formats/gguf/cpp/gguf_identity.cpp`), and llama-swap's `healthCheckTimeout` sized for that first hash of about 58 GB, with the API's own load-probe timeout (`local_gateway.py`, today `max(timeout, 120 s)` on `/upstream/{model}/health`) raised to match on gufo, with a test, or the switch's smoke load gives up and rolls back on a cold first start. `deploy/Dockerfile.gufo` (§2) |
+| Selecting, building, stopping | `deploy/local-engine.sh`; `update-inner.sh` (including its hardcoded `rm -sf local-llm flash-next`); `local-models-sync.sh` (`for svc in local-llm flash-next`, `--engine`); `rebuild-inner.sh` and `refresh-inner.sh` (`local-llm\|flash-next)` cases) | Each learns the third engine, so a gufo rebuild never starts beside a live engine. Ops → Update builds the image when a gufo entry is installed or queued |
+| Launch line | `llm/llama_swap_config.py` `render()`, plus `launch_line`, `served_shape_from_config` and `served_pool_cells_from_config` (read by `cli.py`), all llama-server flags | A `gufo` branch: `gufo serve --host 127.0.0.1 --port ${PORT} llm --model <shard 1> --ngram-table <Q8_0 engram> --served-model-name … --sessions 14 --context 1048576 [--enable-yarn] --shared-state-tokens … --mmproj <BF16> --speculative mtp --cache-ram-bytes … --cache-disk … --cache-disk-bytes …`, `--enable-yarn` only when the GGUF's native context is below 1M, `checkEndpoint: /ready`, a long `healthCheckTimeout`; the readers parse it; a golden file pins it |
+| Operator flags | `llm/launch_flags.py` `EXTRA_ARG_FLAGS` (llama-server only) | A separate gufo allowlist with bounds: `--speculative`, `--reasoning-budget`, `--max-pending`, `--stall-timeout-ms`, the cache flags; the K/V type (G2) is a costed setting, not an extra arg |
+| Flags read off the entry | `local_catalog` `is_speculative` / `is_mtp_speculative` test `--spec-type` (driving `MTP_OVERHEAD_GB`, `effective_slots`, `kv_prefix._eligible`, `launch_flags`, the speculation display); `cpu_mapped_tensor_patterns` reads `-ot …=CPU`, and `local_weights.drop_weights_page_cache_except_mapped` (called from the load sweep in `local_gateway.py`) drops the entry's whole folder from the page cache otherwise | Both made engine-aware: speculation read from the gufo `--speculative` value; one helper resolves "the folders an entry serves from" (its own and its `weights_from` base), and every page-cache drop site uses it: the load sweep, `_relieve_before_admission`, the drop beside the load, `drop_page_cache` behind `POST /llm/drop-page-cache` (which builds its keep set from served ids), and `_drop_mapped_residue` on unload (which today drops only the unloading model's own folder). While a gufo entry serves, its base folder counts as resident and mapped, so the Q8 engram that Gufo reads from the SSD on every token is never dropped, and on unload it is; a test covers each site |
+| Catalog and memory | `llm/local_catalog.py` `_qwen4`, `footprint_gb`, `load_footprint_gb`, `declared_gb`; `llm/residency.py` | `qwen4-35b-a3b-q8e-gufo` with footprint terms from §3 (weights, pool, fixed per session, cache RAM, projector); no checkpoint or `-cram` terms; the pool term follows the K/V type setting |
+| Weights | `download-local-weights.sh` writes each entry id to its own folder from one `hf_repo`; `resolve_weight`, `unresolved_ids`; `local_weights.weights_size_gb`; `prune-local-weights.sh` keeps installed ids | `weights_from` honored by the sync (install the base, add only the entry's own files), the resolver, the size, the prune keep-set, and the install's disk check (`_refuse_short_disk`) and progress bar, the layout (the shard-1 link inside `UD-Q4_K_XL/` beside shard 2, and the projector fetched by its own `hf download --include <mmproj glob> --local-dir /models/<id>/mmproj` call, never moved afterwards, since the entry's main download would leave `mmproj-BF16.gguf` in the shard folder's parent, where Gufo finds it on its own, and would fetch it back on every sync once moved; tests check neither the shard folder nor its parent holds one and that a second sync downloads nothing), which count only what this install downloads (the entry's own files, plus the base's if it is not installed), not the entry's full size; G5 adds a second source for the drafter |
+| Pool shape | `local_catalog.pool_of`/`effective_pool` give a `KvPool`; an unsaved pool is resized from the entry's context window (`effective_pool`, `residency.py`, `smoketest.py`), which is why `QWEN4_POOL_CELLS` offers only 2M (`slot_roles.py`: a 1M choice would price an unsaved pool at the 1M window) | The gufo entry gets its **own** `KvPool`, with Qwen4's roles and caps, cell choices 1M / 1.5M / 2M and 2M as the default (1M if the engine ships on F16, G1). Its per-request context (1M) is kept apart from the pool size: with no saved size, every reader prices the pool at `kv_pool.n_ctx`, never the context window, with a test that an unsaved gufo pool is booked at 2M |
+| Slot pinning (gated on a new catalog flag, `pins_slots=False`, not on `pool_of`) | `openai_compat._apply_slot`; `local_gateway.slot_for`; router `_place`; `openai_slot_fit.pinned_request` (used by `api/external_llm.py`, `api/jcode_llm.py`, `api/growbot_llm.py`, `growbot/prefix.py`); `coder/llm_route.py`, which refuses a model without a pool, raises Busy without a pinned jcode slot and sets `id_slot` itself; `llm/slot_broker.py` `_take` and `api/llm_internal.py` `/slots/place` | Each sends the request unpinned when `pins_slots` is false; jcode's route accepts an unpinned model instead of refusing or waiting for a slot; a test asserts no request to a gufo entry carries `id_slot` |
+| Slot work | `llm/kv_prefix.py` `_eligible` (gates on catalog restore flags); `warm_keeper.py` (gates on `pool_of`, then a slot-pinned prime and `restore_if_lost`); the F4 conversation save; `kv_pool_guard.py` and its erase; `slot_probe.py`; `growbot/prefix.py` `pooled()` | All gated on `pins_slots`, so nothing calls slot save, restore or erase on Gufo; the keeper keeps the sole model loaded and keeps priming jerv's prefix without `id_slot` (which seeds Gufo's own prefix cache), and drops the slot-pinned prime, `restore_if_lost`, and per-slot role tending. A test asserts no `/slots/{id}?action=` request reaches a gufo entry |
+| Role caps | `slot_roles.admit` under a pool | Unchanged, and the gateway also refuses a prompt above `/props` `max_prompt_tokens` before sending it |
+| Request fields | Effort via `chat_template_kwargs` (`apply_local_reasoning`, with `QWEN4_EFFORT_LEVELS`), `preserve_thinking`, `reasoning_budget_tokens`, `response_format` json_schema strict; samplers `top_k`, `min_p`, `presence_penalty`, `frequency_penalty`, `repeat_penalty` (`openai_compat.py`) | Gufo reads the reasoning fields (`gufo:src/protocol/chat_request/src/reasoning.rs`) and documents these samplers; `reasoning_budget_message` is ignored, so it is not sent. G0 and the G3 probe send each sampler to confirm none is refused |
+| Relayed client payloads | `external_llm`, `jcode_llm`, `growbot_llm` pass client fields through; `openai_slot_fit.strip_client_overrides` removes only `id_slot`, `slot_id`, `n_predict`, `n`, `n_cmpl` | On gufo the relays also strip the fields Gufo rejects (§1), so a client's `logit_bias` is dropped rather than failing the call; the G3 probe covers a relayed request |
+| Errors | `llm/retry.py` retries 429 and every status ≥ 500 | On gufo: retry 429 and 503 `memory_pressure` / `insufficient_memory` / loading with backoff; never retry 507 `insufficient_memory_permanent` or 413; treat 503 `device_lost` as the engine down, retried only once llama-swap has restarted it |
+| Load readiness | `local_gateway` treats a model as loaded once `GET /upstream/{model}/health` answers | Gufo's `/health` only says the process is alive; on gufo the probe reads `/ready` |
+| `/slots` and template readers | The switch's drain (`engine_switch.py` reads `is_processing`), `prefill_meter.py` (`id_task`), router `_prompt_reader` (by `id_slot`), `slot_map` busy reads, `agent/context_view.py` slot fill, `api/ops.py` warmup, `api/llm_settings.py` speculation flag; jcode's `coder/llm_route.py` sizes every prompt with `/apply-template` first | G0 checks Gufo's `/slots` returns each field these read (the drain is the switch's safety check) and that Gufo's `POST /apply-template` answers as llama-server's does |
+| Vitals and meters | `llm/prefill.py` and the router's prompt reader find a call's slot by `id_slot`, else the first busy slot; `parse_spec_counters` reads `llamacpp:*` including `n_decode_total`; `api/engine.py` reads `llamacpp:predicted_tokens_seconds` | An unpinned call cannot know its session, so on gufo a streamed call asks for its own prefill progress (`return_progress: true`, new to our code: nothing parses `prompt_progress` today, and G0 confirms Gufo emits it), a non-streamed call shows no per-call progress, and the box-level meters read `/slots` as a whole, never "first busy" for one call; tokens per step from Gufo's speculative counters (it exports no `n_decode_total`); the `gufo_slot_*` per-session rates and `gufo_shared_state_*` gauges on the vitals and the pool sheet |
+| Model-id lists | `agent/readtools.py` `CANVAS_MODELS` and `agent/grounding.py` (allowlists); `growbot/server/serve.py` at the repo root (a stdlib-only preference order of box models) | The allowlists derived from the catalog's Qwen4 family; GrowBot's preference order gains the gufo id by hand |
+| Debug routes | `api/debug.py` engine, load, extra-args, context-window (`PUT /llm/local-models/{id}/context-window`, which sets a pooled model's pool size), slot-probe, kv-prefix, perplexity | The G0 one-shot route; an owner-token fault injection on the switch (`fail_smoke`) so rollback can be proven from the console; a count of outgoing gufo requests that carried `id_slot` or hit `/slots/{id}?action=` (expected zero); the G3 request probe; from G2, `PUT /llm/local-models/{id}/kv-type` (beside context-window) and the matching control on the PWA's model sheet. Perplexity stays on the llama.cpp image as the quality reference |
+| PWA | `LocalEngineCard`, `FlashModelSheet`, `KvPoolSheet`, `EngineBanner`; `frontend/src/engineState.ts` `OTHER_ENGINE` is a two-way toggle bound to `docs/mocks/engine-switch/a-segmented-toggle.html` | A three-engine selector, mocked first per `docs/reference/DESIGN.md`; the pool size picker showing what each size leaves for ComfyUI; the cache budgets |
+| Docs | `docs/runbooks/DEBUG_ACCESS.md`, `docs/runbooks/STRIX_HALO_SETUP.md`, `docs/reference/SERVICES.md`, `docs/reference/PROMPT_CACHE.md` | The new owner-token routes in the first, in the wave that adds each; the gufo engine and its ROCm needs in the second; a gufo service row in the third; in the fourth, that the slot and keeper cache layers do not apply on gufo and Gufo's own cache does that job |
+
+## 5. Waves
+
+### G0 — Measure on the box ◻️
+A small PR, then a run from the debug console. The PR adds a supervisor one-shot beside the
+perplexity job: under the engine-switch hold it stops the pooled engine, pulls Gufo's runtime
+image by a digest allowlisted in code (the supervisor pulls it, no terminal), runs it against
+the installed q8e files, and restarts the previous engine. An owner-token debug route starts it
+and returns its log; tests cover the route, the allowlist and the hold; `DEBUG_ACCESS.md` gains
+the route. It is the first time the supervisor pulls a third-party image, so the PR gets the
+security-only review agent as well as the general one (CLAUDE.md rule 12).
+
+The run records:
+- `gufo diagnose` (kernel, firmware, GTT, memlock). A host gap, such as the GTT that turns off
+  cache lending, is reported to the owner as a gap, per CLAUDE.md rule 10.
+- Shard 1's SHA-256 against Gufo's lock (the box's copy may be MTP-grafted), its
+  `qwen4exp.context_length`, and whether the Q8_0 engram file holds
+  `per_layer_token_embd.weight` with the shape Gufo checks.
+- Today's engine footprint at 2M x 14, read the same way, as the baseline for §3.
+- `gufo bench` prefill and decode at depth 0 / 8k / 32k, with and without MTP, on the stock Q4
+  files (unpatched Gufo needs shard 2; G0 fetches it and the BF16 projector into a scratch folder and deletes them after).
+- A `gufo serve` load at 1M context (with `--enable-yarn`, expected, unless the native context is 1M)
+  and the projector, at the largest session count that fits, reading per-session and shared
+  state and the `event=ngram_table` placement line from its load log, and the same load with
+  klein resident, with Gufo's `queue_budget` load line in both runs.
+- One request longer than 262,144 tokens, and a needle at 1M, compared with today's engine.
+- Gufo's `/slots` and `/props` fields, `/apply-template`, `/health` and `/ready`, and `prompt_progress` in a
+  stream, against the readers in §4, and each sampler field we send.
+
+**Exit:** prefill at least 2x ours at 32k, speculative decode at least 1.5x ours on short code,
+the needle found at 1M, and the logged per-token and per-session state within 15% of §3.
+Otherwise the plan stops here and records why.
+
+### G1 — The patches and the image ◻️
+P1, P2, P3 and P4 (§3) with unit tests (P4's for its size arithmetic and the layout and snapshot identity) beside Gufo's own HIP-free tests (`gufo:tests/runtime/mem/`, where `ledger_test.cpp` covers `FitSessions`, and `gufo:tests/families/qwen/qwen4exp/weight_source_test.cpp`; the region and session-state tests are HIP-only, which is why G1's exit has an on-box greedy check),
+carried in `deploy/patches/gufo/` with an apply-once script like `apply-llama-patches.sh`, and
+`deploy/Dockerfile.gufo`, whose build stage applies them and runs those tests. CI checks the
+patches apply to the pinned commit. A second, throwaway build with every extension (the default `*`) runs in G1 too, so a break in a model that shares the patched code shows up here. The one-shot gets shard 2 and the BF16 projector into a scratch folder
+the way G0 did (deleted after), since the engine's own install arrives in G2. The G0 one-shot learns to build this image from the
+box's checked-out source (the supervisor runs the build, as Ops → Rebuild does for engine images)
+and to run it in place of the upstream one, including `gufo bench`. Offered upstream once the owner agrees. The PR gets the security-only review agent as well as the general one, because the build trusts Gufo's binary cache and its signing key and ships the whole Nix closure. **Exit**, from the debug
+console: the image builds on the box with its tests passing, the G0 one-shot, pointed at our image, reports
+the ROCm runtime library the running process loaded and it is the patched one; the patched engine loads 2M x 14 x 1M with the projector and the
+Q8 engram, and serves a request; and, because P2's GPU-side edits are HIP code the HIP-free tests
+cannot reach, greedy output (temperature 0) of the patched build matches the unpatched one token
+for token, both reading shard 2's own IQ4_NL table (the patched one through `--ngram-table`, which also exercises P3's second reader), since the Q8 table gives different tokens by design, on fixed prompts that run past several pooled-key blocks, resume from a cache restore,
+cross a YaRN factor change, and include an image; a second start skips the full weight hash.
+Those equality checks run with `--kv-type f16`. Then P4's checks, against that F16 run on the same
+image: greedy output on the same fixed prompts agrees with F16 on at least the share llama.cpp's
+own q8_0 cache agrees with its F16 one (measured in the same one-shot), the needle found at 128k,
+512k and 1M, prefill and decode at 32k within 10% of F16, the needle and greedy agreement rerun
+after several YaRN factor steps and a save/restore round trip at a factor above 1, and a 2M x 14
+load whose logged pool is within 15% of G0's measured F16 K/V rate times 34/64 plus the F16
+pooled-key rate. If P4 fails them, G2 ships on F16 with the gufo pool's default at 1M instead of 2M (§4 Pool shape, §6), and P4 is
+reworked before the engine is made the default in G6.
+
+### G2 — The engine, with slot work off ◻️
+The compose service, the third engine everywhere §4 lists it (identity, two-engine
+assumptions, sole model and switch, deploy scripts, the effort migration), the `render()`
+branch and its golden file, the gufo flag allowlist, the K/V type as its own owner setting
+(default q8_0) that replaces the entry's default, the way `context_window` does, not a free-form
+extra arg (the cost model never parses `extra_server_args`, `local_catalog.py`): `render()` emits
+`--kv-type` from it, and `_kv_gb` (`local_catalog.py`), which every pricing function funnels
+through, resolves the gufo entry's per-token K/V figure by model id from a module-level selection
+(the lookups and `CATALOG` stay untouched), set the way `set_flash_selection` is: on every
+effective-engine read (`settings_store.py`), before each render (`llama_swap_config.py`) and on
+save, so the worker and every API process agree (with a test that a second process picks up a
+change); `footprint_gb`, `declared_gb` (residency and the gateway's load charge),
+`load_footprint_gb` (gateway and `api/engine.py`), `residency._footprint`, the smoke test, the
+settings meter, the ledger and the pool picker then all price it, with a test that each prices
+both types; the type is flipped from the PWA's model sheet or `PUT
+/llm/local-models/{id}/kv-type`, the catalog entry with `weights_from`, its
+own `KvPool` and `pins_slots=False`, its footprint, the Weights row (sync with `weights_from`
+and the link, resolver, size, prune keep-set), the flags-read-off-the-entry row (speculation and
+the page-cache keep rule), load readiness via `/ready`, the squid deny lists, the model-id lists, and every pinning
+and slot-work gate from §4, all before the engine can be selected. Then the `fail_smoke` fault
+injection, the debug count of pinned or slot-action requests (both in `DEBUG_ACCESS.md`), and
+the three-engine PWA selector from its new mock; `STRIX_HALO_SETUP.md` gains the
+engine, `SERVICES.md` a gufo service row, and `PROMPT_CACHE.md` the note that the slot and keeper cache layers do not apply on gufo. The PR gets the security-only review agent too, since it adds a service with `/dev/kfd` and unlimited memlock. **Exit**, from the PWA and the debug console: Ops → Engine switches to Gufo and back;
+a forced smoke failure rolls back; while Gufo serves, the debug count of pinned or slot-action
+requests stays at zero.
+
+### G3 — Requests, errors and meters ◻️
+The request-field shaping, the error mapping, per-call prefill progress from the stream, the
+`max_prompt_tokens` check, and render admission from the ledger. Unit tests for each, plus an
+owner-token debug probe that sends every request shape we build to the live engine and checks
+behavior: effort changes the reasoning length, thinking off returns none, a JSON-schema answer
+parses, a tool call round-trips, an image is described. **Exit:** a jerv chat, a plan run,
+ingest, research and jcode complete on Gufo with no 4xx in the gateway log, and, with the pool
+at 2M with the 16 GiB cache on q8_0 K/V (and, only if G1 left the engine on F16, at 1M and then
+1.5M with an 8 GiB cache), a klein render beside a long chat fails neither and Gufo logs no `queue_budget_exceeded` (the result settles §3's estimate).
+
+### G4 — Cache and Ops ◻️
+`--cache-ram-bytes` and `--cache-disk-bytes` as owner settings (the disk one reuses the F4
+conversation budget setting and its default), the pool size picker, and the shared-state and cache gauges
+on the vitals and the pool sheet. **Exit:** a 200k-token chat reopened after an engine restart
+reports `cache_n` close to its prompt, and the second turn of a long chat starts writing within
+a few seconds; the startup log carries no `ram_budget_below_context` warning at the chosen size,
+or the owner has accepted it.
+
+### G5 — Speculation ◻️
+MTP is on from G2. This wave adds DFlash2: a second weight source on a catalog entry
+(downloader, `resolve_weight`, `weights_size_gb`, the renderer), the drafter at its pinned
+revision and its footprint, and an Ops switch between `mtp` and `dflash2`. **Exit:** both
+measured on the box through the G0 one-shot's `gufo bench` on our image and through the debug
+console's streaming `complete` on short code, prose, an 8k and a 32k prompt, and the faster one becomes the
+default.
+
+### G6 — Qualify, then make it the default ◻️
+The quality checks from `FLASH_ENGINE_QWEN4_MTP_PLAN.md` Q3 on Gufo against the llama.cpp
+q8e reference: tool-call round trip, JSON schema, photo caption, screenshot OCR, token
+agreement on fixed prompts (Gufo's own reports do not cover the Q8 engram pairing), needle in a
+haystack at 128k, 512k and 1M, the evals that exist today (`backend/evals/box`, the
+disambiguation layer; `evals/shape_probe.py`; `POST /api/debug/tool-eval`), and a
+60-minute soak with klein renders interleaved. The UD-Q8_K_XL sibling (§2), installed only for this, runs the same quality checks and benches beside Q4 at a 1M pool and without klein beside it (at 2M it leaves no klein room, and at 1M the klein soak is not run, to keep the comparison about the weights), so the owner sees whether its quality is worth the slower decode; Q4 weights with the Q8 engram and q8_0 K/V stay the target. **Exit:** quality within noise of the reference,
+no crash in the soak, and the owner picks Gufo as the default engine for Qwen4. The llama.cpp
+engine stays installed as the fallback.
+
+## 6. Risks
+
+- **GPU compute queues.** gfx1151 has 8 compute queues across every process, `serve llm` keeps 3, and past the limit the firmware time-slices them even when idle (about 26 W more, Gufo's internal server notes). Today's engine is Vulkan; on ROCm it shares that budget with ComfyUI's ROCm processes. G0 records the queue budget with klein resident and G3 requires no `queue_budget_exceeded`.
+- **At F16 the 2M pool crowds ComfyUI out.** About 89 GiB with a 16 GiB cache. That is the
+  fallback if P4 fails G1's checks; the gufo pool then defaults to 1M, and the owner can choose 1.5M
+  with a small cache or 2M without klein.
+- **P4 is the riskiest patch.** It rewrites the attention kernels' reads, which is where speed
+  and long-context quality live. If G1's P4 checks fail, the engine runs F16 with the pool
+  sizes above, and nothing earlier depends on it. Carrying it costs a rebase of HIP kernels on
+  every pin bump; it is offered upstream once the owner agrees.
+- **1M most likely needs YaRN on Gufo**, at factor 4, which Gufo has not measured on any model.
+  If the 1M needle fails, the context drops to what passes and the chat role's cap with it,
+  which is an owner decision.
+- **P2 is real engine work.** If it does not hold Gufo's quality bar, the fallback is P1 with a
+  smaller per-session context or fewer sessions (G0 measures which shapes load), or images off (leaving `--mmproj` out; the projector's subfolder keeps Gufo from finding it on its own).
+- **Cache lending is off with our GTT.** Checkpoints are copies, so the cache costs its full
+  size. Raising the GTT is a host step the PWA cannot do; G0 reports it to the owner as a gap
+  rather than working around it.
+- **Pre-1.0 churn and carried patches.** Gufo ships often and may break flags in a minor
+  release, and every pin bump rebases four patches. We pin a commit; the CI apply check, the
+  render golden file and the switch's smoke test catch a break before the owner sees it.
+- **ROCm on this box.** G0's `gufo diagnose` and the G6 soak are the checks, and the llama.cpp
+  engine is one switch away.
+- **Per-role slot pinning** goes away on this engine; it is a cache strategy that Gufo's own
+  cache replaces.
+- **Video input is lost.** Our llama.cpp engine serves Qwen4 short clips natively (`_qwen4` sets
+  `supports_video`, a 13 s clip served on the box on 2026-12-16); Gufo's Qwen4 takes text and
+  images only. The gufo entry sets `supports_video=False`, so clips fall back to the
+  frame-caption path (`NATIVE_VIDEO_PLAN.md`), and the owner weighs this in G6.
+
+## 7. Not in this plan
+
+Flash-Next on Gufo, Gufo's other services (speech, image, embeddings, reranking), two machines
+over USB4, text LoRA adapters, and K/V types below q8_0. Each is a later decision once
+Qwen4 runs well here.
