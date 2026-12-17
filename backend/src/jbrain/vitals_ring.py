@@ -174,12 +174,14 @@ def _speeds(
     decode: Callable[[], dict[str, float] | None] | None,
 ) -> tuple[float | None, dict[str, float] | None]:
     rate, speeds = _meter_now(prefill), _meter_now(decode)
-    return (
-        round(rate, 1) if isinstance(rate, int | float) else None,
-        {m: round(v, 1) for m, v in speeds.items()}
-        if isinstance(speeds, dict) and speeds
-        else None,
+    # Shaped here, outside the meter's guard, so only numbers pass: a bad value raising on
+    # the record line would take the sampler down with it.
+    kept = (
+        {str(m): round(float(v), 1) for m, v in speeds.items() if isinstance(v, int | float)}
+        if isinstance(speeds, dict)
+        else {}
     )
+    return round(rate, 1) if isinstance(rate, int | float) else None, kept or None
 
 
 async def sample_loop(

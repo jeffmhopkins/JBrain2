@@ -504,7 +504,15 @@ function VitalsPlot({
           </button>
         ))}
       </div>
-      {lead !== null && <SpeedRow model={lead} />}
+      {lead !== null && (
+        // The medians are of finished calls: a lead whose only call is still writing has none,
+        // so the row reads the busiest model that has them.
+        <SpeedRow
+          model={
+            lead.calls > 0 ? lead : (speed?.models.find((m) => m.local && m.calls > 0) ?? lead)
+          }
+        />
+      )}
       <p className="vitals-note">
         {range.live
           ? "One-second samples. "

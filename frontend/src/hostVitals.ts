@@ -456,7 +456,6 @@ function loadFromFrame(value: unknown): ModelLoad | null {
   };
 }
 
-/** A tokens/sec figure, or null for anything that is not a positive finite number. */
 /** A model → speed map off the wire, keeping only real speeds; null when none is left. */
 function speeds(value: unknown): Record<string, number> | null {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
@@ -468,6 +467,7 @@ function speeds(value: unknown): Record<string, number> | null {
   return Object.keys(kept).length > 0 ? kept : null;
 }
 
+/** A tokens/sec figure, or null for anything that is not a positive finite number. */
 function rate(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }
