@@ -313,9 +313,15 @@ def validate(args: Sequence[str], *, gufo: bool = False) -> list[str]:
             cleaned.append(token)
             expect_value = False
             continue
+        if expect_value:
+            # A flag that takes a value followed by another flag: the engine would refuse the
+            # argv and the model would not start.
+            raise LaunchFlagError(f"{flag} needs a value")
         if token not in allowed:
             raise LaunchFlagError(f"flag {token!r} is not settable; allowed: {sorted(allowed)}")
         cleaned.append(token)
         flag = token
         expect_value = token != "--swa-full"  # the only boolean flag on the list
+    if expect_value:
+        raise LaunchFlagError(f"{flag} needs a value")
     return cleaned

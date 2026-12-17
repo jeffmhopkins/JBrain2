@@ -1537,7 +1537,7 @@ def load_footprint_gb(
 
     Kept distinct from `footprint_gb` because the two answer different questions, but note the
     difference is now much smaller than the old code assumed — and pointed the other way."""
-    served_window = model.context_window if window is None else window
+    served_window = model.default_window if window is None else window
     n_slots = _slots_or_default(model, slots)
     total = (
         resident_weights_gb(model, None)

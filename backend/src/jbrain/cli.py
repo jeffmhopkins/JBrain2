@@ -370,6 +370,18 @@ async def _local_llm_smoketest(engine: str = "standard") -> int:
         if (model := local_catalog.get_by_served(served)) is not None
     }
 
+    # And the K/V type, which prices a Gufo pool; `kv_type` ignores anything the entry does not
+    # offer, so a hand-edited line cannot move the price off the catalog's figures.
+    local_catalog.set_kv_type_selection(
+        {
+            model.id: kind
+            for served, kind in llama_swap_config.served_kv_types_from_config(
+                settings.local_models_dir, active
+            ).items()
+            if (model := local_catalog.get_by_served(served)) is not None
+        }
+    )
+
     async def _windows() -> dict[str, int]:
         return {mid: _pool_cells.get(mid, shape[0]) for mid, shape in _by_id.items()}
 

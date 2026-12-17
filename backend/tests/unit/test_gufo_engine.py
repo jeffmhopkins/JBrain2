@@ -317,3 +317,31 @@ def test_a_dangling_link_is_a_missing_shard(tmp_path: Path) -> None:
     assert llama_swap_config.unresolved_ids(str(tmp_path), _manifest()) == (
         local_catalog.GUFO_QWEN4_ID,
     )
+
+
+def test_a_db_less_reader_prices_the_kv_type_the_config_serves(tmp_path: Path) -> None:
+    """The update smoketest has no database: it reads the type back off the rendered line."""
+    _lay_down(tmp_path)
+    gufo = _gufo()
+    llama_swap_config.write(
+        str(tmp_path), _manifest(), engine=engines.GUFO, kv_types={gufo.id: "f16"}
+    )
+    assert llama_swap_config.served_kv_types_from_config(str(tmp_path), engines.GUFO) == {
+        gufo.served_model: "f16"
+    }
+
+
+def test_an_unsized_load_footprint_prices_the_pool_default() -> None:
+    gufo = _gufo()
+    assert local_catalog.load_footprint_gb(gufo) == local_catalog.load_footprint_gb(
+        gufo, gufo.default_window
+    )
+
+
+@pytest.mark.parametrize("gufo", [True, False])
+def test_a_flag_left_without_its_value_is_refused(gufo: bool) -> None:
+    flag = "--max-pending" if gufo else "-ub"
+    other = ["--speculative", "mtp"] if gufo else ["--swa-full"]
+    for args in ([flag], [flag, *other]):
+        with pytest.raises(launch_flags.LaunchFlagError):
+            launch_flags.validate(args, gufo=gufo)

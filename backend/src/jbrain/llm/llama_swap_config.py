@@ -1000,6 +1000,18 @@ def served_pool_cells_from_config(
     return cells
 
 
+def served_kv_types_from_config(root: str, engine: engines.Engine) -> dict[str, str]:
+    """The `--kv-type` each model in `engine`'s rendered config is served with, keyed by served
+    name — for a caller with no database (the update smoketest) to price the pool at the type
+    actually served rather than the catalog default, which at f16 is ~20 GiB light on Gufo's
+    2M pool. Best-effort: unreadable -> empty."""
+    out: dict[str, str] = {}
+    for name, flags in _served_commands(root, engine).items():
+        if "--kv-type" in flags and flags.index("--kv-type") + 1 < len(flags):
+            out[name] = flags[flags.index("--kv-type") + 1]
+    return out
+
+
 def _served_commands(root: str, engine: engines.Engine) -> dict[str, list[str]]:
     """Each served model's command tokens from `engine`'s rendered config; empty on any read
     or parse failure."""
