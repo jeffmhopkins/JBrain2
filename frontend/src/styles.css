@@ -30114,6 +30114,53 @@ button.task-band:active {
   color: var(--danger-text);
 }
 
+/* Who set the call going, when not the owner's own app: in the warning tone, because a call
+   he did not make is the thing he is checking for. */
+.vc-what .kind.via {
+  color: var(--warn);
+  border-color: currentColor;
+}
+
+/* One line of what a running call is writing, newest words at the right edge. The text is
+   held to the end of the box, so it runs off the left, faded rather than cut. */
+.vc-live {
+  display: flex;
+  justify-content: flex-end;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  margin-top: 2px;
+  mask-image: linear-gradient(to right, transparent, #000 2.5em);
+}
+
+.vc-live > span {
+  flex: none;
+}
+
+.vc-live > span::after {
+  content: "";
+  display: inline-block;
+  width: 0.45em;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--text-3);
+  animation: vc-caret 1s steps(2, start) infinite;
+}
+
+@keyframes vc-caret {
+  to {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vc-live > span::after {
+    animation: none;
+  }
+}
+
 .vc-where {
   font-size: var(--fs-secondary);
   white-space: nowrap;

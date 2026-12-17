@@ -572,6 +572,7 @@ class _Live:
         if isinstance(part, TextChunk | ReasoningChunk | ToolCallChunk):
             self._chars += len(part.text)
             self.call.progress(self._chars // 4)
+            self.call.wrote(part.text)
 
 
 class LlmRouter:

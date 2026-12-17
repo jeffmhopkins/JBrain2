@@ -298,6 +298,8 @@ export interface ModelCallGroup {
   who: string;
   label: string;
   model: string;
+  /** Who set the work going when it was not the owner's own app ("debug token"), else "". */
+  via: string;
   /** On the box's GPU, or a cloud model the trace never sees. */
   local: boolean;
   calls: number;
@@ -337,11 +339,16 @@ export interface ModelCall {
   ref: string;
   /** Why it ran, in the owner's words. */
   purpose: string;
+  /** Who set it going when it was not the owner's own app ("debug token"), else "". */
+  via: string;
   input_tokens: number | null;
   cached_tokens: number | null;
   output_tokens: number | null;
   /** A running call's output so far, estimated from what has streamed. */
   live_tokens: number | null;
+  /** The newest of what a running call is writing (answer, thinking or a tool call's
+   *  arguments), about a line's worth; null once it settles or before its first word. */
+  live_text: string | null;
   /** When the model started answering; before it, the call was reading its prompt. */
   first_token_ms: number | null;
   prefill_tps: number | null;
