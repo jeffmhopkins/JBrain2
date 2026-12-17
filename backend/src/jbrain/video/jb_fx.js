@@ -1406,8 +1406,10 @@
       inOut(tl, L.el, L.start, dur, [{ autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0 }, "power3.out"],
         [{ autoAlpha: 1, y: 0 }, { autoAlpha: 0, y: -12 }, "power2.in"], 0.4, 0.3);
       // `kinetic` animates each line's words or letters in as it comes on (lyrics passes it).
-      if (opt(o, "kinetic", null)) {
-        kinetic(L.el.children[0], tl, { style: o.kinetic, start: L.start, on: opt(o, "on", null) });
+      // Only on lines built here: a page's own line may hold markup that splitting flattens.
+      if (opt(o, "kinetic", null) && lines[i] && lines[i].text !== undefined) {
+        kinetic(L.el.children[0], tl, { style: o.kinetic, start: L.start, on: opt(o, "on", null),
+          until: L.start + dur });
       }
     }
     return list;
@@ -1896,12 +1898,13 @@
       return e && (e.tagName === "IMG" ? e : e.querySelector && e.querySelector("img"));
     }).filter(Boolean);
     if (!imgs.length) throw new Error("JBFX.montage: no img among the pictures given");
-    var box = d.createElement("div"), on = opt(o, "on", "beat");
+    var box = d.createElement("div"), on = o && o.on === null ? null : opt(o, "on", "beat");
     box.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;display:grid;" +
       "grid-template-columns:repeat(" + g[0] + ",1fr);grid-template-rows:repeat(" + g[1] +
       ",1fr);gap:" + opt(o, "gap", 6) + "px;background:" + opt(o, "color", "#000000") +
       ";visibility:hidden;z-index:" + opt(o, "z", 50);
-    var beats = on ? grid(on, 1, start - 1e-6, start + dur, tl) : [], cells = [];
+    // No cell pops in as the grid goes; cells past the last beat come on with it.
+    var beats = on ? grid(on, 1, start - 1e-6, start + dur - 0.4, tl) : [], cells = [];
     for (var i = 0; i < n; i++) {
       var cell = d.createElement("div"), im = d.createElement("img");
       cell.style.cssText = "position:relative;overflow:hidden;visibility:hidden";
@@ -1910,7 +1913,7 @@
       cell.appendChild(im);
       box.appendChild(cell);
       cells.push(cell);
-      var at = beats[i] !== undefined ? beats[i] : start;
+      var at = beats.length ? beats[Math.min(i, beats.length - 1)] : start;
       tw(tl, cell, { autoAlpha: 0, scale: 1.15 }, { autoAlpha: 1, scale: 1 }, 0.35, at, "power3.out");
       tw(tl, im, { scale: 1.04 }, { scale: 1.14 }, dur, start, "none");
     }
@@ -2010,7 +2013,9 @@
     e.appendChild(line);
     if (root.SplitText) {
       line.textContent = text;
-      var st = new root.SplitText(line, { type: "words,chars" });
+      // Words alone when words are wanted: char divs inside a word can drop out of a
+      // background-clip:text fill (karaoke's sweep).
+      var st = new root.SplitText(line, { type: by === "words" ? "words" : "words,chars" });
       return by === "words" ? st.words : st.chars;
     }
     var words = text.split(/\s+/).filter(Boolean);
@@ -2063,31 +2068,34 @@
   // Text that animates in letter by letter (or word by word), out again after `dur` if given.
   function kinetic(target, tl, o) {
     var e = el(target), st = KINETIC[opt(o, "style", "pop")] || KINETIC.pop, start = opt(o, "start", 0);
-    var parts = split(e, opt(o, "by", st[5]));
-    var gap = opt(o, "stagger", st[4]);
-    // The turning styles need depth, or a rotation about x or y only squashes.
-    if ("rotationX" in st[0] || "rotationY" in st[0]) e.style.perspective = "700px";
-    var to = { duration: st[3], ease: st[2], stagger: gap, transformOrigin: "50% 70%" };
-    var on = opt(o, "on", null), beats = on ? grid(on, 1, start - 1e-6, Infinity, tl) : null;
-    if (beats && beats.length >= parts.length) {
-      // One part a beat (or bar), from the first one at or after start: a word on each kick.
-      gap = beats.length > 1 ? beats[1] - beats[0] : gap;
-      for (var p = 0; p < parts.length; p++) {
-        tw(tl, parts[p], st[0], Object.assign({ transformOrigin: "50% 70%" }, st[1]), st[3],
-          beats[p], st[2]);
-      }
+    var hold = opt(o, "dur", 0), on = opt(o, "on", null);
+    // On the beat it is a word a beat, whatever the style: letters a beat would take a line
+    // longer than it is on screen.
+    var parts = split(e, on ? "words" : opt(o, "by", st[5])), gap = opt(o, "stagger", st[4]);
+    var until = opt(o, "until", hold > 0 ? start + hold : Infinity);
+    var beats = on ? grid(on, 1, start - 1e-6, until - 0.3, tl) : [];
+    // The turning styles need depth on each part, or a rotation about x or y only squashes.
+    var deep = "rotationX" in st[0] || "rotationY" in st[0] ? { transformPerspective: 700 } : {};
+    var from = Object.assign({ transformOrigin: "50% 70%" }, deep, st[0]);
+    var to = Object.assign({ transformOrigin: "50% 70%" }, deep, st[1]);
+    var at = parts.map(function (_, i) {
+      return beats.length >= parts.length ? beats[i] : start + i * gap;
+    });
+    if (beats.length >= parts.length) {
+      // One word a beat (or bar), from the first one at or after start: a word on each kick.
+      for (var p = 0; p < parts.length; p++) tw(tl, parts[p], from, to, st[3], at[p], st[2]);
     } else {
-      tl.fromTo(parts, st[0], Object.assign(to, st[1]), start);
+      tl.fromTo(parts, from, Object.assign({ duration: st[3], ease: st[2], stagger: gap }, to),
+        start);
     }
     if (st[6]) {
       drawLoop(tl, function (t) {
         for (var i = 0; i < parts.length; i++) {
-          var b = st[6] * (1 - ease((t - start - i * gap) / st[3], "out"));
+          var b = st[6] * (1 - ease((t - at[i]) / st[3], "out"));
           filt(parts[i], "kinetic", b > 0.01 ? "blur(" + b.toFixed(2) + "px)" : "");
         }
       });
     }
-    var hold = opt(o, "dur", 0);
     if (hold > 0) tw(tl, e, { autoAlpha: 1 }, { autoAlpha: 0 }, 0.5, start + hold - 0.5, "power2.in", false);
     return parts;
   }
@@ -2116,11 +2124,13 @@
     words.forEach(function (w) {
       w.style.webkitBackgroundClip = w.style.backgroundClip = "text";
       w.style.webkitTextFillColor = "transparent";
+      // A caption's shadow would paint over the clipped fill.
+      w.style.textShadow = "none";
     });
     drawLoop(tl, function (t) {
       for (var i = 0; i < words.length; i++) {
-        var a = at[i], b = at[i + 1] !== undefined ? at[i + 1] : a + opt(o, "last", 0.6);
-        var u = a === undefined ? 0 : clamp((t - a) / Math.max(0.05, b - a), 0, 1), pc = u * 100;
+        var a = at[i], b = at[i + 1] != null ? at[i + 1] : a + opt(o, "last", 0.6);
+        var u = a == null ? 0 : clamp((t - a) / Math.max(0.05, b - a), 0, 1), pc = u * 100;
         words[i].style.backgroundImage = "linear-gradient(90deg, " + hl + " " + pc.toFixed(1) +
           "%, " + base + " " + pc.toFixed(1) + "%)";
       }

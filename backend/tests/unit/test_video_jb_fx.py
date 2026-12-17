@@ -1163,14 +1163,18 @@ const kin = makeTl(12), title = makeEl("one two three", "t");
 const parts = JBFX.kinetic(title, kin, {style: "stomp", start: 1, on: "beat"});
 const flip = makeTl(12), card = makeEl("turn me", "c");
 JBFX.kinetic(card, flip, {style: "flip"});
+const lt = makeTl(12), ln = makeEl("far too many words for two beats here", "x");
+JBFX.kinetic(ln, lt, {style: "stomp", start: 1, on: "beat", until: 2.5});
 const kar = makeTl(8), lyric = makeEl("sing it", "l");
 const words = JBFX.karaoke(lyric, kar, {style: "sweep", times: [1, 2], last: 1});
 function fill(t) { kar.seek(t); return words.map((w) => w.style.backgroundImage); }
-const caps = makeTl(12);
-const lines = JBFX.captions(caps, [{text: "hey now", start: 2, dur: 3}], {kinetic: "drop"});
+const caps = makeTl(12), own = makeEl("", "own");
+const lines = JBFX.captions(caps, [{text: "hey now", start: 2, dur: 3}, {el: own, start: 6,
+  dur: 2}], {kinetic: "drop"});
 console.log(JSON.stringify({
   stomp: kin.tweens.map((x) => [x[2], x[0].scale, x[1].scale]), n: parts.length,
-  depth: card.style.perspective, flip: flip.tweens.map((x) => [x[0].rotationY, x[1].stagger]),
+  flip: flip.tweens.map((x) => [x[0].rotationY, x[0].transformPerspective, x[1].stagger]),
+  long: lt.tweens.map((x) => [x[2], x[1].stagger]),
   fills: [0.5, 1.5, 2.5, 9].map(fill), clip: words[0].style.backgroundClip,
   caps: caps.tweens.filter((x) => x[0].yPercent !== undefined).map((x) => [x[2], x[0].yPercent]),
 }));
@@ -1179,8 +1183,9 @@ console.log(JSON.stringify({
     )
     # Without a track the beat grid is 120 BPM: one word on each half second from 1 s.
     assert got["stomp"] == [[1, 2.6, 1], [1.5, 2.6, 1], [2, 2.6, 1]] and got["n"] == 3
-    assert got["depth"] == "700px"
-    assert got["flip"] == [[90, 0.06]]
+    assert got["flip"] == [[90, 700, 0.06]]
+    # Seven words cannot land a beat each before the line goes: they stagger in instead.
+    assert got["long"] == [[1, 0.12]]
     g = "linear-gradient(90deg, #ffd84a {0}%, #ffffff {0}%)"
     assert got["fills"] == [
         [g.format("0.0"), g.format("0.0")],
@@ -1236,3 +1241,24 @@ def test_the_mirror_looks_are_listed() -> None:
     src = (Path(ad.__file__).parent / "jb_gl.js").read_text()
     for name in ("mirror", "mirrorV", "quad"):
         assert re.search(rf"^    {name}: \[\"style\"", src, re.M), name
+
+
+@needs_node
+def test_a_montage_with_more_cells_than_beats_fills_in_order(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const box = makeEl("", "p"), im = makeEl("", "img");
+im.tagName = "IMG";
+im.src = "a.png";
+box.querySelector = () => im;
+const pop = (tl) => tl.tweens.filter((x) => x[0].scale === 1.15).map((x) => x[2]);
+const bars = makeTl(12), flat = makeTl(12);
+JBFX.montage(bars, [box], {layout: "2x2", start: 0, dur: 4, on: "bar"});
+JBFX.montage(flat, [box], {layout: "split", start: 3, dur: 2, on: null});
+console.log(JSON.stringify({bars: pop(bars), flat: pop(flat)}));
+""",
+        with_track=False,
+    )
+    # Bars at 0 and 2 s (120 BPM): cells past the last bar come on with it, never before.
+    assert got == {"bars": [0, 2, 2, 2], "flat": [3, 3]}
