@@ -2207,10 +2207,12 @@ async def queue_local_install(
         requested.append(model_id)
         await store.set_llm_local_provision_requested(ctx, requested)
     # Disjoint-set guard: an id can't be queued for both install and uninstall, or
-    # the sync's set algebra is ambiguous. Strip it from the remove queue here.
+    # the sync's set algebra is ambiguous. Strip it from the remove queue here, with the base
+    # it serves files from, which the sync would keep anyway.
     removing = await store.llm_local_remove_requested(ctx)
-    if model_id in removing:
-        await store.set_llm_local_remove_requested(ctx, [r for r in removing if r != model_id])
+    staying = {model_id, model.weights_from}
+    if staying & set(removing):
+        await store.set_llm_local_remove_requested(ctx, [r for r in removing if r not in staying])
     return await _snapshot(settings, store, ctx, gateway)
 
 
@@ -2285,7 +2287,11 @@ async def cancel_local_uninstall(
     queue (a concurrent update may have just removed and cleared it) — returns the
     current snapshot rather than 404 so the drawer always reconciles."""
     ctx = ctx_for(principal)
-    removing = [r for r in await store.llm_local_remove_requested(ctx) if r != model_id]
+    # A model that stays keeps the base it serves files from, so that base's queued removal
+    # goes too rather than being silently undone by the sync.
+    model = local_catalog.get(model_id)
+    staying = {model_id, model.weights_from if model else ""}
+    removing = [r for r in await store.llm_local_remove_requested(ctx) if r not in staying]
     await store.set_llm_local_remove_requested(ctx, removing)
     return await _snapshot(settings, store, ctx, gateway)
 

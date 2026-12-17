@@ -1167,6 +1167,21 @@ def test_uninstall_of_a_base_is_refused_while_its_linked_entry_stays() -> None:
     # Once the Gufo entry is itself queued for removal, the base can go with it.
     assert c.post(f"/api/settings/llm/local-models/{gufo}/uninstall").status_code == 200
     assert c.post(f"/api/settings/llm/local-models/{base}/uninstall").status_code == 200
+    # Cancelling the Gufo entry's removal keeps its base too.
+    c.delete(f"/api/settings/llm/local-models/{gufo}/uninstall")
+    assert store.values["llm_local_remove_requested"] == []
+
+
+def test_install_of_a_linked_entry_cancels_its_base_s_removal(tmp_path: Any) -> None:
+    gufo, base = "qwen4-35b-a3b-q8e-gufo", "qwen4-35b-a3b-q8e"
+    settings = _cloud_settings(
+        local_llm_enabled=True, local_models=[base], local_models_dir=str(tmp_path)
+    )
+    c, store = _authed_client(settings)
+    assert c.post(f"/api/settings/llm/local-models/{base}/uninstall").status_code == 200
+    resp = c.post(f"/api/settings/llm/local-models/{gufo}/install")
+    assert resp.status_code == 200, resp.text
+    assert store.values["llm_local_remove_requested"] == []
 
 
 def test_uninstall_404_unknown_and_409_unprovisioned_or_hosting_off() -> None:
