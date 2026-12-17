@@ -592,6 +592,140 @@
     return true;
   }
 
+  // ---- depth parallax: a still picture as 2.5D, its depth map giving each pixel a layer
+
+  // Parallax occlusion: the camera's offset moves each layer by (depth - focus), and a march
+  // from the nearest layer to the farthest finds the first one the ray meets, so the near
+  // things cover what is behind them instead of smearing across it. The depth map shares the
+  // picture's box (the build made it from the same pixels), so one box serves both.
+  var DEPTH_SRC = [
+    "precision highp float;",
+    "varying vec2 v_uv;",
+    "uniform sampler2D u_img, u_dep;",
+    "uniform vec4 u_box, u_clip;",
+    "uniform vec2 u_size, u_off;",
+    "uniform float u_zoom, u_focus, u_radial;",
+    // A positive spread pulls the near layers' samples inward, so near things grow faster than
+    // far ones, as they do when a camera moves in.
+    "vec2 shift(vec2 q, float h) { return q + (h - u_focus) * (u_off - (q - 0.5) * u_radial); }",
+    "void main() {",
+    "  vec2 p = vec2(v_uv.x, 1.0 - v_uv.y) * u_size;",
+    "  vec2 q = (p - u_box.xy) / u_box.zw;",
+    "  if (p.x < u_clip.x || p.y < u_clip.y || p.x > u_clip.z || p.y > u_clip.w ||",
+    "      q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) { gl_FragColor = vec4(0.0); return; }",
+    "  q = (q - 0.5) / u_zoom + 0.5;",
+    "  vec2 c = shift(q, 1.0), last = c;",
+    "  float lastGap = texture2D(u_dep, c).r - 1.0;",
+    "  for (int i = 1; i <= 32; i++) {",
+    "    float h = 1.0 - float(i) / 32.0;",
+    "    c = shift(q, h);",
+    "    float gap = texture2D(u_dep, c).r - h;",
+    "    if (gap >= 0.0) {",
+    // Between the last layer the ray passed and this one, where the surface crossed.
+    "      float w = gap / max(gap - lastGap, 1e-4);",
+    "      c = mix(c, last, clamp(w, 0.0, 1.0));",
+    "      break;",
+    "    }",
+    "    last = c; lastGap = gap;",
+    "  }",
+    "  gl_FragColor = vec4(texture2D(u_img, clamp(c, 0.0, 1.0)).rgb, 1.0);",
+    "}",
+  ].join("\n");
+
+  // Each move is the camera at eased progress u: [offset x, offset y, radial spread, zoom],
+  // the offsets in parts of the picture per unit of depth away from the focus.
+  var MOVES = {
+    dolly: function (u, a) { return [0, 0, 3 * a * u, 1 + 1.5 * a * u]; },
+    pan: function (u, a) { return [a * (2 * u - 1), 0, 0, 1]; },
+    rise: function (u, a) { return [0, a * (1 - 2 * u), 0, 1]; },
+    orbit: function (u, a) {
+      return [a * Math.cos(2 * Math.PI * u), 0.6 * a * Math.sin(2 * Math.PI * u), 0, 1];
+    },
+  };
+
+  // The map the build made for a picture marked data-depth: the hidden img it added with the
+  // same path, which the renderer has loaded with the page.
+  function depthMap(p) {
+    var path = p.getAttribute && p.getAttribute("data-depth");
+    if (!path || !root.document) return null;
+    var maps = root.document.querySelectorAll("img[data-depth-map]");
+    for (var i = 0; i < maps.length; i++) {
+      if (maps[i].getAttribute("data-depth-map") === path) return maps[i];
+    }
+    return null;
+  }
+
+  // Moves the camera through each target shot's picture in 2.5D. Targets are shots, like
+  // shaderLook's, whose picture is marked data-depth (a data-shots list marked data-depth
+  // marks all of its pictures); a slides list item moves over its own time on screen.
+  // Without a depth map (the build could not make one) or WebGL, the shot plays flat and this
+  // returns false. One canvas look per shot: a shaderLook on the same shot would fight it.
+  function depthParallax(target, tl, o) {
+    var name = U.opt(o, "move", "dolly"), move = MOVES[name];
+    var amt = U.opt(o, "amount", 0.04), focus = U.opt(o, "focus", 0.5), ok = false;
+    var list = typeof target === "string" ? root.document.querySelectorAll(target) : target;
+    var items = list && typeof list.length === "number" && !list.tagName
+      ? Array.prototype.slice.call(list) : [list];
+    if (!move) return false;
+    // Overscale so the largest shift of any layer never reaches past the picture's edge: the
+    // whole path's largest, so the zoom does not breathe as the camera moves.
+    var reach = 0;
+    for (var k = 0; k <= 32; k++) {
+      var m = move(k / 32, amt);
+      reach = Math.max(reach, Math.hypot(m[0], m[1]) + 0.71 * Math.abs(m[2]));
+    }
+    var s = reach * Math.max(focus, 1 - focus), guard = 1 / Math.max(1 - 2 * s, 0.2);
+    items.forEach(function (it, i) {
+      var e = it && it.el ? it.el : U.el(it), p = e && pictureOf(e);
+      if (!e || p === e || p.tagName !== "IMG" || !p.parentNode) return;
+      var map = depthMap(p);
+      var sf = map && surface(p.parentNode, [p]), prog = sf && compile(sf, "depth", DEPTH_SRC);
+      if (!prog) return;
+      ok = true;
+      var given = it && it.el && typeof it.start === "number";
+      var start = given ? it.start : U.opt(o, "start", 0);
+      // Like slides' Ken Burns: a shot is on screen until the next one's cut has finished.
+      var next = items[i + 1], over = next && typeof next.transition === "number"
+        ? next.transition : 0;
+      var dur = given ? it.dur + over : U.opt(o, "dur", null);
+      FX.drawLoop(tl, function (t) {
+        var span = dur || Math.max(tl.duration() - start, 0.001);
+        var u = Math.min(Math.max((t - start) / span, 0), 1);
+        u = 0.5 - 0.5 * Math.cos(Math.PI * u);
+        var off = e.style.visibility === "hidden" || e.style.opacity === "0";
+        if (off || !drawDepth(sf, prog, p, map, move(u, amt), guard, focus)) hide(sf);
+      });
+    });
+    return ok;
+  }
+
+  function drawDepth(sf, prog, p, map, m, guard, focus) {
+    var gl = sf.gl;
+    if (!natural(p) || !natural(map)) return false;
+    show(sf);
+    fit(sf);
+    gl.viewport(0, 0, sf.cv.width, sf.cv.height);
+    gl.useProgram(prog);
+    if (!texture(sf, p, 0) || !texture(sf, map, 1)) return false;
+    var f = place(sf, p, null), L = function (n) {
+      return gl.getUniformLocation(prog, n);
+    };
+    gl.uniform1i(L("u_img"), 0);
+    gl.uniform1i(L("u_dep"), 1);
+    gl.uniform4fv(L("u_box"), f.box);
+    gl.uniform4fv(L("u_clip"), f.clip);
+    gl.uniform2f(L("u_size"), sf.cv.width, sf.cv.height);
+    gl.uniform2f(L("u_off"), m[0], m[1]);
+    gl.uniform1f(L("u_radial"), m[2]);
+    gl.uniform1f(L("u_zoom"), guard * m[3]);
+    gl.uniform1f(L("u_focus"), focus);
+    gl.bindBuffer(gl.ARRAY_BUFFER, sf.buf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return true;
+  }
+
   // ---- the catalog (generated from gl-transitions.json; see the header)
 
   var GLT = {
@@ -655,6 +789,8 @@
   FX.glCut = glCut;
   FX.shaderLook = shaderLook;
   FX.shaderLooks = Object.keys(LOOKS);
+  FX.depthParallax = depthParallax;
+  FX.depthMoves = Object.keys(MOVES);
   // Name -> rough ms per 1080p frame on SwiftShader, for choosing and for check_video.
   FX.glTransitions = Object.keys(GLT).reduce(function (m, k) {
     m[k] = GLT[k].ms;

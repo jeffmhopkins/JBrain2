@@ -1185,7 +1185,9 @@ services:
   # VLM-only OCR. It holds NO owner data and reasons about nothing but pixels, so it sits on
   # `internal`. The engine LAZY-loads on first call and idle-unloads (server.py), so an idle
   # box pays only the ~150-200 MB process baseline, not the loaded sessions — mem_limit caps
-  # a burst. CPU-only (onnxruntime), no GPU.
+  # a burst. CPU-only (onnxruntime), no GPU. It also makes the depth maps for the video
+  # helpers' parallax (Depth Anything V2 Small, ~350 MB resident while loaded), still under
+  # the 1 GB cap.
   rapidocr:
     logging: *logbound
     image: jbrain2-rapidocr:local

@@ -35,6 +35,17 @@ ADD --checksum=sha256:8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2
     https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx \
     /app/models/face_detection_yunet.onnx
 
+# Depth Anything V2 Small (Apache-2.0), the depth model behind /depth and the video
+# helpers' 2.5D parallax. Pinned to one Hugging Face revision and its checksum, so a moved
+# file fails the build instead of shipping a different net.
+ADD --checksum=sha256:afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c \
+    https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model.onnx \
+    /app/models/depth_anything_v2_small.onnx
+
+# OpenCV decodes up to 2^30 pixels by default, ~3 GB for one small, highly compressed PNG;
+# 50 MP is past any real photo and keeps a decode bomb under the container's memory cap.
+ENV OPENCV_IO_MAX_IMAGE_PIXELS=50000000
+
 WORKDIR /app
 COPY deploy/rapidocr/server.py ./server.py
 

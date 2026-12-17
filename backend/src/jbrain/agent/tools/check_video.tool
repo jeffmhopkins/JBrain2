@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 15
+version: 16
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -128,6 +128,13 @@ their own:
   "mirror" (left onto right), "mirrorV" (top onto bottom), "quad" (both).
   `shots` is a shot holding a picture (not a bare img), a list or a selector ("#shots > *");
   one look per shot; a hidden shot costs nothing; looks drop during a "gl:" cut;
+- 2.5D depth: mark a picture `<img src="assets/p1.png" data-depth>` (or the data-shots
+  element, for all of its shots) and the build makes it a depth map; then
+  `depthParallax(shots, tl, {move: "dolly"|"pan"|"rise"|"orbit", amount: 0.04, focus: 0.5,
+  start, dur})` moves a camera through it, near things sliding over far ones. `focus` (0 far
+  to 1 near) is the depth that stays still; a slides list item moves over its own time on
+  screen. Stills only, not clips; up to 12 pictures a video; a picture the build could not map
+  plays flat. It is the shot's one canvas look, so no shaderLook on the same shot;
 - audio-reactive: `react(el, tl, {prop: "scale"|"brightness"|"glow"|"opacity"|"blur", band:
   "bass"|"mid"|"high"|"level", amount})`, `spectrum(ctx, t, {style: "bars"|"ring"|"wave",
   colors, gain, floor})`, `oscilloscope` ("wave" or "lissajous"), `waveform`, `meter`,

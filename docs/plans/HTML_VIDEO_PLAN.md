@@ -630,3 +630,20 @@ frames caught repeating) go through `nudge` and `filt`, so they add to a shake, 
 react. `montage` lays copies of several pictures in a split, 3-column, 2x2 or 3x3 grid over the
 frame for a stretch such as a chorus, a cell popping in on each beat, while the shots underneath
 keep their own moves. Mirror, vertical mirror and quad join `shaderLook`'s style looks.
+
+**Depth parallax (2026-12-17).** A picture marked `data-depth` (or a `data-shots` element so
+marked, for all its shots) gets a depth map at build time: `build_project` sends it to the
+OCR sidecar's `/depth` route, which runs Depth Anything V2 Small (Apache-2.0, ~99 MB ONNX
+pinned by checksum in `Dockerfile.rapidocr`, lazy-loaded and idle-unloaded like the OCR and
+face nets, ~0.3-1 s a picture on CPU). The map lands at `assets/_depth/<name>.png`, a folder
+no manifest name can reach, with a hidden `<img>` at the end of the body so the renderer waits
+for it; the api caches maps by content so a check, a render and a full-quality re-render make
+each one once. At most 12 a page. `JBFX.depthParallax(shots, tl, {move, amount, focus})` then
+marches the depth map per pixel (parallax occlusion, 32 layers) so near things slide over far
+ones as a dolly, pan, rise or orbit moves the camera, overscaled by the path's largest shift so
+no edge shows. The sidecar grows the near side of each edge a few pixels and softens it, so
+the stretch lands on the background rather than tearing a figure's outline. Any failure on
+the way (no sidecar, no model, a non-image) leaves the picture flat rather than failing the
+render; the first failure stops the rest, and the whole step has a 90 s deadline, because the
+render holds the renderer while it waits. Only manifest pictures of at most 25 MB are sent, and
+the sidecar caps a decode at 50 MP.

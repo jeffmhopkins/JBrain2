@@ -1262,3 +1262,74 @@ console.log(JSON.stringify({bars: pop(bars), flat: pop(flat)}));
     )
     # Bars at 0 and 2 s (120 BPM): cells past the last bar come on with it, never before.
     assert got == {"bars": [0, 2, 2, 2], "flat": [3, 3]}
+
+
+@needs_node
+def test_depth_parallax_moves_the_camera_from_t_and_plays_flat_without_a_map(
+    tmp_path: Path,
+) -> None:
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + """
+const map = {tagName: "IMG", complete: true, naturalWidth: 768, naturalHeight: 432,
+  getAttribute: () => "assets/_depth/p1.png.png"};
+document.querySelectorAll = (sel) => (sel === "img[data-depth-map]" ? [map] : []);
+const tl = makeTl(4), a = shot("a"), b = shot("b"), c = shot("c");
+a.querySelector().getAttribute = (k) => (k === "data-depth" ? "assets/_depth/p1.png.png" : null);
+b.querySelector().getAttribute = (k) => (k === "data-depth" ? "assets/_depth/gone.png" : null);
+c.querySelector().getAttribute = () => null;
+const pan = JBFX.depthParallax([{el: a, start: 1, dur: 1.2, transition: 0.5},
+  {el: b, start: 2.2, dur: 1.8, transition: 0.8}], tl, {move: "pan", amount: 0.05});
+const noMap = JBFX.depthParallax(b, tl, {});
+const unmarked = JBFX.depthParallax(c, tl, {});
+const odd = JBFX.depthParallax(a, tl, {move: "spin"});
+function at(t) {
+  glLog.length = 0;
+  tl.seek(t);
+  const off = glLog.find((x) => x[0] === "uniform2f" && x[1] === "u_off");
+  const zoom = glLog.find((x) => x[0] === "uniform1f" && x[1] === "u_zoom");
+  return JSON.stringify([+off[2].toFixed(4), +zoom[2].toFixed(4)]);
+}
+const first = at(2);
+for (const t of [3.9, 0.2, 1.5]) at(t);
+// A dolly spreads the layers apart as it goes in: positive, so near things grow.
+function dolly() {
+  const d = shot("d"), tl2 = makeTl(2);
+  d.querySelector().getAttribute = a.querySelector().getAttribute;
+  JBFX.depthParallax(d, tl2, {move: "dolly", amount: 0.04});
+  glLog.length = 0;
+  tl2.seek(2);
+  return glLog.find((x) => x[0] === "uniform1f" && x[1] === "u_radial")[2];
+}
+console.log(JSON.stringify({pan, noMap, unmarked, odd, same: first === at(2),
+  path: [0, 1, 2, 3, 4].map((t) => JSON.parse(at(t))), moves: JBFX.depthMoves,
+  dolly: dolly()}));
+""",
+        with_track=False,
+    )
+    assert got["pan"] is True
+    assert [got["noMap"], got["unmarked"], got["odd"]] == [False, False, False]
+    assert got["same"]
+    # Held at the start before the shot's window, eased across its 2 s (its own 1.2 s and the
+    # next shot's 0.8 s cut), held at the end after; the zoom stays put so the frame never
+    # breathes, overscaled by 1 / (1 - 2 x 0.05 x 0.5) so no shift reaches an edge.
+    assert got["path"] == [
+        [-0.05, 1.053],
+        [-0.05, 1.053],
+        [0.0, 1.053],
+        [0.05, 1.053],
+        [0.05, 1.053],
+    ]
+    assert set(got["moves"]) == {"dolly", "pan", "rise", "orbit"}
+    assert got["dolly"] == 0.12
+
+
+@needs_node
+def test_depth_parallax_plays_flat_without_webgl(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        "console.log(JSON.stringify(JBFX.depthParallax(makeEl('', 'a'), makeTl(4), {})));",
+        with_track=False,
+    )
+    assert got is False
