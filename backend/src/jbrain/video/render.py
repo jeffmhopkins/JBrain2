@@ -123,7 +123,9 @@ _DURATION = (
 # An element listing pictures by asset name, `data-shots="p1.png p2.png"`, filled with one
 # full-frame shot per name at build time, so a slideshow is one line in the page, not a
 # hand-copied block per picture.
-_SHOTS = re.compile(r"""(<[A-Za-z][\w-]*\b[^>]*?\sdata-shots=(["'])(.*?)\2[^>]*>)""", re.DOTALL)
+_SHOTS = re.compile(
+    r"""(<[A-Za-z][\w-]*\b[^>]*?\sdata-shots\s*=\s*(["'])(.*?)\2[^>]*>)""", re.DOTALL
+)
 _SHOT = (
     '<div class="jbfx-shot" style="position:absolute;inset:0;overflow:hidden">'
     '<img src="assets/{name}" alt="" style="width:100%;height:100%;object-fit:cover;'
@@ -194,7 +196,13 @@ def expand_shots(html: str, manifest: dict[str, Any] | None) -> str:
             )
         return match.group(1) + "".join(_SHOT.format(name=n) for n in names)
 
-    return _SHOTS.sub(fill, html)
+    out, n = _SHOTS.subn(fill, html)
+    if n < html.count("data-shots"):
+        raise VideoProjectError(
+            'a data-shots list must be written data-shots="p1.png p2.png", in quotes, on the'
+            " element that holds the shots"
+        )
+    return out
 
 
 def _helper() -> bytes:

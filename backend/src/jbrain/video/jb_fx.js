@@ -676,7 +676,9 @@
     for (var p = e; p && p.getAttribute; p = p.parentNode) {
       if (p.hasAttribute && p.hasAttribute("data-composition-id")) return null;
       var st = p.getAttribute("data-start"), du = p.getAttribute("data-duration");
-      if (st !== null && du !== null && st !== "" && du !== "") return [+st, +du];
+      if (st !== null && du !== null && st !== "" && du !== "" && isFinite(+st) && isFinite(+du)) {
+        return [+st, +du];
+      }
     }
     return null;
   }
@@ -1130,11 +1132,16 @@
   function shots(items, o, tl) {
     if (!Array.isArray(items)) {
       var box = el(items);
-      items = box && box.children ? Array.prototype.slice.call(box.children) : [];
+      // A selector that misses would otherwise render a silent black video.
+      if (!box || !box.children || !box.children.length) {
+        throw new Error("slides: no shots in " + items);
+      }
+      items = Array.prototype.slice.call(box.children);
     }
     var cuts = opt(o, "cuts", []);
     var list = items.map(function (it, i) {
       var given = it && typeof it === "object" && "el" in it, c = cuts[i] || {};
+      if (typeof c === "number") c = { start: c };
       var s = given ? { el: el(it.el), start: it.start, dur: it.dur, cut: it.transition }
         : { el: el(it) };
       if (s.start === undefined) s.start = c.start;
@@ -1186,6 +1193,7 @@
       var pic = (e.querySelector && e.querySelector("img,video,canvas")) || e;
       s.transition = d;
       s.fx = {};
+      s.pic = pic;
       if (opt(o, "kenBurns", true)) {
         var r = rng(seed * 977 + i), px = (r() - 0.5) * 3, py = (r() - 0.5) * 2;
         var lo = { scale: 1.04, x: 0, y: 0 };
@@ -1272,7 +1280,7 @@
   };
 
   function cutFx(list, j, t, seed) {
-    var s = list[j], nx = list[j + 1], W = frameSize()[0], f = "", mask = "";
+    var s = list[j], nx = list[j + 1], W = frameSize()[0], f = "", mask = "", melt = "";
     var roles = [[j ? s.kind : "", j ? (t - s.start) / s.transition : 9, 1],
       [nx ? nx.kind : "", nx ? (t - nx.start) / nx.transition : 9, 0]];
     for (var q = 0; q < 2; q++) {
@@ -1285,9 +1293,10 @@
       } else if (kind === "dissolve" && inn && on) {
         f = fx(u);
       } else if (kind === "morph" && on) {
-        // Both shots melt as they cross, worst mid-cut, so one seems to turn into the other.
+        // Both shots melt as they cross, worst mid-cut, so one seems to turn into the other. On
+        // the picture, whose Ken Burns scale (1.04) covers the 2% the warp pulls in at the edges.
         var mk = Math.sin(Math.PI * u);
-        if (mk > 0.01) f = fx(mk * W * 0.06);
+        if (mk > 0.01) melt = fx(mk * W * 0.04);
       } else if (kind === "whip" && on) {
         var bl = Math.pow(Math.sin(Math.PI * u), 4);
         if (bl > 0.01) f = fx(bl * W * 0.03);
@@ -1305,7 +1314,8 @@
     }
     if ("iris" in s.fx) s.el.style.maskImage = s.el.style.webkitMaskImage = mask;
     var fx = s.fx;
-    if (fx.glitch || fx.whip || fx.dissolve || fx.zoom || fx.morph) filt(s.el, "cut", f);
+    if (fx.glitch || fx.whip || fx.dissolve || fx.zoom) filt(s.el, "cut", f);
+    if (fx.morph) filt(s.pic, "melt", melt);
   }
 
   // Fades a full-frame layer in over the last `duration` s (and out of `in` s at the start).
@@ -1415,13 +1425,22 @@
 
   // The song's sung lines as captions, each on when it is sung and off when the next begins
   // (or `hold` s after its last word): the lyric check's timing, not times typed in.
+  // Sections are the song's own tags ("Chorus 2"), so "chorus" matches any chorus.
+  function sectionIn(name, want) {
+    var n = String(name || "").toLowerCase();
+    for (var i = 0; i < want.length; i++) {
+      if (n.indexOf(String(want[i]).toLowerCase()) === 0) return true;
+    }
+    return false;
+  }
+
   function lyrics(tl, o) {
     var A = track(), sung = (A && A.lyrics) || [], lead = opt(o, "lead", 0.15);
     var hold = opt(o, "hold", 1.5), want = opt(o, "sections", null);
     var lines = [];
     for (var i = 0; i < sung.length; i++) {
       var L = sung[i];
-      if (want && want.indexOf(L.section) < 0) continue;
+      if (want && !sectionIn(L.section, want)) continue;
       var at = Math.max(0, L.start - lead);
       lines.push({ text: L.text, start: at, dur: L.end - at + hold });
     }

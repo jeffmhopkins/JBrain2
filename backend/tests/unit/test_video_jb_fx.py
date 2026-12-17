@@ -832,12 +832,15 @@ def test_slides_takes_a_container_of_shots_timed_by_cuts(tmp_path: Path) -> None
 const tl = makeTl(8), box = makeEl("", "shots");
 for (const id of ["a", "b", "c"]) box.appendChild(makeEl("", id));
 const p = JBFX.slides(tl, box, {to: 8, kenBurns: false,
-  cuts: [{start: 0}, {start: 2, transition: "flash"}, {start: 5}]});
-console.log(JSON.stringify(p.map((s) => [s.el.id, s.start, s.dur, s.kind])));
+  cuts: [0, {start: 2, transition: "flash"}, 5]});
+let missed = "";
+try { JBFX.slides(makeTl(8), makeEl("", "empty")); } catch (e) { missed = e.message; }
+console.log(JSON.stringify({p: p.map((s) => [s.el.id, s.start, s.dur, s.kind]), missed}));
 """,
         with_track=False,
     )
-    assert got == [["a", 0, 2, "crossfade"], ["b", 2, 3, "flash"], ["c", 5, 3, "crossfade"]]
+    assert got["p"] == [["a", 0, 2, "crossfade"], ["b", 2, 3, "flash"], ["c", 5, 3, "crossfade"]]
+    assert got["missed"].startswith("slides: no shots")
 
 
 @needs_node
@@ -866,7 +869,7 @@ def test_lyrics_are_captions_timed_from_the_sung_lines(tmp_path: Path) -> None:
         tmp_path,
         """
 JBAudio.lyrics = [{text: "Neon rain", section: "verse", start: 1, end: 2.5},
-  {text: "More than human", section: "chorus", start: 3, end: 5}];
+  {text: "More than human", section: "Chorus 2", start: 3, end: 5}];
 const tl = makeTl(8);
 const all = JBFX.lyrics(tl), chorus = JBFX.lyrics(makeTl(8), {sections: ["chorus"]});
 console.log(JSON.stringify({all: all.map((l) => [l.el.children[0].textContent, l.start, l.dur]),

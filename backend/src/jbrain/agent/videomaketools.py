@@ -241,7 +241,7 @@ def _findings(report: dict[str, object]) -> tuple[int, int, list[str]]:
     found = [f for f in listed if isinstance(f, dict)] if isinstance(listed, list) else []
     errors = [f for f in found if str(f.get("severity", "error")) == "error"]
     warnings = [f for f in found if f not in errors]
-    advisory = [f for f in warnings if f.get("code") in _ADVISORY]
+    advisory = [f for f in warnings if isinstance(f.get("code"), str) and f["code"] in _ADVISORY]
     shown = [f for f in warnings if f not in advisory]
     lines = []
     for finding in (errors + shown)[:_MAX_FINDINGS]:
