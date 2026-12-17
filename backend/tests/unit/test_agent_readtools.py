@@ -1546,7 +1546,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "generate_image.tool": (
             "generate_image",
             6,
-            "fb98ea1da539aeca60a2ffde1e49e4f97d9508abb0da525d8918de0aaf9aaf79",
+            "8980bc965aaf97f104ba9c6c57a3ad1703e87d45fb22c0f2727d55107266ac92",
         ),
         # v3: `seconds`, and loops cut clear of the track's intro and ending (owner, 2026-12-14).
         "make_loop.tool": (
@@ -1579,7 +1579,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "edit_image.tool": (
             "edit_image",
             6,
-            "719ffd641edffe0bbfa58bb80b7fc7cead3354e06f2857e97cbf23b917257d29",
+            "13e9396f990b2512c55472bfb2966117283db9540dd560d7bd5156999c35b8dd",
         ),
         "transcribe.tool": (
             "transcribe",

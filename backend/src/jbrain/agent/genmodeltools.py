@@ -51,10 +51,10 @@ NOTES: dict[str, str] = {
     GEN_HD_MODEL: (
         "FLUX.2 [klein] 9B, the larger klein: a 9B transformer with a Qwen3-8B text encoder, "
         "the same prose prompting and 4 steps, finer detail, faces and prompt following than "
-        "the 4B, run quantized (GGUF Q6_K). About twice as slow and heavier: use it for a scene "
-        "with four or more characters, a close-up where a face must read well, a second try at "
-        "a picture the 4B got wrong, or when the owner asks for high-def; not for portraits in "
-        "bulk. Non-commercial license."
+        "the 4B, run quantized (GGUF Q6_K). Slower and heavier: use it for a scene with four or "
+        "more characters, a single close-up where a face must read well, a second try at a "
+        "picture the 4B got wrong (and the rest of that set), or when the owner asks for "
+        "high-def; not for avatars in batches. Non-commercial license."
     ),
     EDIT_HD_MODEL: "The FLUX.2 [klein] 9B weights through the same reference-latent edit graph.",
     MUSIC_MODEL: (

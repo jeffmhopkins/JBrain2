@@ -10,7 +10,7 @@ params:
   properties:
     prompt:
       type: string
-      description: "The change to make, said plainly, plus what to keep (e.g. \"add dark aviator sunglasses to the man, keep his face, hair and the background unchanged\")."
+      description: "The change to make, said plainly, plus what to keep; for the next frame of a picture set, describe the whole new frame instead, with the cast line, who stands where, and what to keep (e.g. \"add dark aviator sunglasses to the man, keep his face, hair and the background unchanged\")."
     resolution:
       type: string
       description: "REQUIRED. tiny (~0.26 MP), small (~0.6 MP), medium (~1 MP, usual) or large (~1.6 MP). The result keeps the source's aspect ratio at that pixel count."
@@ -27,7 +27,7 @@ params:
       description: "Up to 2 more images (chat image ids or attachment ids) to draw from: a style to match, an object or outfit to put in, a second character to add (optional)."
     model:
       type: string
-      description: "standard (default, fast: FLUX.2 klein 4B) or hd (klein 9B: finer detail, faces and prompt following, about twice as slow and heavier). Pick hd yourself, unasked, for a scene with four or more characters, a close-up where a face must read well, or a second try at a picture the standard model got wrong; otherwise standard, which also suits quick looks and portraits in bulk."
+      description: "standard (default, fast: FLUX.2 klein 4B) or hd (klein 9B: finer detail, faces and prompt following, slower and heavier). Pick hd yourself, unasked, for a scene with four or more characters, a single close-up where a face must read well, or a second try at a picture the standard model got wrong, and for every picture of a set once one of them needs it; otherwise standard, which also suits quick looks and avatars in batches. Model and resolution are separate choices: hd at tiny or small is fine."
     seed:
       type: integer
       description: Reuse a seed to vary an edit while keeping its look (optional).
@@ -60,4 +60,4 @@ changes. For a label or caption on a picture, generated or attached, put the tex
 on a `canvas` page (`jbrain-image:<id>`, an attached photo by its full id) instead.
 
 If the box is short on memory the tool refuses with the numbers and nothing is unloaded:
-tell the owner and offer a smaller resolution (or the standard model after hd). The result's `image_id` can be edited again.
+tell the owner and offer a smaller resolution (or the standard model after hd). An hd render you chose yourself that is refused for memory, or a 9B that is not installed, is redone with the standard model at once; say so. The result's `image_id` can be edited again.
