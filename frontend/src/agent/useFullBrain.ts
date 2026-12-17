@@ -573,9 +573,11 @@ export function useFullBrain(
   // streaming side by side each meter their own context. A chat's entry is dropped when
   // it is reopened idle, so its persisted fill shows instead of a stale live figure.
   const [usageBySession, setUsageBySession] = useState<Record<string, ContextUsage>>({});
-  // This chat's per-slot fill seen live, laid over the session's stored map; cleared with
-  // `usage` when the open chat changes.
-  const [liveSlots, setLiveSlots] = useState<Record<string, SlotFill>>({});
+  // Each chat's per-slot fill seen live, laid over that session's stored map; keyed by
+  // session for the same reason as usage, and dropped with it when the chat reopens idle.
+  const [liveSlotsBySession, setLiveSlotsBySession] = useState<
+    Record<string, Record<string, SlotFill>>
+  >({});
   // The agent.turn model's total window, learned from the capabilities probe (and
   // refreshed by each live usage event). It lets the meter render a near-empty bar in
   // a fresh chat — the window is known before the first turn even though the fill isn't.
@@ -814,9 +816,11 @@ export function useFullBrain(
       const { [activeId]: _old, ...rest } = prev;
       return rest;
     });
-    // Kept as-is when already empty: a fresh `{}` would re-render on every pass of this
-    // effect even with nothing to clear.
-    setLiveSlots((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+    setLiveSlotsBySession((prev) => {
+      if (!(activeId in prev)) return prev;
+      const { [activeId]: _old, ...rest } = prev;
+      return rest;
+    });
     getTranscript(activeId)
       .then((turns) => {
         if (!stale) setSessionMessages(activeId, () => turns.map(fromTurn));
@@ -1008,6 +1012,12 @@ export function useFullBrain(
         releaseTurn(turnSessionId, turn);
         throw new AttachmentUploadError();
       }
+      // Stop tapped while the files uploaded: nothing reached /chat, so the send is
+      // handed back whole (false keeps the composer's text) rather than shown as Stopped.
+      if (turn.controller.signal.aborted) {
+        releaseTurn(turnSessionId, turn);
+        return false;
+      }
     }
     const attachmentIds = attachments.map((a) => a.id);
     const history = messages.map((m) => ({ role: m.role, content: historyContent(m) }));
@@ -1173,28 +1183,24 @@ export function useFullBrain(
         // Keep the seed window current with what the model actually ran against, so a
         // later fresh chat meters against the live figure rather than the probe's.
         setWindowHint(event.context_window);
-        // A turn still streaming into a chat the owner left must not file its slots under
-        // the chat now on screen (the stored map of that one shows through instead).
         const slot = event.slot;
-        if (slot && activeRef.current?.id === turnSessionId) {
-          setLiveSlots((prev) => ({
+        if (slot) {
+          const fill: SlotFill = {
+            used: event.input_tokens + event.output_tokens,
+            window: event.context_window,
+          };
+          setLiveSlotsBySession((prev) => ({
             ...prev,
-            [slot]: {
-              used: event.input_tokens + event.output_tokens,
-              window: event.context_window,
-            },
+            [turnSessionId]: { ...prev[turnSessionId], [slot]: fill },
           }));
         }
       } else {
-        if (
-          event.type === "subagent_usage" &&
-          event.used >= researchPeak &&
-          activeRef.current?.id === turnSessionId
-        ) {
+        if (event.type === "subagent_usage" && event.used >= researchPeak) {
           researchPeak = event.used;
-          setLiveSlots((prev) => ({
+          const fill: SlotFill = { used: event.used, window: event.context_window };
+          setLiveSlotsBySession((prev) => ({
             ...prev,
-            research: { used: event.used, window: event.context_window },
+            [turnSessionId]: { ...prev[turnSessionId], research: fill },
           }));
         }
         // Weigh generated text for the top bar's rate — the owner's own answer, thinking and
@@ -1564,8 +1570,13 @@ export function useFullBrain(
       const { [id]: _gone, ...rest } = prev;
       return rest;
     });
-    // Don't leave the picker's activity glyph pointing at a chat that no longer exists.
-    setLiveTurnIds((prev) => (prev.includes(id) ? prev.filter((t) => t !== id) : prev));
+    // A turn still streaming into the deleted chat is ended, not left running into nothing
+    // while holding one of the concurrent-turn slots; its finally releases the claim.
+    const turn = turnsRef.current.get(id);
+    if (turn) {
+      if (turn.runId) void cancelChatRun(turn.runId).catch(() => {});
+      turn.controller.abort();
+    }
     if (active?.id === id) setActive(null);
   }
 
@@ -1614,7 +1625,13 @@ export function useFullBrain(
   // no stored fill falls through to the near-empty fresh-chat bar.
   const headline: ContextUsage | null = usage ?? restored ?? freshSeed;
   const displayUsage: ContextUsage | null = headline
-    ? { ...headline, slots: { ...(active?.context_slots ?? {}), ...liveSlots } }
+    ? {
+        ...headline,
+        slots: {
+          ...(active?.context_slots ?? {}),
+          ...(activeId !== null ? liveSlotsBySession[activeId] : undefined),
+        },
+      }
     : null;
 
   // The active chat's model pick (or null for the default route); scoped to the open

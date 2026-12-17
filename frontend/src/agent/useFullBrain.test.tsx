@@ -675,6 +675,101 @@ describe("useFullBrain — several chats stream at once", () => {
     expect(result.current.messages.at(-1)?.text).toBe("working on A — done");
   });
 
+  it("keeps each live chat's meter and slots its own", async () => {
+    const gates = new Map<string, () => void>();
+    async function* chat(body: ChatRequest): AsyncGenerator<ChatEvent> {
+      const tokens = body.session_id === "A" ? 1000 : 50;
+      yield { type: "run", run_id: `run-${body.session_id}` };
+      yield {
+        type: "usage",
+        input_tokens: tokens,
+        output_tokens: 0,
+        context_window: 262144,
+        slot: "chat",
+      };
+      await new Promise<void>((r) => gates.set(body.session_id, r));
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const d = deps({ chat });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("a");
+    });
+    await waitFor(() => expect(result.current.usage?.used).toBe(1000));
+
+    act(() => result.current.open(session({ id: "B", title: "B" })));
+    await waitFor(() => expect(result.current.active?.id).toBe("B"));
+    await act(async () => {
+      await result.current.send("b");
+    });
+    await waitFor(() => expect(result.current.usage?.used).toBe(50));
+    expect(result.current.usage?.slots?.chat?.used).toBe(50);
+
+    // Back to A while both stream: A's figures, not B's.
+    act(() => result.current.open(session({ id: "A", title: "A" })));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    expect(result.current.usage?.used).toBe(1000);
+    expect(result.current.usage?.slots?.chat?.used).toBe(1000);
+    await act(async () => {
+      gates.get("A")?.();
+      gates.get("B")?.();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(result.current.activeTurns).toEqual([]));
+  });
+
+  it("hands a send back whole when Stop lands while its files upload", async () => {
+    let finishUpload: () => void = () => {};
+    const chat = vi.fn(async function* (): AsyncGenerator<ChatEvent> {});
+    const d = deps({
+      chat,
+      uploadChatAttachment: vi.fn(async (_s, f: File) => {
+        await new Promise<void>((r) => {
+          finishUpload = r;
+        });
+        return { id: `att-${f.name}`, filename: f.name, media_type: f.type, size_bytes: f.size };
+      }),
+    });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+
+    let sent: Promise<boolean> = Promise.resolve(true);
+    act(() => {
+      sent = result.current.send("with a file", {
+        files: [new File(["x"], "x.png", { type: "image/png" })],
+      });
+    });
+    await waitFor(() => expect(result.current.busy).toBe(true));
+    act(() => result.current.stop());
+    let started = true;
+    await act(async () => {
+      finishUpload();
+      started = await sent;
+    });
+    expect(started).toBe(false);
+    expect(chat).not.toHaveBeenCalled();
+    expect(result.current.messages).toHaveLength(0);
+    expect(result.current.busy).toBe(false);
+  });
+
+  it("ends a live turn when its chat is deleted, freeing its slot", async () => {
+    const { chat } = gatedChat();
+    const d = deps({ chat });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("doomed");
+    });
+    await waitFor(() => expect(result.current.activeTurns).toHaveLength(1));
+
+    await act(async () => {
+      await result.current.remove("A");
+    });
+    expect(d.cancelChatRun).toHaveBeenCalledWith("run-A");
+    await waitFor(() => expect(result.current.activeTurns).toEqual([]));
+  });
+
   it("refuses a fifth concurrent turn, matching the server's cap of four", async () => {
     const { chat } = gatedChat();
     const ids = ["A", "B", "C", "D", "E"];
