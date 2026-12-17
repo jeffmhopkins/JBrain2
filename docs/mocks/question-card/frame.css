@@ -1,0 +1,32 @@
+/* Mock frame only — the card styles live in each concept file. */
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #2a2b2f; }
+body { font-family: Inter, system-ui, sans-serif; padding: 20px; }
+.row { display: flex; gap: 20px; align-items: flex-start; }
+.col { display: flex; flex-direction: column; gap: 8px; }
+.cap { color: #c8c9cc; font: 600 12px Inter, sans-serif; letter-spacing: .02em; padding-left: 4px; }
+.cap span { color: #8a8d93; font-weight: 400; }
+.title { color: #f0f0f0; font: 700 17px Inter, sans-serif; margin: 0 0 4px 4px; }
+.sub { color: #a0a3a8; font: 400 12.5px Inter, sans-serif; margin: 0 0 14px 4px; max-width: 820px; line-height: 1.45; }
+.phone {
+  width: 392px; background: var(--bg); color: var(--text);
+  border-radius: 22px; overflow: hidden; display: flex; flex-direction: column;
+  font-size: var(--fs-chat);
+}
+.topbar { padding: 14px 16px 10px; font-weight: 700; font-size: calc(22px * var(--font-scale)); }
+.thread { padding: 0 12px 10px; display: flex; flex-direction: column; gap: 8px; }
+.img-tail { height: 58px; border: 1px solid var(--border); border-top: 0; border-radius: 0 0 var(--r-card) var(--r-card);
+  background: var(--surface); padding: 0 10px 8px; display: flex; flex-direction: column; justify-content: flex-end; }
+.img-tail i { display: block; height: 30px; border-radius: 0 0 12px 12px; background: linear-gradient(90deg,#16323a,#1f4c55 40%,#3a3242 80%,#55402e); }
+.img-tail small { color: var(--text-3); font-size: var(--fs-micro); margin-top: 4px; }
+.strip { align-self: flex-start; display: flex; gap: 14px; padding: 7px 14px; border: 1px solid var(--border);
+  border-radius: var(--r-pill); color: var(--text-2); font-size: var(--fs-micro); }
+.strip b { color: var(--text); font-weight: 600; }
+.composer { margin: 4px 8px 10px; border: 1px solid var(--border); border-radius: var(--r-box); background: var(--surface-composer); overflow: hidden; }
+.tabs { display: flex; border-bottom: 1px solid var(--border); }
+.tabs div { flex: 1; text-align: center; padding: 10px 0; font-size: var(--fs-secondary); color: var(--text-2); }
+.tabs div + div { border-left: 1px solid var(--border); }
+.tabs .on { background: var(--amber-tint); color: var(--text); font-weight: 600; }
+.carry { margin: 8px 10px 0; padding: 6px 9px; border-radius: 9px; background: var(--amber-tint); color: var(--warn-text); font-size: var(--fs-micro); }
+.carry b { font-weight: 650; }
+.ph { padding: 12px 14px 20px; color: var(--text-3); font-size: var(--fs-composer); }

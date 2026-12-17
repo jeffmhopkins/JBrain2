@@ -80,6 +80,13 @@ function oneLine(value: unknown): string {
  * that whole string into the note as the owner's own answer. The tool asks for commas and
  * the model writes what it writes; a top-level semicolon is never part of a name.
  *
+ * **And once a list uses a semicolon, the semicolon is THE separator.** A model that
+ * reaches for semicolons does it because its options are phrases with commas in them —
+ * "Both good, go ahead as-is; Re-roll A (darker face)" — and splitting those commas too
+ * offered "Both good" and "go ahead as-is" as two answers (owner, 2026-12-17). Mixed
+ * lists are not a thing a writer produces on purpose, so a top-level semicolon anywhere
+ * decides for the whole list.
+ *
  * **What this deliberately does NOT try to repair is a MALFORMED list** — an unclosed
  * paren swallows the separators after it and the tail parses as one candidate. Every
  * recovery available here (re-splitting on the raw commas, clamping the depth) invents
@@ -88,21 +95,25 @@ function oneLine(value: unknown): string {
  * honest side and the ESCAPE is what makes that survivable: every candidate row also
  * carries "Something else", which answers in words (§3b I6, R3f's review finding 4). */
 function splitCandidates(raw: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let current = "";
-  for (const ch of raw) {
-    if (ch === "(" || ch === "[") depth += 1;
-    else if (ch === ")" || ch === "]") depth = Math.max(0, depth - 1);
-    else if ((ch === "," || ch === ";") && depth === 0) {
-      parts.push(current);
-      current = "";
-      continue;
+  const separators = (sep: (ch: string) => boolean): string[] => {
+    const parts: string[] = [];
+    let depth = 0;
+    let current = "";
+    for (const ch of raw) {
+      if (ch === "(" || ch === "[") depth += 1;
+      else if (ch === ")" || ch === "]") depth = Math.max(0, depth - 1);
+      else if (depth === 0 && sep(ch)) {
+        parts.push(current);
+        current = "";
+        continue;
+      }
+      current += ch;
     }
-    current += ch;
-  }
-  parts.push(current);
-  return parts.map((p) => p.trim()).filter((p) => p !== "");
+    parts.push(current);
+    return parts.map((p) => p.trim()).filter((p) => p !== "");
+  };
+  const bySemicolon = separators((ch) => ch === ";");
+  return bySemicolon.length > 1 ? bySemicolon : separators((ch) => ch === ",");
 }
 
 /** The candidates of one question, as chips. Model-authored free text, so nothing here
@@ -138,10 +149,26 @@ export function markRecommended(candidates: AskCandidate[], pick: string): AskCa
   const want = pick.toLowerCase();
   if (!want) return candidates;
   return candidates.map((c) =>
-    c.label.toLowerCase() === want || c.value.toLowerCase() === want
+    c.label.toLowerCase() === want ||
+    c.value.toLowerCase() === want ||
+    (c.detail !== "" && `${c.label} (${c.detail})`.toLowerCase() === want)
       ? { ...c, recommended: true }
       : c,
   );
+}
+
+/** A row's candidates as the one string `parseCandidates` reads. The recorded ledger row
+ * always holds a string (`asktools._candidates` joins the tool's list on semicolons), but a
+ * step can carry the model's RAW arguments (see `askRow`), where `candidates` is the list
+ * the tool now asks for — joined the same way here so both read alike. */
+function candidatesText(value: unknown): string {
+  if (Array.isArray(value)) {
+    return value
+      .map((entry) => oneLine(entry).replaceAll(";", ","))
+      .filter((entry) => entry !== "")
+      .join("; ");
+  }
+  return oneLine(value);
 }
 
 /** One row of a `questions` array as a field bag.
@@ -189,7 +216,7 @@ export function askedQuestions(args: Record<string, unknown> | undefined): Asked
       question,
       blocks: oneLine(row.blocks),
       candidates: markRecommended(
-        parseCandidates(oneLine(row.candidates)),
+        parseCandidates(candidatesText(row.candidates)),
         oneLine(row.recommended),
       ),
     });

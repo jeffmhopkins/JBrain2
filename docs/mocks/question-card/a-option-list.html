@@ -1,0 +1,98 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../../frontend/src/styles/tokens.css"><link rel="stylesheet" href="frame.css"><style>
+.qa { border: 1px solid color-mix(in srgb, var(--amber) 30%, var(--border)); border-radius: var(--r-card);
+  background: var(--surface); box-shadow: var(--shadow-card); overflow: hidden; }
+.qa-head { display: flex; align-items: center; gap: 10px; padding: 11px 12px 10px; }
+.qa-mark { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--amber-tint);
+  color: var(--warn-text); display: grid; place-items: center; font-weight: 700; font-size: 13px; }
+.qa-hd { flex: 1; min-width: 0; }
+.qa-title { margin: 0; font-size: var(--fs-secondary); font-weight: 650; }
+.qa-sub { margin: 1px 0 0; font-size: var(--fs-micro); color: var(--text-2); }
+.qa-prog { display: flex; align-items: center; gap: 4px; font-size: var(--fs-micro); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.qa-prog i { width: 14px; height: 4px; border-radius: 2px; background: var(--border); }
+.qa-prog i.on { background: var(--amber); }
+.qa-prog span { margin-left: 4px; }
+.qa-q { padding: 10px 12px 12px; border-top: 1px solid var(--border); }
+.qa-qhead { display: flex; gap: 9px; }
+.qa-n { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; border: 1px solid var(--border);
+  color: var(--text-2); font-size: 10px; font-weight: 650; display: grid; place-items: center; }
+.qa-n.ok { background: var(--amber); border-color: var(--amber); color: var(--bg); }
+.qa-why { margin: 0 0 2px; font-size: var(--fs-micro); color: var(--text-2); }
+.qa-why b { font-weight: 600; color: var(--text-2); }
+.qa-text { margin: 0; font-size: var(--fs-note); font-weight: 600; line-height: 1.35; }
+.qa-list { margin: 9px 0 0 27px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.qa-opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 8px 11px;
+  border: 0; border-top: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+  font: inherit; text-align: left; }
+.qa-opt:first-child { border-top: 0; }
+.qa-radio { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--text-3); display: grid; place-items: center; }
+.qa-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.qa-name { font-size: var(--fs-secondary); font-weight: 500; }
+.qa-det { font-size: var(--fs-micro); color: var(--text-2); }
+.qa-rec { flex: none; font-size: 9.5px; font-weight: 600; letter-spacing: .03em; color: var(--steel-text);
+  padding: 2px 6px; border-radius: var(--r-pill); background: var(--steel-tint); }
+.qa-opt.picked { background: var(--amber-tint); }
+.qa-opt.picked .qa-radio { border-color: var(--amber); background: var(--amber); color: var(--bg); }
+.qa-opt.picked .qa-det { color: var(--text-2); }
+.qa-opt.else { color: var(--text-2); background: transparent; }
+.qa-opt.else .qa-radio { border: 0; color: var(--text-3); }
+/* spent */
+.qa.done { border-color: var(--border); }
+.qa-sum { display: flex; flex-direction: column; gap: 0; }
+.qa-srow { display: flex; gap: 9px; padding: 9px 12px; border-top: 1px solid var(--border); }
+.qa-sq { margin: 0; font-size: var(--fs-micro); color: var(--text-2); }
+.qa-sa { margin: 2px 0 0; font-size: var(--fs-secondary); font-weight: 600; }
+.qa-sa small { font-weight: 400; color: var(--text-2); }
+</style></head>
+<body><p class="title">A · Option list</p><p class="sub">Each question's answers become one grouped list with a radio: every option the same width, the detail in readable sans, the long ones never wrap into ragged chips. Numbered questions, a 1/2 progress bar in the header, and the redundant foot line folded into the header. After the send the card collapses to a two-line receipt.</p><div class="row"><div class="col"><div class="cap">Dark <span>· live, Q1 picked</span></div><div class="phone">
+  <div class="topbar">Replicant Sci-Fi Music Video</div>
+  <div class="thread"><div class="img-tail"><i></i><small>1024 × 576 · seed 731204 · flux2-klein-9b</small></div>
+    <div class="strip"><span><b>Thought</b> for 4m 54s</span><span><b>Worked</b> · 11 steps</span></div>
+    
+<section class="qa">
+  <header class="qa-head"><span class="qa-mark">?</span>
+    <div class="qa-hd"><p class="qa-title">2 questions before I go on</p><p class="qa-sub">Pick here, then send — answers ride with your message</p></div>
+    <div class="qa-prog"><i class="on"></i><i></i><span>1/2</span></div></header>
+  <div class="qa-q"><div class="qa-qhead"><span class="qa-n ok"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div>
+    <p class="qa-why">Holds <b>painting the ~10 frames in this look</b></p><p class="qa-text">Do these two concept frames lock as the look for the whole video, or should I re-roll one first?</p></div></div>
+    <div class="qa-list"><button class="qa-opt"><span class="qa-radio"></span><span class="qa-body"><span class="qa-name">Both good, go ahead as-is</span></span><span class="qa-rec">SUGGESTED</span></button><button class="qa-opt picked"><span class="qa-radio"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="qa-body"><span class="qa-name">Re-roll A</span><span class="qa-det">darker face, flare off the eyes</span></span></button><button class="qa-opt"><span class="qa-radio"></span><span class="qa-body"><span class="qa-name">Re-roll B</span><span class="qa-det">more magenta, drop the rooftop figure</span></span></button><button class="qa-opt"><span class="qa-radio"></span><span class="qa-body"><span class="qa-name">Re-roll both</span></span></button><button class="qa-opt else"><span class="qa-radio"><svg viewBox="0 0 16 16" width="13" height="13"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span><span class="qa-body"><span class="qa-name">Something else…</span></span></button></div></div>
+  <div class="qa-q"><div class="qa-qhead"><span class="qa-n">2</span><div>
+    <p class="qa-why">Holds <b>how long the finished video runs</b></p><p class="qa-text">The track is 140 s and its last sung line ends at 2:01, past the original 2-minute mark. Should the video run the track's full length?</p></div></div>
+    <div class="qa-list"><button class="qa-opt"><span class="qa-radio"></span><span class="qa-body"><span class="qa-name">Run the full 140 s</span><span class="qa-det">10 shots at 14 s, no line clipped</span></span><span class="qa-rec">SUGGESTED</span></button><button class="qa-opt"><span class="qa-radio"></span><span class="qa-body"><span class="qa-name">Hold 120 s</span><span class="qa-det">the closing line clips under the fade</span></span></button><button class="qa-opt else"><span class="qa-radio"><svg viewBox="0 0 16 16" width="13" height="13"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span><span class="qa-body"><span class="qa-name">Something else…</span></span></button></div></div>
+</section></div>
+  <div class="composer"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div>
+    <div class="carry"><b>1 of 2</b> answered — send when ready, or just reply</div><div class="ph">Ask the web, or work a problem…</div></div>
+</div></div><div class="col"><div class="cap">Light <span>· live, Q1 picked</span></div><div class="phone" data-theme="light">
+  <div class="topbar">Replicant Sci-Fi Music Video</div>
+  <div class="thread"><div class="img-tail"><i></i><small>1024 × 576 · seed 731204 · flux2-klein-9b</small></div>
+    <div class="strip"><span><b>Thought</b> for 4m 54s</span><span><b>Worked</b> · 11 steps</span></div>
+    
+<section class="qa">
+  <header class="qa-head"><span class="qa-mark">?</span>
+    <div class="qa-hd"><p class="qa-title">2 questions before I go on</p><p class="qa-sub">Pick here, then send — answers ride with your message</p></div>
+    <div class="qa-prog"><i class="on"></i><i></i><span>1/2</span></div></header>
+  <div class="qa-q"><div class="qa-qhead"><span class="qa-n ok"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div>
+    <p class="qa-why">Holds <b>painting the ~10 frames in this look</b></p><p class="qa-text">Do these two concept frames lock as the look for the whole video, or should I re-roll one first?</p></div></div>
+    <div class="qa-list"><button class="qa-opt"><span class="qa-radio"></span><span class="qa-body"><span class="qa-name">Both good, go ahead as-is</span></span><span class="qa-rec">SUGGESTED</span></button><button class="qa-opt picked"><span class="qa-radio"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="qa-body"><span class="qa-name">Re-roll A</span><span class="qa-det">darker face, flare off the eyes</span></span></button><button class="qa-opt"><span class="qa-radio"></span><span class="qa-body"><span class="qa-name">Re-roll B</span><span class="qa-det">more magenta, drop the rooftop figure</span></span></button><button class="qa-opt"><span class="qa-radio"></span><span class="qa-body"><span class="qa-name">Re-roll both</span></span></button><button class="qa-opt else"><span class="qa-radio"><svg viewBox="0 0 16 16" width="13" height="13"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span><span class="qa-body"><span class="qa-name">Something else…</span></span></button></div></div>
+  <div class="qa-q"><div class="qa-qhead"><span class="qa-n">2</span><div>
+    <p class="qa-why">Holds <b>how long the finished video runs</b></p><p class="qa-text">The track is 140 s and its last sung line ends at 2:01, past the original 2-minute mark. Should the video run the track's full length?</p></div></div>
+    <div class="qa-list"><button class="qa-opt"><span class="qa-radio"></span><span class="qa-body"><span class="qa-name">Run the full 140 s</span><span class="qa-det">10 shots at 14 s, no line clipped</span></span><span class="qa-rec">SUGGESTED</span></button><button class="qa-opt"><span class="qa-radio"></span><span class="qa-body"><span class="qa-name">Hold 120 s</span><span class="qa-det">the closing line clips under the fade</span></span></button><button class="qa-opt else"><span class="qa-radio"><svg viewBox="0 0 16 16" width="13" height="13"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></span><span class="qa-body"><span class="qa-name">Something else…</span></span></button></div></div>
+</section></div>
+  <div class="composer"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div>
+    <div class="carry"><b>1 of 2</b> answered — send when ready, or just reply</div><div class="ph">Ask the web, or work a problem…</div></div>
+</div></div><div class="col"><div class="cap">Dark <span>· after send</span></div><div class="phone">
+  <div class="topbar">Replicant Sci-Fi Music Video</div>
+  <div class="thread"><div class="img-tail"><i></i><small>1024 × 576 · seed 731204 · flux2-klein-9b</small></div>
+    <div class="strip"><span><b>Thought</b> for 4m 54s</span><span><b>Worked</b> · 11 steps</span></div>
+    
+<section class="qa done">
+  <header class="qa-head"><span class="qa-mark" style="background:var(--surface-2);color:var(--text-2)"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+    <div class="qa-hd"><p class="qa-title">2 questions · answered</p><p class="qa-sub">Sent with your reply at 6:24</p></div></header>
+  <div class="qa-sum">
+    <div class="qa-srow"><span class="qa-n">1</span><div><p class="qa-sq">Lock the two frames as the look?</p><p class="qa-sa">Re-roll A <small>· darker face, flare off the eyes</small></p></div></div>
+    <div class="qa-srow"><span class="qa-n">2</span><div><p class="qa-sq">Run the track's full length?</p><p class="qa-sa">Run the full 140 s</p></div></div>
+  </div>
+</section></div>
+  <div class="composer"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div>
+    <div class="ph">Ask the web, or work a problem…</div></div>
+</div></div></div></body></html>

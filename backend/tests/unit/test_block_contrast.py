@@ -107,9 +107,7 @@ def test_every_line_of_a_frozen_question_block_clears_the_floor() -> None:
     done = _declared(_block(src, ".fb-shell .fb-qblock-done {"), "background") or ground
     assert done is not None
     lines = {
-        "the header's count": _declared(
-            _block(src, ".fb-shell .fb-qblock-done .fb-qblock-head {"), "color"
-        ),
+        "the header's count": _declared(_block(src, ".fb-shell .fb-qblock-title {"), "color"),
         "the answer's own words": _declared(_block(src, ".fb-shell .fb-q-answered {"), "color"),
         "still open — not answered in your reply": _declared(
             _block(src, ".fb-shell .fb-q-open {"), "color"
@@ -123,23 +121,26 @@ def test_every_line_of_a_frozen_question_block_clears_the_floor() -> None:
             assert ratio >= FLOOR, f"{theme}: {what} is {ratio:.2f}:1, under {FLOOR}:1"
 
 
-def test_a_frozen_candidate_reads_better_than_it_did_dimmed() -> None:
-    """The chips are how "spent" is now said: the unpicked ones give up the raised fill and
-    drop to `--text-2` on the block's own ground, the picked one keeps its amber tint.
+def test_a_frozen_rows_answer_is_read_at_full_strength() -> None:
+    """A frozen row keeps only the option it was answered with (`QuestionBlock`), and that
+    option is a disabled button — which the global `button:disabled` dims to half opacity.
+    The question block's own rule has to undo that, or the one option left on a spent row,
+    its receipt, reads at half strength.
 
-    `--text-2` is DESIGN.md's certified body text and is asserted against the floor; the
-    detail line under it is `--text-3`, which is BELOW the floor app-wide and on a live
-    block too — a design-system call filed separately, and not something this wave's
-    rendering made worse. What is pinned here is that the label clears the floor and that
-    the row is not dimmed by opacity."""
+    Its label and its detail are asserted against the floor on the block's own ground. The
+    detail was `--text-3` mono, under the floor app-wide; the redesign moved it to
+    `--text-2` (owner's pick, `docs/mocks/question-card/`)."""
     src = _STYLES.read_text(encoding="utf-8")
     themes = _theme_tokens()
-    rule = _block(src, ".fb-shell .fb-qblock-done .fb-q-opt:not(.fb-q-picked) {")
-    assert _declared(rule, "opacity") is None
+    assert _declared(_block(src, ".fb-shell .fb-q-opt:disabled {"), "opacity") == "1"
     ground = _declared(_block(src, ".fb-shell .fb-qblock {"), "background")
     assert ground is not None
-    label = _declared(rule, "color")
-    assert label is not None
+    lines = {
+        "a frozen option's label": _declared(_block(src, ".fb-shell .fb-q-opt {"), "color"),
+        "its detail": _declared(_block(src, ".fb-shell .fb-q-opt-detail {"), "color"),
+    }
     for theme, tokens in themes.items():
-        ratio = _contrast(_colour(label, tokens), _colour(ground, tokens))
-        assert ratio >= FLOOR, f"{theme}: a spent candidate's label is {ratio:.2f}:1"
+        for what, declared in lines.items():
+            assert declared is not None, f"{what} declares no color"
+            ratio = _contrast(_colour(declared, tokens), _colour(ground, tokens))
+            assert ratio >= FLOOR, f"{theme}: {what} is {ratio:.2f}:1"

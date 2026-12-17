@@ -203,11 +203,58 @@ async def open_questions(
     return questions_from_args(newest.args) if newest is not None else []
 
 
-def _recommended(fields: Mapping[str, object]) -> str:
+def _candidates(value: object) -> str:
+    """The candidates as the ONE string the ledger and the PWA read.
+
+    The tool asks for a list (one entry per option) because a comma-separated string cannot
+    say where an option ends once the option is a phrase: "Both good, go ahead as-is" came
+    out as two tappable answers (owner, 2026-12-17). The stored shape stays a string so a
+    ledger row written before the list still reads, joined on the semicolon the PWA's
+    `splitCandidates` treats as THE separator whenever one is present. A semicolon inside
+    an entry would cut it in two there, so it is softened to a comma here. A model that
+    still sends the old string is cleaned and kept as it wrote it."""
+    if isinstance(value, list):
+        entries = (_clean(entry).replace(";", ",") for entry in value)
+        return "; ".join(entry for entry in entries if entry)
+    return _clean(value)
+
+
+def _split_candidates(text: str) -> list[str]:
+    """Top-level split, the PWA's `splitCandidates` rule: a separator inside parentheses
+    is the detail's own punctuation, and a semicolon anywhere at the top level is the only
+    separator for the whole list."""
+
+    def split(sep: str) -> list[str]:
+        parts: list[str] = []
+        depth = 0
+        current = ""
+        for ch in text:
+            if ch in "([":
+                depth += 1
+            elif ch in ")]":
+                depth = max(0, depth - 1)
+            elif depth == 0 and ch == sep:
+                parts.append(current)
+                current = ""
+                continue
+            current += ch
+        parts.append(current)
+        return [p.strip() for p in parts if p.strip()]
+
+    by_semicolon = split(";")
+    return by_semicolon if len(by_semicolon) > 1 else split(",")
+
+
+def _recommended(fields: Mapping[str, object], candidates: str) -> str:
     """The recommended candidate, kept only when it is one of the candidates: the card marks
-    an option, so a recommendation naming no option has nothing to mark."""
+    an option, so a recommendation naming no option has nothing to mark. It may name the
+    whole entry or just the name before its parenthetical, which is how the card labels
+    it."""
     pick = _clean(fields.get("recommended"))[:MAX_QUESTION_CHARS]
-    options = [c.strip().casefold() for c in _clean(fields.get("candidates")).split(",")]
+    options: set[str] = set()
+    for entry in _split_candidates(candidates):
+        options.add(entry.casefold())
+        options.add(entry.split("(", 1)[0].strip().casefold())
     return pick if pick and pick.casefold() in options else ""
 
 
@@ -228,6 +275,7 @@ def _asked(arguments: Mapping[str, object]) -> list[AskedQuestion]:
         question = _clean(fields.get("question"))[:MAX_QUESTION_CHARS]
         if not question:
             continue
+        candidates = _candidates(fields.get("candidates"))[:MAX_QUESTION_CHARS]
         asked.append(
             AskedQuestion(
                 # Random rather than positional: a REPLY turn asks again on the same
@@ -237,8 +285,8 @@ def _asked(arguments: Mapping[str, object]) -> list[AskedQuestion]:
                 id=f"q{uuid.uuid4().hex[:8]}",
                 question=question,
                 blocks=_clean(fields.get("blocks"))[:MAX_QUESTION_CHARS],
-                candidates=_clean(fields.get("candidates"))[:MAX_QUESTION_CHARS],
-                recommended=_recommended(fields),
+                candidates=candidates,
+                recommended=_recommended(fields, candidates),
             )
         )
     return _fit(asked)

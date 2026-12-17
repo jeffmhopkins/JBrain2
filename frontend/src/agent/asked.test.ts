@@ -110,6 +110,27 @@ describe("parseCandidates", () => {
     expect(out.map((c) => c.detail)).toEqual(["sister", "work"]);
   });
 
+  // The owner's screenshot (2026-12-17): options that are phrases carry their own commas,
+  // and splitting those offered "Both good" and "go ahead as-is" as two answers.
+  it("treats the semicolon as the only separator once a list uses one", () => {
+    const out = parseCandidates(
+      "Both good, go ahead as-is; Re-roll A (darker face, flare off the eyes); Re-roll both",
+    );
+    expect(out.map((c) => c.label)).toEqual([
+      "Both good, go ahead as-is",
+      "Re-roll A",
+      "Re-roll both",
+    ]);
+    expect(out[1]?.detail).toBe("darker face, flare off the eyes");
+  });
+
+  it("keeps splitting a plain comma list", () => {
+    expect(parseCandidates("Alice, Bob (work, 2 notes)").map((c) => c.label)).toEqual([
+      "Alice",
+      "Bob",
+    ]);
+  });
+
   // A malformed list is left alone on purpose: every repair available here invents
   // candidates the model never wrote ("4 notes" offered as a person), and a candidate the
   // owner taps becomes a sentence in his own note. The typed escape is what makes the
@@ -123,6 +144,22 @@ describe("parseCandidates", () => {
 });
 
 describe("askedQuestions", () => {
+  // The tool now takes `candidates` as a list; a step carrying the model's raw arguments
+  // holds that list, and it must read exactly like the joined ledger string.
+  it("reads a raw candidate list one option per entry", () => {
+    const [q] = askedQuestions({
+      questions: [
+        {
+          question: "Lock the look?",
+          candidates: ["Both good, go ahead as-is", "Re-roll A (darker face)"],
+          recommended: "Re-roll A (darker face)",
+        },
+      ],
+    });
+    expect(q?.candidates.map((c) => c.label)).toEqual(["Both good, go ahead as-is", "Re-roll A"]);
+    expect(q?.candidates.find((c) => c.recommended)?.label).toBe("Re-roll A");
+  });
+
   it("reads the set the ask recorded, in order", () => {
     const qs = askedQuestions(ARGS);
     expect(qs.map((q) => q.id)).toEqual(["qf2011e6f", "q38035b59"]);

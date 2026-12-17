@@ -1,6 +1,6 @@
 ---
 name: ask_owner
-version: 6
+version: 7
 permission: mutate
 side_effecting: true
 params:
@@ -30,15 +30,20 @@ params:
               to him beside the question. "who ran the 10k with you", "the dose on the
               second line" — not `resolve_entity("Dr. Chen")` and not `hasDose`.
           candidates:
-            type: string
+            type: array
+            maxItems: 6
+            items:
+              type: string
             description: >-
-              The candidates as a short comma-separated list, where the resolver handed
-              you any — "Sarah Whitfield (sister, 12 notes), Sarah Chen (work, 3
-              notes)". This is what lets Jeff answer with one tap instead of typing.
+              The options Jeff can tap, ONE ENTRY PER OPTION, where you have any —
+              ["Sarah Whitfield (sister, 12 notes)", "Sarah Chen (work, 3 notes)"]. A
+              short detail that tells options apart goes in parentheses after the name.
+              This is what lets Jeff answer with one tap instead of typing.
           recommended:
             type: string
             description: >-
-              The one candidate you would pick, copied exactly from `candidates`, when you
+              The one candidate you would pick, copied exactly from `candidates` (the
+              whole entry, or just its name before the parentheses), when you
               have a view. It is marked as recommended on his card. Leave it out when you
               have none.
         required: [question]
@@ -47,10 +52,10 @@ examples:
   - questions:
       - question: Which Sarah is this — your sister, or Sarah Chen from the running club?
         blocks: who the note's "with Sarah" resolves to
-        candidates: Sarah Whitfield (sister, 12 notes), Sarah Chen (running club, 3 notes)
+        candidates: ["Sarah Whitfield (sister, 12 notes)", "Sarah Chen (running club, 3 notes)"]
       - question: Is the dose on the second line 25 mg or 2.5 mg?
         blocks: the medication dose
-        candidates: ""
+        candidates: []
 ---
 Record what you cannot settle about this note for Jeff, and stop. Ask EVERYTHING you
 are stuck on in this one call — Jeff answers the whole set in one go, so three questions

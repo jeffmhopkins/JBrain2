@@ -1889,10 +1889,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "4a2ab32673d5f6c9dff8b7b9606b8b80843c4f0bc6c8b5cb580e302648615f23",
         ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
+        # v7: `candidates` is a list, one entry per option — a comma string split
+        # "Both good, go ahead as-is" into two answers.
         "ask_owner.tool": (
             "ask_owner",
-            6,
-            "8f8bf2931f5799253b08ccf7e2181efb0d0d4e95a0811d3b01791aa52c0c6581",
+            7,
+            "69ec1cf388ca73863b4e4693df65117ed747c4f41dfc37d7047e8bdaa6afb310",
         ),
         # Minecraft_Dave's tools (MINECRAFT_BEDROCK_PLAN.md §P1).
         # v2: an optional `item` and `count`, "I need 23 iron blocks" (§M24).

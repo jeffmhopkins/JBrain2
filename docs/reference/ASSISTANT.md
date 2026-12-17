@@ -640,7 +640,9 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
     intersects where `narrow_for_emr` subtracts, so the two commute.
   - **`ask_owner`** is "record everything you are stuck on, as one SET, and stop" (up to
     five questions, each with what it blocks and the resolver's candidates where it has
-    them). It writes its own ledger row and moves the conversation to `waiting_on_owner`
+    them — a LIST, one entry per option, since `ask_owner` v7: a comma string split an
+    option like "Both good, go ahead as-is" into two answers. The handler stores it joined
+    on semicolons, the separator the PWA's parser prefers whenever one is present). It writes its own ledger row and moves the conversation to `waiting_on_owner`
     in one transaction — the questions have to be durable the moment they are asked,
     because the owner can answer before the runner's post-turn record runs, and their ids
     live in that row's `args` because nothing else persists them — and it ends the turn
