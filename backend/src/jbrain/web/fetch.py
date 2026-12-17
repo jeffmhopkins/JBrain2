@@ -314,6 +314,10 @@ def _is_challenge_page(title: str, text: str) -> bool:
             or ("cloudflare" in b and "ray id" in b and ("blocked" in b or "unable to access" in b))
             or ("you have been blocked" in b and "why did this happen" in b)
             or ("verifying you are human" in b and "few seconds" in b)
+            # The AMS's wall: a ~100-word page titled "Verifying your connection" that read as
+            # a successful fetch, so the source was quietly dropped. Title and body both, as
+            # the phrase alone is ordinary English on a VPN or router help page.
+            or ("verifying your connection" in t and "verifying your connection" in b)
             or ("verify you are a human" in b and ("perimeterx" in b or "px-captcha" in b))
         ):
             return True

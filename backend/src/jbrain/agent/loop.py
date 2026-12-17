@@ -445,6 +445,11 @@ class ToolContext:
     # `browse_gate.repeat_refusal`: one browse per site per turn — seen live, a timeout
     # followed by a second full browse of the same site.
     browsed: dict[str, str] = field(default_factory=dict)
+    # Per-turn log of this turn's web searches (query → the result URLs it returned), read
+    # by web_search to refuse an exact repeat and to say when a reworded query came back
+    # with the same pages: a jerv turn fired four "Mongoose …" variants that each returned
+    # the Wikipedia article on the animal (webtools.search_repeat_note).
+    web_searches: dict[str, frozenset[str]] = field(default_factory=dict)
     # Per-turn memo of read results (call key → the observation it returned), for a tool
     # whose identical call cannot return anything new within a turn. The handler answers a
     # repeat from here with a note saying so, because a model that got nothing will

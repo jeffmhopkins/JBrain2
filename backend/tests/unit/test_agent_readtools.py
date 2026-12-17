@@ -1384,8 +1384,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # rewording (the 2026-10-03 Titusville turn reworded one query twenty times).
         "web_search.tool": (
             "web_search",
-            6,
-            "991d5e3f938112248dacb25677770ee15e7afdc342553557e33867da8f2b1720",
+            7,
+            "7f2fc9f832d66a9e1fb62ad6d7036dc26b5fc7b2589410966d6c386e0d8f243f",
         ),
         "news_search.tool": (
             "news_search",
@@ -1503,8 +1503,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # (GITHUB_FETCH_PLAN.md) — no new params, the schema is unchanged.
         "web_fetch.tool": (
             "web_fetch",
-            14,
-            "2bd1caa260255ed3e7cf57c22f81df9293067af887a3b256fa639f81864024e9",
+            15,
+            "60d275ab866965e7e2fefe42aa826ae8f6e687aa2451cdb2456365a0d675a04a",
         ),
         "portal_search.tool": (
             "portal_search",

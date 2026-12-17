@@ -1,6 +1,6 @@
 ---
 name: web_search
-version: 6
+version: 7
 permission: web
 params:
   type: object
@@ -48,7 +48,10 @@ count instead of firing near-identical rewordings:
 - If a basic search came back thin or off-target, try `depth: advanced` (it digs deeper and
   returns the most relevant passages of each page) before rewording a third time.
 - Two searches on the same thing that both missed means change APPROACH (`exact`, `sites`,
-  `depth`, or fetch a page you can name), not wording.
+  `depth`, or fetch a page you can name), not wording. Off-topic hits usually mean a word
+  with another common meaning (the publisher Mongoose vs the animal): drop that word, or
+  quote it with `exact`. The reply says when a reworded search came back with the same
+  pages as an earlier one, and an exact repeat in the same turn is refused.
 
 `since` (day/week/month/year) bounds the PUBLISH DATE of the pages returned — it is not a
 way to ask about today. A cinema's showtimes, a shop's hours, or a phone number live on a
