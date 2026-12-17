@@ -30,6 +30,9 @@ import type {
 } from "./types";
 import { STEP_VIEWS } from "./views/registry";
 
+/** How long after a settled turn the PWA looks again for a chat title still being written. */
+const LATE_TITLE_MS = 6000;
+
 export type Panel = "none" | "sessions" | "artifacts";
 
 /** A per-conversation agent-model pick (the omnibox long-press sheet): the local
@@ -569,6 +572,18 @@ export function useFullBrain(
   const { rescopeSession, uploadChatAttachment, getChatCapabilities } = deps;
   const enabled = mode !== null;
   const [sessions, setSessions] = useState<AgentSession[]>([]);
+  // Read at a turn's settle, which runs in a closure from an older render.
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  // Pending late-title re-reads, cleared on unmount so none fires into a gone hook.
+  const lateTitleTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const timers = lateTitleTimers.current;
+    return () => {
+      for (const t of timers) clearTimeout(t);
+      timers.clear();
+    };
+  }, []);
   const [loaded, setLoaded] = useState(false);
   const [active, setActive] = useState<AgentSession | null>(null);
   // A pending targeted open (requestOpen) — while set, the mode effect won't auto-
@@ -1178,12 +1193,11 @@ export function useFullBrain(
     // new message, no tools yet); later steps in the same turn only stack transient
     // tool I/O on top. Captured once so the meter can shade base vs. transient.
     let turnBase: number | null = null;
+    // Whether the server's title for this chat arrived on the stream (`session_titled`).
+    let titled = false;
     // The fullest research child this turn: children share one slot, so the slot's figure
     // is the one that came closest to its cap (the server files the same peak).
     let researchPeak = -1;
-    // This turn's `name_session` calls, by id: their results carry no tool name, so the
-    // call is how a result is recognised as the chat naming itself.
-    const namingCalls = new Set<string>();
     const { controller } = turn;
     // Fold one server event into the turn's own chat buffer (not whatever chat is on
     // screen — the owner may be viewing another session while this one streams). Usage
@@ -1239,10 +1253,9 @@ export function useFullBrain(
         // A Coder child is an OpenCode session in the sandbox, never in the list.
         if (event.type === "subagent_spawned" && mode !== "coder") reloadSessions();
         // The top bar reads the session list, which otherwise refreshes only at settle —
-        // minutes into a research turn. Re-read it so the server's cleaned title shows now.
-        if (event.type === "tool_call" && event.name === "name_session") {
-          namingCalls.add(event.id);
-        } else if (event.type === "tool_result" && namingCalls.delete(event.tool_call_id)) {
+        // minutes into a research turn. Re-read it so the server's new title shows now.
+        if (event.type === "session_titled") {
+          titled = true;
           reloadSessions();
         }
       }
@@ -1424,6 +1437,19 @@ export function useFullBrain(
       // turn caused: an auto-generated title (first turn) and the card metadata
       // (turn count, preview, staged count).
       reloadSessions();
+      // The title is written beside the turn and can land after a short turn's stream has
+      // closed; look once more a moment later, while the chat still shows no name.
+      // The desk panel's placeholder counts as no name too (`session.is_unnamed`); one spare
+      // re-read for an owner who chose those words costs nothing.
+      const known = sessionsRef.current.find((s) => s.id === turnSessionId);
+      const unnamed = known && (!known.title.trim() || known.title === "Desk panel");
+      if (!titled && unnamed) {
+        const timer = setTimeout(() => {
+          lateTitleTimers.current.delete(timer);
+          reloadSessions();
+        }, LATE_TITLE_MS);
+        lateTitleTimers.current.add(timer);
+      }
     }
   }
 

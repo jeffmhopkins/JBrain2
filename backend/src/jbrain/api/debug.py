@@ -1795,7 +1795,7 @@ async def _run_tool_eval(
     """One scored run. The prompt is built the way a fresh jerv turn on the box builds it: the
     warm-prefix system prompt and tool list (`priming.prime_inputs`), the turn's date line and
     its strength tier, and the turn's own output cap. What it leaves out is per-chat: history,
-    presence, and the unnamed-chat line, which would only add a `name_session` call. The tool
+    and presence. The tool
     gates (vision, video) are answered from the local catalog, so a hosted route is measured
     with the text-only picture tools; the result's `provider` says which route ran."""
     task = "agent.turn"

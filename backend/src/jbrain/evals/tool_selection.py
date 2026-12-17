@@ -248,8 +248,9 @@ def tool_chars(tools: Sequence[LlmTool]) -> int:
     return sum(len(t.description) + len(json.dumps(t.input_schema)) for t in tools)
 
 
-# Calls that sit beside the answer rather than choose it: naming a new chat is asked for on
-# a first turn whatever the message, so it never counts as the pick.
+# Calls that sit beside the answer rather than choose it. Naming a chat was jerv's own call
+# until T1 moved it to the server (agent/chat_title.py); a run on an older catalog may still
+# make it, and it never counts as the pick.
 BOOKKEEPING: frozenset[str] = frozenset({"name_session"})
 
 

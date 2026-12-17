@@ -685,9 +685,7 @@ async def test_bucket_default_effort_sent_without_an_override() -> None:
 
 
 async def test_low_bucket_default_effort_sent_without_an_override() -> None:
-    # research.title, not session.title: naming a CHAT is no longer a routed completion at all
-    # (jerv calls `name_session` mid-turn), so the low bucket's remaining title task is the
-    # deep-research report heading.
+    # The deep-research report heading, one of the low bucket's title tasks.
     xai = FakeLlmClient(["a"])
     router = LlmRouter({"xai": xai}, {"research.title": ("xai", "grok-4.3")})
     await router.complete("research.title", system="s", user_text="u")

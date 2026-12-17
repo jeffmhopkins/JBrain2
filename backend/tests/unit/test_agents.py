@@ -161,9 +161,6 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "spawn_subagent",
             "research_report",
             "remove_research_report",
-            # Names THIS chat, from inside the turn — replacing the `session.title`
-            # completion that evicted jerv's primed prefix to do the same job.
-            "name_session",
             # The owner's JStream studio; ON_REQUEST too, so offered only when asked for.
             "jstream",
             # A look at the owner's PCs through JControl; ON_REQUEST like jstream.
@@ -789,8 +786,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v95",
-            "4104d948b9f75c0648c56b931eba27f214070f80d450662b65db8657a9acd2c5",
+            "agent-jerv-v96",
+            "156a5d9f63008e557e5d5d843b8b33aef5687825d2f17d864fdd89ff487fdc12",
         ),
         "archivist": (
             "agent-archivist-v16",

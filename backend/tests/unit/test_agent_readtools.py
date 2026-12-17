@@ -985,11 +985,6 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "time_at_place",
         "find_when_at",
         "save_place",
-        # `name_session` is `mutate`-classed and declares no domains, so it is offered to
-        # every scope INCLUDING the default knowledge agent — deliberately: any chat agent
-        # may name the chat it is in, and the handler refuses one that already has a name
-        # (jbrain.agent.sessiontools). Not in `web`: it touches no network.
-        "name_session",
         # The note persona's standing instructions (AGENT_INGEST_CONVERSATION_PLAN D15).
         # Registered — a handler must exist for the sidecar — but reachable by nobody:
         # both are in NEVER_DEFAULT and in no profile's allowlist, so registration here
@@ -1512,10 +1507,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v13: one sentence on reading a public GitHub repo/folder/file from a snapshot
         # (GITHUB_FETCH_PLAN.md) — no new params, the schema is unchanged.
+        # v16: trimmed by half (tool catalog T1); every rule kept, said once.
         "web_fetch.tool": (
             "web_fetch",
-            15,
-            "60d275ab866965e7e2fefe42aa826ae8f6e687aa2451cdb2456365a0d675a04a",
+            16,
+            "4f334afcf089e05bc7a8113bf806a68f4386dee6e6af3da60e14b3070761dae9",
         ),
         "portal_search.tool": (
             "portal_search",
@@ -1624,10 +1620,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v15: zoomPunch, stutter, montage, mirror looks. v16: data-depth and depthParallax.
         # v17: pages are written in the pad and passed as html="pad:<name>"; draft_id with
         # html replaces a draft's page as a revision.
+        # v18: trimmed (tool catalog T1); every JBFX helper kept, said tersely.
         "check_video.tool": (
             "check_video",
-            17,
-            "960976e5ec2a247879b94a0274fe2f44cc8fec427fab8ff0f71de761c7a83bdf",
+            18,
+            "ca206793d13b502c47f5903443115465f26756a6cccc595bf4f0bdfcb4571caa",
         ),
         "read_video.tool": (
             "read_video",
@@ -1808,20 +1805,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # with set/resize/edit to change a component without rewriting the figure.
         # v12: show each figure once, when it is right; a placed figure shows on its own
         # no-ops call after its render is checked (six cards of one live figure, 2026-12-14).
+        # v15: trimmed (tool catalog T1), and a chart of numbers in hand is drawn in the
+        # call with calc() widths and a viewBox in data units, no run_python first.
         "canvas.tool": (
             "canvas",
-            14,
-            "6398171086aa40e2cc809af0c76495052227dd69dbe2fd55bc6565aa8532b535",
+            15,
+            "50726d9bdcf357b0ad681e1caf1219b998ace9c31aae6c1c12848251c4fb0988",
         ),
         "crop_regions.tool": (
             "crop_regions",
             5,
             "a1135600b57db9fe19bb8425dedd0864683a88f8bda8475e80bf2ef78e8eec2b",
-        ),
-        "name_session.tool": (
-            "name_session",
-            1,
-            "adddc457294af91fcff49065a35c3dbad0eb9ed706bf5e2c4cc411240f566368",
         ),
         "prefs_read.tool": (
             "prefs_read",
@@ -1870,10 +1864,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # jerv's look at the owner's PCs through JControl, on request only
         # (agent/jcontroltools.py). v7: `tool` and `shot` spelled out per act, key_press vs
         # type_text, action="show", examples, and no blind retries (tool-use review Dec 7-13).
+        # v8: trimmed (tool catalog T1); every gate and rule kept.
         "jcontrol.tool": (
             "jcontrol",
-            7,
-            "4a2ab32673d5f6c9dff8b7b9606b8b80843c4f0bc6c8b5cb580e302648615f23",
+            8,
+            "a288a36e586319550cb79aa17b93bb9da97341881c5496aa37ad9b6c2d7cc751",
         ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
         # v7: `candidates` is a list, one entry per option — a comma string split

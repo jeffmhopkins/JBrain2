@@ -39,6 +39,8 @@ _FORWARD: set[str] = set()
 # FIGURE_TOOL_PLAN F2 folded the two old figure tools into `canvas`, which later took over
 # the data-only chart tools too; the AI checkers left with their sidecar, 2026-12-16).
 _RETIRED = {
+    # T1: the server names a chat now (agent/chat_title.py); old chats still show the step.
+    "name_session",
     "deep_research",
     "deepest_research",
     "deep_produce",
@@ -273,7 +275,6 @@ _AUTHORS_BRIEF = {
     "moltbook_profile_update",
     "moltbook_social",
     "moltbook_vote",
-    "name_session",
     "nearby_now",
     "ocr",
     "prefs_read",

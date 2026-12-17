@@ -293,12 +293,6 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # grant of the umbrella reaches a deletion.
         "research_report",
         "remove_research_report",
-        # Name this chat, from inside the turn. Replaces the `session.title` completion that
-        # ran BEFORE every untitled chat's first reply: that call followed the interactive
-        # model, so on a one-slot local model its ~200-token prompt evicted jerv's ~32k primed
-        # prefix and the real turn behind it paid a ~100 s cold prefill. The handler refuses a
-        # chat that already has a name, so this is one-way (jbrain.agent.sessiontools).
-        "name_session",
         # The owner's JStream studio over its MCP server (agent/jstreamtools.py). In
         # `toolregistry.ON_REQUEST` too, so being allowlisted here is not enough: a /chat turn
         # offers it only when the owner's words in that chat name JStream.
@@ -756,6 +750,9 @@ class AgentProfile:
     # curator holds `run_python` and `ask_owner` this way. Empty for everyone else, so no
     # other persona's admitted set changes.
     extra_tools: frozenset[str] = frozenset()
+    # Whether the server names this persona's unnamed chats from their first message
+    # (agent/chat_title.py). The two that held the old `name_session` tool.
+    names_chats: bool = False
 
 
 def _profile(
@@ -766,6 +763,7 @@ def _profile(
     reads_knowledge_base: bool,
     budget_multiplier: int = 1,
     extra_tools: frozenset[str] = frozenset(),
+    names_chats: bool = False,
 ) -> AgentProfile:
     pf = load_prompt(_PROMPTS / filename)
     return AgentProfile(
@@ -777,6 +775,7 @@ def _profile(
         reads_knowledge_base=reads_knowledge_base,
         budget_multiplier=budget_multiplier,
         extra_tools=extra_tools,
+        names_chats=names_chats,
     )
 
 
@@ -799,6 +798,7 @@ AGENTS: dict[str, AgentProfile] = {
         # (SHOW_THE_WORKING_PLAN.md W4). In a plain conversation it records its set on the
         # turn rather than on a note conversation; the halt is the same.
         extra_tools=frozenset({RUN_PYTHON_TOOL, ASK_OWNER_TOOL}),
+        names_chats=True,
     ),
     # teacher is the one persona whose EMPTY allowlist was the design, so widening it is a
     # deliberate reversal, owner-decided: a Socratic tutor that cannot check a student's
@@ -817,6 +817,7 @@ AGENTS: dict[str, AgentProfile] = {
         "jerv",
         "jerv.prompt",
         tools=JERV_TOOLS,
+        names_chats=True,
         reads_knowledge_base=False,
         # 6 (not the archivist's 4): sized when jerv's heaviest turn was a breadth-5
         # two-wave research fan, which co-saturated the 4x tree pool (~10M) and the

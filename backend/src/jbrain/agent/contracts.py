@@ -661,6 +661,14 @@ class HistoryCompactedEvent(BaseModel):
     type: Literal["history_compacted"] = "history_compacted"
 
 
+class SessionTitledEvent(BaseModel):
+    """The server named this unnamed chat from its first message (agent/chat_title.py), so
+    the PWA re-reads its chat list and shows the title before the turn settles. Ephemeral."""
+
+    type: Literal["session_titled"] = "session_titled"
+    title: str
+
+
 ChatEvent = Annotated[
     TextDelta
     | ReasoningDelta
@@ -684,6 +692,7 @@ ChatEvent = Annotated[
     | VerdictEvent
     | GeneralKnowledgeEvent
     | HistoryCompactedEvent
+    | SessionTitledEvent
     | LoopStoppedEvent,
     Field(discriminator="type"),
 ]

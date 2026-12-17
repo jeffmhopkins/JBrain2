@@ -293,6 +293,7 @@ TASK_ROLES: Final[Mapping[str, SlotRole]] = {
     # the live conversation between tool rounds.
     "agent.vision": SlotRole.SMALL,
     "research.title": SlotRole.SMALL,
+    "session.title": SlotRole.SMALL,
     "music.title": SlotRole.SMALL,
     "music.lyrics": SlotRole.SMALL,
     "agent.script_repair": SlotRole.SMALL,

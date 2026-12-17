@@ -431,8 +431,8 @@ def render(
         # Silently ignoring the request was the worse failure — a second slot is the only thing
         # that keeps a background task following the interactive model (`research.title`) out of
         # the slot holding a 32k primed prefix, and losing that prefix costs a ~100 s cold
-        # prefill. The chat auto-titler used to be the loudest case; it is gone (jerv names its
-        # own chat in-turn via `name_session`), but the class of task remains.
+        # prefill. The chat titler (`session.title`) is one such task again: it runs in the
+        # small slot, which a second slot keeps apart from the interactive one.
         # Whichever the operator picks, they get the one they asked for.
         speculative = _is_speculative(catalog_args + operator_args)
         if speculative and n_slots > 1:

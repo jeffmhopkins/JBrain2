@@ -98,12 +98,11 @@ TASK_DEFAULTS: dict[str, str] = {
     # so this default is just the fresh-box fallback — a re-routed agent.turn (e.g. to a local
     # model) carries the title with it, closing the "off-box title on a local box" gap.
     #
-    # (There is no `session.title` twin any more. Naming a CHAT was a separate completion that
-    # followed agent.turn onto the interactive model, where its ~200-token prompt evicted the
-    # ~32k primed prefix and made the real turn behind it pay a ~100 s cold prefill. jerv now
-    # names its own chat mid-turn through the `name_session` tool, so there is no second call
-    # to route at all. A report has no turn to name itself from, so this one stays.)
     "research.title": "xai:grok-4.3",
+    # Naming a chat from its first message (agent/chat_title.py), beside the turn. It once
+    # followed agent.turn into the interactive slot and evicted the primed prefix; it now runs
+    # in the small slot like the song title, so it costs the turn nothing (TOOL_CATALOG_PLAN T1).
+    "session.title": "xai:grok-4.3",
     # Naming a track from the Music launcher (music/title.py): a song title from its lyrics, or
     # its style when instrumental. It follows agent.turn like the report title and runs in the
     # small slot, so it never evicts the chat's primed prefix. jerv's own tracks need no call:
@@ -181,6 +180,7 @@ TASK_REASONING_BUCKET: dict[str, str] = {
     # Low reasoning
     "entity.disambiguate": "low",
     "research.title": "low",
+    "session.title": "low",
     "music.title": "low",
     "music.lyrics": "low",
     "agent.script_repair": "low",
@@ -245,6 +245,7 @@ _PRIMARY_MODEL_TASK = "agent.turn"
 _FOLLOW_PRIMARY_MODEL = frozenset(
     {
         "research.title",
+        "session.title",
         "music.title",
         "music.lyrics",
         "browse.step",

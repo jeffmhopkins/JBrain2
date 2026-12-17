@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-16
+> **Status:** Living · **Last verified:** 2026-12-17
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -466,8 +466,8 @@ both resides and warms it.
 > **What actually costs you a cold prefill, then, is anything that INVALIDATES the checkpoint.**
 > Known candidates on this box, unproven in ranking: a background task landing in the same slot
 > (a request for a second slot now drops speculation instead of being clamped away, so there IS
-> one to absorb it if the operator asks; the chat auto-titler that used to be the loudest such
-> task is gone — jerv names its own chat in-turn via `name_session`); an aborted request, since a prefill cut short by a client
+> one to absorb it if the operator asks; the chat titler `session.title` is one such task, and
+> runs in the small slot); an aborted request, since a prefill cut short by a client
 > timeout appears to leave no committed checkpoint and the next turn starts cold again; and a
 > prompt whose leading bytes moved.
 >

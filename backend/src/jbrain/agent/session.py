@@ -96,21 +96,20 @@ class AgentSessionInfo:
 
 #: What the desk panel's thread is called until it has a name (`api.panel_agent`): shown in the
 #: PWA and on the panel, and NOT a name for `is_unnamed` — the owner's panel chats get the same
-#: in-turn title a PWA chat does.
+#: server-made title a PWA chat does.
 PANEL_PLACEHOLDER_TITLE = "Desk panel"
 
 
 def is_unnamed(session: object) -> bool:
     """Whether a chat still waits for its name: no title, or the desk panel's placeholder on a
-    panel-started chat whose agent can name it (`name_session`; Minecraft_Dave cannot, so his
-    panel chats stay "Desk panel"). An owner's own title is never unnamed."""
+    panel-started chat whose agent's chats are named (`names_chats`; Minecraft_Dave's are not,
+    so his panel chats stay "Desk panel"). An owner's own title is never unnamed."""
     title = str(getattr(session, "title", "")).strip()
     if not title:
         return True
     if getattr(session, "origin", None) != "panel" or title != PANEL_PLACEHOLDER_TITLE:
         return False
-    tools = agent_for(str(getattr(session, "agent", ""))).tools
-    return tools is None or "name_session" in tools
+    return agent_for(str(getattr(session, "agent", ""))).names_chats
 
 
 def _info(
@@ -483,6 +482,24 @@ class AgentSessionRepo:
                 .where(AgentSession.id == uuid.UUID(session_id))
                 .values(title=title)
             )
+
+    async def rename_if_unnamed(self, ctx: SessionContext, session_id: str, title: str) -> bool:
+        """Name a chat only while it is still unnamed (`is_unnamed`), in one statement, so a
+        title written in the background never overwrites a name the owner gave meanwhile.
+        Whether it renamed."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = await session.get(AgentSession, uuid.UUID(session_id))
+            if row is None or not is_unnamed(row):
+                return False
+            result = await session.execute(
+                update(AgentSession)
+                .where(
+                    AgentSession.id == uuid.UUID(session_id),
+                    AgentSession.title == row.title,
+                )
+                .values(title=title)
+            )
+        return bool(getattr(result, "rowcount", 0))
 
     async def record_context(
         self,
