@@ -501,9 +501,7 @@ def build_sdr_handlers(
         if action == "stop":
             return await sdr_stop(arguments, ctx)
         if action in ("aprs_on", "aprs_off"):
-            return await sdr_aprs_logging(
-                {**arguments, "enabled": action == "aprs_on"}, ctx
-            )
+            return await sdr_aprs_logging({**arguments, "enabled": action == "aprs_on"}, ctx)
         return f"radio needs action= one of listen, stop, aprs_on, aprs_off (got {action!r})."
 
     return {

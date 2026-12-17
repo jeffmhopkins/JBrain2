@@ -2171,7 +2171,8 @@ def test_the_radio_tools_reach_jerv_and_only_jerv() -> None:
 
     The tools were registered but absent from JERV_TOOLS, so the one agent that is
     supposed to tune the radio could not see them — and `sdr_listen` is the ONLY way
-    to take the tuner lease (now `radio`'s listen action), so the composer icon and the whole tuner sheet were
+    to take the tuner lease (now `radio`'s listen action), so the composer icon and the
+    whole tuner sheet were
     unreachable no matter what the owner asked for.
 
     They were also `external` rather than `web`, which is the opposite mistake: an

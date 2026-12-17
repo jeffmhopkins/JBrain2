@@ -158,7 +158,8 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "watch_video",
         "analyze_stream",
         # The radio (SDR_RADIO_PLAN.md D7; one tool since TOOL_CATALOG_PLAN.md T1): tune the
-        # owner's USB SDR, release it, and start or stop APRS logging. `web`-gated for the same reason as transcribe/analyze_video — an on-box
+        # owner's USB SDR, release it, and start or stop APRS logging. `web`-gated for the
+        # same reason as transcribe/analyze_video — an on-box
         # sidecar on an internal-only network, jerv-only, with no owner data in the
         # call — and NOT `external`: the tuner is RX-only over the air, so nothing
         # leaves the box and there is no egress payload for invariant #9 to approve.
