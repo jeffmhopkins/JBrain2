@@ -136,6 +136,9 @@ export interface ModelLoad {
    *  prefill trace. Null until the counter has moved twice, and through a weights read. Absent
    *  on an older box. */
   tps?: number | null;
+  /** `prefill` only: whose wait it is — "chat:<uuid>", "task:<uuid>" — or null when its run
+   *  named none. A chat shows only its own (`loadForChat`). Absent on an older box. */
+  ref?: string | null;
 }
 
 /** What a turn was asked to do, resolved at its start (backend migration 0166). Every

@@ -538,6 +538,7 @@ async def test_the_load_probe_answers_repeat_readers_from_one_read(
         # different line — only a prefill names what it is reading.
         "reading": None,
         "tps": None,
+        "ref": None,
     }
     assert len(reads) == 1
 
@@ -559,6 +560,7 @@ async def test_a_prefill_carries_what_it_is_reading(monkeypatch: pytest.MonkeyPa
             "kind": "prefill",
             "detail": "what web_fetch returned",
             "prefill_tps": 640.0,
+            "ref": "chat:8c3ff79e-0dbd-44ec-a5b0-274257fe87a0",
         },
     )
 
@@ -570,6 +572,8 @@ async def test_a_prefill_carries_what_it_is_reading(monkeypatch: pytest.MonkeyPa
         "reading": "what web_fetch returned",
         # The speed rides the same row too: the top bar's prefill trace.
         "tps": 640.0,
+        # Whose wait it is, so only that chat's status line shows it.
+        "ref": "chat:8c3ff79e-0dbd-44ec-a5b0-274257fe87a0",
     }
 
 
@@ -615,6 +619,7 @@ async def test_a_load_with_no_measurement_still_reports_itself(
         "kind": "model_load",
         "reading": None,
         "tps": None,
+        "ref": None,
     }
 
 

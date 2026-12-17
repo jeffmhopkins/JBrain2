@@ -10,15 +10,15 @@ the chat draws a "Continuing plan · step n of m" divider above it, live and on 
 Nullable: every turn the owner started, and every turn stored before this, has none. Rides the
 table's existing RLS policies and grants.
 
-Revision ID: 0321
-Revises: 0320
+Revision ID: 0322
+Revises: 0321
 Create Date: 2026-12-17
 """
 
 from alembic import op
 
-revision = "0321"
-down_revision = "0320"
+revision = "0322"
+down_revision = "0321"
 branch_labels = None
 depends_on = None
 
