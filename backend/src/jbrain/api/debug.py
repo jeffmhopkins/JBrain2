@@ -25,7 +25,7 @@ import re
 import tempfile
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
@@ -39,6 +39,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain import box_events, media
+from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.attachments import is_allowed_media_type, is_video_media_type
 from jbrain.agent.browse import BrowseAgent, render_for_caller
 from jbrain.agent.chat_images import ImageTooLarge, UndecodableImage, image_dimensions
@@ -50,7 +51,10 @@ from jbrain.agent.grounding import (
     parse_grounding,
     to_pixels,
 )
+from jbrain.agent.priming import prime_inputs
 from jbrain.agent.session import AgentSessionInfo
+from jbrain.agent.tool_usage import MAX_DAYS as TOOL_USAGE_MAX_DAYS
+from jbrain.agent.tool_usage import tool_usage
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.api import endpoint as endpoint_api
 from jbrain.api import engine as engine_api
@@ -67,6 +71,7 @@ from jbrain.coder import sessions as coder_sessions
 from jbrain.coder import smoke as coder_smoke
 from jbrain.coder import supervisor as coder_sup
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.evals import tool_selection
 from jbrain.ingest.imageprep import downscale_for_vision
 from jbrain.ingest.ocr import (
     DESCRIPTION_MAX_TOKENS,
@@ -285,6 +290,11 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # week's report now, switch the nightly pass on or off. Listed for the same reason.
             "tool_review.read",
             "tool_review.run",
+            # Measuring jerv's tool list (TOOL_CATALOG_PLAN T0): `POST /tool-eval` scores its
+            # tool choices on the fixed fixture (a job, no handler runs) and `GET
+            # /tool-usage` counts which tools each persona calls. Listed for the same reason.
+            "tool_eval.run",
+            "tool_usage.read",
             # The Coder sandbox's runtime check and build-speed probe (`GET
             # /coder/runtime`, `POST /coder/probe`, a job): whether gVisor is on the box
             # and how much slower a real build runs under it; and the desktop probe (`POST
@@ -735,6 +745,107 @@ async def tool_probe(body: ToolProbeRequest, request: Request, _p: DebugDep) -> 
         stop_reason=turn.stop_reason,
         input_tokens=turn.usage.input_tokens,
         output_tokens=turn.usage.output_tokens,
+    )
+
+
+# --- Tool-selection eval and tool usage ------------------------------------
+# The measuring half of docs/plans/TOOL_CATALOG_PLAN.md: every wave that changes what jerv
+# reads about its tools is gated on `/tool-eval` scoring no worse than the baseline, and the
+# hot core and the cut list come from `/tool-usage`. Both are read-only: no tool handler runs
+# and nothing is written.
+
+_TOOL_EVAL_MAX_REPEATS = 10
+_TOOL_EVAL_MAX_TOKENS = 2048
+
+
+class ToolEvalRequest(BaseModel):
+    mode: tool_selection.Mode = "today"
+    # Each case is run this many times; one run is noise, so 5 is the floor for a gate.
+    repeats: int = Field(default=5, ge=1, le=_TOOL_EVAL_MAX_REPEATS)
+    # Case names to run (all when empty), so a long run can be split or one case re-run.
+    cases: list[str] = Field(default_factory=list)
+    # Tools that keep their full description in mode b.
+    hot: list[str] = Field(default_factory=lambda: sorted(tool_selection.DEFAULT_HOT))
+    persona: Literal["jerv"] = "jerv"
+
+
+class ToolEvalCaseOut(BaseModel):
+    name: str
+    expect: list[str]
+    passes: int
+    runs: int
+    # Every first pick and how often, so a near-miss reads differently from a scatter.
+    picks: dict[str, int]
+    errors: list[str]
+
+
+class ToolEvalOut(BaseModel):
+    mode: str
+    provider: str
+    model: str
+    persona: str
+    repeats: int
+    tool_count: int
+    # Description plus schema characters of the list the model was shown.
+    tool_chars: int
+    # Mean prompt tokens per call as the engine counted them (system, tools and message).
+    mean_input_tokens: int
+    passes: int
+    runs: int
+    cases: list[ToolEvalCaseOut]
+
+
+class ToolUsageRowOut(BaseModel):
+    persona: str
+    tool: str
+    calls: int
+    failed: int
+    sessions: int
+    last_at: dt.datetime | None
+    # Turns whose allowlist listed the tool; null for a persona with no fixed list.
+    offered_turns: int | None
+
+
+class PersonaTurnsOut(BaseModel):
+    persona: str
+    turns: int
+
+
+class ToolUsageOut(BaseModel):
+    days: int
+    persona: str | None
+    turns: list[PersonaTurnsOut]
+    tools: list[ToolUsageRowOut]
+
+
+@router.get("/tool-usage")
+async def tool_usage_report(
+    request: Request,
+    _p: DebugDep,
+    days: Annotated[int, Query(ge=1, le=TOOL_USAGE_MAX_DAYS)] = 30,
+    persona: str | None = None,
+) -> ToolUsageOut:
+    """How often each persona called each tool in the last `days`, most-called first, with
+    the tools it was offered and never called. Counts only, never arguments."""
+    async with scoped_session(_maker(request), _OWNER_CTX) as session:
+        await session.execute(text("SET TRANSACTION READ ONLY"))
+        turns, rows = await tool_usage(session, days=days, persona=persona)
+    return ToolUsageOut(
+        days=days,
+        persona=persona,
+        turns=[PersonaTurnsOut(persona=t.persona, turns=t.turns) for t in turns],
+        tools=[
+            ToolUsageRowOut(
+                persona=r.persona,
+                tool=r.tool,
+                calls=r.calls,
+                failed=r.failed,
+                sessions=r.sessions,
+                last_at=r.last_at,
+                offered_turns=r.offered_turns,
+            )
+            for r in rows
+        ],
     )
 
 
@@ -1599,6 +1710,7 @@ class JobStatusOut(BaseModel):
         | CoderSessionJobOut
         | CoderTurnOut
         | AgentTurnOut
+        | ToolEvalOut
         | None
     ) = None
     error: str | None = None
@@ -1628,6 +1740,7 @@ def _submit_job(
             | CoderSessionJobOut
             | CoderTurnOut
             | AgentTurnOut
+            | ToolEvalOut
         ],
     ],
 ) -> JobSubmitOut:
@@ -1666,6 +1779,78 @@ async def job_status(job_id: str, request: Request, _p: DebugDep) -> JobStatusOu
     return JobStatusOut(
         job_id=job_id, status=job["status"], result=job["result"], error=job["error"]
     )
+
+
+async def _run_tool_eval(
+    router_: LlmRouter, registry: ToolRegistry, body: ToolEvalRequest
+) -> ToolEvalOut:
+    task = "agent.turn"
+    provider, model = await router_.effective_spec(task, None)
+    served = model if provider == "local" else None
+    system, base, _hidden = await prime_inputs(registry, served, body.persona)
+    tools = tool_selection.build_tools(base, body.mode, frozenset(body.hot))
+    cases = tool_selection.load_cases(body.persona)
+    if body.cases:
+        cases = [c for c in cases if c.name in set(body.cases)]
+
+    async def converse(
+        sys_prompt: str, offered: Sequence[LlmTool], user_text: str
+    ) -> tuple[list[str], int]:
+        turn = await router_.converse(
+            task,
+            system=sys_prompt,
+            messages=[UserMessage(text=user_text)],
+            tools=offered,
+            max_tokens=_TOOL_EVAL_MAX_TOKENS,
+            **_slot_pin(task, None),
+        )
+        return [c.name for c in turn.tool_calls], turn.usage.input_tokens
+
+    results = await tool_selection.run_cases(
+        converse, system=system, tools=tools, cases=cases, repeats=body.repeats
+    )
+    tokens = [t for r in results for t in r.input_tokens]
+    return ToolEvalOut(
+        mode=body.mode,
+        provider=provider,
+        model=model,
+        persona=body.persona,
+        repeats=body.repeats,
+        tool_count=len(tools),
+        tool_chars=tool_selection.tool_chars(tools),
+        mean_input_tokens=round(sum(tokens) / len(tokens)) if tokens else 0,
+        passes=sum(r.passes for r in results),
+        runs=sum(r.runs for r in results),
+        cases=[
+            ToolEvalCaseOut(
+                name=r.name,
+                expect=list(r.expect),
+                passes=r.passes,
+                runs=r.runs,
+                picks=r.pick_counts(),
+                errors=r.errors,
+            )
+            for r in results
+        ],
+    )
+
+
+@router.post("/tool-eval", status_code=202)
+async def tool_eval(body: ToolEvalRequest, request: Request, _p: DebugDep) -> JobSubmitOut:
+    """Score jerv's tool choices on the fixed fixture, as a background job (a full run is many
+    minutes on the box); poll GET /jobs/{job_id}. Runs in the workshop slot, so the warm jerv
+    prefix the owner's next chat reuses is left alone."""
+    request.state.debug_detail = f"{body.mode} x{body.repeats} {','.join(body.cases[:8])}"
+    unknown_hot = sorted(set(body.hot) - JERV_TOOLS)
+    if unknown_hot:
+        raise HTTPException(status_code=400, detail=f"unknown hot tools: {unknown_hot}")
+    known = {c.name for c in tool_selection.load_cases(body.persona)}
+    unknown_cases = sorted(set(body.cases) - known)
+    if unknown_cases:
+        raise HTTPException(status_code=400, detail=f"unknown cases: {unknown_cases}")
+    router_ = _llm_router(request)
+    registry = cast(ToolRegistry, request.app.state.agent_registry)
+    return _submit_job(request, lambda: _run_tool_eval(router_, registry, body))
 
 
 @router.post("/video-async", status_code=202)
