@@ -1,6 +1,6 @@
 ---
 name: agent.tool_review
-version: tool-review-judge-v3
+version: tool-review-judge-v4
 description: Reads one stored agent conversation (or one window of a long one) and finds where the model's tool-calling went wrong.
 # Declared because every prompt must; never passed to the router, which would then stop
 # following agent.turn to the box's own model.
@@ -78,6 +78,11 @@ stops right after starting the job, often with an empty answer: that is not gave
 missing answer. A turn whose message says it is a server-started continuation was fed input
 this log does not show, such as the finished job's result: facts its answer states may come
 from that input, so do not call them invented or a missed call on that ground alone.
+
+Pictures are not in this log. When a tool result says a picture is attached (an image the
+agent made or fetched), that picture was in the agent's own view: describing it is not a
+missed call to an image-reading tool. Only a result that says the agent has not seen the picture
+makes a description of its contents unsupported.
 
 Be strict and concrete. Report each distinct mistake once, at the call where it happened, and
 keep `what_happened` and `should_have` to one plain sentence each that names the tool. Mark

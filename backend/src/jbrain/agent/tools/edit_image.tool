@@ -1,6 +1,6 @@
 ---
 name: edit_image
-version: 4
+version: 5
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -45,6 +45,15 @@ Good edits: add, remove or swap an object or accessory (sunglasses, a hat, a swo
 clothing, hair, season, weather, time of day or lighting, restyle (as a watercolor, as pixel
 art), change the background, put a character from a reference image into the scene. Say what
 must stay the same; it keeps the rest of the image as close as it can.
+
+When the change is to one part of the picture (the bottom shelf, the girl on the left), look at
+the source first and name that part in the prompt by what is in it, not by a guess at where it
+is. If you still cannot tell which part the owner means (a rotated photo, two candidates), ask
+them before you spend an edit on it.
+
+Look at the result before you describe it. The edit does not always do what the prompt says:
+say what the picture actually shows, and if the change is missing or landed in the wrong place,
+tell the owner rather than describing what you asked for.
 
 It cannot add readable text or numbers, draw charts, or make precise pixel-exact layout
 changes. For a label or caption on a picture, generated or attached, put the text over it

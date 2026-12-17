@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 from typing import TYPE_CHECKING
 
 import structlog
@@ -70,11 +71,29 @@ MAX_SOURCE_BYTES = 10 * 1024 * 1024
 # handle for every later use, and the HTML form is spelled out because a model will
 # otherwise try a URL the egress-free renderer cannot fetch.
 _USE_IT = (
-    " The owner can see it. Describe it in a sentence; do not paste a link. To use it later:"
+    " Do not paste a link. To use it later:"
     " edit_image with source_image_id={id}, {look}, or in"
     ' a canvas page as src="jbrain-image:{id}" on an <img>, or url(jbrain-image:{id}) in CSS'
     " (for a background with exact text laid over it in HTML). As a source_image_id its first"
     " 8 characters, {short}, work too; jbrain-image: needs the full id."
+)
+
+# What the model may say about the picture, placed straight after the result's head so it
+# survives any clipping of the long tail. The image model often misses part of a prompt (the
+# change lands on the wrong shelf, or a face it was told to keep shifts), and the tool review
+# of 2026-12-07 caught the agent describing a result it had never looked at as if it matched
+# the prompt. A model that sees has the picture attached and is told to check it; a blind one
+# is told it has not seen it, rather than "describe it", which invited a guess.
+_SEEN = (
+    " The owner can see it. It is attached: look at it before you say anything about it, then"
+    " tell the owner in a sentence what it actually shows. A render does not always follow its"
+    " prompt; if the asked-for change is missing, landed in the wrong place, or something that"
+    " should have stayed the same changed, say so (and offer another try) instead of describing"
+    " the prompt."
+)
+_UNSEEN = (
+    " The owner can see it; you have NOT seen it. Do not describe what it shows from the"
+    " prompt: say what you asked for, or first look with {look}."
 )
 
 
@@ -273,30 +292,24 @@ def _progress(ctx: ToolContext) -> OnProgress | None:
 
 
 async def _shown(row: GeneratedImage, verb: str, ctx: ToolContext, blobs: BlobStore) -> ToolOutput:
-    summary = (
-        f"Image {verb} and shown (image_id {row.id}, {row.width}x{row.height}, seed {row.seed})."
-        + _USE_IT.format(
-            id=row.id, short=str(row.id)[:8], look=look_hint(row.id, can_see=ctx.can_see_images)
-        )
-    )
-    seen: tuple[LlmImage, ...] = ()
+    look = look_hint(row.id, can_see=ctx.can_see_images)
+    picture: LlmImage | None = None
     if ctx.can_see_images:
         # A model that can see checks what it made (and plans the HTML over it) by eye.
-        try:
+        with contextlib.suppress(FileNotFoundError):
             picture = await asyncio.to_thread(model_view, await blobs.get(row.blob_sha256))
-        except FileNotFoundError:
-            picture = None
-        if picture is not None:
-            seen = (picture,)
-            summary += (
-                " It is attached: look at it before you describe it or build on it."
-                + PICTURE_LIFETIME
-            )
+    head = f"Image {verb} and shown (image_id {row.id}, {row.width}x{row.height}, seed {row.seed})."
+    summary = (
+        head
+        + (_SEEN if picture is not None else _UNSEEN.format(look=look))
+        + _USE_IT.format(id=row.id, short=str(row.id)[:8], look=look)
+        + (PICTURE_LIFETIME if picture is not None else "")
+    )
     return ToolOutput(
         summary,
         view=chat_image_view(row),
         result_brief=f"{row.width}×{row.height}",
-        images=seen,
+        images=(picture,) if picture is not None else (),
     )
 
 

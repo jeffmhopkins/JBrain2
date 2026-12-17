@@ -21,6 +21,8 @@ granted per persona rather than absorbed by a wildcard.
 
 from __future__ import annotations
 
+import re
+
 import structlog
 
 from jbrain.agent.contracts import ViewPayload
@@ -51,6 +53,50 @@ def _requested_timeout(raw: object) -> float:
     return max(0.1, min(value, MAX_TIMEOUT_SECONDS))
 
 
+# A snippet's own check that did not hold. The 2026-12-07 tool review caught a dice table that
+# came back 0% on every row while the snippet's own sanity line said so, and the answer went
+# out anyway: a failed check is printed as one more line and read past. An `assert` fails
+# the run outright; a printed check is caught by its words, and either way the result leads
+# with it so the model cannot quote the numbers without first reading that they are wrong.
+_CHECK_WORDS = re.compile(r"\b(sanity|checks?|checked|verify|verified|verification|assert)\b", re.I)
+# What a check that did not hold prints, read narrowly: telling the model to drop correct
+# numbers costs as much as letting wrong ones through. A positive-sense slot set to False
+# ("checks passed: False", "sum ok = False"), a failure word that is not negated or counted
+# at zero ("sanity check FAILED", "2 failed", but not "0 failed" or "no mismatch"), and never
+# a printed dict or list, whose fields only name what was checked.
+_FALSE_SLOT = re.compile(
+    r"\b(checks?|sanity|ok|valid|pass(es|ed)?|holds?|verified|consistent|correct)\b"
+    r"(?P<gap>[^:\n]{0,40}?)(?<![=!<>])[:=](?!=)\s*false\b",
+    re.I,
+)
+_NEGATIVE_GAP = re.compile(r"\b(fail\w*|errors?|invalid|mismatch\w*|wrong)\b", re.I)
+_FAIL_WORD = re.compile(
+    r"(?<!\bno )(?<!\b0 )\b(fail(s|ed|ure)?|mismatch(ed|es)?|wrong)\b"
+    r"(?!\s*[:=]\s*(false|0|none)\b)",
+    re.I,
+)
+_CHECK_FAILED = (
+    "A check in this code FAILED, so the numbers it computed are wrong. Find the mistake,"
+    " fix the code and run it again; do not answer with these numbers."
+)
+_CHECK_LINE_CHARS = 200
+
+
+def failed_check(ran: Ran) -> str | None:
+    """The line saying a check of the snippet's own failed (an `assert`, or a printed check
+    line that reports a failure), or None when no check failed."""
+    if ran.error and ran.error.startswith("AssertionError"):
+        return ran.error
+    for raw in ran.stdout.splitlines():
+        line = raw.strip()
+        if line[:1] in "{[(" or not _CHECK_WORDS.search(line):
+            continue
+        slot = _FALSE_SLOT.search(line)
+        if (slot and not _NEGATIVE_GAP.search(slot.group("gap"))) or _FAIL_WORD.search(line):
+            return line[:_CHECK_LINE_CHARS]
+    return None
+
+
 def format_run(ran: Ran) -> str:
     """Render one execution for the model.
 
@@ -59,6 +105,8 @@ def format_run(ran: Ran) -> str:
     one line. A failure leads with the error, because that is the only part the model needs
     in order to write the next version."""
     blocks: list[str] = []
+    if (check := failed_check(ran)) is not None:
+        blocks.append(f"{_CHECK_FAILED}\nfailed check: {check}")
     if ran.error:
         blocks.append(f"error:  {ran.error}")
     if ran.stdout.strip():

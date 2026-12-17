@@ -1,6 +1,6 @@
 ---
 name: run_python
-version: 1
+version: 2
 permission: web
 params:
   type: object
@@ -45,6 +45,14 @@ Each call is a fresh process with nothing carried over: no variables, no files, 
 from the call before. Write each snippet to stand on its own. It is stopped after 10 seconds
 (raise `timeout_seconds` up to 60 if you genuinely need longer), and long output is cut
 short with a note saying so.
+
+Check your own numbers, and write the check as an `assert`, not a print:
+`assert abs(sum(probs.values()) - 1) < 1e-9`. A failing assert stops the run, so you cannot
+miss it. When a check fails, or the output breaks a rule you know (a probability below 0 or
+above 1, every row of a table 0, a total that does not match its parts), the code is wrong:
+fix it and run it again, and never answer with those numbers. For dice, count every roll
+(`itertools.product(range(1, 7), repeat=2)` for 2D) rather than writing a formula, or use
+`calculate`'s `dice_at_least` for a single chance.
 
 When it fails you get one line — the exception and the line number — which is enough to fix
 the snippet and try again. Do that rather than falling back to working the answer out in your

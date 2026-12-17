@@ -1,6 +1,6 @@
 ---
 name: calculate
-version: 1
+version: 2
 permission: read
 params:
   type: object
@@ -22,6 +22,7 @@ examples:
   - {expression: "987654321 * 123456789"}
   - {expression: "(1250 - 980) / 980 * 100"}
   - {expression: "sqrt(2) / 3", digits: 20}
+  - {expression: "dice_at_least(2, 6, 8 - 1)"}
 ---
 Compute a value exactly. Use this for ANY arithmetic beyond a single-digit sum — a
 multiplication, a percentage, a unit conversion, a total, a ratio, a power. It is
@@ -38,6 +39,16 @@ Operators: `+ - * / // % **`, with parentheses. Functions: sqrt, cbrt, root, exp
 (natural), ln, log10, log2, sin, cos, tan, asin, acos, atan, atan2, sinh, cosh, tanh,
 abs, floor, ceiling, round, factorial, gcd, lcm, binomial, min, max, degrees, radians.
 Constants: pi, e, tau, phi. Trig is in radians — wrap degrees with `radians(30)`.
+
+Dice odds have their own functions, so never build a dice formula by hand:
+`dice_at_least(dice, sides, total)`, `dice_at_most(dice, sides, total)` and
+`dice_exactly(dice, sides, total)` give the exact chance that the dice's total is at least,
+at most, or exactly `total` (2D is `2, 6`; 3d6 is `3, 6`). Fold a modifier into the target:
+"2D + 1 needs 8 or more" is `dice_at_least(2, 6, 8 - 1)` = 7/12. Times 100 for a percentage.
+
+A probability must lie between 0 and 1 (0% to 100%), and a set of outcomes that cover every
+roll must add up to 1. A result outside that range, or a check of your own that does not hold,
+means the formula is wrong: fix it and compute again, and never report the bad number.
 
 There are no variables and no assignment: this evaluates one expression, so substitute
 the numbers yourself. It reads nothing — not the owner's notes, not the web, not a
