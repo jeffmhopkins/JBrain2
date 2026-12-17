@@ -318,10 +318,13 @@ export function ArtifactsPanel({
   const everything = useMemo(() => collectArtifacts(messages), [messages]);
   const [labels, labelErrors, setLabel] = useLabels(sessionId, messages);
   const [query, setQuery] = useState("");
-  const [roleOnly, setRoleOnly] = useState<"" | "final" | "source">("");
+  // Finals and Sources toggle on their own, so both on shows a chat's finals with their parts.
+  const [roles, setRoles] = useState<("final" | "source")[]>([]);
+  const toggleRole = (r: "final" | "source") =>
+    setRoles((on) => (on.includes(r) ? on.filter((x) => x !== r) : [...on, r]));
   const artifacts = useMemo(
-    () => everything.filter((a) => shelfMatch(a, labels[a.key], query, roleOnly)),
-    [everything, labels, query, roleOnly],
+    () => everything.filter((a) => shelfMatch(a, labels[a.key], query, roles)),
+    [everything, labels, query, roles],
   );
   // The chat's finals, which a source is linked to from its label bar.
   const finals = useMemo<FinalRef[]>(
@@ -596,17 +599,17 @@ export function ArtifactsPanel({
             />
             <button
               type="button"
-              className={`art-find-keep${roleOnly === "final" ? " on" : ""}`}
-              aria-pressed={roleOnly === "final"}
-              onClick={() => setRoleOnly((r) => (r === "final" ? "" : "final"))}
+              className={`art-find-keep${roles.includes("final") ? " on" : ""}`}
+              aria-pressed={roles.includes("final")}
+              onClick={() => toggleRole("final")}
             >
               ★ Finals
             </button>
             <button
               type="button"
-              className={`art-find-keep art-find-source${roleOnly === "source" ? " on" : ""}`}
-              aria-pressed={roleOnly === "source"}
-              onClick={() => setRoleOnly((r) => (r === "source" ? "" : "source"))}
+              className={`art-find-keep art-find-source${roles.includes("source") ? " on" : ""}`}
+              aria-pressed={roles.includes("source")}
+              onClick={() => toggleRole("source")}
             >
               ◆ Sources
             </button>
@@ -614,11 +617,13 @@ export function ArtifactsPanel({
         )}
         {everything.length > 0 && artifacts.length === 0 && (
           <div className="panel-empty">
-            {roleOnly && !query
-              ? roleOnly === "final"
+            {roles.length === 1 && !query
+              ? roles[0] === "final"
                 ? "No finals yet. Tap ☆ Final on a finished piece to mark it."
                 : "No sources yet. Tap ◇ Source on a part a final was built from."
-              : "Nothing matches."}
+              : roles.length === 2 && !query
+                ? "No finals or sources yet. Tap ☆ Final or ◇ Source in a piece's viewer."
+                : "Nothing matches."}
           </div>
         )}
         {everything.length === 0 && (
