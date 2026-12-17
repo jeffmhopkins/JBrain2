@@ -843,7 +843,7 @@ async def test_a_plan_block_with_long_notes_still_fits_its_record(
     text = blocks[0].text  # type: ignore[union-attr]
     assert len(text) <= PLAN_RECORD_MAX_CHARS
     assert "do the thing" in text and "note5 " in text and "note0 " not in text
-    assert "read_plan shows them" in text
+    assert "`plan` with no tasks shows them" in text
 
 
 class _RootTreeExecutor:

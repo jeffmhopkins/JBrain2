@@ -120,12 +120,10 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "read_video",
             "watch_video",
             "analyze_stream",
-            # The radio pair: tune the owner's USB SDR and release it. jerv is the only
-            # agent that holds them, and sdr_listen is the only thing that takes the
+            # The radio: tune the owner's USB SDR, release it, log APRS. jerv is the only
+            # agent that holds it, and its listen action is the only thing that takes the
             # tuner lease the composer's radio icon reflects (SDR_RADIO_PLAN.md D7).
-            "sdr_listen",
-            "sdr_stop",
-            "sdr_aprs_logging",
+            "radio",
             # The APRS heard log (APRS_CONTROL_PLAN.md P1) — a `read` tool over a table,
             # whose CONTENTS are untrusted radio traffic from anyone in range.
             "aprs_recent",
@@ -150,23 +148,18 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             # The browse sub-agent (BROWSER_AGENT_PLAN.md B1): jerv-only, never a child's.
             "browse",
             "external_video",
-            "show_external_video",
             "remove_external_video",
-            "check_channel",
             "query_server_metrics",
             # A notice on the owner's desk panel (JPANEL_C6_PLAN.md §2), jerv-only.
             "panel_notify",
-            "read_plan",
             "plan",
             "update_task",
-            "task_note",
             "save_report",
             "write_document",
             "news_briefing",
             "ask_owner",
             "spawn_subagent",
             "research_report",
-            "show_research_report",
             "remove_research_report",
             # Names THIS chat, from inside the turn — replacing the `session.title`
             # completion that evicted jerv's primed prefix to do the same job.
@@ -796,8 +789,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v94",
-            "f3bb8ceeaa46ff24725fe1d69f0c6e15e8d1f39d079064c569bb304aa0cc2c37",
+            "agent-jerv-v95",
+            "4104d948b9f75c0648c56b931eba27f214070f80d450662b65db8657a9acd2c5",
         ),
         "archivist": (
             "agent-archivist-v16",

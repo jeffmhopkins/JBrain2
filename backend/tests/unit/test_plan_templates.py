@@ -170,7 +170,6 @@ async def test_plan_from_a_template_saves_a_draft_with_briefs(created: list) -> 
             "too long to show",
         ),
         ({"template": "candidate_profile", "variables": _VARS, "tasks": ["a"]}, "not both"),
-        ({}, "give `tasks`, or `template`"),
     ],
 )
 async def test_bad_template_calls_save_nothing(created: list, args: dict, reason: str) -> None:

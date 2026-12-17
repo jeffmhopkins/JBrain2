@@ -11,6 +11,16 @@ from jbrain.agent.loop import ToolContext
 from jbrain.db.session import SessionContext
 from jbrain.stream import ChannelVideo, StreamError, VideoMeta
 
+
+def _act(handlers, action: str):  # type: ignore[no-untyped-def]
+    """The `external_video` umbrella with `action` fixed: T1 folded show and channel into it."""
+
+    async def handler(arguments: dict, ctx):  # type: ignore[no-untyped-def]
+        return await handlers["external_video"]({**arguments, "action": action}, ctx)
+
+    return handler
+
+
 _CTX = ToolContext(session=SessionContext(principal_id="owner", principal_kind="owner"), scopes=())
 
 
@@ -32,12 +42,15 @@ def _handler(uploads, *, raise_exc=None, metas=None):
 
     # object() stands in for the maker/embedder — check_channel touches neither (dedup + resolver
     # are stubbed), so the fakes never get used; the per-arg ignores stay put under ruff wrapping.
-    return build_external_handlers(
-        object(),  # type: ignore[arg-type]
-        object(),  # type: ignore[arg-type]
-        lister,
-        meta_resolver=resolver,
-    )["check_channel"]
+    return _act(
+        build_external_handlers(
+            object(),  # type: ignore[arg-type]
+            object(),  # type: ignore[arg-type]
+            lister,
+            meta_resolver=resolver,
+        ),
+        "channel",
+    )
 
 
 async def _fresh(monkeypatch, keep: set[str]):
@@ -262,11 +275,14 @@ async def test_a_meta_resolver_that_raises_does_not_fail_the_check(monkeypatch) 
             raise RuntimeError("resolver boom")
         return VideoMeta(duration_s=600, aspect_ratio=1.78)
 
-    handler = build_external_handlers(
-        object(),  # type: ignore[arg-type]
-        object(),  # type: ignore[arg-type]
-        lambda cid, *, limit=10: _uploads(("a", "Alpha News"), ("b", "Beta News"))[:limit],
-        meta_resolver=resolver,
-    )["check_channel"]
+    handler = _act(
+        build_external_handlers(
+            object(),  # type: ignore[arg-type]
+            object(),  # type: ignore[arg-type]
+            lambda cid, *, limit=10: _uploads(("a", "Alpha News"), ("b", "Beta News"))[:limit],
+            meta_resolver=resolver,
+        ),
+        "channel",
+    )
     out = await handler({"channel_id": "UCabc"}, _CTX)
     assert "Alpha News" in out and "Beta News" in out  # both listed; the raise didn't abort

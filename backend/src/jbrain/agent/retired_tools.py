@@ -14,6 +14,14 @@ RETIRED: dict[str, tuple[str, str]] = {
     "hurricane": ("weather", "`weather` with `when: storm`"),
     "news_search": ("news", "`news` with a `query`"),
     "news_feed": ("news", "`news` with a `category`"),
+    "show_research_report": ("research_report", "`research_report` with `action: show`"),
+    "show_external_video": ("external_video", "`external_video` with `action: show`"),
+    "check_channel": ("external_video", "`external_video` with `action: channel`"),
+    "sdr_listen": ("radio", "`radio` with `action: listen`"),
+    "sdr_stop": ("radio", "`radio` with `action: stop`"),
+    "sdr_aprs_logging": ("radio", "`radio` with `action: aprs_on` or `aprs_off`"),
+    "read_plan": ("plan", "`plan` with no `tasks`"),
+    "task_note": ("update_task", "`update_task` with a `note`"),
 }
 
 

@@ -120,14 +120,12 @@ OPTIONAL_GENMODEL_TOOL = frozenset({"generation_models"})
 # whisper gateway is unconfigured (graceful degrade, like the image tools).
 OPTIONAL_TRANSCRIBE_TOOL = frozenset({"transcribe"})
 # jerv's radio tools, dropped from the registry on a box with no SDR — most boxes.
-# sdr_listen is load-bearing for the GUI as well as the chat: the composer's radio
+# radio is load-bearing for the GUI as well as the chat: the composer's radio
 # icon exists only while a session holds the tuner, so dropping the tool on a
 # radio-less box also correctly means that surface can never appear.
 OPTIONAL_SDR_TOOLS = frozenset(
     {
-        "sdr_listen",
-        "sdr_stop",
-        "sdr_aprs_logging",
+        "radio",
         "aprs_recent",
         # The MEASUREMENT half (F10). Optional for the same reason the control half is:
         # a box with no radio has no band to read and nothing to measure, and a tool
@@ -1306,7 +1304,7 @@ def build_registry(
             # the whisper gateway is configured; otherwise its sidecar is dropped below.
             **(transcribe_handlers or {}),
             # jerv's radio tools, present only when the box has an SDR; otherwise
-            # their sidecars are dropped below. sdr_listen is what puts the tuner
+            # their sidecars are dropped below. `radio`'s listen is what puts the tuner
             # icon in the composer, so without it that surface is unreachable.
             **(sdr_handlers or {}),
             # jerv's local video analysis (`web`-gated, on-box), present only when
@@ -1413,8 +1411,8 @@ def build_registry(
             **build_jmolt_observe_handlers(maker),
             # jerv's per-conversation planning tools (`web`-gated, jerv-only) over the
             # owner-only `agent_session_plans` table — always wired (the table always
-            # exists); curator never sees them (the opt-in web class). read_plan, plan,
-            # update_task and task_note let jerv draft a plan the owner approves, then work it
+            # exists); curator never sees them (the opt-in web class). `plan` and
+            # `update_task` let jerv draft a plan the owner approves, then work it
             # (docs/archive/JERV_PLANNING_TOOL_PLAN.md).
             **build_plan_handlers(maker),
             # `save_report`, a research plan's last task: files jerv's own report in the

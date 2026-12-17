@@ -1441,7 +1441,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # `transcribe` sidecar otherwise (graceful degrade, like the image tools).
         # The gateway frees the model after each call (load-on-demand / unload-after).
         # jerv's radio tools. Present only when the box has an SDR — and load-bearing
-        # for the GUI: sdr_listen is what takes the tuner lease, and the composer's
+        # for the GUI: `radio`'s listen is what takes the tuner lease, and the composer's
         # radio icon exists only while a session holds it, so without this tool the
         # tuner surface cannot be reached at all (SDR_RADIO_PLAN.md D7).
         async def _pick_radio(ctx: SessionContext, want: str) -> Choice:

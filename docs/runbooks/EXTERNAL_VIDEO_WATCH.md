@@ -1,6 +1,6 @@
 # Watching YouTube channels into the video corpus
 
-> **Status:** Living · **Last verified:** 2026-08-23 (check_channel v4: format tags + `full_descriptions`; "no new videos" now names the channel's last-analyzed upload; the corpus reads are the `external_video(action=…)` umbrella since #1030)
+> **Status:** Living · **Last verified:** 2026-12-17 (`check_channel` is now `external_video(action=channel)`, TOOL_CATALOG_PLAN.md T1; a saved Task that still says `check_channel` is told the new call and works, one round later, but rewording it saves that round. Prior: check_channel v4: format tags + `full_descriptions`; "no new videos" now names the channel's last-analyzed upload; the corpus reads are the `external_video(action=…)` umbrella since #1030)
 
 How to set up automatic nightly ingestion of a YouTube channel's new videos into the
 external-source corpus, using a recurring **Jerv Task** (the shipped Tasks feature) — no
@@ -10,7 +10,7 @@ backend change, no deploy. Background: `../plans/EXTERNAL_VIDEO_INGESTION_PLAN.m
 
 Three jerv tools make the corpus self-maintaining once a Task drives them:
 
-- **`check_channel`** — lists a channel's recent uploads (title · length · publish date · a
+- **`external_video(action=channel)`** (was `check_channel`) — lists a channel's recent uploads (title · length · publish date · a
   one-line description teaser · format tags) and returns only the ones **not already in the
   corpus**. jerv reads that metadata and **decides which are worth analyzing** (e.g.
   news/update-style). Two tags flag the usual skips: **`was live`** (a finished-livestream
@@ -45,13 +45,13 @@ A Task is just a saved jerv prompt on a schedule; the agent loop does discovery 
 In the Tasks UI (or `POST /api/tasks`): persona **jerv**, a **repeat** schedule (e.g. daily at
 02:00 in your timezone), and a prompt naming the channels + filters and a per-run cap. Example:
 
-> For each of my watched channels below, call `check_channel` (pass `published_within_days: 7` so
+> For each of my watched channels below, call `external_video` with `action: channel` (pass `published_within_days: 7` so
 > you only see the last week). It returns each new upload with its length, publish date, a
 > description teaser, and format tags — use those to pick the ones that are clear **news or
 > update-style** episodes and **skip** anything tagged `was live` (livestream re-uploads) or
 > `Short?`, plus clips and off-topic uploads. For each you pick, call `analyze_stream` on the URL
 > in **full** mode to add it to my library. Analyse at most **5** this run; the rest are caught
-> next run. Don't re-analyse anything — `check_channel` already excludes what's in the library.
+> next run. Don't re-analyse anything — the channel action already excludes what's in the library.
 >
 > Watched channels:
 > - NASASpaceflight (`@NASASpaceflight`) — no title filter needed; judge from the metadata. (To
@@ -59,13 +59,13 @@ In the Tasks UI (or `POST /api/tasks`): persona **jerv**, a **repeat** schedule 
 > - (add more as `channel-id-or-@handle`)
 
 Notes:
-- **Channel identifier:** a `UC…` channel id or an `@handle` (not a URL). `check_channel`
+- **Channel identifier:** a `UC…` channel id or an `@handle` (not a URL). The channel action
   validates this.
 - **The cap N is the cost lever.** Each full analysis frame-captions the video (a serial run of
   vision calls); captions-first (#879) means no whisper pass for captioned videos, but frames
   still cost. Pick N so a run fits your nightly budget; the backlog drains over subsequent nights.
 - **Live streams**: a *currently-live* stream is skipped automatically (full mode refuses one). A
-  *finished* livestream VOD would analyze, but `check_channel` now tags it `was live` so the
+  *finished* livestream VOD would analyze, but the channel action tags it `was live` so the
   prompt can skip the multi-hour re-uploads.
 - **Watchlist config lives in the Task prompt** — edit the prompt to add/remove channels. (A
   first-class watchlist table + UI is a named follow-on if prompt-editing gets unwieldy.)

@@ -82,8 +82,9 @@ def has_open_checklist_item(body: str) -> bool:
 
 def tick_next_step(body: str) -> str:
     """Flip the FIRST unchecked `- [ ]` to `- [x]` — the deterministic step check-off that
-    `task_note` does when jerv records a step on a pre-task Markdown plan, so progress never
-    depends on jerv remembering to rewrite the body. No-op if nothing is unchecked."""
+    an `update_task` note does when jerv records a step on a pre-task Markdown plan, so
+    progress never depends on jerv remembering to rewrite the body. No-op if nothing is
+    unchecked."""
     return _FIRST_UNCHECKED.sub(r"\1x\3", body or "", count=1)
 
 
@@ -583,7 +584,7 @@ class AgentSessionPlan(Base):
     # The append-only step-results scratchpad (migration 0157): a JSONB array of
     # `{heading?, note}` entries, one per recorded step, in append order (a structured
     # plan's entries carry `task_id`, `append_note`). A later step can add an entry but
-    # never overwrite an earlier one, so no turn erases prior results; `read_plan` and the
+    # never overwrite an earlier one, so no turn erases prior results; `plan`'s read and the
     # per-turn re-injection return the whole array.
     results: Mapped[list] = mapped_column(JSONB, default=list)
     # Auto-continuation bookkeeping (see the migration). due_at NULL = no continuation

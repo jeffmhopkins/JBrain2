@@ -59,7 +59,7 @@ TOOL_KINDS: dict[str, str] = {
     "web_fetch": LOOKUP,
     "news": LOOKUP,
     "weather": LOOKUP,
-    "sdr_listen": LOOKUP,
+    "radio": LOOKUP,
     "house_sensors": LOOKUP,
     # The cameras answer through a vision agent as text, by the owner's design (2026-12-06), so
     # the world agent writes that agent's analysis.
@@ -204,6 +204,18 @@ _SPOKEN = frozenset({"send_message", "call_phone", "house_broadcast", "intercom"
 _OWNER_NAMES = ("jeff", "dad")
 
 
+def _radio_action(args: dict[str, Any]) -> str:
+    """The `radio` umbrella's fixed replies: the world never narrates a radio."""
+    action = str(args.get("action", "")).strip().lower()
+    if action == "listen":
+        return _radio(args)
+    if action == "stop":
+        return "Released the radio you were listening on."
+    if action in ("aprs_on", "aprs_off"):
+        return f"APRS logging is {'on' if action == 'aprs_on' else 'off'}."
+    return f"radio needs action= one of listen, stop, aprs_on, aprs_off (got {action!r})."
+
+
 def _radio(args: dict[str, Any]) -> str:
     """The real tool's reply, refusals and all: it tunes and hands the owner a tuner, and hears
     nothing itself. The world once narrated the audio for it, which its own tool description
@@ -276,8 +288,8 @@ def drill_handlers(world: World, log: DrillLog) -> dict[str, Callable[..., Await
                 kind = REFUSED
             if tool == "memory_log":
                 result = _memory_log(args, log, world.now())
-            elif tool == "sdr_listen":
-                result = _radio(args)
+            elif tool == "radio":
+                result = _radio_action(args)
             elif kind == LOOKUP:
                 result = await world.simulate(tool, args)
             elif tool == "current_time":

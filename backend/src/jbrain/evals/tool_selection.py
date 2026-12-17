@@ -100,10 +100,6 @@ AUTHORED: dict[str, str] = {
         "Draw a figure or a chart, or mark up a photo: 'show me that as a graph', 'put a red "
         "box around this', 'draw me a diagram'."
     ),
-    "check_channel": (
-        "Check a YouTube channel for new uploads not analyzed yet: 'anything new from X', "
-        "'check the channels'."
-    ),
     "compare_images": (
         "Put two or more pictures side by side and answer a question: 'what changed', "
         "'which one is better'."
@@ -124,8 +120,8 @@ AUTHORED: dict[str, str] = {
         "Change a picture you already have: 'make it night', 'remove the car', 'same but in blue'."
     ),
     "external_video": (
-        "Look in the owner's analyzed YouTube videos: 'what did that video say', 'what do my "
-        "videos say about X'."
+        "The owner's analyzed YouTube videos: what one said, show one, or check a channel "
+        "for new uploads not analyzed yet."
     ),
     "fetch_image": (
         "Get a picture off the web so you can actually look at it. Needed before looking at "
@@ -166,9 +162,6 @@ AUTHORED: dict[str, str] = {
         "Re-read a page you already fetched this chat, or keep reading a long one from where "
         "you stopped."
     ),
-    "read_plan": (
-        "Read this conversation's plan and which task you are on. Check it before working a task."
-    ),
     "remove_external_video": (
         "Ask the owner to confirm deleting one video from their library: 'delete that video'."
     ),
@@ -176,16 +169,12 @@ AUTHORED: dict[str, str] = {
         "Ask the owner to confirm deleting one saved report: 'delete that report'."
     ),
     "research_report": (
-        "Look in the owner's saved research reports: 'what did that report say', or to build "
-        "on an earlier one."
+        "The owner's saved research reports: what one said, build on an earlier one, or show "
+        "one as its card."
     ),
     "science_search": (
         "Search papers and studies: 'what does the research say', 'any studies on X'."
     ),
-    "show_external_video": (
-        "Play one library video for the owner with its timeline: 'show me that video'."
-    ),
-    "show_research_report": "Show the owner a saved report as a card: 'show me that report'.",
     "spawn_subagent": (
         "Send several sandboxed helpers to research parts of a question at once, then write "
         "the answer from what they find."

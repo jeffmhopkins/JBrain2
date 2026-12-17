@@ -74,7 +74,7 @@ EXCLUDED_TOOLS: Final = frozenset(
         "neighborhood",
         # APRS: decoded position reports, the owner's station's among them.
         "aprs_recent",
-        "sdr_aprs_logging",
+        "radio",
         "save_place",
         "time_at_place",
         "where_is",

@@ -35,11 +35,41 @@ def _client(handler) -> Any:
     return Fake
 
 
+def _by_action(built: dict) -> dict:
+    """The pre-T1 names, each a `radio` call with its action, so every case below also
+    covers the umbrella's dispatch (TOOL_CATALOG_PLAN.md T1)."""
+    radio = built["radio"]
+
+    def act(fixed: dict):
+        async def call(arguments: dict, ctx: Any) -> Any:
+            return await radio({**arguments, **fixed}, ctx)
+
+        return call
+
+    async def aprs(arguments: dict, ctx: Any) -> Any:
+        enabled = arguments.get("enabled")
+        if not isinstance(enabled, bool):
+            return await sdrtools_aprs_unflagged(built, arguments, ctx)
+        return await radio({**arguments, "action": "aprs_on" if enabled else "aprs_off"}, ctx)
+
+    return {
+        **built,
+        "sdr_listen": act({"action": "listen"}),
+        "sdr_stop": act({"action": "stop"}),
+        "sdr_aprs_logging": aprs,
+    }
+
+
+async def sdrtools_aprs_unflagged(built: dict, arguments: dict, ctx: Any) -> Any:
+    """An APRS call that says neither on nor off: the umbrella has no action for it."""
+    return await built["radio"]({**arguments, "action": "aprs"}, ctx)
+
+
 @pytest.fixture
 def tools(monkeypatch: pytest.MonkeyPatch):
     def install(handler) -> dict:
         monkeypatch.setattr(httpx, "AsyncClient", _client(handler))
-        return build_sdr_handlers("http://sdr:8000")
+        return _by_action(build_sdr_handlers("http://sdr:8000"))
 
     return install
 
@@ -371,7 +401,7 @@ async def test_a_missing_enabled_flag_is_asked_for_not_guessed(tools) -> None:
 
     # Guessing a default would either seize the radio or silence it.
     assert posts == []
-    assert "on or off" in out
+    assert "aprs_on, aprs_off" in out
 
 
 async def test_an_unreachable_radio_does_not_claim_success(tools) -> None:
@@ -471,7 +501,7 @@ def test_every_tool_that_takes_a_radio_says_the_others_stay_free() -> None:
     sits idle — so the claim these tools must CARRY is the per-radio one, and a
     description that has gone quiet about it is the drift worth failing on."""
     silent = []
-    for name in ("sdr_listen", "sdr_aprs_logging"):
+    for name in ("radio",):
         said = _flow(_TOOLS / f"{name}.tool").lower()
         if not any(phrase in said for phrase in _PER_RADIO):
             silent.append(name)
@@ -495,18 +525,18 @@ def test_sdr_listen_names_every_job_a_refusal_can_name() -> None:
     and B2 removed one, `sweeping the band`, by making a survey an accumulator over the
     spectrum rather than a session of its own."""
     labels = _purpose_labels()
-    described = _flow(_TOOLS / "sdr_listen.tool")
+    described = _flow(_TOOLS / "radio.tool")
 
     assert len(labels) == len(set(labels)) >= 3
     missing = [label for label in labels if label not in described]
-    assert missing == [], f"sdr_listen.tool never mentions: {missing}"
+    assert missing == [], f"radio.tool never mentions: {missing}"
 
 
 def test_the_radio_tools_agree_a_refusal_is_recoverable() -> None:
     """The three things true of every refusal: it names a radio, it names the job, and
     it is not an error — the owner may have another radio free, so retrying after they
     act is the point rather than a mistake."""
-    for name in ("sdr_listen", "sdr_aprs_logging"):
+    for name in ("radio",):
         text = _flow(_TOOLS / f"{name}.tool")
         assert "refusal names the radio" in text, name
         assert "not an error" in text.lower(), name
@@ -516,7 +546,7 @@ def test_sdr_stop_says_it_only_stops_listening() -> None:
     """Its handler passes `session_id: None`, which the sidecar reads as the LISTENING
     session — never a service. The handler already degrades correctly; the description
     used to promise more than it does."""
-    text = _flow(_TOOLS / "sdr_stop.tool")
+    text = _flow(_TOOLS / "radio.tool")
 
     assert "listening only" in text
     assert "own switch" in text  # the answer the handler actually returns

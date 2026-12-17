@@ -33,7 +33,7 @@ def test_seed_reinjects_the_notes_as_data_and_directs_the_deliverable() -> None:
     assert f'<{FEED_TAG} source="plan-notes">' in text
     assert "reuse them" in text
     # Each task is recorded and closed through the tools, one task per turn.
-    assert "task_note" in text and "`plan`" in text
+    assert "`note`" in text and "`update_task`" in text and "`plan`" in text
     assert "ONE short sentence" in text
     assert "deliverable IN FULL" in text
     assert "do NOT ask the owner for permission" in text

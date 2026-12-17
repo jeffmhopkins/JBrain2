@@ -3,8 +3,9 @@
 A `web`-class (direct-exec, jerv-only) set over the owner-only `agent_session_plans` row
 keyed to THIS chat. `plan` writes the whole task list (tasks with one level of sub-tasks,
 each with a status and a one-line result), `update_task` moves one task (its status, a
-progress bullet, new sub-tasks) without resending the list, `task_note` appends the substance
-of a task's work to the plan's notes, and `read_plan` reads it back. Each handler runs under
+progress bullet, new sub-tasks) without resending the list and, with a `note`, appends the
+substance of a task's work to the plan's notes; `plan` with nothing to save reads it back.
+Each handler runs under
 `ctx.session`'s RLS scope (jerv is an owner session), so the owner-only firewall on the
 table, not this code, is the security gate. The rules here are the anti-injection guard on
 top: jerv can never approve a plan, and a rewrite that changes the work of an approved plan
@@ -201,7 +202,7 @@ def format_notes(
         used += len(part) + 2
     skipped = len(results) - len(parts)
     if skipped:
-        hint = "" if newest_always else "; read_plan shows them"
+        hint = "" if newest_always else "; `plan` with no tasks shows them"
         parts.append(f"({skipped} earlier notes left out for room{hint}.)")
     body = "\n\n".join(reversed(parts))
     return "\n".join(
@@ -234,7 +235,7 @@ def plan_sanction(plan: AgentSessionPlan) -> str:
 
 
 def plan_text(plan: AgentSessionPlan) -> str:
-    """The task list plus its boundary-wrapped notes, for `read_plan` and a plan step."""
+    """The task list plus its boundary-wrapped notes, for `plan`'s read and a plan step."""
     notes = format_notes(plan)
     return f"{format_tasks(plan)}\n\n{notes}" if notes else format_tasks(plan)
 
@@ -247,7 +248,7 @@ def plan_feed_text(plan: AgentSessionPlan, max_chars: int) -> str:
     """The task list plus as many of the newest notes as fit in `max_chars`, for the plan block
     a chat turn re-sends each turn. That block is recorded and replayed with its turn so the next
     prompt extends this one, which only pays while it stays short: every earlier copy rides each
-    later turn. A note left out is still there for `read_plan`, which reads every note."""
+    later turn. A note left out is still there for `plan`'s read, which shows every note."""
     tasks = format_tasks(plan)
     budget = max_chars - len(tasks) - _NOTES_WRAP_CHARS
     while budget > 0:
@@ -258,7 +259,8 @@ def plan_feed_text(plan: AgentSessionPlan, max_chars: int) -> str:
         budget -= len(text) - max_chars
     if not plan.results:
         return tasks
-    return f"{tasks}\n\n({len(plan.results)} notes left out for room; read_plan shows them.)"
+    left = len(plan.results)
+    return f"{tasks}\n\n({left} notes left out for room; `plan` with no tasks shows them.)"
 
 
 def template_names() -> list[str]:
@@ -286,7 +288,8 @@ def _template_tasks(rp: RenderedPreset) -> list[dict[str, Any]]:
                     f"Call public_records for {subject!r} with sources [identity] first to "
                     "learn every name they have used, then call it again with the other "
                     "sources under each name found. Note every record, with its link, in "
-                    "task_note: the profile cites these primary records first.\n\n" + method
+                    "an `update_task` note: the profile cites these primary records first.\n\n"
+                    + method
                 ),
             }
         )
@@ -419,7 +422,8 @@ def _started(tasks: list) -> bool:
 
 
 def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, ToolHandler]:
-    """`plan`, `task_note` and `read_plan`, bound to the app's sessionmaker. Each runs under
+    """`plan` (write or, with nothing to save, read) and `update_task` (move a task, note what
+    it found, or both), bound to the app's sessionmaker. Each runs under
     `ctx.session` (jerv's owner-scoped session), so the owner-only RLS on
     `agent_session_plans` is the firewall."""
     repo = PlanRepo()
@@ -453,7 +457,11 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
                 new_plan=arguments.get("new_plan") is True,
             )
         if arguments.get("tasks") is None:
-            return "Nothing saved: give `tasks`, or `template` with its `variables`."
+            # `plan` with nothing to save reads the plan back (T1 folded `read_plan` in). A
+            # call that meant to write (a title, a new plan) is told nothing was saved.
+            if any(arguments.get(k) not in (None, "", False) for k in ("title", "new_plan")):
+                return "Nothing saved: give `tasks`, or `template` with its `variables`."
+            return await read_plan(arguments, ctx)
         title = " ".join(str(arguments.get("title") or "").split())[:MAX_PLAN_TITLE] or None
         start_new_asked = arguments.get("new_plan") is True
         auto = await _auto_approve(ctx)
@@ -611,7 +619,7 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         except Exception:  # noqa: BLE001 - an unreadable setting leaves the owner's tap in place.
             return False
 
-    async def update_task(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
+    async def move_task(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
         if not ctx.agent_session_id:
             return "There's no conversation to attach a plan to here."
         task_id = str(arguments.get("task_id") or "").strip()
@@ -628,7 +636,10 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         if not isinstance(adds, list) or not all(isinstance(a, str) and a.strip() for a in adds):
             return "Nothing saved: `add_subtasks` must be a list of short titles."
         if status is None and result is None and not progress and not adds:
-            return "Nothing saved: give a `status`, `result`, `progress` line or `add_subtasks`."
+            return (
+                "Nothing saved: give a `status`, `result`, `progress` line, `add_subtasks` or a"
+                " `note`."
+            )
         auto = await _auto_approve(ctx)
         async with scoped_session(maker, ctx.session) as session:
             current = await repo.get_active(session, ctx.agent_session_id)
@@ -725,7 +736,7 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
             return "There's no conversation to attach a plan to here."
         note = str(arguments.get("note") or "").strip()
         if not note:
-            return "task_note needs a `note`: the substance of the task's work."
+            return "A note needs its text: the substance of the task's work."
         if len(note) > MAX_NOTE_CHARS:
             return (
                 f"That note is too long to store ({len(note)} chars, max {MAX_NOTE_CHARS})."
@@ -756,14 +767,66 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         assert saved is not None
         where = f"task {task_id}" if task_id else "the plan"
         return ToolOutput(
-            f"Noted on {where}. Mark the task done with `plan` when its work is finished.",
+            f"Noted on {where}. Mark the task done with `update_task` when its work is finished.",
             view=plan_view(saved, ctx.agent_session_id),
             result_brief=f"note on {where}",
         )
 
+    async def update_task(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
+        # T1 folded `task_note` in: a `note` records what the task found, and the same call can
+        # close the task, which is what the prompt asked for in two calls before.
+        if not str(arguments.get("note") or "").strip():
+            return await move_task(arguments, ctx)
+        moves = any(
+            arguments.get(k) not in (None, "", [])
+            for k in ("status", "result", "progress", "add_subtasks")
+        )
+        if not moves:
+            return await task_note(arguments, ctx)
+        # The note's own limits are checked before the move commits: a note refused after it
+        # would leave a retry of the same call refused by a plan the move just finished.
+        note = str(arguments.get("note") or "").strip()
+        if len(note) > MAX_NOTE_CHARS:
+            return (
+                f"Nothing saved: the note is too long ({len(note)} chars, max"
+                f" {MAX_NOTE_CHARS}). Distill it to what later tasks need and send again."
+            )
+        if ctx.agent_session_id:
+            async with scoped_session(maker, ctx.session) as session:
+                current = await repo.get_active(session, ctx.agent_session_id)
+            if current is not None and len(current.results or []) >= MAX_NOTES:
+                return (
+                    f"Nothing saved: this plan already holds {MAX_NOTES} notes. Send the"
+                    " update without a note, or finish the plan and start a new one."
+                )
+        # The move goes first: a bad status or task id then saves nothing, so a retry cannot
+        # append the same note twice, and a move that sends the plan back for approval ends
+        # the turn (`halt`) before the note is tried on a plan no longer approved.
+        moved = await move_task(arguments, ctx)
+        if not isinstance(moved, ToolOutput):
+            return moved
+        if moved.halt:
+            return ToolOutput(
+                f"{moved} The note was not saved: send it once the owner approves.",
+                view=moved.view,
+                halt=moved.halt,
+                result_brief=moved.result_brief,
+            )
+        noted = await task_note(arguments, ctx)
+        if not isinstance(noted, ToolOutput):
+            return ToolOutput(
+                f"{moved} The note was not saved: {noted} The move stands; send the note"
+                " alone with `update_task` (task_id and note) once that is fixed.",
+                view=moved.view,
+                result_brief=moved.result_brief,
+            )
+        return ToolOutput(
+            f"{moved} {noted.split('. Mark')[0]}.",
+            view=noted.view,
+            result_brief=moved.result_brief,
+        )
+
     return {
-        "read_plan": read_plan,
         "plan": plan,
         "update_task": update_task,
-        "task_note": task_note,
     }

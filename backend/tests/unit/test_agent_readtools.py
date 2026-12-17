@@ -909,27 +909,21 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # The spawn primitive is `web`-classed + NEVER_DEFAULT: offered to jerv (and
         # research/review children) by allowlist, never to the curator wildcard.
         "spawn_subagent",
-        # external_video is the `web`-classed (jerv-only) read umbrella (search/list/read) over
-        # the external-source video corpus, via a purpose-built scope, never the curator wildcard.
+        # external_video is the `web`-classed (jerv-only) umbrella (search/list/read/show/
+        # channel) over the external-source video corpus, via a purpose-built scope, never the
+        # curator wildcard.
         "external_video",
-        # show_external_video is `web`-classed (jerv-only): the video-analysis card from corpus.
-        "show_external_video",
         # remove_external_video is `web`-classed (jerv-only): stages an owner-approved removal.
         "remove_external_video",
-        # check_channel is `web`-classed (jerv-only): lists a channel's new uploads.
-        "check_channel",
         # The deep-research report library (docs/plans/DEEP_RESEARCH_TOOL_PLAN.md) —
         # `web`-classed (jerv-only), reading/managing the research-report corpus via a
         # purpose-built scope, never the curator wildcard.
         "research_report",
-        "show_research_report",
         "remove_research_report",
         # jerv's per-conversation planning tools are `web`-classed (jerv-only), over the
         # owner-only agent_session_plans table, never offered to the curator wildcard.
-        "read_plan",
         "plan",
         "update_task",
-        "task_note",
         "save_report",
         # write_document is `web`-classed (jerv-only): a Markdown document as a chat artifact.
         "write_document",
@@ -1128,30 +1122,22 @@ def test_sidecars_pinned_to_their_versions() -> None:
             4,
             "577fac4a370f18732cb7f9cb71a8a4e540ba565f92676c2979cc82622552c50d",
         ),
-        "sdr_aprs_logging.tool": (
-            "sdr_aprs_logging",
-            2,
-            "717e1a57eca5d65391637d97f25ca126dd31f17a417b70780d4bfb82bd463399",
+        # v1 folds sdr_listen, sdr_stop and sdr_aprs_logging (TOOL_CATALOG_PLAN.md T1).
+        "radio.tool": (
+            "radio",
+            1,
+            "0b3086bb969920080abe898d6c546b7376b9faeedbcbb9c08863153e8f9f768c",
         ),
-        "sdr_listen.tool": (
-            "sdr_listen",
-            5,
-            "4c2ed92284771f34baaca365bc1769d7f4bb9a4c6c20772664c28ba7555ebbef",
-        ),
+        # v2 of both: they point at `radio` rather than `sdr_listen`.
         "sdr_read.tool": (
             "sdr_read",
-            1,
-            "4b8e602ddf01178e2a1671834dcbe219ee7a7aefc20bd4a23546118f8d88ada0",
+            2,
+            "4fd70cf13ce79ad96e65073e216d791c97c53f3f4ccf0c25d36c648af063c094",
         ),
         "sdr_signal.tool": (
             "sdr_signal",
-            1,
-            "038b29fe8dfb98e5c329d8bde8709c377025530270d391104f4c0a380ea5723a",
-        ),
-        "sdr_stop.tool": (
-            "sdr_stop",
-            4,
-            "a61c07ba16215aa535a23ee68d4c588970c83f139bfd1e8e28962c0d5b2aacfa",
+            2,
+            "0f50935aad9152e80017eb8f1db83a7e5d5d1c916aac1c8e8fabf3bbd716976a",
         ),
         "search.tool": (
             "search",
@@ -1763,25 +1749,16 @@ def test_sidecars_pinned_to_their_versions() -> None:
             7,
             "b90e379d2e1a76a8b8882a7c6bbfcf58501eb9d0599eb73d9f15f109dd982dfd",
         ),
+        # v4 takes show and check_channel as actions (TOOL_CATALOG_PLAN.md T1).
         "external_video.tool": (
             "external_video",
-            3,
-            "c1833a868baee45ea201f75b712a9321a5f79d05e07f2f815bacadbfe21eb7b2",
-        ),
-        "show_external_video.tool": (
-            "show_external_video",
-            1,
-            "71d6c7ae15fa33195fdccd85ed80d2bb93146a6bd16009354e626cb20bf24602",
+            4,
+            "5a5a969f0921a0c4fa204ecfa1f45cf18c8b3069faa252758a9083f21eae58d0",
         ),
         "remove_external_video.tool": (
             "remove_external_video",
             1,
             "1cc3d5e411aa14afeffdb6521611f9ff1d7e42286f7c69690456202a672d2797",
-        ),
-        "check_channel.tool": (
-            "check_channel",
-            5,
-            "1667c8ab4f7a3f715719722944b9398a5cbeffc95a70bd237399f4ee46ca8c86",
         ),
         # The daily briefing on its own engine (JERV_PLANS_AND_TASKS_PLAN.md P3).
         "news_briefing.tool": (
@@ -1789,15 +1766,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "806b99e8f004ae00f05486792861155e9d4bf590cb0438e81f83e2ca1be5fb5f",
         ),
+        # v4 takes show as an action (TOOL_CATALOG_PLAN.md T1).
         "research_report.tool": (
             "research_report",
-            3,
-            "d3d424979048532249b8960f35326281986e0774a022825128feacc00b2ed1c4",
-        ),
-        "show_research_report.tool": (
-            "show_research_report",
-            1,
-            "02b1f6917c2974c4be7b6ccb864feb847d10f64c7ef7e63f8c5fd3ee9151b660",
+            4,
+            "c702a05cba76aa4fb17ce161d363360b785646e98c3f8822f8c8c9e90d820d1b",
         ),
         "remove_research_report.tool": (
             "remove_research_report",
@@ -1805,28 +1778,19 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "929e5c7f2db8bd613c4a96825eaa3d7e23098c1f6d561f01195b0b39f0939543",
         ),
         # v2 and the two below are JERV_PLANS_AND_TASKS_PLAN.md P1: the plan as tasks.
-        "read_plan.tool": (
-            "read_plan",
-            2,
-            "4d5bc258625ce8d7c8c5650e73b7d6e4d07ddf4eb05b52c3bb4496dd50786750",
-        ),
         # v5: call it again as each task finishes, so the card keeps up with the work.
         "plan.tool": (
             "plan",
-            7,
-            "6b28d2cfb9c1479ca77508449b908254273055d2934304a66b7b93e33109ca31",
+            8,
+            "e54df86199652cc299cce8c0c39c8185e632c1d8e3882cd423225012aca601f6",
         ),
         # v1: one task moved without resending the list — status, a progress line, sub-tasks
-        # (owner, 2026-12-15: sub-tasks and statuses need no approval).
+        # (owner, 2026-12-15: sub-tasks and statuses need no approval). v2 takes `note` (T1
+        # folded task_note in), and plan v8 reads the plan back when given nothing to save.
         "update_task.tool": (
             "update_task",
-            1,
-            "49907e2b3db7362e90570906b396e9d112a2d7253919dddbeaaeb264908c31fa",
-        ),
-        "task_note.tool": (
-            "task_note",
-            1,
-            "584291701ccb4440c4653d16290fa302e986b489ea555f6d63e0f87ba079e307",
+            2,
+            "1b3545e55efd9e29c073742d18687a7e55b0e3df99bb72634a1fd6193e993773",
         ),
         "save_report.tool": (
             "save_report",
@@ -2196,7 +2160,8 @@ def test_the_radio_tools_reach_jerv_and_only_jerv() -> None:
 
     The tools were registered but absent from JERV_TOOLS, so the one agent that is
     supposed to tune the radio could not see them — and `sdr_listen` is the ONLY way
-    to take the tuner lease, so the composer icon and the whole tuner sheet were
+    to take the tuner lease (now `radio`'s listen action), so the composer icon and the
+    whole tuner sheet were
     unreachable no matter what the owner asked for.
 
     They were also `external` rather than `web`, which is the opposite mistake: an
@@ -2211,7 +2176,7 @@ def test_the_radio_tools_reach_jerv_and_only_jerv() -> None:
     async def noop(_args: dict, _ctx: ToolContext) -> ToolOutput:
         return ToolOutput("")
 
-    radio = {"sdr_listen", "sdr_stop"}
+    radio = {"radio"}
     assert radio <= JERV_TOOLS
     registry = ToolRegistry(
         [RegisteredTool(load_tool(TOOLS_DIR / f"{name}.tool"), noop) for name in sorted(radio)]

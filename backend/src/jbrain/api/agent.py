@@ -751,9 +751,7 @@ async def _artifact_label_blocks(
 
 # Tools whose holder never gets reflexion's buffer-then-retry: a retry re-produces the whole
 # turn, so each would run again (see the guard in the /chat turn).
-_NO_REPLAY_TOOLS = frozenset(
-    {SPAWN_TOOL, "plan", "update_task", "task_note", "save_report", "news_briefing"}
-)
+_NO_REPLAY_TOOLS = frozenset({SPAWN_TOOL, "plan", "update_task", "save_report", "news_briefing"})
 
 
 # Sent when the plan can't be read this turn, for the same reason.
@@ -809,7 +807,7 @@ async def _plan_blocks(
         f" an earlier turn is history. {plan_sanction(plan)} Work the tasks in order."
         " Keep the card current with `update_task` (mark a task active, add a progress line at"
         " each milestone or sub-tasks when it breaks into steps, then done with a one-line"
-        " result) and record each task's findings with `task_note`.)"
+        " result) and record each task's findings as its `note` in the same call.)"
         f"\n\nCurrent plan (status: {state}):\n"
     )
     return [UserMessage(text=body + plan_feed_text(plan, PLAN_RECORD_MAX_CHARS - len(body)))]

@@ -1,12 +1,10 @@
-"""jerv's external-source video tools: the read umbrella `external_video(action=search|list|read)`
-(hybrid search / browse / full transcript over the ingested video corpus), plus the separate
-`check_channel` (list a channel's new uploads worth analyzing), `show_external_video` (the
-analysis card), and `remove_external_video` (stage a removal). The three reads collapse into one
-action-dispatched tool (TOOL_CATALOG_PLAN); show/remove stay separate so the library sub-agents
-can hold only the read umbrella (the parent⊆child clamp).
+"""jerv's external-source video tools: the umbrella `external_video(action=…)` over the ingested
+video corpus (search / list / read a transcript / show the analysis card / channel: list a
+channel's new uploads worth analyzing), and the separate `remove_external_video` (stage a
+removal), kept apart so no grant of the umbrella can reach a deletion (TOOL_CATALOG_PLAN T1).
 
 Like the web tools, these are sandboxed jerv-only surfaces (`web` permission), but they read a
-LOCAL table in the corpus's own `external` domain (and, for check_channel, list public channel
+LOCAL table in the corpus's own `external` domain (and, for action=channel, list public channel
 metadata) rather than the open web. jerv's own tool session is empty-scoped, so the handler opens
 a purpose-built owner+external read (jbrain.external.corpus) used ONLY for the corpus query — the
 tool reaches the video corpus and nothing owner-authored, and the persona's firewall is not widened.
@@ -107,7 +105,7 @@ def _hms(ms: int) -> str:
 
 
 def _ago(ts: datetime) -> str:
-    """A coarse "N ago" for a past timestamp — how long since check_channel last analyzed a
+    """A coarse "N ago" for a past timestamp — how long since action=channel last analyzed a
     video from this channel. A naive timestamp is read as UTC; a future one (clock skew) reads
     as "recently" rather than a negative span."""
     if ts.tzinfo is None:
@@ -385,7 +383,7 @@ def build_external_handlers(
     async def check_channel_tool(arguments: dict, ctx: ToolContext) -> str:
         channel_id = str(arguments.get("channel_id", "")).strip()
         if not channel_id:
-            return "check_channel needs a channel_id (a UC… id or @handle)."
+            return "action=channel needs a channel_id (a UC… id or @handle)."
         if not valid_channel_id(channel_id):
             return "That doesn't look like a channel id — pass a UC… id or an @handle, not a URL."
         terms = _title_terms(arguments.get("title_include"))
@@ -404,7 +402,7 @@ def build_external_handlers(
         if not uploads:
             return f"No recent uploads on {channel_id}{match_desc}."
 
-        # When check_channel surfaces nothing new, name the channel's most recently analyzed
+        # When action=channel surfaces nothing new, name the channel's most recently analyzed
         # video (and how long ago) so a "no new videos" answer is self-explanatory — the owner
         # can see it's caught up, not that discovery silently failed. Keyed off the listed ids,
         # so it resolves the channel even from a bare @handle input.
@@ -506,7 +504,7 @@ def build_external_handlers(
     async def show_external_video_tool(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
         ref = str(arguments.get("url") or arguments.get("video_id") or "").strip()
         if not ref:
-            return "show_external_video needs the url (or id) of a video in the library."
+            return "action=show needs the url (or id) of a video in the library."
         t = await fetch_transcript(
             maker, _parse_video_id(ref), principal_id=ctx.session.principal_id
         )
@@ -564,6 +562,10 @@ def build_external_handlers(
         "search": search_external_video_tool,
         "list": list_external_video_tool,
         "read": read_external_video_tool,
+        # Folded in by T1 (TOOL_CATALOG_PLAN.md §11): showing the card and checking a channel
+        # are the same library, and only jerv holds the umbrella. Remove stays its own tool.
+        "show": show_external_video_tool,
+        "channel": check_channel_tool,
     }
 
     async def external_video_tool(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
@@ -571,20 +573,15 @@ def build_external_handlers(
         fn = _reads.get(action)
         if fn is None:
             return (
-                "external_video needs action= one of search, list, read (got"
-                f" {action or 'nothing'!r}). To show a video's card use show_external_video;"
-                " to remove one use remove_external_video."
+                "external_video needs action= one of search, list, read, show, channel (got"
+                f" {action or 'nothing'!r}). To remove a video use remove_external_video."
             )
         return await fn(arguments, ctx)
 
     return {
-        # The read umbrella (search / list / read).
+        # The library umbrella (search / list / read / show / channel).
         "external_video": external_video_tool,
-        # check_channel (discovery) + show/remove (a card / a staged deletion) stay separate:
-        # distinct shapes, and keeping show/remove out of the umbrella lets the library
-        # sub-agents hold only the read umbrella (never show/remove).
-        "check_channel": check_channel_tool,
-        "show_external_video": show_external_video_tool,
+        # A staged deletion stays separate, so no grant of the umbrella can reach it.
         # Always registered so its sidecar always pairs; the handler returns "not available" when
         # no ProposalRepo is wired (a read-only test build). In the app it's always present.
         "remove_external_video": remove_external_video_tool,
