@@ -4452,6 +4452,11 @@ async def test_web_search_says_when_a_rewording_returned_the_same_pages() -> Non
     assert "Same pages again: 3 of these results" in second
     assert "earlier search 'mongoose traveller free adventure'" in second
     assert "another common meaning" in second
+    # A `|` in a query doesn't shift the fields the comparison reads.
+    third = str(await search({"query": "Traveller | Mongoose ships"}, ctx))
+    assert "Same pages again" in third
+    fourth = str(await search({"query": "Mongoose starship prices"}, ctx))
+    assert "earlier search 'mongoose traveller free adventure'" in fourth
 
 
 async def test_web_search_says_nothing_when_the_approach_changed() -> None:

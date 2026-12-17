@@ -452,8 +452,9 @@ def search_key(query: str, options: SearchOptions, window: str, limit: int) -> s
 
 def _search_options(key: str) -> str:
     """The option part of a search key: what a rewording keeps and a change of approach
-    (`depth`, `sites`, `exact`, a window) does not."""
-    return key.split("|", 1)[1].rsplit("|", 1)[0]
+    (`depth`, `sites`, `exact`, a window) does not. Read from the right: the query may
+    hold a `|` of its own."""
+    return "|".join(key.rsplit("|", 6)[1:-1])
 
 
 def search_repeat_note(key: str, urls: frozenset[str], earlier: dict[str, frozenset[str]]) -> str:
@@ -466,7 +467,7 @@ def search_repeat_note(key: str, urls: frozenset[str], earlier: dict[str, frozen
             continue
         shared = len(urls & seen)
         if shared >= _REPEAT_MIN_SHARED and shared >= _REPEAT_SHARE * max(len(urls), len(seen)):
-            words = prior.split("|", 1)[0]
+            words = prior.rsplit("|", 6)[0]
             return (
                 f"\n\n[Same pages again: {shared} of these results also came back for your"
                 f" earlier search '{words}'. Rewording is not reaching new pages, so change"
@@ -488,7 +489,7 @@ def _with_browse_hint(
     if (
         browse_gate.needs_browser(result, offset=offset, find=find) is None
         or "browse" not in ctx.agent_tools
-        or (find and result.match_offsets)
+        or (find and result.match_offsets and not result.gated and not result.js_shell)
     ):
         return out
     hint = _BROWSE_HINT.format(url=url)
