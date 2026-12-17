@@ -854,6 +854,8 @@ Begins with the check moved out of F2, and gated on it:
    off and record it here.
 
 ### F5 — Custom engine track (evidence-gated) ◻️
+For Qwen4, this track is now `GUFO_ENGINE_PLAN.md` (2026-12-17): Gufo as a third engine with
+a patched 2M pool. What follows still applies to Flash-Next.
 The container's contract stays fixed — llama-swap in front, OpenAI API behind — so an
 engine is a `cmd` swap in its llama-swap config plus an image change.
 - Candidates: **gufo** (MIT, HIP, best published multi-user throughput), **EngramHalo.cpp**
