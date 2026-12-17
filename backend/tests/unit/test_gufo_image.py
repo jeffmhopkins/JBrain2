@@ -1,0 +1,178 @@
+"""The Gufo engine image (deploy/Dockerfile.gufo) and its carried patches.
+
+The image builds on the box from Ops -> Update, which the owner runs with no terminal
+(CLAUDE.md #10), so a broken pin or a patch script that half-applies surfaces as "the engine
+will not build" hours later with nothing to read. These pin the inputs that make the build
+reproducible and prove the apply script's refusals on a throwaway git repo; CI's
+`gufo-patches` job applies the real patches to a real Gufo clone at the pin.
+"""
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+_DEPLOY = Path(__file__).resolve().parents[3] / "deploy"
+_DOCKERFILE = _DEPLOY / "Dockerfile.gufo"
+_PATCHES = _DEPLOY / "patches" / "gufo"
+_SCRIPT = _PATCHES / "apply-gufo-patches.sh"
+
+
+def _arg(name: str, dockerfile: Path = _DOCKERFILE) -> str:
+    m = re.search(rf"^ARG {name}=(\S*)", dockerfile.read_text(), re.M)
+    assert m, f"{dockerfile.name} no longer declares ARG {name}"
+    return m.group(1)
+
+
+def test_the_patches_name_a_full_commit() -> None:
+    pin = (_PATCHES / "PIN").read_text().strip()
+    assert re.fullmatch(r"[0-9a-f]{40}", pin), f"PIN {pin!r} is not a 40-char commit SHA"
+    # Empty means "the PIN": one place to bump, so the image and the patches cannot disagree.
+    assert _arg("GUFO_COMMIT") == ""
+
+
+def test_patches_are_numbered_and_carry_their_plan_names() -> None:
+    names = sorted(p.name for p in _PATCHES.glob("*.patch"))
+    assert names[:3] == [
+        "0001-shared-state-cap.patch",
+        "0002-pooled-keys-and-vision-reservation.patch",
+        "0003-ngram-table.patch",
+    ]
+    assert all(re.fullmatch(r"\d{4}-[a-z0-9-]+\.patch", n) for n in names), names
+
+
+def test_base_images_are_pinned_by_digest() -> None:
+    for arg in ("GUFO_NIX_IMAGE", "GUFO_RUNTIME_IMAGE"):
+        assert re.fullmatch(r"\S+@sha256:[0-9a-f]{64}", _arg(arg)), arg
+
+
+def test_the_gateway_is_the_other_engines_gateway() -> None:
+    assert _arg("LLAMA_SWAP_VERSION") == _arg(
+        "LLAMA_SWAP_VERSION", _DEPLOY / "Dockerfile.local-llm"
+    )
+
+
+def test_the_binary_cache_is_gufos_own_and_checked_against_the_flake() -> None:
+    """Trusting a binary cache is the one trust decision the Nix build adds (§2). The cache and
+    key are constants, never build args: they are written into nix.conf, where an arg carrying
+    a newline could add `require-sigs = false`. The build refuses a flake that no longer names
+    the key, matched as a whole line."""
+    text = _DOCKERFILE.read_text()
+    assert not re.search(r"^ARG GUFO_CACHE", text, re.M)
+    assert "GUFO_CACHE=https://gufo.cachix.org " in text
+    assert re.search(r"GUFO_CACHE_KEY=gufo\.cachix\.org-1:[A-Za-z0-9+/]{43}=$", text, re.M)
+    assert 'grep -Fqx "      \\"${GUFO_CACHE_KEY}\\"" /src/gufo/flake.nix' in text
+
+
+def test_the_image_runs_the_hip_free_tests_and_checks_the_patched_rocm() -> None:
+    text = _DOCKERFILE.read_text()
+    assert "-f /jbrain/nix/tests.nix" in text
+    assert "rocmRuntime.outPath" in text
+    # The tests build before the engine: a failing test stops the image early.
+    assert text.index("tests.nix") < text.index("--out-link /gufo;")
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+@pytest.fixture
+def upstream(tmp_path: Path) -> tuple[Path, Path]:
+    """A one-commit repo and a patch dir whose PIN is that commit, with two patches: one
+    edits a file, the next adds one."""
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed")
+    repo = tmp_path / "gufo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "a.txt").write_text("one\n")
+    _git(repo, "add", "a.txt")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base")
+    patches = tmp_path / "patches"
+    patches.mkdir()
+    (patches / "PIN").write_text(_git(repo, "rev-parse", "HEAD") + "\n")
+
+    (repo / "a.txt").write_text("two\n")
+    (patches / "0001-edit.patch").write_text(_git(repo, "diff") + "\n")
+    _git(repo, "checkout", "-q", "a.txt")
+    (repo / "a.txt").write_text("two\n")
+    (repo / "b.txt").write_text("new\n")
+    _git(repo, "add", "-N", "b.txt")
+    full = _git(repo, "diff")
+    _git(repo, "reset", "-q")
+    (repo / "b.txt").unlink()
+    _git(repo, "checkout", "-q", "a.txt")
+    # 0002 is only the new file, so it applies after 0001.
+    added = full[full.index("diff --git a/b.txt") :]
+    (patches / "0002-add.patch").write_text(added + "\n")
+    return repo, patches
+
+
+def _apply(repo: Path, patches: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", str(_SCRIPT), str(repo), str(patches)], capture_output=True, text=True
+    )
+
+
+def test_applies_in_order_commits_and_tracks_added_files(upstream: tuple[Path, Path]) -> None:
+    repo, patches = upstream
+    pin = (patches / "PIN").read_text().strip()
+    run = _apply(repo, patches)
+    assert run.returncode == 0, run.stderr
+    assert (repo / "a.txt").read_text() == "two\n"
+    assert _git(repo, "rev-parse", "HEAD~1") == pin
+    assert _git(repo, "log", "-1", "--format=%s") == "jbrain: Gufo patches"
+    # The flake builds only tracked files, so an added file must be in the commit.
+    assert _git(repo, "ls-files", "b.txt") == "b.txt"
+    assert _git(repo, "status", "--porcelain") == ""
+
+
+def test_a_second_run_changes_nothing(upstream: tuple[Path, Path]) -> None:
+    repo, patches = upstream
+    assert _apply(repo, patches).returncode == 0
+    head = _git(repo, "rev-parse", "HEAD")
+    again = _apply(repo, patches)
+    assert again.returncode == 0, again.stderr
+    assert "already applied" in again.stdout
+    assert _git(repo, "rev-parse", "HEAD") == head
+
+
+def test_refuses_a_checkout_off_the_pin(upstream: tuple[Path, Path]) -> None:
+    repo, patches = upstream
+    (repo / "a.txt").write_text("moved\n")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "upstream moved")
+    run = _apply(repo, patches)
+    assert run.returncode == 1
+    assert "not the pin" in run.stderr
+
+
+def test_refuses_local_changes(upstream: tuple[Path, Path]) -> None:
+    repo, patches = upstream
+    (repo / "a.txt").write_text("dirty\n")
+    run = _apply(repo, patches)
+    assert run.returncode == 1
+    assert "local changes" in run.stderr
+
+
+def test_a_patch_that_no_longer_applies_fails_the_build(upstream: tuple[Path, Path]) -> None:
+    repo, patches = upstream
+    (patches / "0003-stale.patch").write_text(
+        (patches / "0001-edit.patch").read_text()  # edits a line 0001 already changed
+    )
+    run = _apply(repo, patches)
+    assert run.returncode == 1
+    assert "0003-stale.patch does not apply" in run.stderr
+    # Nothing is committed on a failure, so the build never sees half the series.
+    assert _git(repo, "log", "-1", "--format=%s") == "base"
+
+
+def test_refuses_a_short_pin(upstream: tuple[Path, Path]) -> None:
+    repo, patches = upstream
+    (patches / "PIN").write_text("f3ed1488\n")
+    run = _apply(repo, patches)
+    assert run.returncode == 1
+    assert "40-char" in run.stderr

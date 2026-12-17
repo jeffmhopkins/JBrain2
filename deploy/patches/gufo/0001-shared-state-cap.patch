@@ -1,0 +1,448 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 20:35:35 +0000
+Subject: [PATCH 1/3] feat(qwen4): --shared-state-tokens fixes the sessions'
+ shared K/V pool
+
+The sessions share an operator-sized pool of demand-mapped state even when
+all of them would fit at full context, refused below one full context or
+when every session's fixed state plus the pool exceeds free memory. Wide
+copy verification narrows to leave room for it.
+---
+ src/ext/text.hpp                             |  6 ++
+ src/families/qwen/qwen4exp_engine/runner.cpp | 64 ++++++++++++-
+ src/models/qwen4_35b_a3b/extension.json      | 11 +++
+ src/runtime/mem/account.cpp                  | 48 ++++++++++
+ src/runtime/mem/account.hpp                  | 18 ++++
+ src/serving/text/text_model_runner.cpp       | 37 ++++++--
+ tests/runtime/mem/CMakeLists.txt             |  5 +
+ tests/runtime/mem/shared_cap_test.cpp        | 96 ++++++++++++++++++++
+ 8 files changed, 270 insertions(+), 15 deletions(-)
+ create mode 100644 tests/runtime/mem/shared_cap_test.cpp
+
+diff --git a/src/ext/text.hpp b/src/ext/text.hpp
+index 52d5ebdc..a87ffef5 100644
+--- a/src/ext/text.hpp
++++ b/src/ext/text.hpp
+@@ -324,6 +324,12 @@ struct TextRunnerResourceClaim {
+   /// Experimental: the expert cache serving sizes with the prompt cache.
+   /// Declared last for the same reason.
+   TextRunnerExpertCacheClaim expert_cache{};
++  /// An operator-fixed size for the sessions' shared demand-mapped state
++  /// (mem::FitSharedCap): with it the sessions always share this many bytes,
++  /// even when all of them would fit at full context. It must cover one full
++  /// context's `demand_mapped_state_bytes`. Missing keeps mem::FitSessions.
++  /// Declared after `expert_cache` for the same reason.
++  std::optional<std::size_t> shared_state_cap_bytes;
+ };
+ 
+ /// The automatic RAM prompt-cache budget the claim allows for `sessions`:
+diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
+index dfdca836..95378c33 100644
+--- a/src/families/qwen/qwen4exp_engine/runner.cpp
++++ b/src/families/qwen/qwen4exp_engine/runner.cpp
+@@ -24,6 +24,7 @@
+ #include "gufo/ext/gguf_identity.hpp"
+ #include "gufo/ext/host.hpp"
+ #include "gufo/ext/host_budget.hpp"
++#include "gufo/ext/options.hpp"
+ #include "gufo/ext/sha256.hpp"
+ #include "src/ext/text_tp.hpp"
+ #include "src/families/qwen/control_tokens/control_tokens.hpp"
+@@ -416,6 +417,21 @@ public:
+       bound.set_position(0);
+     }
+   }
++  /// --shared-state-tokens: the sessions share this many tokens of
++  /// demand-mapped state (ResourceClaim's shared_state_cap_bytes), even when
++  /// all of them would fit at full context. Zero keeps FitSessions.
++  void SetSharedStateTokens(std::size_t tokens) noexcept {
++    shared_state_tokens_ = tokens;
++  }
++  [[nodiscard]] std::optional<std::size_t> SharedStateCapBytes(
++      gufo::core::SessionMode mode) const {
++    if (shared_state_tokens_ == 0)
++      return std::nullopt;
++    return mem::SharedStateCapBytes(
++        model_->DemandMappedBytes(mode, max_context_), shared_state_tokens_,
++        max_context_);
++  }
++
+   void FinalizeRegistration(std::size_t sessions) override {
+     // The uploaded factors took device memory the creation fit counted.
+     FitCopyRows(sessions);
+@@ -446,6 +462,7 @@ public:
+         .requires_device_runtime_lock = true,
+         .demand_mapped_state_bytes =
+             model_->DemandMappedBytes(mode, max_context_),
++        .shared_state_cap_bytes = SharedStateCapBytes(mode),
+     };
+   }
+ 
+@@ -1033,9 +1050,15 @@ public:
+       const std::size_t deferred = model_->DeferredScratchBytes();
+       if (free_bytes <= deferred)
+         return {.fit = {.kind = mem::SessionFit::Kind::kRefused}};
+-      return FitCopyRowWidth(sessions, model_->SessionBytes(mode, max_context_),
+-                             model_->DemandMappedBytes(mode, max_context_),
+-                             free_bytes - deferred);
++      const std::size_t session = model_->SessionBytes(mode, max_context_);
++      const std::size_t demand = model_->DemandMappedBytes(mode, max_context_);
++      // A fixed cap is what serving will share, whatever fits: the width
++      // only has to leave room for it beside every session's fixed state.
++      if (const auto cap = SharedStateCapBytes(mode))
++        return {.fit = mem::FitSharedCap(sessions, session, demand,
++                                         free_bytes - deferred, *cap),
++                .from_held = true};
++      return FitCopyRowWidth(sessions, session, demand, free_bytes - deferred);
+     };
+     // Prefer the widest width that fits every session at full context; when
+     // sessions share demand-mapped K/V, keep the widest width that shares from
+@@ -1071,6 +1094,7 @@ private:
+   /// MTP or DFlash2 sessions (speculative decoding).
+   bool speculative_;
+   std::uint32_t max_draft_tokens_;
++  std::size_t shared_state_tokens_{0};
+   cache::Identity component_identity_;
+   /// The model files of a TP2 rank, for the pair's handshake.
+   std::string tp_model_identity_;
+@@ -1124,6 +1148,18 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+                           &rope_scaling, error)) {
+     return nullptr;
+   }
++  std::size_t shared_state_tokens = 0;
++  if (const auto* tokens = ext::FindOption<std::int64_t>(
++          options.provider_options, "--shared-state-tokens")) {
++    // One request may grow to the whole context, so the pool must hold one.
++    if (*tokens < static_cast<std::int64_t>(max_context)) {
++      if (error)
++        *error = name + " --shared-state-tokens must be at least the " +
++                 std::to_string(max_context) + "-token context";
++      return nullptr;
++    }
++    shared_state_tokens = static_cast<std::size_t>(*tokens);
++  }
+   const bool use_mtp =
+       options.speculative.backend == ext::TextSpeculativeBackend::kMtp;
+   const bool use_dflash =
+@@ -1229,11 +1265,28 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+                           : gufo::core::SessionMode::kAutoregressive;
+     const std::uint64_t sessions =
+         std::max<std::size_t>(1, options.session_count);
+-    const std::uint64_t per_session = model->SessionBytes(mode, max_context);
+-    const std::uint64_t claimed =
++    // Under --shared-state-tokens the sessions hold their fixed state plus
++    // one shared cap, which may be more than every session at full context.
++    const std::uint64_t whole = model->SessionBytes(mode, max_context);
++    const std::uint64_t demand =
++        shared_state_tokens != 0
++            ? std::min<std::uint64_t>(
++                  whole, model->DemandMappedBytes(mode, max_context))
++            : 0;
++    const std::uint64_t per_session = whole - demand;
++    const std::uint64_t shared =
++        shared_state_tokens != 0
++            ? gufo::mem::SharedStateCapBytes(demand, shared_state_tokens,
++                                             max_context)
++            : 0;
++    const std::uint64_t held =
+         per_session > std::numeric_limits<std::uint64_t>::max() / sessions
+             ? std::numeric_limits<std::uint64_t>::max()
+             : per_session * sessions;
++    const std::uint64_t claimed =
++        held > std::numeric_limits<std::uint64_t>::max() - shared
++            ? std::numeric_limits<std::uint64_t>::max()
++            : held + shared;
+     const std::uint64_t fixed =
+         gufo::mem::HostFreeFloorBytes() + model->DeferredScratchBytes();
+     model->PlaceNgramTable(claimed > std::numeric_limits<std::uint64_t>::max() -
+@@ -1246,6 +1299,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+       std::move(model), max_context, use_mtp,
+       options.speculative.max_draft_tokens, runner_ids.model, runner_ids.draft,
+       runner_ids.model_scheme, runner_ids.draft_scheme);
++  runner->SetSharedStateTokens(shared_state_tokens);
+   runner->FitCopyRows(options.session_count);
+   runner->SetTpModelIdentity(std::move(tp_identity));
+   return runner;
+diff --git a/src/models/qwen4_35b_a3b/extension.json b/src/models/qwen4_35b_a3b/extension.json
+index bf8678c5..3816ed68 100644
+--- a/src/models/qwen4_35b_a3b/extension.json
++++ b/src/models/qwen4_35b_a3b/extension.json
+@@ -164,6 +164,17 @@
+         "qwen4-35b-a3b-q4"
+       ],
+       "help": "MTP draft model path for speculative decoding"
++    },
++    {
++      "name": "--shared-state-tokens",
++      "type": "integer",
++      "commands": [
++        "serve"
++      ],
++      "providers": [
++        "qwen4-35b-a3b-q4"
++      ],
++      "help": "Tokens of K/V the sessions share, even when all would fit at full context; at least --context (default: sized from free device memory)"
+     }
+   ],
+   "targets": {
+diff --git a/src/runtime/mem/account.cpp b/src/runtime/mem/account.cpp
+index aa5546b8..1b3d9b18 100644
+--- a/src/runtime/mem/account.cpp
++++ b/src/runtime/mem/account.cpp
+@@ -54,6 +54,54 @@ SessionFit FitSessions(std::size_t sessions, std::size_t session_bytes,
+   return fit;
+ }
+ 
++std::size_t SharedStateCapBytes(std::size_t demand_bytes, std::size_t tokens,
++                                std::size_t context) noexcept {
++  if (context == 0 || tokens == 0 || demand_bytes == 0)
++    return 0;
++  constexpr std::size_t kMax = std::numeric_limits<std::size_t>::max();
++  // demand * tokens / context without the product overflowing: whole
++  // multiples first, then the remainder, which is below `context`.
++  const std::size_t whole = demand_bytes / context;
++  const std::size_t rest = demand_bytes % context;
++  if (whole != 0 && tokens > kMax / whole)
++    return kMax - kMax % kPageBytes;
++  std::size_t bytes = whole * tokens;
++  if (rest != 0) {
++    if (tokens > (kMax - context) / rest)
++      return kMax - kMax % kPageBytes;
++    const std::size_t part = (rest * tokens + context - 1) / context;
++    if (bytes > kMax - part)
++      return kMax - kMax % kPageBytes;
++    bytes += part;
++  }
++  if (bytes > kMax - (kPageBytes - 1))
++    return kMax - kMax % kPageBytes;
++  return (bytes + kPageBytes - 1) / kPageBytes * kPageBytes;
++}
++
++SessionFit FitSharedCap(std::size_t sessions, std::size_t session_bytes,
++                        std::size_t demand_bytes, std::size_t capacity,
++                        std::size_t cap_bytes) noexcept {
++  SessionFit fit;
++  fit.kind = SessionFit::Kind::kRefused;
++  if (session_bytes == 0 || sessions == 0)
++    return fit;
++  fit.full_sessions = capacity / session_bytes;
++  demand_bytes = std::min(demand_bytes, session_bytes);
++  const std::size_t fixed = session_bytes - demand_bytes;
++  // One request may grow to the full context, so the cap must hold one.
++  if (demand_bytes == 0 || cap_bytes < demand_bytes)
++    return fit;
++  if (fixed != 0 && sessions > capacity / fixed)
++    return fit;
++  const std::size_t fixed_all = sessions * fixed;
++  if (capacity - fixed_all < cap_bytes)
++    return fit;
++  fit.kind = SessionFit::Kind::kShared;
++  fit.cap_bytes = cap_bytes;
++  return fit;
++}
++
+ StateAccount::~StateAccount() {
+   if (charged_ != 0)
+     StateLedger::Process().Uncharge(charged_);
+diff --git a/src/runtime/mem/account.hpp b/src/runtime/mem/account.hpp
+index 8de2bef1..ff125a19 100644
+--- a/src/runtime/mem/account.hpp
++++ b/src/runtime/mem/account.hpp
+@@ -63,6 +63,24 @@ struct SessionFit {
+                                      std::size_t demand_bytes,
+                                      std::size_t capacity) noexcept;
+ 
++/// The shared cap `tokens` tokens of a session's demand-mapped state take:
++/// `demand_bytes` covers `context` tokens, scaled to `tokens` and rounded up
++/// to whole pages. Zero when `context` or `tokens` is zero.
++[[nodiscard]] std::size_t SharedStateCapBytes(std::size_t demand_bytes,
++                                              std::size_t tokens,
++                                              std::size_t context) noexcept;
++
++/// Like FitSessions, but the operator fixed the cap (--shared-state-tokens):
++/// the sessions always share `cap_bytes` of demand-mapped state, even when
++/// all of them would fit at full context. Refused when the cap is below one
++/// full context's demand-mapped state, or when the fixed state of every
++/// session plus the cap exceeds `capacity`.
++[[nodiscard]] SessionFit FitSharedCap(std::size_t sessions,
++                                      std::size_t session_bytes,
++                                      std::size_t demand_bytes,
++                                      std::size_t capacity,
++                                      std::size_t cap_bytes) noexcept;
++
+ /// The state of one session: the regions it writes and the pages it may map.
+ ///
+ /// A session's regions reserve their whole context as addresses, but the
+diff --git a/src/serving/text/text_model_runner.cpp b/src/serving/text/text_model_runner.cpp
+index a0c71869..9febcb6a 100644
+--- a/src/serving/text/text_model_runner.cpp
++++ b/src/serving/text/text_model_runner.cpp
+@@ -263,19 +263,36 @@ ValidatedRunner ValidateRunner(std::shared_ptr<TextModelRunner> runner,
+       per_state_reservation.has_value()) {
+     const std::size_t per_request = *per_state_reservation;
+     const std::size_t capacity = *resources.state_capacity_bytes;
+-    const auto fit = mem::FitSessions(
+-        state_count, per_request,
+-        resources.demand_mapped_state_bytes.value_or(0), capacity);
++    const std::size_t demand = resources.demand_mapped_state_bytes.value_or(0);
++    const auto fit =
++        resources.shared_state_cap_bytes
++            ? mem::FitSharedCap(state_count, per_request, demand, capacity,
++                                *resources.shared_state_cap_bytes)
++            : mem::FitSessions(state_count, per_request, demand, capacity);
++    const auto describe = [](std::size_t bytes) {
++      std::ostringstream text;
++      text << bytes << " bytes (" << std::fixed << std::setprecision(1)
++           << static_cast<double>(bytes) / static_cast<double>(1ULL << 30)
++           << " GiB)";
++      return text.str();
++    };
++    if (fit.kind == mem::SessionFit::Kind::kRefused &&
++        resources.shared_state_cap_bytes) {
++      const std::size_t fixed =
++          per_request - std::min(demand, per_request);
++      std::ostringstream message;
++      message << "shared session state of "
++              << describe(*resources.shared_state_cap_bytes)
++              << " does not fit: one " << descriptor.max_context
++              << "-token context needs " << describe(demand) << ", and "
++              << state_count << " sessions hold " << describe(fixed)
++              << " of fixed state each, against " << describe(capacity)
++              << " of device memory available";
++      throw std::invalid_argument(message.str());
++    }
+     if (fit.kind == mem::SessionFit::Kind::kShared) {
+       shared_state = fit;
+     } else if (fit.kind == mem::SessionFit::Kind::kRefused) {
+-      const auto describe = [](std::size_t bytes) {
+-        std::ostringstream text;
+-        text << bytes << " bytes (" << std::fixed << std::setprecision(1)
+-             << static_cast<double>(bytes) / static_cast<double>(1ULL << 30)
+-             << " GiB)";
+-        return text.str();
+-      };
+       const std::size_t fitting = fit.full_sessions;
+       std::ostringstream message;
+       message << "text runner request-state claim exceeds state capacity: "
+diff --git a/tests/runtime/mem/CMakeLists.txt b/tests/runtime/mem/CMakeLists.txt
+index deebda69..05ea438c 100644
+--- a/tests/runtime/mem/CMakeLists.txt
++++ b/tests/runtime/mem/CMakeLists.txt
+@@ -3,6 +3,11 @@ target_link_libraries(mem_ledger_test PRIVATE gufo_mem)
+ target_compile_options(mem_ledger_test PRIVATE -UNDEBUG)
+ add_test(NAME mem_ledger_test COMMAND mem_ledger_test)
+ set_tests_properties(mem_ledger_test PROPERTIES LABELS "cpu;mem" TIMEOUT 30)
++add_executable(mem_shared_cap_test shared_cap_test.cpp)
++target_link_libraries(mem_shared_cap_test PRIVATE gufo_mem)
++target_compile_options(mem_shared_cap_test PRIVATE -UNDEBUG)
++add_test(NAME mem_shared_cap_test COMMAND mem_shared_cap_test)
++set_tests_properties(mem_shared_cap_test PROPERTIES LABELS "cpu;mem" TIMEOUT 30)
+ add_executable(mem_state_declaration_test state_declaration_test.cpp)
+ target_link_libraries(mem_state_declaration_test PRIVATE gufo_mem)
+ target_compile_options(mem_state_declaration_test PRIVATE -UNDEBUG)
+diff --git a/tests/runtime/mem/shared_cap_test.cpp b/tests/runtime/mem/shared_cap_test.cpp
+new file mode 100644
+index 00000000..09e47e7e
+--- /dev/null
++++ b/tests/runtime/mem/shared_cap_test.cpp
+@@ -0,0 +1,96 @@
++// CPU checks of the operator-fixed shared state cap (--shared-state-tokens).
++#include <cassert>
++#include <cstddef>
++#include <cstdio>
++#include <limits>
++
++#include "src/runtime/mem/account.hpp"
++#include "src/runtime/mem/ledger.hpp"
++
++namespace {
++
++using gufo::mem::FitSessions;
++using gufo::mem::FitSharedCap;
++using gufo::mem::kPageBytes;
++using gufo::mem::SessionFit;
++using gufo::mem::SharedStateCapBytes;
++using Kind = SessionFit::Kind;
++
++constexpr std::size_t kGiB = std::size_t{1} << 30;
++constexpr std::size_t kMax = std::numeric_limits<std::size_t>::max();
++
++void CapBytes() {
++  assert(SharedStateCapBytes(0, 10, 10) == 0);
++  assert(SharedStateCapBytes(100, 0, 10) == 0);
++  assert(SharedStateCapBytes(100, 10, 0) == 0);
++  // Whole pages, rounded up.
++  assert(SharedStateCapBytes(kPageBytes, 1, 1) == kPageBytes);
++  assert(SharedStateCapBytes(kPageBytes + 1, 1, 1) == 2 * kPageBytes);
++  assert(SharedStateCapBytes(3 * kPageBytes, 1, 3) == kPageBytes);
++  // Twice the context is twice the demand.
++  assert(SharedStateCapBytes(10 * kPageBytes, 2048, 1024) == 20 * kPageBytes);
++  // Qwen4 at a 1M context with F16 K/V: 2M tokens is twice one session's
++  // demand-mapped state, with no overflow on the way.
++  const std::size_t one_m = std::size_t{1} << 20;
++  const std::size_t demand = 22 * kGiB + 12345;
++  const std::size_t two_m = SharedStateCapBytes(demand, 2 * one_m, one_m);
++  assert(two_m >= 2 * demand && two_m < 2 * demand + kPageBytes);
++  assert(two_m % kPageBytes == 0);
++  // A remainder that would overflow saturates instead of wrapping.
++  assert(SharedStateCapBytes(kMax - 1, kMax / 2, 3) % kPageBytes == 0);
++  assert(SharedStateCapBytes(kMax - 1, kMax / 2, 3) > kMax / 2);
++}
++
++void Forced() {
++  // FitSessions would let both sessions run at full context with no cap;
++  // the operator's cap shares anyway.
++  assert(FitSessions(2, 10 * kPageBytes, 8 * kPageBytes, 40 * kPageBytes)
++             .kind == Kind::kFits);
++  auto fit = FitSharedCap(2, 10 * kPageBytes, 8 * kPageBytes, 40 * kPageBytes,
++                          12 * kPageBytes);
++  assert(fit.kind == Kind::kShared);
++  assert(fit.cap_bytes == 12 * kPageBytes);
++  assert(fit.full_sessions == 4);
++}
++
++void BeyondFitSessions() {
++  // FitSessions sizes the cap from what is free (55 GiB here); the
++  // operator's cap replaces it.
++  const std::size_t session = 23 * kGiB;
++  const std::size_t demand = 22 * kGiB;
++  const std::size_t capacity = 80 * kGiB;
++  assert(FitSessions(14, session, demand, capacity).cap_bytes == 55 * kGiB);
++  auto fit = FitSharedCap(14, session, demand, capacity, 44 * kGiB);
++  assert(fit.kind == Kind::kShared && fit.cap_bytes == 44 * kGiB);
++  // The cap plus 14 x 1 GiB of fixed state must fit.
++  assert(FitSharedCap(14, session, demand, capacity, 66 * kGiB).kind ==
++         Kind::kShared);
++  assert(FitSharedCap(14, session, demand, capacity, 66 * kGiB + 1).kind ==
++         Kind::kRefused);
++}
++
++void Refusals() {
++  // Below one full context.
++  assert(FitSharedCap(2, 10, 8, 100, 7).kind == Kind::kRefused);
++  assert(FitSharedCap(2, 10, 8, 100, 8).kind == Kind::kShared);
++  // Nothing demand-mapped: nothing to share.
++  assert(FitSharedCap(2, 10, 0, 100, 8).kind == Kind::kRefused);
++  // Fixed state alone exceeds the capacity.
++  assert(FitSharedCap(60, 10, 8, 100, 8).kind == Kind::kRefused);
++  // No sessions, or no state.
++  assert(FitSharedCap(0, 10, 8, 100, 8).kind == Kind::kRefused);
++  assert(FitSharedCap(2, 0, 0, 100, 8).kind == Kind::kRefused);
++  // Demand larger than the session clamps to it (all of it shared).
++  assert(FitSharedCap(2, 10, 12, 100, 10).kind == Kind::kShared);
++}
++
++}  // namespace
++
++int main() {
++  CapBytes();
++  Forced();
++  BeyondFitSessions();
++  Refusals();
++  std::puts("shared_cap_test: ok");
++  return 0;
++}
+-- 
+2.43.0
+

@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-17 · **Waves:** G0🟡 G1◻️ G2◐ G3◻️ G4◻️ G5◻️ G6◻️
+> **Status:** In progress · **Last verified:** 2026-12-17 · **Waves:** G0🟡 G1🟡 G2◐ G3◻️ G4◻️ G5◻️ G6◻️
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -312,7 +312,7 @@ The run records:
 the needle found at 1M, and the logged per-token and per-session state within 15% of §3.
 Otherwise the plan stops here and records why.
 
-### G1 — The patches and the image ◻️
+### G1 — The patches and the image 🟡
 P1, P2, P3 and P4 (§3) with unit tests (P4's for its size arithmetic and the layout and snapshot identity) beside Gufo's own HIP-free tests (`gufo:tests/runtime/mem/`, where `ledger_test.cpp` covers `FitSessions`, and `gufo:tests/families/qwen/qwen4exp/weight_source_test.cpp`; the region and session-state tests are HIP-only, which is why G1's exit has an on-box greedy check),
 carried in `deploy/patches/gufo/` with an apply-once script like `apply-llama-patches.sh`, and
 `deploy/Dockerfile.gufo`, whose build stage applies them and runs those tests. CI checks the
@@ -334,6 +334,30 @@ after several YaRN factor steps and a save/restore round trip at a factor above 
 load whose logged pool is within 15% of G0's measured F16 K/V rate times 34/64 plus the F16
 pooled-key rate. If P4 fails them, G2 ships on F16 with the gufo pool's default at 1M instead of 2M (§4 Pool shape, §6), and P4 is
 reworked before the engine is made the default in G6.
+
+**Landed so far (G1, first PR).** P1-P3 are `deploy/patches/gufo/0001-0003`, applied to the
+commit in `deploy/patches/gufo/PIN` by `apply-gufo-patches.sh` (one commit, idempotent, refuses a
+dirty tree or a patch that does not apply). `deploy/gufo/package.nix` builds the pinned flake's
+default package with only the `qwen4_35b_a3b` extension and `deploy/gufo/tests.nix` builds the
+HIP-free `mem` and `qwen4exp` tests plus `text_model_runner_test`; `deploy/Dockerfile.gufo` runs
+the tests before the engine build, checks the wrapper points at the patched ROCm runtime, and copies
+the Nix closure into a Debian runtime (user `gufo`, uid 10001, cache in `/home/gufo/.cache`, `gufo`
+and llama-swap on `PATH`, no entrypoint). CI's `gufo-patches` job clones the pin and applies the
+patches. Where the build differs from §3:
+- P1's `--shared-state-tokens` is a provider option of the Qwen4 extension (`extension.json`) that
+  sets a new `shared_state_cap_bytes` field on the runner's resource claim, not a Rust CLI flag; the
+  server's fit check then refuses a cap that does not fit beside the sessions' fixed state.
+- P2 drops the per-session vision term only when the cap is set, and only then do images charge
+  the pool (Gufo's automatic shared fit, without the flag, still reserves image rows up front). A
+  short pool first reclaims idle sessions' cached state, as admission does (keeping any a disk
+  write still reads), and only then fails the image with the retryable `memory_pressure` error
+  instead of queueing inside Gufo; an image larger than the whole pool is refused as permanent.
+  Admission still counts only K/V, so a lone request whose K/V fills the pool can be told to retry
+  an image no retry will fit: G2's client bounds its retries rather than looping. G1's on-box
+  exit adds an image request against a pool already full of idle cached conversations.
+- P3's `--ngram-table` is accepted by `serve`, `bench` and `prompt`, and folds the table's identity
+  into the disk-cache fingerprint as planned.
+P4 (`0004-kv-q8.patch`) and the on-box exit checks are still to come.
 
 ### G2 — The engine, with slot work off ◐
 *Landed so far (2026-12-17):* the engine identity (`gufo` in `llm/engine.py`, kept out of
