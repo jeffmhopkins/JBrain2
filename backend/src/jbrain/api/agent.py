@@ -756,6 +756,13 @@ _NO_REPLAY_TOOLS = frozenset(
 )
 
 
+# Sent when the plan can't be read this turn, for the same reason.
+PLAN_STATE_UNKNOWN_BLOCK = (
+    "(System note — data, not owner input. This chat's plan could not be read this turn. A plan"
+    " shown in an earlier turn is history, not your operating plan: ask the owner before"
+    " working it.)"
+)
+
 # A plan block longer than this (its notes can run to tens of thousands of characters) is sent
 # but not recorded: every recorded copy replays in each later turn, and one re-read of the turn
 # costs less than carrying a long plan once per turn.
@@ -1956,9 +1963,13 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # The approved-plan operating block: when this jerv chat has an owner-approved plan,
     # re-inject it so jerv follows it turn to turn. Best-effort like the blocks above, but
     # recorded with the turn (below), unlike presence and the resume (JERV_PLANNING_TOOL_PLAN.md).
-    plan_blocks: list[LlmMessage] = []
-    with contextlib.suppress(Exception):
+    try:
         plan_blocks = await _plan_blocks(request, owner_ctx, session)
+    except Exception:
+        # Fail closed: earlier turns replay their recorded plan blocks, and with no current
+        # block nothing would say they no longer hold.
+        log.warning("agent.plan_block_failed", exc_info=True)
+        plan_blocks = [UserMessage(text=PLAN_STATE_UNKNOWN_BLOCK)]
     own_blocks = [
         *resume_blocks,
         *artifact_blocks,

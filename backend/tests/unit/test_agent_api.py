@@ -5068,6 +5068,33 @@ def test_a_long_plan_block_is_sent_but_not_recorded(
     assert long_plan not in transcript.recorded[-1]["wire"]["input"]["tail"]
 
 
+def test_a_plan_that_cannot_be_read_says_earlier_copies_do_not_hold(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Earlier turns replay their recorded plan blocks; with no current block, nothing would
+    # contradict an approved copy the owner has since sent back to draft.
+    from jbrain.api import agent as agent_api
+
+    async def broken(*_a, **_kw):  # type: ignore[no-untyped-def]
+        raise RuntimeError("db hiccup")
+
+    monkeypatch.setattr(agent_api, "_plan_blocks", broken)
+    login(client, repo)
+    _jerv_session(sessions_store)
+    fake = FakeLlmClient(turns=[LlmTurn("ok", (), "end_turn", LlmUsage(5, 1))])
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"local": fake},
+        {"agent.turn": ("local", "qwen3.8-flash-next")},
+        pinned=frozenset({"agent.turn"}),
+    )
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "go on"})
+    sent = {getattr(m, "text", "") for m in fake.stream_calls[0]["messages"]}
+    assert agent_api.PLAN_STATE_UNKNOWN_BLOCK in sent
+
+
 def _blob_request(blobs: Any = None) -> Any:
     from types import SimpleNamespace
 
