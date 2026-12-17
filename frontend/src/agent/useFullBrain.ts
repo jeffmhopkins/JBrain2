@@ -575,6 +575,15 @@ export function useFullBrain(
   // Read at a turn's settle, which runs in a closure from an older render.
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
+  // Pending late-title re-reads, cleared on unmount so none fires into a gone hook.
+  const lateTitleTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  useEffect(() => {
+    const timers = lateTitleTimers.current;
+    return () => {
+      for (const t of timers) clearTimeout(t);
+      timers.clear();
+    };
+  }, []);
   const [loaded, setLoaded] = useState(false);
   const [active, setActive] = useState<AgentSession | null>(null);
   // A pending targeted open (requestOpen) — while set, the mode effect won't auto-
@@ -1430,9 +1439,16 @@ export function useFullBrain(
       reloadSessions();
       // The title is written beside the turn and can land after a short turn's stream has
       // closed; look once more a moment later, while the chat still shows no name.
+      // The desk panel's placeholder counts as no name too (`session.is_unnamed`); one spare
+      // re-read for an owner who chose those words costs nothing.
       const known = sessionsRef.current.find((s) => s.id === turnSessionId);
-      if (!titled && known && !known.title.trim()) {
-        setTimeout(reloadSessions, LATE_TITLE_MS);
+      const unnamed = known && (!known.title.trim() || known.title === "Desk panel");
+      if (!titled && unnamed) {
+        const timer = setTimeout(() => {
+          lateTitleTimers.current.delete(timer);
+          reloadSessions();
+        }, LATE_TITLE_MS);
+        lateTitleTimers.current.add(timer);
       }
     }
   }

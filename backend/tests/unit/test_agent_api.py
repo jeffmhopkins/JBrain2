@@ -2786,6 +2786,24 @@ def test_an_untitled_chat_is_named_by_the_server_beside_the_turn(
     assert not any("no name yet" in t for t in texts)
 
 
+def test_server_written_text_never_names_a_chat(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    """A deferred outcome is text the server wrote, not the owner's words."""
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", (), (), NOW, NOW, agent="jerv"))
+    router, fake = _titling_router()
+    client.app.state.llm_router = router  # type: ignore[attr-defined]
+
+    client.post(
+        "/api/chat",
+        json={"session_id": "sess-1", "message": "Analysis finished.", "deferred_outcome": True},
+    )
+
+    assert fake.calls == []
+    assert sessions_store._by_id["sess-1"].title == ""
+
+
 def test_a_persona_whose_chats_are_not_named_makes_no_title_call(
     client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
 ) -> None:
