@@ -1601,7 +1601,22 @@ function Bubble({
     generalKnowledge ||
     loopNote !== null ||
     activityLine !== null;
-  if (last === undefined || (last.media && hasFoot)) groups.push({ media: false, nodes: [] });
+  // A turn with nothing above its foot yet (only reasoning or tool steps so far) holds a
+  // greyed "Thinking…" where the answer will land, so the bubble never reads as a bare
+  // empty frame — once a thinking phase ends the foot says "Thought for …" and, without
+  // this line, the bubble showed only a rule over that chip until the first token.
+  if (last === undefined) {
+    groups.push({
+      media: false,
+      nodes: message.streaming
+        ? [
+            <p className="fb-answer-pending" key="pending">
+              Thinking…
+            </p>,
+          ]
+        : [],
+    });
+  } else if (last.media && hasFoot) groups.push({ media: false, nodes: [] });
   return (
     <>
       {calc && (

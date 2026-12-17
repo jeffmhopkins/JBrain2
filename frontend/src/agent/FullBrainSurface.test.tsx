@@ -1676,6 +1676,32 @@ describe("FullBrainSurface", () => {
     expect(screen.getByText("here you go")).toBeInTheDocument();
   });
 
+  it("holds a greyed Thinking… in the bubble until the answer's first token", async () => {
+    // A reasoning-only turn: once a thinking phase ends the foot reads "Thought for …", so
+    // without the placeholder the bubble was an empty frame over that chip.
+    let resolveAnswer: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      resolveAnswer = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "reasoning_delta", text: "weighing it" };
+      await gate;
+      yield { type: "text_delta", text: "the answer" };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "hm?" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    const pending = await screen.findByText("Thinking…", { selector: ".fb-answer-pending" });
+    expect(pending.closest(".bubble.ai")).not.toBeNull();
+
+    act(() => resolveAnswer());
+    expect(await screen.findByText("the answer")).toBeInTheDocument();
+    expect(document.querySelector(".fb-answer-pending")).toBeNull();
+  });
+
   it("re-opens the trace when the model thinks again, keeping its answer so far", async () => {
     // Qwen Flash-Next interleaves: it writes, goes back to thinking, then writes again. The
     // text already written must stay on screen while the trace re-opens for the new phase.
