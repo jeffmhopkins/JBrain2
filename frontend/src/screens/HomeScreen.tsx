@@ -7,6 +7,7 @@ import type { AppointmentRef } from "../agent/types";
 import {
   type ConvMode,
   type FullBrainDeps,
+  MAX_LIVE_TURNS,
   modeForAgent,
   useFullBrain,
 } from "../agent/useFullBrain";
@@ -610,6 +611,12 @@ export function HomeScreen({
           // as the box swallowing the reply.
           if (noteOpen && !fb.active) {
             showToast("no conversation yet — the box reads a note once it has indexed it");
+            return Promise.resolve(false);
+          }
+          // Other chats may stream alongside this one, up to the server's cap; past it the
+          // send is refused, and a word on why beats the text silently coming back.
+          if (!fb.busy && fb.activeTurns.length >= MAX_LIVE_TURNS) {
+            showToast(`${MAX_LIVE_TURNS} chats are already answering — wait for one to finish`);
             return Promise.resolve(false);
           }
           const ok = fb.send(body, {

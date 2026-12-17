@@ -353,7 +353,7 @@ export function InlineProposal({
                 type="button"
                 className="ip-enact"
                 disabled={busy || chatBusy}
-                title={chatBusy ? "Wait for the current reply to finish" : undefined}
+                title={chatBusy ? "Wait for a running reply to finish" : undefined}
                 onClick={() => void approveJControl(undefined)}
               >
                 Decline
@@ -365,7 +365,7 @@ export function InlineProposal({
                   type="button"
                   className="ip-enact"
                   disabled={busy || chatBusy}
-                  title={chatBusy ? "Wait for the current reply to finish" : undefined}
+                  title={chatBusy ? "Wait for a running reply to finish" : undefined}
                   aria-label={
                     g.minutes === undefined
                       ? "Approve just once"
@@ -383,7 +383,7 @@ export function InlineProposal({
             type="button"
             className={`ip-enact${armed ? " armed" : ""}`}
             disabled={busy || chatBusy || readyCount === 0}
-            title={chatBusy ? "Wait for the current reply to finish" : undefined}
+            title={chatBusy ? "Wait for a running reply to finish" : undefined}
             onClick={() => void enact()}
           >
             {armed ? `Tap to enact ${readyCount}` : `Enact${readyCount ? ` ${readyCount}` : ""}`}

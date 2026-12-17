@@ -94,7 +94,7 @@ import type {
   ViewPayload,
   WebSource,
 } from "./types";
-import type { FullBrain } from "./useFullBrain";
+import { type FullBrain, MAX_LIVE_TURNS } from "./useFullBrain";
 import { usePacedText } from "./usePacedText";
 import { PREVIEW_BLUR_FLOOR, STEP_VIEWS, ToolView } from "./views/registry";
 
@@ -477,7 +477,7 @@ export function AgentTranscript({
                   void fb.send(msg, { deferredOutcome: true });
                 }}
                 onPlanChanged={fb.reloadSessions}
-                chatBusy={fb.busy}
+                chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
                 onStop={fb.stop}
                 onOpenSession={fb.requestOpen}
                 // The positional key doubles as the read-aloud turn key (append-only,
@@ -564,7 +564,7 @@ export function FullBrainSurface({
           sessions={fb.sessions}
           agentOptions={fb.agentOptions}
           activeId={fb.active?.id ?? null}
-          activeTurn={fb.activeTurn}
+          activeTurns={fb.activeTurns}
           onOpen={fb.open}
           onCreate={fb.create}
           onClose={() => setPanel("none")}

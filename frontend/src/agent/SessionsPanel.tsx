@@ -203,10 +203,10 @@ interface Props {
   agentOptions?: readonly string[];
   /** The chat currently open in the surface, marked "you are here". */
   activeId?: string | null;
-  /** The chat with a turn streaming right now (and what it's doing) — drives the
-   * animated activity glyph on that row, so an in-flight thinking/render is visible
-   * even while another chat is open. */
-  activeTurn?: { sessionId: string; kind: "thinking" | "rendering" } | null;
+  /** Every chat with a turn streaming right now (and what each is doing) — drives the
+   * animated activity glyph on those rows, so an in-flight thinking/render is visible
+   * even while another chat is open. Several chats can stream at once. */
+  activeTurns?: readonly { sessionId: string; kind: "thinking" | "rendering" }[];
   onOpen: (session: AgentSession) => void;
   onCreate: (body: SessionCreate) => Promise<AgentSession>;
   onClose: () => void;
@@ -231,7 +231,7 @@ export function SessionsPanel({
   sessions,
   agentOptions = ["curator", "teacher", "jerv"],
   activeId,
-  activeTurn,
+  activeTurns = [],
   onOpen,
   onCreate,
   onClose,
@@ -314,11 +314,12 @@ export function SessionsPanel({
 
   const row = (s: AgentSession): ReactNode => {
     const kids = childrenByParent.get(s.id) ?? [];
+    const turn = activeTurns.find((t) => t.sessionId === s.id);
     const sessionRow = (
       <SessionRow
         session={s}
         active={s.id === activeId}
-        {...(activeTurn?.sessionId === s.id ? { turn: activeTurn.kind } : {})}
+        {...(turn ? { turn: turn.kind } : {})}
         onOpen={onOpen}
         onRename={onRename}
         onDelete={onDelete}
@@ -332,15 +333,15 @@ export function SessionsPanel({
     );
     if (kids.length === 0) return <div key={s.id}>{sessionRow}</div>;
     // A spawning chat: the chat row, then its sub-agent rail (the rail itself is the
-    // tree, role="tree"). The whole fan animates live while the parent turn is the
-    // active turn (fan-in A — children are sub-state of that one turn).
+    // tree, role="tree"). The whole fan animates live while the parent has a live
+    // turn (fan-in A — children are sub-state of that one turn).
     return (
       <div key={s.id} className="sa-tree">
         {sessionRow}
         <SubagentRail
           parentId={s.id}
           childrenByParent={childrenByParent}
-          live={activeTurn?.sessionId === s.id}
+          live={turn !== undefined}
           collapsedDefault={
             (s.subagent_count ?? kids.length) > RAIL_COLLAPSE_THRESHOLD || s.status === "archived"
           }
