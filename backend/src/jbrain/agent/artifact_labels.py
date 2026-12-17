@@ -427,21 +427,21 @@ def artifact_finder(maker: async_sessionmaker[AsyncSession]) -> ArtifactFinder:
         async with scoped_session(maker, ctx) as session:
             if kind in ("", "img"):
                 row = await (
-                    images.get(session, raw) if whole else images.get_by_prefix(session, prefix)
+                    images.get(session, prefix) if whole else images.get_by_prefix(session, prefix)
                 )
                 if row is not None:
                     title = _first_line(row.prompt) or "Image"
                     return ChatArtifact(f"img:{row.id}", "image", title, "made")
             if kind in ("", "music"):
                 track = await (
-                    music.get(session, raw) if whole else music.get_by_prefix(session, prefix)
+                    music.get(session, prefix) if whole else music.get_by_prefix(session, prefix)
                 )
                 if track is not None:
                     title = _first_line(track.prompt) or "Music track"
                     return ChatArtifact(f"music:{track.id}", "audio", title, "made")
             if kind in ("", "genvideo", "video"):
                 video = await (
-                    videos.get(session, raw) if whole else videos.get_by_prefix(session, prefix)
+                    videos.get(session, prefix) if whole else videos.get_by_prefix(session, prefix)
                 )
                 if video is not None:
                     title = _first_line(video.title) or "Video"

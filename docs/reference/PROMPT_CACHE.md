@@ -498,8 +498,10 @@ blocks are recorded, and so, since 2026-12-17, is the approved-plan block. Measu
 dropped that turn's plan block, diverged at ~69k, found no context checkpoint that early (the
 slot's newest eight all sat past ~97k) and re-read all 176k from token 0, ~5½ minutes. Each
 turn now replays the plan block it was sent, and the current turn's own block (the plan's state
-now) comes after those copies; a plan back in draft sends `PLAN_NOT_IN_FORCE_BLOCK` instead,
-saying the copies in earlier turns are history. Compaction drops them with the rest of a stubbed
+now, which says it is the one in force) comes after those copies; a plan back in draft sends
+`PLAN_NOT_IN_FORCE_BLOCK` instead, saying the copies in earlier turns are history. A plan block
+over `PLAN_RECORD_MAX_CHARS` (8,000; long task notes) is still left unrecorded: one re-read
+costs less than carrying it once per turn. Compaction drops them with the rest of a stubbed
 turn's blocks.
 
 **Still divergent, by nature:** a change of model, effort, persona, tools or scope (a different

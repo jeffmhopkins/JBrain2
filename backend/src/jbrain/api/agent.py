@@ -756,6 +756,11 @@ _NO_REPLAY_TOOLS = frozenset(
 )
 
 
+# A plan block longer than this (its notes can run to tens of thousands of characters) is sent
+# but not recorded: every recorded copy replays in each later turn, and one re-read of the turn
+# costs less than carrying a long plan once per turn.
+PLAN_RECORD_MAX_CHARS = 8_000
+
 # Sent in place of the plan when the chat's plan is a draft again, because earlier turns replay
 # the operating plan they were given.
 PLAN_NOT_IN_FORCE_BLOCK = (
@@ -773,9 +778,11 @@ async def _plan_blocks(
     agent on-plan (every mature plan-mode harness re-feeds the plan). A `not_approved`
     draft is deliberately NOT injected: it isn't owner-sanctioned yet, so it never gets
     the "follow this" framing (an injected web page can talk jerv into drafting a plan,
-    never into approving one). Owner-only table read under the full owner ctx; volatile
-    suffix so it never disturbs the cache-stable prefix; best-effort (a hiccup must never
-    break the turn)."""
+    never into approving one); a draft gets `PLAN_NOT_IN_FORCE_BLOCK` instead, because earlier
+    turns replay the plan block they were sent. Owner-only table read under the full owner
+    ctx; placed before the turn's question and recorded with the turn (up to
+    `PLAN_RECORD_MAX_CHARS`), so the next turn's prompt extends this one; best-effort (a
+    hiccup must never break the turn)."""
     if session.agent != "jerv":
         return []
     async with scoped_session(request.app.state.session_maker, owner_ctx) as db:
@@ -789,7 +796,8 @@ async def _plan_blocks(
         return [UserMessage(text=PLAN_NOT_IN_FORCE_BLOCK)]
     state = "APPROVED" if plan.status == "approved" else "APPROVED, in work"
     body = (
-        f"(System note — data, not owner input. {plan_sanction(plan)} Work the tasks in order."
+        "(System note — data, not owner input. This is the plan in force now; a plan shown in"
+        f" an earlier turn is history. {plan_sanction(plan)} Work the tasks in order."
         " Keep the card current with `update_task` (mark a task active, add a progress line at"
         " each milestone or sub-tasks when it breaks into steps, then done with a one-line"
         " result) and record each task's findings with `task_note`.)"
@@ -1946,8 +1954,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     with contextlib.suppress(Exception):
         report_blocks = await _research_report_blocks(request, owner_ctx.principal_id, session)
     # The approved-plan operating block: when this jerv chat has an owner-approved plan,
-    # re-inject it so jerv follows it turn to turn. Same volatile-suffix + best-effort
-    # posture as the blocks above (JERV_PLANNING_TOOL_PLAN.md).
+    # re-inject it so jerv follows it turn to turn. Best-effort like the blocks above, but
+    # recorded with the turn (below), unlike presence and the resume (JERV_PLANNING_TOOL_PLAN.md).
     plan_blocks: list[LlmMessage] = []
     with contextlib.suppress(Exception):
         plan_blocks = await _plan_blocks(request, owner_ctx, session)
@@ -1970,9 +1978,12 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # analysis is claimed. The plan IS recorded: a plan's turns are the long ones, and on a
     # model whose slot keeps only its newest checkpoints, a divergence at such a turn's start
     # re-read the whole chat from zero (176k tokens, ~5½ min, after the pig-mud video turn).
-    # Each turn carries the plan's current state after the replayed copies, and a plan back
-    # in draft says those copies no longer hold (`PLAN_NOT_IN_FORCE_BLOCK`).
+    # Each turn carries the plan's current state after the replayed copies, saying it is the
+    # one in force, and a plan back in draft says those copies no longer hold
+    # (`PLAN_NOT_IN_FORCE_BLOCK`). A very long plan block stays unrecorded
+    # (`PLAN_RECORD_MAX_CHARS`).
     unrecorded.extend(resume_blocks)
+    unrecorded.extend(b for b in plan_blocks if len(getattr(b, "text", "")) > PLAN_RECORD_MAX_CHARS)
     turn_input = _turn_input(live_anchor, own_blocks, unrecorded)
     # Reflexion mode gate (Track R): default verify-and-annotate; this opts into
     # the buffer-then-retry path (off by default — a spinner-latency tradeoff).

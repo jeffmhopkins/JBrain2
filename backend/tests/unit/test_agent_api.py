@@ -5037,6 +5037,37 @@ def test_presence_and_resume_are_sent_but_never_recorded_or_replayed(
     )
 
 
+def test_a_long_plan_block_is_sent_but_not_recorded(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Every recorded copy replays in each later turn: a plan with long notes costs less as one
+    # re-read than carried once per turn.
+    from jbrain.api import agent as agent_api
+    from jbrain.llm import UserMessage
+
+    long_plan = "[APPROVED PLAN]" + "n" * agent_api.PLAN_RECORD_MAX_CHARS
+
+    async def plan(*_a, **_kw):  # type: ignore[no-untyped-def]
+        return [UserMessage(text=long_plan)]
+
+    monkeypatch.setattr(agent_api, "_plan_blocks", plan)
+    login(client, repo)
+    _jerv_session(sessions_store)
+    fake = FakeLlmClient(turns=[LlmTurn("ok", (), "end_turn", LlmUsage(5, 1))])
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"local": fake},
+        {"agent.turn": ("local", "qwen3.8-flash-next")},
+        pinned=frozenset({"agent.turn"}),
+    )
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "go on"})
+    assert long_plan in {getattr(m, "text", "") for m in fake.stream_calls[0]["messages"]}
+    assert long_plan not in transcript.recorded[-1]["wire"]["input"]["tail"]
+
+
 def _blob_request(blobs: Any = None) -> Any:
     from types import SimpleNamespace
 
