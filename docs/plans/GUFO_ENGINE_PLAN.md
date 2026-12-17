@@ -200,8 +200,8 @@ MemTotal less 16 GiB (`docs/runbooks/STRIX_HALO_SETUP.md`), so checkpoints are c
 
 Today's baseline is not settled: `qwen4-35b-a3b-q8e` at 2M x 14 measured 87 GB of GTT (about
 81 GiB) on 2026-12-07, likely with MTP on, which was worth 18.7 GB and was switched off on
-2026-12-12, so today's engine is probably nearer 62-68 GB. G0 measures it. Against that, a 2M
-Gufo pool costs about 8 GiB more than the 81 GiB reading, or about 26-31 GiB more than the
+2026-12-12, so today's engine is probably nearer 62-68 GB. G0 measures it. Against that, at F16 a Gufo
+engine at a 2M pool costs about 8 GiB more than the 81 GiB reading, or about 26-31 GiB more than the
 likelier 58-63 GiB, the RAM cache and F16 K/V being most of the difference. The GPU can map about 108 GiB (MemTotal less the 16 GiB reserve). A render needs its co-load
 above a 6 GiB free floor (`MIN_FREE_GTT_GB`), read from host free memory with the page cache
 counted as used (`host_metrics.py`), and the engram rows Gufo touches sit in that page cache. So at F16
