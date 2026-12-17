@@ -43,16 +43,15 @@ neither engine has been measured that deep). Speculative decode is the full-page
 checks greedy speculative output token for token against plain decoding, so the gain is not
 paid for in output quality.
 
-Sources: Gufo's
-[model page](https://github.com/gufo-org/gufo/blob/f3ed1488037064e961a484f3bed72d3aa7d779d5/docs/models/qwen4-35b-a3b.md)
-and [benchmarks](https://github.com/gufo-org/gufo/blob/f3ed1488037064e961a484f3bed72d3aa7d779d5/docs/internal/models/qwen4-35b-a3b/BENCHMARKS.md)
+Sources: Gufo's Qwen4 model page and its internal Qwen4 benchmarks file, both in its
+[docs tree at that commit](https://github.com/gufo-org/gufo/tree/f3ed1488037064e961a484f3bed72d3aa7d779d5)
 (2026-12-07 and 2026-12-13 runs); ours, `FLASH_ENGINE_QWEN4_MTP_PLAN.md` Q1b.
 
 ### How it differs from what we built around llama-server
 
 | Our machinery (llama.cpp) | Gufo | Consequence |
 |---|---|---|
-| One `--kv-unified` 2M-cell pool shared by 14 slots | `--sessions N --context C`, one context for every session. A session's K/V lives in demand-mapped regions: a virtual range for the full context, backed by 2 MiB pages only as rows are written (`gufo:docs/internal/state-memory.md`). When N sessions do not all fit at full context they **share** the K/V memory (`gufo:src/runtime/mem/account.cpp` `FitSessions`): admission reserves prompt + 8,192 output tokens, reclaim drops idle sessions' frontiers cheapest-first, then requests queue | The pool exists for K/V. Two things stop it being our 2M pool: its size comes from device memory free at load, and two kinds of per-session state are reserved for every session up front instead of shared (§3) |
+| One `--kv-unified` 2M-cell pool shared by 14 slots | `--sessions N --context C`, one context for every session. A session's K/V lives in demand-mapped regions: a virtual range for the full context, backed by 2 MiB pages only as rows are written (Gufo's internal state-memory doc). When N sessions do not all fit at full context they **share** the K/V memory (`gufo:src/runtime/mem/account.cpp` `FitSessions`): admission reserves prompt + 8,192 output tokens, reclaim drops idle sessions' frontiers cheapest-first, then requests queue | The pool exists for K/V. Two things stop it being our 2M pool: its size comes from device memory free at load, and two kinds of per-session state are reserved for every session up front instead of shared (§3) |
 | Role-pinned slots by `id_slot`, a router placer, a pool guard that erases slots | No slot pinning. Any session serves any request; the cache restores the longest exact prefix checkpoint into whichever session takes it | Our pinning, guard, keeper and prefix store are switched off on this engine, not ported |
 | `KvPrefixStore`: a warm prefix per role, conversations saved to disk through slot save/restore and a carried patch | A RAM cache of prefix checkpoints (`--cache-ram-bytes`) and a disk tier (`--cache-disk`, `--cache-disk-bytes`, `--cache-disk-max-age`) that survives restarts | Same outcome, its own way; the owner's disk budget maps to `--cache-disk-bytes` |
 | q8_0 K/V | F16 K/V only (`gufo:src/families/qwen/qwen4exp_engine/rocm/executor.cpp` `DeclareSessionState`) | 2M tokens of K/V cost about 44 GiB, against about 35 GB for our q8_0 pool (measured 1M→2M growth, `local_catalog._QWEN4_KV_GB_PER_128K`) |
