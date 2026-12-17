@@ -2077,6 +2077,6 @@
     kinetic: kinetic,
     karaoke: karaoke,
     // For jb-gl.js, appended to this file: not part of the page-facing API.
-    _u: { el: el, opt: opt, frameSize: frameSize },
+    _u: { el: el, opt: opt, frameSize: frameSize, hitList: hitList, hitAt: hitAt },
   };
 })(typeof window !== "undefined" ? window : this);
