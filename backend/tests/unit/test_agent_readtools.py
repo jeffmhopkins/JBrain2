@@ -909,20 +909,16 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # The spawn primitive is `web`-classed + NEVER_DEFAULT: offered to jerv (and
         # research/review children) by allowlist, never to the curator wildcard.
         "spawn_subagent",
-        # external_video is the `web`-classed (jerv-only) read umbrella (search/list/read) over
-        # the external-source video corpus, via a purpose-built scope, never the curator wildcard.
+        # external_video is the `web`-classed (jerv-only) umbrella (search/list/read/show/
+        # channel) over the external-source video corpus, via a purpose-built scope, never the
+        # curator wildcard.
         "external_video",
-        # show_external_video is `web`-classed (jerv-only): the video-analysis card from corpus.
-        "show_external_video",
         # remove_external_video is `web`-classed (jerv-only): stages an owner-approved removal.
         "remove_external_video",
-        # check_channel is `web`-classed (jerv-only): lists a channel's new uploads.
-        "check_channel",
         # The deep-research report library (docs/plans/DEEP_RESEARCH_TOOL_PLAN.md) —
         # `web`-classed (jerv-only), reading/managing the research-report corpus via a
         # purpose-built scope, never the curator wildcard.
         "research_report",
-        "show_research_report",
         "remove_research_report",
         # jerv's per-conversation planning tools are `web`-classed (jerv-only), over the
         # owner-only agent_session_plans table, never offered to the curator wildcard.
@@ -1763,25 +1759,16 @@ def test_sidecars_pinned_to_their_versions() -> None:
             7,
             "b90e379d2e1a76a8b8882a7c6bbfcf58501eb9d0599eb73d9f15f109dd982dfd",
         ),
+        # v4 takes show and check_channel as actions (TOOL_CATALOG_PLAN.md T1).
         "external_video.tool": (
             "external_video",
-            3,
-            "c1833a868baee45ea201f75b712a9321a5f79d05e07f2f815bacadbfe21eb7b2",
-        ),
-        "show_external_video.tool": (
-            "show_external_video",
-            1,
-            "71d6c7ae15fa33195fdccd85ed80d2bb93146a6bd16009354e626cb20bf24602",
+            4,
+            "5a5a969f0921a0c4fa204ecfa1f45cf18c8b3069faa252758a9083f21eae58d0",
         ),
         "remove_external_video.tool": (
             "remove_external_video",
             1,
             "1cc3d5e411aa14afeffdb6521611f9ff1d7e42286f7c69690456202a672d2797",
-        ),
-        "check_channel.tool": (
-            "check_channel",
-            5,
-            "1667c8ab4f7a3f715719722944b9398a5cbeffc95a70bd237399f4ee46ca8c86",
         ),
         # The daily briefing on its own engine (JERV_PLANS_AND_TASKS_PLAN.md P3).
         "news_briefing.tool": (
@@ -1789,15 +1776,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "806b99e8f004ae00f05486792861155e9d4bf590cb0438e81f83e2ca1be5fb5f",
         ),
+        # v4 takes show as an action (TOOL_CATALOG_PLAN.md T1).
         "research_report.tool": (
             "research_report",
-            3,
-            "d3d424979048532249b8960f35326281986e0774a022825128feacc00b2ed1c4",
-        ),
-        "show_research_report.tool": (
-            "show_research_report",
-            1,
-            "02b1f6917c2974c4be7b6ccb864feb847d10f64c7ef7e63f8c5fd3ee9151b660",
+            4,
+            "c702a05cba76aa4fb17ce161d363360b785646e98c3f8822f8c8c9e90d820d1b",
         ),
         "remove_research_report.tool": (
             "remove_research_report",

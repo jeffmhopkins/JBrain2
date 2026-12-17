@@ -150,9 +150,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             # The browse sub-agent (BROWSER_AGENT_PLAN.md B1): jerv-only, never a child's.
             "browse",
             "external_video",
-            "show_external_video",
             "remove_external_video",
-            "check_channel",
             "query_server_metrics",
             # A notice on the owner's desk panel (JPANEL_C6_PLAN.md §2), jerv-only.
             "panel_notify",
@@ -166,7 +164,6 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "ask_owner",
             "spawn_subagent",
             "research_report",
-            "show_research_report",
             "remove_research_report",
             # Names THIS chat, from inside the turn — replacing the `session.title`
             # completion that evicted jerv's primed prefix to do the same job.

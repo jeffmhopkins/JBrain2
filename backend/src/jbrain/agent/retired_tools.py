@@ -14,6 +14,9 @@ RETIRED: dict[str, tuple[str, str]] = {
     "hurricane": ("weather", "`weather` with `when: storm`"),
     "news_search": ("news", "`news` with a `query`"),
     "news_feed": ("news", "`news` with a `category`"),
+    "show_research_report": ("research_report", "`research_report` with `action: show`"),
+    "show_external_video": ("external_video", "`external_video` with `action: show`"),
+    "check_channel": ("external_video", "`external_video` with `action: channel`"),
 }
 
 

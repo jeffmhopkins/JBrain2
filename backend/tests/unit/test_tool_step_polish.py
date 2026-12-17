@@ -55,6 +55,9 @@ _RETIRED = {
     "hurricane",
     "news_search",
     "news_feed",
+    "show_research_report",
+    "show_external_video",
+    "check_channel",
 }
 
 
@@ -300,8 +303,6 @@ _AUTHORS_BRIEF = {
     "sdr_read",
     "sdr_signal",
     "sdr_stop",
-    "show_external_video",
-    "show_research_report",
     "spawn_subagent",
     "time_at_place",
     "time_left",
@@ -331,7 +332,6 @@ _AUTHORS_BRIEF = {
 # tool cannot end up in here by being forgotten.
 _STRUCTURAL_RESULT = {
     "assert_fact",
-    "check_channel",
     "close_reading",
     "correct_fact",
     "find_entity",

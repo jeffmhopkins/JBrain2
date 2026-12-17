@@ -252,22 +252,16 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # goal and web pages and nothing else, and its answer returns as quarantined data.
         # Absent from the registry when no browser sidecar is configured.
         "browse",
-        # The external-source video library read umbrella (TOOL_CATALOG_PLAN.md):
-        # `external_video(action=search|list|read)` — search the analyzed-YouTube corpus,
-        # browse/count the whole library, or read one video's FULL transcript. Sandboxed
-        # jerv-only alongside web_search; reads the general-domain corpus via a purpose-built
-        # scope, never the owner's notes (EXTERNAL_VIDEO_INGESTION_PLAN.md). show/remove stay
-        # SEPARATE (distinct shapes; keeps them out of the library sub-agents' read grant).
+        # The external-source video library umbrella (TOOL_CATALOG_PLAN.md, T1):
+        # `external_video(action=search|list|read|show|channel)` — search the analyzed-YouTube
+        # corpus, browse/count it, read one video's FULL transcript, show its analysis card, or
+        # list a channel's new uploads not yet in it (a scheduled Task calls that, then
+        # analyze_stream on each). Reads the general-domain corpus via a purpose-built scope,
+        # never the owner's notes (EXTERNAL_VIDEO_INGESTION_PLAN.md). Remove stays SEPARATE.
         "external_video",
-        # SHOW one library video as the video-analysis card (embed + frame timeline + tabs),
-        # rebuilt from stored corpus data — when the owner wants to see/watch it, not read it.
-        "show_external_video",
         # Stage the removal of one library video for the owner's inline approval — jerv proposes,
         # the owner approves, the trusted executor hard-deletes (jerv never deletes directly).
         "remove_external_video",
-        # List a channel's new uploads not yet in the corpus (the scheduling Task calls
-        # this, then analyze_stream on each new match).
-        "check_channel",
         "query_server_metrics",
         # A notice on the owner's desk panel, optionally a question whose tap comes back
         # (JPANEL_C6_PLAN.md §2). `web`-gated for the gate, not for egress: it reaches only the
@@ -295,14 +289,12 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # The daily news briefing on its own engine, so research can move to plans without
         # taking the briefing with it (JERV_PLANS_AND_TASKS_PLAN.md §6).
         "news_briefing",
-        # The deep-research report library (TOOL_CATALOG_PLAN.md): the read umbrella
-        # `research_report(action=search|list|read)` — action=read returns a report's FULL text,
-        # so a follow-up turn can reference an earlier run (chat history keeps only jerv's
-        # summary). show/remove stay SEPARATE tools (distinct output types, and keeping the
-        # destructive/owner-facing ones out of the umbrella lets the report sub-agents hold only
-        # the read umbrella — see RESEARCH_REPORTS_TOOLS).
+        # The deep-research report library (TOOL_CATALOG_PLAN.md, T1): the umbrella
+        # `research_report(action=search|list|read|show)` — action=read returns a report's FULL
+        # text, so a follow-up turn can reference an earlier run (chat history keeps only jerv's
+        # summary), and action=show re-opens its card. Remove stays a SEPARATE tool, so no
+        # grant of the umbrella reaches a deletion.
         "research_report",
-        "show_research_report",
         "remove_research_report",
         # Name this chat, from inside the turn. Replaces the `session.title` completion that
         # ran BEFORE every untitled chat's first reply: that call followed the interactive

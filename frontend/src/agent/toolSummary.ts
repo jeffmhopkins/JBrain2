@@ -550,7 +550,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   compare_images: ["prompt"],
   fetch_image: ["url"],
   grab_frame: ["url", "question"],
-  external_video: ["action", "query", "url"],
+  external_video: ["action", "query", "url", "channel_id"],
   show_external_video: ["url"],
   remove_external_video: ["url"],
   render_chart: ["title"],
