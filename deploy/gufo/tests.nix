@@ -1,0 +1,52 @@
+# The HIP-free tests deploy/Dockerfile.gufo runs before it builds the engine
+# (docs/plans/GUFO_ENGINE_PLAN.md G1): Gufo's own state-memory and qwen4exp tests, the
+# serving runner's, and the ones our patches add, built from the same patched checkout with
+# HIP off. They must pass for the image to build. The kernels and regions are HIP and are
+# checked on the box (G1's exit), not here.
+#
+# Built with `nix build --impure -f tests.nix --argstr src <checkout>`; its output holds the
+# CTest log.
+{ src }:
+let
+  flake = builtins.getFlake "git+file://${src}";
+  # `checked` configures the whole source tree, tests included; the production package
+  # filters tests out of its source.
+  checked = flake.packages.x86_64-linux.default.override { checked = true; };
+  targets = [
+    "qwen4exp_tests"
+    "mem_ledger_test"
+    "mem_state_declaration_test"
+    "mem_remap_barrier_test"
+    "mem_shared_cap_test"
+    "text_model_runner_test"
+  ];
+in
+checked.overrideAttrs (old: {
+  pname = "gufo-jbrain-hip-free-tests";
+  outputs = [ "out" ];
+  cmakeFlags = old.cmakeFlags ++ [
+    "-DENGINE_ENABLE_HIP=OFF"
+    "-DGUFO_EXTENSIONS=qwen4_35b_a3b"
+  ];
+  buildPhase = ''
+    runHook preBuild
+    ninja -j"$NIX_BUILD_CORES" ${builtins.concatStringsSep " " targets}
+    runHook postBuild
+  '';
+  # The tests run here rather than in a check phase, so their log is the output.
+  installPhase = ''
+    runHook preInstall
+    mkdir -p $out
+    ctest --output-on-failure -j"$NIX_BUILD_CORES" \
+      -L '^(mem|qwen4exp)$' 2>&1 | tee $out/ctest-mem-qwen4exp.log
+    test "''${PIPESTATUS[0]}" -eq 0
+    ctest --output-on-failure -R '^text_model_runner_test$' 2>&1 \
+      | tee $out/ctest-text-model-runner.log
+    test "''${PIPESTATUS[0]}" -eq 0
+    runHook postInstall
+  '';
+  doCheck = false;
+  doInstallCheck = false;
+  # Nothing to wrap: no binary is installed.
+  postFixup = "";
+})

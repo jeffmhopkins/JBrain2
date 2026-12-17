@@ -45,6 +45,7 @@ jobs:
       jcode: ${{ steps.f.outputs.jcode }}
       jlaunch: ${{ steps.f.outputs.jlaunch }}
       frontend: ${{ steps.f.outputs.frontend }}
+      gufo: ${{ steps.f.outputs.gufo }}
     steps:
       # paths-filter uses the compare API on pull_request events, but falls back to
       # local git on push (merge to main) — where it needs a checkout, or it exits
@@ -145,6 +146,10 @@ jobs:
               # coder-egress: test_coder_egress.py reads its config and runs coder-acl.
               - 'deploy/coder-egress/**'
               - 'deploy/Dockerfile.coder-egress'
+              # test_gufo_image.py pins the Gufo image's inputs and runs its patch script.
+              - 'deploy/patches/gufo/**'
+              - 'deploy/gufo/**'
+              - 'deploy/Dockerfile.gufo'
               - '.github/workflows/ci.yml'
             supervisor:
               - 'supervisor/**'
@@ -208,6 +213,11 @@ jobs:
               - '.github/workflows/ci.yml'
             frontend:
               - 'frontend/**'
+              - '.github/workflows/ci.yml'
+            gufo:
+              - 'deploy/patches/gufo/**'
+              - 'deploy/gufo/**'
+              - 'deploy/Dockerfile.gufo'
               - '.github/workflows/ci.yml'
 
   # NOTE: the area jobs always run so their status checks always post — the heavy
@@ -660,6 +670,24 @@ jobs:
   # freshness header, every directory index names its folder. Pure bash/grep/awk
   # over docs/ — no deps to install, so it always runs (fast, and a code change can
   # still leave a doc stale). Errors fail; warnings don't.
+  # The Gufo engine image applies carried patches to a pinned upstream commit
+  # (docs/plans/GUFO_ENGINE_PLAN.md G1) and is built only on the box, so this is the one place
+  # a patch that stopped applying shows up before the owner's Ops -> Update does. It needs
+  # git alone; the build and the HIP-free tests run in the image build.
+  gufo-patches:
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10  # a blobless clone and a few patches
+    steps:
+      - uses: actions/checkout@v5
+      - if: needs.changes.outputs.gufo == 'true' || needs.changes.outputs.full == 'true'
+        run: |
+          set -euo pipefail
+          repo="$(sed -n 's/^ARG GUFO_REPO=//p' deploy/Dockerfile.gufo)"
+          git clone --filter=blob:none "$repo" "$RUNNER_TEMP/gufo"
+          git -C "$RUNNER_TEMP/gufo" checkout --detach "$(tr -d '[:space:]' < deploy/patches/gufo/PIN)"
+          bash deploy/patches/gufo/apply-gufo-patches.sh "$RUNNER_TEMP/gufo"
+
   docs:
     runs-on: ubuntu-latest
     timeout-minutes: 5  # ~10s observed
