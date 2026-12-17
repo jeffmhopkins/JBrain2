@@ -75,6 +75,11 @@ _CALLER_ACTIVITY = {
     BACKGROUND: JOBS,
 }
 
+# Who set the work going, when it is not the owner's own app: the label a call made through
+# the debug console carries, so Box vitals never passes the token holder's calls off as the
+# owner's (owner, 2026-12-17: "Box vitals should say source was debug token").
+DEBUG_TOKEN = "debug token"
+
 # How long rows are kept: the page's widest range is seven days, and its Speed tab compares a
 # week against the one before it, so a month leaves room for both.
 RETENTION = timedelta(days=30)
@@ -94,6 +99,10 @@ _TEXT_MAX = 200
 # How often a running call's live token count is written. The page polls at 1 Hz, but a row
 # per second per streaming call is write load for a number the eye reads as a rate anyway.
 _LIVE_EVERY_SECONDS = 2.0
+# The most of a running call's newest output its row holds: one line on a phone, with room
+# for the page to keep the line's end when it trims. Narration of what is being written,
+# never a copy of it: the row drops it the moment the call settles.
+_TAIL_MAX = 160
 
 _maker: async_sessionmaker[AsyncSession] | None = None
 _source = ""
@@ -168,14 +177,16 @@ def router_caller(task: str) -> tuple[str, str]:
 class About:
     """What a call is for, as the page names it: the feature (`activity`), what kind of work
     (`kind`, "Campaign GM"), the thing it belongs to (`subject`, a chat's title, a campaign,
-    a Coder session), a link the page can open (`ref`, "chat:<uuid>"), and why it ran
-    (`purpose`, "Narrating round 14")."""
+    a Coder session), a link the page can open (`ref`, "chat:<uuid>"), why it ran
+    (`purpose`, "Narrating round 14"), and who set it going when that was not the owner's
+    own app (`via`, DEBUG_TOKEN)."""
 
     activity: str = ""
     kind: str = ""
     subject: str = ""
     ref: str = ""
     purpose: str = ""
+    via: str = ""
 
 
 _NOWHERE = About()
@@ -191,6 +202,7 @@ def about(
     subject: str = "",
     ref: str = "",
     purpose: str = "",
+    via: str = "",
 ) -> Iterator[None]:
     """Name every model call made inside the block.
 
@@ -202,6 +214,7 @@ def about(
     outer = _about.get() or _NOWHERE
     given = {"activity": activity, "kind": kind, "subject": subject, "ref": ref}
     given["purpose"] = purpose
+    given["via"] = via
     token = _about.set(replace(outer, **{k: _clip(v) for k, v in given.items() if v}))
     try:
         yield
@@ -211,6 +224,16 @@ def about(
         # that context is being thrown away, so there is nothing left to restore.
         with contextlib.suppress(ValueError):
             _about.reset(token)
+
+
+def mark_via(via: str) -> None:
+    """Name who set the work going for the rest of the current task, and every task it
+    starts (a task copies the scope when it is created).
+
+    For a request's auth dependency, which cannot wrap the route in a block: each request
+    runs in its own task, so the mark ends with the request, while a background job the
+    route submits copies it and is still named when its calls run long after."""
+    _about.set(replace(current(), via=_clip(via)))
 
 
 def current() -> About:
@@ -228,14 +251,14 @@ def _clip(value: str) -> str:
 _INSERT = """
     INSERT INTO app.model_calls
         (id, started_at, caller, label, task, model, local, persona_id, robot, source,
-         activity, kind, subject, ref, purpose)
+         activity, kind, subject, ref, purpose, via)
     VALUES (:id, :started_at, :caller, :label, :task, :model, :local, :persona_id, :robot,
-            :source, :activity, :kind, :subject, :ref, :purpose)
+            :source, :activity, :kind, :subject, :ref, :purpose, :via)
 """
 
 _LIVE = """
     UPDATE app.model_calls SET first_token_at = :first_token_at, live_tokens = :live_tokens,
-        token_trace = CAST(:token_trace AS jsonb),
+        live_text = :live_text, token_trace = CAST(:token_trace AS jsonb),
         input_tokens = CAST(:seen_input AS integer), cached_tokens = CAST(:seen_cached AS integer)
     WHERE id = :id AND ended_at IS NULL
 """
@@ -247,7 +270,7 @@ _SETTLE = """
         cached_tokens = COALESCE(CAST(:cached_tokens AS integer), cached_tokens),
         prompt_ms = :prompt_ms, decode_ms = :decode_ms,
         output_tokens = COALESCE(CAST(:output_tokens AS integer), CAST(:live_tokens AS integer)),
-        live_tokens = NULL, token_trace = CAST(:token_trace AS jsonb)
+        live_tokens = NULL, live_text = NULL, token_trace = CAST(:token_trace AS jsonb)
     WHERE id = :id
 """
 
@@ -264,7 +287,7 @@ _NO_USAGE: dict[str, Any] = {
 _ORPHANS = """
     UPDATE app.model_calls SET ended_at = started_at, status = 'stopped',
         error = 'the process restarted during the call', first_token_at = NULL,
-        live_tokens = NULL
+        live_tokens = NULL, live_text = NULL
     WHERE source = :source AND ended_at IS NULL
 """
 
@@ -326,7 +349,7 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
     # One task per call, so the settle can never land before the insert it updates, and a
     # live update can never land after it.
     await _write(_INSERT, row)
-    written: tuple[Any, ...] = (None, None, None, None)
+    written: tuple[Any, ...] = (None, None, None, None, None)
     trace = _Trace(row["started_at"])
     while not done.is_set():
         with contextlib.suppress(TimeoutError):
@@ -336,6 +359,7 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
             outcome["live_tokens"],
             outcome.get("seen_input"),
             outcome.get("seen_cached"),
+            outcome.get("live_text"),
         )
         if not done.is_set() and live != written and live[0] is not None:
             # A tick that only learned the prompt's size wrote nothing new: a repeated count
@@ -351,6 +375,7 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
                     "token_trace": trace.json(),
                     "seen_input": live[2],
                     "seen_cached": live[3],
+                    "live_text": live[4],
                 },
             )
             written = live
@@ -404,6 +429,7 @@ def _described(caller: str, **given: str) -> dict[str, str]:
         "subject": _clip(given["subject"] or scope.subject),
         "ref": _clip(given["ref"] or scope.ref),
         "purpose": _clip(given["purpose"] or scope.purpose),
+        "via": scope.via,
     }
 
 
@@ -434,6 +460,13 @@ class Call:
         """Output written so far (an estimate is fine: the settle replaces it)."""
         self.first_token()
         self._outcome["live_tokens"] = max(0, int(tokens))
+
+    def wrote(self, text: str) -> None:
+        """Text the model just streamed, on any channel: the row keeps the newest of it, so
+        a running call's card can show what it is writing this second (owner, 2026-12-17:
+        "a 1 line streaming stream of text from the turn that's active")."""
+        if text:
+            self._outcome["live_text"] = (self._outcome.get("live_text", "") + text)[-_TAIL_MAX:]
 
     def prompt_seen(self, *, input_tokens: int, cached_tokens: int) -> None:
         """The prompt's size as the engine's slot reported it once the model began answering.
@@ -551,10 +584,12 @@ class Tap:
                 value = part.get(key)
                 if isinstance(value, str) and value:
                     self._chars += len(value)
+                    self._call.wrote(value)
             for tc in part.get("tool_calls") or ():
                 args = (tc.get("function") or {}).get("arguments")
                 if isinstance(args, str):
                     self._chars += len(args)
+                    self._call.wrote(args)
         if self._chars:
             self._call.progress(self._chars // 4)
         usage = event.get("usage")
@@ -657,12 +692,21 @@ async def prune(
     *,
     now: datetime | None = None,
 ) -> int:
-    """Delete rows past RETENTION. Returns the number removed."""
+    """Delete rows past RETENTION, and drop the live text any row still holds once it is no
+    longer running: a settle whose write failed, or a process that died and never came back,
+    would otherwise keep a call's words for the whole month. Returns the number removed."""
     moment = now or datetime.now(tz=UTC)
     async with scoped_session(maker, ctx) as session:
         result = await session.execute(
             text("DELETE FROM app.model_calls WHERE started_at < :cut"),
             {"cut": moment - RETENTION},
+        )
+        await session.execute(
+            text(
+                "UPDATE app.model_calls SET live_text = NULL WHERE live_text IS NOT NULL"
+                " AND (ended_at IS NOT NULL OR started_at < :stale)"
+            ),
+            {"stale": moment - STALE_AFTER},
         )
     return cast("Any", result).rowcount or 0
 
@@ -682,8 +726,8 @@ _WHO = "COALESCE(p.name, NULLIF(m.robot, ''), '')"
 _ROW = f"""
     SELECT m.id, m.started_at, m.ended_at, m.caller, {_WHO} AS who, m.label, m.task, m.model,
            m.local, m.status, m.error, m.source, m.activity, m.kind, m.subject, m.ref,
-           m.purpose, m.first_token_at, m.input_tokens, m.cached_tokens, m.output_tokens,
-           m.live_tokens, m.prompt_ms, m.decode_ms
+           m.purpose, m.via, m.first_token_at, m.input_tokens, m.cached_tokens,
+           m.output_tokens, m.live_tokens, m.live_text, m.prompt_ms, m.decode_ms
 """
 
 # Seconds a call spent reading its prompt and writing its answer. The engine's own timings
@@ -760,10 +804,14 @@ def _call(r: Any, now: datetime | None = None) -> dict[str, Any]:
         "subject": r.subject,
         "ref": r.ref,
         "purpose": r.purpose,
+        "via": r.via,
         "input_tokens": r.input_tokens,
         "cached_tokens": r.cached_tokens,
         "output_tokens": r.output_tokens,
         "live_tokens": r.live_tokens,
+        # Only while it runs: the settle clears the column, and an old row is never shown
+        # writing.
+        "live_text": r.live_text if r.ended_at is None else None,
         **_speeds(r, now or datetime.now(tz=UTC)),
     }
 
@@ -798,7 +846,7 @@ async def window(
                 text(
                     f"""
                     SELECT {activity} AS activity, m.kind, m.subject, max(m.ref) AS ref,
-                           m.caller, {_WHO} AS who, m.label, m.model,
+                           m.caller, {_WHO} AS who, m.label, m.model, m.via,
                            bool_or(m.local) AS local,
                            count(*) AS calls,
                            count(*) FILTER (WHERE m.ended_at IS NULL) AS running,
@@ -815,7 +863,7 @@ async def window(
                            sum({_DECODE_S}) AS decode_s,
                            max(m.started_at) AS last_at
                     {_WINDOW}
-                    GROUP BY 1, m.kind, m.subject, m.caller, who, m.label, m.model
+                    GROUP BY 1, m.kind, m.subject, m.caller, who, m.label, m.model, m.via
                     ORDER BY last_at DESC
                     """  # noqa: S608 - fixed SQL fragments, every value is bound
                 ),
@@ -860,6 +908,7 @@ async def window(
             "who": g.who,
             "label": g.label,
             "model": g.model,
+            "via": g.via,
             "local": bool(g.local),
             "calls": int(g.calls),
             "running": int(g.running),

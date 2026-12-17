@@ -4,6 +4,7 @@ from typing import Annotated, cast
 
 from fastapi import Depends, HTTPException, Request
 
+from jbrain import model_calls
 from jbrain.api.client_ip import device_key
 from jbrain.api.debug_expiry import EXPIRES_AT_HEADER, iso, lapsed_detail, token_expiry
 from jbrain.api.session_cookie import mark_for_migration, session_token
@@ -198,6 +199,9 @@ async def current_debug_principal(
     # Read by the debug middleware in main.py, which stamps the expiry on the response —
     # every route's, including the ones that return a Response object directly.
     request.state.debug_token_expiry = token_expiry(principal.expires_at)
+    # Every model call the route makes, and every job it leaves running, is listed on Box
+    # vitals as the token holder's, never passed off as the owner's own.
+    model_calls.mark_via(model_calls.DEBUG_TOKEN)
     return principal
 
 

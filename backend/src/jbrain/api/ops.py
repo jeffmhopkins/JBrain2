@@ -1133,6 +1133,8 @@ class ModelCallGroupOut(BaseModel):
     who: str
     label: str
     model: str
+    # Who set the work going when it was not the owner's own app ("debug token"), else empty.
+    via: str
     # On the box (it is on the GPU trace) or a cloud model (it is not).
     local: bool
     calls: int
@@ -1171,12 +1173,17 @@ class ModelCallOut(BaseModel):
     ref: str
     # Why it ran, in the owner's words ("Narrating turn 14 of The Sunken Keep").
     purpose: str
+    # Who set it going when it was not the owner's own app ("debug token"), else empty.
+    via: str
     # What the server reported; null when it reported nothing (yet).
     input_tokens: int | None
     cached_tokens: int | None
     output_tokens: int | None
     # A running call's output so far, estimated from what has streamed; null once settled.
     live_tokens: int | None
+    # The newest of what a running call is writing (its answer, its thinking, a tool call's
+    # arguments), up to a line's worth; null once it settles.
+    live_text: str | None = None
     # When the model started answering; everything before was reading the prompt.
     first_token_ms: int | None
     # Prompt tokens read (not served from cache) and answer tokens written, per second.
