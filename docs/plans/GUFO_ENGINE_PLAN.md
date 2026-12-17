@@ -340,7 +340,28 @@ patches. Where the build differs from §3:
   exit adds an image request against a pool already full of idle cached conversations.
 - P3's `--ngram-table` is accepted by `serve`, `bench` and `prompt`, and folds the table's identity
   into the disk-cache fingerprint as planned.
-P4 (`0004-kv-q8.patch`) and the on-box exit checks are still to come.
+- P4 (`0004-kv-q8.patch`) adds `--kv-type f16|q8_0` to `serve`, `bench` and `prompt` (F16 the
+  default). A q8_0 row keeps its 32-value blocks' int8 codes first and their F16 scales after them
+  (544 bytes for Qwen4's 512 values, against 1,024), for the trunk and the MTP draft. The stores,
+  the fused preparation, decode and WMMA prefill attention, and YaRN re-rotation read and write
+  that layout; decode dequantizes to F32, which holds code times scale exactly, and WMMA prefill
+  stages each value as F16 and keeps its F16 math. The fused QKV projection does not quantize in
+  its epilogue (the shuffles stopped its token loop from unrolling and spilled 544 bytes a lane):
+  with q8_0 it leaves F32 rows that `StoreKv` quantizes, one extra launch per attention layer of a
+  wide prefill. Every F16 kernel compiles to the same machine code as upstream's (compared kernel
+  by kernel for gfx1151), and F16 snapshots and cache identities keep their bytes: q8_0 snapshots
+  carry their own header magic, and the disk-cache identity gains a `kv_cache=q8_0` line only for
+  q8_0. The engine refuses q8_0 for any attention shape but Qwen4 35B-A3B's whole model (16 query
+  heads over 2 K/V heads), so Flash-Next and a TP=2 rank stay on F16. One cost to watch in G1: a
+  q8_0 row does not divide a 2 MiB page, so a continuation restore copies K/V rows rather than
+  adopting the cached pages. The HIP-free test (`qwen4exp_kv_type_test`) covers the row arithmetic,
+  the option's spellings, the supported shapes, the layout's row sizes and the identity; the GPU
+  checks are new cases in `gufo:tests/families/qwen/qwen4exp/attention_ops_test.cpp` (q8_0 stores
+  against ggml's rounding, the fused preparation equal to `StoreKv`, decode within its FP64 limit
+  over the dequantized cache, WMMA bit-equal to its F16 route over the staged tiles, and
+  re-rotation), which G1's exit runs on the box beside the checks below.
+
+The on-box exit checks are still to come.
 
 ### G2 — The engine, with slot work off ◻️
 The compose service, the third engine everywhere §4 lists it (identity, two-engine
