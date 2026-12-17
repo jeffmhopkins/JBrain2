@@ -90,11 +90,28 @@ export interface ContextUsage {
    * in, the research slot its sub-agents shared) → its latest fill against that slot's cap.
    * The meter lists them when tapped. */
   slots?: Record<string, SlotFill>;
+  /** The slot the figure came from, when the event named one. */
+  slot?: string;
 }
 
 export interface SlotFill {
   used: number;
   window: number;
+}
+
+/** The composer meter's figure: the chat's own prompt. A plan step runs on the scheduled slot
+ * with a short brief instead of the chat, so its usage (or a headline a step stored before the
+ * server stopped writing one) read 70k on a chat whose own slot held 226k. When the chat's own
+ * slot fill is known, a figure from any other slot, or the stored headline, gives way to it.
+ * Every chat turn files that slot, so it is never older than the headline. */
+export function chatHeadline(
+  live: ContextUsage | null,
+  own: SlotFill | undefined,
+  restored: ContextUsage | null,
+): ContextUsage | null {
+  if (!own) return live ?? restored;
+  const mine = { used: own.used, base: own.used, window: own.window, slot: "interactive" };
+  return live && (!live.slot || live.slot === "interactive") ? live : mine;
 }
 
 /** Thrown when a chat-attachment upload fails mid-send: the turn is aborted
@@ -1178,6 +1195,7 @@ export function useFullBrain(
           used: event.input_tokens + event.output_tokens,
           base: turnBase,
           window: event.context_window,
+          ...(event.slot ? { slot: event.slot } : {}),
         };
         setUsageBySession((prev) => ({ ...prev, [turnSessionId]: fill }));
         // Keep the seed window current with what the model actually ran against, so a
@@ -1623,16 +1641,12 @@ export function useFullBrain(
   // `restored` (a populated chat's persisted fill) is preferred over the empty seed so
   // it doesn't depend on the transcript finishing its async load; only a session with
   // no stored fill falls through to the near-empty fresh-chat bar.
-  const headline: ContextUsage | null = usage ?? restored ?? freshSeed;
-  const displayUsage: ContextUsage | null = headline
-    ? {
-        ...headline,
-        slots: {
-          ...(active?.context_slots ?? {}),
-          ...(activeId !== null ? liveSlotsBySession[activeId] : undefined),
-        },
-      }
-    : null;
+  const slots: Record<string, SlotFill> = {
+    ...(active?.context_slots ?? {}),
+    ...(activeId !== null ? liveSlotsBySession[activeId] : undefined),
+  };
+  const headline = chatHeadline(usage, slots.interactive, restored) ?? freshSeed;
+  const displayUsage: ContextUsage | null = headline ? { ...headline, slots } : null;
 
   // The active chat's model pick (or null for the default route); scoped to the open
   // session so switching chats shows each one's own pick.

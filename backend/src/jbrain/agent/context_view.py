@@ -27,7 +27,7 @@ from jbrain.agent.session import AgentSessionInfo
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_conversation, local_catalog
 from jbrain.llm.kv_prefix import KvPrefixStore
-from jbrain.llm.slot_roles import KvPool, SlotRole
+from jbrain.llm.slot_roles import KvPool
 
 log = structlog.get_logger()
 
@@ -176,12 +176,9 @@ def compaction_view(
         # A small window (32k, 64k) compacts by the replay budget instead (`advance_floor`),
         # where these levels and Compact now do not apply.
         return None
-    fill = session.context_slots.get(SlotRole.INTERACTIVE.value)
-    used = fill.get("used") if isinstance(fill, dict) else None
-    prompt = used if isinstance(used, int) else (session.context_tokens or 0)
     return CompactionOut(
         window=window,
-        prompt=prompt,
+        prompt=session.chat_prompt,
         suggest=levels.suggest,
         force=levels.force,
         keep=levels.keep,
