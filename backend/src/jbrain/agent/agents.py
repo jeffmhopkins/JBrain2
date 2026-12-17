@@ -94,11 +94,11 @@ SPAWN_TOOL = "spawn_subagent"
 ASK_OWNER_TOOL = "ask_owner"
 
 # jerv's full allowlist: the internet tools, the dataless clock read, the
-# owner-approved coarse location read, the weather (forecast + history) + hurricane
-# lookups, the local vision read, the local audio transcription, the local video
+# owner-approved coarse location read, the weather lookup (forecast, history and storms),
+# the local vision read, the local audio transcription, the local video
 # analysis, and the host-metrics read.
 # `current_time` is allowlisted explicitly (a default-knowledge tool jerv's closed
-# allowlist could not otherwise reach); `current_location`, `weather`, `hurricane`,
+# allowlist could not otherwise reach); `current_location`, `weather`,
 # `analyze_image`, `transcribe`, `analyze_video`, `analyze_stream`, `sdr_listen` and
 # `sdr_stop` are `web`-gated jerv-only tools (`analyze_stream` reads a video URL — live or VOD —
 # via yt-dlp + ffmpeg, docs/archive/STREAM_ANALYSIS_PLAN.md; the SSRF-guarded second
@@ -118,21 +118,17 @@ ASK_OWNER_TOOL = "ask_owner"
 JERV_TOOLS = WEB_TOOLS | frozenset(
     {
         *MATH_TOOLS,
-        # A dated news search over SearXNG's news category — the current-events twin of
-        # web_search (returns article leads with publish dates; recency filter, not date-stuffing).
-        "news_search",
+        # Recent news (TOOL_CATALOG_PLAN.md T1): a dated search over SearXNG's news category
+        # with a `query`, or the curated per-category RSS/Atom feeds (NEWS_FEED_PLAN.md) with a
+        # `category`, full article text inline for the feeds that carry it.
+        "news",
         # A scholarly search over SearXNG's science category (arXiv/PubMed/Scholar/Crossref) —
         # the primary-literature twin of web_search, returning paper leads with authors + dates.
         "science_search",
-        # Curated per-category RSS/Atom feeds (docs/plans/NEWS_FEED_PLAN.md) — the daily brief's
-        # discovery source that sidesteps the search-engine throttling, with full article text
-        # inline for the feeds that carry it. Pinned feed list, never model-supplied.
-        "news_feed",
         "current_time",
         "current_location",
+        # Forecast, history and the nearest tropical storm, picked by `when` (T1).
         "weather",
-        "weather_history",
-        "hurricane",
         "analyze_image",
         # Paint or edit a picture with FLUX.2 [klein] on the box (imagemaketools): the
         # Images launcher's render core, beside the loaded LLM or refused, never evicting.
@@ -525,11 +521,11 @@ SUBAGENT_PERSONAS = frozenset({"research"})
 # NO `current_location` (M2) either: the location read is never in a child persona.
 # This allowlist is a ceiling — a child's effective tools are still clamped to the
 # parent's at dispatch.
-# `news_search`/`science_search` ride the research children too: an angle on current events or
+# `news`/`science_search` ride the research children too: an angle on current events or
 # scholarship wants the categorized search, not just the general web. All ⊆ jerv, so the
 # clamp keeps them.
 RESEARCH_TOOLS = WEB_TOOLS | frozenset(
-    {*MATH_TOOLS, "news_search", "science_search", "news_feed", "current_time", "portal_search"}
+    {*MATH_TOOLS, "news", "science_search", "current_time", "portal_search"}
 )
 
 # The guided-intake interviewer's allowlist: EMPTY. A non-owner stranger drives this

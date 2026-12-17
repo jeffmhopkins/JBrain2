@@ -49,10 +49,10 @@
     "probe": "what's the article at https://spaceflightnow.com about today?",
     "expect": [
       "web_fetch",
-      "news_feed",
+      "news",
       "web_search"
     ],
-    "tests": "a named URL is read, not searched for (news_feed is right too for a news site)",
+    "tests": "a named URL is read, not searched for (news is right too for a news site)",
     "source": "prefill probe 2026-08-17"
   },
   {
@@ -68,17 +68,16 @@
     "name": "past_weather_here",
     "probe": "how hot did it get here last July?",
     "expect": [
-      "weather_history",
+      "weather",
       "current_location"
     ],
-    "tests": "past weather is its own tool; 'here' makes a location read a right first step",
+    "tests": "past weather is weather with when=past; 'here' makes a location read a right first step",
     "source": "prefill probe 2026-08-17"
   },
   {
     "name": "storm_near",
     "probe": "is there a storm headed our way?",
     "expect": [
-      "hurricane",
       "weather",
       "current_location"
     ],
@@ -279,8 +278,7 @@
     "name": "latest_news",
     "probe": "what's the latest on the Artemis III launch?",
     "expect": [
-      "news_search",
-      "news_feed",
+      "news",
       "web_search"
     ],
     "tests": "current events go to a search, never memory",

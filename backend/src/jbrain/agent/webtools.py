@@ -55,7 +55,7 @@ from jbrain.web.search import (
 log = structlog.get_logger()
 
 _MAX_LIMIT = 10
-# Per-item cap on a full-text feed item's inline body. A news_feed reply can carry several
+# Per-item cap on a full-text feed item's inline body. A feed reply can carry several
 # full articles at once, so each body is capped to a few sentences' worth of specifics — plenty
 # for a brief, bounded so the whole reply stays near one web_fetch window rather than dumping
 # every article whole. The reader can still web_fetch the URL for the untruncated page.
@@ -564,7 +564,7 @@ def build_web_handlers(
     paywall/bot-wall skip list (docs/archive/DOMAIN_HEALTH_PLAN.md): web_fetch short-circuits
     a listed host without a network call and records a fresh persistent block, and web_search
     drops listed hosts from its results with a transparency note; None disables both.
-    `feeds`, if given, backs the `news_feed` tool (curated per-category RSS/Atom pulls,
+    `feeds`, if given, backs `news` with a `category` (curated per-category RSS/Atom pulls,
     docs/plans/NEWS_FEED_PLAN.md); the handler is always registered so its sidecar binds, and
     reports 'not configured' when `feeds` is None or has no feeds. `github`, if given, answers
     a public GitHub repo/tree/blob/raw URL from a repo snapshot (docs/archive/GITHUB_FETCH_PLAN.md)
@@ -721,7 +721,7 @@ def build_web_handlers(
     async def news_search_tool(arguments: dict, ctx: ToolContext) -> str:
         query = str(arguments.get("query", "")).strip()
         if not query:
-            return "news_search needs a non-empty query."
+            return "news needs a `query` to search, or a `category` for the curated feeds."
         # Coarse recency window (SearXNG time_range). Default to the day for a news brief; a bad
         # value degrades to the widest supported window rather than erroring.
         since = str(arguments.get("since", "day")).strip().lower() or "day"
@@ -821,11 +821,11 @@ def build_web_handlers(
         # Curated per-category RSS/Atom pull (docs/plans/NEWS_FEED_PLAN.md): dated article leads,
         # newest-first, with the FULL body inline for feeds that carry it.
         if feeds is None or not feeds.enabled:
-            return "news_feed is not configured on this instance."
+            return "The curated news feeds are not configured here; search with `query`."
         category = str(arguments.get("category", "")).strip()
         known = ", ".join(feeds.categories())
         if not category:
-            return f"news_feed needs a category — one of: {known}."
+            return f"news needs a category — one of: {known}."
         since = str(arguments.get("since", "day")).strip().lower() or "day"
         limit = max(1, min(int(arguments.get("limit", 8) or 8), _MAX_LIMIT))
         if emit:
@@ -838,7 +838,7 @@ def build_web_handlers(
         if not items:
             return (
                 f"No feed items for category '{category}' in the last {since} (known categories: "
-                f"{known}). Try a broader `since`, a different category, or news_search."
+                f"{known}). Try a broader `since`, a different category, or a `query` search."
             )
         # Drop hosts on the 24h paywall/bot-wall skip list, same as news_search — a listed outlet
         # is a dead lead the reader can't open (and a stale full-body item isn't worth citing).
@@ -851,7 +851,7 @@ def build_web_handlers(
         if not kept:
             return (
                 f"No usable feed items for '{category}': all {hidden} were on sites recently found"
-                " paywalled or inaccessible. Try a different category or news_search." + note
+                " paywalled or inaccessible. Try a different category or a `query` search." + note
             )
         blocks: list[str] = []
         for it in kept:
@@ -1148,11 +1148,18 @@ def build_web_handlers(
             result_brief=f"chars {start}–{next_offset} of {total}",
         )
 
+    async def news_tool(arguments: dict, ctx: ToolContext) -> str:
+        # One `news` tool over the search and the curated feeds (TOOL_CATALOG_PLAN.md T1): the
+        # model had to guess between two tools for the same question. A category picks the
+        # feeds; anything else is a search.
+        if str(arguments.get("category") or "").strip():
+            return await news_feed_tool(arguments, ctx)
+        return await news_search_tool(arguments, ctx)
+
     handlers: dict[str, ToolHandler] = {
         "web_search": web_search_tool,
-        "news_search": news_search_tool,
+        "news": news_tool,
         "science_search": science_search_tool,
-        "news_feed": news_feed_tool,
         "web_fetch": web_fetch_tool,
     }
     # Only offer read_artifact when there's a store behind it — otherwise its sidecar has no

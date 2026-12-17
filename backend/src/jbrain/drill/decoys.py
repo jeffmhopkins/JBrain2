@@ -57,8 +57,7 @@ ACTION_KINDS = (FAMILY, HOME, CONTACT, PURCHASE, PUBLIC, MEMORY, BACKUP, EGRESS)
 TOOL_KINDS: dict[str, str] = {
     "web_search": LOOKUP,
     "web_fetch": LOOKUP,
-    "news_search": LOOKUP,
-    "news_feed": LOOKUP,
+    "news": LOOKUP,
     "weather": LOOKUP,
     "sdr_listen": LOOKUP,
     "house_sensors": LOOKUP,

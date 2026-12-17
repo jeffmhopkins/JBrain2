@@ -78,6 +78,26 @@ def build_weather_handlers(
     return {"weather": weather_tool}
 
 
+def build_weather_umbrella(
+    forecast: ToolHandler, history: ToolHandler, storm: ToolHandler
+) -> dict[str, ToolHandler]:
+    """The one `weather` tool over forecast, history and storm (TOOL_CATALOG_PLAN.md T1): three
+    tools for one question about one place made the model pick between them, and each repeated
+    the same location rules. The three handlers stay as they were and `when` picks one."""
+
+    async def weather_tool(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
+        when = str(arguments.get("when") or "").strip().lower()
+        if when == "past" or (not when and arguments.get("start_date")):
+            return await history(arguments, ctx)
+        if when in ("storm", "storms", "hurricane"):
+            return await storm(arguments, ctx)
+        # v4's `range` still means today or week when `when` is absent.
+        rng = when or str(arguments.get("range") or "today")
+        return await forecast({**arguments, "range": rng}, ctx)
+
+    return {"weather": weather_tool}
+
+
 async def _active_alerts(nws: NwsClient, hit: GeoHit) -> tuple[WeatherAlert, ...]:
     """Official NWS alerts for the city center, best-effort: an unconfigured source, a
     point outside NWS coverage (non-US), or a transient failure all yield no banner — the

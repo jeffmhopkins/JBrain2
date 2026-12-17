@@ -239,7 +239,7 @@ async def test_the_news_tool_says_when_it_dated_the_results_itself() -> None:
     calls: list[httpx.Request] = []
     wide = {"results": [_news_row("fresh", _iso(2))]}
     handlers = build_web_handlers(_searx(_news_handler({"results": []}, wide, calls)), WebFetcher())
-    out = str(await handlers["news_search"]({"query": "ai", "since": "day"}, CTX))
+    out = str(await handlers["news"]({"query": "ai", "since": "day"}, CTX))
     assert "fresh" in out
     assert "kept to the last day by each story's own date" in out
 
@@ -1599,7 +1599,7 @@ async def test_news_search_requests_news_category_and_surfaces_dated_leads() -> 
         return httpx.Response(200, json=_SEARX_NEWS_OK)
 
     handlers = build_web_handlers(_searx(handle), WebFetcher())
-    out = await handlers["news_search"]({"query": "federal reserve", "since": "day"}, CTX)
+    out = await handlers["news"]({"query": "federal reserve", "since": "day"}, CTX)
     assert isinstance(out, ToolOutput)
     # The request went to the news category with the recency window.
     assert (
@@ -1617,8 +1617,8 @@ async def test_news_search_rejects_an_empty_query() -> None:
     handlers = build_web_handlers(
         _searx(lambda r: httpx.Response(200, json=_SEARX_NEWS_OK)), WebFetcher()
     )
-    out = await handlers["news_search"]({"query": "  "}, CTX)
-    assert "needs a non-empty query" in str(out)
+    out = await handlers["news"]({"query": "  "}, CTX)
+    assert "needs a `query`" in str(out)
 
 
 _FEED_NOW = 1_786_000_000  # a fixed wall clock for deterministic recency windows
@@ -1668,7 +1668,7 @@ async def test_news_feed_surfaces_full_text_as_read_and_leads_as_unread() -> Non
         {"https://feed.example/rss": _feed_rss(feed)}, {"space": ["https://feed.example/rss"]}
     )
     handlers = build_web_handlers(SearxngClient(""), WebFetcher(), feeds=feeds)
-    out = await handlers["news_feed"]({"category": "space"}, CTX)
+    out = await handlers["news"]({"category": "space"}, CTX)
     assert isinstance(out, ToolOutput)
     body = str(out)
     assert "✓ full text" in body and "lead only" in body
@@ -1680,7 +1680,7 @@ async def test_news_feed_surfaces_full_text_as_read_and_leads_as_unread() -> Non
 
 async def test_news_feed_reports_not_configured_when_disabled() -> None:
     handlers = build_web_handlers(SearxngClient(""), WebFetcher())  # no feeds wired
-    assert "not configured" in str(await handlers["news_feed"]({"category": "space"}, CTX))
+    assert "not configured" in str(await handlers["news"]({"category": "space"}, CTX))
 
 
 async def test_news_feed_lists_known_categories_for_an_unknown_one() -> None:
@@ -1689,7 +1689,7 @@ async def test_news_feed_lists_known_categories_for_an_unknown_one() -> None:
         {"space": ["https://feed.example/rss"]},
     )
     handlers = build_web_handlers(SearxngClient(""), WebFetcher(), feeds=feeds)
-    out = str(await handlers["news_feed"]({"category": "sports"}, CTX))
+    out = str(await handlers["news"]({"category": "sports"}, CTX))
     assert "No feed items" in out and "space" in out
 
 
