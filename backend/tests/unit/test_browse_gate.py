@@ -246,7 +246,7 @@ async def test_a_find_that_missed_on_a_thin_page_points_at_browse() -> None:
     fetch = _fetch_handler({"epictheatres.com": _THIN})
     ctx = _turn()
     out = str(await fetch({"url": "https://epictheatres.com/", "find": "Death Station"}, ctx))
-    assert "which is not the page's content" in out
+    assert "usually not its content" in out
     assert "Call `browse` now" in out
     assert ctx.browser_needed == {"epictheatres.com": browse_gate.THIN}
 
@@ -273,6 +273,25 @@ async def test_a_bot_wall_says_how_to_get_past_it() -> None:
     )
     out = str(await fetch({"url": "https://www.ams.org/notices/y.pdf"}, child))
     assert "Blocked by the site" in out and "browse" not in out
+
+
+async def test_a_paywall_does_not_point_at_browse() -> None:
+    """A browser doesn't get past a subscriber wall; don't spend the site's one browse on it."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(402, text="Payment required")
+
+    fetch = build_web_handlers(
+        SearxngClient(""), WebFetcher(transport=httpx.MockTransport(handle))
+    )["web_fetch"]
+    out = str(await fetch({"url": "https://news.example/a"}, _turn()))
+    assert "Blocked by the site" in out and "browse" not in out
+
+
+async def test_a_find_that_matched_on_a_short_page_gets_no_browse_hint() -> None:
+    fetch = _fetch_handler({"epictheatres.com": _THIN})
+    out = str(await fetch({"url": "https://epictheatres.com/", "find": "Welcome"}, _turn()))
+    assert "Welcome" in out and "Call `browse`" not in out
 
 
 # --- The pieces ---------------------------------------------------------------------------

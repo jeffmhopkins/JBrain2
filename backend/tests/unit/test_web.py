@@ -2046,6 +2046,8 @@ def test_a_verifying_your_connection_page_is_a_challenge() -> None:
     # Gated to a short page: an article that discusses the phrase is not a wall.
     essay = "A guide to verifying your connection to the VPN before you start work. " * 30
     assert not _is_challenge_page("VPN setup", essay)
+    # A short help page using the phrase in its body only is not a wall either.
+    assert not _is_challenge_page("Router help", "Step 2: verifying your connection. Done.")
 
 
 def test_google_unusual_traffic_page_is_a_challenge() -> None:
@@ -4410,7 +4412,7 @@ def _hits(*urls: str) -> dict:
 
 
 async def test_web_search_refuses_an_exact_repeat_without_searching() -> None:
-    """Same words in another order or quoting is the same search: refused, no network."""
+    """The same query again, case and spacing aside, is refused without a network call."""
     calls: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -4420,13 +4422,17 @@ async def test_web_search_refuses_an_exact_repeat_without_searching() -> None:
     search = build_web_handlers(_searx(handle), WebFetcher())["web_search"]
     ctx = _turn_ctx()
     await search({"query": "Mongoose Traveller adventures"}, ctx)
-    out = str(await search({"query": 'traveller "mongoose" ADVENTURES'}, ctx))
+    out = str(await search({"query": "  mongoose   TRAVELLER adventures"}, ctx))
     assert out.startswith("You already ran this search this turn")
-    assert len(calls) == 1
-    # A changed option is a different search, and a new turn starts a clean log.
-    exact = str(await search({"query": "Mongoose Traveller adventures", "exact": True}, ctx))
-    fresh = str(await search({"query": "Mongoose Traveller adventures"}, _turn_ctx()))
-    assert "You already ran" not in exact and "You already ran" not in fresh
+    # Quotes, an operator, a larger limit, a changed option or a new turn are all new searches.
+    for args, turn in (
+        ({"query": '"Mongoose Traveller" adventures'}, ctx),
+        ({"query": "Mongoose Traveller adventures -animal"}, ctx),
+        ({"query": "Mongoose Traveller adventures", "limit": 10}, ctx),
+        ({"query": "Mongoose Traveller adventures", "exact": True}, ctx),
+        ({"query": "Mongoose Traveller adventures"}, _turn_ctx()),
+    ):
+        assert "You already ran" not in str(await search(args, turn))
 
 
 async def test_web_search_says_when_a_rewording_returned_the_same_pages() -> None:
@@ -4444,8 +4450,19 @@ async def test_web_search_says_when_a_rewording_returned_the_same_pages() -> Non
     assert "Same pages again" not in first
     second = str(await search({"query": "Mongoose Rift Adventure free PDF"}, ctx))
     assert "Same pages again: 3 of these results" in second
-    assert "(adventure free mongoose traveller)" in second
+    assert "earlier search 'mongoose traveller free adventure'" in second
     assert "another common meaning" in second
+
+
+async def test_web_search_says_nothing_when_the_approach_changed() -> None:
+    """`depth: advanced` or `sites` is the change the note asks for: overlap is expected."""
+    same = _hits("https://a.example/1", "https://b.example/2", "https://c.example/3")
+    search = build_web_handlers(_searx(lambda r: httpx.Response(200, json=same)), WebFetcher())[
+        "web_search"
+    ]
+    ctx = _turn_ctx()
+    await search({"query": "q one"}, ctx)
+    assert "Same pages again" not in str(await search({"query": "q two", "depth": "advanced"}, ctx))
 
 
 async def test_web_search_stays_quiet_when_a_new_search_reaches_new_pages() -> None:

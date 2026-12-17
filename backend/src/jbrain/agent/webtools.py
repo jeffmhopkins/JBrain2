@@ -173,9 +173,9 @@ def _present_fetch(
         if result.total_chars < THIN_PAGE_CHARS:
             return (
                 f"No match for {label}: {result.url} came back with only {result.total_chars}"
-                " chars of text, which is not the page's content (a bot check, a JavaScript app"
-                " or an empty shell). The term may well be on the real page, so don't conclude"
-                " it isn't covered there."
+                " chars of text. On a web page that is usually not its content (a bot check, a"
+                " JavaScript app or an empty shell), so the term may well be on the real page:"
+                " don't conclude it isn't covered there."
             )
         return (
             f"No match for {label} in {result.url} ({result.total_chars} chars). Try a"
@@ -418,48 +418,58 @@ _BLOCKED_NEXT = (
 _BLOCKED_BROWSE = "Call `browse` with start_url={url} and a goal naming what to read back, or "
 
 
-def _blocked_next(url: str, ctx: ToolContext) -> str:
+def _blocked_next(url: str, ctx: ToolContext, *, paywalled: bool = False) -> str:
     """The way forward after a hard block. `browse` is named only for a caller that holds
-    it: the block already opened its fetch-first gate for this site."""
-    browse = _BLOCKED_BROWSE.format(url=url) if "browse" in ctx.agent_tools else ""
+    it (the block already opened its fetch-first gate for this site), and never for a
+    paywall, which a browser doesn't get past either."""
+    can_browse = "browse" in ctx.agent_tools and not paywalled
+    browse = _BLOCKED_BROWSE.format(url=url) if can_browse else ""
     return _BLOCKED_NEXT.format(browse=browse)
 
 
-# Quoting and word order don't change what the engines return, so `"Mongoose" Traveller`
-# and `Traveller Mongoose` are one search.
-_QUERY_WORD = re.compile(r"[\w$€£.+#-]+")
-# A reworded search that shares at least half its pages with an earlier one reached nothing
-# new. Two shared pages at least, so two tiny result lists can't trip it by chance.
+# A reworded search that shares at least half of the larger result list with an earlier one
+# reached nothing new. Two shared pages at least, so two tiny lists can't trip it by chance.
 _REPEAT_SHARE = 0.5
 _REPEAT_MIN_SHARED = 2
 
 
-def search_key(query: str, options: SearchOptions, window: str) -> str:
-    """The identity of a search within a turn: its words, case- and order-free, plus every
-    option that changes what comes back."""
-    words = sorted({w.strip(".-").lower() for w in _QUERY_WORD.findall(query)} - {""})
+def search_key(query: str, options: SearchOptions, window: str, limit: int) -> str:
+    """The identity of a search within a turn: the query as typed, less case and spacing
+    (quotes, operators and word order all change what the engines return), then every
+    option that changes what comes back, then the limit."""
     return "|".join(
         (
-            " ".join(words),
+            " ".join(query.lower().split()),
             options.depth,
             ",".join(sorted(options.include_domains)),
             ",".join(sorted(options.exclude_domains)),
             "exact" if options.exact else "",
             window,
+            str(limit),
         )
     )
 
 
-def search_repeat_note(urls: frozenset[str], earlier: dict[str, frozenset[str]]) -> str:
-    """A note when these results are mostly pages an earlier search this turn already
-    returned, so a third rewording doesn't follow; empty otherwise."""
-    for key, seen in earlier.items():
+def _search_options(key: str) -> str:
+    """The option part of a search key: what a rewording keeps and a change of approach
+    (`depth`, `sites`, `exact`, a window) does not."""
+    return key.split("|", 1)[1].rsplit("|", 1)[0]
+
+
+def search_repeat_note(key: str, urls: frozenset[str], earlier: dict[str, frozenset[str]]) -> str:
+    """A note when these results are mostly pages an earlier search with the same options
+    returned this turn, so a third rewording doesn't follow; empty otherwise. A search that
+    changed approach is never compared: its overlap is expected."""
+    options = _search_options(key)
+    for prior, seen in earlier.items():
+        if _search_options(prior) != options:
+            continue
         shared = len(urls & seen)
-        if shared >= _REPEAT_MIN_SHARED and shared >= _REPEAT_SHARE * min(len(urls), len(seen)):
-            words = key.split("|", 1)[0]
+        if shared >= _REPEAT_MIN_SHARED and shared >= _REPEAT_SHARE * max(len(urls), len(seen)):
+            words = prior.split("|", 1)[0]
             return (
                 f"\n\n[Same pages again: {shared} of these results also came back for your"
-                f" earlier search ({words}). Rewording is not reaching new pages, so change"
+                f" earlier search '{words}'. Rewording is not reaching new pages, so change"
                 " approach instead: drop or replace a word with another common meaning (a"
                 " publisher named Mongoose pulls up the animal), add `exclude_sites` for a site"
                 " crowding the results, narrow with `sites`, or web_fetch a lead you already"
@@ -478,6 +488,7 @@ def _with_browse_hint(
     if (
         browse_gate.needs_browser(result, offset=offset, find=find) is None
         or "browse" not in ctx.agent_tools
+        or (find and result.match_offsets)
     ):
         return out
     hint = _BROWSE_HINT.format(url=url)
@@ -616,7 +627,7 @@ def build_web_handlers(
             exclude_domains=domain_list(arguments.get("exclude_sites")),
             exact=arguments.get("exact") is True,
         )
-        key = search_key(query, options, window)
+        key = search_key(query, options, window, limit)
         if key in ctx.web_searches:
             return (
                 f"You already ran this search this turn ('{query}'), and running it again"
@@ -692,7 +703,7 @@ def build_web_handlers(
             " read the page before reporting or citing anything from it):"
         )
         urls = frozenset(h.url for h in kept)
-        repeat_note = search_repeat_note(urls, ctx.web_searches)
+        repeat_note = search_repeat_note(key, urls, ctx.web_searches)
         ctx.web_searches[key] = urls
         return ToolOutput(
             extras
@@ -1050,7 +1061,8 @@ def build_web_handlers(
             ctx.failed_fetches[key] = exc.status or 0
             # A hard block (bot wall, challenge page, paywall) is where a real browser helps:
             # it opens `browse` for this site. A 404, a glitch or a search form does not.
-            blocked = _block_reason(exc) is not None
+            reason = _block_reason(exc)
+            blocked = reason is not None
             if blocked:
                 browse_gate.record_blocked(ctx.browser_needed, url)
             # A persistent hard block (paywall / bot-wall) also lands the DOMAIN on the 24h
@@ -1060,7 +1072,8 @@ def build_web_handlers(
             # for a day, and the snapshot path already reads around it.
             if not github_url:
                 await _record_block(url, exc)
-            return str(exc) + (_blocked_next(url, ctx) if blocked else "") + github_note
+            nxt = _blocked_next(url, ctx, paywalled=reason == "paywalled") if blocked else ""
+            return str(exc) + nxt + github_note
         await _remember(ctx, result, url, "web_fetch")
         browse_gate.record_fetch(ctx.browser_needed, result, url, offset=offset, find=find)
         presented = _present_result(
