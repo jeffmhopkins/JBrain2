@@ -881,6 +881,35 @@ def test_the_verdict_holds_q8_to_llama_cpp_s_agreement_and_f16_s_speed(
     assert gufo_probe.main(["verdict", str(tmp_path)]) == 1
 
 
+def test_the_verdict_reports_the_other_q8_types_beside_q8_0(tmp_path: Path) -> None:
+    same = {"long": [1, 2, 3, 4], "code": [5, 6]}
+    for tag in ("patched-f16", "patched-q8", "llama-f16", "llama-q8_0"):
+        _greedy_log(tmp_path / f"greedy-{tag}.log", tag, same)
+    _greedy_log(
+        tmp_path / "greedy-patched-q8_mix.log",
+        "m",
+        {"long": [1, 2, 9, 9], "code": [5, 6]},
+    )
+    _greedy_log(tmp_path / "greedy-patched-q8_mix_fit.log", "x", same)
+    # q8_fit answered only one of the prompts q8_0's number covers: not comparable.
+    _greedy_log(tmp_path / "greedy-patched-q8_fit.log", "f", {"code": [5, 6]})
+    _bench(tmp_path, (3000.0, 60.0), (3000.0, 60.0))
+    with (tmp_path / "bench.log").open("a") as f:
+        f.write('[gufo-probe] RESULT bench_q8_mix {"pp_32k":2700.0,"tg_32k":57.0}\n')
+        f.write(
+            '[gufo-probe] RESULT bench_q8_mix_fit {"pp_32k":1500.0,"tg_32k":30.0}\n'
+        )
+
+    got = gufo_probe.verdict_report(str(tmp_path))
+
+    assert got["variants"] == {
+        "q8_mix": {"share": 0.75, "pp_32k_ratio": 0.9, "tg_32k_ratio": 0.95},
+        "q8_mix_fit": {"share": 1.0, "pp_32k_ratio": 0.5, "tg_32k_ratio": 0.5},
+    }
+    # Unjudged: a slow or drifting variant does not fail q8_0's verdict.
+    assert got["ok"] is True
+
+
 def test_an_empty_greedy_run_counts_as_missing(tmp_path: Path) -> None:
     a = _greedy_log(tmp_path / "a.log", "a", {"code": [1]})
     empty = tmp_path / "e.log"
@@ -911,7 +940,7 @@ def test_stage_g1_fails_when_another_extension_breaks(tmp_path: Path) -> None:
     assert "FAILED: the every-extension build" in out
 
 
-def test_stage_p4_reruns_only_the_q8_agreement_and_speed(tmp_path: Path) -> None:
+def test_stage_p4_reruns_the_gpu_tests_and_every_q8_type(tmp_path: Path) -> None:
     _install_q8e(tmp_path)
     _install_plain(tmp_path)
 
@@ -921,17 +950,20 @@ def test_stage_p4_reruns_only_the_q8_agreement_and_speed(tmp_path: Path) -> None
     serves = [c for c in calls if "--name jbrain-gufo-probe-serve" in c]
     assert not any(" gufo-probe gufo serve" in c for c in serves)  # no stock
     assert not any("--sessions 14" in c or "--cache-disk" in c for c in serves)
-    assert not any(
-        "--name jbrain-gufo-probe-gputests gufo-gputests" in c for c in calls
-    )
+    # The GPU tests cover every K/V type's kernels, so a rerun of P4 runs them.
+    assert any("--name jbrain-gufo-probe-gputests gufo-gputests" in c for c in calls)
     assert not any(c.startswith("build -f") for c in calls)
-    assert not any("build gufo-gputests" in c for c in calls)
+    assert any("build gufo-gputests" in c for c in calls)
     assert any(c.startswith("compose --profile gufo build gufo") for c in calls)
     assert not any("poolimage" in c for c in calls)
     # The agreement runs over the many short prompts on both engines and both caches.
     greedy = [c for c in calls if "gufo-probe-client greedy" in c]
-    assert len(greedy) == 4 and all(c.endswith("--many") for c in greedy[2:])
-    assert all("--many" in c for c in greedy)
+    assert len(greedy) == 7 and all(c.endswith("--many") for c in greedy)
+    for kv in ("q8_0", "q8_fit", "q8_mix", "q8_mix_fit"):
+        assert any(f"--kv-type {kv} --speculative mtp" in c for c in serves), kv
+        assert any(f"--kv-type {kv} -p 2048" in c for c in calls), kv
+    for kv in gufo_probe.Q8_VARIANTS:
+        assert f"RESULT agree_gufo_{kv}" in out, kv
     assert any("gufo-probe-client verdict" in c for c in calls)
     assert 'RESULT g1 {"rc":0}' in out
 

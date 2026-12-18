@@ -558,7 +558,8 @@ class GufoProbeRequest(BaseModel):
     """GUFO_ENGINE_PLAN G0 and G1. The job is fixed (deploy/gufo-probe-inner.sh); a
     caller says only whether to keep the ~12 GB of scratch weights it fetched, for a
     rerun, and which stage to run: g0 (stock Gufo), g1 (our patched build, G1's exit
-    checks) or p4 (only G1's q8_0 agreement and speed checks, for a rerun)."""
+    checks) or p4 (only G1's GPU tests and its K/V type agreement and speed checks, for
+    a rerun)."""
 
     model_config = ConfigDict(extra="forbid")
 

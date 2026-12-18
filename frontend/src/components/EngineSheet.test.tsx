@@ -181,6 +181,39 @@ describe("the three-engine Sheet", () => {
     expect(within(sheet).getByRole("img", { name: "61.9 of 120 GB" })).toBeInTheDocument();
   });
 
+  it("offers the q8 types that share q8_0's size, and names only a size a switch changes", async () => {
+    const q8 = ["q8_0", "q8_fit", "q8_mix", "q8_mix_fit"];
+    const variants: FlashModel = {
+      ...GUFO,
+      kv_types: ["f16", ...q8],
+      load_choices: PRICES.flatMap(([pool_cells, kv_type, load_gb]) =>
+        (kv_type === "q8_0" ? q8 : [kv_type]).map((t) => ({ pool_cells, kv_type: t, load_gb })),
+      ),
+    };
+    stub(pooledServing({ gufo_models: [variants] }));
+    render(<LocalEngineSection />);
+    const sheet = await openSheet();
+    fireEvent.click(within(sheet).getByRole("radio", { name: /^Gufo/ }));
+    const kv = within(sheet).getByRole("group", { name: "Gufo K/V cache" });
+    expect(
+      within(kv)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["q8_0 · default", "f16", "q8_fit", "q8_mix", "q8_mix_fit"]);
+    expect(sheet).toHaveTextContent("f16 would be 73.3 GB at 2M.");
+    expect(sheet).not.toHaveTextContent("q8_mix would be");
+    expect(sheet).toHaveTextContent("q8_0's size with finer rounding, on trial.");
+
+    fireEvent.click(within(kv).getByRole("button", { name: "q8_mix" }));
+    expect(within(kv).getByRole("button", { name: "q8_mix" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(sheet).toHaveTextContent("Loads 52.7 GB of 120 GB GTT");
+    fireEvent.click(within(kv).getByRole("button", { name: "f16" }));
+    expect(sheet).toHaveTextContent("q8_0, q8_fit, q8_mix, q8_mix_fit would be 52.7 GB at 2M.");
+  });
+
   it("arms the switch confirm for another engine, and saves its idle settings directly", async () => {
     const calls = stub(pooledServing());
     render(<LocalEngineSection />);

@@ -411,6 +411,27 @@ patches. Where the build differs from §3:
   re-rotation), and the fused QKV projection's F32 rows rounding to exactly its F16 cache rows
   (`gufo:tests/families/qwen/qwen4exp/f16_projection_ops_test.cpp`), which G1's exit runs on the
   box beside the checks below.
+- Patch 0005 (`0005-kv-q8-fit-mix.patch`, 2026-12-18) adds three more `--kv-type` values that
+  keep q8_0's row (34 bytes per 32 values) and change what a block holds, after the owner asked
+  whether q8_0's rounding could be improved. A read of both sources found Gufo's q8_0 and
+  llama.cpp's `quantize_row_q8_0_ref` round identically, so the agreement gap below is not a
+  rounding fault; these lower the noise 8 bits leave. **`q8_fit`** tries eight scales from
+  max|x| / 127 up in 0.6% steps and stores the one whose codes land nearest the block (about
+  8% less noise on Gaussian blocks; readers are unchanged). **`q8_mix`** stores a signed
+  32-point Walsh-Hadamard transform of each block, which spreads a few large values over the
+  block before they set its scale; attention mixes each query the same way (an orthogonal
+  transform, so every score is kept) and unmixes the summed values before the output gate, two
+  small launches a layer. On blocks with outliers it roughly halves the noise, and on evenly
+  spread blocks it changes nothing, so its worth depends on the real K/V rows. **`q8_mix_fit`**
+  does both. q8_0 and F16 rows keep their bytes; each type has its own snapshot magic and
+  cache identity. Mixed rows are refused with YaRN (re-rotation would have to unmix every key),
+  which this model does not use. All three are owner-selectable beside q8_0 and F16 at the same
+  price as q8_0 (`local_catalog.GUFO_KV_Q8_VARIANTS`), on trial: q8_0 stays the default until
+  the box measures them. Not run on a GPU before merging: the store logic was checked on the
+  host by running the kernel's own lane code on 32 lock-stepped threads, the HIP-free test
+  covers the names, modes and the transform, and the GPU cases (`CheckQ8Variant`: the stored
+  blocks, the noise against q8_0 on spiky rows, decode and WMMA attention against FP64 over the
+  values the rows stand for, and a last-tile launch) run with stage `p4` below.
 
 **Built (G1, the on-box exit).** The exit runs as stage `g1` of the G0 one-shot
 (`POST /llm/gufo-probe` `{"stage": "g1"}`, `deploy/gufo-probe-g1.sh`). It builds `jbrain2-gufo:local`
@@ -423,7 +444,7 @@ digests, judged by their files being left in place; load times are reported), `e
 `agree_llama_q8` (llama.cpp's own q8_0 vs F16 on the plain model's shard 1, from the flash-next
 image as a locked-down service on the probe network; it runs no image, so P4's verdict compares
 the prompts both ran: the three fixed text prompts (llama.cpp runs no image) plus 40 short varied ones (`_AGREE_PROMPTS`), since on the three alone one early near-tie scores a whole answer 0; stage `p4` reruns only this and the speed check. Without the plain model or that image the verdict fails, since G1's
-exit needs llama.cpp's number), `bench_f16` and `bench_q8_0` at 32k, `p4_verdict` (the agreement and 10%
+exit needs llama.cpp's number), `agree_gufo_q8_fit`, `agree_gufo_q8_mix` and `agree_gufo_q8_mix_fit` (patch 0005's types against the same F16 answers), `bench_<type>` at 32k for F16 and every q8 type, `p4_verdict` (q8_0's agreement and 10%
 speed checks, judged), `full_q8_0` and `full_f16` (14 sessions at 1M over a 2M pool with the Q8
 engram and projector, the logged pool, needles at 128k, 512k and 1M on q8_0, each judged found),
 `pool_image` (four 66k conversations overrun a 262,144-token pool, so the image can only be served

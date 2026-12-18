@@ -110,7 +110,11 @@ def test_the_entry_is_its_own_gufo_shape_not_a_copy_of_the_llama_cpp_one() -> No
     assert gufo.supports_video is False and gufo.supports_vision is True
     assert gufo.mmproj_include == "mmproj-BF16.gguf"
     assert gufo.is_speculative and not gufo.is_mtp_speculative
-    assert gufo.kv_types == (local_catalog.GUFO_KV_F16, local_catalog.GUFO_KV_Q8_0)
+    assert gufo.kv_types == (
+        local_catalog.GUFO_KV_F16,
+        local_catalog.GUFO_KV_Q8_0,
+        *local_catalog.GUFO_KV_Q8_VARIANTS,
+    )
     assert gufo.default_kv_type == local_catalog.GUFO_KV_Q8_0
     pool = gufo.kv_pool
     assert pool is not None and pool is slot_roles.GUFO_QWEN4_POOL
@@ -191,6 +195,24 @@ def test_a_load_prices_a_kv_type_that_is_not_saved() -> None:
     local_catalog.set_kv_type_selection({gufo.id: "f16"})
     assert local_catalog.load_footprint_gb(gufo, window) == f16 > saved
     assert local_catalog.load_footprint_gb(gufo, window, kv_type="q8_0") == saved
+
+
+def test_the_other_q8_types_price_as_q8_0_and_reach_the_launch_line(
+    tmp_path: Path,
+) -> None:
+    # Patch 0005's types keep q8_0's 34 bytes per 32 values: only the rounding differs.
+    _lay_down(tmp_path)
+    gufo = _gufo()
+    window = gufo.default_window
+    q8 = local_catalog.load_footprint_gb(gufo, window, kv_type="q8_0")
+    assert local_catalog.GUFO_KV_Q8_VARIANTS == ("q8_fit", "q8_mix", "q8_mix_fit")
+    for kind in local_catalog.GUFO_KV_Q8_VARIANTS:
+        assert local_catalog.load_footprint_gb(gufo, window, kv_type=kind) == q8
+        assert local_catalog.kv_type(gufo, {gufo.id: kind}) == kind
+        text = llama_swap_config.render(
+            _manifest(), str(tmp_path), engine=engines.GUFO, kv_types={gufo.id: kind}
+        )
+        assert f"--kv-type {kind}" in text
 
 
 def test_a_fixed_type_entry_keeps_its_one_rate() -> None:

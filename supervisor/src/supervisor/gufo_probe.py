@@ -752,7 +752,9 @@ def greedy_report(base: str, image: bool, many: bool = False) -> dict[str, Any]:
     return out
 
 
-def _last_result(path: str, prefix: str) -> dict[str, Any] | None:
+def _last_result(path: str, prefix: str, exact: bool = False) -> dict[str, Any] | None:
+    """The last RESULT in `path` whose name starts with `prefix`, or is it (`exact`:
+    `bench_q8_mix` must not read `bench_q8_mix_fit`'s line)."""
     found: dict[str, Any] | None = None
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -760,6 +762,8 @@ def _last_result(path: str, prefix: str) -> dict[str, Any] | None:
             if at < 0:
                 continue
             _, _, rest = line[at:].partition(f"RESULT {prefix}")
+            if exact and not rest.startswith(" "):
+                continue
             _, _, payload = rest.partition(" ")
             try:
                 value = json.loads(payload)
@@ -821,16 +825,23 @@ def compare_report(path_a: str, path_b: str) -> dict[str, Any]:
     }
 
 
+# The q8 K/V types past q8_0 (patch 0005). Each is measured as q8_0 is and reported
+# beside it; the verdict still judges q8_0, the default.
+Q8_VARIANTS = ("q8_fit", "q8_mix", "q8_mix_fit")
+
+
 def verdict_report(folder: str) -> dict[str, Any]:
     """P4's judged exit (GUFO_ENGINE_PLAN G1) from this run's own results: q8_0 agrees
     with F16 at least as well as llama.cpp's q8_0 does with its F16, over the prompts
     both measured, and q8_0's prefill and decode at 32k are within 10% of F16's. Reads
-    the run's `greedy-<tag>.log` files and `bench.log` in `folder`."""
+    the run's `greedy-<tag>.log` files and `bench.log` in `folder`. `variants` holds the
+    same two measures for each other q8 type that ran, unjudged."""
 
     def log(name: str) -> str:
         return os.path.join(folder, name)
 
     out: dict[str, Any] = {}
+    variants: dict[str, dict[str, Any]] = {}
     ok = True
     gufo = _compare_files(log("greedy-patched-f16.log"), log("greedy-patched-q8.log"))
     llama = _compare_files(log("greedy-llama-f16.log"), log("greedy-llama-q8_0.log"))
@@ -856,6 +867,13 @@ def verdict_report(folder: str) -> dict[str, Any]:
             "ok": agree,
         }
         ok = ok and agree
+        for kv in Q8_VARIANTS:
+            rep = _compare_files(
+                log("greedy-patched-f16.log"), log(f"greedy-patched-{kv}.log")
+            )
+            # Over the same prompts as q8_0's number, so the two compare.
+            if "error" not in rep and set(common) <= set(rep["prompts"]):
+                variants[kv] = {"share": share(rep)}
     speed: dict[str, Any] = {}
     try:
         f16 = _last_result(log("bench.log"), "bench_f16")
@@ -871,6 +889,17 @@ def verdict_report(folder: str) -> dict[str, Any]:
             speed[key] = {"error": "not measured"}
     speed_ok = all("ratio" in v and v["ratio"] >= 0.9 for v in speed.values())
     out["speed"] = {**speed, "ok": speed_ok}
+    for kv in Q8_VARIANTS:
+        try:
+            bench = _last_result(log("bench.log"), f"bench_{kv}", exact=True)
+        except OSError:
+            bench = None
+        for key in ("pp_32k", "tg_32k"):
+            a, b = (f16 or {}).get(key), (bench or {}).get(key)
+            if isinstance(a, float | int) and isinstance(b, float | int) and a > 0:
+                variants.setdefault(kv, {})[f"{key}_ratio"] = round(b / a, 4)
+    if variants:
+        out["variants"] = variants
     out["ok"] = ok and speed_ok
     return out
 

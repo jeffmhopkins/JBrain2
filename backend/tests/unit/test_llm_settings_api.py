@@ -1884,7 +1884,8 @@ def test_the_kv_type_route_saves_prices_and_unloads_a_resident_gufo_model() -> N
     c, store = _authed_client(_gufo_settings(), gw)
     try:
         info = next(m for m in c.get("/api/settings/llm").json()["local_models"] if m["id"] == gufo)
-        assert info["kv_type"] == "q8_0" and info["kv_types"] == ["f16", "q8_0"]
+        assert info["kv_type"] == "q8_0"
+        assert info["kv_types"] == ["f16", "q8_0", "q8_fit", "q8_mix", "q8_mix_fit"]
         q8_kv = info["kv_gb"]
 
         resp = c.put(f"/api/settings/llm/local-models/{gufo}/kv-type", json={"kv_type": "f16"})
@@ -1912,6 +1913,28 @@ def test_the_kv_type_route_saves_prices_and_unloads_a_resident_gufo_model() -> N
             if m["id"] == "qwen4-35b-a3b-q8e"
         )
         assert q8e["kv_type"] is None and q8e["kv_types"] == []
+    finally:
+        local_catalog.set_kv_type_selection({})
+
+
+def test_a_kv_type_at_q8_0s_price_still_reloads_a_resident_gufo_model() -> None:
+    from jbrain.llm import local_catalog
+
+    # The rows q8_mix writes are not q8_0's, though the pool costs the same.
+    gufo = "qwen4-35b-a3b-q8e-gufo"
+    gw = FakeLocalGateway(running={gufo})
+    c, store = _authed_client(_gufo_settings(), gw)
+    try:
+        info = next(m for m in c.get("/api/settings/llm").json()["local_models"] if m["id"] == gufo)
+        q8_kv = info["kv_gb"]
+        resp = c.put(f"/api/settings/llm/local-models/{gufo}/kv-type", json={"kv_type": "q8_mix"})
+        assert resp.status_code == 200
+        info = next(m for m in resp.json()["local_models"] if m["id"] == gufo)
+        assert info["kv_type"] == "q8_mix" and info["kv_gb"] == q8_kv
+        assert store.values["llm_local_kv_types"] == {gufo: "q8_mix"}
+        assert gw.unloaded == [gufo]
+        resp = c.put(f"/api/settings/llm/local-models/{gufo}/kv-type", json={"kv_type": None})
+        assert resp.status_code == 200 and store.values["llm_local_kv_types"] == {}
     finally:
         local_catalog.set_kv_type_selection({})
 

@@ -1,0 +1,1224 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 10:35:01 +0000
+Subject: [PATCH] feat(qwen4): --kv-type q8_fit, q8_mix and q8_mix_fit lower
+ q8_0's rounding noise
+
+The three store ggml's Q8_0 row (34 bytes per 32 values) and change what a
+block holds. "fit" picks, of eight scales from max|x| / 127 up, the one whose
+codes land nearest the values; readers are unchanged. "mix" stores a signed
+Walsh-Hadamard transform of each block, which spreads a few large values over
+all 32 before they set the scale: attention mixes its queries the same way,
+which keeps every score, and unmixes the summed values before the gate. Mixed
+rows are refused with YaRN, whose re-rotation would have to unmix every key.
+q8_0 and F16 rows keep their bytes; each type has its own snapshot magic and
+cache identity.
+---
+ src/families/qwen/qwen4exp_engine/drivers.cpp |   5 +-
+ src/families/qwen/qwen4exp_engine/kv_type.hpp | 118 +++++++++-
+ .../qwen/qwen4exp_engine/rocm/executor.cpp    |   8 +
+ .../qwen4exp_engine/rocm/executor_layers.cpp  |   2 +-
+ .../qwen4exp_engine/rocm/executor_passes.cpp  |  28 ++-
+ .../qwen/qwen4exp_engine/rocm/kernels.hpp     |  11 +-
+ .../rocm/kernels_attention.hip.cpp            | 134 ++++++++---
+ .../qwen4exp_engine/rocm/kernels_gemm.hip.cpp |   2 +-
+ .../qwen/qwen4exp_engine/rocm/kv_rows.hip.hpp |  72 +++++-
+ src/families/qwen/qwen4exp_engine/runner.cpp  |   5 +-
+ src/models/qwen4_35b_a3b/extension.json       |   2 +-
+ .../qwen/qwen4exp/attention_ops_test.cpp      | 218 +++++++++++++++++-
+ tests/families/qwen/qwen4exp/kv_type_test.cpp |  96 +++++++-
+ 13 files changed, 629 insertions(+), 72 deletions(-)
+
+diff --git a/src/families/qwen/qwen4exp_engine/drivers.cpp b/src/families/qwen/qwen4exp_engine/drivers.cpp
+index 91135a1e..7e4a6fb1 100644
+--- a/src/families/qwen/qwen4exp_engine/drivers.cpp
++++ b/src/families/qwen/qwen4exp_engine/drivers.cpp
+@@ -220,7 +220,7 @@ std::shared_ptr<models::qwen4exp::Model> LoadQwen4expModel(
+   }
+   const auto kv_type = KvTypeOption(opt.provider_options);
+   if (!kv_type) {
+-    std::cerr << name << " --kv-type takes f16 or q8_0\n";
++    std::cerr << name << " --kv-type takes " << kKvTypeNames << '\n';
+     return nullptr;
+   }
+   auto model = models::qwen4exp::Model::Load(
+@@ -383,7 +383,8 @@ int RunQwen4expBenchmarkImpl(
+ 
+   const auto kv_type = KvTypeOption(options.provider_options);
+   if (!kv_type) {
+-    std::cerr << "Error: " << name << " --kv-type takes f16 or q8_0\n";
++    std::cerr << "Error: " << name << " --kv-type takes " << kKvTypeNames
++              << '\n';
+     return 1;
+   }
+   std::string error;
+diff --git a/src/families/qwen/qwen4exp_engine/kv_type.hpp b/src/families/qwen/qwen4exp_engine/kv_type.hpp
+index ef34c24b..55bc9336 100644
+--- a/src/families/qwen/qwen4exp_engine/kv_type.hpp
++++ b/src/families/qwen/qwen4exp_engine/kv_type.hpp
+@@ -3,6 +3,7 @@
+ 
+ #include <cstddef>
+ #include <cstdint>
++#include <initializer_list>
+ #include <optional>
+ #include <string_view>
+ 
+@@ -16,20 +17,98 @@ namespace gufo::models::qwen4exp {
+ /// row keeps its codes first and its scales after them ([width] int8, then
+ /// [width / 32] F16), so a lane's eight codes stay one aligned 8-byte load;
+ /// the bytes per value are ggml's (34 per 32).
++///
++/// The other q8 types keep that row and change how a block is stored, to
++/// lower its rounding noise at the same bytes:
++///  - "fit" (KvQ8Fits) stores the scale, of kKvQ8FitScales just above
++///    max|x| / 127, whose codes land nearest the block's values. Readers
++///    are unchanged.
++///  - "mix" (KvQ8Mixes) stores KvMixBlock of the block, an orthogonal
++///    transform that spreads a few large values over all 32 before they set
++///    the scale. Attention reads such rows as they are: it mixes each query
++///    the same way (dot products are kept) and unmixes the summed values.
++///    Not with YaRN, whose re-rotation would have to unmix every key.
+ enum class KvType : std::uint8_t {
+   kF16 = 0,
+   kQ8_0 = 1,
++  kQ8Fit = 2,
++  kQ8Mix = 3,
++  kQ8MixFit = 4,
+ };
+ 
+ inline constexpr std::uint32_t kKvQ8BlockValues = 32;
+ 
++/// Whether rows are q8 blocks (codes and scales), however a block is stored.
++[[nodiscard]] constexpr bool KvIsQ8(KvType type) noexcept {
++  return type != KvType::kF16;
++}
++[[nodiscard]] constexpr bool KvQ8Fits(KvType type) noexcept {
++  return type == KvType::kQ8Fit || type == KvType::kQ8MixFit;
++}
++[[nodiscard]] constexpr bool KvQ8Mixes(KvType type) noexcept {
++  return type == KvType::kQ8Mix || type == KvType::kQ8MixFit;
++}
++
++/// How a q8 store treats a block, as the kernels take it.
++inline constexpr std::uint32_t kKvQ8StoreFit = 1;
++inline constexpr std::uint32_t kKvQ8StoreMix = 2;
++[[nodiscard]] constexpr std::uint32_t KvQ8StoreMode(KvType type) noexcept {
++  return (KvQ8Fits(type) ? kKvQ8StoreFit : 0) |
++         (KvQ8Mixes(type) ? kKvQ8StoreMix : 0);
++}
++
++/// "fit" tries scales max|x| / 127 * (1 + i * kKvQ8FitStep), i below
++/// kKvQ8FitScales: none clips, and each moves the codes' rounding. Eight
++/// steps of 0.6% measured about 8% less noise on Gaussian blocks; sixteen
++/// bought 2% more for twice the store.
++inline constexpr std::uint32_t kKvQ8FitScales = 8;
++inline constexpr float kKvQ8FitStep = 0.006F;
++
++/// "mix" flips the sign of value i where bit i is set, so a block of equal
++/// values does not land on one mixed value.
++inline constexpr std::uint32_t kKvMixSigns = 0x9E3779B9U;
++inline constexpr float kKvMixScale = 0.17677669529663687F;  // 1 / sqrt(32)
++
++/// The 32-point Walsh-Hadamard transform, scaled to be its own inverse.
++constexpr void KvHadamardBlock(float* x) noexcept {
++  for (std::uint32_t half = kKvQ8BlockValues / 2; half != 0; half /= 2) {
++    for (std::uint32_t i = 0; i < kKvQ8BlockValues; ++i) {
++      if ((i & half) != 0)
++        continue;
++      const float lo = x[i], hi = x[i | half];
++      x[i] = lo + hi;
++      x[i | half] = lo - hi;
++    }
++  }
++  for (std::uint32_t i = 0; i < kKvQ8BlockValues; ++i)
++    x[i] *= kKvMixScale;
++}
++
++constexpr void KvFlipBlock(float* x) noexcept {
++  for (std::uint32_t i = 0; i < kKvQ8BlockValues; ++i) {
++    if (((kKvMixSigns >> i) & 1U) != 0)
++      x[i] = -x[i];
++  }
++}
++
++/// What a "mix" row stores of a block's 32 values, and its inverse. The two
++/// are orthogonal, so mixed queries score mixed keys as the plain ones do.
++constexpr void KvMixBlock(float* x) noexcept {
++  KvFlipBlock(x);
++  KvHadamardBlock(x);
++}
++constexpr void KvUnmixBlock(float* x) noexcept {
++  KvHadamardBlock(x);
++  KvFlipBlock(x);
++}
++
+ /// The provider option that picks the type; F16 when absent.
+ inline constexpr std::string_view kKvTypeOption = "--kv-type";
+ 
+-/// Bytes of one cache row of `width` values (a multiple of 32 for kQ8_0).
++/// Bytes of one cache row of `width` values (a multiple of 32 for q8).
+ [[nodiscard]] constexpr std::size_t KvRowBytes(KvType type,
+                                                std::size_t width) noexcept {
+-  return type == KvType::kQ8_0
++  return KvIsQ8(type)
+              ? width + (width / kKvQ8BlockValues) * sizeof(std::uint16_t)
+              : width * sizeof(std::uint16_t);
+ }
+@@ -43,16 +122,16 @@ inline constexpr std::string_view kKvTypeOption = "--kv-type";
+ /// Whether rows of `width` values can be stored as `type`.
+ [[nodiscard]] constexpr bool KvWidthSupported(KvType type,
+                                               std::size_t width) noexcept {
+-  return width != 0 && (type != KvType::kQ8_0 || width % kKvQ8BlockValues == 0);
++  return width != 0 && (!KvIsQ8(type) || width % kKvQ8BlockValues == 0);
+ }
+ 
+-/// Whether full attention of this shape can run on `type` rows. The q8_0
++/// Whether full attention of this shape can run on `type` rows. The q8
+ /// kernels exist for Qwen4 35B-A3B's shape only (16 query heads over 2 K/V
+ /// heads, rotary width a multiple of 64): Flash-Next keeps F16 rows.
+ [[nodiscard]] constexpr bool KvTypeSupported(
+     KvType type, std::uint32_t heads, std::uint32_t kv_heads,
+     std::uint32_t head_dim, std::uint32_t rotary_dim) noexcept {
+-  if (type != KvType::kQ8_0)
++  if (!KvIsQ8(type))
+     return true;
+   return heads == 16 && kv_heads == 2 && head_dim != 0 && head_dim <= 256 &&
+          head_dim % kKvQ8BlockValues == 0 && rotary_dim != 0 &&
+@@ -60,16 +139,33 @@ inline constexpr std::string_view kKvTypeOption = "--kv-type";
+ }
+ 
+ [[nodiscard]] constexpr std::string_view KvTypeName(KvType type) noexcept {
+-  return type == KvType::kQ8_0 ? "q8_0" : "f16";
++  switch (type) {
++    case KvType::kQ8_0:
++      return "q8_0";
++    case KvType::kQ8Fit:
++      return "q8_fit";
++    case KvType::kQ8Mix:
++      return "q8_mix";
++    case KvType::kQ8MixFit:
++      return "q8_mix_fit";
++    case KvType::kF16:
++      break;
++  }
++  return "f16";
+ }
+ 
+-/// The `--kv-type` spellings: "f16" and "q8_0".
++/// What `--kv-type` takes, for an error that names them.
++inline constexpr std::string_view kKvTypeNames =
++    "f16, q8_0, q8_fit, q8_mix or q8_mix_fit";
++
++/// The `--kv-type` spellings (KvTypeName).
+ [[nodiscard]] constexpr std::optional<KvType> ParseKvType(
+     std::string_view name) noexcept {
+-  if (name == "f16")
+-    return KvType::kF16;
+-  if (name == "q8_0")
+-    return KvType::kQ8_0;
++  for (const auto type : {KvType::kF16, KvType::kQ8_0, KvType::kQ8Fit,
++                          KvType::kQ8Mix, KvType::kQ8MixFit}) {
++    if (name == KvTypeName(type))
++      return type;
++  }
+   return std::nullopt;
+ }
+ 
+diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
+index 0dbb7f07..f0bc53c4 100644
+--- a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
++++ b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
+@@ -760,6 +760,14 @@ std::unique_ptr<Executor> Executor::Create(const DeviceModel& model,
+       return nullptr;
+     }
+   }
++  // SetYarnFactor re-rotates cached keys in place, which mixed rows cannot
++  // take (RerotateKeys).
++  if (KvQ8Mixes(options.kv_type) && c.rope_scaling.Enabled()) {
++    AssignError(error_msg, std::string("--kv-type ") +
++                               std::string(KvTypeName(options.kv_type)) +
++                               " does not run with YaRN");
++    return nullptr;
++  }
+   e->context_capacity_ = std::max(c.context_length, options.max_context);
+   e->yarn_ = MakeYarnRope(c.rope_scaling, c.rotary_dim, c.rope_theta);
+   // With YaRN configured, a session runs unscaled while it fits the native
+diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor_layers.cpp b/src/families/qwen/qwen4exp_engine/rocm/executor_layers.cpp
+index 0a7a29e7..6d4699b9 100644
+--- a/src/families/qwen/qwen4exp_engine/rocm/executor_layers.cpp
++++ b/src/families/qwen/qwen4exp_engine/rocm/executor_layers.cpp
+@@ -1547,7 +1547,7 @@ bool Executor::DefaultAttention(
+       PrepareHalfInput(x, n_tokens, l.attn_qkv.cols);
+       // Q8_0 rows: the epilogue leaves F32 rows in s_.k and s_.v for StoreKv
+       // (AttentionF16Gemm).
+-      const bool staged = kv_type() == KvType::kQ8_0;
++      const bool staged = KvIsQ8(kv_type());
+       prepared = AttentionF16Gemm(
+           WeightsOf(l.attn_qkv), DenseRowsOf(l.attn_qkv),
+           static_cast<const __half*>(s_.x_half), l.attn_q_norm.f32(),
+diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor_passes.cpp b/src/families/qwen/qwen4exp_engine/rocm/executor_passes.cpp
+index 24f11e5c..8a558882 100644
+--- a/src/families/qwen/qwen4exp_engine/rocm/executor_passes.cpp
++++ b/src/families/qwen/qwen4exp_engine/rocm/executor_passes.cpp
+@@ -1265,6 +1265,30 @@ constexpr std::array<char, 8> kSnapshotMagic{'Q', 'F', 'N', 'S',
+ /// into the other.
+ constexpr std::array<char, 8> kSnapshotMagicQ8{'Q', 'F', 'N', 'S',
+                                                'N', 'Q', '8', '6'};
++/// And over the other q8 types (kv_type.hpp): "mix" rows read as garbage to
++/// a plain reader, so each type restores only into itself.
++constexpr std::array<char, 8> kSnapshotMagicQ8Fit{'Q', 'F', 'N', 'S',
++                                                  'N', 'Q', 'F', '6'};
++constexpr std::array<char, 8> kSnapshotMagicQ8Mix{'Q', 'F', 'N', 'S',
++                                                  'N', 'Q', 'M', '6'};
++constexpr std::array<char, 8> kSnapshotMagicQ8MixFit{'Q', 'F', 'N', 'S',
++                                                     'N', 'Q', 'X', '6'};
++
++constexpr std::array<char, 8> SnapshotMagic(KvType kv) {
++  switch (kv) {
++    case KvType::kQ8_0:
++      return kSnapshotMagicQ8;
++    case KvType::kQ8Fit:
++      return kSnapshotMagicQ8Fit;
++    case KvType::kQ8Mix:
++      return kSnapshotMagicQ8Mix;
++    case KvType::kQ8MixFit:
++      return kSnapshotMagicQ8MixFit;
++    case KvType::kF16:
++      break;
++  }
++  return kSnapshotMagic;
++}
+ 
+ /// Fixed header ahead of the section bytes. It carries every geometry
+ /// value the section sizes derive from, so a payload of another artifact
+@@ -1306,7 +1330,7 @@ SnapshotHeader MakeSnapshotHeader(const Config& c, const MixerHeads& heads,
+                                   KvType kv, bool has_mtp,
+                                   const Session& session) {
+   SnapshotHeader h{};
+-  h.magic = kv == KvType::kQ8_0 ? kSnapshotMagicQ8 : kSnapshotMagic;
++  h.magic = SnapshotMagic(kv);
+   h.num_layers = c.num_layers;
+   h.full_attention_interval = c.full_attention_interval;
+   h.conv_elems = (c.ssm_conv_kernel - 1) * heads.SsmConvChannels();
+@@ -1391,7 +1415,7 @@ std::uint64_t Executor::WalkSnapshot(const SnapshotHeader& h,
+   }
+   // Bytes of a K/V row; the header's magic says its type.
+   const std::uint64_t kv_row_bytes = KvRowBytes(
+-      h.magic == kSnapshotMagicQ8 ? KvType::kQ8_0 : KvType::kF16, h.kv_row);
++      h.magic == kSnapshotMagic ? KvType::kF16 : KvType::kQ8_0, h.kv_row);
+   const std::uint64_t kv_bytes = std::uint64_t{h.position} * kv_row_bytes;
+   const std::uint64_t index_row_bytes =
+       std::uint64_t{h.indexer_head_dim} * sizeof(float);
+diff --git a/src/families/qwen/qwen4exp_engine/rocm/kernels.hpp b/src/families/qwen/qwen4exp_engine/rocm/kernels.hpp
+index d38cfda0..488fe638 100644
+--- a/src/families/qwen/qwen4exp_engine/rocm/kernels.hpp
++++ b/src/families/qwen/qwen4exp_engine/rocm/kernels.hpp
+@@ -809,7 +809,9 @@ void SelectBlocks(const float* q, const __half* blocks, std::uint32_t* mask,
+ /// Rows seeing at most `dense_extent` keys ignore the mask and sweep densely,
+ /// as they do without one; pass the token budget so a row's arithmetic does
+ /// not depend on whether its batch crosses the budget.
+-void Attention(const float* q, const void* k_cache, const void* v_cache,
++/// Over "mix" rows of `kv` (kv_type.hpp) the queries in `q` are left mixed:
++/// attend a row once.
++void Attention(float* q, const void* k_cache, const void* v_cache,
+                const std::uint32_t* mask, std::uint32_t mask_words, float* out,
+                float* partials, std::uint32_t splits, std::uint32_t n_tokens,
+                const std::uint32_t* start_pos, std::uint32_t heads,
+@@ -885,7 +887,8 @@ void SelectBlocksBatch(const float* q, std::uint32_t* mask, float* scores,
+ /// Attention with split partials and compacted lists for each row against
+ /// its session's caches (the decode route of Attention). A null `mask`
+ /// sweeps every row densely, as Attention does before the token budget.
+-void AttentionBatch(const float* q, const std::uint32_t* mask,
++/// "mix" rows leave `q` mixed, as Attention does.
++void AttentionBatch(float* q, const std::uint32_t* mask,
+                     std::uint32_t mask_words, float* out, float* partials,
+                     std::uint32_t splits, std::uint32_t n_rows,
+                     std::uint32_t heads, std::uint32_t kv_heads,
+@@ -916,7 +919,9 @@ void AttentionBatch(const float* q, const std::uint32_t* mask,
+ /// Session::Feed keeps its own passes there, and the serving runner rounds
+ /// pass ends and checkpoints to TextRunnerCapabilities::prefill_alignment
+ /// (asserted in TextRunnerPool::Request::Prefill).
+-bool WmmaCausalAttention(const float* q, const float* gate, const void* k_cache,
++/// Over "mix" rows of `kv` a launch leaves the queries in `q` mixed (attend
++/// a row once) and gates in a launch of its own; a refusal changes nothing.
++bool WmmaCausalAttention(float* q, const float* gate, const void* k_cache,
+                          const void* v_cache, const std::uint32_t* mask,
+                          std::uint32_t mask_words, float* out,
+                          std::uint32_t n_tokens, std::uint32_t start_pos,
+diff --git a/src/families/qwen/qwen4exp_engine/rocm/kernels_attention.hip.cpp b/src/families/qwen/qwen4exp_engine/rocm/kernels_attention.hip.cpp
+index 7163916a..5c8a0d1e 100644
+--- a/src/families/qwen/qwen4exp_engine/rocm/kernels_attention.hip.cpp
++++ b/src/families/qwen/qwen4exp_engine/rocm/kernels_attention.hip.cpp
+@@ -46,8 +46,9 @@ __global__ void UnpackQGateKernel(const float* qg, std::uint32_t qg_stride,
+ }
+ 
+ // Keep each head's original eight-wave reduction. Heads in a block share
+-// rotary angles; normalization statistics remain independent. q8_0 keys
+-// are quantized from `norm` once every pair is rotated.
++// rotary angles; normalization statistics remain independent. q8 keys
++// are quantized from `norm` once every pair is rotated, as `q8_mode`
++// (KvQ8StoreMode) says.
+ template<std::uint32_t kHeadsPerBlock, bool kYarn, bool kRows = false,
+          bool kQ8 = false>
+ __global__ void PrepareAttentionKernel(
+@@ -57,8 +58,8 @@ __global__ void PrepareAttentionKernel(
+     void* __restrict__ v_cache, std::uint32_t heads, std::uint32_t kv_heads,
+     std::uint32_t d, std::uint32_t rotary, const std::uint32_t* start_pos,
+     float theta, float eps, const qwen::vision::DeviceRope* rope,
+-    [[maybe_unused]] YarnRope yarn,
+-    [[maybe_unused]] AttentionBatchTable table = {}) {
++    [[maybe_unused]] YarnRope yarn, [[maybe_unused]] AttentionBatchTable table,
++    [[maybe_unused]] std::uint32_t q8_mode) {
+   __shared__ float partial[kHeadsPerBlock][8];
+   __shared__ float norm[kHeadsPerBlock][256];
+   const std::uint32_t t = blockIdx.x, first = blockIdx.y * kHeadsPerBlock,
+@@ -112,7 +113,7 @@ __global__ void PrepareAttentionKernel(
+             row[head * 2 * d + d + tid];
+       else if constexpr (kQ8)
+         StoreKvQ8Lane(row[2 * width + kv_width + head * d + tid], v_cache, pos,
+-                      kv_width, head * d + tid);
++                      kv_width, head * d + tid, q8_mode);
+       else
+         static_cast<__half*>(
+             v_cache)[std::size_t(pos) * kv_width + head * d + tid] =
+@@ -171,7 +172,7 @@ __global__ void PrepareAttentionKernel(
+     for (std::uint32_t j = 0; j < kHeadsPerBlock; ++j) {
+       if (j < live && first + j >= heads && tid < d)
+         StoreKvQ8Lane(norm[j][tid], k_cache, pos, kv_width,
+-                      (first + j - heads) * d + tid);
++                      (first + j - heads) * d + tid, q8_mode);
+     }
+   }
+ }
+@@ -219,12 +220,13 @@ __global__ void RopeKernel(float* x, std::uint32_t heads, std::uint32_t d,
+ template<bool kQ8 = false>
+ __global__ void StoreKvKernel(const float* src, void* cache,
+                               std::uint32_t row_dim,
+-                              const std::uint32_t* start_pos) {
++                              const std::uint32_t* start_pos,
++                              [[maybe_unused]] std::uint32_t q8_mode) {
+   const std::uint32_t t = blockIdx.x;
+   for (std::uint32_t i = threadIdx.x; i < row_dim; i += blockDim.x) {
+     const float x = src[static_cast<std::size_t>(t) * row_dim + i];
+     if constexpr (kQ8)
+-      StoreKvQ8Lane(x, cache, *start_pos + t, row_dim, i);
++      StoreKvQ8Lane(x, cache, *start_pos + t, row_dim, i, q8_mode);
+     else
+       static_cast<__half*>(
+           cache)[static_cast<std::size_t>(*start_pos + t) * row_dim + i] =
+@@ -2465,6 +2467,44 @@ __launch_bounds__(256, 2) __global__ void WmmaCausalAttentionKernel(
+   }
+ }
+ 
++/// "mix" K/V rows (kv_type.hpp): KvMixBlock, or KvUnmixBlock, of every
++/// 32-value block of `x` in place, a thread a block.
++template<bool kUnmix>
++__global__ void MixBlocksKernel(float* x, std::size_t blocks) {
++  const std::size_t block =
++      (static_cast<std::size_t>(blockIdx.x) * blockDim.x) + threadIdx.x;
++  if (block >= blocks)
++    return;
++  float* values = x + (block * kKvQ8BlockValues);
++  float mixed[kKvQ8BlockValues];
++#pragma unroll
++  for (std::uint32_t i = 0; i < kKvQ8BlockValues; ++i)
++    mixed[i] = values[i];
++  if constexpr (kUnmix)
++    KvUnmixBlock(mixed);
++  else
++    KvMixBlock(mixed);
++#pragma unroll
++  for (std::uint32_t i = 0; i < kKvQ8BlockValues; ++i)
++    values[i] = mixed[i];
++}
++
++/// Attention over "mix" rows: the queries are mixed as the keys were, which
++/// keeps every score, and the summed values come out mixed. `count` floats,
++/// a multiple of 32 (heads are whole blocks).
++void MixQueries(float* q, std::size_t count, hipStream_t stream) {
++  const std::size_t blocks = count / kKvQ8BlockValues;
++  hipLaunchKernelGGL(MixBlocksKernel<false>,
++                     dim3((blocks + kThreads - 1) / kThreads), dim3(kThreads),
++                     0, stream, q, blocks);
++}
++void UnmixContext(float* out, std::size_t count, hipStream_t stream) {
++  const std::size_t blocks = count / kKvQ8BlockValues;
++  hipLaunchKernelGGL(MixBlocksKernel<true>,
++                     dim3((blocks + kThreads - 1) / kThreads), dim3(kThreads),
++                     0, stream, out, blocks);
++}
++
+ }  // namespace
+ 
+ void UnpackQGate(const float* qg, std::uint32_t qg_stride, float* q,
+@@ -2492,14 +2532,14 @@ bool PrepareAttention(const float* packed, std::uint32_t stride,
+   }
+   if (n_tokens == 0)
+     return true;
+-  if (kv == KvType::kQ8_0) {
++  if (KvIsQ8(kv)) {
+     const auto launch = [&](auto kernel, std::uint32_t per_block) {
+       hipLaunchKernelGGL(
+           kernel,
+           dim3(n_tokens, (heads + kv_heads + per_block - 1) / per_block),
+           dim3(kThreads), 0, stream, packed, stride, q_gamma, k_gamma, q, gate,
+           k_cache, v_cache, heads, kv_heads, d, rotary_dim, start_pos, theta,
+-          eps, rope, yarn, AttentionBatchTable{});
++          eps, rope, yarn, AttentionBatchTable{}, KvQ8StoreMode(kv));
+     };
+     const bool narrow = !prefill && n_tokens < 32;
+     if (yarn.enabled != 0)
+@@ -2516,14 +2556,14 @@ bool PrepareAttention(const float* packed, std::uint32_t stride,
+           (PrepareAttentionKernel<1, true>), dim3(n_tokens, heads + kv_heads),
+           dim3(kThreads), 0, stream, packed, stride, q_gamma, k_gamma, q, gate,
+           k_cache, v_cache, heads, kv_heads, d, rotary_dim, start_pos, theta,
+-          eps, rope, yarn, AttentionBatchTable{});
++          eps, rope, yarn, AttentionBatchTable{}, 0U);
+     } else {
+       hipLaunchKernelGGL((PrepareAttentionKernel<4, true>),
+                          dim3(n_tokens, (heads + kv_heads + 3) / 4),
+                          dim3(kThreads), 0, stream, packed, stride, q_gamma,
+                          k_gamma, q, gate, k_cache, v_cache, heads, kv_heads, d,
+                          rotary_dim, start_pos, theta, eps, rope, yarn,
+-                         AttentionBatchTable{});
++                         AttentionBatchTable{}, 0U);
+     }
+   } else {
+     if (!prefill && n_tokens < 32) {
+@@ -2531,14 +2571,14 @@ bool PrepareAttention(const float* packed, std::uint32_t stride,
+           (PrepareAttentionKernel<1, false>), dim3(n_tokens, heads + kv_heads),
+           dim3(kThreads), 0, stream, packed, stride, q_gamma, k_gamma, q, gate,
+           k_cache, v_cache, heads, kv_heads, d, rotary_dim, start_pos, theta,
+-          eps, rope, yarn, AttentionBatchTable{});
++          eps, rope, yarn, AttentionBatchTable{}, 0U);
+     } else {
+       hipLaunchKernelGGL((PrepareAttentionKernel<4, false>),
+                          dim3(n_tokens, (heads + kv_heads + 3) / 4),
+                          dim3(kThreads), 0, stream, packed, stride, q_gamma,
+                          k_gamma, q, gate, k_cache, v_cache, heads, kv_heads, d,
+                          rotary_dim, start_pos, theta, eps, rope, yarn,
+-                         AttentionBatchTable{});
++                         AttentionBatchTable{}, 0U);
+     }
+   }
+   return true;
+@@ -2561,12 +2601,13 @@ void Rope(float* x, std::uint32_t n_tokens, std::uint32_t heads,
+ void StoreKv(const float* src, void* cache, std::uint32_t n_tokens,
+              std::uint32_t row_dim, const std::uint32_t* start_pos,
+              hipStream_t stream, KvType kv) {
+-  if (kv == KvType::kQ8_0)
++  if (KvIsQ8(kv))
+     hipLaunchKernelGGL(StoreKvKernel<true>, dim3(n_tokens), dim3(kThreads), 0,
+-                       stream, src, cache, row_dim, start_pos);
++                       stream, src, cache, row_dim, start_pos,
++                       KvQ8StoreMode(kv));
+   else
+     hipLaunchKernelGGL(StoreKvKernel<>, dim3(n_tokens), dim3(kThreads), 0,
+-                       stream, src, cache, row_dim, start_pos);
++                       stream, src, cache, row_dim, start_pos, 0U);
+ }
+ 
+ void StoreRows(const float* src, float* dst, std::uint32_t n_tokens,
+@@ -2611,10 +2652,11 @@ void RerotateKeys(const void* source, void* destination,
+   }
+   const dim3 grid(n_rows, heads), block(rotary / 2);
+   const std::uint32_t width = heads * head_dim;
+-  if (kv == KvType::kQ8_0) {
++  if (KvIsQ8(kv)) {
+     // Whole waves of whole blocks; the device model checks the geometry.
++    // Mixed rows are never re-rotated: the executor refuses them with YaRN.
+     if (rotary % (2 * kKvQ8BlockValues) != 0 ||
+-        head_dim % kKvQ8BlockValues != 0)
++        head_dim % kKvQ8BlockValues != 0 || KvQ8Mixes(kv))
+       return;
+     const auto launch = [&](auto kernel) {
+       hipLaunchKernelGGL(kernel, grid, block, 0, stream, source, destination,
+@@ -2696,7 +2738,7 @@ void SelectBlocks(const float* q, const __half* blocks, std::uint32_t* mask,
+       mask_words, max_blocks, nullptr, nullptr, nullptr, AttentionBatchTable{});
+ }
+ 
+-void Attention(const float* q, const void* k_cache, const void* v_cache,
++void Attention(float* q, const void* k_cache, const void* v_cache,
+                const std::uint32_t* mask, std::uint32_t mask_words, float* out,
+                float* partials, std::uint32_t splits, std::uint32_t n_tokens,
+                const std::uint32_t* start_pos, std::uint32_t heads,
+@@ -2727,6 +2769,10 @@ void Attention(const float* q, const void* k_cache, const void* v_cache,
+   if ((heads / kv_heads) % 4 != 0) {
+     return;
+   }
++  const std::size_t mixed =
++      KvQ8Mixes(kv) ? static_cast<std::size_t>(n_tokens) * heads * d : 0;
++  if (mixed != 0)
++    MixQueries(q, mixed, stream);
+   const auto launch = [&](auto kernel, std::uint32_t group) {
+     hipLaunchKernelGGL(kernel, dim3(heads / group, n_tokens, z), dim3(kThreads),
+                        0, stream, q, k_cache, v_cache, mask, mask_words, out,
+@@ -2734,7 +2780,7 @@ void Attention(const float* q, const void* k_cache, const void* v_cache,
+                        counts, list_capacity, dense_extent,
+                        AttentionBatchTable{});
+   };
+-  const bool q8 = kv == KvType::kQ8_0;
++  const bool q8 = KvIsQ8(kv);
+   if (n_tokens <= 2) {
+     q8 ? launch(AttentionKernel<2, false, true>, 2)
+        : launch(AttentionKernel<2>, 2);
+@@ -2746,6 +2792,8 @@ void Attention(const float* q, const void* k_cache, const void* v_cache,
+     hipLaunchKernelGGL(AttentionMergeKernel, dim3(heads, n_tokens),
+                        dim3(kThreads), 0, stream, partials, out, heads, d, z);
+   }
++  if (mixed != 0)
++    UnmixContext(out, mixed, stream);
+ }
+ 
+ std::uint32_t WmmaCausalAttentionContextLimit(std::uint32_t heads,
+@@ -2799,7 +2847,7 @@ static void LaunchWmmaCausalAttention(const float* q, const float* gate,
+       mask_words, out, start_pos, n_tokens, first_group);
+ }
+ 
+-bool WmmaCausalAttention(const float* q, const float* gate, const void* k_cache,
++bool WmmaCausalAttention(float* q, const float* gate, const void* k_cache,
+                          const void* v_cache, const std::uint32_t* mask,
+                          std::uint32_t mask_words, float* out,
+                          std::uint32_t n_tokens, std::uint32_t start_pos,
+@@ -2821,13 +2869,30 @@ bool WmmaCausalAttention(const float* q, const float* gate, const void* k_cache,
+         live_words > mask_words)
+       return false;
+   }
+-  if (kv == KvType::kQ8_0) {
++  if (KvIsQ8(kv)) {
+     // Qwen4's geometry; Flash-Next keeps F16 rows.
+     if (kv_heads != kWmmaKvHeads || heads != 16)
+       return false;
++    // Every refusal is above, so a caller that falls back to Attention still
++    // holds plain queries. The gate is per value, so over mixed rows it
++    // follows the unmixing instead of running in the kernel.
++    // `last_only` reads and writes its final tile's rows alone.
++    const std::uint32_t tile = mask != nullptr ? 4 : kWmmaQueryRows;
++    const std::uint32_t first = last_only ? ((n_tokens - 1) / tile) * tile : 0;
++    const std::size_t skipped = static_cast<std::size_t>(first) * heads * d;
++    const std::size_t mixed =
++        KvQ8Mixes(kv) ? static_cast<std::size_t>(n_tokens - first) * heads * d
++                      : 0;
++    if (mixed != 0)
++      MixQueries(q + skipped, mixed, stream);
+     LaunchWmmaCausalAttention<16, kWmmaKvHeads, true>(
+-        q, gate, k_cache, v_cache, mask, mask_words, out, n_tokens, start_pos,
+-        stream, last_only);
++        q, mixed != 0 ? nullptr : gate, k_cache, v_cache, mask, mask_words, out,
++        n_tokens, start_pos, stream, last_only);
++    if (mixed != 0) {
++      UnmixContext(out + skipped, mixed, stream);
++      if (gate != nullptr)
++        SigmoidMul(out + skipped, gate + skipped, mixed, stream);
++    }
+   } else if (kv_heads == 1) {
+     LaunchWmmaCausalAttention<24, 1>(q, gate, k_cache, v_cache, mask,
+                                      mask_words, out, n_tokens, start_pos,
+@@ -2858,13 +2923,12 @@ bool PrepareAttentionBatch(const float* packed, std::uint32_t stride,
+   }
+   if (n_rows == 0)
+     return true;
+-  const auto kernel = kv == KvType::kQ8_0
+-                          ? PrepareAttentionKernel<1, false, true, true>
+-                          : PrepareAttentionKernel<1, false, true>;
++  const auto kernel = KvIsQ8(kv) ? PrepareAttentionKernel<1, false, true, true>
++                                 : PrepareAttentionKernel<1, false, true>;
+   hipLaunchKernelGGL(kernel, dim3(n_rows, heads + kv_heads), dim3(kThreads), 0,
+                      stream, packed, stride, q_gamma, k_gamma, q, gate, nullptr,
+                      nullptr, heads, kv_heads, d, rotary_dim, nullptr, theta,
+-                     eps, nullptr, YarnRope{}, table);
++                     eps, nullptr, YarnRope{}, table, KvQ8StoreMode(kv));
+   return true;
+ }
+ 
+@@ -2919,7 +2983,7 @@ void SelectBlocksBatch(const float* q, std::uint32_t* mask, float* scores,
+                      nullptr, table);
+ }
+ 
+-void AttentionBatch(const float* q, const std::uint32_t* mask,
++void AttentionBatch(float* q, const std::uint32_t* mask,
+                     std::uint32_t mask_words, float* out, float* partials,
+                     std::uint32_t splits, std::uint32_t n_rows,
+                     std::uint32_t heads, std::uint32_t kv_heads,
+@@ -2945,9 +3009,13 @@ void AttentionBatch(const float* q, const std::uint32_t* mask,
+                        dim3(kThreads), 0, stream, mask, mask_words, nullptr,
+                        ratio, lists, counts, list_capacity, table);
+   }
++  const std::size_t mixed =
++      KvQ8Mixes(kv) ? static_cast<std::size_t>(n_rows) * heads * d : 0;
++  if (mixed != 0)
++    MixQueries(q, mixed, stream);
+   // Every head's arithmetic is the same in a block of two or four heads.
+-  const auto kernel = kv == KvType::kQ8_0 ? AttentionKernel<4, true, true>
+-                                          : AttentionKernel<4, true>;
++  const auto kernel =
++      KvIsQ8(kv) ? AttentionKernel<4, true, true> : AttentionKernel<4, true>;
+   hipLaunchKernelGGL(kernel, dim3(heads / 4, n_rows, z), dim3(kThreads), 0,
+                      stream, q, nullptr, nullptr, mask, mask_words, out,
+                      partials, nullptr, heads, kv_heads, d, ratio, lists,
+@@ -2956,6 +3024,8 @@ void AttentionBatch(const float* q, const std::uint32_t* mask,
+     hipLaunchKernelGGL(AttentionMergeKernel, dim3(heads, n_rows),
+                        dim3(kThreads), 0, stream, partials, out, heads, d, z);
+   }
++  if (mixed != 0)
++    UnmixContext(out, mixed, stream);
+ }
+ 
+ }  // namespace gufo::models::qwen4exp::rocm
+diff --git a/src/families/qwen/qwen4exp_engine/rocm/kernels_gemm.hip.cpp b/src/families/qwen/qwen4exp_engine/rocm/kernels_gemm.hip.cpp
+index 0e8598d7..70b12101 100644
+--- a/src/families/qwen/qwen4exp_engine/rocm/kernels_gemm.hip.cpp
++++ b/src/families/qwen/qwen4exp_engine/rocm/kernels_gemm.hip.cpp
+@@ -2679,7 +2679,7 @@ bool AttentionF16Gemm(DenseWeights weights_format, const void* weights,
+                       hipStream_t stream, const qwen::vision::DeviceRope* rope,
+                       const YarnRope& yarn, std::uint32_t kv_heads, KvType kv) {
+   return WithDenseWeights(weights_format, [&]<int kW>() {
+-    const auto impl = kv == KvType::kQ8_0 ? AttentionF16GemmImpl<kW, 2>
++    const auto impl = KvIsQ8(kv) ? AttentionF16GemmImpl<kW, 2>
+                                           : AttentionF16GemmImpl<kW, 1>;
+     return impl(weights, input, q_gamma, k_gamma, query, gate,
+                 static_cast<__half*>(keys), static_cast<__half*>(values),
+diff --git a/src/families/qwen/qwen4exp_engine/rocm/kv_rows.hip.hpp b/src/families/qwen/qwen4exp_engine/rocm/kv_rows.hip.hpp
+index 687ebeb9..4db0e186 100644
+--- a/src/families/qwen/qwen4exp_engine/rocm/kv_rows.hip.hpp
++++ b/src/families/qwen/qwen4exp_engine/rocm/kv_rows.hip.hpp
+@@ -94,13 +94,45 @@ __device__ __forceinline__ uint4 KvChunkHalves(const KvChunk<kQ8>& chunk) {
+   }
+ }
+ 
+-/// Stores `x` as value `col` of q8_0 row `row`. Every lane of the wave calls
++/// A wave's sum of `v` over its lane's 32-value block: the same bits in every
++/// lane of the block, since each step adds the same two partial sums.
++__device__ __forceinline__ float KvBlockSum(float v) {
++  v += XorLane(v, 16);
++  v += XorLane(v, 8);
++  v += XorLane(v, 4);
++  v += XorLane(v, 2);
++  v += XorLane(v, 1);
++  return v;
++}
++
++/// KvMixBlock of a block, lane `lane` holding its value `lane`: the steps of
++/// KvHadamardBlock, each lane taking its pair's other value from the wave.
++__device__ __forceinline__ float KvMixLane(float x, std::uint32_t lane) {
++  x = ((kKvMixSigns >> lane) & 1U) != 0 ? -x : x;
++  float pair = XorLane(x, 16);
++  x = (lane & 16U) != 0 ? pair - x : x + pair;
++  pair = XorLane(x, 8);
++  x = (lane & 8U) != 0 ? pair - x : x + pair;
++  pair = XorLane(x, 4);
++  x = (lane & 4U) != 0 ? pair - x : x + pair;
++  pair = XorLane(x, 2);
++  x = (lane & 2U) != 0 ? pair - x : x + pair;
++  pair = XorLane(x, 1);
++  x = (lane & 1U) != 0 ? pair - x : x + pair;
++  return x * kKvMixScale;
++}
++
++/// Stores `x` as value `col` of q8 row `row`. Every lane of the wave calls
+ /// this together, lane i holding value i of one 32-value block (`col` of lane
+-/// 0 a multiple of 32), as QuantizeQ8_1Lane's callers do.
++/// 0 a multiple of 32), as QuantizeQ8_1Lane's callers do. `mode` is the
++/// row type's KvQ8StoreMode, the same in every lane: 0 stores ggml's Q8_0.
+ __device__ __forceinline__ void StoreKvQ8Lane(float x, void* cache,
+                                               std::size_t row,
+                                               std::uint32_t width,
+-                                              std::uint32_t col) {
++                                              std::uint32_t col,
++                                              std::uint32_t mode = 0) {
++  if ((mode & kKvQ8StoreMix) != 0)
++    x = KvMixLane(x, col % kKvQ8BlockValues);
+   // Spelled out like QuantizeQ8_1Lane's block sum: a rolled loop would
+   // dispatch XorLane's switch at run time.
+   float amax = fabsf(x);
+@@ -110,14 +142,38 @@ __device__ __forceinline__ void StoreKvQ8Lane(float x, void* cache,
+   amax = fmaxf(amax, XorLane(amax, 2));
+   amax = fmaxf(amax, XorLane(amax, 1));
+   const float d = amax / 127.0f;
++  __half scale = __float2half_rn(d);
++  float code = amax == 0.0f ? 0.0f : roundf(x / d);
++  if ((mode & kKvQ8StoreFit) != 0) {
++    // The scale as a reader will see it, so the error summed is the stored
++    // one. A block's lanes hold the same sums and so pick the same scale;
++    // the first wins a tie.
++    float best = INFINITY;
++    code = 0.0f;
++    scale = __float2half_rn(0.0f);
++#pragma unroll
++    for (std::uint32_t i = 0; i < kKvQ8FitScales; ++i) {
++      const __half stored =
++          __float2half_rn(d * (1.0f + static_cast<float>(i) * kKvQ8FitStep));
++      const float step = __half2float(stored);
++      // A scale that rounds to zero (or a zero block) keeps zero codes.
++      const float fitted =
++          step > 0.0f ? fminf(fmaxf(roundf(x / step), -127.0f), 127.0f) : 0.0f;
++      const float miss = (fitted * step) - x;
++      const float error = KvBlockSum(miss * miss);
++      if (error < best) {
++        best = error;
++        code = fitted;
++        scale = stored;
++      }
++    }
++  }
+   auto* base = static_cast<std::uint8_t*>(cache) +
+                row * KvRowBytes(KvType::kQ8_0, width);
+-  base[col] = static_cast<std::uint8_t>(
+-      static_cast<std::int8_t>(amax == 0.0f ? 0.0f : roundf(x / d)));
++  base[col] = static_cast<std::uint8_t>(static_cast<std::int8_t>(code));
+   if (col % kKvQ8BlockValues == 0)
+-    reinterpret_cast<__half*>(base +
+-                              KvQ8ScaleOffset(width))[col / kKvQ8BlockValues] =
+-        __float2half_rn(d);
++    reinterpret_cast<__half*>(
++        base + KvQ8ScaleOffset(width))[col / kKvQ8BlockValues] = scale;
+ }
+ 
+ }  // namespace
+diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
+index 810775f7..da271ed5 100644
+--- a/src/families/qwen/qwen4exp_engine/runner.cpp
++++ b/src/families/qwen/qwen4exp_engine/runner.cpp
+@@ -35,7 +35,6 @@
+ #include "src/families/qwen/qwen4exp_engine/rocm/executor.hpp"
+ #include "src/families/qwen/qwen4exp_engine/stages.hpp"
+ #include "src/families/qwen/qwen4exp_engine/weight_source.hpp"
+-#include "src/runtime/mem/ledger.hpp"
+ #include "src/families/qwen/qwen4exp_model/config.hpp"
+ #include "src/families/qwen/qwen4exp_model/model_traits.hpp"
+ #include "src/families/qwen/qwen4exp_model/ngram.hpp"
+@@ -49,6 +48,7 @@
+ #include "src/runtime/constraint/constraint_error.hpp"
+ #include "src/runtime/distributed/pair_communicator.hpp"
+ #include "src/runtime/distributed/tp_communicator.hpp"
++#include "src/runtime/mem/ledger.hpp"
+ 
+ namespace gufo::models::qwen4exp {
+ namespace {
+@@ -1180,7 +1180,8 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+     const auto parsed = ParseKvType(*kv);
+     if (!parsed) {
+       if (error)
+-        *error = name + " --kv-type takes f16 or q8_0, not " + *kv;
++        *error = name + " --kv-type takes " + std::string(kKvTypeNames) +
++                 ", not " + *kv;
+       return nullptr;
+     }
+     kv_type = *parsed;
+diff --git a/src/models/qwen4_35b_a3b/extension.json b/src/models/qwen4_35b_a3b/extension.json
+index 1101cc8e..2ee684c1 100644
+--- a/src/models/qwen4_35b_a3b/extension.json
++++ b/src/models/qwen4_35b_a3b/extension.json
+@@ -200,7 +200,7 @@
+       "providers": [
+         "qwen4-35b-a3b-q4"
+       ],
+-      "help": "Attention K/V cache rows: f16 (default) or q8_0, which halves the cache; one host only"
++      "help": "Attention K/V cache rows: f16 (default) or q8_0, which halves the cache; q8_fit, q8_mix and q8_mix_fit store q8_0's bytes with less rounding noise; one host only"
+     }
+   ],
+   "targets": {
+diff --git a/tests/families/qwen/qwen4exp/attention_ops_test.cpp b/tests/families/qwen/qwen4exp/attention_ops_test.cpp
+index 43b2e238..bc75f953 100644
+--- a/tests/families/qwen/qwen4exp/attention_ops_test.cpp
++++ b/tests/families/qwen/qwen4exp/attention_ops_test.cpp
+@@ -1452,7 +1452,8 @@ void CheckQ8Attention(std::uint32_t n_tokens, std::uint32_t start_pos,
+ 
+ /// PrepareAttention's fused q8_0 store equals StoreKv of the rows its F16
+ /// route writes (the same normalized, rotated F32 values).
+-void CheckQ8Preparation(std::uint32_t n, std::uint32_t start) {
++void CheckQ8Preparation(std::uint32_t n, std::uint32_t start,
++                        qfn::KvType kQ8 = qfn::KvType::kQ8_0) {
+   constexpr std::uint32_t heads = 16;
+   constexpr std::uint32_t q_width = heads * kDim;
+   const std::uint32_t stride = 2 * (q_width + kKvWidth);
+@@ -1473,7 +1474,6 @@ void CheckQ8Preparation(std::uint32_t n, std::uint32_t start) {
+   Upload(&q_gamma, gammas);
+   Upload(&k_gamma, gammas);
+   Upload(&pos, std::vector<std::uint32_t>{start});
+-  constexpr auto kQ8 = qfn::KvType::kQ8_0;
+   q::UnpackQGate(packed.get(), stride, q_ref.get(), gate_ref.get(), k.get(),
+                  v.get(), n, heads, kDim, kKvWidth, nullptr);
+   q::RmsNormRows(k.get(), k_gamma.get(), k.get(), n * kKvHeads, kDim, 1, 1e-6F,
+@@ -1492,8 +1492,8 @@ void CheckQ8Preparation(std::uint32_t n, std::uint32_t start) {
+         DownloadBytes(&v_ref) != DownloadBytes(&v_out))
+       throw std::runtime_error("q8_0 preparation differs from StoreKv");
+   }
+-  std::cout << "q8_0 preparation n=" << n << " start=" << start
+-            << ": rows identical to StoreKv\n";
++  std::cout << qfn::KvTypeName(kQ8) << " preparation n=" << n
++            << " start=" << start << ": rows identical to StoreKv\n";
+ }
+ 
+ /// Re-rotating q8_0 keys from one YaRN factor to another lands within two
+@@ -1552,6 +1552,207 @@ void CheckQ8Rerotation(float from, float to, std::uint32_t rows) {
+             << " positions: within two steps, plain blocks kept\n";
+ }
+ 
++/// KvMixBlock (or its inverse) of every block of host rows.
++std::vector<float> MixBlocks(std::vector<float> rows, bool unmix) {
++  for (std::size_t i = 0; i < rows.size(); i += qfn::kKvQ8BlockValues)
++    unmix ? qfn::KvUnmixBlock(&rows[i]) : qfn::KvMixBlock(&rows[i]);
++  return rows;
++}
++
++double SquaredError(const std::vector<float>& a, const std::vector<float>& b) {
++  double sum = 0.0;
++  for (std::size_t i = 0; i < a.size(); ++i)
++    sum +=
++        (static_cast<double>(a[i]) - b[i]) * (static_cast<double>(a[i]) - b[i]);
++  return sum;
++}
++
++/// "fit" blocks: one of kKvQ8FitScales scales from max|x| / 127 up, codes
++/// within half a step of it.
++void CheckQ8FitBlocks(const std::vector<std::uint8_t>& rows,
++                      const std::vector<float>& values, std::size_t n_rows,
++                      const char* what) {
++  const float widest =
++      1.0F + static_cast<float>(qfn::kKvQ8FitScales - 1) * qfn::kKvQ8FitStep;
++  for (std::size_t r = 0; r < n_rows; ++r) {
++    for (std::size_t b = 0; b < kKvWidth; b += qfn::kKvQ8BlockValues) {
++      float amax = 0.0F;
++      for (std::size_t j = 0; j < qfn::kKvQ8BlockValues; ++j)
++        amax = std::max(amax, std::fabs(values[r * kKvWidth + b + j]));
++      const float scale = Q8Scale(rows, r, b);
++      const float plain = amax / 127.0F;
++      if (scale < plain * (1.0F - 0x1p-10F) ||
++          scale > plain * widest * (1.0F + 0x1p-10F))
++        throw std::runtime_error(std::string(what) + ": fitted scale");
++      for (std::size_t j = 0; j < qfn::kKvQ8BlockValues; ++j) {
++        const auto code = static_cast<std::int8_t>(rows[r * kQ8Row + b + j]);
++        const float x = values[r * kKvWidth + b + j];
++        if (code < -127 ||
++            std::fabs(Q8Value(rows, r, b + j) - x) > scale * 0.57F + 1e-12F)
++          throw std::runtime_error(std::string(what) + ": fitted code at row " +
++                                   std::to_string(r) + " col " +
++                                   std::to_string(b + j));
++      }
++    }
++  }
++}
++
++/// The q8 types past q8_0 (kv_type.hpp). "fit" rows hold a block's values
++/// closer than the plain scale does and read as q8_0 rows; "mix" rows hold
++/// KvMixBlock of each block, and every attention route over them attends
++/// the plain values they stand for, mixing its queries and unmixing its
++/// output. A `last_only` WMMA launch leaves the earlier rows alone.
++void CheckQ8Variant(qfn::KvType type, std::uint32_t n_tokens,
++                    std::uint32_t start_pos, bool masked, std::uint32_t seed) {
++  const bool mix = qfn::KvQ8Mixes(type), fit = qfn::KvQ8Fits(type);
++  const auto name = std::string(qfn::KvTypeName(type));
++  const auto saved_heads = kHeads;
++  kHeads = 16;
++  kQWidth = kHeads * kDim;
++  const std::uint32_t n_kv = start_pos + n_tokens;
++  const std::uint32_t mask_words = ((n_kv + kRatio - 1) / kRatio + 31) / 32;
++  const std::size_t q_count = std::size_t{n_tokens} * kQWidth;
++  const std::size_t kv_count = std::size_t{n_kv} * kKvWidth;
++  const auto qv = MakeValues(q_count, seed, 4.0F);
++  const auto gate = MakeValues(q_count, seed ^ 0x5555U, 3.0F);
++  const auto kf = MakeValues(kv_count, seed ^ 0xAAAAU, 1.0F);
++  // Scales unequal across blocks and a zero block (scale 0, codes 0).
++  auto vf = MakeValues(kv_count, seed ^ 0x3333U, 1.0F);
++  for (std::size_t i = 0; i < kv_count; ++i)
++    vf[i] *= 1.0F + static_cast<float>((i / qfn::kKvQ8BlockValues) % 7) / 8;
++  std::fill_n(vf.begin() + qfn::kKvQ8BlockValues, qfn::kKvQ8BlockValues, 0.0F);
++  // Rows with a few values far above the rest, which is what mixing is for.
++  auto spiky = MakeValues(kv_count, seed ^ 0x9999U, 1.0F);
++  for (std::size_t i = 3; i < kv_count; i += 29)
++    spiky[i] *= 9.0F;
++  std::vector<std::uint32_t> mask(std::size_t{n_tokens} * mask_words);
++  std::uint32_t state = seed ^ 0x77777777U;
++  for (auto& word : mask)
++    word = NextRandom(&state) & NextRandom(&state);
++
++  HipBuffer<float> d_kf(kv_count), d_vf(kv_count), d_spiky(kv_count);
++  HipBuffer<std::uint8_t> d_k8(std::size_t{n_kv} * kQ8Row),
++      d_v8(std::size_t{n_kv} * kQ8Row), d_s8(std::size_t{n_kv} * kQ8Row);
++  HipBuffer<std::uint32_t> d_zero(1), d_pos(1), d_mask(mask.size());
++  Upload(&d_kf, kf);
++  Upload(&d_vf, vf);
++  Upload(&d_spiky, spiky);
++  Upload(&d_mask, mask);
++  Upload(&d_zero, std::vector<std::uint32_t>{0});
++  Upload(&d_pos, std::vector<std::uint32_t>{start_pos});
++  // How far the spiky rows land from their values as this type, as it is
++  // without "fit", and as q8_0.
++  const auto spiky_noise = [&](qfn::KvType as) {
++    q::StoreKv(d_spiky.get(), d_s8.get(), n_kv, kKvWidth, d_zero.get(), nullptr,
++               as);
++    CheckHip(hipDeviceSynchronize(), "q8 variant store");
++    const auto read = Dequantize(DownloadBytes(&d_s8), n_kv);
++    return SquaredError(qfn::KvQ8Mixes(as) ? MixBlocks(read, true) : read,
++                        spiky);
++  };
++  const double noise = spiky_noise(type);
++  const double unfitted =
++      spiky_noise(mix ? qfn::KvType::kQ8Mix : qfn::KvType::kQ8_0);
++  const double q8_0_noise = spiky_noise(qfn::KvType::kQ8_0);
++  if (fit && noise > 0.97 * unfitted)
++    throw std::runtime_error(name + " does not lower the rounding error");
++  if (noise > (mix ? 0.8 : 0.97) * q8_0_noise)
++    throw std::runtime_error(name + " is no closer to the values than q8_0");
++
++  q::StoreKv(d_kf.get(), d_k8.get(), n_kv, kKvWidth, d_zero.get(), nullptr,
++             type);
++  q::StoreKv(d_vf.get(), d_v8.get(), n_kv, kKvWidth, d_zero.get(), nullptr,
++             type);
++  CheckHip(hipDeviceSynchronize(), "q8 variant store");
++  const auto k8 = DownloadBytes(&d_k8);
++  const auto v8 = DownloadBytes(&d_v8);
++  // What the rows hold: the values themselves, or each block mixed.
++  const auto k_held = mix ? MixBlocks(kf, false) : kf;
++  const auto v_held = mix ? MixBlocks(vf, false) : vf;
++  if (fit) {
++    CheckQ8FitBlocks(k8, k_held, n_kv, "keys");
++    CheckQ8FitBlocks(v8, v_held, n_kv, "values");
++  } else {
++    CheckQ8Blocks(k8, k_held, n_kv, "keys");
++    CheckQ8Blocks(v8, v_held, n_kv, "values");
++  }
++  // The plain values a row stands for.
++  const auto kd =
++      mix ? MixBlocks(Dequantize(k8, n_kv), true) : Dequantize(k8, n_kv);
++  const auto vd =
++      mix ? MixBlocks(Dequantize(v8, n_kv), true) : Dequantize(v8, n_kv);
++
++  HipBuffer<float> d_q(q_count), d_gate(q_count), d_out(q_count),
++      d_split(q_count), d_wmma(q_count), d_last(q_count);
++  HipBuffer<float> d_partials(std::size_t{n_tokens} * kHeads * 8 * (kDim + 2));
++  Upload(&d_gate, gate);
++  const std::uint32_t* mask_ptr = masked ? d_mask.get() : nullptr;
++  // Mixed rows leave the queries mixed, so each route gets its own.
++  Upload(&d_q, qv);
++  q::Attention(d_q.get(), d_k8.get(), d_v8.get(), mask_ptr, mask_words,
++               d_out.get(), nullptr, 1, n_tokens, d_pos.get(), kHeads, kKvHeads,
++               kDim, kRatio, nullptr, nullptr, nullptr, 0, 0, type);
++  q::SigmoidMul(d_out.get(), d_gate.get(), q_count, nullptr);
++  CheckHip(hipDeviceSynchronize(), "q8 variant decode attention");
++  Upload(&d_q, qv);
++  q::Attention(d_q.get(), d_k8.get(), d_v8.get(), mask_ptr, mask_words,
++               d_split.get(), d_partials.get(), 8, n_tokens, d_pos.get(),
++               kHeads, kKvHeads, kDim, kRatio, nullptr, nullptr, nullptr, 0, 0,
++               type);
++  q::SigmoidMul(d_split.get(), d_gate.get(), q_count, nullptr);
++  CheckHip(hipDeviceSynchronize(), "q8 variant split attention");
++  Upload(&d_q, qv);
++  Upload(&d_last, std::vector<float>(q_count, 123.0F));
++  bool ran = q::WmmaCausalAttention(
++      d_q.get(), d_gate.get(), d_k8.get(), d_v8.get(), mask_ptr, mask_words,
++      d_wmma.get(), n_tokens, start_pos, kHeads, kKvHeads, kDim, kRatio,
++      nullptr, false, type);
++  CheckHip(hipDeviceSynchronize(), "q8 variant WMMA attention");
++  Upload(&d_q, qv);
++  ran = ran && q::WmmaCausalAttention(
++                   d_q.get(), d_gate.get(), d_k8.get(), d_v8.get(), mask_ptr,
++                   mask_words, d_last.get(), n_tokens, start_pos, kHeads,
++                   kKvHeads, kDim, kRatio, nullptr, true, type);
++  if (!ran)
++    throw std::runtime_error(name + " WMMA attention rejected the geometry");
++  CheckHip(hipDeviceSynchronize(), "q8 variant last tile");
++  const auto single = Download(&d_out, q_count);
++  const auto split = Download(&d_split, q_count);
++  const auto wmma = Download(&d_wmma, q_count);
++  const auto last = Download(&d_last, q_count);
++  const auto exact =
++      Fp64Attention(qv, gate, kd, vd, masked ? mask.data() : nullptr,
++                    mask_words, n_tokens, start_pos);
++  // Mixing the queries and unmixing the output each round in F32.
++  const double limit = mix ? 2e-5 : kFp64Limit;
++  double decode_error = 0.0, wmma_error = 0.0;
++  for (std::size_t i = 0; i < q_count; ++i) {
++    decode_error = std::max({decode_error, std::abs(single[i] - exact[i]),
++                             std::abs(split[i] - exact[i])});
++    wmma_error = std::max(wmma_error, std::abs(wmma[i] - exact[i]));
++  }
++  if (!(decode_error <= limit))
++    throw std::runtime_error(name + " decode attention exceeds its FP64 limit");
++  // The WMMA route's own bound against the per-token reference.
++  if (!(wmma_error < 2e-2))
++    throw std::runtime_error(name + " WMMA attention exceeds its bound");
++  // Rows of the final tile equal the whole pass's; the rest are untouched.
++  const std::uint32_t tile = masked ? 4 : 16;
++  const std::size_t kept = std::size_t{(n_tokens - 1) / tile * tile} * kQWidth;
++  for (std::size_t i = 0; i < q_count; ++i) {
++    if (i < kept ? last[i] != 123.0F : !(std::abs(last[i] - wmma[i]) <= 1e-5F))
++      throw std::runtime_error(name + " last-tile attention at " +
++                               std::to_string(i));
++  }
++  std::cout << name << " attention n=" << n_tokens << " start=" << start_pos
++            << " masked=" << masked << ": spiky rows' error "
++            << noise / unfitted << " of unfitted, " << noise / q8_0_noise
++            << " of q8_0; decode within " << decode_error
++            << " of FP64, WMMA within " << wmma_error << '\n';
++  kHeads = saved_heads;
++  kQWidth = kHeads * kDim;
++}
++
+ }  // namespace
+ 
+ int main() {
+@@ -1594,6 +1795,15 @@ int main() {
+     CheckQ8Attention(77, 51, true, 0x0803U);
+     CheckQ8Attention(96, 4096, true, 0x0804U);
+     CheckQ8Attention(17, 2047, true, 0x0805U);
++    for (const auto type :
++         {qfn::KvType::kQ8Fit, qfn::KvType::kQ8Mix, qfn::KvType::kQ8MixFit}) {
++      CheckQ8Preparation(1, 0, type);
++      CheckQ8Preparation(65, 131069, type);
++      CheckQ8Variant(type, 4, 4096, false, 0x0811U);
++      CheckQ8Variant(type, 100, 0, false, 0x0812U);
++      CheckQ8Variant(type, 77, 51, true, 0x0813U);
++      CheckQ8Variant(type, 17, 2047, true, 0x0815U);
++    }
+     // Structured selections against the sparse path's 1024-block compaction
+     // windows and 64-block key tiles. At 131069 the last 512 blocks sit in
+     // the final window; 262141 spans all 64 windows of the native context,
+diff --git a/tests/families/qwen/qwen4exp/kv_type_test.cpp b/tests/families/qwen/qwen4exp/kv_type_test.cpp
+index aa95faa0..4110f945 100644
+--- a/tests/families/qwen/qwen4exp/kv_type_test.cpp
++++ b/tests/families/qwen/qwen4exp/kv_type_test.cpp
+@@ -1,12 +1,16 @@
+-// q8_0 K/V cache rows (--kv-type): row arithmetic, the option's spellings,
+-// the geometry the q8_0 kernels accept, and what the type changes in the
+-// continuation layout and the disk-cache identity.
++// q8 K/V cache rows (--kv-type): row arithmetic, the option's spellings,
++// the geometry the q8 kernels accept, what "mix" does to a block, and what
++// the type changes in the continuation layout and the disk-cache identity.
+ 
+ #include "src/families/qwen/qwen4exp_engine/kv_type.hpp"
+ 
++#include <array>
++#include <cmath>
+ #include <iostream>
++#include <set>
+ #include <stdexcept>
+ #include <string>
++#include <vector>
+ 
+ #include "src/families/qwen/qwen4exp_engine/continuation_identity.hpp"
+ #include "src/families/qwen/qwen4exp_engine/continuation_layout.hpp"
+@@ -26,6 +30,10 @@ static_assert(qfn::KvRowBytes(qfn::KvType::kQ8_0, 512) == 544);
+ static_assert(qfn::KvRowBytes(qfn::KvType::kF16, 512) == 1024);
+ static_assert(qfn::KvQ8ScaleOffset(512) == 512);
+ 
++constexpr std::array kTypes{qfn::KvType::kF16, qfn::KvType::kQ8_0,
++                            qfn::KvType::kQ8Fit, qfn::KvType::kQ8Mix,
++                            qfn::KvType::kQ8MixFit};
++
+ void RowsAndNames() {
+   Require(qfn::KvWidthSupported(qfn::KvType::kQ8_0, 256) &&
+               !qfn::KvWidthSupported(qfn::KvType::kQ8_0, 48) &&
+@@ -33,13 +41,81 @@ void RowsAndNames() {
+               qfn::KvWidthSupported(qfn::KvType::kF16, 48),
+           "q8_0 rows must hold whole 32-value blocks");
+   Require(qfn::ParseKvType("f16") == qfn::KvType::kF16 &&
+-              qfn::ParseKvType("q8_0") == qfn::KvType::kQ8_0,
++              qfn::ParseKvType("q8_0") == qfn::KvType::kQ8_0 &&
++              qfn::ParseKvType("q8_fit") == qfn::KvType::kQ8Fit &&
++              qfn::ParseKvType("q8_mix") == qfn::KvType::kQ8Mix &&
++              qfn::ParseKvType("q8_mix_fit") == qfn::KvType::kQ8MixFit,
+           "--kv-type spellings");
+   for (const char* bad : {"", "q8", "Q8_0", "f32", "q4_0", "q8_0 "})
+     Require(!qfn::ParseKvType(bad).has_value(), "unknown --kv-type accepted");
+-  for (const auto type : {qfn::KvType::kF16, qfn::KvType::kQ8_0})
++  for (const auto type : kTypes)
+     Require(qfn::ParseKvType(qfn::KvTypeName(type)) == type,
+             "a type's name does not parse back to it");
++  // The other q8 types change what a block holds, never a row's bytes.
++  for (const auto type : kTypes) {
++    if (type == qfn::KvType::kF16)
++      continue;
++    Require(qfn::KvIsQ8(type) && qfn::KvRowBytes(type, 512) == 544 &&
++                !qfn::KvWidthSupported(type, 48) &&
++                qfn::KvTypeSupported(type, 16, 2, 256, 64) &&
++                !qfn::KvTypeSupported(type, 24, 2, 256, 64),
++            "a q8 type's rows are not q8_0's");
++    Require(std::string(qfn::kKvTypeNames).find(qfn::KvTypeName(type)) !=
++                std::string::npos,
++            "the option's error does not name a type");
++  }
++  Require(!qfn::KvIsQ8(qfn::KvType::kF16) &&
++              qfn::KvQ8StoreMode(qfn::KvType::kQ8_0) == 0 &&
++              qfn::KvQ8StoreMode(qfn::KvType::kQ8Fit) == qfn::kKvQ8StoreFit &&
++              qfn::KvQ8StoreMode(qfn::KvType::kQ8Mix) == qfn::kKvQ8StoreMix &&
++              qfn::KvQ8StoreMode(qfn::KvType::kQ8MixFit) ==
++                  (qfn::kKvQ8StoreFit | qfn::kKvQ8StoreMix),
++          "a type's store mode");
++}
++
++/// "mix" keeps dot products (a mixed query scores a mixed key as the plain
++/// pair does), undoes itself, and spreads one large value over the block.
++void Mixing() {
++  std::array<float, qfn::kKvQ8BlockValues> key{}, query{};
++  std::uint32_t state = 0x1234567U;
++  const auto next = [&] {
++    state = state * 1664525U + 1013904223U;
++    return static_cast<float>(static_cast<int>(state >> 16) - 32768) / 32768.0F;
++  };
++  for (std::uint32_t i = 0; i < qfn::kKvQ8BlockValues; ++i) {
++    key[i] = next();
++    query[i] = 4.0F * next();
++  }
++  double plain = 0.0;
++  for (std::uint32_t i = 0; i < qfn::kKvQ8BlockValues; ++i)
++    plain += static_cast<double>(key[i]) * query[i];
++  auto mixed_key = key, mixed_query = query;
++  qfn::KvMixBlock(mixed_key.data());
++  qfn::KvMixBlock(mixed_query.data());
++  double mixed = 0.0;
++  for (std::uint32_t i = 0; i < qfn::kKvQ8BlockValues; ++i)
++    mixed += static_cast<double>(mixed_key[i]) * mixed_query[i];
++  Require(std::fabs(mixed - plain) < 1e-5, "mixing changed a dot product");
++  qfn::KvUnmixBlock(mixed_key.data());
++  for (std::uint32_t i = 0; i < qfn::kKvQ8BlockValues; ++i)
++    Require(std::fabs(mixed_key[i] - key[i]) < 1e-6F,
++            "unmixing does not undo mixing");
++  for (std::uint32_t at = 0; at < qfn::kKvQ8BlockValues; ++at) {
++    std::array<float, qfn::kKvQ8BlockValues> spike{};
++    spike[at] = 1.0F;
++    qfn::KvMixBlock(spike.data());
++    for (const float value : spike)
++      Require(std::fabs(std::fabs(value) - qfn::kKvMixScale) < 1e-7F,
++              "a single value did not spread evenly");
++  }
++  // Equal values, which an unsigned transform would pile onto one.
++  std::array<float, qfn::kKvQ8BlockValues> flat;
++  flat.fill(1.0F);
++  qfn::KvMixBlock(flat.data());
++  float largest = 0.0F;
++  for (const float value : flat)
++    largest = std::max(largest, std::fabs(value));
++  Require(largest < 3.0F, "equal values mixed onto one");
+ }
+ 
+ void Geometry() {
+@@ -149,6 +225,15 @@ void Identity() {
+     Require(text.find("kv_cache=q8_0\n") != std::string::npos &&
+                 plain.find("kv_cache=") == std::string::npos,
+             "the identity does not name the K/V type");
++    // Rows of one q8 type never restore into another's reader.
++    std::set<std::vector<std::uint8_t>> distinct;
++    for (const auto type : kTypes)
++      distinct.insert(qfn::Qwen4expCompatibilityIdentity(
++          traits, artifact, draft, mtp, 4096, 4, 1, "absolute-v1",
++          gufo::ext::kGgufIdentityScheme, gufo::ext::kGgufIdentityScheme, {},
++          gufo::ext::kGgufIdentityScheme, type));
++    Require(distinct.size() == kTypes.size(),
++            "two K/V types share a cache identity");
+   }
+ }
+ }  // namespace
+@@ -156,6 +241,7 @@ void Identity() {
+ int main() {
+   try {
+     RowsAndNames();
++    Mixing();
+     Geometry();
+     Layout();
+     Identity();
+-- 
+2.43.0
+
