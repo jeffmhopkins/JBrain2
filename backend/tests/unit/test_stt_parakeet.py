@@ -396,3 +396,24 @@ def test_the_transcription_route_answers_verbose_json_or_503(
             assert err.value.code == code
     finally:
         httpd.shutdown()
+
+
+def test_an_oversize_upload_is_refused_and_closes_its_connection(
+    server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import http.client
+    from http.server import ThreadingHTTPServer
+    from threading import Thread
+
+    monkeypatch.setattr(server.stt_parakeet, "MAX_UPLOAD_BYTES", 10)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1])
+        conn.request("POST", "/v1/audio/transcriptions", body=b"x" * 11)
+        resp = conn.getresponse()
+        assert resp.status == 413
+        assert resp.getheader("Connection") == "close"
+        conn.close()
+    finally:
+        httpd.shutdown()

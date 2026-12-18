@@ -95,7 +95,9 @@ One always-on container serving the box's **speech I/O**:
   recordings over 120 s go through in chunks cut at a quiet spot. One clip at a time: a clip that
   finds another running waits 2 s (`BRAIN_STT_BUSY_WAIT_S`) and then answers 503, and audio over
   30 minutes (`BRAIN_STT_MAX_AUDIO_S`) answers 503, so the api uses whisper for both. With
-  Parakeet chosen, every clip is heard as English unless its caller names another language. It answers whisper-server's
+  Parakeet chosen, every clip is heard as English unless its caller names another language.
+  Like `/tts` and `/tag` the route has no auth: it is reachable on `internal` and `growbot_lane`
+  only, and the one-at-a-time lock and the length cap bound what a caller can make it do. It answers whisper-server's
   verbose_json (per-word `start`/`end` from the TDT decoder, `probability` from the joint
   network's softmax), so the api reads both engines with one parser. Loaded on the first clip,
   unloaded after 10 idle minutes (`BRAIN_STT_IDLE_UNLOAD_S`), one clip at a time on 8 threads
