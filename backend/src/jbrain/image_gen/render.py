@@ -1055,8 +1055,12 @@ def gufo_ledger_room(
 GUFO_RENDER_PAUSED = (
     "On-box renders are paused while the Gufo engine serves: a render beside it hung the whole "
     "box on 2026-12-18 and the cause isn't confirmed yet. Unload the language model for this "
-    "render (the Images screen offers it), or switch to the Pooled engine in Ops → Engine. The "
+    "render (the Images and Music screens offer it when a render is refused), or switch to the Pooled engine in Ops → Engine. The "
     "language model was not touched."
+)
+GUFO_STILL_LOADED = (
+    "The language model hasn't finished unloading, and on the Gufo engine a render waits until "
+    "it has. Nothing was rendered; try again in a minute."
 )
 
 
@@ -1065,12 +1069,13 @@ def gufo_render_pause(
     ledger: Callable[[], _LedgerReader | None],
     lent: Callable[[], bool],
 ) -> Callable[[], Awaitable[str | None]]:
-    """Refuse every render on the Gufo engine unless the language model is lent away. Gufo and
+    """Refuse every render on the Gufo engine that is not itself lent the model. Gufo and
     ComfyUI both drive the GPU through ROCm, a pairing the box never ran before Gufo (the other
     engines use Vulkan), and the first render beside it hung the box hard enough to need a power
-    cycle. Until its logs say why, a render runs only inside a lend (`llm_lend`): its hold keeps
-    the model from loading back mid-render, which a merely idle model would not, and the
-    ledger confirms the unload, since a row leaves only once the process is reaped."""
+    cycle. Until its logs say why, a render runs only inside its own lend (`llm_lend`): another
+    render's lend gives the model back when it ends, under whatever render is still running,
+    and a merely idle model has no hold to keep it from loading. The ledger confirms the
+    unload, since a row leaves only once the process is reaped."""
 
     async def reason() -> str | None:
         if await engine.get() != engine_mod.GUFO:
@@ -1079,11 +1084,11 @@ def gufo_render_pause(
             return GUFO_RENDER_PAUSED
         reader = ledger()
         if reader is None:
-            return GUFO_RENDER_PAUSED
+            return GUFO_STILL_LOADED
         for row in await reader.live():
             entry = local_catalog.get_by_served(row.served_model)
             if entry is not None and entry.engine == engine_mod.GUFO:
-                return GUFO_RENDER_PAUSED
+                return GUFO_STILL_LOADED
         return None
 
     return reason

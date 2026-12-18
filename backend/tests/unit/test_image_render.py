@@ -26,6 +26,7 @@ from jbrain.image_gen.render import (
     GEN_HD_MODEL,
     GEN_MODEL,
     GUFO_RENDER_PAUSED,
+    GUFO_STILL_LOADED,
     ImageRenderService,
     ModelNotInstalledError,
     NoRoomError,
@@ -435,9 +436,9 @@ async def test_gufo_pause_holds_a_lend_whose_unload_did_not_land() -> None:
     """A failed unload leaves the row DRAINING and charged: the model may still be running."""
     ledger = _Ledger(served=_GUFO)
     pause = gufo_render_pause(_Engine(engine_mod.GUFO), lambda: ledger, lambda: True)
-    assert await pause() == GUFO_RENDER_PAUSED
+    assert await pause() == GUFO_STILL_LOADED
     no_ledger = gufo_render_pause(_Engine(engine_mod.GUFO), lambda: None, lambda: True)
-    assert await no_ledger() == GUFO_RENDER_PAUSED
+    assert await no_ledger() == GUFO_STILL_LOADED
 
 
 async def test_gufo_pause_never_touches_the_other_engines() -> None:

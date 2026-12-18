@@ -265,7 +265,7 @@ from jbrain.htmlrender import HtmlRenderClient
 from jbrain.image_gen import catalog as image_catalog
 from jbrain.image_gen.comfyui import ComfyUiImageGen
 from jbrain.image_gen.gateway import ComfyUiGatewayClient
-from jbrain.image_gen.llm_lend import app_lender
+from jbrain.image_gen.llm_lend import lent_here
 from jbrain.image_gen.render import (
     ImageRenderService,
     gufo_ledger_room,
@@ -1384,7 +1384,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 render_pause=gufo_render_pause(
                     app.state.active_engine,
                     lambda: getattr(app.state, "reservation_ledger", None),
-                    lambda: app_lender(app.state).active > 0,
+                    lent_here,
                 ),
             )
         else:
