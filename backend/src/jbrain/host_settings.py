@@ -23,6 +23,7 @@ arrangement `host_metrics` already relies on.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -134,6 +135,104 @@ def _ttm_pages_limit(sys_path: Path, mem_total_gib: float | None) -> HostSetting
     )
 
 
+# The first releases of each line with all three KFD eviction fixes (MES TLB flush after
+# eviction, concurrent-eviction quiesce, TLB fence handling). On an older kernel, host
+# compaction evicting a ROCm process's queues can let the GPU touch freed pages; two ROCm
+# processes beside each other (Gufo and ComfyUI) hard-hung the box on 2026-12-18.
+_EVICTION_FIXED = {(6, 18): 68, (7, 3): 8}
+_EVICTION_FIXED_FROM = (7, 4)
+# linux-firmware 20251125's MES, which AMD pulled ("will not work with any kernel").
+_BAD_MES = 0x83
+# The BIOS UMA carve-out should be the smallest offered (2 GiB); GTT serves the GPU the rest.
+_VRAM_CARVE_OUT_MAX_GIB = 4
+
+
+def _kernel_version(raw: str) -> tuple[int, int, int] | None:
+    # Leading digits only: "6.18.68-061868-generic", "6.18.68+", "6.12.43+deb13-amd64".
+    m = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", raw)
+    if not m:
+        return None
+    return int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+
+
+def _kernel(proc: Path) -> HostSetting:
+    raw = _read(proc / "sys" / "kernel" / "osrelease") or "unknown"
+    version = _kernel_version(raw)
+    if version is None:
+        ok = False
+    elif version[:2] in _EVICTION_FIXED:
+        ok = version[2] >= _EVICTION_FIXED[version[:2]]
+    else:
+        ok = version[:2] >= _EVICTION_FIXED_FROM
+    return HostSetting(
+        key="kernel",
+        current=raw,
+        expected="6.18.68+, 7.3.8+ or 7.4+",
+        ok=ok,
+        impact=(
+            "Has the GPU queue-eviction fixes two ROCm processes need to share the GPU."
+            if ok
+            else "LACKS the GPU queue-eviction fixes: a render beside Gufo can hang the whole "
+            "box (2026-12-18). Renders stay paused while Gufo serves."
+        ),
+        # By version alone: a distro kernel that backported the fixes still reads as lacking.
+        remedy="Install a fixed mainline kernel and reboot (a one-time host step).",
+        needs_host=True,
+    )
+
+
+def _amdgpu_devices(sys_path: Path) -> list[Path]:
+    return sorted(
+        d.parent for d in (sys_path / "class" / "drm").glob("card*/device/mem_info_vram_total")
+    )
+
+
+def _mes_firmware(device: Path) -> HostSetting | None:
+    raw = _read(device / "fw_version" / "mes_fw_version")
+    if raw is None:
+        return None
+    try:
+        value = int(raw, 16)
+    except ValueError:
+        value = None
+    return HostSetting(
+        key="gpu.mes_firmware",
+        current=raw,
+        expected=f"not {_BAD_MES:#x}",
+        ok=value is not None and value != _BAD_MES,
+        impact=(
+            "The GPU scheduler firmware AMD pulled: page faults and evicted queues."
+            if value == _BAD_MES
+            else "The GPU scheduler firmware that evicts and restores queues."
+        ),
+        remedy="Update linux-firmware past 20251125 and reboot (a host step).",
+        needs_host=True,
+    )
+
+
+def _vram_carve_out(device: Path) -> HostSetting | None:
+    raw = _read(device / "mem_info_vram_total")
+    if raw is None or not raw.isdigit():
+        return None
+    gib = int(raw) / (1 << 30)
+    ok = gib <= _VRAM_CARVE_OUT_MAX_GIB
+    return HostSetting(
+        key="gpu.bios_carve_out",
+        current=f"{gib:.0f} GiB",
+        expected=f"<= {_VRAM_CARVE_OUT_MAX_GIB} GiB (the BIOS's smallest UMA size)",
+        ok=ok,
+        impact=(
+            "A fixed BIOS split this large leaves the rest of RAM to the host and was behind a "
+            "Gufo device_lost on Strix Halo (gufo#2108)."
+            if not ok
+            else "GPU memory comes from GTT, sized by ttm.pages_limit."
+        ),
+        remedy="In the BIOS, set UMA Frame Buffer Size to the smallest (2G); see "
+        "STRIX_HALO_SETUP Phase 0.",
+        needs_host=True,
+    )
+
+
 def _sysctl(proc: Path, name: str, want: int, *, at_least: bool, impact: str) -> HostSetting:
     raw = _read(proc / "sys" / "vm" / name)
     ok = raw is not None and raw.isdigit() and (int(raw) >= want if at_least else int(raw) <= want)
@@ -180,4 +279,11 @@ def check_host_settings(
             impact="Keeps the box out of swap, where every service ran for seven hours.",
         ),
     ]
+    # The GPU rows only where KFD runs: ttm alone also loads for virtual GPUs (qxl, bochs) and
+    # other vendors, where an eviction-fix alarm would be false and train the owner to ignore
+    # this screen.
+    if (sys_path / "class" / "kfd" / "kfd").exists():
+        checks.append(_kernel(proc))
+        for device in _amdgpu_devices(sys_path)[:1]:
+            checks.extend(c for c in (_mes_firmware(device), _vram_carve_out(device)) if c)
     return sorted(checks, key=lambda c: (c.ok, not c.needs_host))
