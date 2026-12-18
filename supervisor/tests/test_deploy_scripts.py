@@ -59,6 +59,8 @@ ONESHOT_SCRIPTS = [
     # The self-recovery step (reboot on panic or lockup, the hardware watchdog), which
     # update-inner.sh runs by path on every update.
     "recovery-watchdog.sh",
+    # The image-weight sync, run by update-inner.sh and the image-provision one-shot.
+    "image-models-sync.sh",
 ]
 
 
@@ -692,6 +694,14 @@ def test_image_models_sync_prunes_before_it_downloads() -> None:
         "gufo",
     }, "keep in step with jbrain.image_gen.catalog.MODEL_SUBDIRS"
     assert 'NESTED_SUBDIR="gufo"' in script, "keep in step with catalog.NESTED_SUBDIR"
+
+
+def test_image_models_sync_payload_holds_no_single_quote() -> None:
+    """The sync's Python runs inside `sh -c '...'`: one apostrophe, even in a comment,
+    ends the quoting early and the whole script stops parsing (a review finding)."""
+    script = (DEPLOY / "image-models-sync.sh").read_text()
+    body = script.split("sh -c '\n", 1)[1].rsplit("\n'", 1)[0]
+    assert "'" not in body.replace("'\"'\"'PY'\"'\"'", "")
 
 
 def _sync_payload(root: Path) -> str:
