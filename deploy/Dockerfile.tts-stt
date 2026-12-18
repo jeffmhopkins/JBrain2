@@ -271,6 +271,58 @@ for name, sha in want.items():
         raise SystemExit(f"[ced] giving up on {name}")
 PY
 
+# Parakeet TDT 0.6B v2 (nvidia/parakeet-tdt-0.6b-v2, CC-BY-4.0), the box's English STT engine
+# beside whisper (docs/plans/PARAKEET_STT_PLAN.md), served by stt_parakeet.py through
+# tts_server.py's /v1/audio/transcriptions on the onnxruntime Kokoro already brings. The ONNX
+# export (istupakov/parakeet-tdt-0.6b-v2-onnx): the int8 encoder + decoder (~650 MB) and the
+# NeMo mel preprocessor as its own graph. Pinned to one revision and checked by SHA-256, like
+# CED. NON-FATAL: on failure /opt/parakeet is removed, the route answers 503, and the api falls
+# back to whisper. Keep the filenames in step with stt_parakeet.py's FILES (the test guards it).
+RUN python3 - <<'PY' \
+ || { echo >&2 "!!!!! [parakeet] ========================================================="; \
+      echo >&2 "!!!!! [parakeet] speech-to-text weight fetch FAILED — /opt/parakeet removed"; \
+      echo >&2 "!!!!! [parakeet] transcription falls back to whisper until the next"; \
+      echo >&2 "!!!!! [parakeet] successful build"; \
+      echo >&2 "!!!!! [parakeet] ========================================================="; \
+      rm -rf /opt/parakeet; }
+import hashlib
+import time
+import urllib.request
+from pathlib import Path
+
+rev = "41d4fb3bd557d47b9d48e0af8160f2fe7d3c05b9"
+want = {
+    "nemo128.onnx": "52a876971ab68a567d3654ae5790234601146ca2808381204e00fdc5b99a3c07",
+    "encoder-model.int8.onnx": "cae99be49f7c3534ca5325aa268a824cea7892041683d52e2827d6797b1da93f",
+    "decoder_joint-model.int8.onnx": "17de74bc12c87e81556d22d811a836cdab8ff271ea4aedb66c8122422e692804",
+    "vocab.txt": "ec182b70dd42113aff6c5372c75cac58c952443eb22322f57bbd7f53977d497d",
+}
+d = Path("/opt/parakeet")
+d.mkdir(parents=True, exist_ok=True)
+for name, sha in want.items():
+    url = f"https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx/resolve/{rev}/{name}"
+    dest = d / name
+    for attempt in range(4):
+        try:
+            print(f"[parakeet] fetching {name} (attempt {attempt + 1})", flush=True)
+            tmp = dest.with_suffix(".part")
+            urllib.request.urlretrieve(url, tmp)
+            digest = hashlib.sha256()
+            with tmp.open("rb") as f:
+                for block in iter(lambda: f.read(1 << 20), b""):
+                    digest.update(block)
+            if digest.hexdigest() != sha:
+                tmp.unlink()
+                raise ValueError(f"{name} does not match its pinned SHA-256")
+            tmp.rename(dest)
+            break
+        except Exception as exc:  # noqa: BLE001
+            print(f"[parakeet] {name} failed: {exc}", flush=True)
+            time.sleep(2 * (attempt + 1))
+    else:
+        raise SystemExit(f"[parakeet] giving up on {name}")
+PY
+
 # No app COPY: tts_server.py + entrypoint.sh are bind-mounted at /tts and launched via the
 # compose entrypoint (which starts the TTS server, then execs llama-swap). Only the baked Kokoro
 # and CED weights + the whisper/Kokoro runtimes live in the image.
