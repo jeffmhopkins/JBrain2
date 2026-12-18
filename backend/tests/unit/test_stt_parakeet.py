@@ -1,0 +1,325 @@
+"""Parakeet speech-to-text in the `tts-stt` speech service (deploy/tts-stt/stt_parakeet.py) and
+its OpenAI-style route on tts_server.py.
+
+The ONNX graphs live only in the tts-stt image, so the decoder is driven by a scripted joint
+network: these tests pin the greedy TDT walk (durations, blanks, the per-frame symbol cap), the
+SentencePiece-to-word fold with its timestamps and confidences, the quiet-spot chunking of long
+recordings, and that the verbose_json it answers is what the api's one parser reads.
+"""
+
+import importlib.util
+import io
+import json
+import math
+import shutil
+import sys
+import types
+import wave
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from jbrain.transcribe import Word, parse_transcript
+
+_DIR = Path(__file__).resolve().parents[3] / "deploy" / "tts-stt"
+_DOCKERFILE = _DIR.parent / "Dockerfile.tts-stt"
+
+
+def _load(name: str) -> types.ModuleType:
+    spec = importlib.util.spec_from_file_location(name, _DIR / f"{name}.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture
+def stt() -> types.ModuleType:
+    return _load("stt_parakeet")
+
+
+BLANK = 4
+VOCAB = ["▁He", "llo", "▁world", ".", "<blk>"]
+
+
+def _logits(token: int, duration: int, confidence: float = 5.0) -> np.ndarray:
+    """Joint-network output: vocab logits (the chosen token `confidence` above the rest), then
+    the five duration logits with `duration` chosen."""
+    vocab = np.zeros(BLANK + 1, np.float32)
+    vocab[token] = confidence
+    durations = np.zeros(5, np.float32)
+    durations[duration] = 1.0
+    return np.concatenate([vocab, durations])
+
+
+def _scripted(script: list[np.ndarray]):  # type: ignore[no-untyped-def]
+    calls: list[tuple[int, int, object]] = []
+
+    def step(frame: np.ndarray, last: int, state: object) -> tuple[np.ndarray, object]:
+        calls.append((int(frame[0]), last, state))
+        return script[len(calls) - 1], len(calls)
+
+    return step, calls
+
+
+def test_greedy_tdt_follows_durations_and_carries_state_only_on_emission(
+    stt: types.ModuleType,
+) -> None:
+    frames = np.arange(8, dtype=np.float32)[:, None]
+    step, calls = _scripted(
+        [
+            _logits(0, 2),  # t0: "▁He", jump 2
+            _logits(1, 0),  # t2: "llo", stay
+            _logits(BLANK, 0),  # t2: blank with duration 0 still moves on one frame
+            _logits(2, 3, confidence=1e-4),  # t3: "▁world", barely ahead of the rest, jump 3
+            _logits(3, 4),  # t6: ".", jump 4, off the end
+        ]
+    )
+    out = stt.greedy_tdt(step, frames, BLANK, "s0")
+
+    assert [(tok, start, end) for tok, start, end, _ in out] == [
+        (0, 0, 2),
+        (1, 2, 3),
+        (2, 3, 6),
+        (3, 6, 10),
+    ]
+    assert out[2][3] == pytest.approx(0.2, abs=1e-3)  # five near-equal logits
+    assert out[0][3] == pytest.approx(math.exp(5) / (math.exp(5) + 4))
+    # Frames visited, the token fed back, and the state threaded only through emissions.
+    assert [(f, last) for f, last, _ in calls] == [(0, 4), (2, 0), (2, 1), (3, 1), (6, 2)]
+    assert [s for _, _, s in calls] == ["s0", 1, 2, 2, 4]
+
+
+def test_greedy_tdt_moves_on_after_too_many_symbols_on_one_frame(
+    stt: types.ModuleType,
+) -> None:
+    cap = stt.MAX_SYMBOLS_PER_STEP
+    step, calls = _scripted([_logits(0, 0)] * cap + [_logits(BLANK, 1)])
+    out = stt.greedy_tdt(step, np.zeros((2, 1), np.float32), BLANK, None)
+
+    assert len(out) == cap and all(start == 0 for _, start, _, _ in out)
+    assert [f for f, _, _ in calls] == [0] * cap + [0]  # the scripted frame values are all 0
+    assert len(calls) == cap + 1
+
+
+def test_tokens_fold_into_whisper_shaped_words(stt: types.ModuleType) -> None:
+    tokens = [(0, 0, 2, 0.9), (1, 2, 3, 0.7), (2, 3, 6, 0.5), (3, 6, 7, 1.0), (4, 7, 8, 1.0)]
+    words = stt.words_from_tokens(VOCAB, tokens, offset_s=10.0)
+
+    assert words == [
+        {"word": " Hello", "start": 10.0, "end": 10.24, "probability": 0.8},
+        {"word": " world.", "start": 10.24, "end": 10.56, "probability": 0.75},
+    ]
+
+
+def test_verbose_json_reads_back_through_the_apis_parser(stt: types.ModuleType) -> None:
+    words = stt.words_from_tokens(VOCAB, [(0, 1, 2, 0.9), (1, 2, 3, 0.7), (2, 4, 6, 0.5)], 0.0)
+    rate = stt.RATE
+    body = stt.verbose_json([words, []], [(0, 2 * rate), (2 * rate, 3 * rate)])
+
+    assert body["duration"] == 3.0 and body["language"] == "en"
+    assert len(body["segments"]) == 1  # the silent chunk adds no segment
+    transcript = parse_transcript(json.dumps(body))
+    assert transcript.text == "Hello world"
+    assert transcript.duration_ms == 3000
+    assert transcript.words == (
+        Word(text="Hello", start_ms=80, end_ms=240, confidence=0.8),
+        Word(text="world", start_ms=320, end_ms=480, confidence=0.5),
+    )
+
+
+def test_a_short_recording_is_one_chunk(stt: types.ModuleType) -> None:
+    assert stt.chunk_bounds(np.zeros(5 * stt.RATE, np.float32)) == [(0, 5 * stt.RATE)]
+    assert stt.chunk_bounds(np.zeros(0, np.float32)) == []
+
+
+def test_a_long_recording_is_cut_at_its_quiet_spot(stt: types.ModuleType) -> None:
+    rate = stt.RATE
+    samples = np.full(250 * rate, 0.5, np.float32)
+    quiet = (stt.CHUNK_S - 4) * rate  # four seconds before the limit, inside the seek window
+    samples[quiet : quiet + rate // 5] = 0.0
+    bounds = stt.chunk_bounds(samples)
+
+    assert bounds[0][0] == 0 and bounds[-1][1] == len(samples)
+    assert all(a[1] == b[0] for a, b in zip(bounds, bounds[1:], strict=False))
+    assert all(end - start <= stt.CHUNK_S * rate for start, end in bounds)
+    assert quiet <= bounds[0][1] < quiet + rate // 5
+
+
+def test_read_vocab_orders_pieces_by_id(stt: types.ModuleType, tmp_path: Path) -> None:
+    path = tmp_path / "vocab.txt"
+    path.write_text("▁b 1\n<unk> 0\n\n<blk> 2\n", encoding="utf-8")
+    assert stt.read_vocab(path) == ["<unk>", "▁b", "<blk>"]
+
+
+class _FakeModel:
+    """Stands in for the three ONNX graphs: one word per chunk, at the chunk's offset."""
+
+    def __init__(self, directory: Path, threads: int) -> None:
+        self.chunks: list[tuple[int, float]] = []
+
+    def chunk(self, samples: np.ndarray, offset_s: float) -> list[dict]:
+        self.chunks.append((len(samples), offset_s))
+        return [{"word": " hi", "start": offset_s, "end": offset_s + 0.4, "probability": 0.9}]
+
+
+@pytest.fixture
+def baked(stt: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
+    for name in stt.FILES:
+        (tmp_path / name).write_bytes(b"x")
+    monkeypatch.setattr(stt, "PARAKEET_DIR", tmp_path)
+    monkeypatch.setattr(stt, "Parakeet", _FakeModel)
+    monkeypatch.setattr(stt, "_reaper_started", [True])  # no idle-unload thread in tests
+    return stt
+
+
+def test_transcribe_loads_once_and_answers_verbose_json(
+    baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rate = baked.RATE
+    monkeypatch.setattr(baked, "decode_audio", lambda raw: np.zeros(3 * rate, np.float32))
+    first = baked.transcribe(b"clip")
+    second = baked.transcribe(b"clip")
+
+    assert first == second
+    assert first["text"] == "hi" and first["duration"] == 3.0
+    assert baked.health() == {
+        "stt_available": True,
+        "stt_loaded": True,
+        "stt_model": "parakeet-tdt-0.6b-v2",
+    }
+    model = baked._model[0]
+    assert model.chunks == [(3 * rate, 0.0), (3 * rate, 0.0)]
+
+
+def test_an_idle_model_is_unloaded_and_reloads_on_the_next_clip(
+    baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(baked, "decode_audio", lambda raw: np.zeros(160, np.float32))
+    baked.transcribe(b"clip")
+    used = baked._last_used[0]
+    assert baked.reap_if_idle(used + baked.IDLE_UNLOAD_S - 1) is False
+    assert baked.health()["stt_loaded"] is True
+    assert baked.reap_if_idle(used + baked.IDLE_UNLOAD_S + 1) is True
+    assert baked.health()["stt_loaded"] is False
+    assert baked.transcribe(b"clip") is not None
+    assert baked.health()["stt_loaded"] is True
+
+
+def test_transcribe_is_none_without_weights_or_audio(
+    stt: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(stt, "PARAKEET_DIR", tmp_path)
+    monkeypatch.setattr(stt, "decode_audio", lambda raw: np.zeros(160, np.float32))
+    assert stt.transcribe(b"clip") is None
+    assert stt.health()["stt_available"] is False
+    monkeypatch.setattr(stt, "decode_audio", lambda raw: None)
+    assert stt.transcribe(b"clip") is None
+
+
+def test_a_model_that_will_not_load_is_none_not_a_crash(
+    baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(directory: Path, threads: int) -> None:
+        raise RuntimeError("bad graph")
+
+    monkeypatch.setattr(baked, "Parakeet", broken)
+    monkeypatch.setattr(baked, "decode_audio", lambda raw: np.zeros(160, np.float32))
+    assert baked.transcribe(b"clip") is None
+    assert baked.health()["stt_loaded"] is False
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+def test_decode_audio_resamples_any_container_to_16k_mono(stt: types.ModuleType) -> None:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(b"\x00\x40\x00\x40" * 8000)  # one second, both channels at 0.5
+    samples = stt.decode_audio(buf.getvalue())
+
+    assert samples.dtype == np.float32
+    assert abs(len(samples) - stt.RATE) < 100
+    assert float(np.median(samples)) == pytest.approx(0.5, abs=0.01)
+    assert stt.decode_audio(b"not audio at all") is None
+
+
+def test_dockerfile_bakes_the_pinned_weights(stt: types.ModuleType) -> None:
+    """The route answers only if the image bakes the files under the names the module reads,
+    from one pinned revision, each checked by hash."""
+    dockerfile = _DOCKERFILE.read_text()
+    assert "istupakov/parakeet-tdt-0.6b-v2-onnx/resolve/{rev}/{name}" in dockerfile
+    for name in stt.FILES:
+        assert f'"{name}": "' in dockerfile
+    assert 'Path("/opt/parakeet")' in dockerfile and str(stt.PARAKEET_DIR) == "/opt/parakeet"
+    assert "digest.hexdigest() != sha" in dockerfile
+
+
+# --- The OpenAI-style route on tts_server.py --------------------------------------------------
+
+
+def _multipart(fields: dict[str, bytes]) -> tuple[str, bytes]:
+    boundary = "jbrainboundary42"
+    out = b""
+    for name, value in fields.items():
+        disposition = f'form-data; name="{name}"'
+        if name == "file":
+            disposition += '; filename="clip.wav"'
+        out += f"--{boundary}\r\nContent-Disposition: {disposition}\r\n\r\n".encode()
+        out += value + b"\r\n"
+    out += f"--{boundary}--\r\n".encode()
+    return f"multipart/form-data; boundary={boundary}", out
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
+    for name in ("kokoro_onnx", "misaki", "misaki.en", "misaki.espeak"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    return _load("tts_server")
+
+
+def test_multipart_file_returns_the_file_bytes_exactly(server: types.ModuleType) -> None:
+    audio = bytes(range(256)) * 4  # every byte value, CRLFs included
+    ctype, body = _multipart({"model": b"parakeet", "file": audio, "language": b"en"})
+    assert server.multipart_file(ctype, body) == audio
+    ctype, body = _multipart({"model": b"parakeet"})
+    assert server.multipart_file(ctype, body) is None
+    assert server.multipart_file("application/json", b"{}") is None
+
+
+def test_the_transcription_route_answers_verbose_json_or_503(
+    server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from http.server import ThreadingHTTPServer
+    from threading import Thread
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+
+    answers: list[dict | None] = [{"text": "hi", "segments": []}, None]
+    heard: list[bytes] = []
+
+    def fake(raw: bytes, debug: bool = False) -> dict | None:
+        heard.append(raw)
+        return answers.pop(0)
+
+    monkeypatch.setattr(server.stt_parakeet, "transcribe", fake)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    Thread(target=httpd.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{httpd.server_address[1]}/v1/audio/transcriptions"
+    ctype, body = _multipart({"model": b"parakeet", "file": b"RIFFclip"})
+    try:
+        req = Request(url, data=body, method="POST", headers={"Content-Type": ctype})
+        with urlopen(req) as resp:
+            assert json.loads(resp.read()) == {"text": "hi", "segments": []}
+        assert heard == [b"RIFFclip"]
+        for data, headers, code in [
+            (body, {"Content-Type": ctype}, 503),  # the model said no
+            (b"{}", {"Content-Type": "application/json"}, 400),  # no file part
+        ]:
+            with pytest.raises(HTTPError) as err:
+                urlopen(Request(url, data=data, method="POST", headers=headers))
+            assert err.value.code == code
+    finally:
+        httpd.shutdown()

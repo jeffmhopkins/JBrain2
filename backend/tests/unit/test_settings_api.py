@@ -8,6 +8,7 @@ from collections.abc import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
+from jbrain import transcribe
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
 from jbrain.main import create_app
@@ -61,6 +62,7 @@ def test_get_settings_defaults_to_full_analysis(
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
+        "stt_engine": "parakeet",
         "brain_answer_speed": 1.0,
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,
@@ -94,6 +96,7 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
+        "stt_engine": "parakeet",
         "brain_answer_speed": 1.0,
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,
@@ -122,6 +125,7 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
+        "stt_engine": "parakeet",
         "brain_answer_speed": 1.0,
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,
@@ -150,6 +154,7 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
+        "stt_engine": "parakeet",
         "brain_answer_speed": 1.0,
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,
@@ -185,6 +190,7 @@ def test_put_settings_round_trips_the_timezone(
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
+        "stt_engine": "parakeet",
         "brain_answer_speed": 1.0,
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,
@@ -297,6 +303,34 @@ def test_put_settings_round_trips_read_aloud_engine(
     assert store.values["brain_read_aloud_engine"] == "native"
     back = c.put("/api/settings", json={"brain_read_aloud_engine": "piper"})
     assert back.json()["brain_read_aloud_engine"] == "piper"
+
+
+def test_put_settings_round_trips_stt_engine_and_expires_the_route(
+    client: tuple[TestClient, FakeSettingsStore],
+) -> None:
+    c, store = client
+    reads: list[int] = []
+
+    async def load() -> object:
+        reads.append(1)
+        return store.values.get("stt_engine", "parakeet")
+
+    route = transcribe.SttRoute(load, "http://tts:8801/v1", ttl_s=3600)
+    transcribe.install_stt_route(route)
+    try:
+        assert c.get("/api/settings").json()["stt_engine"] == "parakeet"
+        assert asyncio.run(route.engine()) == "parakeet"
+        resp = c.put("/api/settings", json={"stt_engine": "whisper"})
+        assert resp.status_code == 200
+        assert resp.json()["stt_engine"] == "whisper"
+        assert store.values["stt_engine"] == "whisper"
+        # The flip is seen on the next call despite the hour-long TTL.
+        assert asyncio.run(route.engine()) == "whisper"
+        assert len(reads) == 2
+        assert c.put("/api/settings", json={"stt_engine": "vosk"}).status_code == 422
+        assert store.values["stt_engine"] == "whisper"
+    finally:
+        transcribe.install_stt_route(None)
 
 
 def test_put_settings_round_trips_pronunciation_lexicon(
@@ -412,6 +446,7 @@ def test_put_settings_with_empty_patch_changes_nothing(
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
+        "stt_engine": "parakeet",
         "brain_answer_speed": 1.0,
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,

@@ -93,6 +93,11 @@ jobs:
               - 'deploy/videorender/**'
               - 'deploy/Dockerfile.videorender'
               - 'deploy/chrome/**'
+              # The speech service, the same arrangement: test_tts_server.py and
+              # test_stt_parakeet.py load deploy/tts-stt/*.py by path, and both pin the
+              # image's baked filenames against Dockerfile.tts-stt.
+              - 'deploy/tts-stt/**'
+              - 'deploy/Dockerfile.tts-stt'
               # The Coder route's recorded tool sets: test_coder_opencode_tools.py hashes the
               # image's OpenCode config and switches, the background-command server, and the
               # desktop's overlay and MCP server, so a PR touching only those must run it, or

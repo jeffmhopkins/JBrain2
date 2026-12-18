@@ -57,9 +57,11 @@ from jbrain.settings_store import (
     OWNER_CALLSIGN_KEY,
     OWNER_TIMEZONE_KEY,
     PLANS_AUTO_APPROVE_KEY,
+    STT_ENGINE_KEY,
     SqlSettingsStore,
     is_valid_timezone,
 )
+from jbrain.transcribe import invalidate_stt_route
 
 # Owner-only at the router, so a route added here cannot admit a member, share or intake
 # cookie by being written against bare PrincipalDep (tests/unit/test_route_auth_matrix.py).
@@ -111,6 +113,7 @@ class SettingsOut(BaseModel):
     # Kokoro, with a device-native fallback) or "native" (the browser's own voice). Defaults to
     # on-box.
     brain_read_aloud_engine: Literal["piper", "native"] = "piper"
+    stt_engine: Literal["parakeet", "whisper"] = "parakeet"
     # Read-aloud voice effects (applied to the PWA read-aloud AND the wall display). speed is
     # Kokoro's native rate; pitch (semitones) + chorus are post-render ffmpeg effects on the box.
     # Defaults are no-ops (1.0× / 0 st / off).
@@ -187,6 +190,7 @@ class SettingsPatch(BaseModel):
     # row. Empty/blank is rejected below rather than stored (it would read as the default).
     brain_answer_voice: Annotated[str, Field(max_length=128)] | None = None
     brain_read_aloud_engine: Literal["piper", "native"] | None = None
+    stt_engine: Literal["parakeet", "whisper"] | None = None
     # Voice effects — bounded to the box's ranges at the edge so a junk value is a 422, not a
     # clamp-on-read surprise. Speed 0.5–2.0×, pitch ±12 semitones, chorus on/off.
     brain_answer_speed: (
@@ -249,6 +253,7 @@ async def _read(ctx, store: SqlSettingsStore, kv_prefix: object = None) -> Setti
         brain_read_aloud=await store.brain_read_aloud(ctx),
         brain_answer_voice=await store.brain_answer_voice(ctx),
         brain_read_aloud_engine=await store.brain_read_aloud_engine(ctx),
+        stt_engine=await store.stt_engine(ctx),
         brain_answer_speed=await store.brain_answer_speed(ctx),
         brain_answer_pitch=await store.brain_answer_pitch(ctx),
         brain_answer_chorus=await store.brain_answer_chorus(ctx),
@@ -324,6 +329,10 @@ async def update_settings(
         await store.upsert(ctx, BRAIN_ANSWER_VOICE_KEY, voice)
     if body.brain_read_aloud_engine is not None:
         await store.upsert(ctx, BRAIN_READ_ALOUD_ENGINE_KEY, body.brain_read_aloud_engine)
+    if body.stt_engine is not None:
+        await store.upsert(ctx, STT_ENGINE_KEY, body.stt_engine)
+        # This process sees the flip on its next transcription; the worker by TTL expiry.
+        invalidate_stt_route()
     # Voice effects: store, then push to the wall (best-effort, like read_aloud) so the on-box
     # display reads at the chosen speed/pitch/chorus live, without waiting for a redeploy.
     value_emit = getattr(request.app.state, "brain_value_emit", None)

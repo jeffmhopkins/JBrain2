@@ -37,9 +37,17 @@ import time
 import urllib.parse
 import wave
 from array import array
+from email.policy import default as email_policy
+from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+
+# The Parakeet STT half lives beside this file. Run as a script its folder is already on the
+# path; loaded by file path (the api's tests) it is not.
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import stt_parakeet  # noqa: E402
 
 # A short lead of silence so a cold audio-sink resume clips the silence, not the first
 # word (the page's WebAudio keep-alive is the real fix; this is a backstop). Requested
@@ -512,6 +520,7 @@ def tts_health() -> dict[str, Any]:
         "text_normalizer": "nemo" if _load_normalizer() is not None else "regex",
         "voice_count": len(tts_voices()),
         "tagger_available": _tagger_available(),
+        **stt_parakeet.health(),
     }
 
 
@@ -932,6 +941,23 @@ def tag_wav(raw: bytes) -> list[tuple[str, float]] | None:
     return ranked
 
 
+def multipart_file(content_type: str, body: bytes) -> bytes | None:
+    """The `file` part of a multipart/form-data body, or None. The stdlib `cgi` module is gone
+    (3.13), so the MIME parser reads the form, as it reads any multipart message."""
+    if not content_type.lower().startswith("multipart/form-data"):
+        return None
+    msg = BytesParser(policy=email_policy).parsebytes(
+        b"Content-Type: " + content_type.encode("latin-1") + b"\r\n\r\n" + body
+    )
+    if not msg.is_multipart():
+        return None
+    for part in msg.iter_parts():
+        if part.get_param("name", header="content-disposition") == "file":
+            payload = part.get_payload(decode=True)
+            return payload if isinstance(payload, bytes) and payload else None
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -1005,6 +1031,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.split("?", 1)[0] == "/tag":
             self._tag()
             return
+        if self.path.split("?", 1)[0] == "/v1/audio/transcriptions":
+            self._transcribe()
+            return
         # The app pushes {"kind": "tts_debug", "on": bool} while a debug-console token is
         # live, switching on the verbose per-clip trace. Latched like the wall's flags.
         if self.path.split("?", 1)[0] != "/event":
@@ -1041,6 +1070,36 @@ class Handler(BaseHTTPRequestHandler):
             self._send(503, b"tagger unavailable", "text/plain")
             return
         self._send(200, json.dumps({"tags": tags}).encode(), "application/json")
+
+    def _transcribe(self) -> None:
+        """OpenAI's audio transcription route, answered by Parakeet in whisper-server's
+        verbose_json shape, so the api reaches either engine with one client. The form's
+        `model`, `language`, `response_format` and whisper's `audio_ctx` are accepted and
+        ignored: Parakeet v2 is English only and always answers with words."""
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            n = -1
+        if n <= 0 or n > stt_parakeet.MAX_UPLOAD_BYTES:
+            code = 413 if n > stt_parakeet.MAX_UPLOAD_BYTES else 400
+            self._send(code, b"bad upload", "text/plain")
+            return
+        try:
+            audio = multipart_file(self.headers.get("Content-Type", ""), self.rfile.read(n))
+        except (ValueError, LookupError, OSError):
+            audio = None
+        if audio is None:
+            self._send(400, b"no file field", "text/plain")
+            return
+        try:
+            body = stt_parakeet.transcribe(audio, debug=_tts_debug[0])
+        except Exception as exc:  # noqa: BLE001 — a failed clip is a 503, never a dead server
+            print(f"[stt] transcription failed: {exc}", file=sys.stderr)
+            body = None
+        if body is None:
+            self._send(503, b"stt unavailable", "text/plain")
+            return
+        self._send(200, json.dumps(body).encode(), "application/json")
 
     def log_message(self, *args) -> None:  # quiet; runs as a background service
         pass

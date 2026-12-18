@@ -88,9 +88,22 @@ One always-on container serving the box's **speech I/O**:
   SHA-256; without them `/tag` answers 503 and `/tts/health` reports `tagger_available: false`.
   Its only caller is the GrowBot sidecar (`growbot/server/serve.py`), which turns the tags into
   words (`growbot/README.md`).
-- **STT (`:8080`)** — whisper.cpp behind llama-swap (load-on-demand, idle-unload). The api
-  reaches it at `http://tts-stt:8080/v1`; the model + `llama-swap.yaml` config are
-  provisioned by `jbrain enable-whisper` (`scripts/whisper-setup.sh`).
+- **STT, Parakeet (`POST :8801/v1/audio/transcriptions`)** — `stt_parakeet.py`, NVIDIA's
+  **Parakeet TDT 0.6B v2** (English, CC-BY-4.0) on the CPU, the box's **default** speech-to-text
+  (`docs/plans/PARAKEET_STT_PLAN.md`). The int8 ONNX export (~650 MB) is baked at `/opt/parakeet`
+  from one pinned revision, checked by SHA-256; ffmpeg decodes any upload to 16 kHz mono, and
+  recordings over 120 s go through in chunks cut at a quiet spot. It answers whisper-server's
+  verbose_json (per-word `start`/`end` from the TDT decoder, `probability` from the joint
+  network's softmax), so the api reads both engines with one parser. Loaded on the first clip,
+  unloaded after 10 idle minutes (`BRAIN_STT_IDLE_UNLOAD_S`), one clip at a time on 8 threads
+  (`BRAIN_STT_THREADS`). Without the weights it answers 503 and the api uses whisper;
+  `/tts/health` reports `stt_available` and `stt_loaded`. Which engine the api uses is the
+  owner's **Settings → Voice → Speech-to-text** (Parakeet | Whisper), read per call, and any
+  Parakeet failure falls back to whisper on the same call.
+- **STT, whisper (`:8080`)** — whisper.cpp behind llama-swap (load-on-demand, idle-unload). The
+  api reaches it at `http://tts-stt:8080/v1`; the model + `llama-swap.yaml` config are
+  provisioned by `jbrain enable-whisper` (`scripts/whisper-setup.sh`). Whisper is the Settings
+  alternative, the fallback, and the engine for a clip whose caller names a non-English language.
 
 ## Why colocated + default-on
 
