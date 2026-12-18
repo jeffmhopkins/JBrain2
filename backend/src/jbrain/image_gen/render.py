@@ -753,7 +753,10 @@ class ImageRenderService:
                 raise RenderValidationError(
                     "Re-rendering part of a song waits until YuE2's beat is checked on the box."
                 )
-            splice.bar_window(window[0], window[1], MUSIC_DEFAULT_BPM, 4)
+            try:
+                splice.bar_window(window[0], window[1], MUSIC_DEFAULT_BPM, 4)
+            except splice.SpliceError as exc:
+                raise RenderValidationError(str(exc)) from exc
         if entry is not None and gufo:
             return await self._gufo_music_row(
                 ctx,
@@ -825,7 +828,7 @@ class ImageRenderService:
                 original,
                 take,
                 bpm=source.bpm,
-                beats_per_bar=int(source.timesignature),
+                beats_per_bar=splice.quarters_per_bar(source.timesignature),
                 start_s=window[0],
                 end_s=window[1],
             )

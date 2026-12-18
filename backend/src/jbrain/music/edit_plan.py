@@ -7,6 +7,7 @@ renders until the owner applies it, so a misread ask costs a glance, not a rende
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -14,6 +15,7 @@ from typing import Any, Final
 from jbrain import model_calls
 from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.types import UserMessage
+from jbrain.music import splice
 from jbrain.music.assist import _EFFORT, _ROLE, _TASK, AssistError, Conversant
 
 EDIT_PROMPT: Final = load_prompt(Path(__file__).parent / "edit.prompt")
@@ -38,16 +40,7 @@ class EditPlan:
 
 def sections_line(check: dict[str, Any] | None) -> str:
     """The song's sections in order with their times, from its lyric check."""
-    runs: list[tuple[str, float, float]] = []
-    for line in (check or {}).get("lines") or []:
-        name = str(line.get("section") or "").strip() or "Song"
-        start, end = line.get("start_ms"), line.get("end_ms")
-        if start is None or end is None:
-            continue
-        if runs and runs[-1][0] == name:
-            runs[-1] = (name, runs[-1][1], end / 1000.0)
-        else:
-            runs.append((name, start / 1000.0, end / 1000.0))
+    runs = splice.section_runs(check)
     if not runs:
         return "(not checked yet: no times)"
     return "; ".join(f"{name} {a:.0f}-{b:.0f} s" for name, a, b in runs)
@@ -101,7 +94,7 @@ def _float(value: object) -> float | None:
         number = float(str(value)) if value is not None else None
     except ValueError:
         return None
-    return number if number is not None and number >= 0 else None
+    return number if number is not None and math.isfinite(number) and number >= 0 else None
 
 
 async def plan_edit(

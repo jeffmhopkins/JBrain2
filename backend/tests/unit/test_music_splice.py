@@ -67,10 +67,31 @@ def test_a_window_to_the_end_keeps_the_new_take_to_the_end() -> None:
 
 
 def test_a_window_past_the_take_is_refused() -> None:
-    with pytest.raises(splice.SpliceError, match="past the end"):
+    with pytest.raises(splice.SpliceError, match="ended before the window"):
         splice.splice(
             _tone(440, 20), _tone(660, 5), bpm=120, beats_per_bar=4, start_s=10.0, end_s=14.0
         )
+
+
+def test_a_take_ending_inside_the_window_is_refused_not_seamed_mid_bar() -> None:
+    # The take stops at 13 s, inside the 12-16 s bars: no closing seam on a bar line.
+    with pytest.raises(splice.SpliceError, match="ended before the window"):
+        splice.splice(
+            _tone(440, 20), _tone(660, 13), bpm=120, beats_per_bar=4, start_s=12.5, end_s=15.0
+        )
+
+
+def test_a_window_reaching_the_end_needs_no_closing_seam() -> None:
+    cut = splice.splice(
+        _tone(440, 10), _tone(660, 10), bpm=120, beats_per_bar=4, start_s=8.0, end_s=10.0
+    )
+    assert cut.end_s == pytest.approx(10.0, abs=0.01)
+
+
+def test_six_eight_counts_three_quarter_beats_a_bar() -> None:
+    assert [splice.quarters_per_bar(m) for m in ("2", "3", "4", "6")] == [2, 3, 4, 3]
+    with pytest.raises(splice.SpliceError, match="no bar grid"):
+        splice.quarters_per_bar("free")
 
 
 def test_takes_at_different_rates_are_refused() -> None:
@@ -106,13 +127,26 @@ def test_a_section_is_found_by_name_and_number() -> None:
     assert splice.section_window(CHECK, "verse 1") == (5.0, 14.0)
 
 
+def test_an_unheard_section_still_splits_the_runs_either_side() -> None:
+    # The verse whisper never heard keeps the two choruses apart, and is no band itself, so
+    # "the second chorus" is the one the page shows second.
+    check = _check(("Chorus", 0, 8000), ("Verse", None, None), ("Chorus", 20000, 28000))
+    assert splice.section_runs(check) == [("Chorus", 0.0, 8.0), ("Chorus", 20.0, 28.0)]
+    assert splice.section_window(check, "chorus", 2) == (20.0, 28.0)
+
+
+def test_an_untagged_line_is_the_song() -> None:
+    check = _check(("", 1000, 5000))
+    assert splice.section_window(check, "Song") == (1.0, 5.0)
+
+
 @pytest.mark.parametrize(
     ("check", "name", "nth", "words"),
     [
         (CHECK, "chorus", 3, "2 time(s)"),
         (CHECK, "bridge", 1, "Its sections: Verse 1, Chorus, Verse 2"),
         (None, "chorus", 1, "haven't been checked"),
-        (_check(("Chorus", None, None)), "chorus", 1, "was heard"),
+        (_check(("Chorus", None, None)), "chorus", 1, "haven't been checked"),
     ],
 )
 def test_a_section_that_isnt_there_says_so(

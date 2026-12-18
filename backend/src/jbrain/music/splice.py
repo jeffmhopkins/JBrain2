@@ -44,6 +44,16 @@ class Spliced:
     end_s: float
 
 
+def quarters_per_bar(metre: str) -> int:
+    """Quarter-note beats in a bar of the stored metre: the stored BPM counts quarters (the
+    score's `Q:1/4=`), so 6/8 is three of them, not six."""
+    try:
+        beats = int(metre)
+    except ValueError as exc:
+        raise SpliceError(f"The song's metre {metre!r} has no bar grid to cut on.") from exc
+    return 3 if beats == 6 else beats
+
+
 def bar_window(start_s: float, end_s: float, bpm: float, beats_per_bar: int) -> tuple[float, float]:
     """The window widened outward to whole bars, in seconds from the song's start."""
     if not (math.isfinite(start_s) and math.isfinite(end_s)) or start_s < 0 or end_s <= start_s:
@@ -72,9 +82,13 @@ def splice(
     beat_s = 60.0 / bpm
     half = max(1, round(min(_MAX_SEAM_S, max(_MIN_SEAM_S, beat_s * _SEAM_BEATS)) * rate / 2))
     lo = round(lo_s * rate)
-    # The window can't run past either take; one that reaches the original's end keeps the
-    # new take to that end, with no closing seam.
-    hi = min(round(hi_s * rate), len(first), len(second))
+    # A window that reaches the original's end keeps the new take to that end, with no
+    # closing seam; one that ends inside the song needs the take past it for the seam, or
+    # the join would land mid-bar wherever the take stopped.
+    want = round(hi_s * rate)
+    if want < len(first) and len(second) < want + half:
+        raise SpliceError("The new take ended before the window did; render the part again.")
+    hi = min(want, len(first), len(second))
     if hi - lo <= 4 * half:
         raise SpliceError("The window is past the end of the song, or the new take is shorter.")
     out = first.copy()
@@ -102,36 +116,45 @@ def _seam(
         out[a:b] = second[a:b] * fall + first[a:b] * rise
 
 
+def section_runs(check: dict[str, Any] | None) -> list[tuple[str, float, float]]:
+    """The song's sections in order as (name, start s, end s): runs of lines under one tag,
+    grouped over every line so an unheard verse still splits the choruses either side of it,
+    then kept only where whisper heard a line. The page's bands, the edit planner's list and
+    `section_window` all read these, so "the second chorus" means the same run everywhere."""
+    groups: list[tuple[str, list[dict[str, Any]]]] = []
+    for line in (check or {}).get("lines") or []:
+        name = str(line.get("section") or "").strip() or "Song"
+        if groups and groups[-1][0] == name:
+            groups[-1][1].append(line)
+        else:
+            groups.append((name, [line]))
+    runs: list[tuple[str, float, float]] = []
+    for name, group in groups:
+        starts = [ln["start_ms"] for ln in group if ln.get("start_ms") is not None]
+        ends = [ln["end_ms"] for ln in group if ln.get("end_ms") is not None]
+        if starts and ends:
+            runs.append((name, min(starts) / 1000.0, max(ends) / 1000.0))
+    return runs
+
+
 def section_window(check: dict[str, Any] | None, section: str, nth: int = 1) -> tuple[float, float]:
     """Where the `nth` time `section` (a lyric tag such as "chorus" or "verse 2") is sung, in
-    seconds, from the track's lyric check: the times of the lines whisper heard in it (owner,
-    2026-12-18: "redo the second chorus"). A bare name matches its numbered tags too, so
-    "verse" finds "Verse 1" and "Verse 2" in order."""
-    lines = (check or {}).get("lines") or []
-    if not lines:
+    seconds, from the track's lyric check (owner, 2026-12-18: "redo the second chorus"). A bare
+    name matches its numbered tags too, so "verse" finds "Verse 1" and "Verse 2" in order."""
+    runs = section_runs(check)
+    if not runs:
         raise SpliceError(
             "This song's lyrics haven't been checked yet, so its sections have no times."
         )
     want = section.strip().lower()
-    runs: list[tuple[str, list[dict[str, Any]]]] = []
-    for line in lines:
-        name = str(line.get("section") or "").strip()
-        if runs and runs[-1][0] == name:
-            runs[-1][1].append(line)
-        else:
-            runs.append((name, [line]))
-    found = [run for name, run in runs if _names(name.lower(), want)]
+    found = [(a, b) for name, a, b in runs if _names(name.lower(), want)]
     if nth < 1 or nth > len(found):
-        names = ", ".join(dict.fromkeys(name for name, _ in runs if name)) or "none"
+        names = ", ".join(dict.fromkeys(name for name, _, _ in runs))
         raise SpliceError(
             f"The song sings {section!r} {len(found)} time(s), so there is no number {nth}."
             f" Its sections: {names}."
         )
-    starts = [line["start_ms"] for line in found[nth - 1] if line.get("start_ms") is not None]
-    ends = [line["end_ms"] for line in found[nth - 1] if line.get("end_ms") is not None]
-    if not starts or not ends:
-        raise SpliceError(f"No line of that {section} was heard, so it has no times.")
-    return min(starts) / 1000.0, max(ends) / 1000.0
+    return found[nth - 1]
 
 
 def _names(name: str, want: str) -> bool:

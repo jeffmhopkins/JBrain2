@@ -3,7 +3,7 @@
 // that plans an edit, and the Score tab. Every edit renders through the screen's one render
 // path (`onRender`), so a song from an edit lands, plays and lists like any other.
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   type GenerateMusicRequest,
@@ -13,6 +13,7 @@ import {
   type MusicEditPlan,
   api,
 } from "../api/client";
+import { useLyricCheck, wantsLyricCheck } from "./LyricSheet";
 import type { TrackPlayer } from "./MusicPlayer";
 
 export interface Section {
@@ -23,20 +24,30 @@ export interface Section {
   end: number;
 }
 
-/** The song's sections in order with their times, from its lyric check's lines. A bare tag
- * repeats ("Chorus"), so each run is counted to tell the second chorus from the first. */
+/** The song's sections in order with their times, from its lyric check's lines: runs of
+ * lines under one tag, grouped over every line so an unheard verse still splits the choruses
+ * either side of it, then kept only where a line was heard. The same rule as the backend's
+ * `splice.section_runs`, so "the second chorus" is the same run on the page and to jerv. */
 export function sectionsOf(lines: LyricLine[]): Section[] {
-  const out: Section[] = [];
+  const runs: { name: string; lines: LyricLine[] }[] = [];
   for (const line of lines) {
-    if (line.start_ms === null || line.end_ms === null) continue;
     const name = line.section.trim() || "Song";
-    const last = out[out.length - 1];
-    if (last && last.name === name) {
-      last.end = line.end_ms / 1000;
-      continue;
-    }
-    const nth = out.filter((s) => s.name === name).length + 1;
-    out.push({ name, nth, start: line.start_ms / 1000, end: line.end_ms / 1000 });
+    const last = runs[runs.length - 1];
+    if (last && last.name === name) last.lines.push(line);
+    else runs.push({ name, lines: [line] });
+  }
+  const out: Section[] = [];
+  for (const run of runs) {
+    const starts = run.lines.flatMap((l) => (l.start_ms === null ? [] : [l.start_ms]));
+    const ends = run.lines.flatMap((l) => (l.end_ms === null ? [] : [l.end_ms]));
+    if (starts.length === 0 || ends.length === 0) continue;
+    const nth = out.filter((s) => s.name === run.name).length + 1;
+    out.push({
+      name: run.name,
+      nth,
+      start: Math.min(...starts) / 1000,
+      end: Math.max(...ends) / 1000,
+    });
   }
   return out;
 }
@@ -51,26 +62,20 @@ function clock(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** The song's sections, fetched once its lyrics are checked. Empty for an instrumental or a
- * song not checked yet: the page then shows no bands. */
-export function useSections(track: GeneratedMusicOut): Section[] {
-  const [sections, setSections] = useState<Section[]>([]);
-  const checked = track.lyricCheck?.state === "done";
-  useEffect(() => {
-    setSections([]);
-    if (!track.lyrics || !checked) return;
-    let live = true;
-    api.getMusicLyrics(track.id).then(
-      (check) => {
-        if (live) setSections(sectionsOf(check.lines ?? []));
-      },
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [track.id, track.lyrics, checked]);
-  return sections;
+/** The song's lyric check, polled while it runs, and its sections from it: one read shared
+ * with the Lyrics tab, so a check that finishes (or a Check again) draws the bands at once.
+ * No sections for an instrumental or a song not checked yet: the page then shows no bands. */
+export function useSongCheck(track: GeneratedMusicOut): {
+  lyric: ReturnType<typeof useLyricCheck>;
+  sections: Section[];
+} {
+  const lyric = useLyricCheck(track.id, wantsLyricCheck(track));
+  const check = lyric.check;
+  const sections = useMemo(
+    () => (check?.state === "done" ? sectionsOf(check.lines ?? []) : []),
+    [check],
+  );
+  return { lyric, sections };
 }
 
 export function SectionBands({
@@ -394,24 +399,41 @@ export function SketchPanel({
   const [seed, setSeed] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const ready = request.prompt.trim() !== "";
+  const stop = useRef<AbortController | null>(null);
+  useEffect(() => () => stop.current?.abort(), []);
+  // A sketch sings the words it was written for: new style or lyrics make it stale.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a change of either is the trigger
+  useEffect(() => {
+    setScore("");
+    setSeed(null);
+    setPhase((p) => (p === "done" ? "idle" : p));
+  }, [request.prompt, request.lyrics]);
 
   async function sketch(): Promise<void> {
     setPhase("running");
     setError(null);
+    stop.current?.abort();
+    const ctl = new AbortController();
+    stop.current = ctl;
     try {
-      const out = await api.sketchMusic({
-        prompt: request.prompt,
-        lyrics: request.lyrics ?? "",
-        bpm: request.bpm ?? null,
-        keyscale: request.keyscale ?? null,
-        language: request.language ?? null,
-        seed: request.seed ?? null,
-        model: request.model ?? "",
-      });
+      const out = await api.sketchMusic(
+        {
+          prompt: request.prompt,
+          lyrics: request.lyrics ?? "",
+          bpm: request.bpm ?? null,
+          keyscale: request.keyscale ?? null,
+          language: request.language ?? null,
+          seed: request.seed ?? null,
+          model: request.model ?? "",
+        },
+        ctl.signal,
+      );
+      if (ctl.signal.aborted) return;
       setScore(out.score);
       setSeed(out.seed);
       setPhase("done");
     } catch (err) {
+      if (ctl.signal.aborted) return;
       setError(err instanceof ApiError ? err.message : "The sketch didn't come back.");
       setPhase(score ? "done" : "idle");
     }

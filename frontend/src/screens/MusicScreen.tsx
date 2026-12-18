@@ -56,7 +56,7 @@ import {
   sectionLabel,
   seekTo,
   songTabs,
-  useSections,
+  useSongCheck,
 } from "./SongTools";
 import { replaceCover, useCoverUrl } from "./musicCover";
 
@@ -453,6 +453,8 @@ export function MusicScreen({
   // YuE2's weights on the box, or null when it isn't offered here (no catalog row, an older
   // api, or still probe-only before it is measured on the box).
   const [yue2Ready, setYue2Ready] = useState<boolean | null>(null);
+  // Whether YuE2 may re-render one stretch of a song: off until its beat is checked on the box.
+  const [redoPart, setRedoPart] = useState(false);
   const [tab, setTab] = useState<Tab>("generate");
   // Songs is the list until a song is opened, then that song's page; the tab itself is the
   // way back (docs/mocks/music-reimagined A: Create | Songs).
@@ -520,6 +522,7 @@ export function MusicScreen({
         setXlReady(xl ? xl.enabled : null);
         const yue2 = s.models.find((m) => m.id === MUSIC_YUE2_MODEL_ID);
         setYue2Ready(yue2 && !yue2.probe_only ? yue2.enabled : null);
+        setRedoPart(Boolean(yue2?.redo_part));
         setGate((g) => (g === "disabled" ? g : model && !model.enabled ? "notinstalled" : "ready"));
       })
       .catch(() => {
@@ -644,23 +647,28 @@ export function MusicScreen({
           // Only a form still on the model that failed falls back; one the owner moved on keeps
           // their pick.
           if (MODEL_ID[formRef.current.model] === req.model) pickModel("standard");
+          // An edit of a YuE2 song renders from its score, which ACE-Step can't: its retry
+          // stays a YuE2 one, for after the download.
+          const edit = Boolean(req.score || req.sourceId);
           // ACE-Step needs a length: a song YuE2 would have sized is sized from its lyrics.
-          retry = {
-            ...req,
-            model: null,
-            durationS:
-              req.durationS ??
-              lengthOf({
-                ...form,
-                model: "standard",
-                durationS: AUTO_LEN,
-                vocals: Boolean(req.lyrics),
-                lyrics: req.lyrics ?? "",
-                bpm: req.bpm == null ? "" : String(req.bpm),
-                sig: req.timesignature ?? "4",
-              }) ??
-              AUTO_FALLBACK_S,
-          };
+          retry = edit
+            ? req
+            : {
+                ...req,
+                model: null,
+                durationS:
+                  req.durationS ??
+                  lengthOf({
+                    ...form,
+                    model: "standard",
+                    durationS: AUTO_LEN,
+                    vocals: Boolean(req.lyrics),
+                    lyrics: req.lyrics ?? "",
+                    bpm: req.bpm == null ? "" : String(req.bpm),
+                    sig: req.timesignature ?? "4",
+                  }) ??
+                  AUTO_FALLBACK_S,
+              };
         } else setGate("notinstalled");
       }
       setRender({ phase: "error", ...failure, retry });
@@ -1406,6 +1414,7 @@ export function MusicScreen({
               onFiled={filed}
               canDraw={gate !== "disabled"}
               busy={running}
+              redoPart={redoPart}
               onRender={(req) => {
                 setTab("generate");
                 void runRender(req);
@@ -1741,6 +1750,7 @@ function PlaybackPane({
   canDraw,
   busy,
   onRender,
+  redoPart,
 }: {
   track: GeneratedMusicOut;
   player: TrackPlayer;
@@ -1758,9 +1768,11 @@ function PlaybackPane({
   busy: boolean;
   /** Render an edit of this song through the screen's one render path. */
   onRender: (req: GenerateMusicRequest) => void;
+  /** The box can re-render one section; until then a picked section only seeks. */
+  redoPart: boolean;
 }): ReactNode {
   const [sharing, setSharing] = useState(false);
-  const sections = useSections(track);
+  const { lyric, sections } = useSongCheck(track);
   const [section, setSection] = useState<Section | null>(null);
   const tabs = songTabs(track);
   const [songTab, setSongTab] = useState<SongTab>(tabs[0] ?? "details");
@@ -1820,7 +1832,7 @@ function PlaybackPane({
           <b>
             {sectionLabel(section, sections)} · {fmtTime(section.start)}–{fmtTime(section.end)}
           </b>
-          {track.hasScore && (
+          {track.hasScore && redoPart && (
             <button type="button" className="muact" onClick={() => setSongTab("score")}>
               Redo this part
             </button>
@@ -1865,7 +1877,7 @@ function PlaybackPane({
         <ScoreTab
           key={track.id}
           track={track}
-          section={section}
+          section={redoPart ? section : null}
           sections={sections}
           busy={busy}
           onRender={onRender}
@@ -1876,6 +1888,7 @@ function PlaybackPane({
           key={track.id}
           track={track}
           player={player}
+          lyric={lyric}
           onNewSeed={() => onNewSeed(track)}
         />
       )}

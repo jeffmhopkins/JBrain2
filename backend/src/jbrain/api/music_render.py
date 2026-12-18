@@ -46,7 +46,12 @@ from jbrain.image_gen.comfyui import (
     ImageGenUnsupported,
     OnProgress,
 )
-from jbrain.image_gen.gufo_music import YUE2_MODEL, score_header
+from jbrain.image_gen.gufo_music import (
+    YUE2_BEAT_CHECKED,
+    YUE2_MAX_S,
+    YUE2_MODEL,
+    score_header,
+)
 from jbrain.image_gen.llm_lend import LlmLender, app_lender
 from jbrain.image_gen.render import (
     MUSIC_BPM_RANGE,
@@ -147,8 +152,8 @@ class GenerateMusicRequest(_CamelModel):
     # from, and the stretch of it to re-render (both ends, in seconds, or neither).
     score: str | None = Field(default=None, max_length=SCORE_MAX)
     source_id: str | None = Field(default=None, max_length=64)
-    window_start_s: float | None = Field(default=None, ge=0)
-    window_end_s: float | None = Field(default=None, ge=0)
+    window_start_s: float | None = Field(default=None, ge=0, le=YUE2_MAX_S, allow_inf_nan=False)
+    window_end_s: float | None = Field(default=None, ge=0, le=YUE2_MAX_S, allow_inf_nan=False)
 
 
 def _summary(row: GeneratedMusic) -> GeneratedMusicOut:
@@ -620,6 +625,10 @@ async def _lineage(
         source = await _repo(request).get(session, body.source_id)
     if source is None:
         raise RenderValidationError("The song to render from is gone.")
+    if window is not None and window[0] >= source.duration_s:
+        raise RenderValidationError(
+            f"The window starts past the song's end ({source.duration_s:.0f} s)."
+        )
     return source.id, window
 
 
@@ -999,9 +1008,16 @@ async def ask_music_edit(
             raise HTTPException(status_code=400, detail=str(exc)) from None
     elif plan.start is not None and plan.end is not None:
         window = (plan.start, plan.end)
+    refusal = plan.refusal
+    # Said now, not after Apply: the render would refuse this window until Y1 checks the beat.
+    if window is not None and refusal is None and not YUE2_BEAT_CHECKED:
+        refusal = (
+            "Redoing just part of a song waits until YuE2's beat is checked on the box."
+            " Ask for the change across the whole song instead."
+        )
     return EditPlanOut(
         steps=plan.steps,
-        refusal=plan.refusal,
+        refusal=refusal,
         prompt=plan.style or row.prompt,
         lyrics=plan.lyrics if plan.lyrics is not None else row.lyrics,
         score=plan.score or row.score_abc,

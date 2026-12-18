@@ -2644,6 +2644,8 @@ export interface ImageModelInfo {
   /** Rendered only by the debug probe until it is measured (YuE2 before Y1); the Music screen
    * doesn't offer it. Absent from an older api. */
   probe_only?: boolean;
+  /** YuE2 only: one stretch of a song can be re-rendered and cut in (its beat is checked). */
+  redo_part?: boolean;
 }
 
 /** The ComfyUI image service's state — its catalog models, reachability, and the
@@ -4533,8 +4535,6 @@ export interface GenerateMusicRequest {
   windowEndS?: number | null;
 }
 
-/** The song page's ask bar plan (`POST /api/music/generated/{id}/ask`): what the edit does,
- *  and the request fields to apply it with, a section already turned into its window. */
 /** A YuE2 score with no audio (`POST /api/music/sketches`): the plan a render would sing,
  *  in seconds instead of minutes, with what its header says. */
 export interface MusicSketch {
@@ -4563,6 +4563,8 @@ interface MusicSketchJobOut {
   sketch: MusicSketch | null;
 }
 
+/** The song page's ask bar plan (`POST /api/music/generated/{id}/ask`): what the edit does,
+ *  and the request fields to apply it with, a section already turned into its window. */
 export interface MusicEditPlan {
   steps: string[];
   refusal: string | null;

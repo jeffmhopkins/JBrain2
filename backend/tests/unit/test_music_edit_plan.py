@@ -99,7 +99,10 @@ def _song() -> Any:
     )
 
 
-async def test_the_second_chorus_comes_back_as_its_window() -> None:
+async def test_the_second_chorus_comes_back_as_its_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(music_render, "YUE2_BEAT_CHECKED", True)
     llm = _Llm(
         json.dumps(
             {
@@ -126,6 +129,15 @@ async def test_the_second_chorus_comes_back_as_its_window() -> None:
     # The model is shown the song as it is: its sections with times and its score.
     system = llm.calls[0]["system"]
     assert "Chorus 31-41 s" in system and SCORE.strip() in system
+
+
+async def test_a_window_is_refused_in_the_plan_until_the_beat_is_checked() -> None:
+    llm = _Llm(json.dumps({"steps": ["Redo the chorus"], "section": "chorus"}))
+    out = await music_render.ask_music_edit(
+        str(SOURCE), music_render.AskEditIn(text="redo the chorus"), OWNER,
+        _request({str(SOURCE): _song()}, llm),
+    )  # fmt: skip
+    assert out.refusal is not None and "beat is checked" in out.refusal
 
 
 @pytest.mark.parametrize(

@@ -2378,9 +2378,9 @@ It is **not** a chat surface: one quiet line says jerv will take track requests 
   deleted song's page closes to it. The page keeps Playback's order below, with three
   additions. **Section bands** (`.musections`) under the player, one per run of the lyric
   check's sections, sized by time and numbered when a name repeats (*Chorus 2*); a tap picks
-  one (amber), seeks to it, and offers *Redo this part* or *Whole song*. An **ask bar**
+  one (amber), seeks to it, and offers *Redo this part* (only once the box reports YuE2's beat checked, `redo_part`) or *Whole song*. The bands share the Lyrics tab's polled check, so they appear as soon as it finishes. An **ask bar**
   (`.muask`, a YuE2 song with a score) takes words ("remove the drums", "redo the second
-  chorus"), shows jerv's numbered plan or its refusal, and renders only on **Apply**. **Tool
+  chorus"), shows jerv's numbered plan or its refusal (a part-of-the-song plan is refused until the beat is checked), and renders only on **Apply**. **Tool
   tabs** (`.musongtabs`): *Score* (abcjs notation on a light paper sheet, the ABC text, the
   style, *Undo all*, and *Render from this score* or *Redo Chorus · 0:30–0:50* with a section
   picked), *Lyrics* (the lyric check), and *Details* (prompt, lyrics, meta line, Delete).

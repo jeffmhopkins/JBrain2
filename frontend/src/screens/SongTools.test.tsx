@@ -87,6 +87,18 @@ describe("sectionsOf", () => {
     expect(sectionLabel(s[3] as Section, s)).toBe("Chorus 2");
   });
 
+  it("keeps choruses apart across a verse that wasn't heard", () => {
+    const s = sectionsOf([
+      line(1, "Chorus", 0, 8000),
+      line(2, "Verse", null, null),
+      line(3, "Chorus", 20000, 28000),
+    ]);
+    expect(s.map((x) => [x.name, x.nth, x.start, x.end])).toEqual([
+      ["Chorus", 1, 0, 8],
+      ["Chorus", 2, 20, 28],
+    ]);
+  });
+
   it("names an untagged line Song and leaves a one-off name bare", () => {
     const s = sectionsOf([line(1, "", 0, 1000), line(2, "Bridge", 1000, 2000)]);
     expect(s.map((x) => sectionLabel(x, s))).toEqual(["Song", "Bridge"]);
@@ -212,8 +224,26 @@ describe("SketchPanel", () => {
     );
     expect(sketch).toHaveBeenCalledWith(
       expect.objectContaining({ prompt: "warm synth pop", lyrics: "[verse]\nstars", seed: null }),
+      expect.any(AbortSignal),
     );
     fireEvent.click(screen.getByRole("button", { name: "Render this score" }));
     expect(onRender).toHaveBeenCalledWith({ ...req, score: SCORE, seed: 777 });
+  });
+
+  it("drops a sketch once the style changes under it", async () => {
+    vi.spyOn(api, "sketchMusic").mockResolvedValue({
+      score: SCORE,
+      seed: 1,
+      bpm: null,
+      keyscale: null,
+      timesignature: null,
+    });
+    const req = { prompt: "pop", durationS: null, model: MUSIC_YUE2_MODEL_ID };
+    const { rerender } = render(<SketchPanel request={req} busy={false} onRender={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sketch the score" }));
+    await screen.findByRole("button", { name: "Render this score" });
+    rerender(<SketchPanel request={{ ...req, prompt: "rock" }} busy={false} onRender={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Render this score" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sketch the score" })).toBeInTheDocument();
   });
 });
