@@ -439,30 +439,33 @@ read `gufo --version` through `head -n 1 | grep -q` under pipefail and failed wi
 That was fixed, and CI's `gufo-image` job now builds the image and the GPU-test image end to end
 before the box does (about 40 min on a runner). A source sweep then found that the restart check
 could never pass, since Gufo hashes weights only with the disk cache on, so it got its own pair of
-starts. Run 2 passed every check except P4's agreement:
+starts. Run 2 passed every check except P4's agreement, and `pool_image` did not force a reclaim:
 - Image built; Gufo's `qwen4exp` GPU tests passed 34 of 34; the running process maps the patched
   ROCm runtime (`rocm-runtime-10.1`).
 - P1-P3 change no token: patched F16 equals stock on all four prompts (long document, code, cache
-  restore, image), token for token. A second start reuses the weight digests (load 24.7 s, then
-  9.3 s).
+  restore, image), token for token. Whether the third prompt resumed from cache was not read from
+  the server log separately. A second start reuses the weight digests (load 24.7 s, then 9.3 s).
 - 32k speed, q8_0 against F16: prefill 3,114 against 3,139 tok/s (0.99), decode 58.8 against
-  58.2 (1.01); the `p4` rerun gave 0.99 and 0.99.
+  58.2 (1.01); the `p4` rerun gave 0.985 and 0.99.
 - 14 sessions at 1M over a 2M pool with the Q8 engram and projector load on both caches. The
-  logged pool is 26.6 GB on q8_0 against 48.8 GB on F16 (0.546, against the 34/64 = 0.531
-  estimate), well within 15%. GTT was 45.8 GB loaded on either, 60.4 GB after the q8_0 needles. Short decode on the full load: 118 tok/s q8_0, 111 F16.
+  logged pool is 24.8 GiB on q8_0 against 45.4 GiB on F16, matching the estimates of about 25
+  and 45 GiB above (a ratio of 0.546 against 34/64 = 0.531), well within 15%. GTT was 42.6 GiB
+  loaded on either, since the pool maps on demand, and 56.3 GiB after the q8_0 needles. Short
+  decode on the full load: 118 tok/s q8_0, 111 F16.
 - Needles on q8_0, all found: 128k in 46 s, 512k in 200 s, 1M (1,041,127 prompt tokens) in 466 s.
-- An image into a 262,144-token pool holding four ~66k conversations was answered correctly. The
-  pool was 80% charged when it arrived (2.70 of 3.37 GB), so the reclaim path itself
-  was not forced, and no request was preempted or made to wait.
+- An image after four filler conversations was answered correctly, but the 3.1 GiB pool was only
+  80% charged when it arrived, so the reclaim path was not forced and no request was preempted
+  or made to wait. A forced reclaim is still owed
+  before G6.
 - The every-extension build passed.
-- **P4's agreement did not meet its bar.** Greedy tokens shared before the first difference,
-  q8_0 against F16, averaged over the 43 prompts both engines ran: Gufo 0.308, llama.cpp 0.399
-  (6 of them identical on each). Per prompt, Gufo's q8_0 held longer on 17 and llama.cpp's on 21
-  (5 ties): a paired t of -2.06, at the edge of chance. Every q8_0 answer read was correct; the
-  differences are early wording forks between near-tied tokens.
-  Greedy prefix agreement across two engines is a coarse proxy, so the call between keeping q8_0
-  (the G2 default) and the plan's F16 fallback (a 1M pool, or 2M at about 22 GB more) rests with the owner, with a KL or perplexity
-  comparison as the sharper measure.
+- **P4's agreement failed its bar.** Greedy tokens shared before the first difference, q8_0
+  against F16, averaged over the 43 prompts both engines ran: Gufo 0.308, llama.cpp 0.399 (6 of
+  them identical on each). Per prompt, Gufo's q8_0 held longer on 17 and llama.cpp's on 21 (5
+  ties): a paired t of -2.06, p about 0.05. Every q8_0 answer read was correct; the differences
+  are early wording forks between near-tied tokens. By the exit rule above, F16 with a 1M pool is
+  the fallback. It is deliberately deferred: speed, needles and answers were fine and greedy
+  prefix agreement across two engines is a coarse proxy, so G2's q8_0 default stays until the
+  owner chooses, with a KL or perplexity comparison as the sharper measure.
 
 ### G2 — The engine, with slot work off ✅
 *Landed so far (2026-12-17):* the engine identity (`gufo` in `llm/engine.py`, kept out of
@@ -598,9 +601,10 @@ engine stays installed as the fallback.
   fallback if P4 fails G1's checks; the gufo pool then defaults to 1M, and the owner can choose 1.5M
   with a small cache or 2M without klein.
 - **P4 is the riskiest patch.** It rewrites the attention kernels' reads, which is where speed
-  and long-context quality live. If G1's P4 checks fail, the engine runs F16 with the pool
-  sizes above, and nothing earlier depends on it. Carrying it costs a rebase of HIP kernels on
-  every pin bump; it is offered upstream once the owner agrees.
+  and long-context quality live. If G1's P4 checks fail, the engine runs F16 with the pool sizes
+  above, and nothing earlier depends on it. (G1 failed P4's agreement by a borderline margin;
+  the owner was given that fallback to choose, and q8_0 stays meanwhile.) Carrying it costs a
+  rebase of HIP kernels on every pin bump; it is offered upstream once the owner agrees.
 - **1M most likely needs YaRN on Gufo**, at factor 4, which Gufo has not measured on any model.
   If the 1M needle fails, the context drops to what passes and the chat role's cap with it,
   which is an owner decision.
