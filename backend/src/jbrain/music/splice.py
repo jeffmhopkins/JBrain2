@@ -100,6 +100,37 @@ def splice(
     return Spliced(buf.getvalue(), round(len(out) / rate, 2), lo / rate, hi / rate)
 
 
+def extend(
+    original: bytes, take: bytes, *, bpm: float, beats_per_bar: int, from_s: float
+) -> Spliced:
+    """The original up to `from_s` (on a bar line), then the new take to its own end, as MP3:
+    a longer song whose start is still the exact take (YUE2_MUSIC_PLAN Y6, "make it longer").
+    The take is the whole extended score, so it is past the original's end only from here on."""
+    first, rate = decode(original)
+    second, take_rate = decode(take)
+    if take_rate != rate:
+        raise SpliceError("The new take's sample rate differs from the original's.")
+    channels = min(first.shape[1], second.shape[1])
+    first, second = first[:, :channels], second[:, :channels]
+    if not math.isfinite(from_s) or from_s <= 0:
+        raise SpliceError("A longer song keeps its start, so the new part must start after 0 s.")
+    bar = beats_per_bar * 60.0 / bpm
+    lo_s = math.floor(from_s / bar + 1e-6) * bar
+    beat_s = 60.0 / bpm
+    half = max(1, round(min(_MAX_SEAM_S, max(_MIN_SEAM_S, beat_s * _SEAM_BEATS)) * rate / 2))
+    lo = round(lo_s * rate)
+    if lo <= half or lo + half > len(first):
+        raise SpliceError("The new bars would start past the end of the song as it is.")
+    if len(second) <= lo + 4 * half:
+        raise SpliceError("The new take ended before the new bars did; render it again.")
+    out = second.copy()
+    out[:lo] = first[:lo]
+    _seam(out, first, second, lo, half, into_take=True)
+    buf = io.BytesIO()
+    sf.write(buf, np.clip(out, -1.0, 1.0), rate, format="MP3")
+    return Spliced(buf.getvalue(), round(len(out) / rate, 2), lo / rate, len(out) / rate)
+
+
 def _seam(
     out: np.ndarray, first: np.ndarray, second: np.ndarray, at: int, half: int, *, into_take: bool
 ) -> None:

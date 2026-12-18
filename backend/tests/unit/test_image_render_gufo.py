@@ -694,6 +694,11 @@ async def test_a_song_renders_from_an_edited_score_linked_to_its_source(
         ({"score": "X:1\n"}, "Only YuE2 renders from a score"),
         ({"model": YUE2, "score": "  "}, "The score is empty"),
         ({"model": YUE2, "window": (30.0, 50.0)}, "of a stored song takes a window"),
+        ({"model": YUE2, "extend_from": 30.0}, "stored can be made longer"),
+        (
+            {"model": YUE2, "window": (1.0, 5.0), "extend_from": 30.0},
+            "not both",
+        ),
     ],
 )
 async def test_what_a_score_render_cant_take_is_refused(
@@ -787,6 +792,86 @@ async def test_a_window_keeps_the_source_and_cuts_the_new_take_in(
         "3",
     )
     assert row["source_id"] == source_id and row["score_abc"] == gufo.score
+
+
+async def test_a_longer_song_waits_until_yue2s_beat_is_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import uuid
+
+    _offered(monkeypatch)
+    gufo = FakeGufoMusic()
+    svc, _, _ = _storing(tmp_path, monkeypatch, gufo)
+    with pytest.raises(RenderValidationError, match="longer waits until"):
+        await svc.music(
+            _OWNER_CTX,
+            prompt="p",
+            duration_s=None,
+            model=YUE2,
+            source_id=uuid.uuid4(),
+            extend_from=40.0,
+        )
+    assert gufo.calls == 0
+
+
+async def test_a_longer_song_keeps_the_source_up_to_its_old_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import uuid
+
+    from jbrain.music import splice
+
+    _offered(monkeypatch)
+    monkeypatch.setattr(render_module, "YUE2_BEAT_CHECKED", True)
+    gufo = FakeGufoMusic()
+    svc, rows, blobs = _storing(tmp_path, monkeypatch, gufo)
+    source_id = uuid.uuid4()
+    source = SimpleNamespace(
+        id=source_id, blob_sha256="src", bpm=90, keyscale="E minor", timesignature="6"
+    )
+
+    async def _get(_session: object, music_id: str) -> object:
+        return source if music_id == str(source_id) else None
+
+    async def _blob(sha: str) -> bytes:
+        return b"ORIGINAL" if sha == "src" else b""
+
+    cuts: list[dict[str, Any]] = []
+
+    def _extend(original: bytes, take: bytes, **kw: Any) -> splice.Spliced:
+        cuts.append({"original": original, "take": take, **kw})
+        return splice.Spliced(b"LONGER", 200.0, 160.0, 200.0)
+
+    rows.get = _get  # type: ignore[attr-defined]
+    blobs.get = _blob  # type: ignore[attr-defined]
+    monkeypatch.setattr(render_module.splice, "extend", _extend)
+    await svc.music(
+        _OWNER_CTX,
+        prompt="p",
+        duration_s=None,
+        model=YUE2,
+        score="X:1\nK:Em\nE2|",
+        source_id=source_id,
+        extend_from=160.0,
+    )
+    assert cuts == [
+        {
+            "original": b"ORIGINAL",
+            "take": FAKE_MP3,
+            "bpm": 90,
+            "beats_per_bar": 3,
+            "from_s": 160.0,
+        }
+    ]
+    row = rows.inserted
+    assert row is not None and blobs.puts == [b"LONGER"]
+    assert (row["duration_s"], row["bpm"], row["keyscale"], row["timesignature"]) == (
+        200.0,
+        90,
+        "E minor",
+        "6",
+    )
+    assert row["source_id"] == source_id
 
 
 async def test_a_sketch_writes_the_score_with_no_audio(

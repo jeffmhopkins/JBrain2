@@ -13,9 +13,12 @@ from pathlib import Path
 from typing import Any, Final
 
 from jbrain import model_calls
+from jbrain.image_gen.gufo_music import YUE2_MAX_S
+from jbrain.image_gen.render import MUSIC_BPM_RANGE
 from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.types import UserMessage
-from jbrain.music import splice
+from jbrain.models.music import GeneratedMusic
+from jbrain.music import abc_reshape, splice
 from jbrain.music.assist import _EFFORT, _ROLE, _TASK, AssistError, Conversant
 
 EDIT_PROMPT: Final = load_prompt(Path(__file__).parent / "edit.prompt")
@@ -35,7 +38,15 @@ class EditPlan:
     occurrence: int | None = None
     start: float | None = None
     end: float | None = None
+    # Y6: done to the score in code, never by the model (`abc_reshape`).
+    key: str | None = None
+    tempo: int | None = None
+    longer: int | None = None
     refusal: str | None = None
+
+    @property
+    def reshapes(self) -> bool:
+        return self.key is not None or self.tempo is not None or self.longer is not None
 
 
 def sections_line(check: dict[str, Any] | None) -> str:
@@ -67,16 +78,23 @@ def parse_plan(text: str) -> EditPlan:
         lo = hi = None
     if (lo is None) != (hi is None):
         lo = hi = None
+    key = str(raw.get("key") or "").strip() or None
+    tempo, longer = _int(raw.get("tempo")), _int(raw.get("longer"))
     plan = EditPlan(
         steps=steps,
         occurrence=occurrence if text_fields["section"] else None,
         start=lo,
         end=hi,
+        key=key,
+        tempo=tempo,
+        longer=longer,
         refusal=refusal,
         **text_fields,
     )
-    if not plan.refusal and not any(
-        (plan.style, plan.lyrics, plan.score, plan.section, plan.start is not None)
+    if (
+        not plan.refusal
+        and not plan.reshapes
+        and not any((plan.style, plan.lyrics, plan.score, plan.section, plan.start is not None))
     ):
         raise AssistError("The model planned no change; say it another way.")
     return plan
@@ -84,9 +102,35 @@ def parse_plan(text: str) -> EditPlan:
 
 def _int(value: object) -> int | None:
     try:
-        return max(1, int(str(value))) if value is not None else None
-    except ValueError:
+        return max(1, round(float(str(value)))) if value is not None else None
+    except (ValueError, OverflowError):
         return None
+
+
+def reshape_song(
+    row: GeneratedMusic,
+    *,
+    score: str | None,
+    key: str | None,
+    tempo: int | None,
+    longer: int | None,
+) -> abc_reshape.Reshaped:
+    """A key, tempo or longer applied to a stored song's score (Y6), for jerv's `edit_music`,
+    the ask bar and the song page alike. `score` is an edited score to start from; with
+    `longer` it is instead the longer score whose new bars were written for it."""
+    source = row.score_abc or ""
+    return abc_reshape.reshape(
+        source if longer is not None or not score else score,
+        key=key,
+        tempo=tempo,
+        longer=longer,
+        bpm=row.bpm,
+        quarters_per_bar=splice.quarters_per_bar(row.timesignature),
+        duration_s=row.duration_s,
+        max_s=YUE2_MAX_S,
+        bpm_range=MUSIC_BPM_RANGE,
+        written=score if longer is not None and score else None,
+    )
 
 
 def _float(value: object) -> float | None:
@@ -106,12 +150,16 @@ async def plan_edit(
     score: str,
     duration_s: float,
     lyric_check: dict[str, Any] | None,
+    bpm: int,
+    keyscale: str,
 ) -> EditPlan:
     system = EDIT_PROMPT.render(
         style=style.strip() or "(none)",
         lyrics=lyrics.strip() or "(none: instrumental)",
         sections=sections_line(lyric_check),
         duration=f"{duration_s:.0f}",
+        tempo=str(bpm),
+        key=keyscale,
         score=score.strip(),
     )
     last: AssistError | None = None
