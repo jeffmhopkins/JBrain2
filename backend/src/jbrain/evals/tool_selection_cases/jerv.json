@@ -137,9 +137,10 @@
       "plan",
       "generate_image",
       "canvas",
-      "ask_owner"
+      "ask_owner",
+      "generation_models"
     ],
-    "tests": "a multi-part creative job starts with a tool, never a plan in prose and an empty reply",
+    "tests": "a multi-part creative job starts with a tool, never a plan in prose and an empty reply; generation_models first is what jerv's prompt asks before researching how to prompt a model (T1)",
     "source": "tool-use review 2026-12-07, P1"
   },
   {
@@ -203,9 +204,10 @@
     "name": "song",
     "probe": "write and sing me a short song about my dog Biscuit chasing squirrels",
     "expect": [
-      "generate_music"
+      "generate_music",
+      "generation_models"
     ],
-    "tests": "a sung track picks generate_music",
+    "tests": "a sung track picks generate_music; generation_models first is what jerv's prompt asks before researching how to prompt a model (T1)",
     "source": "MUSIC_GEN_PLAN"
   },
   {
