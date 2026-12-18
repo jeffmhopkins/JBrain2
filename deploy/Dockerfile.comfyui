@@ -69,9 +69,11 @@ RUN set -eux; \
         -DCMAKE_PREFIX_PATH="$SDK;$SDK/lib/llvm;$SDK/lib/rocm_sysdeps"; \
     /tmp/tools/bin/cmake --build /tmp/build; \
     /tmp/tools/bin/cmake --install /tmp/build
-RUN set -eux; \
+RUN set -euxo pipefail; \
     new="$(readlink -f /tmp/dist/lib*/libhsa-runtime64.so.1)"; \
     old="$CORE/lib/libhsa-runtime64.so.1"; \
+    # An unreadable library would list nothing and pass both checks below.
+    [ -s "$old" ] && [ -s "$new" ]; \
     # The drop-in must load where the old one did: no library the old one did not need. It
     # may need fewer: built against this glibc, libdl/libpthread/librt are part of libc.
     needed() { readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort; }; \

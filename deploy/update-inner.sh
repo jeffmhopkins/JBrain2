@@ -70,6 +70,9 @@ BUILD_RETRY_WAIT_S=90
 # The base-image refresh rebuilds our images from fresh bases (no layer cache survives a
 # new base), so it gets more room than one gateway pull.
 BASE_REFRESH_TIMEOUT_S=5400
+# The ComfyUI image's runtime build (Dockerfile.comfyui): a ~600 MB SDK download and a short
+# compile, with the stack quiesced. Its 22 GB base is pulled before the quiesce, unbounded.
+COMFYUI_BUILD_TIMEOUT_S=1800
 
 # Run a one-off compose container under a hard ceiling, and clean up after a kill.
 #
@@ -764,6 +767,15 @@ sh src/deploy/prune-orphans.sh || echo "[update] orphan sweep skipped"
 # Everything from here to the `up -d` below runs against a quiesced stack: only the
 # control plane stays resident, so the build and — far more importantly — the model load
 # are not competing with a dozen services for the same unified memory.
+#
+# Except the ComfyUI base (22 GB, pinned by digest), fetched first while everything still
+# serves, so the quiesced build below never waits on it. Best-effort: a miss is pulled by
+# the bounded build instead.
+if grep -q '^COMFYUI_ENABLED=true' .env; then
+  _comfy_base="$(sed -n 's/^ARG COMFYUI_BASE=//p' src/deploy/Dockerfile.comfyui)"
+  [ -n "$_comfy_base" ] && { docker pull -q "$_comfy_base" >/dev/null \
+    || echo "[update] could not prefetch the ComfyUI base — the build will pull it"; }
+fi
 quiesce_stack
 
 # OOM hardening, applied BEFORE the memory-heavy phase rather than after it, which is
@@ -926,11 +938,14 @@ fi
 # patched, so a render beside Gufo keeps its GPU queues resident). Profile-gated, so the build
 # above skips it. `up --no-start` then swaps the container onto the new image without starting
 # it: the quiesce restore starts it if it was running, and an owner who switched it off keeps
-# it off. Best-effort: a failed build keeps the old image and container serving.
+# it off. Best-effort and bounded, since the stack is down meanwhile: a failed or stalled build
+# keeps the old image and container serving. The base was fetched before the quiesce.
 if grep -q '^COMFYUI_ENABLED=true' .env; then
-  if docker compose --profile comfyui build comfyui; then
+  if run_bounded "$COMFYUI_BUILD_TIMEOUT_S" docker compose --profile comfyui build comfyui; then
     docker compose --profile comfyui up -d --no-start comfyui \
-      || echo "[update] WARNING: comfyui did not move to its new image — Rebuild it from Ops"
+      || echo "[update] WARNING: comfyui did not move to its new image — run Ops → Update again"
+    # The floating tag the service used before the pin: a tagged image no prune removes.
+    docker image rm docker.io/kyuz0/amd-strix-halo-comfyui:latest >/dev/null 2>&1 || true
   else
     echo "[update] WARNING: the comfyui image build failed — keeping the previous image"
   fi

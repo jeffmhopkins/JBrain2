@@ -1525,8 +1525,10 @@ names, carrying Gufo's queue-residency patch (`deploy/patches/comfyui-rocr/`). W
 host memory compaction moving ComfyUI's queue save areas evicts all of its GPU queues, and
 that is what a render beside Gufo drives the box into. The build checks the new library is a
 drop-in (no new dependencies, every old symbol exported) and that torch loads it. Ops →
-Update builds it whenever image generation is on, and moves the container onto it without
-starting it if it was off. It narrows the two-ROCm-process exposure; the kernel's own eviction
+Update builds it whenever image generation is on: the 22 GB base is fetched before the stack
+quiesces, the runtime build (bounded at 30 minutes) runs quiesced, and the container moves
+onto the new image without starting if it was off. Ops → Rebuild refuses `comfyui` for that
+reason. It narrows the two-ROCm-process exposure; the kernel's own eviction
 races need 6.18.68 / 7.3.8 or later.
 
 **Turning it on the first time is a host step** (`sudo bash scripts/comfyui-setup.sh`): it

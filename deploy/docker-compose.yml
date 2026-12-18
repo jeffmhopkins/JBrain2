@@ -727,9 +727,10 @@ services:
   # and HSA_OVERRIDE_GFX_VERSION so ROCm treats the iGPU as gfx1151 (without it the
   # stack CPU-falls-back). The api reaches it at http://comfyui:8188 (internal
   # only, no host port). Weights bind-mount read-only from the host.
-  # The image is kyuz0's, pinned by digest, with its ROCm runtime rebuilt carrying Gufo's
-  # queue-residency patch (deploy/Dockerfile.comfyui says why). An update builds it when
-  # image generation is on; COMFYUI_BASE swaps the base, which needs its own SDK hash.
+  # The image is kyuz0's, pinned by digest in deploy/Dockerfile.comfyui, with its ROCm runtime
+  # rebuilt carrying Gufo's queue-residency patch (the Dockerfile says why). An update builds
+  # it when image generation is on. A new base is a Dockerfile change, never an .env one: the
+  # SDK hash and rocm-systems commit there must move with it.
   comfyui:
     logging: *logbound
     profiles: [comfyui]
@@ -737,8 +738,6 @@ services:
     build:
       context: ./src
       dockerfile: deploy/Dockerfile.comfyui
-      args:
-        COMFYUI_BASE: ${COMFYUI_BASE:-docker.io/kyuz0/amd-strix-halo-comfyui@sha256:384aa1fecef6a841832e0d5552949977330308d8c25e212a94f5e8dfcc061cae}
     restart: unless-stopped
     # --preview-method auto emits b_preview frames over /ws during sampling, which
     # the live-generation pipeline relays to the chat as a progressive preview

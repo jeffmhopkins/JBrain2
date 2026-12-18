@@ -40,9 +40,9 @@ def test_compose_builds_the_patched_image_on_the_same_base() -> None:
     svc = _comfyui_service()
     assert "image: jbrain2-comfyui:local" in svc
     assert "dockerfile: deploy/Dockerfile.comfyui" in svc
-    # A floating tag here would let the base move under a runtime built for another ROCm.
-    m = re.search(r"COMFYUI_BASE: \$\{COMFYUI_BASE:-(\S+)\}", svc)
-    assert m and m.group(1) == _arg("COMFYUI_BASE")
+    # The base is the Dockerfile's alone: an override here could move it under a runtime
+    # built for another ROCm.
+    assert "COMFYUI_BASE" not in svc
     # ROCm still needs both device nodes and the gfx override.
     assert "/dev/kfd:/dev/kfd" in svc and "/dev/dri:/dev/dri" in svc
     assert 'HSA_OVERRIDE_GFX_VERSION: "11.5.1"' in svc
@@ -77,7 +77,8 @@ def test_update_builds_it_only_when_image_generation_is_on() -> None:
     text = _UPDATE.read_text()
     m = re.search(
         r"if grep -q '\^COMFYUI_ENABLED=true' \.env; then\n"
-        r"  if docker compose --profile comfyui build comfyui; then\n"
+        r"  if run_bounded \"\$COMFYUI_BUILD_TIMEOUT_S\" "
+        r"docker compose --profile comfyui build comfyui; then\n"
         r"    docker compose --profile comfyui up -d --no-start comfyui",
         text,
     )
