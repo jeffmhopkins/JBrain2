@@ -24,15 +24,19 @@ else
     cmakeFlags = old.cmakeFlags ++ [ "-DGUFO_EXTENSIONS=${extensions}" ];
     # Upstream's check greps for "Extension selection: discovery" and for the DeepSeek
     # extension's licence file; an explicit list reports "explicit" and ships neither.
-    # Everything else it checks is kept.
+    # Everything else it checks is kept. Each output goes to a file before it is read: the
+    # phase runs under pipefail, so `--version | head -n 1 | grep -q` failed the build with
+    # SIGPIPE (141) when grep or head closed the pipe before gufo finished writing.
     installCheckPhase = ''
       runHook preInstallCheck
-      $out/bin/gufo --version | head -n 1 | grep -q '^gufo version '
-      $out/bin/gufo --version | grep -Fx "Extension selection: explicit"
+      $out/bin/gufo --version > version.txt
+      case "$(head -n 1 version.txt)" in "gufo version "*) ;; *) echo "unexpected: $(head -n 1 version.txt)" >&2; exit 1 ;; esac
+      grep -Fx "Extension selection: explicit" version.txt
       $out/bin/gufo diagnose --section extensions --json > extensions.json
       grep -Fq '"qwen4_35b_a3b"' extensions.json
       $out/bin/gufo --help >/dev/null
-      $out/bin/gufo-server --version | head -n 1 | grep -q '^gufo version '
+      $out/bin/gufo-server --version > server-version.txt
+      case "$(head -n 1 server-version.txt)" in "gufo version "*) ;; *) echo "unexpected: $(head -n 1 server-version.txt)" >&2; exit 1 ;; esac
       $out/bin/gufo-server --help >/dev/null
       test ! -e $out/bin/gufo-kernel-bench
       test -f $out/share/licenses/gufo/LICENSE

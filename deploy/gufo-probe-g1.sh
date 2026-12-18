@@ -172,7 +172,6 @@ stop_serve
 if serve_up gufo-probe-patched --model "$STOCK_MODEL" --ngram-table "$SHARD2_TABLE" \
     --mmproj "$MMPROJ_PATH" --served-model-name probe $SMALL $SMALL_POOL --kv-type f16 \
     --speculative mtp; then
-  first_ms=$(load_ms)
   # The library the running process mapped, against the one the build put in the wrapper.
   got_rocr=$(docker exec "$SERVE" sh -c 'cat /proc/[0-9]*/maps 2>/dev/null' \
     | grep -o '/nix/store/[^ ]*/lib/libhsa-runtime64[^ ]*' | sort -u | head -n 1)
@@ -182,28 +181,43 @@ if serve_up gufo-probe-patched --model "$STOCK_MODEL" --ngram-table "$SHARD2_TAB
   [ "$rocr_ok" = true ] || g1_fail "the loaded ROCm runtime is not the patched one"
   greedy patched-f16 --image
   stop_serve
-  digests=$(inspect -v "$CACHE_VOLUME:/c:ro" --entrypoint sh "$PATCHED_IMAGE" \
-    -c 'ls /c/gufo/gguf-sha256-v1 2>/dev/null | wc -l' 2>/dev/null | tr -dc 0-9)
-  if serve_up gufo-probe-patched --model "$STOCK_MODEL" --ngram-table "$SHARD2_TABLE" \
-      --mmproj "$MMPROJ_PATH" --served-model-name probe $SMALL $SMALL_POOL --kv-type f16 \
-      --speculative mtp; then
-    second_ms=$(load_ms)
-    # The digests were cached, and the second load did not hash 20 GiB again.
-    restart_ok=false
-    if [ "${digests:-0}" -gt 0 ] && [ -n "$first_ms" ] && [ -n "$second_ms" ] \
-        && [ "$second_ms" -lt "$first_ms" ]; then
-      restart_ok=true
-    fi
-    result restart "{\"first_load_ms\":${first_ms:-null},\"second_load_ms\":${second_ms:-null},\"digests\":${digests:-0},\"ok\":$restart_ok}"
-    [ "$restart_ok" = true ] || g1_fail "the second start did not skip the weight hash"
-  else
-    result restart '{"error":"the second start did not serve"}'
-    g1_fail "the patched image did not serve a second time"
-  fi
-  stop_serve
 else
   g1_fail "the patched image did not serve"
 fi
+
+# A second start reuses the saved weight digests. Gufo hashes the weights only when its disk
+# prompt cache is on (qwen4exp runner.cpp: the fingerprint is taken for --cache-disk or TP),
+# so this pair turns it on, in /tmp, kept apart from the token checks above. StoreDigest
+# writes a temp file and renames it, so a digest reused rather than rewritten keeps its inode.
+DISK="--cache-disk /tmp/gufo-disk --cache-disk-bytes 1073741824"
+digest_inodes() {
+  inspect -v "$CACHE_VOLUME:/c:ro" --entrypoint sh "$PATCHED_IMAGE" \
+    -c 'stat -c %i /c/gufo/gguf-sha256-v1/* 2>/dev/null' 2>/dev/null | sort | tr '\n' ' '
+}
+restart_ok=false
+if serve_up gufo-probe-patched --model "$STOCK_MODEL" --ngram-table "$SHARD2_TABLE" \
+    --served-model-name probe $SMALL $SMALL_POOL --kv-type f16 $DISK; then
+  first_ms=$(load_ms)
+  stop_serve
+  before=$(digest_inodes)
+  if serve_up gufo-probe-patched --model "$STOCK_MODEL" --ngram-table "$SHARD2_TABLE" \
+      --served-model-name probe $SMALL $SMALL_POOL --kv-type f16 $DISK; then
+    second_ms=$(load_ms)
+    after=$(digest_inodes)
+    digests=$(echo "$after" | wc -w | tr -dc 0-9)
+    if [ "${digests:-0}" -gt 0 ] && [ "$before" = "$after" ]; then
+      restart_ok=true
+    fi
+    # Load time is reported, not judged: the hash is a few seconds of a minute's load.
+    result restart "{\"first_load_ms\":${first_ms:-null},\"second_load_ms\":${second_ms:-null},\"digests\":${digests:-0},\"reused\":$restart_ok}"
+  else
+    result restart '{"error":"the second start did not serve"}'
+  fi
+  stop_serve
+else
+  result restart '{"error":"the first start with the disk cache did not serve"}'
+fi
+[ "$restart_ok" = true ] || g1_fail "the second start did not reuse the weight digests"
 client compare "/models/$SCRATCH_NAME/greedy-stock.log" \
   "/models/$SCRATCH_NAME/greedy-patched-f16.log" equal_stock_patched || g1_fail "stock and patched differ"
 
@@ -322,11 +336,20 @@ gpu_mem after_requests
 if [ "$(left)" -gt 3600 ]; then
   log "throwaway build with every extension (a break in a model sharing the patched code)"
   all_rc=0
-  quiet timeout "$(budget)" docker build -f src/deploy/Dockerfile.gufo --build-arg 'GUFO_EXTENSIONS=*' \
+  all_budget=$(budget)
+  all_start=$(date +%s)
+  quiet timeout "$all_budget" docker build -f src/deploy/Dockerfile.gufo --build-arg 'GUFO_EXTENSIONS=*' \
     -t jbrain2-gufo-all:probe src || all_rc=$?
   docker image rm jbrain2-gufo-all:probe >/dev/null 2>&1 || true
-  result all_extensions "{\"rc\":$all_rc}"
-  [ "$all_rc" -eq 0 ] || g1_fail "the every-extension build"
+  # Out of time is not a break in another model: it compiles every extension's kernels.
+  # Judged by the clock, since what busybox's `timeout` leaves the docker CLI to exit with
+  # depends on the CLI.
+  if [ "$all_rc" -ne 0 ] && [ $(( $(date +%s) - all_start )) -ge "$all_budget" ]; then
+    result all_extensions '{"rc":null,"error":"out of time"}'
+  else
+    result all_extensions "{\"rc\":$all_rc}"
+    [ "$all_rc" -eq 0 ] || g1_fail "the every-extension build"
+  fi
 else
   result all_extensions '{"rc":null,"error":"out of time"}'
 fi

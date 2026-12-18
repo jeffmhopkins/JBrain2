@@ -126,7 +126,8 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*; \
     # A fixed uid that owns nothing on the host. Compose adds the video and render groups for
     # /dev/kfd and /dev/dri. Gufo ignores a digest cache that is not owner-only, and without
-    # one it hashes every weight file in full on each start, so the cache home is 0700.
+    # one it hashes every weight file in full on each start that fingerprints them (any with
+    # the disk prompt cache on, G4), so the cache home is 0700.
     useradd --uid 10001 --create-home --home-dir /home/gufo --shell /usr/sbin/nologin gufo; \
     install -d -m 0700 -o gufo -g gufo /home/gufo/.cache
 COPY --from=build /out/nix /nix
