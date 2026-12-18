@@ -1,14 +1,9 @@
-import { act, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 
 import { LiveLine, addedSince } from "./vitalsCalls";
 
 describe("what a running call is writing", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
   it("finds the new writing past the old line's end, wherever the window slid to", () => {
     const old = "the torchlight gutters as the water rises";
     expect(addedSince(old, `${old} past your knees`)).toBe(" past your knees".length);
@@ -19,39 +14,21 @@ describe("what a running call is writing", () => {
     expect(addedSince(old, "nothing in common here at all")).toBe(29);
   });
 
-  it("mounts whole, then types out what arrives between reads", () => {
-    vi.useFakeTimers();
+  // The fade itself (and how a read's words ripple across the wait) is streamFade.test.tsx's.
+  it("shows each read whole as it arrives, nothing held back", () => {
     const { rerender } = render(<LiveLine text="Let me look" />);
     expect(screen.getByText("Let me look")).toBeInTheDocument();
-
     rerender(<LiveLine text="Let me look at the logs" />);
-    expect(screen.queryByText("Let me look at the logs")).not.toBeInTheDocument();
-    act(() => {
-      vi.advanceTimersByTime(2000);
-    });
     expect(screen.getByText("Let me look at the logs")).toBeInTheDocument();
   });
 
-  it("keeps typing what is left when more arrives mid-line", () => {
-    vi.useFakeTimers();
-    const { rerender } = render(<LiveLine text="Let me look" />);
-    rerender(<LiveLine text="Let me look at the gateway" />);
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-    rerender(<LiveLine text="Let me look at the gateway logs now" />);
-    // Not the whole line at once: the earlier stretch is still being typed.
-    expect(screen.queryByText("Let me look at the gateway logs now")).not.toBeInTheDocument();
-    act(() => {
-      vi.advanceTimersByTime(4000);
-    });
-    expect(screen.getByText("Let me look at the gateway logs now")).toBeInTheDocument();
-  });
-
-  it("shows new writing at once when motion is reduced", () => {
-    vi.stubGlobal("matchMedia", () => ({ matches: true }));
-    const { rerender } = render(<LiveLine text="Let me look" />);
-    rerender(<LiveLine text="Let me look at the logs" />);
-    expect(screen.getByText("Let me look at the logs")).toBeInTheDocument();
+  it("keeps a reply's paragraph breaks in the four-line view and flattens them on the list", () => {
+    const text = "First line.\n\n\nSecond   line.";
+    render(<LiveLine text={text} />);
+    expect(screen.getByText("First line. Second line.")).toBeInTheDocument();
+    const { container } = render(<LiveLine text={text} lines={4} />);
+    expect(container.querySelector(".vc-live-lines")?.textContent).toBe(
+      "First line.\n\nSecond line.",
+    );
   });
 });

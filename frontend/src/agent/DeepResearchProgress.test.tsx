@@ -1,6 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
-import { setTokenRate } from "../tokenRate";
+import { describe, expect, it } from "vitest";
 import { DeepResearchProgress } from "./FullBrainSurface";
 import type { ToolActivity } from "./transcript";
 
@@ -9,8 +8,7 @@ function tool(progress: NonNullable<ToolActivity["progress"]>): ToolActivity {
 }
 
 describe("DeepResearchProgress", () => {
-  // These check what renders; the reveal pacing itself is covered by usePacedText's tests.
-  beforeEach(() => setTokenRate(0));
+  // These check what renders; the fade itself is covered by streamFade.test.ts.
 
   it("renders the full pipeline checklist with prior steps done and the active one live", () => {
     const { container } = render(

@@ -12,8 +12,8 @@ const ANCHOR = 80;
 // The tail is a suffix of the stream, so where it overlaps `prev` its whole start must equal the
 // end of `prev`, not just the anchor. Checking the full overlap keeps repetitive thinking (the same
 // line said twice) from matching a later copy of the anchor and dropping the text between. The
-// rebuilt stream is never trimmed from the front: the paced reveal needs it append-only, and it is
-// freed when the live tool unmounts.
+// rebuilt stream is never trimmed from the front: its length is the fade's running count, and it
+// is freed when the live tool unmounts.
 export function stitchTail(prev: string, tail: string): string {
   if (!prev || !tail) return tail || prev;
   if (tail.startsWith(prev)) return tail;

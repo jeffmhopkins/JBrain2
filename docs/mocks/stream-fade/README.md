@@ -1,6 +1,6 @@
 # GUI gate: fade-in for fast streaming text
 
-> **Status:** Plan · **Last verified:** 2026-12-18 — Three mocks for one fade-in effect that every streaming surface on the box shares, replacing today's three typewriter reveals (owner 2026-12-18: "a fade in effect that can handle the speed and still be realtime … the existing ones on box are no good and should be scrapped … refactored to a single show effect for all streaming text"). Awaiting the owner's pick.
+> **Status:** Plan · **Last verified:** 2026-12-18 — **Decided 2026-12-18: A, word fade** (`a-word-fade.html`) is the binding spec, built as `frontend/src/streamFade.ts` (DESIGN.md "Motion"); B and C are kept as the rivals. Three mocks for one fade-in effect that every streaming surface on the box shares, replacing today's three typewriter reveals (owner 2026-12-18: "a fade in effect that can handle the speed and still be realtime … the existing ones on box are no good and should be scrapped … refactored to a single show effect for all streaming text").
 
 Each mock streams a fake Gufo turn (thinking trace, then answer) into a dark and a light phone,
 plus the Vitals one-line ticker and a running call's four-line page, all driven by one shared
@@ -17,9 +17,9 @@ text node so a long answer never carries thousands of spans.
 | `b-soft-edge.html` | Whatever lands in one frame is one piece, faded over 400 ms with no stagger: a soft gradient at the writing edge. | Zero added delay and the fewest nodes (one per frame per surface). A 250 ms slice reads as one soft block rather than a ripple. |
 | `c-ink-settle.html` | Word fade plus a settle: each word arrives slightly blurred in the surface's accent and sharpens to the text color over 420 ms. | The most alive. The blur is the costly part: headless (no GPU) it fell to about 40 fps at 400 tok/s, so it needs a check on the phone. |
 
-## What it replaces
+## What it replaced
 
-Three separate reveals today, each with its own clock, all of them pacing (holding text back)
+Three separate reveals, each with its own clock, all of them pacing (holding text back)
 rather than fading:
 
 - `frontend/src/agent/usePacedText.ts` `usePacedText`: the chat answer and the deep-research
@@ -27,10 +27,11 @@ rather than fading:
 - `usePacedCount` in the same file: a tool call's draft window in the thinking trace.
 - `frontend/src/screens/vitalsCalls.tsx` `LiveLine`: the Vitals ticker and four-line page, a
   `setInterval` typer.
-- The thinking trace itself is not paced at all.
+- The thinking trace itself was not paced at all.
 
-The picked concept becomes one `StreamText`-style effect with a single animation clock that all
-of these register with, and the tokens/second setting goes away (a fade has no rate).
+All of them now use `useStreamFade`, which paints the fade with the CSS Custom Highlight API on
+one shared clock instead of per-word spans, so the renderer's DOM is untouched; the
+tokens/second setting is gone (a fade has no rate).
 
 ## Prior art
 

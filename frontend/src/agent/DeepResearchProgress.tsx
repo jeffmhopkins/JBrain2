@@ -10,10 +10,10 @@
 // engine's Gather/Read/Write), else the canonical pipeline eight — so the rail always matches the
 // engine actually running instead of showing pipeline stages a lean briefing never enters.
 import { type ReactNode, useEffect, useRef } from "react";
+import { useStreamFade } from "../streamFade";
 import { BrainGlyph } from "./glyphs";
 import { Markdown } from "./markdown";
 import type { ToolActivity } from "./transcript";
-import { usePacedText } from "./usePacedText";
 import { useStitchedTail, useTailWindow } from "./useStitchedTail";
 
 const DR_PHASES = [
@@ -47,14 +47,15 @@ export function DeepResearchProgress({
   // pipeline stages it never enters. Old runs (no `phases`) fall back, byte-unchanged.
   const phases = p?.phases ?? DR_PHASES;
   const step = p?.step ?? 0; // 1-based; 0 before the first phase event lands
-  // Both channels arrive in frames (a re-sent draft, a sliding thinking tail), so they are paced
-  // on the client to read like any other streamed text rather than a block at a time.
+  // Both channels arrive in frames (a re-sent draft, a sliding thinking tail); their new words
+  // fade in like any other streamed text (`streamFade.ts`), so a frame doesn't land as a block.
   const live = p !== undefined;
-  const preview = usePacedText(p?.preview ?? "", live);
+  const preview = p?.preview ?? "";
   // The writer's live "thinking" tail (the briefing engine streams it): shown as a collapsible
   // disclosure so a long think reads as the model working, not a frozen empty pane — but stays out
   // of the way of the briefing draft once it starts streaming.
-  const reasoning = useTailWindow(usePacedText(useStitchedTail(p?.reasoning ?? ""), live));
+  const stitched = useStitchedTail(p?.reasoning ?? "");
+  const reasoning = useTailWindow(stitched);
   // The stage whose slot the detail/fan/report hang under: the live ordinal, or Plan while
   // we wait for the first phase event (so a fan that spawned pre-phase still has a home).
   const active = step > 0 ? step : 1;
@@ -69,6 +70,8 @@ export function DeepResearchProgress({
   // The thinking box follows its stream the same way, with its own scrolled-up memory.
   const thinkRef = useRef<HTMLDivElement | null>(null);
   const thinkStick = useRef(true);
+  // The box shows a window of the stream's end, so the fade counts the whole stitched stream.
+  useStreamFade(thinkRef, live, reasoning, { total: stitched.length });
   // biome-ignore lint/correctness/useExhaustiveDependencies: `reasoning` is the scroll trigger
   useEffect(() => {
     const el = thinkRef.current;
@@ -120,7 +123,7 @@ export function DeepResearchProgress({
                   )}
                   {preview && (
                     <div className="fb-drp-report" ref={paneRef} onScroll={onScroll}>
-                      <Markdown text={preview} harmonyCitations />
+                      <Markdown text={preview} harmonyCitations streaming={live} />
                     </div>
                   )}
                 </div>

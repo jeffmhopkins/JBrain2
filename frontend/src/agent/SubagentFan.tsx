@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { useStreamFade } from "../streamFade";
 import { BrainGlyph } from "./glyphs";
 import { Markdown } from "./markdown";
 import type { SubagentFan as Fan, SubagentChild, SubagentTraceItem } from "./transcript";
@@ -35,6 +36,8 @@ function ChildTrace({
 }): ReactNode {
   const [open, setOpen] = useState(true);
   const ref = useRef<HTMLDivElement | null>(null);
+  // Re-opening the trace shows what is there whole; only what streams in after fades.
+  useStreamFade(ref, live && open, items, { fadeExisting: false });
   // Auto-collapse ONCE the moment the child starts answering: thinking is done, so the
   // trace folds and the answer streams below it. A ref (not a re-trigger) so a manual
   // re-open after that sticks.

@@ -21,6 +21,7 @@ import {
   api,
 } from "../api/client";
 import { useBackLayer } from "../backLayers";
+import { FadeIn, useFreshFrom } from "../components/FadeIn";
 import { Sheet } from "../components/Sheet";
 import { CheckIcon, ImageIcon, SpeakerIcon } from "../components/icons";
 import { useForeground } from "../visibility";
@@ -75,6 +76,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   useBackLayer(onClose);
   const [game, setGame] = useState<RpgGame | null>(null);
   const [entries, setEntries] = useState<RpgEntry[]>([]);
+  const freshFrom = useFreshFrom(entries.length);
   const [personas, setPersonas] = useState<RpgPersona[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -497,14 +499,16 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           {entries.map((e, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: the transcript is append-only, so an index is a line's identity
             <Fragment key={i}>
-              <Line
-                entry={e}
-                game={game}
-                personas={personas}
-                terms={terms}
-                taken={taken.has(i)}
-                showThinking={thinkingCfg?.show ?? false}
-              />
+              <FadeIn fresh={i >= freshFrom}>
+                <Line
+                  entry={e}
+                  game={game}
+                  personas={personas}
+                  terms={terms}
+                  taken={taken.has(i)}
+                  showThinking={thinkingCfg?.show ?? false}
+                />
+              </FadeIn>
               {pics?.pictures
                 // A picture of words the DM took back is not the story any more.
                 .filter((p) => p.at === i && !taken.has(i))
