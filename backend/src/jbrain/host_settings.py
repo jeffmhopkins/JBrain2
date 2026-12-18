@@ -23,6 +23,7 @@ arrangement `host_metrics` already relies on.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -147,11 +148,11 @@ _VRAM_CARVE_OUT_MAX_GIB = 4
 
 
 def _kernel_version(raw: str) -> tuple[int, int, int] | None:
-    head = raw.split("-", 1)[0].split(".")
-    if len(head) < 2 or not all(p.isdigit() for p in head[:3]):
+    # Leading digits only: "6.18.68-061868-generic", "6.18.68+", "6.12.43+deb13-amd64".
+    m = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", raw)
+    if not m:
         return None
-    major, minor = int(head[0]), int(head[1])
-    return major, minor, int(head[2]) if len(head) > 2 else 0
+    return int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
 
 
 def _kernel(proc: Path) -> HostSetting:
@@ -174,6 +175,7 @@ def _kernel(proc: Path) -> HostSetting:
             else "LACKS the GPU queue-eviction fixes: a render beside Gufo can hang the whole "
             "box (2026-12-18). Renders stay paused while Gufo serves."
         ),
+        # By version alone: a distro kernel that backported the fixes still reads as lacking.
         remedy="Install a fixed mainline kernel and reboot (a one-time host step).",
         needs_host=True,
     )
@@ -277,8 +279,10 @@ def check_host_settings(
             impact="Keeps the box out of swap, where every service ran for seven hours.",
         ),
     ]
-    # The GPU rows only where there is a GPU driver: a cloud-only box has none to check.
-    if (sys_path / "module" / "ttm").exists():
+    # The GPU rows only where KFD runs: ttm alone also loads for virtual GPUs (qxl, bochs) and
+    # other vendors, where an eviction-fix alarm would be false and train the owner to ignore
+    # this screen.
+    if (sys_path / "class" / "kfd" / "kfd").exists():
         checks.append(_kernel(proc))
         for device in _amdgpu_devices(sys_path)[:1]:
             checks.extend(c for c in (_mes_firmware(device), _vram_carve_out(device)) if c)

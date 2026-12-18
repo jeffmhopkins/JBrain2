@@ -124,6 +124,7 @@ def _gpu_host(
     proc, sys_path = _host(tmp_path, pages_limit=105 * _PAGES_PER_GIB)
     (proc / "sys" / "kernel").mkdir(parents=True)
     (proc / "sys" / "kernel" / "osrelease").write_text(osrelease + "\n")
+    (sys_path / "class" / "kfd" / "kfd").mkdir(parents=True)
     device = sys_path / "class" / "drm" / "card1" / "device"
     (device / "fw_version").mkdir(parents=True)
     (device / "mem_info_vram_total").write_text(f"{vram_gib << 30}\n")
@@ -141,7 +142,13 @@ def test_a_kernel_without_the_eviction_fixes_is_flagged(tmp_path: Path) -> None:
 
 
 def test_kernels_with_the_eviction_fixes_pass(tmp_path: Path) -> None:
-    for release in ("6.18.68-061868-generic", "7.3.8-070308-generic", "7.4.0-070400-generic"):
+    for release in (
+        "6.18.68-061868-generic",
+        "6.18.70+",
+        "7.3.8-070308-generic",
+        "7.4.0-rc3",
+        "7.4.0-070400-generic",
+    ):
         sub = tmp_path / release
         sub.mkdir()
         assert _gpu_host(sub, osrelease=release)["kernel"].ok, release
@@ -173,3 +180,9 @@ def test_a_large_bios_carve_out_is_flagged(tmp_path: Path) -> None:
 def test_a_box_without_a_gpu_gets_no_gpu_rows(tmp_path: Path) -> None:
     keys = set(_by_key(tmp_path, pages_limit=None))
     assert not {"kernel", "gpu.mes_firmware", "gpu.bios_carve_out"} & keys
+
+
+def test_ttm_without_kfd_gets_no_gpu_rows(tmp_path: Path) -> None:
+    """ttm also loads for virtual GPUs (qxl, bochs): no KFD, no eviction-fix alarm."""
+    keys = set(_by_key(tmp_path, pages_limit=105 * _PAGES_PER_GIB))
+    assert "ttm.pages_limit" in keys and "kernel" not in keys
