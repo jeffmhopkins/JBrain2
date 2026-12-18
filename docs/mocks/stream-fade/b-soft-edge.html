@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B · Soft edge</title>
+<link rel="stylesheet" href="../../../frontend/src/styles/tokens.css"><link rel="stylesheet" href="frame.css">
+<style>
+.sf { animation-name: sf-in; animation-timing-function: linear; animation-fill-mode: both; }
+@keyframes sf-in { from { opacity: .08; } }
+@media (prefers-reduced-motion: reduce) { .sf { animation: none !important; } }
+</style>
+<script>window.SF = { unit: "frame", durMs: 400, spreadMs: 0 };</script><script src="stream.js"></script></head>
+<body><p class="title">B · Soft edge</p><p class="sub">No words at all: whatever lands in one screen frame is one piece, faded over 400 ms with no stagger and no delay. At speed, the last few hundred milliseconds of text form a soft gradient at the writing edge that moves with the stream, like ink drying. Never adds a millisecond before text shows, and the cheapest at 400 tok/s (at most one new node a frame per surface). With 250 ms slices it shows each slice as one soft block.</p>
+<div class="ctl" id="ctl"></div><div class="hud" id="hud"></div><div class="row" id="row"></div></body></html>
