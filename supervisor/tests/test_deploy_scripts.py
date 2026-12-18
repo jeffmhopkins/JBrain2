@@ -3831,3 +3831,185 @@ def test_a_rebuild_with_two_engines_up_brings_back_only_the_selected_one(
     assert _idx(calls, f"up -d --no-build {back}") > build
     started = [c for c in calls if "up -d --no-build" in c]
     assert len(started) == 1, started
+
+
+# --- the downloader, run for real against a fake `hf` (GUFO_ENGINE_PLAN G2) ---------
+
+
+def _downloader_program() -> str:
+    text = (DEPLOY / "download-local-weights.sh").read_text()
+    start = text.index("<<'\"'\"'PY'\"'\"'\n") + len("<<'\"'\"'PY'\"'\"'\n")
+    return text[start : text.index("\nPY\n", start)].replace("'\"'\"'", "'")
+
+
+def test_the_downloader_program_carries_no_bare_quote() -> None:
+    # The program sits inside a single-quoted `bash -c '...'`: one apostrophe in a
+    # comment ends that string and the whole download fails to parse.
+    text = (DEPLOY / "download-local-weights.sh").read_text()
+    start = text.index("bash -c '")
+    body = text[start + len("bash -c '") : text.index("\nPY\n", start)]
+    assert "'" not in body.replace("'\"'\"'", "")
+
+
+_REPO_FILES = [
+    "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+    "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",
+    "mmproj-BF16.gguf",
+    "engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file",
+]
+
+
+def _run_downloader(
+    tmp_path: Path, manifest: list[dict[str, str]]
+) -> tuple[subprocess.CompletedProcess[str], list[list[str]]]:
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    calls = tmp_path / "hf.log"
+    (bindir / "hf").write_text(
+        f"#!{sys.executable}\n"
+        "import fnmatch, json, os, sys\n"
+        "a = sys.argv[1:]\n"
+        f"open({str(calls)!r}, 'a').write(json.dumps(a) + '\\n')\n"
+        "dest = a[a.index('--local-dir') + 1]\n"
+        "incs = [a[i + 1] for i, x in enumerate(a) if x == '--include']\n"
+        "for f in json.loads(os.environ['REPO_FILES']):\n"
+        "    if any(fnmatch.fnmatch(f, g) for g in incs):\n"
+        "        p = os.path.join(dest, f)\n"
+        "        os.makedirs(os.path.dirname(p), exist_ok=True)\n"
+        "        open(p, 'w').write(f)\n"
+    )
+    (bindir / "hf").chmod(0o755)
+    hub = tmp_path / "pylib" / "huggingface_hub"
+    hub.mkdir(parents=True, exist_ok=True)
+    (hub / "__init__.py").write_text("__version__ = 'fake'\n")
+    root = tmp_path / "models"
+    root.mkdir(exist_ok=True)
+    proc = subprocess.run(
+        [sys.executable, "-c", _downloader_program()],
+        env={
+            **os.environ,
+            "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
+            "PYTHONPATH": str(tmp_path / "pylib"),
+            "MANIFEST": json.dumps(manifest),
+            "MODELS_ROOT": str(root),
+            "REPO_FILES": json.dumps(_REPO_FILES),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    logged = calls.read_text().splitlines() if calls.exists() else []
+    return proc, [json.loads(ln) for ln in logged]
+
+
+_BASE = {
+    "id": "q8e",
+    "hf_repo": "unsloth/Qwen4",
+    "gguf_include": "*UD-Q4_K_XL*-00001-of-00002.gguf",
+    "ple_include": "engram/*Q8_0*",
+    "mmproj_include": "mmproj-BF16.gguf",
+    "weights_from": "",
+}
+_LINKED = {
+    "id": "q8e-gufo",
+    "hf_repo": "unsloth/Qwen4",
+    "gguf_include": "*UD-Q4_K_XL*-00002-of-00002.gguf",
+    "ple_include": "",
+    "mmproj_include": "mmproj-BF16.gguf",
+    "weights_from": "q8e",
+}
+
+
+def test_a_linked_install_holds_its_own_shard_a_relative_link_and_a_tucked_projector(
+    tmp_path: Path,
+) -> None:
+    # The linked entry is listed first: the base still downloads before it.
+    proc, calls = _run_downloader(tmp_path, [_LINKED, _BASE])
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    own = tmp_path / "models" / "q8e-gufo"
+    shard1 = own / "UD-Q4_K_XL" / "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
+    assert shard1.is_symlink()
+    assert os.readlink(shard1) == os.path.join(
+        "..", "..", "q8e", "UD-Q4_K_XL", shard1.name
+    )
+    assert shard1.read_text().endswith("00001-of-00002.gguf"), "the link resolves"
+    assert (own / "UD-Q4_K_XL" / shard1.name.replace("00001", "00002")).is_file()
+    # The projector only in `mmproj/`: Gufo loads one it finds beside the shard or
+    # above it.
+    assert (own / "mmproj" / "mmproj-BF16.gguf").is_file()
+    assert not (own / "mmproj-BF16.gguf").exists()
+    assert not (own / "UD-Q4_K_XL" / "mmproj-BF16.gguf").exists()
+    assert not (own / "engram").exists(), "the engram is read from the base folder"
+    # The base first; the linked entry asks only for its own files.
+    assert calls[0][calls[0].index("--local-dir") + 1].endswith("/q8e")
+    own_calls = [c for c in calls if "/q8e-gufo" in c[c.index("--local-dir") + 1]]
+    includes = [
+        c[i + 1] for c in own_calls for i, x in enumerate(c) if x == "--include"
+    ]
+    assert sorted(includes) == sorted([_LINKED["gguf_include"], "mmproj-BF16.gguf"])
+
+
+def test_a_second_run_leaves_the_link_alone(tmp_path: Path) -> None:
+    proc, _ = _run_downloader(tmp_path, [_BASE, _LINKED])
+    assert proc.returncode == 0
+    shard1 = (
+        tmp_path
+        / "models"
+        / "q8e-gufo"
+        / "UD-Q4_K_XL"
+        / "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
+    )
+    before = shard1.lstat().st_ino
+    proc, _ = _run_downloader(tmp_path, [_LINKED])
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert shard1.is_symlink()
+    assert shard1.lstat().st_ino == before
+
+
+def test_a_dangling_link_is_redone(tmp_path: Path) -> None:
+    # A link left pointing at nothing (the base pruned after a failed install) would
+    # otherwise be kept forever while the engine treats the shard as missing.
+    proc, _ = _run_downloader(tmp_path, [_BASE, _LINKED])
+    assert proc.returncode == 0
+    shard1 = (
+        tmp_path
+        / "models"
+        / "q8e-gufo"
+        / "UD-Q4_K_XL"
+        / "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"
+    )
+    shard1.unlink()
+    shard1.symlink_to("../../nowhere/missing.gguf")
+    proc, _ = _run_downloader(tmp_path, [_LINKED])
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert shard1.is_symlink() and shard1.exists()
+
+
+def test_the_sync_sweeps_a_linked_entry_s_projector_partials() -> None:
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    assert '"$PWD"/local-models/*/mmproj/.cache; do' in text
+
+
+def test_a_linked_install_without_its_base_fails_loudly(tmp_path: Path) -> None:
+    proc, _ = _run_downloader(tmp_path, [_LINKED])
+    assert proc.returncode != 0
+    assert "MODEL q8e-gufo FAILED: its base q8e has no" in proc.stdout
+
+
+def test_the_sync_adds_each_linked_entry_s_base_after_the_subtraction() -> None:
+    # Added after the uninstall set is subtracted, so a base queued for removal still
+    # stays (and is kept from the prune) while an entry that serves its files is in.
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    subtract = text.index('grep -vxF -f "$remove_file"')
+    expand = text.index("jbrain.llm.local_catalog --with-bases $ids")
+    assert (
+        subtract
+        < expand
+        < text.index('manifest="$(catalog -m jbrain.llm.local_catalog')
+    )
+    assert expand < text.index('KEEP="$ids" sh src/deploy/prune-local-weights.sh')
+
+
+def test_the_sync_disk_check_counts_only_what_a_linked_entry_downloads() -> None:
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    assert 'm.get("own_size_gb") or m.get("size_gb")' in text

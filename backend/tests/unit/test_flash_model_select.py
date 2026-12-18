@@ -91,7 +91,9 @@ def test_the_manifest_carries_the_revision_and_the_download_pins_it() -> None:
     assert q4 is not None
     assert asdict(q4)["hf_revision"] == q4.hf_revision
     script = (_REPO / "deploy" / "download-local-weights.sh").read_text()
-    assert 'args += ["--revision", m["hf_revision"]]' in script
+    assert 'args += ["--revision", revision]' in script
+    calls = [ln for ln in script.splitlines() if ln.strip().startswith("_download(")]
+    assert calls and all(ln.rstrip().endswith('m.get("hf_revision"))') for ln in calls)
 
 
 def test_qwen4_grafts_the_mtp_update_onto_the_first_release() -> None:

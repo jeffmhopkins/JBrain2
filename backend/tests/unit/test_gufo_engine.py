@@ -7,6 +7,8 @@ checked to follow the owner's K/V type.
 """
 
 import os
+import runpy
+import sys
 from collections.abc import Iterator
 from dataclasses import asdict
 from pathlib import Path
@@ -19,6 +21,12 @@ from jbrain.llm import launch_flags, llama_swap_config, local_catalog, local_wei
 _GOLDEN = Path(__file__).parent / "fixtures" / "llama_swap_gufo.golden.yaml"
 _SHARD = "Qwen4-35B-A3B-UD-Q4_K_XL-{n}-of-00002.gguf"
 _ENGRAM = "Qwen4-35B-A3B-engram-Q8_0.gguf_file"
+
+
+def _q8e() -> local_catalog.LocalModel:
+    model = local_catalog.get("qwen4-35b-a3b-q8e")
+    assert model is not None
+    return model
 
 
 def _gufo() -> local_catalog.LocalModel:
@@ -353,3 +361,46 @@ def test_the_launch_line_keeps_no_disk_prompt_cache(tmp_path: Path) -> None:
     text = llama_swap_config.render(_manifest(), str(tmp_path), engine=engines.GUFO)
     assert "--cache-ram-bytes" in text
     assert "--cache-disk" not in text
+
+
+# --- the linked install (GUFO_ENGINE_PLAN G2 "Weights") -----------------------------------
+
+
+def test_installing_the_entry_installs_its_base_first() -> None:
+    gid = local_catalog.GUFO_QWEN4_ID
+    assert local_catalog.with_bases([gid]) == ["qwen4-35b-a3b-q8e", gid]
+    assert local_catalog.with_bases(["qwen4-35b-a3b-q8e", gid, "x"]) == [
+        "qwen4-35b-a3b-q8e",
+        gid,
+        "x",
+    ]
+    assert local_catalog.with_bases(["gpt-oss-120b"]) == ["gpt-oss-120b"]
+
+
+def test_the_catalog_cli_prints_the_roster_with_its_bases(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    argv = sys.argv
+    sys.argv = ["local_catalog", "--with-bases", local_catalog.GUFO_QWEN4_ID]
+    try:
+        runpy.run_module("jbrain.llm.local_catalog", run_name="__main__")
+    finally:
+        sys.argv = argv
+    assert capsys.readouterr().out.split() == ["qwen4-35b-a3b-q8e", local_catalog.GUFO_QWEN4_ID]
+
+
+def test_the_entry_downloads_only_shard_two_and_the_projector() -> None:
+    gufo = _gufo()
+    assert local_catalog.own_size_gb(gufo) == pytest.approx(10.73 + 0.84, abs=0.01)
+    assert local_catalog.own_size_gb(_q8e()) == _q8e().size_gb
+
+
+def test_the_progress_bytes_skip_the_link_to_the_base(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _lay_down(tmp_path)
+    monkeypatch.setattr(local_weights, "_BYTES_PER_GIB", 1000)
+    # Shard 2 (2000 B) and the projector (1000 B), never the linked shard 1 (3000 B).
+    assert local_weights.dir_size_gb(str(tmp_path), local_catalog.GUFO_QWEN4_ID) == 3.0
+    # The base's own folder counts its real files as before.
+    assert local_weights.dir_size_gb(str(tmp_path), "qwen4-35b-a3b-q8e") == 8.0

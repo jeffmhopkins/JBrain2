@@ -456,7 +456,10 @@ prompt cache is left off for now: it would persist every cached prompt, firewall
 knowledge-base chats included, past the rule `kv_conversation.cache_allowed` holds the standard
 engine's disk cache to, so G4 brings it back only with a per-request "do not persist" that rule
 drives (the RAM cache stays on). Uninstalling Gufo drops its image and its `gufo_cache` volume.
-Still to come: the weights sync and layout, page
+The weights sync and layout landed next: the gufo entry downloads only its own shard 2 and
+projector, links q8e's shard 1 and engram in by relative symlink, installs q8e first when it is
+missing (the disk check and the PWA's progress count only what the entry downloads itself,
+`own_size_gb`), and keeps q8e from the prune while the entry is installed. Still to come: the page
 cache keep rule, `/ready` load probe, the remaining two-engine readers, `fail_smoke`, the
 pinned-request count, the PWA selector and the docs it names. One deliberate narrowing: the
 Gufo engine has one entry, so it has no selected-model setting yet (`local_catalog.gufo_model`

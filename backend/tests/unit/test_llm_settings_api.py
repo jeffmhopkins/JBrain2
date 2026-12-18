@@ -1130,6 +1130,13 @@ def test_install_download_progress_climbs_with_on_disk_bytes(tmp_path: Any) -> N
     assert by_id["nemotron-3.5-lightning-30b"]["download_gb"] == 1.5
     # A model with nothing on disk reports null, not 0 — the drawer shows "queued".
     assert by_id["glm-4.5-air"]["download_gb"] is None
+    # The bar's denominator: the catalog size, except for a linked entry's own files.
+    assert (
+        by_id["nemotron-3.5-lightning-30b"]["own_size_gb"]
+        == (by_id["nemotron-3.5-lightning-30b"]["size_gb"])
+    )
+    gufo = by_id["qwen4-35b-a3b-q8e-gufo"]
+    assert gufo["own_size_gb"] < gufo["size_gb"]
 
 
 def test_uninstall_queues_a_provisioned_model() -> None:
@@ -1146,6 +1153,35 @@ def test_uninstall_queues_a_provisioned_model() -> None:
     # Queuing again is idempotent (no duplicate).
     c.post("/api/settings/llm/local-models/gpt-oss-120b/uninstall")
     assert store.values["llm_local_remove_requested"] == ["gpt-oss-120b"]
+
+
+def test_uninstall_of_a_base_is_refused_while_its_linked_entry_stays() -> None:
+    # The sync would keep q8e for the Gufo entry anyway; accepting the uninstall would be a
+    # queued removal that silently never happens.
+    gufo, base = "qwen4-35b-a3b-q8e-gufo", "qwen4-35b-a3b-q8e"
+    c, store = _authed_client(_cloud_settings(local_llm_enabled=True, local_models=[base, gufo]))
+    resp = c.post(f"/api/settings/llm/local-models/{base}/uninstall")
+    assert resp.status_code == 409
+    assert gufo in resp.json()["detail"]
+    assert store.values.get("llm_local_remove_requested", []) == []
+    # Once the Gufo entry is itself queued for removal, the base can go with it.
+    assert c.post(f"/api/settings/llm/local-models/{gufo}/uninstall").status_code == 200
+    assert c.post(f"/api/settings/llm/local-models/{base}/uninstall").status_code == 200
+    # Cancelling the Gufo entry's removal keeps its base too.
+    c.delete(f"/api/settings/llm/local-models/{gufo}/uninstall")
+    assert store.values["llm_local_remove_requested"] == []
+
+
+def test_install_of_a_linked_entry_cancels_its_base_s_removal(tmp_path: Any) -> None:
+    gufo, base = "qwen4-35b-a3b-q8e-gufo", "qwen4-35b-a3b-q8e"
+    settings = _cloud_settings(
+        local_llm_enabled=True, local_models=[base], local_models_dir=str(tmp_path)
+    )
+    c, store = _authed_client(settings)
+    assert c.post(f"/api/settings/llm/local-models/{base}/uninstall").status_code == 200
+    resp = c.post(f"/api/settings/llm/local-models/{gufo}/install")
+    assert resp.status_code == 200, resp.text
+    assert store.values["llm_local_remove_requested"] == []
 
 
 def test_uninstall_404_unknown_and_409_unprovisioned_or_hosting_off() -> None:

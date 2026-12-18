@@ -115,11 +115,17 @@ def dir_size_gb(models_dir: str, model_id: str) -> float | None:
     if not os.path.isdir(root):
         return None
     total = 0
+    real_root = os.path.realpath(root)
     for dirpath, _dirs, files in os.walk(root):
         for name in files:
+            path = os.path.join(dirpath, name)
+            # A link out of the folder (a `weights_from` entry's shard 1, which is its base's
+            # file) is not this install's download.
+            if os.path.islink(path) and not os.path.realpath(path).startswith(real_root + os.sep):
+                continue
             # A file vanishing mid-walk (a shard being renamed out of .cache) is fine.
             with contextlib.suppress(OSError):
-                total += os.path.getsize(os.path.join(dirpath, name))
+                total += os.path.getsize(path)
     return round(total / _BYTES_PER_GIB, 1)
 
 
