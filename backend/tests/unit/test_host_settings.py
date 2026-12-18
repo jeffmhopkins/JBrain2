@@ -115,3 +115,74 @@ def test_an_unreadable_host_reports_unknown_rather_than_healthy(tmp_path: Path) 
     checks = {c.key: c for c in check_host_settings(empty, empty / "sys")}
     assert checks["vm.swappiness"].current == "unknown"
     assert checks["vm.swappiness"].ok is False
+
+
+def _gpu_host(
+    tmp_path: Path, *, osrelease: str, mes: str | None = "0x00000080", vram_gib: int = 2
+) -> dict:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    proc, sys_path = _host(tmp_path, pages_limit=105 * _PAGES_PER_GIB)
+    (proc / "sys" / "kernel").mkdir(parents=True)
+    (proc / "sys" / "kernel" / "osrelease").write_text(osrelease + "\n")
+    (sys_path / "class" / "kfd" / "kfd").mkdir(parents=True)
+    device = sys_path / "class" / "drm" / "card1" / "device"
+    (device / "fw_version").mkdir(parents=True)
+    (device / "mem_info_vram_total").write_text(f"{vram_gib << 30}\n")
+    if mes is not None:
+        (device / "fw_version" / "mes_fw_version").write_text(mes + "\n")
+    return {c.key: c for c in check_host_settings(proc, sys_path)}
+
+
+def test_a_kernel_without_the_eviction_fixes_is_flagged(tmp_path: Path) -> None:
+    """The box's last recorded kernel (6.18.35) predates the KFD eviction fixes that two ROCm
+    processes need to share the GPU: it must not read as fine."""
+    kernel = _gpu_host(tmp_path, osrelease="6.18.35-061835-generic")["kernel"]
+    assert kernel.ok is False and kernel.needs_host is True
+    assert "LACKS" in kernel.impact
+
+
+def test_kernels_with_the_eviction_fixes_pass(tmp_path: Path) -> None:
+    for release in (
+        "6.18.68-061868-generic",
+        "6.18.70+",
+        "7.3.8-070308-generic",
+        "7.4.0-rc3",
+        "7.4.0-070400-generic",
+    ):
+        sub = tmp_path / release
+        sub.mkdir()
+        assert _gpu_host(sub, osrelease=release)["kernel"].ok, release
+
+
+def test_kernels_between_the_fixed_lines_are_flagged(tmp_path: Path) -> None:
+    """6.19 to 7.2 (Ubuntu's stock 7.0 among them) carry none of the backports."""
+    for release in ("7.0.0-30-generic", "6.19.4", "7.3.7-070307-generic", "garbage"):
+        sub = tmp_path / release
+        sub.mkdir()
+        assert not _gpu_host(sub, osrelease=release)["kernel"].ok, release
+
+
+def test_the_pulled_mes_firmware_is_flagged(tmp_path: Path) -> None:
+    bad = _gpu_host(tmp_path / "a", osrelease="6.18.68", mes="0x00000083")
+    assert bad["gpu.mes_firmware"].ok is False
+    good = _gpu_host(tmp_path / "b", osrelease="6.18.68", mes="0x00000092")
+    assert good["gpu.mes_firmware"].ok is True
+    # A kernel that does not expose the version gets no row rather than a false alarm.
+    assert "gpu.mes_firmware" not in _gpu_host(tmp_path / "c", osrelease="6.18.68", mes=None)
+
+
+def test_a_large_bios_carve_out_is_flagged(tmp_path: Path) -> None:
+    big = _gpu_host(tmp_path / "a", osrelease="6.18.68", vram_gib=64)["gpu.bios_carve_out"]
+    assert big.ok is False and big.needs_host is True and big.current == "64 GiB"
+    assert _gpu_host(tmp_path / "b", osrelease="6.18.68", vram_gib=2)["gpu.bios_carve_out"].ok
+
+
+def test_a_box_without_a_gpu_gets_no_gpu_rows(tmp_path: Path) -> None:
+    keys = set(_by_key(tmp_path, pages_limit=None))
+    assert not {"kernel", "gpu.mes_firmware", "gpu.bios_carve_out"} & keys
+
+
+def test_ttm_without_kfd_gets_no_gpu_rows(tmp_path: Path) -> None:
+    """ttm also loads for virtual GPUs (qxl, bochs): no KFD, no eviction-fix alarm."""
+    keys = set(_by_key(tmp_path, pages_limit=105 * _PAGES_PER_GIB))
+    assert "ttm.pages_limit" in keys and "kernel" not in keys
