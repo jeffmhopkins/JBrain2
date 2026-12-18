@@ -719,6 +719,9 @@ def _gufo_kv_type(m: Mapping[str, object], kv_types: Mapping[str, str] | None) -
     return str(m.get("default_kv_type") or local_catalog.GUFO_KV_F16)
 
 
+_GUFO_MAX_REQUEST_BYTES = 128 * 1024 * 1024
+
+
 def _render_gufo(
     models: Sequence[Mapping[str, object]],
     root: str,
@@ -760,7 +763,10 @@ def _render_gufo(
             operator_args = ()
             if rejected is not None:
                 rejected[model_id] = reason
-        cmd = ["gufo", "serve", "--host", "127.0.0.1", "--port", str(port), "llm"]
+        # Gufo's default body cap is far below a 1M-token prompt (4-5 MB of text) plus inline
+        # images; G1's probe serves at 128 MiB, so the engine does too.
+        cmd = ["gufo", "serve", "--host", "127.0.0.1", "--port", str(port)]
+        cmd += ["--max-request-bytes", str(_GUFO_MAX_REQUEST_BYTES), "llm"]
         cmd += ["--model", shard_one]
         if base is not None and base.ple_include:
             engram = paths[[f for f, _, _ in required].index(base.id)]

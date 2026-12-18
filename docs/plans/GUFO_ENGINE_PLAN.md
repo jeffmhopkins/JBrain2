@@ -473,7 +473,7 @@ pool change while it serves (`docs/reference/DESIGN.md`, "Ops Engine page"). Las
 `engines.SELECTABLE` (2026-12-18): a switch onto it now needs only its container and installed
 weights, and once installed it gets a reasoning-levels card like the Pooled engine; `STRIX_HALO_SETUP.md`
 gained the engine and `PROMPT_CACHE.md` the note that its layers stand down on Gufo. The code
-of this wave is complete; what remains is the exit below, run on the box. The first switch on the box (2026-12-18) rolled back cleanly and showed the GGUF we pin is natively 1M (`qwen4exp.context_length` 1048576, not the 262,144 Gufo's source names), so Gufo refused `--enable-yarn`; the launch line no longer passes it. One deliberate narrowing: the
+of this wave is complete; what remains is the exit below, run on the box. The first switch on the box (2026-12-18) rolled back cleanly and showed the GGUF we pin is natively 1M (`qwen4exp.context_length` 1048576, not the 262,144 Gufo's source names), so Gufo refused `--enable-yarn`; the launch line no longer passes it, and §2's "expected `--enable-yarn`" is superseded. It also now passes `--max-request-bytes` 128 MiB, as G1's probe does, since Gufo's default body cap is below a 1M-token prompt. One deliberate narrowing: the
 Gufo engine has one entry, so it has no selected-model setting yet (`local_catalog.gufo_model`
 serves its first installed entry); G6's comparison sibling adds one.
 
