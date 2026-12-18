@@ -1,4 +1,10 @@
-"""Audio transcription client (whisper.cpp via the on-box llama-swap gateway).
+"""Audio transcription client: Parakeet or whisper.cpp, both on the box.
+
+Two engines answer the same OpenAI-style route in whisper-server's verbose_json shape:
+Parakeet (tts-stt's tts_server.py on :8801, the default) and whisper.cpp (the llama-swap
+gateway on :8080). The owner picks one in Settings (`settings_store.STT_ENGINE_KEY`); `SttRoute`
+reads that per call, so every caller keeps constructing a `WhisperCppClient` and the switch
+needs no rewiring and no restart (docs/plans/PARAKEET_STT_PLAN.md).
 
 Transcription is audio in, text out — not an LLM completion — so, like the TEI
 embedding client (jbrain.embed) and the gateway admin client
@@ -20,10 +26,13 @@ The fakeable-protocol seam the embed client uses: an injected httpx transport
 lets tests answer deterministically and never touch the network.
 """
 
+import contextlib
 import json
 import math
+import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import httpx
 import structlog
@@ -64,10 +73,81 @@ class TranscribeClient(Protocol):
         ...
 
 
+SttEngine = Literal["parakeet", "whisper"]
+PARAKEET: SttEngine = "parakeet"
+WHISPER: SttEngine = "whisper"
+# The form `model` Parakeet's route is sent; it ignores it, but the field is part of the shape.
+PARAKEET_MODEL = "parakeet"
+# Short, so a Settings flip reaches the worker process within seconds; long enough that a burst
+# of radio segments costs one settings read.
+STT_ROUTE_TTL_S = 5.0
+
+
+class SttRoute:
+    """Which engine a transcription goes to, read from the settings store and cached for
+    `ttl_s` seconds, like `jbrain.llm.engine.ActiveEngine`. A failed read keeps the last known
+    value: a settings hiccup must not flip the engine. Parakeet is used only when its URL is
+    configured, and only for English or an unspecified language (it is English only)."""
+
+    def __init__(
+        self,
+        load: Callable[[], Awaitable[object]],
+        parakeet_url: str,
+        *,
+        ttl_s: float = STT_ROUTE_TTL_S,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._load = load
+        self.parakeet_url = parakeet_url
+        self._ttl_s = ttl_s
+        self._clock = clock
+        self._value: SttEngine = PARAKEET
+        self._read_at: float | None = None
+
+    async def engine(self) -> SttEngine:
+        now = self._clock()
+        if self._read_at is None or now - self._read_at >= self._ttl_s:
+            with contextlib.suppress(Exception):
+                raw = await self._load()
+                self._value = WHISPER if raw == WHISPER else PARAKEET
+            self._read_at = now
+        return self._value
+
+    def invalidate(self) -> None:
+        self._read_at = None
+
+
+# The process's route, installed once at startup (api lifespan, worker boot). Without one every
+# client goes straight to whisper, which is what a box without the tts-stt service needs.
+_ROUTE: list[SttRoute] = []
+
+
+def install_stt_route(route: SttRoute | None) -> None:
+    _ROUTE.clear()
+    if route is not None:
+        _ROUTE.append(route)
+
+
+def invalidate_stt_route() -> None:
+    """Expire this process's cached engine, so a flip made here is used on the next call."""
+    for route in _ROUTE:
+        route.invalidate()
+
+
+def tts_stt_parakeet_url(brain_tts_url: str) -> str:
+    """Parakeet's OpenAI base URL: the tts-stt TTS server (`brain_tts_url`) plus /v1. Empty
+    when the TTS server is not configured, which leaves every transcription on whisper."""
+    return f"{brain_tts_url.rstrip('/')}/v1" if brain_tts_url else ""
+
+
 class WhisperCppClient:
-    """whisper.cpp HTTP client via the gateway's OpenAI-compatible endpoint
-    (POST /v1/audio/transcriptions, multipart). The gateway routes by the `model`
-    form field to the matching upstream, loading it on first request."""
+    """The box's speech-to-text client: OpenAI-style POST /v1/audio/transcriptions, multipart.
+
+    Named for whisper because whisper is where `base_url` points and what it falls back to.
+    When the installed `SttRoute` says Parakeet (and the clip is English or unspecified), the
+    same request goes to Parakeet first; a Parakeet failure (unreachable, 503 because its
+    weights are not baked, or any error status) falls back to whisper on this call, so the
+    switch can never cost the box its transcription."""
 
     def __init__(
         self,
@@ -76,11 +156,13 @@ class WhisperCppClient:
         *,
         timeout: float = 300.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        route: SttRoute | None = None,
     ):
         self._base_url = base_url
         self._model = model
         self._timeout = timeout
         self._transport = transport
+        self._route = route
 
     async def transcribe(
         self,
@@ -108,15 +190,44 @@ class WhisperCppClient:
         recordings of arbitrary length, and a window sized for a toy would truncate them. Only
         a caller that knows its own bound passes one.
         """
+        route = self._route if self._route is not None else (_ROUTE[0] if _ROUTE else None)
+        if (
+            route is not None
+            and route.parakeet_url
+            and language in (None, "en")
+            and await route.engine() == PARAKEET
+        ):
+            try:
+                # Parakeet's encoder costs in proportion to the clip, so `audio_ctx` (a
+                # whisper window trim) means nothing to it and is not sent.
+                return await self._post(
+                    route.parakeet_url, PARAKEET_MODEL, audio, filename, media_type, None, None
+                )
+            except httpx.HTTPError as exc:
+                log.warning("stt.parakeet_fallback", error=type(exc).__name__, detail=str(exc))
+        return await self._post(
+            self._base_url, self._model, audio, filename, media_type, audio_ctx, language
+        )
+
+    async def _post(
+        self,
+        base_url: str,
+        model: str,
+        audio: bytes,
+        filename: str,
+        media_type: str,
+        audio_ctx: int | None,
+        language: str | None,
+    ) -> Transcript:
         async with httpx.AsyncClient(
-            base_url=self._base_url, timeout=self._timeout, transport=self._transport
+            base_url=base_url, timeout=self._timeout, transport=self._transport
         ) as client:
             # Relative path: the gateway base URL already ends in /v1 (the repo's
             # OpenAI-base convention, like local_llm_url), so the endpoint is just
             # audio/transcriptions — not /v1/... which httpx would append, doubling
             # the segment.
             data: dict[str, str] = {
-                "model": self._model,
+                "model": model,
                 "response_format": "verbose_json",
             }
             if audio_ctx is not None:

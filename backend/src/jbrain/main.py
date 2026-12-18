@@ -357,7 +357,12 @@ from jbrain.toolreview.announce import run_announce_loop
 from jbrain.toolreview.nightly import REPORT_SPEC as TOOL_REVIEW_REPORT_SPEC
 from jbrain.toolreview.nightly import REVIEW_SPEC as TOOL_REVIEW_SPEC
 from jbrain.toolreview.repo import ToolReviewRepo
-from jbrain.transcribe import WhisperCppClient
+from jbrain.transcribe import (
+    SttRoute,
+    WhisperCppClient,
+    install_stt_route,
+    tts_stt_parakeet_url,
+)
 from jbrain.usage import SqlUsageRecorder
 from jbrain.video.render import VideoRenderService
 from jbrain.videorender import VideoRenderClient
@@ -786,6 +791,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.embed_client = TeiEmbedClient(settings.embed_url)
         settings_store = SqlSettingsStore(maker)
         app.state.settings_store = settings_store
+        # Which engine transcribes (Settings → Speech-to-text): every WhisperCppClient this
+        # process builds consults it per call, so the flip needs no rewiring.
+        install_stt_route(
+            SttRoute(
+                lambda: settings_store.stt_engine(SYSTEM_CTX),
+                tts_stt_parakeet_url(settings.brain_tts_url),
+            )
+        )
         # Clear any stranded code-mode box reservation at startup. The flag is persisted, but a
         # crash/reboot mid-code-session (e.g. earlyoom killing a process — the very incident this
         # guards) would otherwise leave it set with no code session running, wedging the box:
@@ -2320,6 +2333,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await coder_web.fetcher.aclose()
         # The settings read stops reading this app's slot map once it is torn down.
         set_process_store(None)
+        # Nor does transcription keep reading this app's settings store.
+        install_stt_route(None)
         # Finalize a recording that is still running, before anything else is torn down.
         # An Ops → Update while the tape deck is going would otherwise take the clip's
         # spool file with the container — and an interrupted recording is still a
