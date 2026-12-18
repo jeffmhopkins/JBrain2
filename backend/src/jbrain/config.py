@@ -481,6 +481,10 @@ class Settings(BaseSettings):
     # parity with local_llm_enabled. scripts/comfyui-setup.sh sets both.
     comfyui_url: str = ""
     comfyui_enabled: bool = False
+    # YuE2's music service (`gufo-music`, docs/plans/YUE2_MUSIC_PLAN.md): llama-swap in front
+    # of Gufo's audio-generation server. Compose sets it on every box; the service exists only
+    # while a gufo-backed model is installed, so unreachable is the normal state elsewhere.
+    gufo_music_url: str = ""
     # Read-only mount of the provisioned image weights (./comfyui-models): a model is
     # installed when its files are here, and the settings screen reports each model's real
     # on-disk footprint for the shared RAM meter. The API only stats files here — host/infra

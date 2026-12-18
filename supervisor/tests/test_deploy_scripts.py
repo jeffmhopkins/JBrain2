@@ -61,6 +61,8 @@ ONESHOT_SCRIPTS = [
     "recovery-watchdog.sh",
     # The image-weight sync, run by update-inner.sh and the image-provision one-shot.
     "image-models-sync.sh",
+    # YuE2's music service step, run after that sync by the same two callers.
+    "gufo-music-service.sh",
 ]
 
 
@@ -1063,6 +1065,87 @@ def test_image_models_sync_remove_with_no_ids_stops_before_docker(
     assert result.returncode == 1
     assert "--remove needs model ids" in result.stdout
     assert "DOCKER-RAN" not in result.stdout + result.stderr
+
+
+def _run_music_service(root: Path) -> list[str]:
+    """Run gufo-music-service.sh in `root` with docker stubbed; return its argvs."""
+    bin_dir = root / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    log = root / "docker.log"
+    docker = bin_dir / "docker"
+    docker.write_text(f'#!/bin/sh\necho "$*" >> {log}\n')
+    docker.chmod(0o755)
+    result = subprocess.run(
+        ["sh", str(DEPLOY / "gufo-music-service.sh")],
+        cwd=root,
+        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return log.read_text().splitlines() if log.exists() else []
+
+
+def _mark(root: Path, folder: str) -> None:
+    marker = root / "comfyui-models" / "gufo" / folder / ".revision"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("m-a-p/x@abc")
+
+
+def test_the_music_service_is_built_and_up_once_a_model_is_whole(
+    tmp_path: Path,
+) -> None:
+    _mark(tmp_path, "YuE2-3B")
+    _mark(tmp_path, "YuE2-3B/vae")
+
+    assert _run_music_service(tmp_path) == [
+        "compose --profile gufo-music build gufo-music",
+        "compose --profile gufo-music up -d gufo-music",
+    ]
+
+
+@pytest.mark.parametrize("whole", [[], ["YuE2-3B"], ["YuE2-3B/vae"]])
+def test_the_music_service_stays_off_for_a_half_done_download(
+    tmp_path: Path, whole: list[str]
+) -> None:
+    """A folder is marked only once its every file is in, and YuE2 needs its decoder
+    too, so a model or decoder still downloading never starts a load that fails."""
+    folder = tmp_path / "comfyui-models" / "gufo" / "YuE2-3B" / "vae"
+    folder.mkdir(parents=True)
+    (folder / "model.safetensors").write_bytes(b"w")
+    for name in whole:
+        _mark(tmp_path, name)
+
+    assert _run_music_service(tmp_path) == [
+        "compose --profile gufo-music rm -sf gufo-music"
+    ]
+
+
+def test_the_host_cli_reads_the_same_markers_for_the_music_profile() -> None:
+    jbrain = (DEPLOY / "jbrain").read_text()
+    assert 'compgen -G "comfyui-models/gufo/*/vae/.revision"' in jbrain
+    assert 'compgen -G "comfyui-models/gufo/*/.revision"' in jbrain
+    assert "PROFILE+=(--profile gufo-music)" in jbrain
+    service = (DEPLOY / "gufo-music-service.sh").read_text()
+    assert "comfyui-models/gufo/*/.revision" in service
+    assert '"${marker%/.revision}/vae/.revision"' in service
+
+
+def test_the_music_service_step_runs_outside_the_comfyui_gate() -> None:
+    """Installed YuE2 weights are its only switch, whatever ComfyUI's own setting."""
+    text = (DEPLOY / "update-inner.sh").read_text()
+    gate = text.index("if grep -q '^COMFYUI_ENABLED=true' .env; then")
+    end = text.index("\nfi\n", gate)
+    assert text.index("sh src/deploy/gufo-music-service.sh") > end
+
+
+def test_an_update_brings_the_music_service_in_line_after_the_image_sync() -> None:
+    text = (DEPLOY / "update-inner.sh").read_text()
+    assert text.index("sh src/deploy/image-models-sync.sh") < text.index(
+        "sh src/deploy/gufo-music-service.sh"
+    )
 
 
 def test_image_models_sync_runs_after_the_engine_is_back_and_is_bounded() -> None:
