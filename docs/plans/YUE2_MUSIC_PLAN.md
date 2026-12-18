@@ -32,7 +32,7 @@ Oobleck VAE decode. You can edit the score and render again.
 
 | | ACE-Step 1.5 (what the box runs) | YuE2 3B on Gufo |
 |---|---|---|
-| Song quality, WildSongBench (M-A-P's table, self-reported) | 6.01 | 6.73 (Suno v5 6.87) |
+| Song quality, WildSongBench (M-A-P's table, self-reported) | 6.01 | 6.73 (Suno v5 6.87), scored with the `YuE2-Vae-legacy` decoder; Gufo recommends the newer `YuE2-Vae` for listening, which this plan pins (Y1 can A/B the two) |
 | Lyric phoneme error rate (same table, lower is better) | **7.46%** | 8.44% |
 | Covers, SHS100K CLEWS mAP (same table) | 0.024 | 0.647 with a full score |
 | Speed on Strix Halo | about 2× real time (measured 2026-12-13: a 2 min track in 59 s) | 43.6 s of audio from a supplied score in 24.0 s, plus about 20 s to plan a 930-token score (Gufo, 2026-12-12). A full song is *estimated* at about real time |
@@ -59,12 +59,12 @@ scope here (§9).
 | Where it runs | Its own container, **`gufo-music`**, separate from both ComfyUI and the Gufo LLM engine | Gufo serves one capability per process (`gufo serve audio-generation` is its own launcher, `gufo:src/serving/media/media_serve_launch.cpp`). It must not depend on which LLM engine is selected, and the Gufo engine plan's "never co-resident with another engine" rule is about LLM engines, not this |
 | Image | `deploy/Dockerfile.gufo-music`: **Gufo's stock runtime image pinned by digest** (the same v0.43.0 digest `gufo-probe` runs) plus llama-swap at the engines' pinned commit, copied in from a Go build stage as `Dockerfile.gufo` does | YuE2 needs none of our Gufo patches, and the stock release builds every extension, YuE2 included (`gufo:extensions.lock`). That avoids the Nix build. Y0 confirms the stock binary finds a YuE2 provider (exit status 2 means it didn't). A new digest is a reviewed PR, never `:latest` |
 | How it loads and unloads | **llama-swap in front of `gufo serve audio-generation`**, so the process starts on the first request and is killed on unload. The render core owns the timing (§3) | Gufo's media server loads its weights at start and has no idle unload. Only a process exit returns its memory and its GPU queues (`gufo:docs/internal/server.md`, "Hardware compute queues": queues are "never released" while a process lives). llama-swap is how the box already starts and stops model processes, and the API already speaks to it |
-| Weights | Under the image-models mount (`comfyui-models/gufo/YuE2-3B/` and its `vae/` subfolder, where Gufo looks for the decoder), pinned to M-A-P's revisions `8f24312f` and `152733a1`, synced by `image-models-sync.sh` | One mount, one sync script, one prune, and one page-cache drop (`local_weights.drop_image_model_page_cache` already walks the whole mount for `.safetensors`). Ops → Update and Settings install it with no terminal step (CLAUDE.md #10) |
-| Install by default | **No.** It's an opt-in download from Settings (`recommended=False`). Once installed, Ops → Update keeps it | 7.8 GB and non-commercial weights. The owner can ask for it to be recommended, as they did for ACE XL |
+| Weights | Under the image-models mount (`comfyui-models/gufo/YuE2-3B/` and its `vae/` subfolder, where Gufo looks for the decoder: `gufo:src/models/yue2/config.cpp` `IsVaeDirectory`), pinned to M-A-P's revisions `8f24312f` and `152733a1`, synced by `image-models-sync.sh` once it learns nested folders and revisions (§7) | One mount, one sync script, one prune, and one page-cache drop (`local_weights.drop_image_model_page_cache` already walks the whole mount for `.safetensors`). Ops → Update and Settings install it with no terminal step (CLAUDE.md #10) |
+| Install by default | **No.** It's an opt-in download from Settings (`recommended=False`). Once installed, Ops → Update keeps it | 7.8 GB and non-commercial weights. The owner can ask for it to be recommended, as they did for ACE XL. Today every catalog entry is recommended and nothing installs one entry alone (`/image-provision` and Ops → Update sync only the recommended set), so Y0 builds a per-entry install and remove (§7) |
 | Catalog | An `ImageModel` entry `yue2-3b`, `kind="music"`, with a new field `backend="gufo"` (default `"comfyui"`) | Everything that lists, installs, sizes or admits music models already reads this catalog, so YuE2 appears wherever ACE XL does |
 | Switch | Per render, by model id: `model: "yue2"` in the tool call, a third choice on the Music screen, `model=yue2-3b` on the API and the debug probe | Matches how ACE XL is chosen today (owner, 2026-12-13: "keep both, switch between them") |
 | Fields YuE2 can't take | BPM and key are folded into the prompt as words ("88 BPM, D minor"), which is how Gufo's own example writes them. Metre is dropped from the request. A language other than `en` or `zh` is refused before any spend | Refusing BPM and key would break every caller that passes them out of habit. Gufo would 400 on them, so they are never sent as fields |
-| Stored BPM, key, metre | Read from the planned score's `Q:`, `K:` and `M:` header lines. When a line is missing, the request's hint is used, and failing that the defaults | `generated_music.bpm`, `keyscale` and `timesignature` are NOT NULL, and the card, the library and `make_loop` read them |
+| Stored BPM, key, metre | Read from the planned score's header lines, mapped onto the stored formats: `Q:1/4=88` (or a bare `Q:88`) gives the BPM, clamped to 40-200; `M:4/4`, `M:2/4`, `M:3/4`, `M:6/8` give `"4"`, `"2"`, `"3"`, `"6"` (the only metres `render.MUSIC_METRES` allows; `M:C` is 4, `M:C\|` is 2, anything else falls back); `K:D`, `K:Dm`, `K:Dmin`, `K:Dmaj` give `"D major"` or `"D minor"` (a mode such as `Ddor` or `Gmix` maps to the parallel minor or major by its third, and an unparseable key falls back). Each line falls back to the request's hint, then to `MUSIC_DEFAULT_*`. Every mapping and fallback has a unit test | `generated_music.bpm`, `keyscale` and `timesignature` are NOT NULL, and the card, the library and `make_loop` read them |
 | Output | WAV from Gufo, encoded to MP3 in the API with `soundfile` (already a backend dependency, `music/loop.py`), stored as `audio/mpeg` like every track | One media type for the card, the library, JShare and the lyric check. Y0 checks that the box's libsndfile writes MP3, and falls back to storing FLAC (`audio/flac`, which the lyric checker and loop reader already read) |
 | Language model | Never evicted. A render that doesn't fit is refused with the numbers, and the owner may lend the model away, exactly as for ACE (`image_gen/llm_lend.py`) | The owner's standing rule (2026-12-13) |
 
@@ -81,18 +81,28 @@ interrupt calls go to a different place.
 | A render is asked for | `_budgeted` takes the lock. A different warm model is freed first (`_release`, then `_await_freed`) | Same. A warm ACE or klein model is freed through ComfyUI's `/free` before a YuE2 render, and a warm YuE2 is unloaded through llama-swap before an ACE or klein render. `_warm` now records which backend holds it |
 | Admission | `_admit`: free memory above the floor must cover `coload_gb + coload_gb_per_min × minutes`, or `max(coload − weights, 6 GB)` when warm. On the Gufo LLM engine, the ledger term and the render pause also apply | Same code, YuE2's own catalog figures (§4). With no length asked for, it is sized for the full 360 s. The Gufo-engine pause (`gufo_render_pause`) applies unchanged, since a YuE2 process is another ROCm process beside Gufo |
 | Load | ComfyUI loads on the first node that needs the weights | llama-swap starts `gufo serve audio-generation` on the first `/upstream/yue2-3b/…` request and waits for its health check. The watchdog drops the load's page-cache copy every second, as it does now |
-| During | `_watch` samples free memory and interrupts at the floor | Same watchdog. The interrupt is `DELETE /v1/audio/music/{id}`, which Gufo honors through the runner's cancellation check |
+| During | `_watch` samples free memory and interrupts at the floor | Same watchdog. For YuE2 the interrupt **is the unload**: one job runs per process, so killing the process stops it whether it is loading or rendering, frees its memory at once, and needs no job id in the core and no `DELETE` passthrough |
 | After success | Warm for keep-warm (Settings, default 5 min, "never" keeps it), then `_release` | Same timer and setting. `_release` calls llama-swap's unload for `yue2-3b`, so the process exits and returns its memory and GPU queues |
-| After a failure or a floor stop | Released at once | Same |
-| Settings "free memory" or `free_now` | `/free` and the page-cache drop | The unload, then the page-cache drop. `free_now` waits for the room to show, as it does now |
+| After a failure or a floor stop | Released at once | Same, released through **the rendered model's** backend, not the warm one: `_warm` is still unset after a failed cold render (`_settle` sets it only on success), so a dispatch on `_warm` would free ComfyUI and leave YuE2 loaded with no timer. `_settle`, `_watch` and the quiet interrupt therefore take the model being rendered |
+| Settings "free memory", the ComfyUI on/off toggle, image provisioning, and chat's Stop render | These call ComfyUI directly and then `mark_cold()` (`api/image_settings.py`), and Stop interrupts ComfyUI only | Moved onto the core: free memory, the toggle and provisioning call `free_now`, which releases **every** backend that holds a model (checked against llama-swap's running list, not only `_warm`), and Stop calls a core `interrupt()` that dispatches on the model being rendered. Otherwise each would forget a warm YuE2 while its process stays loaded |
 | API restart | ComfyUI keeps its process but the core boots cold, and boot clears render holds | On boot the API unloads `yue2-3b`, so a model the core no longer tracks can't sit warm with no timer. llama-swap's own `ttl` is left at 0 so it never races the core's timer |
 
 The free and interrupt calls move behind one small protocol per backend: `ComfyUiMemory` today,
-plus `GufoMusicMemory` (unload, interrupt, and a running check). The render core picks the
-protocol from the warm model's `backend`. The `ImageGen` protocol's `generate_music` is
+plus `GufoMusicMemory` (unload and a running check; its interrupt is the unload). The render
+core picks the protocol from the `backend` of the model being rendered, and a release with no
+render in hand releases every backend. The `ImageGen` protocol's `generate_music` is
 dispatched the same way: ComfyUI's driver for ACE, and a new `image_gen/gufo_music.py` driver
 for YuE2. That driver posts the job, polls it for `gufo.phase` and progress, downloads the WAV
-and the score, then deletes the job.
+and the score, then deletes the job. **Every** upstream call after the first checks llama-swap's
+running list first: a `/upstream/yue2-3b/…` call to a process that crashed or was unloaded
+would make llama-swap cold-load it outside admission, the path that once froze the host
+(`api/debug.py`, `test_llm_load_guard_chokepoint.py`). Only the first `POST` of a render, made
+inside the admitted lock, may start the process.
+
+`ImageGen.generate_music` returns bytes today, and `music()` stores the requested length, BPM,
+key and metre. It changes to return a small result (audio, media type, real duration, BPM, key,
+metre, score, finish), filled from the request by the ComfyUI driver and from the WAV and the
+score by the Gufo driver, and `music()` stores the result's values.
 
 ## 4. Memory, and the GPU pairing risk
 
@@ -134,7 +144,7 @@ Pooled engine before anything is offered:
 | `generation_models` (`agent/genmodeltools.py`) | Lists the image and music models, installed and warm | YuE2 listed with its argument value `yue2` and a one-line note |
 | Music screen (`frontend/src/screens/MusicScreen.tsx`) | An XL toggle | A three-way model choice (Standard, XL, YuE2). YuE2 shows "Download in Settings" until installed. With YuE2 chosen, Key and BPM read as hints, Metre is hidden, Length becomes "Up to" with Auto as the default, and Language offers English and Chinese only. A mock comes first (`docs/reference/DESIGN.md`), and the owner picks |
 | Music API (`api/music_render.py`) and debug probe (`api/debug_image.py` `/music-probe`) | `model` is one of `render.MUSIC_MODELS` | `yue2-3b` added to `MUSIC_MODELS`. Validation moves per model: the length cap is 360 s for YuE2, and the language set is `en` and `zh` |
-| Settings (On-box image models) | Download and remove per entry | YuE2 appears with its size, its licence line and Download |
+| Settings (On-box image models) | One Download for the recommended set | Per-entry Download and Remove (Y0); YuE2 appears with its size and its licence line |
 
 **Lyric fit.** For ACE, `_sung_seconds` sizes a song to its lyrics and refuses a length too
 short for them, since ACE drops lines that don't fit. YuE2 chooses its own length. A song is
@@ -148,22 +158,24 @@ upstream's. The seed is stored and "Reuse" works as it does now. A YuE2 seed is 
 **Duration and timeouts.** The stored `duration_s` is the WAV's real length, read when the MP3
 is encoded. The driver's wait is `music_timeout(cap or 360)` (3 s per second plus 4 min), which
 covers an estimated real-time render with room to spare. Gufo's `gufo.finish: "truncated"`
-(a token budget hit) is stored as a note on the row and shown on the card ("ended early"),
-since the audio still plays.
+(a token budget hit) is stored in a nullable `finish` column written at insert (Y2's migration), and shown
+on the card ("ended early"), since the audio still plays. `music_timeout` never goes under the
+box's configured ComfyUI wait (600 s today), so short YuE2 songs get that floor too.
 
 ## 6. The score (Y3)
 
 The planned ABC score is YuE2's one capability ACE has nothing like, and the reason to keep it.
 
-- `generated_music.score_abc` (text, nullable; a migration adding one column to the
-  owner-only, immutable table, with the column added to the existing RLS integration test).
-  It is written once at insert, like every other column, so no UPDATE grant changes.
+- `generated_music.score_abc` (text, nullable) lands in Y2's migration with `finish`, so every
+  YuE2 track keeps its score from the first render. Both are written once at insert into the
+  owner-only, immutable table, so no UPDATE grant changes, and the existing RLS integration
+  test (`test_generated_music_pg.py`) covers the new columns.
 - `GET /api/music/{id}/score` returns it as `text/vnd.abc`. Playback gains a **Score** action
   that shows the score as text first. Engraved notation (abcjs) is a separate choice for the
   owner, because it adds a frontend dependency and a `dev-setup.sh` change (CLAUDE.md #8).
 - **Edit and render again:** the owner edits the score, and the API renders it with `score`
-  set, the same prompt, lyrics and seed, and `gufo.planning` left at `full`, as Gufo requires
-  when a score is given. The result is a new row whose `source_id` points at the original, the
+  set, the same prompt, lyrics and seed, and `gufo.planning` at `full` or `melody` (Gufo refuses
+  a score with planning `off`). The result is a new row whose `source_id` points at the original, the
   pattern loops already use.
 - jerv gets `track_score(music_id)` to read a score, and `generate_music` gains `score_of`
   (a music id), so it can change a melody line or a chord and render again from it. The tool
@@ -178,17 +190,17 @@ Paths are under `backend/src/jbrain` unless shown otherwise.
 
 | Seam | Today | Change |
 |---|---|---|
-| Catalog | `image_gen/catalog.py` `ImageModel`, `ImageFile`, `MODEL_SUBDIRS` | `backend` on `ImageModel` (default `"comfyui"`), `revision` on `ImageFile` (default the repo's main), the `yue2-3b` entry with its file list (weights, configs, `qwen.tiktoken`, VAE; no `assets/` and no `*.whl`, matching Gufo's lock), and `gufo` added to `MODEL_SUBDIRS` with the sync script's `MANAGED_SUBDIRS` (a unit test holds the two lists together) |
-| Weights sync | `deploy/image-models-sync.sh` downloads per file from `hf_repo` | Passes `--revision` when set. The prune walks `gufo/` like the other subdirs. Y0 checks Gufo starts without the repo's `modeling_*.py`, or else the file list carries them (they are inert to Gufo, which reads safetensors) |
+| Catalog | `image_gen/catalog.py` `ImageModel`, `ImageFile`, `MODEL_SUBDIRS` | `backend` on `ImageModel` (default `"comfyui"`); on `ImageFile`, `revision` (default none, the repo's main as today) and `keep_path` (place the file at `<dest_subdir>/<its path in the repo>` rather than its basename, since YuE2's model and VAE both hold `model.safetensors`, `config.json` and `weights_manifest.json`); `weights.is_provisioned` resolves the same paths; the `yue2-3b` entry with its file list (weights, configs, `qwen.tiktoken`, VAE; no `assets/` and no `*.whl`, matching Gufo's lock), and `gufo` added to `MODEL_SUBDIRS` with the sync script's `MANAGED_SUBDIRS` (a unit test holds the two lists together) |
+| Weights sync and install | `deploy/image-models-sync.sh` places every file at `<subdir>/<basename>`, checks only that a file exists, prunes only the top level of each managed subdir, and syncs the recommended set unless given ids; `/image-provision` passes no ids and recreates only `comfyui` | The sync keeps `keep_path` folders, passes `--revision`, and writes a `.revision` marker per pinned folder so a changed revision downloads again; the prune walks `gufo/` recursively. A **per-entry install and remove**: ids from Settings through the API and the supervisor's `/image-provision` (and a new remove one-shot) into the sync, which builds `jbrain2-gufo-music:local` and starts `gufo-music` when a gufo-backed entry is installed, and stops it when the last one is removed. Ops → Update syncs the recommended set plus whatever is installed. Y0 checks Gufo starts without the repo's `modeling_*.py`, or else the file list carries them (they are inert to Gufo, which reads safetensors) |
 | Render core | `image_gen/render.py` `_budgeted`, `_release`, `_watch`, `free_now`, `_interrupt_quietly` | Dispatch by the warm model's `backend` to `ComfyUiMemory` or `GufoMusicMemory`. The "different warm model" check compares backends as well as base files. `render_music` builds a YuE2 spec (no BPM, key or metre fields) |
 | Driver | `image_gen/comfyui.py` `generate_music` | New `image_gen/gufo_music.py`: post, poll (progress from `gufo.phase` and `gufo.completed`/`gufo.total`), WAV and score download, job delete, MP3 encode, ABC header parse. A fake beside `image_gen/fake.py` for tests |
-| Memory client | `image_gen/gateway.py` (ComfyUI `/free`, `/interrupt`) | `GufoMusicMemory` on llama-swap's unload and running list (`llm/local_gateway.py` speaks the same API) and Gufo's job `DELETE` |
-| Wiring | `main.py` builds the render service on the ComfyUI gate | Also reads `JBRAIN_GUFO_MUSIC_URL` (empty = YuE2 off, the same gate shape as ComfyUI). A YuE2 entry counts as installed only when its files are present **and** the URL is set. Boot unloads `yue2-3b` |
-| Compose | `deploy/docker-compose.yml` `comfyui`, `gufo-probe` | A `gufo-music` service under its own profile, enabled when YuE2 is installed: `/dev/kfd` and `/dev/dri`, video and render groups, `memlock: -1`, `restart: unless-stopped`, the lockdown `gufo-probe` has (all capabilities dropped, no new privileges, read-only root, small tmpfs for `/tmp` and its home), the image-models mount read-only, Gufo's job root (`--root`) on a tmpfs sized for one 6 min WAV and its score, on the `internal` network with no egress, and `gufo-music` added to the service-name deny lists in `deploy/egress/squid.conf` and `deploy/coder-egress/squid.conf` |
+| Memory client | `image_gen/gateway.py` (ComfyUI `/free`, `/interrupt`) | `GufoMusicMemory`: a small client that can only call llama-swap's `POST /api/models/unload/yue2-3b` (which returns once the process has stopped) and read its running list. It has no load path, so it is not a `LocalGatewayClient` and needs no GPU probe; the load-guard chokepoint test learns it and asserts that |
+| Wiring | `main.py` builds the render service on the ComfyUI gate | `JBRAIN_GUFO_MUSIC_URL` is a fixed value in the `api` service's compose environment (`http://gufo-music:8080`), not an `.env` line, so no host script writes it. A YuE2 entry counts as ready when its files are present and `gufo-music` answers. The `gufo-music` profile is activated by the same rule the `jbrain` helper uses for `comfyui` (no persisted `COMPOSE_PROFILES`), extended to a gufo-backed entry's files being present. Boot unloads `yue2-3b` |
+| Compose | `deploy/docker-compose.yml` `comfyui`, `gufo-probe` | A `gufo-music` service under its own profile, enabled when YuE2 is installed: `/dev/kfd` and `/dev/dri`, video and render groups, `memlock: -1`, `restart: unless-stopped`, the lockdown `gufo-probe` has (`seccomp=unconfined`, which ROCm needs; all capabilities dropped, no new privileges, read-only root, small tmpfs for `/tmp` and its home), the image-models mount read-only, Gufo's job root (`--root`) on a tmpfs sized for one 6 min WAV and its score, its own `music` network with `internal: true` shared only with `api` (the general `internal` network is not egress-free), and `gufo-music` added to the service-name deny lists in `deploy/egress/squid.conf` and `deploy/coder-egress/squid.conf` |
 | llama-swap config | `llm/llama_swap_config.py` renders the engines' configs | A small static config for `gufo-music` (one model, `cmd: gufo serve --host 127.0.0.1 --port ${PORT} audio-generation --model /models/gufo/YuE2-3B --root …`, its health check, `ttl: 0`), pinned by a golden-file test. Y0 confirms `--model` takes a directory and which health path the media server answers |
-| Update path | `deploy/update-inner.sh`, `rebuild-inner.sh`, `refresh-inner.sh` | Build `jbrain2-gufo-music:local` and enable the profile when the YuE2 entry is installed. Never started on a stock deploy |
-| Music data | `models/music.py` `GeneratedMusic`, migration 0301 and later | `score_abc` in Y3 |
-| Frontend | `MusicScreen.tsx`, `agent/views/musicCard.tsx`, `api/client.ts` | The model choice, field hints, an "ended early" badge, Score in Y3 |
+| Update path | `deploy/update-inner.sh`, `rebuild-inner.sh`, `refresh-inner.sh` | Rebuild `jbrain2-gufo-music:local` and recreate `gufo-music` when a gufo-backed entry is installed. Never built or started on a stock deploy |
+| Music data | `models/music.py` `GeneratedMusic`, migration 0301 and later | `finish` and `score_abc` (nullable, insert-only) in Y2's migration |
+| Frontend | `MusicScreen.tsx`, `agent/views/musicCard.tsx`, `api/client.ts` | The model choice, field hints, an "ended early" badge, per-entry Download and Remove in Settings, Score in Y3 |
 | Docs | `MUSIC_GEN_PLAN.md`, `docs/reference/SERVICES.md`, `docs/runbooks/DEBUG_ACCESS.md` | A pointer from the music plan to this one, a `gufo-music` service row, and the probe's `model` value |
 
 ## 8. Waves
@@ -198,16 +210,21 @@ agents before merge (CLAUDE.md #12).
 
 ### Y0 — the service, the weights and a hidden driver ◻️
 
-The `gufo-music` image and compose service, the catalog entry with `recommended=False` and a
-`probe_only` flag that keeps it out of the Music screen, the tool and `generation_models`, the
-weight sync with revisions, `GufoMusicMemory`, the driver, and the render core's per-backend
-free and interrupt. The debug probe (`POST /api/debug/image/music-probe/start` with
-`model=yue2-3b`) is the only way to render with it. Unit tests cover the driver against a fake
-Gufo (job states, a 400 field, a cancelled job, a truncated finish, the ABC header parse), the
-backend switch in the core (a warm ACE freed before YuE2 and the reverse, keep-warm, a failed
-render releasing at once, boot unload), and the llama-swap golden file.
-**Exit:** CI green, and Ops → Update on the box builds the image and installs the weights from
-Settings with no terminal step.
+The `gufo-music` image and compose service; the per-entry install and remove (sync, supervisor,
+API, and Settings' Download and Remove buttons from a mock the owner picks); the catalog entry
+with `recommended=False` and a `probe_only` flag that keeps it out of the Music screen, the tool
+and `generation_models`; the weight sync with nested folders and revisions; `GufoMusicMemory`;
+the driver and its result type; and the render core's per-backend free and interrupt, with the
+Settings free, toggle, provision and Stop routes moved onto the core. The debug probe
+(`POST /api/debug/image/music-probe/start` with `model=yue2-3b`) is the only way to render with
+it. Unit tests cover the driver against a fake Gufo (job states, a 400 field, a truncated finish,
+the ABC header mapping and its fallbacks), the backend switch in the core (a warm ACE freed
+before YuE2 and the reverse, keep-warm, a failed cold YuE2 render unloading YuE2 and not only
+ComfyUI, Settings free and Stop reaching a YuE2 render, no upstream call to a process that isn't
+running, boot unload), the sync's nested placement, revision marker and recursive prune, and the
+llama-swap golden file.
+**Exit:** CI green, and on the box YuE2 installs from Settings' Download, which builds the image
+and starts the service, and is removed by Remove, with no terminal step.
 
 ### Y1 — measured on the box ◻️
 
@@ -224,7 +241,7 @@ plan. If the pairing can't be made safe, the plan parks here.
 
 ### Y2 — switchable everywhere ◻️
 
-`probe_only` comes off. The tool's `model: yue2`, its description and refusals,
+`probe_only` comes off. The `finish` and `score_abc` migration with its RLS test, the tool's `model: yue2`, its description and refusals,
 `generation_models`, the Music API's per-model validation, and the Music screen's three-way
 choice from the owner's picked mock. The card shows the model and "ended early". Tests: the
 tool's argument handling (BPM and key folded into the prompt, language refused, `make_loop`
@@ -234,7 +251,7 @@ same song with ACE, from the PWA alone.
 
 ### Y3 — the score ◻️
 
-`score_abc` and its migration and RLS test, the score route, Playback's Score action, edit and
+The score route, Playback's Score action, edit and
 render again, `track_score`, and `generate_music`'s `score_of`. `plan_only` only if Y1 says it
 pays.
 **Exit:** an edited score renders a new track linked to its source, from the PWA and from chat.
