@@ -470,7 +470,7 @@ selector (mock C): the engine read lists `gufo_models` and prices every pool and
 each model (`load_choices`), and Ops → Engine's Sheet arms a switch to Gufo or a confirmed K/V or
 pool change while it serves (`docs/reference/DESIGN.md`, "Ops Engine page"). Last, Gufo joined
 `engines.SELECTABLE` (2026-12-18): a switch onto it now needs only its container and installed
-weights, and it gets a reasoning-levels card like the Pooled engine; `STRIX_HALO_SETUP.md`
+weights, and once installed it gets a reasoning-levels card like the Pooled engine; `STRIX_HALO_SETUP.md`
 gained the engine and `PROMPT_CACHE.md` the note that its layers stand down on Gufo. The code
 of this wave is complete; what remains is the exit below, run on the box. One deliberate narrowing: the
 Gufo engine has one entry, so it has no selected-model setting yet (`local_catalog.gufo_model`

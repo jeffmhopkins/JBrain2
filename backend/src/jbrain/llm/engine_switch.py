@@ -154,7 +154,9 @@ class Timings:
     poll_s: float = 2.0
     # The admission row's deadline, re-extended at every stage, so a switch never outlives it.
     # The api also reopens admission on boot, so a crash cannot leave it closed this long.
-    admission_ttl_s: float = 30 * 60.0
+    # Past Gufo's longest cold load (its 30-minute `/ready` wait plus the gateway's minute), so
+    # admission cannot reopen while that load is still inside one stage.
+    admission_ttl_s: float = 40 * 60.0
     # The supervisor hold's deadline: SHORT, because a hold left by a crashed api refuses
     # every engine start and one-shot (an update included) until it lapses. Renewed at every
     # stage and by a heartbeat every quarter of it while the switch runs, so no single stage
