@@ -360,3 +360,28 @@ async def test_a_bad_lent_image_request_is_refused_before_anything_unloads(
         await images_render.generate_image(body, object(), request)  # type: ignore[arg-type]
     assert exc.value.status_code == 400
     assert gw.unloaded == [] and render.calls == []
+
+
+async def test_only_the_code_a_lend_wraps_counts_as_lent() -> None:
+    """A render queued beside another render's lend is not lent: that lend's end gives the model
+    back under it, so on Gufo it must be refused (`render.gufo_render_pause`)."""
+    box = _Box({"qwen"})
+    inside = asyncio.Event()
+    leave = asyncio.Event()
+    seen: dict[str, bool] = {}
+
+    async def lent_render() -> None:
+        async with box.lender.lend():
+            seen["inside"] = llm_lend.lent_here()
+            inside.set()
+            await leave.wait()
+
+    task = asyncio.create_task(lent_render())
+    await inside.wait()
+    # Another request on its own task, while the first lend is up: not lent.
+    seen["beside"] = await asyncio.create_task(asyncio.to_thread(llm_lend.lent_here))
+    seen["here"] = llm_lend.lent_here()
+    leave.set()
+    await task
+    assert seen == {"inside": True, "beside": False, "here": False}
+    assert llm_lend.lent_here() is False

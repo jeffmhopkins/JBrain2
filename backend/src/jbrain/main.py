@@ -265,7 +265,12 @@ from jbrain.htmlrender import HtmlRenderClient
 from jbrain.image_gen import catalog as image_catalog
 from jbrain.image_gen.comfyui import ComfyUiImageGen
 from jbrain.image_gen.gateway import ComfyUiGatewayClient
-from jbrain.image_gen.render import ImageRenderService
+from jbrain.image_gen.llm_lend import lent_here
+from jbrain.image_gen.render import (
+    ImageRenderService,
+    gufo_ledger_room,
+    gufo_render_pause,
+)
 from jbrain.intake.repo import SqlIntakeRepo
 from jbrain.intake.sweep import intake_reaper_loop
 from jbrain.jcode import JcodeClient
@@ -1369,6 +1374,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 models_dir=settings.comfyui_models_dir,
                 keep_warm_loader=lambda: settings_store.image_keep_warm_s(SYSTEM_CTX),
                 music_repo=app.state.generated_music_repo,
+                # On Gufo, memory its pool was promised but has not touched yet reads as free.
+                ledger_room=gufo_ledger_room(
+                    app.state.active_engine,
+                    lambda: getattr(app.state, "reservation_ledger", None),
+                ),
+                # A render beside Gufo hung the box (2026-12-18); none run beside it until the
+                # cause is known.
+                render_pause=gufo_render_pause(
+                    app.state.active_engine,
+                    lambda: getattr(app.state, "reservation_ledger", None),
+                    lent_here,
+                ),
             )
         else:
             app.state.image_gen = None

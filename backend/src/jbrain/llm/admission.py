@@ -195,6 +195,20 @@ def _available_gb(pool: Pool, charged: float) -> tuple[float, str]:
     )
 
 
+def ledger_room_gb(rows: Iterable[Reservation], *, host: Pool, device: Pool) -> float | None:
+    """What the ledger leaves above the reserve in the tighter layer, or None when neither
+    layer's capacity was read. For a consumer the ledger does not charge (a ComfyUI render)
+    that must not take memory a model was promised but has not backed yet: an engine whose
+    state maps on demand (Gufo) leaves that memory looking free to every measurement."""
+    rows = list(rows)
+    rooms = [
+        usable - charged_gb(rows, layer)
+        for layer, pool in ((Layer.HOST, host), (Layer.DEVICE, device))
+        if (usable := _usable_gb(pool)) is not None
+    ]
+    return min(rooms) if rooms else None
+
+
 def admit(
     request: Reservation,
     rows: Iterable[Reservation],

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from typing import Any, Protocol, cast
@@ -27,6 +28,16 @@ from jbrain.llm.local_gateway import LocalGatewayError
 from jbrain.queue import SYSTEM_CTX
 
 log = structlog.get_logger(__name__)
+
+# Set for the code a lend wraps, so a render can tell it is lent itself rather than queued
+# beside another render's lend: that lend's end gives the model back under it.
+_LENT_HERE: contextvars.ContextVar[bool] = contextvars.ContextVar("llm_lent_here", default=False)
+
+
+def lent_here() -> bool:
+    """Whether the calling code runs inside a lend whose unload has finished."""
+    return _LENT_HERE.get()
+
 
 # How far ahead each heartbeat sets the hold, and how often it beats.
 HOLD_SPAN_S = 300.0
@@ -91,7 +102,11 @@ class LlmLender:
                 self._beat = asyncio.create_task(self._heartbeat())
             freed = await self._unload_all()
             log.info("image_gen.llm_lent", freed=freed, lends=self._active)
-            yield freed
+            token = _LENT_HERE.set(True)
+            try:
+                yield freed
+            finally:
+                _LENT_HERE.reset(token)
         finally:
             # Shielded: a cancel landing here must not skip the give-back. The task is kept so
             # it runs to the end even when this await is cut short.
