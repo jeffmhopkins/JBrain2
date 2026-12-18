@@ -53,6 +53,15 @@ from jbrain.image_gen.comfyui import (
     OnProgress,
 )
 from jbrain.image_gen.gateway import ComfyUiGatewayError, ComfyUiMemory
+from jbrain.image_gen.gufo_music import (
+    YUE2_LANGUAGES,
+    YUE2_MAX_S,
+    YUE2_MODEL,
+    GufoMusic,
+    GufoMusicMemoryError,
+    GufoMusicResult,
+    GufoMusicSpec,
+)
 from jbrain.llm import admission, gpu_guard, local_catalog, local_weights
 from jbrain.llm import engine as engine_mod
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
@@ -179,6 +188,20 @@ _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 # (total_gb, used_gb) with page cache counted as used, or None when unreadable.
 MemoryReader = Callable[[], tuple[float, float] | None]
+
+# The ComfyUI-backed catalog's backend; YuE2's is "gufo" (catalog.ImageModel.backend).
+COMFYUI_BACKEND = "comfyui"
+GUFO_BACKEND = "gufo"
+# How long a Settings action waits for a render it interrupted to let go of the lock before it
+# returns anyway: it must not hang behind a six-minute song.
+SETTINGS_FREE_WAIT_S = 30.0
+_SETTINGS_FREE_FLOOR_S = 2.0
+
+
+class GufoMemory(Protocol):
+    """YuE2's process as the core sees it (`gufo_music.GufoMusicMemory`): unload only."""
+
+    async def unload_if_running(self) -> bool: ...
 
 
 class RenderValidationError(Exception):
@@ -371,6 +394,8 @@ class ImageRenderService:
         ledger_room: Callable[[], Awaitable[float | None]] | None = None,
         render_pause: Callable[[], Awaitable[str | None]] | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        gufo_music: GufoMusic | None = None,
+        gufo_memory: GufoMemory | None = None,
     ) -> None:
         self._imagegen = imagegen
         self._blob_store = blob_store
@@ -391,6 +416,18 @@ class ImageRenderService:
         # Why renders are refused outright right now, or None (see `gufo_render_pause`).
         self._render_pause = render_pause
         self._sleep = sleep
+        # YuE2 (docs/plans/YUE2_MUSIC_PLAN.md): its driver and its unload, None on a box
+        # without the `gufo-music` service wiring.
+        self._gufo_music = gufo_music
+        self._gufo_memory = gufo_memory
+        # The model a render is running now, read without the lock by `interrupt`.
+        self._rendering: ImageModel | None = None
+        # Whether YuE2's process may be up: from boot (one may outlive a restart of this
+        # process) and from each song, until an unload is confirmed. Every ComfyUI release
+        # checks llama-swap only while it is set, so a box that never sings pays no call.
+        self._gufo_maybe_loaded = gufo_memory is not None
+        # A Settings free that outlived its wait, kept so its outcome is still logged.
+        self._background: set[asyncio.Task[None]] = set()
         # ComfyUI runs one prompt at a time, and two renders admitted against the same free
         # memory would each think they had all of it.
         self._lock = asyncio.Lock()
@@ -402,9 +439,12 @@ class ImageRenderService:
         # the setting before the change, so it re-applies once it has armed its timer.
         self._keep_changed = False
 
-    def mark_cold(self) -> None:
-        """Forget a warm model that something else freed (the Settings "free memory" action),
-        so the next render budgets for a full load rather than the warm remainder."""
+    def mark_cold(self, backend: str = COMFYUI_BACKEND) -> None:
+        """Forget a warm model that something else freed (the Settings "free memory" action,
+        ComfyUI stopped or recreated), so the next render budgets for a full load rather than the
+        warm remainder. Only that backend's: a warm YuE2 is still loaded after ComfyUI's free."""
+        if self._warm is not None and self._warm.backend != backend:
+            return
         self._warm = None
         self._cancel_idle()
 
@@ -593,6 +633,72 @@ class ImageRenderService:
             audio = await self._imagegen.generate_music(spec, on_progress)
         return audio, spec, stats
 
+    async def render_gufo_music(
+        self,
+        *,
+        prompt: str,
+        lyrics: str | None = None,
+        duration_s: float | None = None,
+        bpm: int | None = None,
+        keyscale: str | None = None,
+        language: str | None = None,
+        seed: object = None,
+        score: str | None = None,
+        model: str = YUE2_MODEL,
+        allow_probe_only: bool = False,
+        on_progress: OnProgress | None = None,
+    ) -> tuple[GufoMusicResult, GufoMusicSpec, RenderStats]:
+        """One YuE2 song within the co-load budget, without the store. YuE2 takes no tempo,
+        key or language: tempo and key ride in the prompt as words, as Gufo's own example
+        writes them, and a language it doesn't sing is refused here, before any spend. With no
+        length the model chooses, and the admission is sized for its longest song.
+
+        A `probe_only` model (YuE2 until it is measured) renders only for a caller that says
+        `allow_probe_only`: the debug probe. The API's own launcher-only check is a route check,
+        so the core keeps this one itself."""
+        if self._gufo_music is None:
+            raise RenderValidationError("YuE2's music service isn't set up on this box.")
+        if not prompt.strip():
+            raise RenderValidationError("prompt is required.")
+        entry = self._require(model)
+        if entry.backend != GUFO_BACKEND:
+            raise RenderValidationError(f"model {model!r} isn't a Gufo music model.")
+        if entry.probe_only and not allow_probe_only:
+            raise RenderValidationError(f"{entry.label.split(' · ')[0]} isn't offered yet.")
+        if duration_s is not None and not MUSIC_MIN_S <= duration_s <= YUE2_MAX_S:
+            raise RenderValidationError(
+                f"length must be between {MUSIC_MIN_S:g} and {YUE2_MAX_S:g} seconds."
+            )
+        lang = language or MUSIC_DEFAULT_LANGUAGE
+        if lang not in YUE2_LANGUAGES:
+            raise RenderValidationError("YuE2 sings only English (en) and Chinese (zh).")
+        words = [prompt.strip()]
+        if bpm is not None:
+            low, high = MUSIC_BPM_RANGE
+            if not low <= bpm <= high:
+                raise RenderValidationError(f"bpm must be between {low} and {high}.")
+            words.append(f"{bpm} BPM")
+        if keyscale:
+            if keyscale not in MUSIC_KEYS:
+                raise RenderValidationError(
+                    'key must be a root and major or minor, like "D minor".'
+                )
+            words.append(keyscale)
+        spec = GufoMusicSpec(
+            prompt=", ".join(words),
+            lyrics=(lyrics or "").strip(),
+            seed=_resolve_seed(seed, MUSIC_SEED_BITS),
+            steps=entry.steps,
+            max_duration_s=duration_s,
+            score=(score or "").strip(),
+            model=entry.id,
+        )
+        longest = duration_s if duration_s is not None else YUE2_MAX_S
+        detail = f"up to {longest:g} s, {spec.steps} steps"
+        async with self._budgeted(entry, detail, extra_gb=length_gb(entry, longest)) as stats:
+            result = await self._gufo_music.generate(spec, on_progress)
+        return result, spec, stats
+
     async def music(
         self,
         ctx: SessionContext,
@@ -699,6 +805,10 @@ class ImageRenderService:
                 # language model is never touched here.
                 await _to_completion(self._release(None))
                 await self._await_freed(model, extra_gb)
+            if model.backend != GUFO_BACKEND:
+                # A YuE2 left up by a failed unload (or from before a restart) is no warm model
+                # here, and an image admitted beside it would share the box with it.
+                await _to_completion(self._release_gufo())
             try:
                 stats = await self._admit(model, extra_gb)
             except BaseException:
@@ -708,8 +818,13 @@ class ImageRenderService:
                 raise
             started = time.monotonic()
             breached = asyncio.Event()
-            watcher = asyncio.create_task(self._watch(stats, breached))
+            watcher = asyncio.create_task(self._watch(model, stats, breached))
             succeeded = False
+            if model.backend == GUFO_BACKEND and self._gufo_music is not None:
+                self._gufo_maybe_loaded = True
+                # Before the render is on record: a Stop from here on reaches this song.
+                self._gufo_music.arm()
+            self._rendering = model
             try:
                 async with box_events.span(box_events.IMAGE_RENDER, model.id, detail=detail):
                     yield stats
@@ -728,6 +843,7 @@ class ImageRenderService:
                     ) from exc
                 raise
             finally:
+                self._rendering = None
                 watcher.cancel()
                 # Run to completion, still holding the lock, whatever cancels this task: a skipped
                 # cleanup strands the model with no timer, and one that outlives the lock frees
@@ -781,7 +897,11 @@ class ImageRenderService:
         if not succeeded and not breached.is_set():
             # A cancelled or failed request must not leave its prompt running in ComfyUI under
             # the next render's admission reading (the watchdog sends its own interrupt).
-            await self._interrupt_quietly()
+            await self._interrupt_quietly(model)
+        if model.backend == GUFO_BACKEND:
+            # The watchdog's unload may have been answered by a poll still in flight, which
+            # llama-swap serves by starting YuE2 again: check once more, whatever it cleared.
+            self._gufo_maybe_loaded = True
         await self._release(stats)
 
     async def free_now(self) -> None:
@@ -791,6 +911,9 @@ class ImageRenderService:
             self._cancel_idle()
             warm = self._warm
             if warm is None:
+                # Nothing on record, but a YuE2 process outlives a restart of this one: llama-swap's
+                # own list decides, so a box ends with nothing loaded either way.
+                await self._release_gufo()
                 return
             before = _free_gb(self._read_memory)
             await self._release(None)
@@ -838,7 +961,68 @@ class ImageRenderService:
             if not self._keep_changed:
                 return
 
-    async def _interrupt_quietly(self) -> None:
+    async def interrupt(self) -> None:
+        """Stop the render in flight (the chat's Stop, and a Settings action about to free the
+        box), without the lock the render holds. A YuE2 song is only told to stop: its next poll
+        raises the stop, and its settle, under the lock, unloads the process. An unload from
+        here could land after that song had settled warm, or on the next song. With no render
+        on record ComfyUI is interrupted, as the Stop route always did; its errors reach the
+        caller."""
+        model = self._rendering
+        if model is not None and model.backend == GUFO_BACKEND:
+            if self._gufo_music is not None:
+                self._gufo_music.stop()
+            return
+        await self._comfyui_gateway.interrupt()
+
+    async def free_for_settings(self) -> bool:
+        """A Settings action that changes what the box holds (free memory, a model's removal):
+        stop any render, then free every backend, the whole of it bounded by
+        `SETTINGS_FREE_WAIT_S` so the request that asked never hangs. A free still waiting on a
+        render then is left to finish on its own, and its outcome is logged. True when the free
+        finished within the wait."""
+        deadline = asyncio.get_running_loop().time() + SETTINGS_FREE_WAIT_S
+        try:
+            await asyncio.wait_for(self.interrupt(), SETTINGS_FREE_WAIT_S)
+        except Exception:  # ComfyUI idle or gone: the free below still runs
+            log.info("image_gen.settings_interrupt_failed", exc_info=True)
+        task = asyncio.ensure_future(self.free_now())
+        self._background.add(task)
+        task.add_done_callback(self._settings_free_done)
+        # A floor, so an interrupt that used the whole wait still lets an idle core free.
+        remaining = max(_SETTINGS_FREE_FLOOR_S, deadline - asyncio.get_running_loop().time())
+        try:
+            await asyncio.wait_for(asyncio.shield(task), remaining)
+        except TimeoutError:
+            log.warning("image_gen.settings_free_timed_out", wait_s=SETTINGS_FREE_WAIT_S)
+            return False
+        return True
+
+    def _settings_free_done(self, task: asyncio.Task[None]) -> None:
+        self._background.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            log.warning("image_gen.settings_free_failed", error=str(task.exception()))
+
+    async def _stop_gufo(self) -> None:
+        if self._gufo_music is not None:
+            self._gufo_music.stop()
+        await self._release_gufo()
+
+    async def _release_gufo(self) -> None:
+        if self._gufo_memory is None or not self._gufo_maybe_loaded:
+            return
+        try:
+            await self._gufo_memory.unload_if_running()
+        except GufoMusicMemoryError as exc:
+            # Still possibly up: the next release, or the next image's admission, tries again.
+            log.warning("image_gen.gufo_unload_failed", error=str(exc))
+            return
+        self._gufo_maybe_loaded = False
+
+    async def _interrupt_quietly(self, model: ImageModel) -> None:
+        if model.backend == GUFO_BACKEND:
+            await self._stop_gufo()
+            return
         try:
             await self._comfyui_gateway.interrupt()
         except Exception:  # ComfyUI already gone or idle: nothing left running to stop
@@ -950,9 +1134,9 @@ class ImageRenderService:
         base = max(model.coload_gb - model.vram_gb, _WARM_MIN_GB) if warm else model.coload_gb
         return base + extra_gb
 
-    async def _watch(self, stats: RenderStats, breached: asyncio.Event) -> None:
+    async def _watch(self, model: ImageModel, stats: RenderStats, breached: asyncio.Event) -> None:
         """Sample free memory, shed the weights' page-cache copy, and stop the render at the
-        floor. Runs until cancelled; an interrupt is sent once."""
+        floor, through its own backend. Runs until cancelled; an interrupt is sent once."""
         while True:
             await self._sleep(self._watch_interval)
             await self._drop_cache(stats)
@@ -964,17 +1148,26 @@ class ImageRenderService:
             if free < self._floor_gb and not breached.is_set():
                 breached.set()
                 log.warning("image_gen.render_floor_breached", free_gb=free, floor=self._floor_gb)
+                if model.backend == GUFO_BACKEND:
+                    # Unloaded now, not at the next poll: the floor is the language model's.
+                    # A poll already in flight can make llama-swap start YuE2 again; the
+                    # settle's release unloads that one.
+                    await self._stop_gufo()
+                    continue
                 with contextlib.suppress(ComfyUiGatewayError):
                     await self._comfyui_gateway.interrupt()
 
     async def _release(self, stats: RenderStats | None) -> None:
-        """Free ComfyUI's models and drop their page cache: the box ends where it began.
-        Best-effort, because the image (if any) is already in hand."""
+        """Free every backend's models and drop their page cache: the box ends where it began.
+        Every backend, not only the warm one: `_warm` is set only by a successful render, so after
+        a failed cold YuE2 render it names nothing while the process is still up. Best-effort,
+        because the image (if any) is already in hand."""
         self._warm = None
         try:
             await self._comfyui_gateway.free(unload_models=True, free_memory=True)
         except ComfyUiGatewayError as exc:
             log.info("image_gen.comfyui_free_skipped", error=str(exc))
+        await self._release_gufo()
         await self._drop_cache(stats)
 
     async def _drop_cache(self, stats: RenderStats | None = None) -> None:

@@ -36,7 +36,10 @@ from jbrain.api.images import MAX_IMAGE_BYTES, sniff_image_type
 from jbrain.image_gen import catalog
 from jbrain.image_gen.comfyui import MAX_EDIT_IMAGES, ImageGenError, ImageGenInterrupted
 from jbrain.image_gen.gateway import ComfyUiGatewayClient
+from jbrain.image_gen.gufo_music import YUE2_MAX_S, audio_bpm, score_header
 from jbrain.image_gen.render import (
+    GUFO_BACKEND,
+    MUSIC_BPM_RANGE,
     ImageRenderService,
     ModelNotInstalledError,
     NoRoomError,
@@ -306,7 +309,9 @@ class MusicProbeRequest(BaseModel):
     prompt: str = Field(
         default="ambient, sci-fi, slow synth pads, distant drones, instrumental", max_length=2000
     )
-    duration_s: float = 30.0
+    # ACE-Step's length (30 s when left out); YuE2's maximum, which it may end before, and
+    # with none it chooses (`model=yue2-3b`, YUE2_MUSIC_PLAN Y0).
+    duration_s: float | None = None
     bpm: int | None = None
     keyscale: str | None = None
     timesignature: str | None = None
@@ -314,6 +319,8 @@ class MusicProbeRequest(BaseModel):
     lyrics: str = Field(default="", max_length=4000)
     language: str | None = Field(default=None, max_length=16)
     model: str | None = Field(default=None, max_length=64)
+    # YuE2 only: an ABC score for it to follow (Gufo's score input).
+    score: str = Field(default="", max_length=20000)
     # A 30 s MP3 is ~1 MB as base64; leave it out when only the numbers matter.
     include_audio: bool = False
 
@@ -337,6 +344,16 @@ class MusicProbeOut(BaseModel):
     page_cache_dropped_gb: float
     samples: list[float]
     audio_base64: str | None = None
+    # YuE2 only, each None for ACE-Step. `duration_s` is the song's real length and `bpm` and
+    # `keyscale` what its score's header says (the request's when it has none).
+    finish: str | None = None
+    score: str | None = None
+    score_metre: str | None = None
+    # The beat the audio keeps, beside `bpm`: the check that the stored tempo is the one that
+    # plays (a half or double reading is the same beat).
+    audio_bpm: float | None = None
+    phase_seconds: dict[str, float] | None = None
+    telemetry: dict[str, object] | None = None
 
 
 @router.post("/music-probe")
@@ -344,7 +361,7 @@ async def music_probe(body: MusicProbeRequest, request: Request, _p: DebugDep) -
     """One budgeted track, not stored, and what it cost: how ACE-Step's `coload_gb` and its
     speed on this box get measured without a terminal. The same errors as the image probe. A
     long track can outlast the tunnel's ~100 s edge limit: use `/music-probe/start` for it."""
-    request.state.debug_detail = f"music probe {body.duration_s:g}s"
+    request.state.debug_detail = f"music probe {_length(body)}"
     return await _probe(body, _render(request))
 
 
@@ -371,7 +388,7 @@ async def start_music_probe(
     body: MusicProbeRequest, request: Request, _p: DebugDep
 ) -> MusicProbeJobOut:
     """The music probe run in the background; poll `GET /music-probe/{id}` for its numbers."""
-    request.state.debug_detail = f"music probe {body.duration_s:g}s (background)"
+    request.state.debug_detail = f"music probe {_length(body)} (background)"
     render = _render(request)
     if render is None:
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
@@ -406,13 +423,26 @@ async def music_probe_status(probe_id: str, _p: DebugDep) -> MusicProbeJobOut:
     return job
 
 
+def _length(body: MusicProbeRequest) -> str:
+    if body.duration_s is not None:
+        return f"{body.duration_s:g}s"
+    return "model's length" if _is_gufo(body.model) else "30s"
+
+
+def _is_gufo(model: str | None) -> bool:
+    entry = catalog.get(model or "")
+    return entry is not None and entry.backend == GUFO_BACKEND
+
+
 async def _probe(body: MusicProbeRequest, render: ImageRenderService | None) -> MusicProbeOut:
     if render is None:
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
+    if _is_gufo(body.model):
+        return await _probe_gufo(body, render)
     try:
         audio, spec, stats = await render.render_music(
             prompt=body.prompt,
-            duration_s=body.duration_s,
+            duration_s=30.0 if body.duration_s is None else body.duration_s,
             bpm=body.bpm,
             keyscale=body.keyscale,
             timesignature=body.timesignature,
@@ -446,4 +476,59 @@ async def _probe(body: MusicProbeRequest, render: ImageRenderService | None) -> 
         page_cache_dropped_gb=round(stats.page_cache_dropped_gb, 1),
         samples=stats.samples,
         audio_base64=base64.b64encode(audio).decode() if body.include_audio else None,
+    )
+
+
+async def _probe_gufo(body: MusicProbeRequest, render: ImageRenderService) -> MusicProbeOut:
+    """YuE2's measurement (YUE2_MUSIC_PLAN Y1): the probe is the one caller that may render a
+    `probe_only` model. Its numbers are what the catalog's guessed `coload_gb` and per-minute
+    cost are replaced by, and its tempo check is what Y4's beat-synced player needs."""
+    try:
+        result, spec, stats = await render.render_gufo_music(
+            prompt=body.prompt,
+            lyrics=body.lyrics,
+            duration_s=body.duration_s,
+            bpm=body.bpm,
+            keyscale=body.keyscale,
+            language=body.language,
+            seed=body.seed,
+            score=body.score,
+            model=body.model or "",
+            allow_probe_only=True,
+        )
+    except (RenderValidationError, ModelNotInstalledError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except NoRoomError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ImageGenInterrupted as exc:
+        raise HTTPException(status_code=409, detail="the render was stopped") from exc
+    except ImageGenError as exc:
+        raise HTTPException(status_code=502, detail=f"the music model failed: {exc}") from exc
+    header = score_header(result.score, MUSIC_BPM_RANGE)
+    played = await asyncio.to_thread(audio_bpm, result.audio, MUSIC_BPM_RANGE)
+    model = catalog.get(spec.model)
+    # Sized as admission sized it: the request's maximum, or the longest song with none.
+    asked = body.duration_s if body.duration_s is not None else YUE2_MAX_S
+    return MusicProbeOut(
+        model=spec.model,
+        duration_s=result.duration_s,
+        bpm=header.bpm or body.bpm or 0,
+        keyscale=header.keyscale or body.keyscale or "",
+        seed=result.seed,
+        seconds=stats.seconds,
+        realtime_factor=round(result.duration_s / stats.seconds, 2) if stats.seconds else 0.0,
+        free_before_gb=stats.free_before_gb,
+        min_free_gb=stats.min_free_gb,
+        peak_gb=stats.peak_gb,
+        coload_gb=model.coload_gb if model else 0.0,
+        need_gb=round(music_need_gb(model, asked), 1) if model else 0.0,
+        page_cache_dropped_gb=round(stats.page_cache_dropped_gb, 1),
+        samples=stats.samples,
+        audio_base64=base64.b64encode(result.audio).decode() if body.include_audio else None,
+        finish=result.finish,
+        score=result.score,
+        score_metre=header.timesignature,
+        audio_bpm=played,
+        phase_seconds=result.phase_seconds,
+        telemetry=result.telemetry,
     )

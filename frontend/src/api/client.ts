@@ -7767,7 +7767,7 @@ export const api = {
     });
   },
 
-  /** Delete one opt-in model's files. YuE2 never loads in ComfyUI, so nothing is freed. */
+  /** Delete one opt-in model's files; a song in flight is stopped and YuE2 unloaded first. */
   async removeImageModel(id: string): Promise<void> {
     await request(`/api/settings/image/models/${encodeURIComponent(id)}/remove`, {
       method: "POST",

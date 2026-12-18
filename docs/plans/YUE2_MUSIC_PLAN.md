@@ -1,13 +1,25 @@
 # YuE2 on Gufo: a third, switchable music model beside ACE-Step
 
-> **Status:** Scheduled · **Last verified:** 2026-12-18 · **Waves:** Y0◻️ Y1◻️ Y2◻️ Y3◻️ Y4◻️
+> **Status:** In progress · **Last verified:** 2026-12-18 · **Waves:** Y0✅ Y1◻️ Y2◻️ Y3◻️ Y4◻️
 
-**Built so far (Y0, in progress):** the catalog entry (`yue2-3b`, opt-in and probe-only, a
+**Built (Y0, done):** the catalog entry (`yue2-3b`, opt-in and probe-only, a
 `gufo` backend with no workflow, pinned revisions) and the weight sync's nested folders, revision
 markers, recursive prune of `gufo/`, and Update keeping installed opt-in models; and the
 per-entry install: an opt-in model's own Download and Remove on its Settings row (and the debug
-API's `POST /image/models/{id}/download|remove`), which never touch the recommended set. Next:
-the service, the driver and the render core (nothing renders YuE2 until they land).
+API's `POST /image/models/{id}/download|remove`), which never touch the recommended set; and the
+service: `gufo-music` (`deploy/Dockerfile.gufo-music`, its static llama-swap config, the
+compose service on the gatewayless `music` network) follows the weights through
+`deploy/gufo-music-service.sh`, which the image-provision one-shot and Ops → Update run after
+the sync; and the driver and the render core: `image_gen/gufo_music.py` (the job client that
+polls, downloads the WAV and its ABC score, and encodes the MP3; the ABC header reader; and
+`GufoMusicMemory`, llama-swap's running list and unload with no load path) and
+`ImageRenderService.render_gufo_music`, whose backend switch frees a warm ComfyUI model before
+a song and unloads a warm YuE2 before an image, routes Stop and the floor watchdog to the song's
+own job, and stops and unloads a song before Settings' free and an opt-in Remove. And the debug
+probe: `POST /api/debug/image/music-probe/start` with `model=yue2-3b`, the only caller that may
+render it, reports the real length, the score and its header, the audio's own beat
+(`audio_bpm`, the onset check), Gufo's phase timings and telemetry. Next: Y1, measuring it on
+the box (Ops → Update, then Download on YuE2's row, then the probe).
 
 The owner asked on 2026-12-18 to look into running YuE2 through
 [Gufo](https://gufo.blog/docs/0.43.0/models/yue2) "vs ace". The research reply found that YuE2
@@ -64,7 +76,7 @@ scope here (§9).
 |---|---|---|
 | Replace ACE-Step or add beside it | **Add.** ACE-Step standard stays the default everywhere | YuE2 is slower, takes no tempo, key or language, and its weights are non-commercial. ACE keeps loops and RPG sets (Y4 decides whether YuE2 can make loops) |
 | Where it runs | Its own container, **`gufo-music`**, separate from both ComfyUI and the Gufo LLM engine | Gufo serves one capability per process (`gufo serve audio-generation` is its own launcher, `gufo:src/serving/media/media_serve_launch.cpp`). It must not depend on which LLM engine is selected, and the Gufo engine plan's "never co-resident with another engine" rule is about LLM engines, not this |
-| Image | `deploy/Dockerfile.gufo-music`: **Gufo's stock runtime image pinned by digest** (the same v0.43.0 digest `gufo-probe` runs) plus llama-swap at the engines' pinned commit, copied in from a Go build stage as `Dockerfile.gufo` does | YuE2 needs none of our Gufo patches, and the stock release builds every extension, YuE2 included (`gufo:extensions.lock`). It still carries Gufo's patched ROCm runtime (`rocr-fixed-cwsr-rocm10.patch`, queues kept resident under memory pressure): the release packaging refuses a bundle that does not select it (`gufo:tools/ci/linux_artifact.py`). That is read from source, so the service's smoke (still to build in Y0) will read the running process's mapped libraries and fail unless the patched ROCr is the one loaded. That avoids the Nix build. Y0 confirms the stock binary finds a YuE2 provider (exit status 2 means it didn't). A new digest is a reviewed PR, never `:latest` |
+| Image | `deploy/Dockerfile.gufo-music`: **Gufo's stock runtime image pinned by digest** (the same v0.43.0 digest `gufo-probe` runs) plus llama-swap at the engines' pinned commit, copied in from a Go build stage as `Dockerfile.gufo` does | YuE2 needs none of our Gufo patches, and the stock release builds every extension, YuE2 included (`gufo:extensions.lock`). It still carries Gufo's patched ROCm runtime (`rocr-fixed-cwsr-rocm10.patch`, queues kept resident under memory pressure): the release packaging refuses a bundle that does not select it (`gufo:tools/ci/linux_artifact.py`). That is read from source, so the image build fails unless the `gufo` wrapper's first library path holds the HSA runtime (`deploy/Dockerfile.gufo-music`), and Y1 reads the running process's mapped libraries on the box to confirm the patched ROCr is the one loaded. That avoids the Nix build. Y0 confirms the stock binary finds a YuE2 provider (exit status 2 means it didn't). A new digest is a reviewed PR, never `:latest` |
 | How it loads and unloads | **llama-swap in front of `gufo serve audio-generation`**, so the process starts on the first request and is killed on unload. The render core owns the timing (§3) | Gufo's media server loads its weights at start and has no idle unload. Only a process exit returns its memory and its GPU queues (`gufo:docs/internal/server.md`, "Hardware compute queues": queues are "never released" while a process lives). llama-swap is how the box already starts and stops model processes, and the API already speaks to it |
 | Weights | Under the image-models mount (`comfyui-models/gufo/YuE2-3B/` and its `vae/` subfolder, where Gufo looks for the decoder: `gufo:src/models/yue2/config.cpp` `IsVaeDirectory`), pinned to M-A-P's revisions `8f24312f` and `152733a1`, synced by `image-models-sync.sh` once it learns nested folders and revisions (§7) | One mount, one sync script, one prune, and one page-cache drop (`local_weights.drop_image_model_page_cache` already walks the whole mount for `.safetensors`). Ops → Update and Settings install it with no terminal step (CLAUDE.md #10) |
 | Install by default | **No.** It's an opt-in download from Settings (`recommended=False`). Once installed, Ops → Update keeps it | 7.8 GB and non-commercial weights. The owner can ask for it to be recommended, as they did for ACE XL. Before Y0 every catalog entry was recommended and nothing installed one entry alone, so Y0 built a per-entry install and remove (§7): the model's own Download and Remove on its Settings row, a one-shot that names only it |

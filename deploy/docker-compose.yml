@@ -142,6 +142,9 @@ services:
       # its files are under the comfyui-models mount. Empty URL = feature off.
       JBRAIN_COMFYUI_URL: ${COMFYUI_URL:-}
       JBRAIN_COMFYUI_ENABLED: ${COMFYUI_ENABLED:-false}
+      # YuE2's music service (`gufo-music`, YUE2_MUSIC_PLAN). A fixed address, not an .env
+      # line, so no host step writes it; a box without the service just finds it unreachable.
+      JBRAIN_GUFO_MUSIC_URL: http://gufo-music:8080
       # Bot-challenge solver web_fetch escalates to when the reader can't clear a wall (the
       # stock `byparr` service below). DEFAULT-ON: empty here falls back to the on-box default
       # (env_ignore_empty), so the tier is active out of the box; set SOLVER_URL to override, or
@@ -332,6 +335,7 @@ services:
       radio:
       sandbox:
       video:
+      music:
       panel:
       browser:
       fetchers:
@@ -765,6 +769,44 @@ services:
     volumes:
       - ./comfyui-models:/opt/ComfyUI/models:ro
     networks: [internal]
+
+  # YuE2 music on Gufo (docs/plans/YUE2_MUSIC_PLAN.md): llama-swap in front of Gufo's stock
+  # `audio-generation` server, so the GPU process runs only while a song is asked for and the
+  # render core unloads it like a ComfyUI model. Its own profile, brought up by
+  # deploy/gufo-music-service.sh only while a gufo-backed model's weights are installed, so a
+  # stock box never builds it. The lockdown is gufo-probe's: ROCm needs /dev/kfd, /dev/dri,
+  # unlimited locked memory and seccomp off; nothing else is granted, the root is read-only,
+  # and only /tmp, the home (ROCm's small kernel caches) and the job root are writable, all
+  # tmpfs. The job root holds one song's WAV and score at a time. It sits alone with the api
+  # on `music`, which has no gateway, and publishes no port.
+  gufo-music:
+    logging: *logbound
+    profiles: [gufo-music]
+    image: jbrain2-gufo-music:local
+    build:
+      context: ./src
+      dockerfile: deploy/Dockerfile.gufo-music
+    restart: unless-stopped
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    security_opt:
+      - seccomp=unconfined
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g
+      - /home/gufo:size=1g,uid=1000,gid=1000,mode=0700
+      - /jobs:size=1g,uid=1000,gid=1000,mode=0700
+    group_add:
+      - "${VIDEO_GID:-video}"
+      - "${RENDER_GID:-render}"
+    ulimits:
+      memlock: -1
+    volumes:
+      - ./comfyui-models:/models:ro
+    networks: [music]
 
   # GUFO_ENGINE_PLAN G0: stock Gufo (an MIT ROCm engine for Strix Halo) measured on this box
   # by the supervisor's `gufo-probe` one-shot, never started by `up` (its own profile, no
@@ -1795,6 +1837,10 @@ networks:
   # renderer executes model-authored pages over owner images and audio; with no gateway and
   # no other member, a page has nowhere to send them.
   video:
+    internal: true
+  # EGRESS-FREE by declaration: only `gufo-music` + `api` join it. YuE2 has no reason to reach
+  # anything, and the general `internal` network is not egress-free.
+  music:
     internal: true
   # EGRESS-FREE by declaration, same as `render` and `radio`: only `endpoint` + `api`
   # join it. The panel flasher writes a bootloader to a device the owner cannot recover
