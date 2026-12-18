@@ -657,6 +657,11 @@ screen fades as the GM calls intensity. The Music launcher, the render path and 
 track in chat, with a player card) and `make_loop` (a seamless loop of whole bars) are built;
 layers and sets come next.
 
+**Scheduled:** YuE2 as a third music model (build plan: `docs/plans/YUE2_MUSIC_PLAN.md`, waves Y0–Y4) —
+YuE2 3B on Gufo's experimental audio server, chosen per render beside ACE-Step standard and XL in jerv's
+`generate_music` and on the Music screen, loaded and unloaded by the render core like every other render model,
+with its editable ABC score kept on the track. Gated on an on-box check that a second ROCm process is safe.
+
 **Scheduled:** jmolt hardening (build plan: `docs/plans/JMOLT_HARDENING_PLAN.md`, waves H1–H6) —
 after three live nights, four independent audits over the parts the first round of bugfixes had not
 touched (the M-numbered mitigations, the night's lifecycle, the scratchpad, the owner-facing
