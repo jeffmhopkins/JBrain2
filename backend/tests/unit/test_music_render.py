@@ -57,6 +57,7 @@ class _MusicRepo:
 
     async def insert(self, session: object, **kw: object) -> GeneratedMusic:
         self.inserted = dict(kw)
+        kw.pop("window", None)
         return GeneratedMusic(**kw)  # type: ignore[arg-type]
 
 

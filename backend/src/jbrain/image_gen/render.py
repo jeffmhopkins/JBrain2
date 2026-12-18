@@ -817,9 +817,10 @@ class ImageRenderService:
         source_id: uuid.UUID,
         take: bytes,
         window: tuple[float, float],
-    ) -> tuple[bytes, float, int, str, str]:
+    ) -> tuple[bytes, float, int, str, str, tuple[float, float]]:
         """The source song with the new take cut in over `window`, on the source's own bar
-        grid, and the tempo, key and metre it keeps (the rest of it is still the source)."""
+        grid, the tempo, key and metre it keeps (the rest of it is still the source), and the
+        window as cut, widened to those bar lines."""
         async with scoped_session(self._maker, ctx) as session:
             source = await self._music_repo.get(session, str(source_id))
         if source is None:
@@ -837,7 +838,15 @@ class ImageRenderService:
             )
         except (splice.SpliceError, LoopError) as exc:
             raise RenderValidationError(str(exc)) from exc
-        return cut.audio, cut.duration_s, source.bpm, source.keyscale, source.timesignature
+        cut_window = (cut.start_s, cut.end_s)
+        return (
+            cut.audio,
+            cut.duration_s,
+            source.bpm,
+            source.keyscale,
+            source.timesignature,
+            cut_window,
+        )
 
     async def _gufo_music_row(
         self,
@@ -880,8 +889,9 @@ class ImageRenderService:
         tempo = header.bpm or bpm or MUSIC_DEFAULT_BPM
         key = header.keyscale or keyscale or MUSIC_DEFAULT_KEY
         metre = header.timesignature or MUSIC_DEFAULT_METRE
+        cut: tuple[float, float] | None = None
         if window is not None and source_id is not None:
-            audio, duration, tempo, key, metre = await self._spliced(
+            audio, duration, tempo, key, metre, cut = await self._spliced(
                 ctx, source_id, result.audio, window
             )
         sha = await self._blob_store.put(audio)
@@ -906,7 +916,7 @@ class ImageRenderService:
                 finish=result.finish,
                 score_abc=result.score or None,
                 source_id=source_id,
-                window=window if source_id is not None else None,
+                window=cut,
             )
 
     def image_model(self, kind: str, model: str | None) -> ImageModel:
