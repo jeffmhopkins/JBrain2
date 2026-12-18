@@ -1774,6 +1774,52 @@ describe("LLMSettingsScreen", () => {
     expect(screen.queryByText(/fetching klein/)).toBeNull();
   });
 
+  it("offers an opt-in model's cut-off download again as Retry download", async () => {
+    // Its own download was cut off with some files in: the row keeps the download's verb
+    // (a retry resumes it) rather than the Remove its files on disk would otherwise offer.
+    const s = initialSettings();
+    s.local_hosting_enabled = true;
+    s.host_memory = { total_gb: 128, used_gb: 0 };
+    const yue2 = {
+      id: "yue2-3b",
+      label: "YuE2 3B · music",
+      kind: "music",
+      enabled: false,
+      recommended: false,
+      size_gb: 7.3,
+      disk_gb: 3.1,
+      vram_gb: 11,
+      note: "",
+    };
+    const img = { enabled: true, reachable: true, models: [yue2], memory: null };
+    const provision = {
+      state: "exited",
+      exit_code: 1,
+      log_tail: "[image-models] disk error\n",
+      target: "download yue2-3b",
+    };
+    const resp = (o: unknown) =>
+      new Response(JSON.stringify(o), { headers: { "Content-Type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) => {
+        const path = String(input);
+        if (path === "/api/ops/llm-usage") return resp(USAGE);
+        if (path === "/api/settings/llm") return resp(s);
+        if (path === "/api/settings/image") return resp(img);
+        if (path === "/api/settings/image/keep-warm") return resp({ seconds: 300 });
+        if (path === "/api/settings/image/provision/status") return resp(provision);
+        throw new Error(`Unexpected fetch: ${path}`);
+      }),
+    );
+    render(<LLMSettingsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Image models/i }));
+    const tabs = await screen.findByRole("tablist", { name: "Image models" });
+    fireEvent.click(within(tabs).getByRole("tab", { name: /Catalog/i }));
+    expect(await screen.findByRole("button", { name: "Retry download" })).toBeEnabled();
+    expect(screen.getByText(/The download stopped: .*disk error/)).toBeInTheDocument();
+  });
+
   it("follows a running image download through the parent's re-renders to its failure", async () => {
     // The parent polls its settings every 4 s with a fresh callback; the download's own 5 s
     // poll must survive that, or a failure never shows and Retry is never offered. A model

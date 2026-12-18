@@ -3263,8 +3263,8 @@ function ImageServiceRow({
 }
 
 // An opt-in model's run, while it goes or after it failed, keeps its own verb (Retry
-// remove, Retry download). Otherwise any file on disk offers Remove: a cut-off download or a
-// half-done remove still holds gigabytes that only Remove frees.
+// remove, Retry download: a cut-off download resumes). Otherwise any file on disk offers
+// Remove, so a half-done remove, or a download given up on, can still be freed.
 function optInAction(m: ImageModelInfo, own: ImageProvisionStatus | null): ProvisionAction {
   const pending =
     own && (own.state === "running" || (own.state === "exited" && own.exit_code !== 0));
