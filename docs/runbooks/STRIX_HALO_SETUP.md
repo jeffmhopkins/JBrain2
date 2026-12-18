@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-18 — the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
+> **Status:** Living · **Last verified:** 2026-12-18 — the kernel, MES firmware and BIOS carve-out are checked on Ops, and `GET /api/debug/gpu` reads GPU queue evictions ("Image generation"). Prior: the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -1530,6 +1530,16 @@ quiesces, the runtime build (bounded at 30 minutes) runs quiesced, and the conta
 onto the new image without starting if it was off. Ops → Rebuild refuses `comfyui` for that
 reason. It narrows the two-ROCm-process exposure; the kernel's own eviction
 races need 6.18.68 / 7.3.8 or later.
+
+**Watching ComfyUI share the GPU with Gufo.** Ops' host-settings list now has rows for the
+kernel (whether it has the queue-eviction fixes: 6.18.68+, 7.3.8+ or 7.4+), the GPU scheduler
+(MES) firmware (not linux-firmware 20251125's `0x83`) and the BIOS carve-out (the smallest UMA
+size; a fixed 64 GiB split was behind a Gufo `device_lost`, gufo#2108). The debug API's
+`GET /api/debug/gpu` adds each GPU process's cumulative queue-eviction time and queue count,
+and free memory in 2 MiB blocks. Read it before and after a render: an `evicted_ms` that
+climbs during the render means host compaction evicted that process. ComfyUI runs with
+`GPU_MAX_HW_QUEUES=1` (2 of gfx1151's 8 compute queues), and Gufo gets no compose memory cap:
+a cgroup `memory.max` makes Gufo cap its budget at free GTT (gufo#2159).
 
 **Turning it on the first time is a host step** (`sudo bash scripts/comfyui-setup.sh`): it
 downloads the weights, writes `COMFYUI_ENABLED` / `COMFYUI_URL` into `.env` and starts the
