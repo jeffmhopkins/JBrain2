@@ -21,6 +21,7 @@ from supervisor.gateway import (
     UnknownServiceError,
     UpdateInProgressError,
     UpdateStatus,
+    image_models_target,
 )
 
 if TYPE_CHECKING:
@@ -71,6 +72,7 @@ class FakeGateway:
         self.update_log = "[update] starting"
         self.oneshot_running: str | None = None
         self.oneshots_started: list[tuple[str, str | None]] = []
+        self.image_target = ""
         self.oneoffs: list[ContainerInfo] = []
 
     def list_containers(self) -> list[ContainerInfo]:
@@ -150,11 +152,15 @@ class FakeGateway:
         self.oneshots_started.append(("provision", None))
         return f"jbrain-provision-{len(self.oneshots_started)}"
 
-    def start_image_provision(self) -> str:
+    def start_image_provision(
+        self, ids: list[str] | None = None, *, remove: bool = False
+    ) -> str:
         if self._busy():
             raise UpdateInProgressError
         self.oneshot_running = "image-provision"
-        self.oneshots_started.append(("image-provision", None))
+        detail = None if not ids else ("remove " if remove else "") + " ".join(ids)
+        self.oneshots_started.append(("image-provision", detail))
+        self.image_target = image_models_target(ids, remove=remove)
         return f"jbrain-image-provision-{len(self.oneshots_started)}"
 
     def start_rebuild(self, service: str) -> str:
@@ -193,11 +199,17 @@ class FakeGateway:
     def oneshot_status(self, kind: str, tail: int) -> UpdateStatus:
         if not any(k == kind for k, _ in self.oneshots_started):
             return UpdateStatus(state="none", exit_code=None, log_tail="")
+        target = self.image_target if kind == "image-provision" else None
         if self.oneshot_running == kind:
             return UpdateStatus(
-                state="running", exit_code=None, log_tail=f"[{kind}] starting"
+                state="running",
+                exit_code=None,
+                log_tail=f"[{kind}] starting",
+                target=target,
             )
-        return UpdateStatus(state="exited", exit_code=0, log_tail=f"[{kind}] complete")
+        return UpdateStatus(
+            state="exited", exit_code=0, log_tail=f"[{kind}] complete", target=target
+        )
 
     def running_oneshot(self) -> str | None:
         if self.updater_running:

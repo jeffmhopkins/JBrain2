@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-18 — Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
+> **Status:** Living · **Last verified:** 2026-12-18 — An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -1524,13 +1524,18 @@ downloads the weights, writes `COMFYUI_ENABLED` / `COMFYUI_URL` into `.env` and 
 everything is PWA-operable:
 
 - **Settings → Image models → Download image model** fetches them on demand. The row shows
-  while a catalog model is missing; it runs the supervisor's `image-provision` one-shot
+  while a recommended catalog model is missing; it runs the supervisor's `image-provision` one-shot
   (`deploy/image-models-sync.sh`, best-effort, then the `comfyui` container force-recreated;
   it never pulls the floating ComfyUI image tag) with the last log line as progress. A download cut off by the sync's
   one-hour bound resumes on Retry, from its staging folder. The debug twin is
   `POST /api/debug/image/provision` (`scripts/debug-connect.sh image-provision [status]`).
   It exists because the first update after a catalog change runs the updater script it
   STARTED with, from before the pull, so that update never syncs the new model.
+- **An opt-in model (YuE2) has its own Download and Remove** on its row in Settings → Image
+  models, so its ~8 GB is fetched only when asked for and freed again from the PWA. Either runs
+  the same one-shot with that model named (`image-models-sync.sh [--remove] <id>`), which never
+  touches the recommended set, and a recommended model can't be removed. The debug twins are
+  `POST /api/debug/image/models/{id}/download` and `/remove`.
 - **Start recovers a stale container.** An update recreates the compose network, and a
   stopped `comfyui` container still points at the old one, so a plain start fails
   ("network … not found"). The Start toggle (and `image-service start`) then falls back to

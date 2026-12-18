@@ -1,5 +1,6 @@
 """Export/import/reset one-shot endpoints: triggers, validation, mutual exclusion."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import AUTH
@@ -123,6 +124,58 @@ def test_image_provision_syncs_then_starts_comfyui() -> None:
         "exec docker compose --profile comfyui up -d --force-recreate comfyui",
     ]
     assert "pull" not in IMAGE_PROVISION_COMMAND
+
+
+def test_image_provision_installs_or_removes_named_opt_in_models(
+    client: TestClient,
+    gateway,  # type: ignore[no-untyped-def]
+) -> None:
+    """Settings' per-model Download and Remove ride the same guarded one-shot."""
+    resp = client.post("/image-provision", json={"ids": ["yue2-3b"]}, headers=AUTH)
+    assert resp.status_code == 202
+    assert gateway.oneshots_started[-1] == ("image-provision", "yue2-3b")
+    status = client.get("/image-provision/status", headers=AUTH).json()
+    assert status["target"] == "download yue2-3b"
+    gateway.oneshot_running = None
+    resp = client.post(
+        "/image-provision", json={"ids": ["yue2-3b"], "remove": True}, headers=AUTH
+    )
+    assert resp.status_code == 202
+    assert gateway.oneshots_started[-1] == ("image-provision", "remove yue2-3b")
+    status = client.get("/image-provision/status", headers=AUTH).json()
+    assert status["target"] == "remove yue2-3b"
+    gateway.oneshot_running = None
+    client.post("/image-provision", headers=AUTH)
+    assert client.get("/image-provision/status", headers=AUTH).json()["target"] == ""
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"ids": ["yue2-3b; rm -rf /"]},
+        {"ids": ["../x"]},
+        {"ids": ["Y"]},
+        {"ids": [f"m{i}" for i in range(9)]},
+        {"remove": True},
+    ],
+)
+def test_image_provision_refuses_a_bad_model_list(
+    client: TestClient,
+    body: dict[str, object],
+) -> None:
+    assert client.post("/image-provision", json=body, headers=AUTH).status_code == 422
+
+
+def test_image_models_command_quotes_each_id_and_never_recreates_comfyui() -> None:
+    from supervisor.gateway import image_models_command
+
+    assert image_models_command(["yue2-3b"], remove=False) == (
+        "exec sh src/deploy/image-models-sync.sh yue2-3b"
+    )
+    assert image_models_command(["a b"], remove=True) == (
+        "exec sh src/deploy/image-models-sync.sh --remove 'a b'"
+    )
+    assert "comfyui" not in image_models_command(["yue2-3b"], remove=False)
 
 
 def test_oneshots_and_update_exclude_each_other(client: TestClient, gateway) -> None:  # type: ignore[no-untyped-def]
