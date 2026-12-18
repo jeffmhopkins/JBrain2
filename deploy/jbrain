@@ -35,9 +35,10 @@ if [ -f .env ] && grep -q '^SDR_ENABLED=true' .env; then
   PROFILE+=(--profile sdr)
 fi
 # YuE2's music service lives behind the `gufo-music` profile, kept in routine commands while a
-# gufo-backed model is installed: a model folder's `.revision` marker, the rule
+# gufo-backed model is installed: its folder's and its decoder's `.revision` markers, the rule
 # deploy/gufo-music-service.sh (the PWA path) uses.
-if compgen -G "comfyui-models/gufo/*/.revision" >/dev/null; then
+if compgen -G "comfyui-models/gufo/*/vae/.revision" >/dev/null \
+  && compgen -G "comfyui-models/gufo/*/.revision" >/dev/null; then
   PROFILE+=(--profile gufo-music)
 fi
 # The job launcher is default-on (single-user box): part of the base stack, not

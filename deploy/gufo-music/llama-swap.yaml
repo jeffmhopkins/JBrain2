@@ -11,5 +11,6 @@ models:
       --served-model-name yue2-3b
       --root /jobs
       --ttl 3600
+    proxy: http://127.0.0.1:${PORT}
     checkEndpoint: /ready
     ttl: 0

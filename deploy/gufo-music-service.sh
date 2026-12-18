@@ -5,9 +5,10 @@
 # runs it after every sync (Settings' Download and Remove of an opt-in model, and the whole-set
 # Download), and deploy/update-inner.sh after an update's own sync, so a new Dockerfile lands.
 #
-# Installed means a model folder's `.revision` marker: image-models-sync.sh writes it only once
-# that folder's every file is in, so a half-done download never starts a service that would
-# fail its load. deploy/jbrain reads the same marker for the host-side profile.
+# Installed means a model whose folder AND decoder folder (`vae/`, where Gufo looks for it) both
+# carry their `.revision` marker: image-models-sync.sh writes one only once that folder's every
+# file is in, so a half-done download, of either, never starts a service whose load would fail.
+# deploy/jbrain reads the same two markers for the host-side profile.
 #
 # Run from the install dir (cwd holds docker-compose.yml + .env).
 set -eu
@@ -16,7 +17,7 @@ say() { printf '\n[gufo-music] %s\n' "$*"; }
 
 installed=0
 for marker in comfyui-models/gufo/*/.revision; do
-  if [ -f "$marker" ]; then
+  if [ -f "$marker" ] && [ -f "${marker%/.revision}/vae/.revision" ]; then
     installed=1
     break
   fi

@@ -76,6 +76,7 @@ def test_the_llama_swap_config_serves_yue2_with_no_idle_unload() -> None:
     model = config["models"]["yue2-3b"]
     assert model["ttl"] == 0
     assert model["checkEndpoint"] == "/ready"
+    assert model["proxy"] == "http://127.0.0.1:${PORT}"
     assert model["cmd"].split() == [
         "gufo",
         "serve",

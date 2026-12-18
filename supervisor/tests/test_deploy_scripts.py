@@ -1088,12 +1088,17 @@ def _run_music_service(root: Path) -> list[str]:
     return log.read_text().splitlines() if log.exists() else []
 
 
+def _mark(root: Path, folder: str) -> None:
+    marker = root / "comfyui-models" / "gufo" / folder / ".revision"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("m-a-p/x@abc")
+
+
 def test_the_music_service_is_built_and_up_once_a_model_is_whole(
     tmp_path: Path,
 ) -> None:
-    marker = tmp_path / "comfyui-models" / "gufo" / "YuE2-3B" / ".revision"
-    marker.parent.mkdir(parents=True)
-    marker.write_text("m-a-p/YuE2-3B@abc")
+    _mark(tmp_path, "YuE2-3B")
+    _mark(tmp_path, "YuE2-3B/vae")
 
     assert _run_music_service(tmp_path) == [
         "compose --profile gufo-music build gufo-music",
@@ -1101,25 +1106,39 @@ def test_the_music_service_is_built_and_up_once_a_model_is_whole(
     ]
 
 
-def test_the_music_service_stays_off_for_a_half_done_download(tmp_path: Path) -> None:
-    """No marker until every file is in, so a partial model never starts a load."""
-    folder = tmp_path / "comfyui-models" / "gufo" / "YuE2-3B"
+@pytest.mark.parametrize("whole", [[], ["YuE2-3B"], ["YuE2-3B/vae"]])
+def test_the_music_service_stays_off_for_a_half_done_download(
+    tmp_path: Path, whole: list[str]
+) -> None:
+    """A folder is marked only once its every file is in, and YuE2 needs its decoder
+    too, so a model or decoder still downloading never starts a load that fails."""
+    folder = tmp_path / "comfyui-models" / "gufo" / "YuE2-3B" / "vae"
     folder.mkdir(parents=True)
     (folder / "model.safetensors").write_bytes(b"w")
+    for name in whole:
+        _mark(tmp_path, name)
 
     assert _run_music_service(tmp_path) == [
         "compose --profile gufo-music rm -sf gufo-music"
     ]
 
 
-def test_the_host_cli_reads_the_same_marker_for_the_music_profile() -> None:
+def test_the_host_cli_reads_the_same_markers_for_the_music_profile() -> None:
     jbrain = (DEPLOY / "jbrain").read_text()
+    assert 'compgen -G "comfyui-models/gufo/*/vae/.revision"' in jbrain
     assert 'compgen -G "comfyui-models/gufo/*/.revision"' in jbrain
     assert "PROFILE+=(--profile gufo-music)" in jbrain
-    assert (
-        "comfyui-models/gufo/*/.revision"
-        in (DEPLOY / "gufo-music-service.sh").read_text()
-    )
+    service = (DEPLOY / "gufo-music-service.sh").read_text()
+    assert "comfyui-models/gufo/*/.revision" in service
+    assert '"${marker%/.revision}/vae/.revision"' in service
+
+
+def test_the_music_service_step_runs_outside_the_comfyui_gate() -> None:
+    """Installed YuE2 weights are its only switch, whatever ComfyUI's own setting."""
+    text = (DEPLOY / "update-inner.sh").read_text()
+    gate = text.index("if grep -q '^COMFYUI_ENABLED=true' .env; then")
+    end = text.index("\nfi\n", gate)
+    assert text.index("sh src/deploy/gufo-music-service.sh") > end
 
 
 def test_an_update_brings_the_music_service_in_line_after_the_image_sync() -> None:
