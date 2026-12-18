@@ -2106,6 +2106,13 @@ export interface FlashModel {
   /** Device memory a load books at that pool, GiB (estimated until it has served). */
   load_gb: number;
   supports_vision: boolean;
+  /** The K/V cache type it serves with, the types it offers and its default (Gufo's q8_0 or
+   * f16); null and empty where the type is fixed. Absent from an older server. */
+  kv_type?: string | null | undefined;
+  kv_types?: string[] | undefined;
+  default_kv_type?: string | null | undefined;
+  /** `load_gb` at every pool size and K/V type it may be set to, priced by the server. */
+  load_choices?: { pool_cells: number; kv_type: string | null; load_gb: number }[] | undefined;
 }
 
 export interface EngineState {
@@ -2152,6 +2159,9 @@ export interface EngineState {
    * predates model selection. */
   flash_model?: string | null | undefined;
   flash_models?: FlashModel[] | undefined;
+  /** Every model the Gufo engine can serve; it serves its first installed one. Absent from a
+   * server that predates it. */
+  gufo_models?: FlashModel[] | undefined;
 }
 
 /** The server has no cancel route for an engine switch (it predates it). */

@@ -1,16 +1,15 @@
-// Ops → Engine: what the box's local inference engine is doing. The owner settled on
-// Flash-Next, so this is a status page, not a switch — the Standard / Flash-Next segmented
-// control is gone. What stays is everything that can still happen to the engine: an update or
-// a failed start falling back, a switch the debug API started, no engine left up. The only
-// actions are the way back to the chosen engine (Start / Retry / Try again), each still behind
-// the inline confirm that states the consequence before anything is sent.
+// Ops → Engine: what the box's local inference engine is doing, and the one place to change it.
+// The Engine row names the serving engine with its model and pool, and its Change opens one
+// Sheet of the three engines (binding mock docs/mocks/engine-three/c-engine-sheet.html, the
+// owner's pick of 2026-12-18). Whatever the Sheet picks, the page arms an inline confirm that
+// states the consequence before anything is sent; the way back to the chosen engine after a
+// fallback or a failed start (Start / Retry / Try again) goes through the same register.
 //
 // Original binding mock: docs/mocks/engine-switch/a-segmented-toggle.html (the progress, notice
-// and confirm registers are still its); the page layout is docs/mocks/ops-launcher/. The Model
-// row and its sheet are docs/mocks/flash-model/a-model-row-sheet.html: the Pooled engine serves
-// one model (Flash-Next or Qwen4), changed through the same switch and its inline confirm.
+// and confirm registers are still its); the page layout is docs/mocks/ops-launcher/. The Pooled
+// engine's model list is docs/mocks/flash-model/a-model-row-sheet.html, now inside the Sheet.
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { EngineId, EngineState, EngineSwitchStatus } from "../api/client";
 import { EngineCancelUnsupported, api } from "../api/client";
 import {
@@ -31,12 +30,14 @@ import {
   useEngineSnapshot,
 } from "../engineState";
 import {
-  type FlashModelChoice,
-  FlashModelSheet,
-  flashModelName,
-  poolLabel,
-  shortModelLabel,
-} from "./FlashModelSheet";
+  type EngineChoice,
+  EngineSheet,
+  choiceChanges,
+  gbText,
+  gufoModel,
+  loadGb,
+} from "./EngineSheet";
+import { flashModelName, poolLabel, shortModelLabel } from "./FlashModelSheet";
 const DASH = "—";
 
 /** The name of a Pooled-engine model id, or the id itself. */
@@ -226,14 +227,14 @@ export function LocalEngineSection() {
   const [ackedGuard, setAckedGuard] = useState<string | null>(null);
   const [cancelUnsupported, setCancelUnsupported] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [modelSheet, setModelSheet] = useState(false);
-  // The model change the sheet handed back, awaiting the inline confirm.
-  const [modelArm, setModelArm] = useState<FlashModelChoice | null>(null);
-  // Read after the pool PUT's await: a confirm dropped meanwhile (a switch started, the served
+  const [sheet, setSheet] = useState(false);
+  // The change the Sheet handed back, awaiting the inline confirm.
+  const [choiceArm, setChoiceArm] = useState<EngineChoice | null>(null);
+  // Read after a settings PUT's await: a confirm dropped meanwhile (a switch started, the served
   // model moved) must not go on to act on the box it was armed against.
-  const modelArmRef = useRef<FlashModelChoice | null>(null);
-  modelArmRef.current = modelArm;
-  const [poolNote, setPoolNote] = useState<string | null>(null);
+  const choiceArmRef = useRef<EngineChoice | null>(null);
+  choiceArmRef.current = choiceArm;
+  const [note, setNote] = useState<string | null>(null);
   // A double tap must not send two POSTs: state updates land a render too late to stop it.
   const starting = useRef(false);
   const lastEffective = useRef<EngineId | null>(null);
@@ -254,22 +255,22 @@ export function LocalEngineSection() {
     lastEffective.current = effective;
     if (prev !== null && effective !== null && prev !== effective) {
       armEngineSwitch(null);
-      setModelArm(null);
+      setChoiceArm(null);
     }
   }, [effective]);
 
-  // The same for a model confirm: a switch starting anywhere, or the served model changing by
+  // The same for a Sheet confirm: a switch starting anywhere, or the served model changing by
   // another route, leaves it describing a change that no longer applies.
   const servingModel = s?.flash_model ?? null;
   useEffect(() => {
-    if (inFlight) setModelArm(null);
+    if (inFlight) setChoiceArm(null);
   }, [inFlight]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: drop only when the served model moves
-  useEffect(() => setModelArm(null), [servingModel]);
+  useEffect(() => setChoiceArm(null), [servingModel]);
 
   // Each arming starts unacknowledged.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on every new arm
-  useEffect(() => setAckedGuard(null), [armed, modelArm]);
+  useEffect(() => setAckedGuard(null), [armed, choiceArm]);
 
   useEffect(holdEngineArm, []);
 
@@ -290,7 +291,7 @@ export function LocalEngineSection() {
     try {
       const status = await api.switchEngine(engine, force, model);
       armEngineSwitch(null);
-      setModelArm(null);
+      setChoiceArm(null);
       setWatched(status.id);
       if (s !== null) {
         setEngineState({
@@ -326,7 +327,7 @@ export function LocalEngineSection() {
   function arm(e: EngineId) {
     if (s === null || inFlight) return;
     setPostError(null);
-    setModelArm(null);
+    setChoiceArm(null);
     armEngineSwitch(e);
   }
 
@@ -343,56 +344,123 @@ export function LocalEngineSection() {
     }
   }
 
-  /** The sheet's Continue. Nothing that interrupts the engine happens here: a model change, or
-   *  a resize of the model serving now, arms the inline confirm. Only a pool change that cannot
-   *  touch a running model (the Pooled engine is off) is saved straight away. */
-  async function chooseModel(choice: FlashModelChoice) {
-    setModelSheet(false);
-    setPostError(null);
-    setPoolNote(null);
-    const m = s?.flash_models?.find((x) => x.id === choice.id);
-    if (s === null || m === undefined) return;
-    if (posting || switchInFlight(s)) {
-      setPostError("A switch is running; choose the model again once it has finished.");
-      return;
+  /** Save a model's K/V cache type; like a resize, the api unloads it if it is resident. */
+  async function saveKv(id: string, kv: string | null): Promise<boolean> {
+    try {
+      await api.setLocalKvType(id, kv);
+      kickEnginePoll();
+      return true;
+    } catch (err) {
+      setPostError(err instanceof Error ? err.message : String(err));
+      return false;
     }
-    const selected = choice.id === (s.flash_model ?? null);
-    if (selected && s.effective !== "flash-next") {
-      if (choice.pool !== m.pool_cells && (await savePool(choice.id, choice.pool))) {
-        setPoolNote(
-          `${modelName(s, m.id)}'s pool is set to ${poolLabel(choice.pool)}; it applies when the Pooled engine next starts.`,
-        );
-      }
-      return;
-    }
-    armEngineSwitch(null);
-    setModelArm(choice);
   }
 
-  /** The model confirm's action: the pool first (the new load is sized by it), then the
-   *  switch — or, for a resize of the serving model, the pool alone. */
-  async function confirmModel(choice: FlashModelChoice, force: boolean) {
+  /** Save what the choice sets on an engine that is not serving: nothing resident reads it, so
+   *  no confirm guards it. Returns the note to show, "" when nothing was saved, or null when a
+   *  save failed. */
+  async function saveIdleSettings(c: EngineChoice): Promise<string | null> {
+    if (s === null) return null;
+    if (c.engine === "flash-next" && c.id !== null && c.pool !== null) {
+      const m = s.flash_models?.find((x) => x.id === c.id);
+      if (m === undefined || c.pool === m.pool_cells) return "";
+      if (!(await savePool(c.id, c.pool))) return null;
+      return `${modelName(s, c.id)}'s pool is set to ${poolLabel(c.pool)}; it applies when the Pooled engine next starts.`;
+    }
+    if (c.engine === "gufo") {
+      const g = gufoModel(s);
+      if (g === null) return "";
+      const parts: string[] = [];
+      if (c.kv !== (g.kv_type ?? null)) {
+        if (!(await saveKv(c.id, c.kv))) return null;
+        parts.push(`K/V is set to ${c.kv ?? "its default"}`);
+      }
+      if (c.pool !== g.pool_cells) {
+        if (!(await savePool(c.id, c.pool))) return null;
+        parts.push(`pool to ${poolLabel(c.pool)}`);
+      }
+      return parts.length > 0
+        ? `Gufo's ${parts.join(" and its ")}; it applies when Gufo next starts.`
+        : "";
+    }
+    return "";
+  }
+
+  /** The Sheet's Continue. Nothing that interrupts the engine happens here: another engine, a
+   *  model change, or a resize or K/V change of what serves now arms the inline confirm. What
+   *  the choice sets on an engine that is not serving is saved straight away, with a note. */
+  async function chooseEngine(choice: EngineChoice) {
+    setSheet(false);
+    setPostError(null);
+    setNote(null);
+    if (s === null || !choiceChanges(s, choice)) return;
+    if (posting || switchInFlight(s)) {
+      setPostError("A switch is running; choose again once it has finished.");
+      return;
+    }
+    if (choice.engine !== s.effective) {
+      const saved = await saveIdleSettings(choice);
+      if (saved === null) return;
+      if (saved !== "") setNote(saved);
+    }
+    armEngineSwitch(null);
+    setChoiceArm(choice);
+  }
+
+  /** The Sheet confirm's action. A switch to another engine sends the switch (its settings
+   *  were saved at Continue). On the serving engine: the pool first (a new model's load is
+   *  sized by it), then the model switch — or, for a resize or K/V change, the setting alone,
+   *  which unloads what serves. */
+  async function confirmChoice(choice: EngineChoice, force: boolean) {
     if (s === null || starting.current) return;
-    const m = s.flash_models?.find((x) => x.id === choice.id);
-    if (m === undefined) return;
-    // Held across the PUT and the switch, so a double tap sends neither twice.
+    // Held across the PUTs and the switch, so a double tap sends neither twice.
     starting.current = true;
     setPostError(null);
     try {
-      if (choice.pool !== m.pool_cells) {
-        setPosting(true);
-        const ok = await savePool(choice.id, choice.pool);
-        setPosting(false);
-        if (!ok || modelArmRef.current !== choice) return;
-      }
-      if (choice.id === (s.flash_model ?? null)) {
-        setModelArm(null);
-        setPoolNote(
-          `${modelName(s, m.id)} was unloaded and reloads with a ${poolLabel(choice.pool)} pool on its next call.`,
-        );
+      if (choice.engine !== s.effective) {
+        const model = choice.engine === "flash-next" ? (choice.id ?? undefined) : undefined;
+        await post(choice.engine, force, model);
         return;
       }
-      await post("flash-next", force, choice.id);
+      if (choice.engine === "flash-next" && choice.id !== null && choice.pool !== null) {
+        const m = s.flash_models?.find((x) => x.id === choice.id);
+        if (m === undefined) return;
+        if (choice.pool !== m.pool_cells) {
+          setPosting(true);
+          const ok = await savePool(choice.id, choice.pool);
+          setPosting(false);
+          if (!ok || choiceArmRef.current !== choice) return;
+        }
+        if (choice.id === (s.flash_model ?? null)) {
+          setChoiceArm(null);
+          setNote(
+            `${modelName(s, m.id)} was unloaded and reloads with a ${poolLabel(choice.pool)} pool on its next call.`,
+          );
+          return;
+        }
+        await post("flash-next", force, choice.id);
+        return;
+      }
+      if (choice.engine === "gufo") {
+        const g = gufoModel(s);
+        if (g === null) return;
+        setPosting(true);
+        try {
+          if (choice.kv !== (g.kv_type ?? null)) {
+            if (!(await saveKv(choice.id, choice.kv)) || choiceArmRef.current !== choice) return;
+          }
+          if (choice.pool !== g.pool_cells) {
+            if (!(await savePool(choice.id, choice.pool)) || choiceArmRef.current !== choice)
+              return;
+          }
+        } finally {
+          setPosting(false);
+        }
+        setChoiceArm(null);
+        setNote(
+          `Gufo was unloaded and reloads at ${poolLabel(choice.pool)}${choice.kv ? ` · ${choice.kv}` : ""} on its next call.`,
+        );
+      }
     } finally {
       starting.current = false;
     }
@@ -424,14 +492,14 @@ export function LocalEngineSection() {
           onArm={arm}
           onDisarm={() => armEngineSwitch(null)}
           onStart={(e, force) => void start(e, force)}
-          modelArm={modelArm}
-          poolNote={poolNote}
-          onChangeModel={() => {
-            setPoolNote(null);
-            setModelSheet(true);
+          choiceArm={choiceArm}
+          note={note}
+          onChange={() => {
+            setNote(null);
+            setSheet(true);
           }}
-          onModelCancel={() => setModelArm(null)}
-          onModelStart={(choice, force) => void confirmModel(choice, force)}
+          onChoiceCancel={() => setChoiceArm(null)}
+          onChoiceStart={(choice, force) => void confirmChoice(choice, force)}
           onCopy={(text) => {
             void navigator.clipboard?.writeText(text).then(() => {
               setCopied(true);
@@ -440,13 +508,12 @@ export function LocalEngineSection() {
           }}
         />
       )}
-      {modelSheet && s !== null && (
-        <FlashModelSheet
-          models={s.flash_models ?? []}
-          selected={s.flash_model ?? null}
-          serving={s.effective === "flash-next" ? (s.flash_model ?? null) : null}
-          onClose={() => setModelSheet(false)}
-          onContinue={(choice) => void chooseModel(choice)}
+      {sheet && s !== null && (
+        <EngineSheet
+          s={s}
+          blocked={(e) => blockedReason(s, e)}
+          onClose={() => setSheet(false)}
+          onContinue={(choice) => void chooseEngine(choice)}
         />
       )}
     </section>
@@ -471,11 +538,11 @@ function EngineBody({
   onDisarm,
   onStart,
   onCopy,
-  modelArm,
-  poolNote,
-  onChangeModel,
-  onModelCancel,
-  onModelStart,
+  choiceArm,
+  note,
+  onChange,
+  onChoiceCancel,
+  onChoiceStart,
 }: {
   s: EngineState;
   /** "HH:MM" of the last good read while the latest read failed, else null. */
@@ -495,11 +562,11 @@ function EngineBody({
   onDisarm: () => void;
   onStart: (e: EngineId, force: boolean) => void;
   onCopy: (text: string) => void;
-  modelArm: FlashModelChoice | null;
-  poolNote: string | null;
-  onChangeModel: () => void;
-  onModelCancel: () => void;
-  onModelStart: (choice: FlashModelChoice, force: boolean) => void;
+  choiceArm: EngineChoice | null;
+  note: string | null;
+  onChange: () => void;
+  onChoiceCancel: () => void;
+  onChoiceStart: (choice: EngineChoice, force: boolean) => void;
 }) {
   const sw = s.switch;
   // The engine the owner chose — the only one this page offers to (re)start.
@@ -540,8 +607,13 @@ function EngineBody({
         : `up: ${s.running.map((e) => ENGINE_LABEL[e]).join(", ")}`;
     engineWarn = true;
   } else {
-    engineHead = `${ENGINE_LABEL[s.effective]} serving`;
-    engineSub = since ? `since ${since}` : (s.services[s.effective]?.service ?? "");
+    const serves = servingShape(s);
+    engineHead = serves
+      ? `${ENGINE_LABEL[s.effective]} · ${serves.what}`
+      : `${ENGINE_LABEL[s.effective]} serving`;
+    const when = since ? `${serves ? "serving " : ""}since ${since}` : null;
+    engineSub =
+      [serves?.count, when].filter(Boolean).join(" · ") || (s.services[s.effective]?.service ?? "");
   }
 
   return (
@@ -562,19 +634,19 @@ function EngineBody({
           />
         )}
 
-        {modelArm !== null && armed === null && !inFlight && (
-          <ModelConfirm
+        {choiceArm !== null && armed === null && !inFlight && (
+          <ChoiceConfirm
             s={s}
-            choice={modelArm}
+            choice={choiceArm}
             posting={posting}
             acked={s.guard !== null && ackedGuard === s.guard}
             onAck={(on) => onAckGuard(on ? s.guard : null)}
-            onCancel={onModelCancel}
-            onStart={onModelStart}
+            onCancel={onChoiceCancel}
+            onStart={onChoiceStart}
           />
         )}
 
-        {poolNote !== null && <div className="engine-notice ok">{poolNote}</div>}
+        {note !== null && <div className="engine-notice ok">{note}</div>}
 
         {inFlight && sw && <Progress sw={sw} state={s} cancel={cancel} />}
 
@@ -685,10 +757,16 @@ function EngineBody({
           <span className="ops-vv">{engineHead}</span>
           <span className={`ops-vsub${engineWarn ? " warn" : ""}`}>{engineSub}</span>
         </div>
+        <button
+          type="button"
+          className="engine-btn ghost"
+          aria-haspopup="dialog"
+          disabled={inFlight || posting}
+          onClick={onChange}
+        >
+          Change
+        </button>
       </div>
-      {(s.flash_models?.length ?? 0) > 0 && (
-        <ModelRow s={s} disabled={inFlight || posting} onChange={onChangeModel} />
-      )}
       <div className="ops-vrow">
         <span className="ops-vk">Memory</span>
         <div className="ops-vmid">
@@ -831,38 +909,31 @@ function Confirm({
   );
 }
 
-function ModelRow({
-  s,
-  disabled,
-  onChange,
-}: {
-  s: EngineState;
-  disabled: boolean;
-  onChange: () => void;
-}) {
-  const m = s.flash_models?.find((x) => x.id === s.flash_model) ?? null;
-  const flashOn = s.effective === "flash-next";
-  return (
-    <div className="ops-vrow">
-      <span className="ops-vk">Model</span>
-      <div className="ops-vmid">
-        <span className="ops-vv">{m ? shortModelLabel(m.label) : DASH}</span>
-        <span className="ops-vsub">
-          {m
-            ? `${m.quant} · ${poolLabel(m.pool_cells)} pool · ${m.n_slots} slots${
-                flashOn ? "" : " · runs when the Pooled engine does"
-              }`
-            : "no Pooled-engine model reported"}
-        </span>
-      </div>
-      <button type="button" className="engine-btn ghost" disabled={disabled} onClick={onChange}>
-        Change
-      </button>
-    </div>
-  );
+/** What the serving engine serves, for the Engine row: the model and its pool (and Gufo's K/V
+ *  type), and its slot count. Null for Standard, whose roster has no one model. */
+function servingShape(s: EngineState): { what: string; count: string } | null {
+  if (s.effective === "flash-next") {
+    const m = s.flash_models?.find((x) => x.id === s.flash_model);
+    if (!m) return null;
+    return {
+      what: `${modelName(s, m.id)} · ${poolLabel(m.pool_cells)}`,
+      count: `${m.quant} · ${m.n_slots} slots`,
+    };
+  }
+  if (s.effective === "gufo") {
+    const g = gufoModel(s);
+    if (!g) return null;
+    return {
+      what: `${shortModelLabel(g.label)} · ${poolLabel(g.pool_cells)}${g.kv_type ? ` · ${g.kv_type}` : ""}`,
+      count: `${g.n_slots} sessions`,
+    };
+  }
+  return null;
 }
 
-function ModelConfirm({
+/** The confirm a Sheet choice arms: a switch to another engine, a model change on the Pooled
+ *  engine, or a resize / K/V change of what serves now (which unloads it). */
+function ChoiceConfirm({
   s,
   choice,
   posting,
@@ -872,39 +943,124 @@ function ModelConfirm({
   onStart,
 }: {
   s: EngineState;
-  choice: FlashModelChoice;
+  choice: EngineChoice;
   posting: boolean;
   acked: boolean;
   onAck: (on: boolean) => void;
   onCancel: () => void;
-  onStart: (choice: FlashModelChoice, force: boolean) => void;
+  onStart: (choice: EngineChoice, force: boolean) => void;
 }) {
-  const next = modelName(s, choice.id);
-  const nextSlots = s.flash_models?.find((m) => m.id === choice.id)?.n_slots;
-  // A resize of the model serving now: no switch, but the api unloads it to resize.
-  const resize = choice.id === (s.flash_model ?? null);
-  const flashOn = s.effective === "flash-next";
-  const current = flashOn ? modelName(s, s.flash_model) : ENGINE_LABEL[s.effective];
   const guard = s.guard;
-  return (
-    <section className="engine-confirm" aria-label="Confirm model change">
-      <div className="engine-confirm-title">
-        {resize ? `Resize ${next}'s pool to ${poolLabel(choice.pool)}?` : `Serve ${next}?`}
-      </div>
-      {resize ? (
+  const current =
+    s.effective === "flash-next" ? modelName(s, s.flash_model) : ENGINE_LABEL[s.effective];
+  let title: string;
+  let verb: string;
+  let body: ReactNode;
+  if (choice.engine !== s.effective) {
+    const to = ENGINE_LABEL[choice.engine];
+    let loads: ReactNode = null;
+    if (choice.engine === "flash-next" && choice.id !== null && choice.pool !== null) {
+      const m = s.flash_models?.find((x) => x.id === choice.id);
+      loads = (
+        <>
+          {" "}
+          and loads <b>{modelName(s, choice.id)}</b> on its {m?.n_slots ?? DASH} slots with a{" "}
+          <b>{poolLabel(choice.pool)}</b> shared pool
+          {m ? ` (${gbText(loadGb(m, choice.pool, m.kv_type ?? null))})` : ""}
+        </>
+      );
+    } else if (choice.engine === "gufo") {
+      const g = gufoModel(s);
+      loads = (
+        <>
+          {" "}
+          and loads {g ? shortModelLabel(g.label) : "its model"} with a{" "}
+          <b>{poolLabel(choice.pool)}</b> pool
+          {choice.kv ? (
+            <>
+              {" "}
+              and <b>{choice.kv}</b> K/V
+            </>
+          ) : null}
+          {g ? ` (${gbText(loadGb(g, choice.pool, choice.kv))})` : ""}
+        </>
+      );
+    }
+    title = `Switch to ${to}?`;
+    verb = "Switch";
+    body = (
+      <p>
+        Local AI pauses for <b>a few minutes</b> — calls in flight finish first (up to a minute),{" "}
+        {ENGINE_LABEL[s.effective]} stops, {to} starts{loads}, then it is smoke-tested (text · tool
+        call · image). If a check fails, {current} comes back by itself.
+      </p>
+    );
+  } else if (choice.engine === "flash-next" && choice.id !== null && choice.pool !== null) {
+    const next = modelName(s, choice.id);
+    const nextSlots = s.flash_models?.find((m) => m.id === choice.id)?.n_slots;
+    if (choice.id === (s.flash_model ?? null)) {
+      title = `Resize ${next}'s pool to ${poolLabel(choice.pool)}?`;
+      verb = "Resize it";
+      body = (
         <p>
           {next} <b>unloads now</b> — calls in flight are cut off — and reloads with a{" "}
           <b>{poolLabel(choice.pool)}</b> shared pool on its next call, which waits for the load.
         </p>
-      ) : (
+      );
+    } else {
+      title = `Serve ${next}?`;
+      verb = "Serve it";
+      body = (
         <p>
-          Local calls pause, in-flight work finishes (up to a minute), then{" "}
-          {flashOn ? `${current} unloads` : `${current} stops and the Pooled engine starts`} and{" "}
+          Local calls pause, in-flight work finishes (up to a minute), then {current} unloads and{" "}
           <b>{next}</b> loads on its {nextSlots ?? DASH} slots with a{" "}
           <b>{poolLabel(choice.pool)}</b> shared pool. It is smoke-tested (text · tool call ·
           image); if a check fails, {current} comes back by itself.
         </p>
-      )}
+      );
+    }
+  } else if (choice.engine === "gufo") {
+    const g = gufoModel(s);
+    const kvChanged = choice.kv !== (g?.kv_type ?? null);
+    const poolChanged = choice.pool !== g?.pool_cells;
+    const parts: ReactNode[] = [];
+    if (kvChanged)
+      parts.push(
+        <span key="kv">
+          K/V to <b>{choice.kv}</b>
+        </span>,
+      );
+    if (poolChanged)
+      parts.push(
+        <span key="pool">
+          {kvChanged ? " and " : ""}pool to <b>{poolLabel(choice.pool)}</b>
+        </span>,
+      );
+    const was = g ? loadGb(g, g.pool_cells, g.kv_type ?? null) : null;
+    const now = g ? loadGb(g, choice.pool, choice.kv) : null;
+    title = kvChanged
+      ? `Change Gufo's K/V to ${choice.kv}?`
+      : `Resize Gufo's pool to ${poolLabel(choice.pool)}?`;
+    verb = kvChanged ? "Change it" : "Resize it";
+    body = (
+      <p>
+        Sets {parts}. Gufo <b>unloads now</b> — calls in flight are cut off — and reloads on its
+        next call, which waits for the load. Open sessions start over with an empty cache.
+        {was !== null && now !== null ? (
+          <>
+            {" "}
+            Memory goes from {gbText(was)} to <b>{gbText(now)}</b>.
+          </>
+        ) : null}
+      </p>
+    );
+  } else {
+    return null;
+  }
+  return (
+    <section className="engine-confirm" aria-label="Confirm engine change">
+      <div className="engine-confirm-title">{title}</div>
+      {body}
       {guard !== null && (
         <>
           <p className="engine-guard">
@@ -925,15 +1081,15 @@ function ModelConfirm({
         <button type="button" className="engine-btn secondary" onClick={onCancel}>
           Cancel
         </button>
+        {/* One button, never swapped under the finger: a guard turns it into a DISABLED
+            "… anyway" until the box above is ticked. */}
         <button
           type="button"
           className={`engine-btn ${guard === null ? "primary" : "danger"}`}
           disabled={posting || (guard !== null && !acked)}
           onClick={() => onStart(choice, guard !== null)}
         >
-          {posting
-            ? "Starting…"
-            : `${resize ? "Resize it" : "Serve it"}${guard !== null ? " anyway" : ""}`}
+          {posting ? "Starting…" : `${verb}${guard !== null ? " anyway" : ""}`}
         </button>
       </div>
     </section>

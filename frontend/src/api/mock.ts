@@ -1715,18 +1715,28 @@ function mockCompaction(): CompactionView {
 // The box's installed Kokoro voices, for the read-aloud voice picker mock.
 const BRAIN_VOICES = ["kokoro-af_heart", "kokoro-am_michael", "kokoro-bf_emma"];
 
-// The on-box engine (GET/POST /api/settings/llm/engine): Standard serving, both installed.
+// Gufo's loaded GB at each pool and K/V type (the backend's pricing, docs/mocks/engine-three/).
+const GUFO_MOCK_PRICES: [number, string, number][] = [
+  [1048576, "q8_0", 40.3],
+  [1048576, "f16", 50.6],
+  [1572864, "q8_0", 46.5],
+  [1572864, "f16", 61.9],
+  [2097152, "q8_0", 52.7],
+  [2097152, "f16", 73.3],
+];
+
+// The on-box engine (GET/POST /api/settings/llm/engine): Standard serving, all three installed.
 const ENGINE_STATE: EngineState = {
   desired: "standard",
   effective: "standard",
   services: {
     standard: { service: "local-llm", state: "running" },
     "flash-next": { service: "flash-next", state: "exited" },
-    gufo: { service: "gufo", state: "missing" },
+    gufo: { service: "gufo", state: "exited" },
   },
   running: ["standard"],
   consistent: true,
-  installed: { standard: true, "flash-next": true, gufo: false },
+  installed: { standard: true, "flash-next": true, gufo: true },
   oneshot: null,
   perplexity_running: false,
   switching: false,
@@ -1765,7 +1775,42 @@ const ENGINE_STATE: EngineState = {
       supports_vision: true,
     },
   ],
+  gufo_models: [
+    {
+      id: "qwen4-35b-a3b-q8e-gufo",
+      label: "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)",
+      quant: "UD-Q4_K_XL + Q8 engram",
+      installed: true,
+      pool_cells: 2097152,
+      pool_choices: [1048576, 1572864, 2097152],
+      n_slots: 14,
+      load_gb: 52.7,
+      supports_vision: true,
+      kv_type: "q8_0",
+      kv_types: ["f16", "q8_0"],
+      default_kv_type: "q8_0",
+      load_choices: GUFO_MOCK_PRICES.map(([pool_cells, kv_type, load_gb]) => ({
+        pool_cells,
+        kv_type,
+        load_gb,
+      })),
+    },
+  ],
 };
+
+/** Mirror a pool or K/V save onto the engine page's model rows, re-priced from their choices. */
+function mockEngineModelSet(id: string, set: { pool?: number | null; kv?: string | null }): void {
+  const m = [...(ENGINE_STATE.flash_models ?? []), ...(ENGINE_STATE.gufo_models ?? [])].find(
+    (x) => x.id === id,
+  );
+  if (!m) return;
+  if (set.pool != null) m.pool_cells = set.pool;
+  if (set.kv !== undefined) m.kv_type = set.kv ?? m.default_kv_type ?? null;
+  const hit = m.load_choices?.find(
+    (c) => c.pool_cells === m.pool_cells && c.kv_type === (m.kv_type ?? null),
+  );
+  if (hit) m.load_gb = hit.load_gb;
+}
 
 // Per-task LLM routing fixture (GET/PUT /api/settings/llm). Only grok carries
 // a reasoning level; reasoning_effort is null for any task off grok, mirroring
@@ -7345,8 +7390,9 @@ export const mockFetch: typeof fetch = async (input, init) => {
     const id = decodeURIComponent(kvMatch[1] ?? "");
     const model = LLM_SETTINGS.local_models.find((m) => m.id === id);
     const { kv_type: kv } = JSON.parse(String(init?.body ?? "{}")) as { kv_type?: string | null };
-    // Mirror the backend: null clears back to the entry's default, the first type offered.
-    if (model?.kv_types?.length) model.kv_type = kv ?? model.kv_types[0] ?? null;
+    // Mirror the backend: null clears back to the entry's default.
+    if (model?.kv_types?.length) model.kv_type = kv ?? "q8_0";
+    mockEngineModelSet(id, { kv: kv ?? null });
     return json(LLM_SETTINGS);
   }
   const windowMatch = path.match(/^\/api\/settings\/llm\/local-models\/(.+)\/context-window$/);
@@ -7360,6 +7406,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
       model.kv_gb =
         Math.round((model.kv_gb / model.context_window) * eff * 100) / 100 || model.kv_gb;
     }
+    mockEngineModelSet(id, { pool: body.context_window });
     return json(LLM_SETTINGS);
   }
 
