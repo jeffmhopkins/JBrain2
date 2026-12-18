@@ -92,7 +92,10 @@ One always-on container serving the box's **speech I/O**:
   **Parakeet TDT 0.6B v2** (English, CC-BY-4.0) on the CPU, the box's **default** speech-to-text
   (`docs/plans/PARAKEET_STT_PLAN.md`). The int8 ONNX export (~650 MB) is baked at `/opt/parakeet`
   from one pinned revision, checked by SHA-256; ffmpeg decodes any upload to 16 kHz mono, and
-  recordings over 120 s go through in chunks cut at a quiet spot. It answers whisper-server's
+  recordings over 120 s go through in chunks cut at a quiet spot. One clip at a time: a clip that
+  finds another running waits 2 s (`BRAIN_STT_BUSY_WAIT_S`) and then answers 503, and audio over
+  30 minutes (`BRAIN_STT_MAX_AUDIO_S`) answers 503, so the api uses whisper for both. With
+  Parakeet chosen, every clip is heard as English unless its caller names another language. It answers whisper-server's
   verbose_json (per-word `start`/`end` from the TDT decoder, `probability` from the joint
   network's softmax), so the api reads both engines with one parser. Loaded on the first clip,
   unloaded after 10 idle minutes (`BRAIN_STT_IDLE_UNLOAD_S`), one clip at a time on 8 threads

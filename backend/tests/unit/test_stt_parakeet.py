@@ -143,8 +143,16 @@ def test_a_long_recording_is_cut_at_its_quiet_spot(stt: types.ModuleType) -> Non
 
     assert bounds[0][0] == 0 and bounds[-1][1] == len(samples)
     assert all(a[1] == b[0] for a, b in zip(bounds, bounds[1:], strict=False))
-    assert all(end - start <= stt.CHUNK_S * rate for start, end in bounds)
+    assert all(end - start <= (stt.CHUNK_S + stt.MIN_TAIL_S) * rate for start, end in bounds)
+    assert all(end - start > stt.MIN_TAIL_S * rate for start, end in bounds)
     assert quiet <= bounds[0][1] < quiet + rate // 5
+
+
+def test_a_short_tail_joins_the_chunk_before_it(stt: types.ModuleType) -> None:
+    """A sliver past the limit decoded on its own comes back as an invented word."""
+    rate = stt.RATE
+    samples = np.full((stt.CHUNK_S + stt.MIN_TAIL_S - 1) * rate, 0.5, np.float32)
+    assert stt.chunk_bounds(samples) == [(0, len(samples))]
 
 
 def test_read_vocab_orders_pieces_by_id(stt: types.ModuleType, tmp_path: Path) -> None:
@@ -207,6 +215,30 @@ def test_an_idle_model_is_unloaded_and_reloads_on_the_next_clip(
     assert baked.health()["stt_loaded"] is True
 
 
+def test_a_clip_that_finds_the_model_busy_answers_none_quickly(
+    baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """None is a 503, which the api answers by asking whisper, instead of queueing a room-panel
+    utterance behind a long voice note until its timeout runs out."""
+    monkeypatch.setattr(baked, "BUSY_WAIT_S", 0.01)
+    monkeypatch.setattr(baked, "decode_audio", lambda raw: np.zeros(160, np.float32))
+    baked._lock.acquire()
+    try:
+        assert baked.transcribe(b"clip") is None
+    finally:
+        baked._lock.release()
+    assert baked.transcribe(b"clip") is not None
+
+
+def test_audio_over_the_cap_goes_to_whisper(
+    baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(baked, "MAX_AUDIO_S", 2)
+    monkeypatch.setattr(baked, "decode_audio", lambda raw: np.zeros(3 * baked.RATE, np.float32))
+    assert baked.transcribe(b"clip") is None
+    assert baked.health()["stt_loaded"] is False  # refused before the model was loaded
+
+
 def test_transcribe_is_none_without_weights_or_audio(
     stt: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -244,6 +276,47 @@ def test_decode_audio_resamples_any_container_to_16k_mono(stt: types.ModuleType)
     assert abs(len(samples) - stt.RATE) < 100
     assert float(np.median(samples)) == pytest.approx(0.5, abs=0.01)
     assert stt.decode_audio(b"not audio at all") is None
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+def test_decode_audio_reads_an_m4a_with_its_index_at_the_end(
+    stt: types.ModuleType, tmp_path: Path
+) -> None:
+    """Phone recordings put the MP4 index after the audio; a pipe cannot seek back to it."""
+    import subprocess
+
+    out = tmp_path / "end.m4a"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "-faststart",
+            str(out),
+        ],
+        check=True,
+    )
+    samples = stt.decode_audio(out.read_bytes())
+    assert samples is not None and abs(len(samples) - stt.RATE) < 2000
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+def test_decode_audio_is_none_when_ffmpeg_fails_part_way(stt: types.ModuleType) -> None:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\x00\x40" * 16000)
+    flac = buf.getvalue()
+    assert stt.decode_audio(flac[:30]) is None  # a header with no audio behind it
 
 
 def test_dockerfile_bakes_the_pinned_weights(stt: types.ModuleType) -> None:

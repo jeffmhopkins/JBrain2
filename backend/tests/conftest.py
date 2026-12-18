@@ -174,3 +174,15 @@ def legacy_models(monkeypatch: pytest.MonkeyPatch) -> "Iterator[None]":
     )
     monkeypatch.setattr(llm_settings, "_SERVED_TO_ID", {m.served_model: m.id for m in catalog})
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_stt_route() -> "Iterator[None]":
+    """An app built by one test installs a process-wide speech-to-text route (Parakeet first);
+    a test whose app was never shut down would otherwise send the next test's whisper requests
+    to Parakeet. Every test starts and ends with none."""
+    from jbrain.transcribe import install_stt_route
+
+    install_stt_route(None)
+    yield
+    install_stt_route(None)

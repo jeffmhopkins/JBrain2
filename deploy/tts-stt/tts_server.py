@@ -966,6 +966,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(body)
 
@@ -1082,6 +1084,8 @@ class Handler(BaseHTTPRequestHandler):
             n = -1
         if n <= 0 or n > stt_parakeet.MAX_UPLOAD_BYTES:
             code = 413 if n > stt_parakeet.MAX_UPLOAD_BYTES else 400
+            # The body is left unread, so this connection cannot carry another request.
+            self.close_connection = True
             self._send(code, b"bad upload", "text/plain")
             return
         try:

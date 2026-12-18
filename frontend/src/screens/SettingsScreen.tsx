@@ -1279,9 +1279,9 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
                 <h2 className="settings-label">Speech-to-text</h2>
                 <p className="settings-meta">
                   which engine on the box turns speech into words — voice notes, recordings, the
-                  room panel and the radio. <b>Parakeet</b> is fast and English only; <b>Whisper</b>{" "}
-                  is slower and hears other languages. if Parakeet can't answer, the box uses
-                  Whisper for that clip.
+                  room panel and the radio. <b>Parakeet</b> is fast and hears everything as English;{" "}
+                  <b>Whisper</b> is slower and hears other languages too. if Parakeet can't answer,
+                  the box uses Whisper for that clip.
                 </p>
                 <div className="theme-picker" aria-label="Speech-to-text engine">
                   {(["parakeet", "whisper"] as const).map((engine) => (

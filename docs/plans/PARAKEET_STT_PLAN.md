@@ -49,7 +49,8 @@ token a probability. The int8 ONNX export is about 650 MB against whisper's 1.6 
 | The switch | One setting, `stt_engine` = `parakeet` (default) or `whisper`, in Settings → Voice → Speech-to-text, through `PUT /api/settings`. No `.env` flag and no restart: the owner has no terminal (CLAUDE.md rule 10). |
 | Routing | `jbrain.transcribe.SttRoute`, installed once per process (api lifespan, worker boot), reads the setting with a 5 s TTL like `ActiveEngine`; a flip made through the api expires its own cache at once. Every caller keeps building a `WhisperCppClient`, which consults the route per call, so none of the fourteen call sites changed. |
 | Fallback | Any Parakeet failure (unreachable, 503 because the weights are not baked, any error status) falls back to whisper on the same call. A clip whose caller names a language other than English goes to whisper. The switch can never cost the box its transcription. |
-| What stays whisper-only | `audio_ctx` (a whisper window trim; Parakeet has no fixed window) is not sent to Parakeet. Language detection: Parakeet always answers `en`. |
+| What stays whisper-only | `audio_ctx` (a whisper window trim; Parakeet has no fixed window) is not sent to Parakeet. Language detection: with Parakeet chosen, a clip whose caller names no language (voice notes, video, the radio, the lyric checker) is heard as English and answers `en`; the owner confirmed English is all that matters, and the Settings copy says so. |
+| Busy, long and odd clips | One clip at a time, decode included. A clip that finds another running waits at most 2 s (`BRAIN_STT_BUSY_WAIT_S`) and then answers 503, so the api asks whisper at once instead of spending its timeout queued (the room panel cannot wait behind a long voice note). Audio over 30 minutes (`BRAIN_STT_MAX_AUDIO_S`) answers 503 and goes to whisper, which bounds both the decoded audio in RAM and how long one job holds the model. The upload is decoded from a temp file, because an MP4/M4A with its index at the end (common for phone recordings) does not decode from a pipe, and an ffmpeg error is a 503 rather than a silently truncated transcript. |
 | GUI gate | The control is the existing Settings card and segmented control, exactly as the Image analysis and Read-aloud cards draw it, so no new surface was mocked. If the owner wants it somewhere else, three mocks come first. |
 
 ## 3. Waves
@@ -70,6 +71,17 @@ token a probability. The int8 ONNX export is about 650 MB against whisper's 1.6 
 - Checked in a dev container against the real int8 weights (four slow cores): a 10.4 s
   LibriSpeech clip in 1.2 s, a 13 s clip in 1.0 s, and 156 s in 14.4 s across two chunks, with
   correct text and word timings.
+
+Known gaps, left for P2 or later:
+
+- Every caller still gates transcription on `whisper_url` being set (it is on the owner's box).
+  A box that never provisioned whisper gets no transcription even though Parakeet is baked; a
+  provisioning step that sets it from the PWA, or a gate on the route, closes that (CLAUDE.md
+  rule 10).
+- Callers that unload whisper through the gateway after a job still do so when Parakeet served
+  it: a harmless extra call.
+- The multipart form is parsed in memory, so a maximum-size upload (110 MiB) briefly costs
+  about 1.5 GB in `tts-stt`; uploads that large are rare (whisper has the same cap).
 
 ### P2 — measured on the box ◻️
 

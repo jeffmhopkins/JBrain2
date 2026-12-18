@@ -22,6 +22,7 @@ container the upload is.
 import os
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -52,6 +53,15 @@ QUIET_WINDOW_S = 0.1
 # Matches the api's `whisper_max_bytes` with headroom for the multipart envelope.
 MAX_UPLOAD_BYTES = 110 * 1024 * 1024
 DECODE_TIMEOUT_S = 300
+# Longer recordings go to whisper (the route answers 503). It bounds both the decoded audio
+# held in RAM (float32 at 16 kHz is ~3.8 MB a minute) and how long one job holds the model.
+MAX_AUDIO_S = int(os.environ.get("BRAIN_STT_MAX_AUDIO_S", str(30 * 60)))
+# A clip that finds another being transcribed waits this long, then answers busy so the api
+# falls back to whisper at once instead of spending its whole timeout queued here.
+BUSY_WAIT_S = float(os.environ.get("BRAIN_STT_BUSY_WAIT_S", "2"))
+# A remainder shorter than this joins the chunk before it: a sliver of trailing noise decoded
+# on its own comes back as an invented word ("Uh", "Yeah.").
+MIN_TAIL_S = 5
 THREADS = max(1, int(os.environ.get("BRAIN_STT_THREADS", "8")))
 # ~0.7 GB resident while loaded. Unloaded when idle, like whisper's llama-swap ttl, so a box
 # that transcribes once a day does not hold it all day.
@@ -74,20 +84,31 @@ def read_vocab(path: Path) -> list[str]:
 
 
 def decode_audio(raw: bytes) -> Any:
-    """Any container ffmpeg reads, as mono float32 samples at 16 kHz; None when it reads nothing."""
+    """Any container ffmpeg reads, as mono float32 samples at 16 kHz, at most MAX_AUDIO_S + 1 s
+    of it; None when it reads nothing or fails. The upload goes through a temp file because a
+    pipe cannot seek, and an MP4/M4A written with its index at the end (common for phone
+    recordings) does not decode from one."""
     import numpy as np
 
-    try:
-        proc = subprocess.run(
-            ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", "pipe:0",
-             "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1", "-ar", str(RATE), "pipe:1"],
-            input=raw,
-            capture_output=True,
-            timeout=DECODE_TIMEOUT_S,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        print(f"[stt] ffmpeg failed: {exc}", file=sys.stderr)
+    with tempfile.NamedTemporaryFile(prefix="stt-", suffix=".bin") as src:
+        src.write(raw)
+        src.flush()
+        try:
+            proc = subprocess.run(
+                ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", src.name,
+                 "-t", str(MAX_AUDIO_S + 1), "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1",
+                 "-ar", str(RATE), "pipe:1"],
+                capture_output=True,
+                timeout=DECODE_TIMEOUT_S,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"[stt] ffmpeg failed: {exc}", file=sys.stderr)
+            return None
+    if proc.returncode != 0:
+        # A half-decoded stream would be transcribed truncated with no error; whisper gets it.
+        err = proc.stderr.decode("utf-8", "replace").strip()[-200:]
+        print(f"[stt] ffmpeg exited {proc.returncode}: {err}", file=sys.stderr)
         return None
     pcm = proc.stdout[: len(proc.stdout) - len(proc.stdout) % 2]
     if not pcm:
@@ -96,15 +117,18 @@ def decode_audio(raw: bytes) -> Any:
 
 
 def chunk_bounds(samples: Any, rate: int = RATE) -> list[tuple[int, int]]:
-    """[start, end) sample ranges of at most CHUNK_S each. Each cut falls on the quietest
-    QUIET_WINDOW_S in the SEEK_S before the limit, so a word is not split between chunks."""
+    """[start, end) sample ranges of about CHUNK_S each. Each cut falls on the quietest
+    QUIET_WINDOW_S in the SEEK_S before the limit, so a word is not split between chunks, and a
+    recording is cut only when more than MIN_TAIL_S would follow (the last chunk may run to
+    CHUNK_S + MIN_TAIL_S, well inside the export's 400 s limit)."""
     import numpy as np
 
     n = len(samples)
     limit, seek, win = CHUNK_S * rate, SEEK_S * rate, int(QUIET_WINDOW_S * rate)
     bounds: list[tuple[int, int]] = []
     start = 0
-    while n - start > limit:
+    # A cut is made only when more than MIN_TAIL_S would follow it, so no chunk is a sliver.
+    while n - start > limit + MIN_TAIL_S * rate:
         lo, hi = start + limit - seek, start + limit
         region = np.asarray(samples[lo:hi], dtype=np.float32) ** 2
         usable = len(region) // win
@@ -320,12 +344,20 @@ def _get_model() -> Parakeet | None:
 
 
 def transcribe(raw: bytes, debug: bool = False) -> dict | None:
-    """The upload as verbose_json, or None when the model is not baked, will not load, or the
-    audio does not decode. Transcriptions run one at a time: each already uses THREADS cores."""
-    samples = decode_audio(raw)
-    if samples is None or len(samples) == 0:
+    """The upload as verbose_json, or None when the model is not baked, will not load, is busy
+    with another clip past BUSY_WAIT_S, the audio is longer than MAX_AUDIO_S, or it does not
+    decode. Each None is a 503 the api answers by asking whisper. One clip at a time, decode
+    included, so concurrent long uploads cannot stack their decoded audio in RAM."""
+    if not _lock.acquire(timeout=BUSY_WAIT_S):
+        print("[stt] busy with another clip; the api will use whisper", file=sys.stderr)
         return None
-    with _lock:
+    try:
+        samples = decode_audio(raw)
+        if samples is None or len(samples) == 0:
+            return None
+        if len(samples) > MAX_AUDIO_S * RATE:
+            print(f"[stt] longer than {MAX_AUDIO_S} s; the api will use whisper", file=sys.stderr)
+            return None
         model = _get_model()
         if model is None:
             return None
@@ -334,6 +366,8 @@ def transcribe(raw: bytes, debug: bool = False) -> dict | None:
         bounds = chunk_bounds(samples)
         segments = [model.chunk(samples[s:e], s / RATE) for s, e in bounds]
         _last_used[0] = time.monotonic()
+    finally:
+        _lock.release()
     body = verbose_json(segments, bounds)
     if debug:
         took = round((time.monotonic() - started) * 1000)

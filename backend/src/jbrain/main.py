@@ -2315,6 +2315,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await coder_web.fetcher.aclose()
         # The settings read stops reading this app's slot map once it is torn down.
         set_process_store(None)
+        # Nor does transcription keep reading this app's settings store.
+        install_stt_route(None)
         # Finalize a recording that is still running, before anything else is torn down.
         # An Ops → Update while the tape deck is going would otherwise take the clip's
         # spool file with the container — and an interrupted recording is still a
