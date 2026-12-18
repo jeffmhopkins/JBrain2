@@ -5,7 +5,8 @@
 # it on every update, from the updater container or from `jbrain update` on the host, and
 # scripts/comfyui-setup.sh runs it for a first-time enable.
 #
-#   sh image-models-sync.sh [catalog ids...]   # no ids = the recommended set
+#   sh image-models-sync.sh [catalog ids...]   # no ids = the recommended set plus every
+#                                              # other entry already installed
 #
 # PRUNE FIRST, then download. Retiring a model (Qwen-Image's ~106 GB, 2026-12-13) is what frees
 # the disk the new one needs, and the prune is safe on its own: a file the catalog no longer
@@ -28,7 +29,9 @@ MODELS_DIR="$PWD/comfyui-models"
 CONTAINER="jbrain-image-models-sync"
 # The ComfyUI model subdirs the catalog manages (catalog.MODEL_SUBDIRS; a unit test holds the
 # two lists together).
-MANAGED_SUBDIRS="diffusion_models text_encoders vae loras checkpoints"
+MANAGED_SUBDIRS="diffusion_models text_encoders vae loras checkpoints gufo"
+# The managed subdir whose models nest a folder each (catalog.NESTED_SUBDIR), walked recursively.
+NESTED_SUBDIR="gufo"
 
 # Every docker step outside the download container is bounded too: the update no longer wraps
 # this script in a timeout (it could not stop the container), so a stalled registry or api
@@ -44,18 +47,21 @@ catalog() {
   return "$rc"
 }
 
-if [ "$#" -eq 0 ]; then
-  ids="$(catalog -c "from jbrain.image_gen import catalog; print(' '.join(catalog.recommended_ids()))")"
-else
-  ids="$*"
-fi
-[ -n "$(printf '%s' "$ids" | tr -d '[:space:]')" ] || { say "no models selected — nothing to sync"; exit 0; }
-say "models: $ids"
-
-# shellcheck disable=SC2086  # $ids is a deliberately word-split id list.
-selected="$(catalog -m jbrain.image_gen.catalog $ids)"
+# No ids (Ops → Update) keeps what the box has: the recommended set, plus every opt-in entry
+# already installed, which the download container finds on disk. Named ids fetch exactly those
+# (the only way to install an opt-in model such as YuE2; its PWA route is YUE2_MUSIC_PLAN Y0).
 full="$(catalog -m jbrain.image_gen.catalog)"
-[ -n "$selected" ] && [ -n "$full" ] || { say "empty catalog manifest — aborting"; exit 1; }
+[ -n "$full" ] || { say "empty catalog manifest — aborting"; exit 1; }
+if [ "$#" -eq 0 ]; then
+  selected="$full"
+  auto=1
+  say "models: the recommended set and whatever else is installed"
+else
+  selected="$(catalog -m jbrain.image_gen.catalog "$@")"
+  auto=0
+  say "models: $*"
+  [ -n "$selected" ] && [ "$selected" != "[]" ] || { say "no known models named — nothing to sync"; exit 0; }
+fi
 
 mkdir -p "$MODELS_DIR"
 # Refreshed when the registry answers, but a cached image is enough: a Docker Hub outage must
@@ -71,6 +77,7 @@ TTY_FLAG=""
 # shellcheck disable=SC2086  # TTY_FLAG is an intentional optional word.
 docker run --rm --pull never $TTY_FLAG --name "$CONTAINER" \
   -e SELECTED="$selected" -e FULL="$full" -e MANAGED="$MANAGED_SUBDIRS" \
+  -e NESTED="$NESTED_SUBDIR" -e AUTO="$auto" \
   -v "$MODELS_DIR:/models" python:3.11-slim sh -c '
 set -eu
 # The bound lives HERE, on python, not around the caller: sh is PID 1 in this container and
@@ -81,11 +88,51 @@ import json, os, shutil, subprocess, sys
 
 root = "/models"
 weight_exts = (".safetensors", ".gguf", ".ckpt", ".pt", ".pth", ".bin")
+nested = os.environ.get("NESTED", "")
+# A pinned folder records the repo and revision its files came from, so a new revision in the
+# catalog downloads them again rather than keeping the old files because they exist.
+marker_name = ".revision"
+
+
+def dest_of(f):
+    return os.path.join(root, f["dest_subdir"], os.path.basename(f["repo_path"]))
+
+
+def pin_of(f):
+    return "%s@%s" % (f["hf_repo"], f["revision"]) if f.get("revision") else None
+
+
+def current(f):
+    if not os.path.exists(dest_of(f)):
+        return False
+    pin = pin_of(f)
+    if pin is None:
+        return True
+    try:
+        with open(os.path.join(root, f["dest_subdir"], marker_name)) as fh:
+            return fh.read().strip() == pin
+    except OSError:
+        return False
+
+
 keep = {}
 for model in json.loads(os.environ["FULL"]):
     for f in model["files"]:
         keep.setdefault(f["dest_subdir"], set()).add(os.path.basename(f["repo_path"]))
 selected = json.loads(os.environ["SELECTED"])
+if os.environ.get("AUTO") == "1":
+    # Update keeps the box as it is: the recommended set, and an opt-in entry the box has.
+    # A pinned entry counts as installed by its markers (written only once a folder is whole),
+    # so a revision that adds a file is still fetched; an unpinned one by all its files.
+    def installed(m):
+        pinned = [f for f in m["files"] if f.get("revision")]
+        if pinned:
+            return any(
+                os.path.exists(os.path.join(root, f["dest_subdir"], marker_name)) for f in pinned
+            )
+        return all(os.path.exists(dest_of(f)) for f in m["files"])
+
+    selected = [m for m in selected if m.get("recommended") or installed(m)]
 # A manifest that names nothing, or a selection outside it, is a broken catalog read, never
 # "retire everything": refuse before the prune can touch a file.
 if not keep or not all(
@@ -100,6 +147,23 @@ freed = 0
 for subdir in os.environ["MANAGED"].split():
     directory = os.path.join(root, subdir)
     if not os.path.isdir(directory):
+        continue
+    if subdir == nested:
+        # A folder per model, ours alone: any file the catalog no longer names goes (its
+        # configs too, not only weights), and so does a folder left empty.
+        for here, dirs, files in os.walk(directory, topdown=False):
+            rel = os.path.relpath(here, root)
+            for entry in sorted(files):
+                path = os.path.join(here, entry)
+                if entry in keep.get(rel, set()) or os.path.islink(path):
+                    continue
+                if entry == marker_name and rel in keep:
+                    continue
+                freed += os.path.getsize(path)
+                print(f"[image-models] removing retired file {rel}/{entry}", flush=True)
+                os.remove(path)
+            if here != directory and not os.listdir(here):
+                os.rmdir(here)
         continue
     for entry in sorted(os.listdir(directory)):
         path = os.path.join(directory, entry)
@@ -117,12 +181,12 @@ wanted = []
 missing_models = []
 for model in selected:
     for f in model["files"]:
-        dest = os.path.join(root, f["dest_subdir"], os.path.basename(f["repo_path"]))
-        if not os.path.exists(dest):
+        dest = dest_of(f)
+        if not current(f):
             if model not in missing_models:
                 missing_models.append(model)
             if dest not in [w[2] for w in wanted]:
-                wanted.append((f["hf_repo"], f["repo_path"], dest))
+                wanted.append((f["hf_repo"], f["repo_path"], dest, f.get("revision"), f["dest_subdir"]))
 if not wanted:
     print("[image-models] all weights present", flush=True)
     sys.exit(0)
@@ -137,7 +201,7 @@ loras = set()
 for m in missing_models:
     base = frozenset((f["dest_subdir"], f["repo_path"]) for f in m["files"] if f["dest_subdir"] != "loras")
     have_base = all(
-        os.path.exists(os.path.join(root, d, os.path.basename(r))) for d, r in base
+        current(f) for f in m["files"] if f["dest_subdir"] != "loras"
     )
     if base and not have_base:
         sets.setdefault(base, m["size_gb"])
@@ -152,14 +216,37 @@ if free_gb < need_gb:
     sys.exit(1)
 
 subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "-U", "huggingface_hub[cli]"])
-stage = "/models/.cache/hf_stage"
-for repo, repo_path, dest in wanted:
-    print("[image-models] ==>", repo, repo_path, flush=True)
+stage = os.path.join(root, ".cache", "hf_stage")
+pinned = {}
+# A folder is marked as soon as its last wanted file is in, so a failure in a later folder never
+# costs a finished one a full download again.
+remaining = {}
+for _, _, _, revision, subdir in wanted:
+    if revision:
+        remaining[subdir] = remaining.get(subdir, 0) + 1
+for repo, repo_path, dest, revision, subdir in wanted:
+    print("[image-models] ==>", repo, repo_path, revision or "", flush=True)
     os.makedirs(os.path.dirname(dest), exist_ok=True)
-    subprocess.check_call(["hf", "download", repo, repo_path, "--local-dir", stage])
+    if revision:
+        # A folder whose revision is changing loses its marker first, so a download that stops
+        # half way leaves it marked stale, never as the new revision with old files in it.
+        try:
+            os.remove(os.path.join(root, subdir, marker_name))
+        except OSError:
+            pass
+        pinned[subdir] = f"{repo}@{revision}"
+    cmd = ["hf", "download", repo, repo_path, "--local-dir", stage]
+    if revision:
+        cmd += ["--revision", revision]
+    subprocess.check_call(cmd)
     # A rename, not a copy: the stage is on the same disk, and the file only appears under its
     # real name once whole, so a half download is never taken for an installed model.
     os.replace(os.path.join(stage, repo_path), dest)
+    if revision:
+        remaining[subdir] -= 1
+        if remaining[subdir] == 0:
+            with open(os.path.join(root, subdir, marker_name), "w") as fh:
+                fh.write(pinned[subdir] + "\n")
 shutil.rmtree(stage, ignore_errors=True)
 print("[image-models] download complete", flush=True)
 PY
