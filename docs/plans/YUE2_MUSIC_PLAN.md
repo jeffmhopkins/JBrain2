@@ -174,8 +174,15 @@ The planned ABC score is YuE2's one capability ACE has nothing like, and the rea
   owner-only table, outside its column-level UPDATE grants (0306, 0307, 0313), so no grant changes, and the existing RLS integration
   test (`test_generated_music_pg.py`) covers the new columns.
 - `GET /api/music/{id}/score` returns it as `text/vnd.abc`. Playback gains a **Score** action
-  that shows the score as text first. Engraved notation (abcjs) is a separate choice for the
-  owner, because it adds a frontend dependency and a `dev-setup.sh` change (CLAUDE.md #8).
+  that shows the score as editable text. Notation is **read-only and only if cheap** (owner,
+  2026-12-18: "No notation at this time. Unless is easy"): a preview under the text, drawn by
+  abcjs's `renderAbc` into an SVG and redrawn as the text changes, loaded lazily so it costs the
+  rest of the PWA nothing. Editing stays in the text; there is no click-to-edit on the notes.
+  It goes in only if abcjs's licence checks out as MIT at the pinned version and the preview
+  lands in about a day; otherwise Y3 ships text alone. The new frontend dependency goes through
+  `package.json`, and abcjs joins `scripts/dev-setup.sh`'s "npm deps of note" line in the same
+  PR (CLAUDE.md #8). A mock of the Score view (text, plus the preview if it goes in) comes first
+  (`docs/reference/DESIGN.md`), and the owner picks.
 - **Edit and render again:** the owner edits the score, and the API renders it with `score`
   set, the same prompt, lyrics and seed, and `gufo.planning` at `full` or `melody` (Gufo refuses
   a score with planning `off`). The result is a new row whose `source_id` points at the original, the
@@ -254,7 +261,7 @@ same song with ACE, from the PWA alone.
 
 ### Y3 — the score ◻️
 
-The score route, Playback's Score action, edit and
+The score route, Playback's Score action from the owner's picked mock (with the read-only notation preview if cheap, §6), edit and
 render again, `track_score`, and `generate_music`'s `score_of`. `plan_only` only if Y1 says it
 pays.
 **Exit:** an edited score renders a new track linked to its source, from the PWA and from chat.
@@ -289,7 +296,7 @@ dropped and the plan closes after Y3.
 | Non-commercial weights | The Settings row and the catalog note say "CC BY-NC 4.0, personal use". The box is the owner's own |
 | Slower than ACE | The tool description and the screen say "about real time". The default stays ACE |
 | Open: recommended download | Opt-in until the owner says otherwise |
-| Open: engraved score | Text first. abcjs only if the owner wants notation |
+| Engraved score | Text editing; a read-only abcjs preview in Y3 only if cheap (owner, 2026-12-18) |
 
 ## Sources
 
