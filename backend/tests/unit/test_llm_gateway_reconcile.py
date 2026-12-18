@@ -243,6 +243,9 @@ async def test_on_boot_reconcile_carries_every_override_kind_through(tmp_path: P
         async def llm_local_flash_model(self, _ctx: object) -> str:
             return "qwen3.8-flash-next"
 
+        async def llm_local_gufo_model(self, _ctx: object) -> str:
+            return "qwen4-35b-a3b-q8e-gufo"
+
         async def llm_local_engine_effective(self, _ctx: object) -> str:
             return "standard"
 

@@ -272,3 +272,14 @@ async def test_a_model_change_on_running_gufo_swaps_the_model_and_rolls_back_on_
     )
     assert status["stage"] == "failed" and "selected again" in status["reason"]
     assert store.values["llm_local_gufo_model"] == FN
+
+
+def test_the_render_takes_the_selection_it_is_given_over_the_process_one(tmp_path: Path) -> None:
+    """The re-stamp passes the stored selection: another request's settings read can stamp the
+    process-wide one with an older value while the re-stamp awaits."""
+    _lay_down_flash_next(tmp_path)
+    local_catalog.set_gufo_selection(FN)
+    text = llama_swap_config.render(
+        _manifest(FN, FNE), str(tmp_path), engine=engines.GUFO, gufo_model=FNE
+    )
+    assert f"  {FNE}:" in text and f"  {FN}:" not in text

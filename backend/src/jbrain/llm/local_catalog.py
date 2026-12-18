@@ -1148,9 +1148,9 @@ _GUFO_FLASH_NEXT = dataclasses.replace(
     note="Qwen3.8 Flash-Next (UD-Q4_K_XL) on Gufo, with MTP: a 262k context over a shared "
     "pool of 256k to 512k at F16 K/V, since its weights hold ~80 GiB. No room for image or "
     "music beside it. ~107 GiB to download. Images, no video.",
-    # Gufo's levels (low / high / xhigh, and off); Flash-Next thinks at xhigh when told nothing.
-    thinking_effort_map=dict(QWEN4_EFFORT_LEVELS),
-    template_default_effort="xhigh",
+    # Flash-Next's own template levels: Gufo passes the level through to the template.
+    thinking_effort_map=dict(QWEN38_EFFORT_LEVELS),
+    template_default_effort=QWEN38_TEMPLATE_DEFAULT_EFFORT,
     context_window=slot_roles.FLASH_NEXT_CTX_TRAIN,
     native_context_window=slot_roles.FLASH_NEXT_CTX_TRAIN,
     default_slots=slot_roles.GUFO_FLASH_NEXT_POOL.n_slots,

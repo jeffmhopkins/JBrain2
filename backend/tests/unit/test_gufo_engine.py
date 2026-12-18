@@ -81,9 +81,10 @@ def test_gufo_is_a_third_engine_with_its_own_service_and_config() -> None:
     assert engines.blocked_reason(engines.GUFO, engines.FLASH_NEXT) is not None
 
 
-def test_the_gufo_engine_serves_its_one_model_and_remaps_every_local_call_to_it() -> None:
+def test_the_gufo_engine_serves_its_selected_model_and_remaps_every_local_call_to_it() -> None:
     gufo = _gufo()
-    assert local_catalog.engine_models(engines.GUFO) == (gufo,)
+    # The first Gufo entry, served when no other is selected (G7 adds the rest).
+    assert local_catalog.engine_models(engines.GUFO)[0] == gufo
     assert local_catalog.sole_model(engines.GUFO) == gufo
     assert local_catalog.remap_for_engine("qwen4-35b-a3b-q8e", engines.GUFO) == gufo.served_model
     assert local_catalog.remap_for_engine(gufo.served_model, engines.GUFO) == gufo.served_model

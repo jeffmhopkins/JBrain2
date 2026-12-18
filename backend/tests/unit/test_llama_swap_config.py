@@ -151,6 +151,9 @@ def test_every_recurrent_catalog_entry_is_served_without_cache_reuse(tmp_path: P
         "qwen4-35b-a3b",
         "qwen4-35b-a3b-q8e",
         "qwen4-35b-a3b-q8e-gufo",
+        "qwen4-35b-a3b-q8-gufo",
+        "qwen3.8-flash-next-gufo",
+        "qwen3.8-flash-next-q8e-gufo",
     }
     # Gufo is not llama-server: no `--cache-reuse` flag exists to drop there.
     recurrent = [m for m in recurrent if m.engine != engine.GUFO]

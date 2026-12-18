@@ -347,10 +347,12 @@ def _flash_roster(
     return [m for m in models if served is not None and m.get("id") == served.id][:1]
 
 
-def _gufo_roster(models: Sequence[Mapping[str, object]]) -> list[Mapping[str, object]]:
-    # The same decision the remap makes (`served_gufo_model`): this process's selection when
-    # installed, else the first installed Gufo entry.
-    served = local_catalog.served_gufo_model(None, {str(m.get("id")) for m in models})
+def _gufo_roster(
+    models: Sequence[Mapping[str, object]], selection: str | None
+) -> list[Mapping[str, object]]:
+    # The same decision the remap makes (`served_gufo_model`): the selection (else this
+    # process's) when installed, else the first installed Gufo entry.
+    served = local_catalog.served_gufo_model(selection, {str(m.get("id")) for m in models})
     return [m for m in models if served is not None and m.get("id") == served.id][:1]
 
 
@@ -365,6 +367,7 @@ def render(
     engine: engines.Engine = engines.STANDARD,
     rejected: dict[str, str] | None = None,
     flash_model: str | None = None,
+    gufo_model: str | None = None,
     kv_types: Mapping[str, str] | None = None,
 ) -> str:
     """The full llama-swap.yaml text for `models` (catalog manifest dicts). `root`
@@ -395,14 +398,15 @@ def render(
     process's selection, `local_catalog.flash_model`) when it is installed, else the first
     installed flash-engine entry — because the engine holds one model at a time and the remap
     sends every local call to it (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2). The Gufo engine's file
-    likewise names one model, with Gufo's own command (`_render_gufo`); `kv_types` (catalog id
-    -> K/V cache type) defaults to this process's selection (`local_catalog.kv_type`)."""
+    likewise names one model (`gufo_model`, by the same rule), with Gufo's own command
+    (`_render_gufo`); `kv_types` (catalog id -> K/V cache type) defaults to this process's
+    selection (`local_catalog.kv_type`)."""
     models = engines.models_for(engine, models)
     if engine == engines.FLASH_NEXT:
         models = _flash_roster(models, flash_model)
     if engine == engines.GUFO:
         return _render_gufo(
-            _gufo_roster(models),
+            _gufo_roster(models, gufo_model),
             root,
             windows=windows or {},
             slots=slots or {},
@@ -850,6 +854,7 @@ def write(
     engine: engines.Engine = engines.STANDARD,
     rejected: dict[str, str] | None = None,
     flash_model: str | None = None,
+    gufo_model: str | None = None,
     kv_types: Mapping[str, str] | None = None,
 ) -> str:
     """Render and atomically write `engine`'s config ({root}/llama-swap.yaml for the standard
@@ -890,6 +895,7 @@ def write(
         engine=engine,
         rejected=rejected,
         flash_model=flash_model,
+        gufo_model=gufo_model,
         kv_types=kv_types,
     )
     path = engines.config_path(root, engine)
