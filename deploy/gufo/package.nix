@@ -30,13 +30,13 @@ else
     installCheckPhase = ''
       runHook preInstallCheck
       $out/bin/gufo --version > version.txt
-      case "$(head -n 1 version.txt)" in "gufo version "*) ;; *) exit 1 ;; esac
+      case "$(head -n 1 version.txt)" in "gufo version "*) ;; *) echo "unexpected: $(head -n 1 version.txt)" >&2; exit 1 ;; esac
       grep -Fx "Extension selection: explicit" version.txt
       $out/bin/gufo diagnose --section extensions --json > extensions.json
       grep -Fq '"qwen4_35b_a3b"' extensions.json
       $out/bin/gufo --help >/dev/null
       $out/bin/gufo-server --version > server-version.txt
-      case "$(head -n 1 server-version.txt)" in "gufo version "*) ;; *) exit 1 ;; esac
+      case "$(head -n 1 server-version.txt)" in "gufo version "*) ;; *) echo "unexpected: $(head -n 1 server-version.txt)" >&2; exit 1 ;; esac
       $out/bin/gufo-server --help >/dev/null
       test ! -e $out/bin/gufo-kernel-bench
       test -f $out/share/licenses/gufo/LICENSE
