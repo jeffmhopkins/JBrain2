@@ -396,8 +396,15 @@ def test_a_stop_that_fails_does_not_fall_back(client: tuple[TestClient, FastAPI]
     assert seen == [("POST", "/stop")]
 
 
-def _install_json_provisioner(app: FastAPI, seen: list[tuple[str, object]]) -> None:
+def _install_json_provisioner(
+    app: FastAPI, seen: list[tuple[str, object]], *, knows_targets: bool = True
+) -> None:
     def handle(req: httpx.Request) -> httpx.Response:
+        if req.method == "GET":
+            status: dict[str, object] = {"state": "none", "exit_code": None, "log_tail": ""}
+            if knows_targets:
+                status["target"] = None
+            return httpx.Response(200, json=status)
         seen.append((req.url.path, json.loads(req.content) if req.content else None))
         return httpx.Response(202, json={"oneshot": "jbrain-image-provision-1"})
 
@@ -425,6 +432,38 @@ def test_an_opt_in_model_downloads_and_removes_by_itself(
     assert test_client.post("/api/settings/image/models/yue2-3b/remove").status_code == 202
     assert seen[-1] == ("/image-provision", {"ids": ["yue2-3b"], "remove": True})
     assert getattr(render, "freed", 0) == 0
+
+
+def test_an_old_supervisor_never_runs_the_whole_set_for_one_model(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    """A supervisor from before per-model runs would drop the ids and sync everything."""
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, object]] = []
+    _install_json_provisioner(app, seen, knows_targets=False)
+    resp = test_client.post("/api/settings/image/models/yue2-3b/download")
+    assert resp.status_code == 409 and "Ops → Update" in resp.json()["detail"]
+    assert seen == []
+
+
+def test_a_capability_token_cannot_change_an_opt_in_model(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    """The owner's routes stay the owner's: a debug token goes through its own twin."""
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, object]] = []
+    _install_json_provisioner(app, seen)
+    key, _ = asyncio.run(auth_service.mint_capability(app.state.auth_repo, "c", ttl_hours=1))
+    test_client.cookies.clear()
+    for action in ("download", "remove"):
+        resp = test_client.post(
+            f"/api/settings/image/models/yue2-3b/{action}",
+            headers={"Authorization": f"Bearer {key}"},
+        )
+        assert resp.status_code in (401, 403)
+    assert seen == []
 
 
 def test_the_whole_set_download_sends_no_ids(client: tuple[TestClient, FastAPI]) -> None:

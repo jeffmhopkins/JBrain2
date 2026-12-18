@@ -227,6 +227,8 @@ async def test_an_opt_in_model_downloads_from_a_token() -> None:
     seen: list[tuple[str, object]] = []
 
     def handle(req: httpx.Request) -> httpx.Response:
+        if req.method == "GET":
+            return httpx.Response(200, json={"state": "none", "target": None})
         seen.append((req.url.path, json.loads(req.content)))
         return httpx.Response(202, json={"oneshot": "jbrain-image-provision-1"})
 

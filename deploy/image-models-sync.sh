@@ -161,11 +161,16 @@ if os.environ.get("REMOVE") == "1":
             sys.exit(1)
         for f in m["files"]:
             parts = f["dest_subdir"].split("/")
-            if parts[0] != nested or len(parts) < 2:
+            if parts[0] != nested or len(parts) < 2 or parts[1] in ("", ".", ".."):
                 print("[image-models] refusing to remove", m["id"], "(not a nested model)", flush=True)
                 sys.exit(1)
             folders.add(os.path.join(root, parts[0], parts[1]))
+    # Resolved, so a linked parent folder can never carry the removal outside it.
+    base = os.path.join(os.path.realpath(root), nested)
     for folder in sorted(folders):
+        if os.path.dirname(os.path.realpath(folder)) != base:
+            print("[image-models] refusing to remove", os.path.relpath(folder, root), flush=True)
+            sys.exit(1)
         if os.path.isdir(folder) and not os.path.islink(folder):
             print("[image-models] removing", os.path.relpath(folder, root), flush=True)
             shutil.rmtree(folder)

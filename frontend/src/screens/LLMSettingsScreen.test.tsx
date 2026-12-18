@@ -1727,6 +1727,53 @@ describe("LLMSettingsScreen", () => {
     expect(await screen.findByRole("button", { name: "Download" })).toBeInTheDocument();
   });
 
+  it("keeps an opt-in model's row apart from another run, and offers Remove for a partial one", async () => {
+    // A whole-set download is running: YuE2's row stays its own (not busy, not disabled).
+    // Half its files are on disk from a cut-off run, so Remove is what frees them.
+    const s = initialSettings();
+    s.local_hosting_enabled = true;
+    s.host_memory = { total_gb: 128, used_gb: 0 };
+    const yue2 = {
+      id: "yue2-3b",
+      label: "YuE2 3B · music",
+      kind: "music",
+      enabled: false,
+      recommended: false,
+      size_gb: 7.3,
+      disk_gb: 3.1,
+      vram_gb: 11,
+      note: "",
+    };
+    const img = { enabled: true, reachable: true, models: [yue2], memory: null };
+    const provision = {
+      state: "running",
+      exit_code: null,
+      log_tail: "[image-models] fetching klein\n",
+      target: "",
+    };
+    const resp = (o: unknown) =>
+      new Response(JSON.stringify(o), { headers: { "Content-Type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) => {
+        const path = String(input);
+        if (path === "/api/ops/llm-usage") return resp(USAGE);
+        if (path === "/api/settings/llm") return resp(s);
+        if (path === "/api/settings/image") return resp(img);
+        if (path === "/api/settings/image/keep-warm") return resp({ seconds: 300 });
+        if (path === "/api/settings/image/provision/status") return resp(provision);
+        throw new Error(`Unexpected fetch: ${path}`);
+      }),
+    );
+    render(<LLMSettingsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Image models/i }));
+    const tabs = await screen.findByRole("tablist", { name: "Image models" });
+    fireEvent.click(within(tabs).getByRole("tab", { name: /Catalog/i }));
+    const remove = await screen.findByRole("button", { name: "Remove" });
+    expect(remove).toBeEnabled();
+    expect(screen.queryByText(/fetching klein/)).toBeNull();
+  });
+
   it("follows a running image download through the parent's re-renders to its failure", async () => {
     // The parent polls its settings every 4 s with a fresh callback; the download's own 5 s
     // poll must survive that, or a failure never shows and Retry is never offered. A model

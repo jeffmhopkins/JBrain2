@@ -1014,6 +1014,34 @@ def test_image_models_sync_never_removes_a_flat_model(tmp_path: Path) -> None:
     assert "not a nested model" in result.stdout
 
 
+@pytest.mark.parametrize("folder", ["..", ".", ""])
+def test_image_models_sync_never_removes_outside_a_model_folder(
+    tmp_path: Path, folder: str
+) -> None:
+    """A catalog slip (`gufo/..`) must not take the whole models dir with it."""
+    _install_yue2(tmp_path)
+    bad = _yue2()
+    bad["files"] = [{**bad["files"][0], "dest_subdir": f"gufo/{folder}"}]  # type: ignore[index]
+
+    result = _run_sync(tmp_path, [bad], [bad], remove=True)
+
+    assert result.returncode == 1
+    assert (tmp_path / "gufo/YuE2-3B").exists()
+
+
+def test_image_models_sync_never_removes_through_a_linked_folder(
+    tmp_path: Path,
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "YuE2-3B").mkdir(parents=True)
+    (tmp_path / "gufo").symlink_to(elsewhere)
+
+    result = _run_sync(tmp_path, [_yue2()], [_yue2()], remove=True)
+
+    assert result.returncode == 1
+    assert (elsewhere / "YuE2-3B").exists()
+
+
 def test_image_models_sync_remove_with_no_ids_stops_before_docker(
     tmp_path: Path,
 ) -> None:

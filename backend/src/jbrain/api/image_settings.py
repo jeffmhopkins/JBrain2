@@ -266,7 +266,8 @@ async def start_provision(
 
 
 async def provision_status(request: Request, settings: Settings) -> dict[str, object]:
-    """The image-provision one-shot's {state, exit_code, log_tail}."""
+    """The image-provision one-shot's {state, exit_code, log_tail, target}: `target` is ""
+    for the whole set and "download <id>" or "remove <id>" for one opt-in model."""
     resp = await _supervisor(request).get(
         "/image-provision/status", params={"tail": 80}, headers=_sup_headers(settings)
     )
@@ -306,6 +307,15 @@ async def change_opt_in_model(
     """Download or remove one opt-in model through the image-provision one-shot. Its status
     names the run (`target`), so the model's row follows only its own."""
     model = opt_in_model(model_id)
+    if not _enabled(settings):
+        raise HTTPException(status_code=409, detail="image hosting is not enabled")
+    # A supervisor from before per-model runs ignores the ids and would run the whole-set
+    # sync instead (and recreate ComfyUI); its status has no `target`, which tells it apart.
+    if "target" not in await provision_status(request, settings):
+        raise HTTPException(
+            status_code=409,
+            detail="the box's supervisor predates per-model downloads: run Ops → Update first",
+        )
     return await start_provision(request, settings, [model.id], remove=remove)
 
 

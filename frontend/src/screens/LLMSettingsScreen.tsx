@@ -3081,34 +3081,41 @@ function lastLine(tail: string): string {
   return (lines.at(-1) ?? "").trim();
 }
 
-// Download the image model on demand (the supervisor's image-provision one-shot): the
-// catalog's weights synced, then ComfyUI started. Shown while any catalog model is missing,
-// so a box never waits on an Ops → Update for its image model. Attaches to a download
-// already running (another tab, or the debug API) instead of starting a second.
-// A provision one-shot's button and its live log line: the whole set's Download, or one
-// opt-in model's Download or Remove. They share the one-shot, so its status is one poll.
+interface ProvisionAction {
+  run: () => Promise<void>;
+  idle: string;
+  busy: string;
+  retry: string;
+  note: string;
+  stopped: string;
+  danger: boolean;
+}
+
+const WHOLE_SET: ProvisionAction = {
+  run: () => api.provisionImageModel(),
+  idle: "Download image model",
+  busy: "Downloading…",
+  retry: "Retry download",
+  note: "About 16 GB, once. ComfyUI starts when it is in.",
+  stopped: "The download stopped",
+  danger: false,
+};
+
+// A provision one-shot's button and its live log line: the whole set's Download (the
+// catalog's weights synced, then ComfyUI started, shown while a recommended model is missing,
+// so a box never waits on an Ops → Update), or one opt-in model's Download or Remove. Attaches
+// to its run already going (another tab, or the debug API) instead of starting a second.
 function ImageDownloadRow({
   onDone,
-  run = () => api.provisionImageModel(),
-  idle = "Download image model",
-  busy = "Downloading…",
-  retry = "Retry download",
-  note = "About 16 GB, once. ComfyUI starts when it is in.",
-  stopped = "The download stopped",
-  danger = false,
-  target = "",
+  follows = (target) => target === "",
+  action = () => WHOLE_SET,
 }: {
   onDone: () => void;
-  run?: () => Promise<void>;
-  idle?: string;
-  busy?: string;
-  retry?: string;
-  note?: string;
-  stopped?: string;
-  danger?: boolean;
-  /** The run this row follows ("" the whole set, "remove <id>" one model's Remove): the
-   * one-shot is shared, and another row's run must never show here as running or failed. */
-  target?: string;
+  /** Whether a run (its status `target`: "" the whole set, "download <id>" or "remove <id>")
+   * is this row's: the one-shot is shared, and another row's run must never show here. */
+  follows?: (target: string) => boolean;
+  /** What the button does, given this row's own latest run (null when it has none). */
+  action?: (own: ImageProvisionStatus | null) => ProvisionAction;
 }) {
   const [shared, setStatus] = useState<ImageProvisionStatus | null>(null);
   const [error, setError] = useState("");
@@ -3120,8 +3127,9 @@ function ImageDownloadRow({
     },
     [],
   );
-  const status = shared && (shared.target ?? "") === target ? shared : null;
+  const status = shared && follows(shared.target ?? "") ? shared : null;
   const running = status?.state === "running";
+  const { run, idle, busy, retry, note, stopped, danger } = action(status);
   // The parent re-renders on its own 4 s settings poll with a fresh callback each time; a
   // ref keeps that from restarting (and so starving) this poll's interval.
   const doneRef = useRef(onDone);
@@ -3172,7 +3180,7 @@ function ImageDownloadRow({
       .then(() => api.imageProvisionStatus())
       .then((s) => {
         setStatus(s);
-        const mine = (s.target ?? "") === target;
+        const mine = follows(s.target ?? "");
         // A 409 from this same run going elsewhere just attaches to it; any other holder
         // (another model's run, an update, an LLM download, an engine switch) is said out loud.
         if (refused && !(mine && s.state === "running")) setError(refused);
@@ -3254,6 +3262,34 @@ function ImageServiceRow({
   );
 }
 
+// An opt-in model's run, while it goes or after it failed, keeps its own verb (Retry
+// remove, Retry download). Otherwise any file on disk offers Remove: a cut-off download or a
+// half-done remove still holds gigabytes that only Remove frees.
+function optInAction(m: ImageModelInfo, own: ImageProvisionStatus | null): ProvisionAction {
+  const pending =
+    own && (own.state === "running" || (own.state === "exited" && own.exit_code !== 0));
+  const remove = pending ? (own.target ?? "").startsWith("remove ") : m.disk_gb != null;
+  return remove
+    ? {
+        run: () => api.removeImageModel(m.id),
+        idle: "Remove",
+        busy: "Removing…",
+        retry: "Retry remove",
+        note: "Frees its disk; Download brings it back.",
+        stopped: "The remove stopped",
+        danger: true,
+      }
+    : {
+        run: () => api.downloadImageModel(m.id),
+        idle: "Download",
+        busy: "Downloading…",
+        retry: "Retry download",
+        note: `About ${m.size_gb} GB.`,
+        stopped: "The download stopped",
+        danger: false,
+      };
+}
+
 function imageRow(m: ImageModelInfo, hosting: boolean, onRefresh: () => void) {
   const footprint = m.disk_gb ?? m.size_gb;
   const sizeText = `${m.disk_gb == null ? "~" : ""}${footprint} GB`;
@@ -3274,14 +3310,8 @@ function imageRow(m: ImageModelInfo, hosting: boolean, onRefresh: () => void) {
       {hosting && !m.recommended && (
         <ImageDownloadRow
           onDone={onRefresh}
-          run={() => (m.enabled ? api.removeImageModel(m.id) : api.downloadImageModel(m.id))}
-          idle={m.enabled ? "Remove" : "Download"}
-          busy={m.enabled ? "Removing…" : "Downloading…"}
-          retry={m.enabled ? "Retry remove" : "Retry download"}
-          note={m.enabled ? "Frees its disk; Download brings it back." : `About ${m.size_gb} GB.`}
-          stopped={m.enabled ? "The remove stopped" : "The download stopped"}
-          danger={m.enabled}
-          target={`${m.enabled ? "remove" : "download"} ${m.id}`}
+          follows={(t) => t === `download ${m.id}` || t === `remove ${m.id}`}
+          action={(own) => optInAction(m, own)}
         />
       )}
     </div>
