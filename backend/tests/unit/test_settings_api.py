@@ -341,10 +341,14 @@ def test_picking_parakeet_unloads_whisper_and_survives_a_dead_gateway(
     c, store = client
     unloaded: list[tuple[str, str]] = []
     fail = [False]
+    loaded: set[str] = set()
 
     class FakeGateway:
         def __init__(self, url: str) -> None:
             self.url = url
+
+        async def running(self) -> set[str]:
+            return loaded
 
         async def unload(self, model: str) -> None:
             if fail[0]:
@@ -357,6 +361,9 @@ def test_picking_parakeet_unloads_whisper_and_survives_a_dead_gateway(
 
     assert c.put("/api/settings", json={"stt_engine": "whisper"}).status_code == 200
     assert unloaded == []  # picking whisper leaves it to load on demand
+    assert c.put("/api/settings", json={"stt_engine": "parakeet"}).status_code == 200
+    assert unloaded == []  # nothing loaded, nothing to free
+    loaded.add(app_settings.whisper_model)
     assert c.put("/api/settings", json={"stt_engine": "parakeet"}).status_code == 200
     assert unloaded == [("http://tts-stt:8080/v1", app_settings.whisper_model)]
     fail[0] = True

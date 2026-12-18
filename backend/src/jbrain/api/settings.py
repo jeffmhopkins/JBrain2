@@ -284,17 +284,24 @@ _WHISPER_UNLOAD_TIMEOUT_S = 10.0
 async def _unload_whisper(request: Request) -> None:
     """Free whisper the moment the owner picks Parakeet, rather than leaving a loaded whisper
     to its 5-minute idle unload. Best effort: an unreachable or unprovisioned gateway changes
-    nothing, and the setting is already saved."""
+    nothing, and the setting is already saved. A whisper transcription still running at that
+    moment is cut off; its caller fails that one clip as it would on any gateway error."""
     settings = getattr(request.app.state, "settings", None)
     url = getattr(settings, "whisper_url", "")
     if settings is None or not url:
         return
-    try:
+    gateway = LocalGatewayClient(url)
+
+    async def unload_if_loaded() -> None:
+        # Only a loaded whisper is unloaded, so a flip with nothing to free writes no
+        # "whisper unloaded" row to the vitals screen.
+        if settings.whisper_model not in await gateway.running():
+            return
         with box_events.because("speech-to-text switched to Parakeet"):
-            await asyncio.wait_for(
-                LocalGatewayClient(url).unload(settings.whisper_model),
-                timeout=_WHISPER_UNLOAD_TIMEOUT_S,
-            )
+            await gateway.unload(settings.whisper_model)
+
+    try:
+        await asyncio.wait_for(unload_if_loaded(), timeout=_WHISPER_UNLOAD_TIMEOUT_S)
     except Exception as exc:  # noqa: BLE001 — never fail the settings save over it
         _log.info("settings.whisper_unload_failed", error=str(exc))
 
