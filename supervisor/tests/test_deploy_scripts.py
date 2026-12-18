@@ -56,6 +56,9 @@ ONESHOT_SCRIPTS = [
     # The Coder runtime step (gVisor, its slice and INPUT rule, the coder image), which
     # update-inner.sh runs by path on every update.
     "coder-runtime.sh",
+    # The self-recovery step (reboot on panic or lockup, the hardware watchdog), which
+    # update-inner.sh runs by path on every update.
+    "recovery-watchdog.sh",
 ]
 
 

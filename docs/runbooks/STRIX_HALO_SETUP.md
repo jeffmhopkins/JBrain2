@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-18 — Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
+> **Status:** Living · **Last verified:** 2026-12-18 — every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -1737,6 +1737,26 @@ steps below are what the hardening does and how to verify:
 > on a reclaim livelock a large swap just prolongs the thrash instead of breaking it.
 > The levers above (kill fast, keep headroom) are the real fix; swap is only a shallow
 > cushion for brief spikes.
+
+### Self-recovery from a hard hang (applied by Ops → Update)
+
+On 2026-12-18 an image render beside the Gufo engine hung the box until it was power-cycled by
+hand, most of a day later. Every Update now runs `deploy/recovery-watchdog.sh`, which makes
+the box reboot itself instead. Nothing to do at a terminal. The update log reports each layer.
+- **Reboot on a kernel panic or hard lockup** (`/etc/sysctl.d/90-jbrain-recovery.conf`):
+  reboot 10 s after a panic, and panic on a hard lockup. Soft lockups and oopses stay
+  warnings, because a heavy model load can trip either and then recover.
+- **The chipset's hardware watchdog** (`sp5100_tco`, loaded from
+  `/etc/modules-load.d/jbrain-watchdog.conf`). systemd pets it (`RuntimeWatchdogSec=180s` in
+  `/etc/systemd/system.conf.d/90-jbrain-watchdog.conf`, also set live), so a box frozen hard
+  enough to starve PID 1 resets after three minutes. `RebootWatchdogSec=600s` forces a reboot
+  that wedges on a hung GPU driver. If the firmware leaves the timer off, the log says
+  `hardware watchdog: none` and only the kernel layer applies.
+
+`RECOVERY_WATCHDOG=off` in `.env` takes both layers back off on the next Update. That is a
+host edit, so it's a gap to design out if it is ever needed. Neither layer catches a GPU
+that hangs while the kernel stays healthy. amdgpu's own GPU reset
+covers that case.
 
 ## Troubleshooting
 | Symptom | Likely cause / fix |
