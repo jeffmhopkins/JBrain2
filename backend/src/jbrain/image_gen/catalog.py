@@ -42,8 +42,11 @@ from dataclasses import asdict, dataclass
 # walks every subdir listed here, so a retired layout (e.g. the old SDXL `checkpoints`)
 # stays listed until its files are gone from every box.
 MODEL_SUBDIRS: frozenset[str] = frozenset(
-    {"diffusion_models", "text_encoders", "vae", "loras", "checkpoints"}
+    {"diffusion_models", "text_encoders", "vae", "loras", "checkpoints", "gufo"}
 )
+# The one managed subdir whose entries nest a folder per model (Gufo reads a model directory
+# with its decoder in a `vae/` folder inside it), so the prune walks it recursively.
+NESTED_SUBDIR = "gufo"
 
 
 @dataclass(frozen=True)
@@ -51,11 +54,15 @@ class ImageFile:
     """One weight file and the ComfyUI models subdir it belongs in.
 
     `repo_path` is the file's path inside the HF repo; the setup script downloads
-    it and places its basename under `dest_subdir`."""
+    it and places its basename under `dest_subdir`, which is one of `MODEL_SUBDIRS` or a folder
+    inside `NESTED_SUBDIR`. `revision` pins the repo commit (none means its main branch, as every
+    ComfyUI file has always been fetched); a pinned folder carries a marker so a new revision
+    downloads again."""
 
     hf_repo: str
     repo_path: str
     dest_subdir: str
+    revision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -86,6 +93,13 @@ class ImageModel:
     # Offered only on the owner's Image screen: never to jerv's tools, the RPG or a song's
     # cover, and never in jerv's `generation_models` report.
     launcher_only: bool = False
+    # What runs it: "comfyui" (a workflow template through the ComfyUI driver) or "gufo" (Gufo's
+    # audio-generation server behind its own llama-swap, docs/plans/YUE2_MUSIC_PLAN.md), which
+    # has no workflow template.
+    backend: str = "comfyui"
+    # Rendered only through the debug probe until its on-box measurement (YUE2_MUSIC_PLAN Y1):
+    # never offered on a screen, to jerv's tools or in `generation_models`.
+    probe_only: bool = False
 
     def base_files(self) -> tuple[ImageFile, ...]:
         """The weights without any LoRA: two entries over the same base are the same warm model
@@ -225,6 +239,55 @@ _ACE_XL_COLOAD_GB = 20.0
 _ACE_XL_COLOAD_GB_PER_MIN = 1.0
 
 
+# YuE2 3B (M-A-P with HKUST, CC BY-NC 4.0 weights, Apache-2.0 code), served by Gufo's
+# experimental audio-generation server: it plans an ABC score, then renders 48 kHz stereo from
+# it. The model folder and its `vae/` decoder folder are Gufo's own layout
+# (gufo:src/models/yue2/config.cpp), pinned to the revisions Gufo v0.43.0 locks
+# (gufo:src/models/yue2/models.lock.json); the repos' README, licences, examples and Python
+# modules are left out, since Gufo reads only these.
+_YUE2_REPO = "m-a-p/YuE2-3B"
+_YUE2_REVISION = "8f24312f187763b9854adeec87e437e2b03bbff1"
+_YUE2_VAE_REPO = "m-a-p/YuE2-Vae"
+_YUE2_VAE_REVISION = "152733a19ad43aa67e367f9b5503ef8075bb5126"
+YUE2_DIR = "gufo/YuE2-3B"
+_YUE2_FILES = (
+    *(
+        ImageFile(
+            hf_repo=_YUE2_REPO,
+            repo_path=name,
+            dest_subdir=YUE2_DIR,
+            revision=_YUE2_REVISION,
+        )
+        for name in (
+            "model.safetensors",
+            "config.json",
+            "generation_config.json",
+            "yue2_generation_config.json",
+            "weights_manifest.json",
+            "qwen.tiktoken",
+        )
+    ),
+    *(
+        ImageFile(
+            hf_repo=_YUE2_VAE_REPO,
+            repo_path=name,
+            dest_subdir=f"{YUE2_DIR}/vae",
+            revision=_YUE2_VAE_REVISION,
+        )
+        for name in ("model.safetensors", "config.json", "weights_manifest.json")
+    ),
+)
+_YUE2_SIZE_GB = 7.3
+# ESTIMATES until YUE2_MUSIC_PLAN Y1 measures them: 7.26 GB of BF16 weights plus Gufo's 2.5 GiB
+# of 12-bit decode copies; M-A-P measured an 11.2 GiB peak on an RTX 4090 with full planning and
+# 14.1 GiB at the full 24,576-token context. The budget adds the load's page-cache copy.
+_YUE2_RESIDENT_GB = 11.0
+_YUE2_COLOAD_GB = 16.0
+_YUE2_COLOAD_GB_PER_MIN = 0.5
+# The acoustic solver's steps, Gufo's default.
+_YUE2_STEPS = 32
+
+
 # Order is the order the settings screen and setup prompt present them.
 CATALOG: tuple[ImageModel, ...] = (
     ImageModel(
@@ -349,6 +412,26 @@ CATALOG: tuple[ImageModel, ...] = (
         note="The larger ACE-Step: a 4B DiT and 4B planner for richer arrangements and vocals, "
         "the same 8 steps, about twice the memory of the standard model. MIT.",
     ),
+    # Opt-in: 7.3 GB of non-commercial weights, installed from Settings rather than by Ops →
+    # Update's recommended set, and kept by Update once installed.
+    ImageModel(
+        id="yue2-3b",
+        label="YuE2 3B · music",
+        kind="music",
+        workflow="",
+        files=_YUE2_FILES,
+        size_gb=_YUE2_SIZE_GB,
+        vram_gb=_YUE2_RESIDENT_GB,
+        coload_gb=_YUE2_COLOAD_GB,
+        coload_gb_per_min=_YUE2_COLOAD_GB_PER_MIN,
+        steps=_YUE2_STEPS,
+        recommended=False,
+        note="Songs from a style prompt and tagged lyrics in English or Chinese, with an "
+        "editable ABC score; it chooses its own length, up to 6 min, at about real time. "
+        "Weights CC BY-NC 4.0 (personal use).",
+        backend="gufo",
+        probe_only=True,
+    ),
 )
 
 _BY_ID = {m.id: m for m in CATALOG}
@@ -356,6 +439,11 @@ _BY_ID = {m.id: m for m in CATALOG}
 
 def get(model_id: str) -> ImageModel | None:
     return _BY_ID.get(model_id)
+
+
+def probe_only_ids() -> frozenset[str]:
+    """The models only the debug probe may render until they are measured (`probe_only`)."""
+    return frozenset(m.id for m in CATALOG if m.probe_only)
 
 
 def launcher_only_ids() -> frozenset[str]:

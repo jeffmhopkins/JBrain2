@@ -21,9 +21,13 @@ def test_catalog_entries_are_well_formed() -> None:
         assert m.kind in {"generate", "edit", "music"}
         assert m.files, "a model must download at least one file"
         assert m.steps > 0
-        # Every file lands in a ComfyUI subdir the server actually reads.
+        assert m.backend in {"comfyui", "gufo"}
+        # Every file lands in a managed subdir: one ComfyUI reads, or a model folder inside the
+        # nested one (Gufo's), which the sync walks recursively.
         for f in m.files:
-            assert f.dest_subdir in catalog.MODEL_SUBDIRS
+            top = f.dest_subdir.split("/", 1)[0]
+            assert top in catalog.MODEL_SUBDIRS
+            assert f.dest_subdir == top or top == catalog.NESTED_SUBDIR
             assert f.repo_path and f.hf_repo
 
 
@@ -39,6 +43,9 @@ def test_every_model_references_a_real_workflow_template() -> None:
     # The driver loads workflow templates by name; a catalog typo would 404 at run.
     workflows = resources.files("jbrain.image_gen") / "workflows"
     for m in catalog.CATALOG:
+        if m.backend != "comfyui":
+            assert not m.workflow, f"{m.id}: only a ComfyUI model has a workflow template"
+            continue
         assert (workflows / m.workflow).is_file(), f"{m.id} -> missing {m.workflow}"
 
 
@@ -196,3 +203,67 @@ def test_the_nsfw_edit_is_the_hd_edit_plus_the_same_lora() -> None:
     assert graph["12"]["class_type"] == "CFGGuider"
     assert graph["12"]["inputs"]["model"] == ["20", 0]
     assert graph["20"]["inputs"]["model"] == ["1", 0]
+
+
+def test_yue2_is_an_opt_in_probe_only_gufo_model_in_gufos_layout() -> None:
+    """Opt-in (Update never fetches it unasked), rendered only by the probe until measured, and
+    laid out as Gufo reads it: the model folder, its decoder in `vae/` inside it, every file
+    pinned to the revision Gufo v0.43.0 locks."""
+    model = catalog.get("yue2-3b")
+    assert model is not None and model.kind == "music" and model.backend == "gufo"
+    assert not model.recommended and model.probe_only and not model.workflow
+    assert catalog.probe_only_ids() == frozenset({"yue2-3b"})
+    folders = {f.dest_subdir for f in model.files}
+    assert folders == {catalog.YUE2_DIR, f"{catalog.YUE2_DIR}/vae"}
+    assert all(f.revision for f in model.files)
+    names = {f.dest_subdir: set() for f in model.files}
+    for f in model.files:
+        names[f.dest_subdir].add(Path(f.repo_path).name)
+    # Gufo takes a folder as a YuE2 model only with these (gufo:src/models/yue2/config.cpp).
+    assert {"model.safetensors", "config.json", "yue2_generation_config.json"} <= names[
+        catalog.YUE2_DIR
+    ]
+    assert names[f"{catalog.YUE2_DIR}/vae"] == {
+        "model.safetensors",
+        "config.json",
+        "weights_manifest.json",
+    }
+
+
+def test_manifest_carries_the_fields_the_sync_reads() -> None:
+    entry = next(m for m in json.loads(catalog._manifest(["yue2-3b"])))
+    assert entry["recommended"] is False
+    assert {"hf_repo", "repo_path", "dest_subdir", "revision"} <= set(entry["files"][0])
+
+
+def _place(root: Path, model: catalog.ImageModel) -> None:
+    for f in model.files:
+        folder = root / f.dest_subdir
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / Path(f.repo_path).name).write_bytes(b"w")
+
+
+def test_a_pinned_model_counts_installed_only_under_its_current_revision(
+    tmp_path: Path,
+) -> None:
+    """Every file present is not enough for a pinned model: each folder's marker must name the
+    catalog's revision, so a folder mid-way through a revision change is not rendered from."""
+    model = catalog.get("yue2-3b")
+    assert model is not None
+    _place(tmp_path, model)
+    assert not weights.is_provisioned(str(tmp_path), model)
+
+    pins = {f.dest_subdir: f"{f.hf_repo}@{f.revision}" for f in model.files}
+    for folder, pin in pins.items():
+        (tmp_path / folder / weights.REVISION_MARKER).write_text(pin + "\n")
+    assert weights.is_provisioned(str(tmp_path), model)
+
+    (tmp_path / catalog.YUE2_DIR / weights.REVISION_MARKER).write_text("m-a-p/YuE2-3B@old\n")
+    assert not weights.is_provisioned(str(tmp_path), model)
+
+
+def test_an_unpinned_model_needs_only_its_files(tmp_path: Path) -> None:
+    model = catalog.get("ace-step-1.5-turbo")
+    assert model is not None
+    _place(tmp_path, model)
+    assert weights.is_provisioned(str(tmp_path), model)

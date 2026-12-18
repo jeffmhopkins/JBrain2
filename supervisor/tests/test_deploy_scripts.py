@@ -59,6 +59,8 @@ ONESHOT_SCRIPTS = [
     # The self-recovery step (reboot on panic or lockup, the hardware watchdog), which
     # update-inner.sh runs by path on every update.
     "recovery-watchdog.sh",
+    # The image-weight sync, run by update-inner.sh and the image-provision one-shot.
+    "image-models-sync.sh",
 ]
 
 
@@ -689,7 +691,17 @@ def test_image_models_sync_prunes_before_it_downloads() -> None:
         "vae",
         "loras",
         "checkpoints",
+        "gufo",
     }, "keep in step with jbrain.image_gen.catalog.MODEL_SUBDIRS"
+    assert 'NESTED_SUBDIR="gufo"' in script, "keep in step with catalog.NESTED_SUBDIR"
+
+
+def test_image_models_sync_payload_holds_no_single_quote() -> None:
+    """The sync's Python runs inside `sh -c '...'`: one apostrophe, even in a comment,
+    ends the quoting early and the whole script stops parsing (a review finding)."""
+    script = (DEPLOY / "image-models-sync.sh").read_text()
+    body = script.split("sh -c '\n", 1)[1].rsplit("\n'", 1)[0]
+    assert "'" not in body.replace("'\"'\"'PY'\"'\"'", "")
 
 
 def _sync_payload(root: Path) -> str:
@@ -701,13 +713,18 @@ def _sync_payload(root: Path) -> str:
 
 
 def _run_sync(
-    root: Path, full: object, selected: object
+    root: Path, full: object, selected: object, *, auto: bool = False
 ) -> subprocess.CompletedProcess[str]:
     env = {
         **os.environ,
         "FULL": json.dumps(full),
         "SELECTED": json.dumps(selected),
-        "MANAGED": "diffusion_models text_encoders vae loras checkpoints",
+        "MANAGED": "diffusion_models text_encoders vae loras checkpoints gufo",
+        "NESTED": "gufo",
+        "AUTO": "1" if auto else "0",
+        # Offline, so a sync that decides to download fails at once, never reaching out.
+        "PIP_NO_INDEX": "1",
+        "HF_HUB_OFFLINE": "1",
     }
     return subprocess.run(
         [sys.executable, "-I", "-c", _sync_payload(root)],
@@ -785,6 +802,173 @@ def test_image_models_sync_sizes_a_missing_lora_by_itself_not_its_base(
     (tmp_path / "vae" / "flux2-vae.safetensors").unlink()
     whole = _run_sync(tmp_path, [_KLEIN, nsfw], [nsfw])
     assert whole.returncode == 1 and "NOT ENOUGH DISK" in whole.stdout
+
+
+_YUE2_PIN = "m-a-p/YuE2-3B@abc"
+
+
+def _yue2(*, recommended: bool = False) -> dict[str, object]:
+    def file(name: str, sub: str) -> dict[str, str]:
+        return {
+            "hf_repo": "m-a-p/YuE2-3B",
+            "repo_path": name,
+            "dest_subdir": sub,
+            "revision": "abc",
+        }
+
+    return {
+        "id": "yue2-3b",
+        "size_gb": 7.3,
+        "recommended": recommended,
+        "files": [
+            file("model.safetensors", "gufo/YuE2-3B"),
+            file("config.json", "gufo/YuE2-3B"),
+            file("model.safetensors", "gufo/YuE2-3B/vae"),
+        ],
+    }
+
+
+def _install_yue2(root: Path, pin: str = _YUE2_PIN) -> None:
+    for sub in ("gufo/YuE2-3B", "gufo/YuE2-3B/vae"):
+        (root / sub).mkdir(parents=True, exist_ok=True)
+        (root / sub / "model.safetensors").write_bytes(b"w")
+        (root / sub / ".revision").write_text(pin + "\n")
+    (root / "gufo/YuE2-3B/config.json").write_text("{}")
+
+
+def test_image_models_sync_keeps_a_nested_model_and_its_same_named_decoder(
+    tmp_path: Path,
+) -> None:
+    """YuE2's model and decoder share file names in their own folders: both are
+    kept, and a pinned folder whose marker matches downloads nothing."""
+    _install_yue2(tmp_path)
+
+    result = _run_sync(tmp_path, [_KLEIN, _yue2()], [_yue2()])
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "all weights present" in result.stdout
+    assert (tmp_path / "gufo/YuE2-3B/vae/model.safetensors").exists()
+    assert (tmp_path / "gufo/YuE2-3B/config.json").exists()
+
+
+def test_image_models_sync_prunes_a_retired_nested_folder_whole(tmp_path: Path) -> None:
+    """Every file under the nested subdir that the catalog no longer names goes,
+    configs and markers included, and its emptied folders with it."""
+    _install_yue2(tmp_path)
+    (tmp_path / "vae").mkdir()
+    (tmp_path / "vae" / "flux2-vae.safetensors").write_bytes(b"w")
+
+    result = _run_sync(tmp_path, [_KLEIN], [_KLEIN])
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "gufo").is_dir()
+    assert list((tmp_path / "gufo").iterdir()) == []
+
+
+def test_image_models_sync_downloads_again_when_the_revision_changes(
+    tmp_path: Path,
+) -> None:
+    """A file that exists under an old revision is stale: the sync goes to download
+    it, and fails here only because the test runs offline."""
+    _install_yue2(tmp_path, pin="m-a-p/YuE2-3B@old")
+
+    result = _run_sync(tmp_path, [_yue2()], [_yue2()])
+
+    assert "all weights present" not in result.stdout
+    assert result.returncode != 0
+
+
+def test_update_keeps_an_installed_opt_in_model_and_skips_an_absent_one(
+    tmp_path: Path,
+) -> None:
+    """With no ids (Ops → Update) the sync keeps the recommended set plus what is
+    installed: an installed opt-in model is checked, one never installed is not
+    fetched."""
+    (tmp_path / "vae").mkdir()
+    (tmp_path / "vae" / "flux2-vae.safetensors").write_bytes(b"w")
+    klein = {**_KLEIN, "recommended": True}
+
+    absent = _run_sync(tmp_path, [klein, _yue2()], [klein, _yue2()], auto=True)
+    assert absent.returncode == 0, absent.stdout + absent.stderr
+    assert "all weights present" in absent.stdout
+    assert not (tmp_path / "gufo/YuE2-3B").exists()
+
+    _install_yue2(tmp_path, pin="m-a-p/YuE2-3B@old")
+    stale = _run_sync(tmp_path, [klein, _yue2()], [klein, _yue2()], auto=True)
+    assert "all weights present" not in stale.stdout
+
+    # A revision that adds a file: the model is still installed by its markers, so
+    # Update fetches the new file rather than dropping the model.
+    _install_yue2(tmp_path)
+    (tmp_path / "gufo/YuE2-3B/config.json").unlink()
+    grown = _run_sync(tmp_path, [klein, _yue2()], [klein, _yue2()], auto=True)
+    assert "all weights present" not in grown.stdout
+
+
+def test_image_models_sync_places_a_pinned_download_and_marks_each_folder(
+    tmp_path: Path,
+) -> None:
+    """A stub `hf` on PATH stands in for the hub: the same-named model and decoder files
+    pass through the one stage into their own folders, each folder is marked with its
+    repo and revision, and a second run finds everything present."""
+    models = tmp_path / "models"
+    models.mkdir()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    hf = bin_dir / "hf"
+    # hf download <repo> <path> --local-dir <dir> [--revision <rev>]: write the file
+    # with the repo and revision in it, so the test can tell which landed where.
+    hf.write_text(
+        "#!/bin/sh\n"
+        'repo="$2"; path="$3"; dir="$5"; rev="$7"\n'
+        'mkdir -p "$dir/$(dirname "$path")"\n'
+        'printf "%s@%s" "$repo" "$rev" > "$dir/$path"\n'
+    )
+    hf.chmod(0o755)
+    yue2 = _yue2()
+    vae = {
+        "hf_repo": "m-a-p/YuE2-Vae",
+        "repo_path": "model.safetensors",
+        "dest_subdir": "gufo/YuE2-3B/vae",
+        "revision": "def",
+    }
+    yue2["files"] = [*yue2["files"][:2], vae]  # type: ignore[index]
+    # pip is skipped: the payload's `pip install` would run from the test's interpreter,
+    # so it becomes a print here (the real container installs huggingface_hub).
+    payload = _sync_payload(models).replace(
+        'subprocess.check_call([sys.executable, "-m", "pip"',
+        'print([sys.executable, "-m", "pip"',
+    )
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "FULL": json.dumps([yue2]),
+        "SELECTED": json.dumps([yue2]),
+        "MANAGED": "gufo",
+        "NESTED": "gufo",
+        "AUTO": "0",
+    }
+
+    def run() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-I", "-c", payload],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+
+    first = run()
+    assert first.returncode == 0, first.stdout + first.stderr
+    folder = models / "gufo/YuE2-3B"
+    assert (folder / "model.safetensors").read_text() == "m-a-p/YuE2-3B@abc"
+    assert (folder / "vae/model.safetensors").read_text() == "m-a-p/YuE2-Vae@def"
+    assert (folder / ".revision").read_text() == "m-a-p/YuE2-3B@abc\n"
+    assert (folder / "vae/.revision").read_text() == "m-a-p/YuE2-Vae@def\n"
+
+    second = run()
+    assert second.returncode == 0 and "all weights present" in second.stdout
 
 
 def test_image_models_sync_runs_after_the_engine_is_back_and_is_bounded() -> None:

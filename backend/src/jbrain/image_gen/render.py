@@ -661,6 +661,13 @@ class ImageRenderService:
     def _require(self, model_id: str) -> ImageModel:
         model = catalog.get(model_id)
         if model is None or not weights.is_provisioned(self._models_dir, model):
+            if model is not None and not model.recommended:
+                # Update keeps an opt-in model but never fetches one unasked.
+                name = model.label.split(" · ")[0]
+                raise ModelNotInstalledError(
+                    f"{name} isn't downloaded on this box yet. Download it in Settings "
+                    f"(~{model.size_gb:.0f} GB)."
+                )
             if model is not None and model.kind == "music":
                 name = model.label.split(" · ")[0]
                 raise ModelNotInstalledError(

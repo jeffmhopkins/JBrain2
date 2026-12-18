@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-18 — the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
+> **Status:** Living · **Last verified:** 2026-12-18 — the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -1552,7 +1552,10 @@ everything is PWA-operable:
   `COMFYUI_ENABLED=true` runs `deploy/image-models-sync.sh` (POSIX `sh`, so it runs inside the
   PWA's bash-less updater too). It **prunes first** (every weight file under the managed
   subdirs that the catalog no longer names), then downloads what is missing, staged and
-  renamed into place. So retiring a model frees its disk on the next update.
+  renamed into place. So retiring a model frees its disk on the next update. It syncs the
+  recommended set plus any opt-in model already installed (YuE2, `../plans/YUE2_MUSIC_PLAN.md`),
+  never fetching an opt-in one unasked; a model pinned to a repo revision is downloaded again
+  when the catalog's revision changes.
 - **Installed means "the files are on disk".** The api checks the catalog's files under the
   read-only `comfyui-models` mount; there is no `.env` model list and no restart.
 - **Start/stop** is the Settings image toggle (supervisor-proxied), or the debug API below.
