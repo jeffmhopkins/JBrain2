@@ -350,7 +350,7 @@ describe("FullBrainSurface", () => {
       tools: [
         {
           id: "c1",
-          name: "write_plan",
+          name: "plan",
           ok: true,
           sources: [],
           view: {
@@ -396,6 +396,34 @@ describe("FullBrainSurface", () => {
     await waitFor(() => screen.getByLabelText("Conversation"));
     const line = await screen.findByText("Wrote a plan", { selector: ".fb-answer-pending" });
     expect(line.closest(".bubble.ai")).not.toBeNull();
+  });
+
+  it("doesn't call a task tick or a plan step a written plan", async () => {
+    vi.spyOn(api, "getPlan").mockRejectedValue(new Error("offline"));
+    const tick = planTurn("in_work");
+    const tickAnswer = tick[1];
+    if (tickAnswer) {
+      tickAnswer.content = "";
+      const call = tickAnswer.tools[0];
+      if (call) call.name = "update_task";
+    }
+    const step = planTurn("in_work");
+    const stepAnswer = step[1];
+    if (stepAnswer) {
+      stepAnswer.content = "";
+      stepAnswer.continuation = { step: 2, of: 3 };
+    }
+    render(
+      <Harness
+        d={deps({
+          listSessions: vi.fn(async () => [session({ plan_status: "in_work" })]),
+          getTranscript: vi.fn(async () => [...tick, ...step]),
+        })}
+      />,
+    );
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    expect(await screen.findByText(/Continuing plan/)).toBeInTheDocument();
+    expect(screen.queryByText("Wrote a plan")).toBeNull();
   });
 
   it("leaves a plan turn that answered in prose as it is", async () => {
