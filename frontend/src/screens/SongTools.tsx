@@ -221,7 +221,7 @@ export function AskBar({
                   <li key={step}>{step}</li>
                 ))}
               </ol>
-              {(plan.remove?.length || plan.keep?.length) && (
+              {Boolean(plan.remove?.length || plan.keep?.length) && (
                 <p className="munote">
                   The exact take, split into stems and mixed again; nothing is rendered.
                 </p>

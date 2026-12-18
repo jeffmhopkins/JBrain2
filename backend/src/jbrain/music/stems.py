@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import io
+import re
 import zipfile
 from collections.abc import Callable, Mapping
 from typing import Any, Final
@@ -43,6 +44,18 @@ MIX_MEDIA_TYPE: Final = "audio/mpeg"
 # A split of a six-minute song on the box's CPU, with room; the sidecar refuses longer audio.
 _SPLIT_TIMEOUT = httpx.Timeout(900.0, connect=10.0)
 _POLL_S = 2.0
+# The most a 24-bit FLAC stem of a take can weigh: FLAC falls back to raw samples on audio it
+# can't shrink, so raw 24-bit PCM plus framing room bounds it. A ZIP member or a body past this
+# is not four stems, and is never read into memory.
+_FLAC_HEADROOM = 1.1
+_FLAC_SLACK = 64 * 1024
+
+
+def stem_bytes_max(frames: int, channels: int) -> int:
+    return int(frames * channels * 3 * _FLAC_HEADROOM) + _FLAC_SLACK
+
+
+_SHA = re.compile(r"[0-9a-f]{64}")
 
 OnSplit = Callable[[float], None]
 
@@ -110,23 +123,42 @@ def to_flac(original: bytes) -> tuple[bytes, int]:
     return buf.getvalue(), len(audio)
 
 
-def unpack(archive: bytes, frames: int) -> dict[str, bytes]:
-    """The sidecar's ZIP as one FLAC per stem, each checked to be a whole take."""
+def unpack(archive: bytes, take: bytes, frames: int) -> dict[str, bytes]:
+    """The sidecar's ZIP as one FLAC per stem, each checked to be a whole take of the same
+    shape. Sizes are checked before a member is read, so a bad ZIP can't balloon the api."""
+    unreadable = StemsUnavailable("The stems service sent back something unreadable.")
+    shape = sf.info(io.BytesIO(take))
+    limit = stem_bytes_max(frames, shape.channels)
+    stems: dict[str, bytes] = {}
     try:
         with zipfile.ZipFile(io.BytesIO(archive)) as found:
-            stems = {s: found.read(f"{s}.flac") for s in STEMS}
+            for s in STEMS:
+                member = found.getinfo(f"{s}.flac")
+                if member.compress_type != zipfile.ZIP_STORED or member.file_size > limit:
+                    raise unreadable
+                stems[s] = found.read(member)
     except (zipfile.BadZipFile, KeyError) as exc:
-        raise StemsUnavailable("The stems service sent back something unreadable.") from exc
+        raise unreadable from exc
     for name, data in stems.items():
-        info = sf.info(io.BytesIO(data))
-        if info.frames != frames:
-            raise StemsUnavailable(f"The {name} stem came back the wrong length.")
+        try:
+            info = sf.info(io.BytesIO(data))
+        except (sf.LibsndfileError, RuntimeError) as exc:
+            raise unreadable from exc
+        if (info.frames, info.samplerate, info.channels) != (
+            frames,
+            shape.samplerate,
+            shape.channels,
+        ):
+            raise StemsUnavailable(f"The {name} stem doesn't match the take.")
     return stems
 
 
 def preview(stem: bytes) -> bytes:
     """A stem as the MP3 the song page plays in its live mix (four FLACs would be ~70 MB)."""
-    audio, rate = decode(stem)
+    try:
+        audio, rate = decode(stem)
+    except LoopError as exc:
+        raise StemsUnavailable("A stem couldn't be read back.") from exc
     buf = io.BytesIO()
     sf.write(buf, audio, rate, format="MP3")
     return buf.getvalue()
@@ -144,7 +176,10 @@ def mix(
     for name, gain in gains.items():
         if gain == 1.0:
             continue
-        stem, stem_rate = decode(stems[name])
+        try:
+            stem, stem_rate = decode(stems[name])
+        except LoopError as exc:
+            raise StemsError("A stem couldn't be read; split the song again.") from exc
         if stem_rate != rate:
             raise StemsError("The stems don't match the take; split the song again.")
         frames, channels = min(len(stem), len(out)), min(stem.shape[1], out.shape[1])
@@ -166,9 +201,11 @@ class StemsClient:
     def configured(self) -> bool:
         return bool(self._base_url)
 
-    async def separate(self, flac: bytes, on_split: OnSplit | None = None) -> bytes:
-        """The sidecar's ZIP of four stems. While it splits, its progress is polled and passed
-        on, since a song takes a minute or more."""
+    async def separate(
+        self, flac: bytes, on_split: OnSplit | None = None, *, max_bytes: int | None = None
+    ) -> bytes:
+        """The sidecar's ZIP of four stems, refused past `max_bytes`. While it splits, its
+        progress is polled and passed on, since a song takes a minute or more."""
         if not self._base_url:
             raise StemsUnavailable("Stems aren't set up on this box.")
         try:
@@ -177,11 +214,17 @@ class StemsClient:
             ) as client:
                 poll = asyncio.create_task(self._poll(client, on_split)) if on_split else None
                 try:
-                    resp = await client.post(
+                    req = client.build_request(
+                        "POST",
                         f"{self._base_url}/separate",
                         content=flac,
                         headers={"Content-Type": "audio/flac"},
                     )
+                    resp = await client.send(req, stream=True)
+                    try:
+                        body = await _capped(resp, max_bytes)
+                    finally:
+                        await resp.aclose()
                 finally:
                     if poll is not None:
                         poll.cancel()
@@ -191,11 +234,11 @@ class StemsClient:
             log.warning("stems.unreachable", error=repr(exc))
             raise StemsUnavailable("The stems service isn't answering; try again shortly.") from exc
         if resp.status_code == 400:
-            raise StemsError(resp.text.strip() or "That audio can't be split.")
+            raise StemsError(body.decode(errors="replace").strip() or "That audio can't be split.")
         if resp.status_code != 200:
             log.warning("stems.failed", status=resp.status_code)
             raise StemsUnavailable("The stems service failed on that song.")
-        return resp.content
+        return body
 
     async def _poll(self, client: httpx.AsyncClient, on_split: OnSplit) -> None:
         while True:
@@ -205,6 +248,22 @@ class StemsClient:
                 on_split(float(body.get("done") or 0.0))
             except (httpx.HTTPError, ValueError, TypeError, AttributeError):
                 continue
+
+
+async def _capped(resp: httpx.Response, limit: int | None) -> bytes:
+    body = bytearray()
+    async for chunk in resp.aiter_bytes():
+        body += chunk
+        if limit is not None and len(body) > limit:
+            raise StemsUnavailable("The stems service sent back more than four stems' worth.")
+    return bytes(body)
+
+
+def stem_sha(found: dict[str, Any] | None, stem: str, kind: str) -> str | None:
+    """A stored stem's blob, only if it is a digest: the column's values are only ever written
+    from `BlobStore.put`, and checking keeps a bad value from becoming a path."""
+    sha = ((found or {}).get(stem) or {}).get(kind)
+    return sha if isinstance(sha, str) and _SHA.fullmatch(sha) else None
 
 
 async def split_track(
@@ -227,7 +286,11 @@ async def split_track(
     except FileNotFoundError as exc:
         raise StemsError("That track's audio is missing from the box.") from exc
     flac, frames = await asyncio.to_thread(to_flac, original)
-    stems = await asyncio.to_thread(unpack, await client.separate(flac, on_split), frames)
+    channels = sf.info(io.BytesIO(flac)).channels
+    archive = await client.separate(
+        flac, on_split, max_bytes=len(STEMS) * stem_bytes_max(frames, channels) + _FLAC_SLACK
+    )
+    stems = await asyncio.to_thread(unpack, archive, flac, frames)
     stored: dict[str, Any] = {}
     for name, data in stems.items():
         listen = await asyncio.to_thread(preview, data)
@@ -256,9 +319,13 @@ async def store_mix(
     levels = check_gains(gains)
     try:
         original = await blob_store.get(source.blob_sha256)
-        needed = {
-            s: await blob_store.get(source.stems[s]["flac"]) for s in STEMS if levels[s] != 1.0
-        }
+        needed: dict[str, bytes] = {}
+        for s in STEMS:
+            if levels[s] != 1.0:
+                sha = stem_sha(source.stems, s, "flac")
+                if sha is None:
+                    raise KeyError(s)
+                needed[s] = await blob_store.get(sha)
     except (FileNotFoundError, KeyError) as exc:
         raise StemsError("That track's stems are missing; split it again.") from exc
     audio, seconds = await asyncio.to_thread(mix, original, needed, levels)

@@ -155,8 +155,10 @@ def build_music_make_handlers(
         if stems_client is None or not stems_client.configured:
             return "Stems aren't set up on this box, so instruments can't be taken out of a take."
         try:
-            gains = stems.gains_for(
-                remove=_stem_names(arguments, "remove"), keep=_stem_names(arguments, "keep")
+            gains = stems.check_gains(
+                stems.gains_for(
+                    remove=_stem_names(arguments, "remove"), keep=_stem_names(arguments, "keep")
+                )
             )
         except stems.StemsError as exc:
             return str(exc)

@@ -107,7 +107,8 @@ describe("sectionsOf", () => {
 
 describe("AskBar", () => {
   it("plans first and renders only on Apply, from the plan's fields", async () => {
-    const ask = vi.spyOn(api, "askMusicEdit").mockResolvedValue(plan());
+    // The api sends empty stems lists on every render plan; they must draw nothing.
+    const ask = vi.spyOn(api, "askMusicEdit").mockResolvedValue(plan({ remove: [], keep: [] }));
     const onRender = vi.fn();
     render(<AskBar track={song()} busy={false} onRender={onRender} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Change something" }), {
@@ -117,6 +118,8 @@ describe("AskBar", () => {
     expect(await screen.findByText("Take the drums out of the style.")).toBeInTheDocument();
     expect(ask).toHaveBeenCalledWith("s1", "remove the drums");
     expect(onRender).not.toHaveBeenCalled();
+    const stray = Array.from(screen.getByRole("region", { name: "The plan" }).childNodes);
+    expect(stray.some((n) => n.nodeType === Node.TEXT_NODE && n.textContent === "0")).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(onRender).toHaveBeenCalledWith(

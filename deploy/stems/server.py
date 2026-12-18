@@ -36,6 +36,8 @@ _MODELS = Path(os.environ.get("STEMS_MODEL_DIR", "/app/models"))
 _THREADS = int(os.environ.get("STEMS_THREADS", "8"))
 # YuE2's longest song plus room: a request past this is not a song.
 _MAX_SECONDS = 9 * 60
+# A 9 min 48 kHz stereo 24-bit FLAC is under 200 MB; refused before it is decoded.
+_MAX_BYTES = 256 * 1024 * 1024
 STEMS = ("vocals", "drums", "bass", "other")
 
 
@@ -141,7 +143,11 @@ async def progress() -> dict[str, Any]:
 
 @app.post("/separate")
 async def separate(request: Request) -> Response:
+    if int(request.headers.get("content-length") or 0) > _MAX_BYTES:
+        return Response(content="the audio is too large", status_code=413)
     data = await request.body()
+    if len(data) > _MAX_BYTES:
+        return Response(content="the audio is too large", status_code=413)
     try:
         archive = await _splitter.run(data)
     except (ValueError, RuntimeError, sf.LibsndfileError) as exc:

@@ -637,7 +637,7 @@ async def serve_music_stem(
     if stem not in stems.STEMS:
         raise HTTPException(status_code=404, detail="no such stem")
     row = await _track(request, owner, music_id)
-    sha = ((row.stems or {}).get(stem) or {}).get("mp3")
+    sha = stems.stem_sha(row.stems, stem, "mp3")
     blobs = _blobs(request)
     if not sha or not await blobs.exists(sha):
         raise HTTPException(status_code=404, detail="that track isn't split into stems")

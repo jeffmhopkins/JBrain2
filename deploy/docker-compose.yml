@@ -824,6 +824,10 @@ services:
       dockerfile: deploy/Dockerfile.stems
     restart: unless-stopped
     mem_limit: ${STEMS_MEM_LIMIT:-4g}
+    # Half the box's cores at most, so a split never starves the api, the database or the
+    # language model's host threads.
+    cpus: ${STEMS_CPUS:-8}
+    pids_limit: 256
     environment:
       STEMS_IDLE_TTL_SECONDS: ${STEMS_IDLE_TTL_SECONDS:-300}
       STEMS_THREADS: ${STEMS_THREADS:-8}

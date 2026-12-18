@@ -6,6 +6,7 @@ be checked by which tone is left."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import json
 import uuid
@@ -164,13 +165,44 @@ def test_stems_of_another_rate_are_refused() -> None:
 def test_the_split_round_trips_and_a_short_stem_is_caught() -> None:
     flac, frames = stems.to_flac(_wav(SONG))
     assert flac[:4] == b"fLaC" and frames == len(SONG)
-    got = stems.unpack(_zip(_split_of(SONG)), frames)
+    got = stems.unpack(_zip(_split_of(SONG)), flac, frames)
     assert set(got) == set(stems.STEMS)
     short = _split_of(SONG) | {"bass": _tone(BASS_HZ, seconds=3.0)}
-    with pytest.raises(stems.StemsUnavailable, match="bass stem came back the wrong length"):
-        stems.unpack(_zip(short), frames)
+    with pytest.raises(stems.StemsUnavailable, match="bass stem doesn't match"):
+        stems.unpack(_zip(short), flac, frames)
     with pytest.raises(stems.StemsUnavailable, match="unreadable"):
-        stems.unpack(b"not a zip", frames)
+        stems.unpack(b"not a zip", flac, frames)
+
+
+def test_a_zip_that_would_balloon_the_api_is_never_read() -> None:
+    """A compressed member could expand past anything four stems weigh; it is refused by its
+    header, as is a member far larger than the take."""
+    flac, frames = stems.to_flac(_wav(SONG))
+    deflated = io.BytesIO()
+    with zipfile.ZipFile(deflated, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, audio in _split_of(SONG).items():
+            archive.writestr(f"{name}.flac", _flac(audio))
+    with pytest.raises(stems.StemsUnavailable, match="unreadable"):
+        stems.unpack(deflated.getvalue(), flac, frames)
+    big = io.BytesIO()
+    with zipfile.ZipFile(big, "w") as archive:
+        for name in stems.STEMS:
+            archive.writestr(f"{name}.flac", b"\0" * (stems.stem_bytes_max(frames, 2) + 1))
+    with pytest.raises(stems.StemsUnavailable, match="unreadable"):
+        stems.unpack(big.getvalue(), flac, frames)
+    garbage = io.BytesIO()
+    with zipfile.ZipFile(garbage, "w") as archive:
+        for name in stems.STEMS:
+            archive.writestr(f"{name}.flac", b"not audio")
+    with pytest.raises(stems.StemsUnavailable, match="unreadable"):
+        stems.unpack(garbage.getvalue(), flac, frames)
+
+
+def test_only_a_digest_is_taken_from_the_column() -> None:
+    sha = "a" * 64
+    assert stems.stem_sha({"drums": {"mp3": sha}}, "drums", "mp3") == sha
+    assert stems.stem_sha({"drums": {"mp3": "../../etc/passwd"}}, "drums", "mp3") is None
+    assert stems.stem_sha(None, "drums", "mp3") is None
 
 
 def test_undecodable_audio_is_a_stems_error() -> None:
@@ -224,6 +256,13 @@ async def test_the_client_says_why_a_split_failed(
         await _client(lambda _r: response).separate(b"flac")
 
 
+async def test_a_body_past_four_stems_worth_is_cut_off() -> None:
+    with pytest.raises(stems.StemsUnavailable, match="more than four stems"):
+        await _client(lambda _r: httpx.Response(200, content=b"x" * 200)).separate(
+            b"flac", max_bytes=100
+        )
+
+
 async def test_an_unreachable_or_unset_sidecar_is_unavailable() -> None:
     def down(_r: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused")
@@ -249,7 +288,7 @@ class _Blobs:
         return self.store[sha]
 
     async def put(self, data: bytes) -> str:
-        sha = f"sha-{len(self.store)}"
+        sha = hashlib.sha256(data).hexdigest()
         self.store[sha] = data
         return sha
 
@@ -281,7 +320,7 @@ class _Splitter:
     def __init__(self) -> None:
         self.calls = 0
 
-    async def separate(self, flac: bytes, on_split: Any = None) -> bytes:
+    async def separate(self, flac: bytes, on_split: Any = None, **_kw: Any) -> bytes:
         self.calls += 1
         if on_split is not None:
             on_split(1.0)
@@ -380,7 +419,7 @@ async def test_a_mix_needs_stems_and_an_untitled_song_is_named_by_its_mix() -> N
     split = await _split(repo, blobs, _Splitter())
     await stems.store_mix(split, {"drums": 0.0}, **cast(Any, kw))
     assert (repo.inserted or {})["title"] == "No drums"
-    split.stems = {s: {"flac": "gone", "mp3": "gone"} for s in stems.STEMS}
+    split.stems = {s: {"flac": "f" * 64, "mp3": "f" * 64} for s in stems.STEMS}
     with pytest.raises(stems.StemsError, match="stems are missing"):
         await stems.store_mix(split, {"drums": 0.0}, **cast(Any, kw))
 
@@ -453,7 +492,7 @@ async def test_the_routes_refuse_cleanly() -> None:
 @pytest.mark.usefixtures("scoped")
 async def test_a_failed_split_reports_its_words() -> None:
     class _Down(_Splitter):
-        async def separate(self, flac: bytes, on_split: Any = None) -> bytes:
+        async def separate(self, flac: bytes, on_split: Any = None, **_kw: Any) -> bytes:
             raise stems.StemsUnavailable("The stems service isn't answering; try again shortly.")
 
     request = _request(_StemRepo({str(SOURCE): _song()}), _Blobs({"sha-src": _wav(SONG)}), _Down())
@@ -509,6 +548,7 @@ async def test_remove_the_drums_from_chat_keeps_the_take() -> None:
         ({"remove": ["drums"], "style": "x"}, "without `style`"),
         ({"remove": ["kazoo"]}, "No stem 'kazoo'"),
         ({"style": "x"}, "YuE2 isn't offered"),
+        ({"keep": list(stems.STEMS)}, "the song as it is"),
     ],
 )
 async def test_what_a_stems_edit_cant_take_is_refused(args: dict, words: str) -> None:

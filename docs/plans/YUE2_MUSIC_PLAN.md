@@ -282,14 +282,14 @@ into four stems and mixed back without, or under, the ones the owner turns down.
   loop: `out = original − Σ (1 − gain_i) × stem_i`. With every gain at 1 that is the original,
   sample for sample, and dropping the drums subtracts only the drums, so whatever the four stems
   missed stays in. Vocals only and karaoke are presets (vocals alone; vocals at 0). Gains run
-  0-150% in the API, and 0-100% on the tab, which plays the live mix through each stem's own
-  volume. The result is a new `generated_music` row with `source_id` set to the original, as a
+  0-150% in the API, and 0-100% on the tab. The result is a new `generated_music` row with `source_id` set to the original, as a
   loop is, titled "<title> (no drums)" or "(karaoke)", with the same model, seed, BPM, key, metre
   and score, so Y6's Versions tab lists it like any other version.
 - **The page:** the Stems tab (`StemsTab.tsx`, on every track but a loop) offers Split the first
   time, then plays the mix live while the song plays. The four stem MP3s play on their own audio
-  elements, kept within 80 ms of the main player, which goes silent while the mix differs from
-  the take. Decoding the stems into Web Audio buffers would cost about 250 MB on a phone for a
+  elements, each through a Web Audio gain (iOS ignores an element's own volume), kept within
+  80 ms of the main player, which is muted while the mix differs from the take. The first touch
+  of the mixer wires the gains and starts each stem once, since iOS starts audio only from a tap. Decoding the stems into Web Audio buffers would cost about 250 MB on a phone for a
   3 min song. A preview can drift a few milliseconds and still sound right as a sum of stems;
   the subtraction Save does on the box can't, which is why it is done there. Nothing is rendered
   until Save. The ask bar's stems plan switches to the tab, splits the song if it has no stems,

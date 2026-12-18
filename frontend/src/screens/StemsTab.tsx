@@ -2,8 +2,9 @@
 // split the take once into vocals, drums, bass and other, mix it live with a mute, solo and
 // level per stem and four presets, and keep a mix as a new version of the same take.
 //
-// The live mix plays the four stems' MP3s on their own <audio> elements in step with the page's
-// player, which keeps the clock and goes silent while a mix differs from the take. That is a
+// The live mix plays the four stems' MP3s on their own <audio> elements, each through a Web Audio
+// gain, in step with the page's player, which keeps the clock and is muted while a mix differs
+// from the take. That is a
 // preview: elements drift a few milliseconds, which a sum of stems doesn't mind. Save is exact,
 // made on the box by subtracting what was turned down from the take itself.
 
@@ -106,25 +107,61 @@ function useStemUrls(track: GeneratedMusicOut): Partial<Record<MusicStem, string
   return urls;
 }
 
+/** Each stem's level through Web Audio, wired on the owner's first touch of the mixer: iOS
+ * ignores an element's own `volume` and won't start an element outside a tap, so that touch
+ * also starts and parks each stem once, after which the effect below may play them. */
+function useStemGraph(els: Record<MusicStem, HTMLAudioElement | null>) {
+  const ctx = useRef<AudioContext | null>(null);
+  const gains = useRef(new Map<HTMLAudioElement, GainNode>());
+  useEffect(
+    () => () => {
+      void ctx.current?.close().catch(() => {});
+    },
+    [],
+  );
+  function prime(): void {
+    if (typeof AudioContext === "undefined") return;
+    ctx.current ??= new AudioContext();
+    void ctx.current.resume().catch(() => {});
+    for (const s of MUSIC_STEMS) {
+      const el = els[s];
+      if (!el || gains.current.has(el)) continue;
+      const node = ctx.current.createGain();
+      ctx.current.createMediaElementSource(el).connect(node).connect(ctx.current.destination);
+      gains.current.set(el, node);
+      if (el.paused) {
+        void el
+          .play()
+          ?.then(() => el.pause())
+          .catch(() => {});
+      }
+    }
+  }
+  return { prime, gainOf: (el: HTMLAudioElement) => gains.current.get(el) ?? null };
+}
+
 /** Keep the stems' elements playing with the page's player while a mix differs from the take,
- * and the player itself silent for that time. */
+ * and the player itself muted for that time. */
 function useLiveMix(
   track: GeneratedMusicOut,
   player: TrackPlayer,
   gains: Levels,
   els: Record<MusicStem, HTMLAudioElement | null>,
   ready: boolean,
+  gainOf: (el: HTMLAudioElement) => GainNode | null,
 ): boolean {
   const live = ready && presetOf(gains) !== "full";
   const ours = player.now.id === track.id;
   const playing = ours && player.now.playing;
   const main = player.audioRef.current;
   useEffect(() => {
-    if (main) main.volume = live && ours ? 0 : 1;
+    if (main) main.muted = live && ours;
     for (const s of MUSIC_STEMS) {
       const el = els[s];
       if (!el) continue;
-      el.volume = Math.min(1, gains[s]);
+      const node = gainOf(el);
+      if (node) node.gain.value = gains[s];
+      else el.volume = Math.min(1, gains[s]);
       if (!(live && playing && main)) {
         if (!el.paused) el.pause();
         continue;
@@ -135,7 +172,7 @@ function useLiveMix(
   });
   useEffect(
     () => () => {
-      if (main) main.volume = 1;
+      if (main) main.muted = false;
     },
     [main],
   );
@@ -175,9 +212,21 @@ export function StemsTab({
   });
   const gains = gainsOf(mixer);
   const ready = MUSIC_STEMS.every((s) => urls[s]);
-  const live = useLiveMix(track, player, gains, els.current, ready);
+  const graph = useStemGraph(els.current);
+  const live = useLiveMix(track, player, gains, els.current, ready, graph.gainOf);
+  // Made in the effect, not at first render, so StrictMode's rehearsed unmount can't leave
+  // the tab holding an aborted signal.
   const leaving = useRef(new AbortController());
-  useEffect(() => () => leaving.current.abort(), []);
+  useEffect(() => {
+    leaving.current = new AbortController();
+    return () => leaving.current.abort();
+  }, []);
+  // The ask last carried out, so a rerun of its effect never saves the mix twice.
+  const applied = useRef<Levels | null>(null);
+  function touch(change: (m: Mixer) => Mixer): void {
+    graph.prime();
+    setMixer(change);
+  }
 
   async function split(): Promise<GeneratedMusicOut | null> {
     setSplitting(0);
@@ -214,7 +263,8 @@ export function StemsTab({
   // The ask bar's "remove the drums": the same split and save, with no tap in between.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per applied ask
   useEffect(() => {
-    if (!ask) return;
+    if (!ask || applied.current === ask) return;
+    applied.current = ask;
     onAsked();
     setMixer({ ...FRESH_MIX, levels: ask });
     void (async () => {
@@ -280,7 +330,7 @@ export function StemsTab({
             aria-pressed={preset === p.id}
             className={preset === p.id ? "on" : ""}
             disabled={p.levels === null}
-            onClick={() => p.levels && setMixer({ ...FRESH_MIX, levels: p.levels })}
+            onClick={() => p.levels && touch(() => ({ ...FRESH_MIX, levels: p.levels }))}
           >
             {p.label}
           </button>
@@ -299,7 +349,7 @@ export function StemsTab({
               aria-pressed={muted}
               aria-label={`Mute ${STEM_LABEL[s]}`}
               onClick={() =>
-                setMixer((m) => {
+                touch((m) => {
                   const next = new Set(m.muted);
                   if (muted) next.delete(s);
                   else next.add(s);
@@ -314,7 +364,7 @@ export function StemsTab({
               className={`mustemsolo${mixer.solo === s ? " on" : ""}`}
               aria-pressed={mixer.solo === s}
               aria-label={`Solo ${STEM_LABEL[s]}`}
-              onClick={() => setMixer((m) => ({ ...m, solo: m.solo === s ? null : s }))}
+              onClick={() => touch((m) => ({ ...m, solo: m.solo === s ? null : s }))}
             >
               S
             </button>
@@ -328,7 +378,7 @@ export function StemsTab({
               aria-label={`${STEM_LABEL[s]} level`}
               onChange={(e) => {
                 const level = Number(e.target.value) / 100;
-                setMixer((m) => ({ ...m, levels: { ...m.levels, [s]: level } }));
+                touch((m) => ({ ...m, levels: { ...m.levels, [s]: level } }));
               }}
             />
             <span className="mustempct">{off ? "off" : `${Math.round(gains[s] * 100)}%`}</span>
@@ -354,7 +404,7 @@ export function StemsTab({
           : "Loading the stems…"}
       </p>
       <div className="mustemacts">
-        <button type="button" className="muact" onClick={() => setMixer(FRESH_MIX)}>
+        <button type="button" className="muact" onClick={() => touch(() => FRESH_MIX)}>
           Reset
         </button>
         <button
