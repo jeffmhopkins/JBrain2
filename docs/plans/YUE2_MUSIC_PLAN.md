@@ -242,6 +242,57 @@ The planned ABC score is YuE2's one capability ACE has nothing like, and the rea
   2026-12-18: a standard step on Create, through `POST /api/music/sketches`, a job like a
   render's; jerv's `generate_music` gains `sketch` and `score` with its YuE2 description at Y1).
 
+## 6b. Stems and a mixer (Y5)
+
+Planned 2026-12-18; the Stems tab's layout waits on the owner's pick of `docs/mocks/yue2-stems/`.
+"Remove the drums" from Y3 renders a new take. Y5 keeps the take: the finished audio is split once
+into four stems and mixed back without, or under, the ones the owner turns down.
+
+- **The model: Demucs `htdemucs`** (Hybrid Transformer Demucs v4, four stems: drums, bass, vocals,
+  other), from `adefossez/demucs` 4.1, which now hosts its weights on Hugging Face. The code is
+  MIT. The weights were trained on MUSDB18-HQ plus Meta's own data, and the author gives them no
+  licence beyond "research"; this is one owner's private box, with nothing published, so that
+  fits, and it is noted here so a future share of stems knows. BS-RoFormer separates vocals a
+  little better, but its checkpoints come from the UVR community with mixed licences, and the
+  2026 comparisons put htdemucs within about 1 dB on everything but bass. `htdemucs_ft` (four
+  fine-tuned models, about 4x the time) is a later option, not the default.
+- **Where it runs: the CPU, in a new stock sidecar `stems`**, the pattern `rapidocr` set
+  (`deploy/Dockerfile.stems`, CPU PyTorch, the weights baked in at build so Ops → Update brings
+  it up with no Settings download). The GPU path would put a second ROCm process beside the
+  render models, the pairing §4 calls the real risk, and would hold the render lock that songs
+  and images share. On the CPU it never touches the language model's memory or the render core's
+  admission, and needs neither. **Memory** (estimate, measured on the box when it lands):
+  htdemucs splits in 7.8 s segments, so its peak does not grow with the song; about 1.5-2.5 GB
+  resident while it runs, under a 4 GB `mem_limit`. It lazy-loads and unloads after an idle
+  timeout, as `rapidocr` does. **Time** (estimate): Demucs's own figure is about 1.5x the track
+  on an older CPU; on the box's 16 Zen 5 cores, capped at 8 threads so the language model's
+  host work keeps its share, *about a minute or two for a 3 min song*. The split is a job like
+  a render's (`music/jobs.py`), so the page can be left. The sidecar sits on an `internal: true`
+  network shared only with `api`, since it is handed the owner's audio.
+- **Stored stems:** a new owner-only table `generated_music_stems` (`music_id`, `stem`,
+  `blob_sha256`, `media_type`), insert-only, with its RLS isolation test; the four stems as MP3
+  blobs through the `BlobStore`. A song is split once; its stems are read back after that.
+- **The mix:** `music/stems.py` mixes the original take and its stems, numpy work off the event
+  loop: `out = original − Σ (1 − gain_i) × stem_i`. With every gain at 1 that is the original,
+  sample for sample, and dropping the drums subtracts only the drums, so whatever the four stems
+  missed stays in. Vocals only and karaoke are presets (vocals alone; vocals at 0). Gains run
+  0-150%. The result is a new `generated_music` row with `source_id` set to the original, as a
+  loop is, titled "<title> (no drums)" or "(karaoke)", with the same model, seed, BPM, key, metre
+  and score, so Y6's Versions tab lists it like any other version.
+- **The page:** the Stems tab (from the picked mock) offers Split the first time, then plays the
+  mix live while the song plays: the four stems through Web Audio gain nodes, kept in step with
+  the main player, and nothing rendered until Save.
+- **jerv and the ask bar:** `edit_music` gains `remove: [drums | bass | vocals | other]`, and
+  `keep: [...]` for "just the vocals". It works on ACE-Step and YuE2 tracks alike, splits first
+  if the track has no stems, and is not offered with `score`, `style`, `lyrics` or a window in
+  the same call (a mix keeps the take; the others make a new one). `edit.prompt`, `EditPlan`,
+  `EditPlanOut` and `MusicEditPlan` learn `remove` and `keep`, so "remove the drums" on the ask
+  bar now plans the stems mix instead of a new take with "no drums" in the style, unless the
+  owner asks for a new take.
+- **Not here:** per-section mixes (drums out of the chorus only), more than four stems
+  (`htdemucs_6s`'s guitar and piano are weak by its own author's account), and stems as an
+  export (Y6's export can add them).
+
 ## 7. Seams in this repo
 
 Paths are under `backend/src/jbrain` unless shown otherwise.
