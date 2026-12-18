@@ -1916,6 +1916,9 @@ def test_the_kv_type_route_saves_prices_and_unloads_a_resident_gufo_model() -> N
         local_catalog.set_kv_type_selection({})
 
 
-def test_an_unselectable_engine_gets_no_reasoning_card() -> None:
+def test_gufo_gets_a_reasoning_card_now_that_it_is_selectable() -> None:
+    from jbrain.llm import engine_effort
+
     c, _ = _authed_client(_gufo_settings())
-    assert "gufo" not in c.get("/api/settings/llm").json()["engine_efforts"]
+    card = c.get("/api/settings/llm").json()["engine_efforts"]["gufo"]
+    assert tuple(card["levels"]) == engine_effort.levels_for("gufo") != ()

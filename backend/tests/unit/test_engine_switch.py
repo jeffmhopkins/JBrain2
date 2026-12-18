@@ -943,17 +943,36 @@ def _poll(client: TestClient, switch_id: str) -> dict[str, Any]:
     raise AssertionError("the switch never ended")
 
 
-def test_a_switch_onto_gufo_is_refused_until_its_wave_lands(
+def test_a_switch_onto_gufo_needs_its_container_and_weights_then_runs(
     owner_box: tuple[TestClient, Any],
 ) -> None:
-    """Gufo has no compose service or slot gates yet (GUFO_ENGINE_PLAN G2): a switch could only
-    drain the box and roll back, so it is refused before anything moves."""
+    """Gufo is selectable once G2 landed, but only a provisioned engine with its weights
+    installed may be started: each missing piece is refused before anything moves."""
     client, app = owner_box
-    resp = client.post("/api/settings/llm/engine", json={"engine": "gufo"})
-    assert resp.status_code == 409 and "Gufo" in resp.json()["detail"]
     sup = app.state.supervisor_client
-    assert sup.states == {"api": "running", "local-llm": "running", "flash-next": "exited"}
-    assert client.get("/api/settings/llm/engine").json()["effective"] == "standard"
+    resp = client.post("/api/settings/llm/engine", json={"engine": "gufo"})
+    assert resp.status_code == 409 and "not provisioned" in resp.json()["detail"]
+
+    sup.states["gufo"] = "exited"
+    resp = client.post("/api/settings/llm/engine", json={"engine": "gufo"})
+    assert resp.status_code == 409 and "qwen4-35b-a3b-q8e-gufo" in resp.json()["detail"]
+    assert sup.states == {
+        "api": "running",
+        "local-llm": "running",
+        "flash-next": "exited",
+        "gufo": "exited",
+    }
+
+    app.state.settings.local_models = [
+        *_INSTALLED,
+        "qwen4-35b-a3b-q8e",
+        "qwen4-35b-a3b-q8e-gufo",
+    ]
+    resp = client.post("/api/settings/llm/engine", json={"engine": "gufo"})
+    assert resp.status_code == 202
+    body = _poll(client, resp.json()["id"])
+    assert body["switch"]["stage"] == "done" and body["effective"] == "gufo"
+    assert body["running"] == ["gufo"] and sup.violations == []
 
 
 def test_owner_switch_end_to_end(owner_box: tuple[TestClient, Any]) -> None:

@@ -406,7 +406,8 @@ def test_the_snapshot_reports_levels_tiers_and_tasks(
         "agent.turn": {"spec": "local:gpt-oss-120b", "reasoning_effort": "low"}
     }
     flash = _flash(client.get("/api/settings/llm").json())
-    assert set(client.get("/api/settings/llm").json()["engine_efforts"]) == {"flash-next"}
+    # Standard serves a roster, so it has no card; the two sole-model engines do.
+    assert set(client.get("/api/settings/llm").json()["engine_efforts"]) == {"flash-next", "gufo"}
     assert flash["label"] == "Pooled" and flash["active"] is False
     assert flash["levels"] == ["none", "low", "medium", "high"]
     # Unset sends no level, and Qwen3.8's template then thinks at xhigh — our "high".

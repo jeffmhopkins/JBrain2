@@ -77,8 +77,7 @@ def test_gufo_is_a_third_engine_with_its_own_service_and_config() -> None:
     assert engines.CONFIG_FILE[engines.GUFO] == "llama-swap.gufo.yaml"
     assert engines.LABEL[engines.GUFO] == "Gufo"
     assert engines.parse("gufo") == engines.GUFO
-    # Until its service and slot gates land, a switch onto it is refused.
-    assert engines.GUFO not in engines.SELECTABLE
+    assert engines.GUFO in engines.SELECTABLE
     assert engines.blocked_reason(engines.GUFO, engines.FLASH_NEXT) is not None
 
 

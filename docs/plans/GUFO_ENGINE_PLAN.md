@@ -435,7 +435,7 @@ factor above 1 is used. The results are still to come.
 
 ### G2 — The engine, with slot work off ◐
 *Landed so far (2026-12-17):* the engine identity (`gufo` in `llm/engine.py`, kept out of
-`engines.SELECTABLE`, so a switch onto it is a 409 until the rest of this wave lands), the
+`engines.SELECTABLE`, so a switch onto it was a 409 until the rest of this wave landed), the
 catalog entry with `weights_from`, `pins_slots=False` and its own `KvPool`, the K/V type
 setting and its pricing (`local_catalog.kv_type`, `PUT /llm/local-models/{id}/kv-type`), the
 unsaved pool priced at `n_ctx` (`LocalModel.default_window`), the `render()` branch and its
@@ -468,9 +468,11 @@ for as long as llama-swap does; the debug switch takes `fail_smoke`; and `GET
 any `id_slot` or slot action that reached a non-pinning engine. Then the PWA's three-engine
 selector (mock C): the engine read lists `gufo_models` and prices every pool and K/V type of
 each model (`load_choices`), and Ops → Engine's Sheet arms a switch to Gufo or a confirmed K/V or
-pool change while it serves (`docs/reference/DESIGN.md`, "Ops Engine page"). Still to come: the
-remaining two-engine readers, Gufo in `engines.SELECTABLE` (until then the switch is the 409
-the selector shows), and the docs it names. One deliberate narrowing: the
+pool change while it serves (`docs/reference/DESIGN.md`, "Ops Engine page"). Last, Gufo joined
+`engines.SELECTABLE` (2026-12-18): a switch onto it now needs only its container and installed
+weights, and it gets a reasoning-levels card like the Pooled engine; `STRIX_HALO_SETUP.md`
+gained the engine and `PROMPT_CACHE.md` the note that its layers stand down on Gufo. The code
+of this wave is complete; what remains is the exit below, run on the box. One deliberate narrowing: the
 Gufo engine has one entry, so it has no selected-model setting yet (`local_catalog.gufo_model`
 serves its first installed entry); G6's comparison sibling adds one.
 
