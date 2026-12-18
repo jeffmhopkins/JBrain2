@@ -230,6 +230,18 @@ takes the smaller of measured free memory and what the residency ledger leaves, 
 booked at its full footprint including the whole cap. Model loads already work this way
 (`llm/admission.py` `_available_gb`); renders gain it on this engine.
 
+Built ahead of G3 (2026-12-18), after the first render beside Gufo hung the box hard enough to
+need a power cycle: `image_gen/render.py` `gufo_ledger_room` (the ledger term, read only while
+Gufo is the engine, through `admission.ledger_room_gb`) and `gufo_render_pause`. By the
+figures above klein fit beside the 1M q8_0 pool that was loaded, so memory alone may not
+explain the hang. What was new is two ROCm processes on the GPU at once (the other engines run
+on Vulkan), and Gufo's own ROCm carries a patch because queue eviction under memory pressure
+hits every process's queues on this chip; ComfyUI's ROCm does not. So until the box's logs
+say why, every render on this engine is refused unless the owner lends the model away for it
+(`image_gen/llm_lend.py`): the lend's hold keeps Gufo from loading back mid-render, and the
+ledger must show no Gufo row, which a reservation leaves only once the process is reaped. The
+pause is lifted, or narrowed to what the logs show, by the PR that reads them.
+
 ## 4. Seams in this repo
 
 Paths are under `backend/src/jbrain` unless shown otherwise; `app.py`, `gateway.py` and

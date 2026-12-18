@@ -12,6 +12,7 @@ from jbrain.llm.admission import (
     Reservation,
     admit,
     charged_gb,
+    ledger_room_gb,
 )
 
 
@@ -322,3 +323,22 @@ def test_a_probe_reporting_zeros_is_unknown_capacity_not_a_zero_capacity() -> No
     every model INFEASIBLE — permanent failure for every local-model job on the box."""
     d = admit(_res("qwen3.5-4b", 1.0, 1.0), [], host=_pool(121.0), device=_pool(0.0))
     assert d.outcome is not Outcome.INFEASIBLE
+
+
+# --- room for a consumer the ledger does not charge ----------------------------
+
+
+def test_ledger_room_is_the_tighter_layer_net_of_reserve_and_promises() -> None:
+    rows = [_res("a", 50.0, 30.0), _res("b", 10.0, 10.0)]
+    host = Pool(total_gb=120.0, reserve_gb=6.0, measured_free_gb=100.0)
+    device = Pool(total_gb=90.0, reserve_gb=6.0, measured_free_gb=100.0)
+    # Host 120 - 6 - 60 = 54; device 90 - 6 - 40 = 44. Measurement never raises or lowers it.
+    assert ledger_room_gb(rows, host=host, device=device) == pytest.approx(44.0)
+
+
+def test_ledger_room_skips_a_layer_whose_capacity_was_not_read() -> None:
+    rows = [_res("a", 50.0, 30.0)]
+    host = Pool(total_gb=120.0, reserve_gb=6.0, measured_free_gb=None)
+    unread = Pool(total_gb=0.0, reserve_gb=6.0, measured_free_gb=None)
+    assert ledger_room_gb(rows, host=host, device=unread) == pytest.approx(64.0)
+    assert ledger_room_gb(rows, host=unread, device=unread) is None
