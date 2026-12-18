@@ -64,7 +64,7 @@ from jbrain.jshare import store as jshare_store
 from jbrain.jshare.content import new_slug
 from jbrain.llm import LlmError, LlmRouter
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
-from jbrain.music import assist, edit_plan, loop_store, lyric_check, splice
+from jbrain.music import abc_reshape, assist, edit_plan, loop_store, lyric_check, splice
 from jbrain.music.cover import COVER_EDIT_MAX, cover_edit_prompt, cover_prompt
 from jbrain.music.jobs import Job, JobLimitError, RenderJobs
 from jbrain.music.loop import LoopError
@@ -161,6 +161,9 @@ class GenerateMusicRequest(_CamelModel):
     source_id: str | None = Field(default=None, max_length=64)
     window_start_s: float | None = Field(default=None, ge=0, le=YUE2_MAX_S, allow_inf_nan=False)
     window_end_s: float | None = Field(default=None, ge=0, le=YUE2_MAX_S, allow_inf_nan=False)
+    # Y6, make it longer: keep the source up to this second (a bar line) and the new take,
+    # a longer score, from there on.
+    extend_from_s: float | None = Field(default=None, gt=0, le=YUE2_MAX_S, allow_inf_nan=False)
 
 
 def _summary(row: GeneratedMusic) -> GeneratedMusicOut:
@@ -611,7 +614,7 @@ async def _render_one(
     request: Request,
     on_progress: OnProgress | None,
 ) -> GeneratedMusic:
-    source_id, window = await _lineage(body, owner, request)
+    source_id, window, extend_from = await _lineage(body, owner, request)
     row = await _render(request).music(
         ctx_for(owner),
         prompt=body.prompt,
@@ -627,6 +630,7 @@ async def _render_one(
         score=body.score,
         source_id=source_id,
         window=window,
+        extend_from=extend_from,
     )
     start_lyric_check(request, ctx_for(owner), row)
     return row
@@ -634,17 +638,21 @@ async def _render_one(
 
 async def _lineage(
     body: GenerateMusicRequest, owner: PrincipalInfo, request: Request
-) -> tuple[uuid.UUID | None, tuple[float, float] | None]:
+) -> tuple[uuid.UUID | None, tuple[float, float] | None, float | None]:
     """The source track (read under the owner's RLS scope, so another principal's id is
-    simply not found) and the window, checked before any render is spent."""
+    simply not found), the window and where a longer song's new part starts, checked before
+    any render is spent."""
     ends = (body.window_start_s, body.window_end_s)
     if (ends[0] is None) != (ends[1] is None):
         raise RenderValidationError("A window needs both its start and its end.")
     window = (ends[0], ends[1]) if ends[0] is not None and ends[1] is not None else None
+    extend_from = body.extend_from_s
     if body.source_id is None:
         if window is not None:
             raise RenderValidationError("A window re-renders part of a stored song: name it.")
-        return None, None
+        if extend_from is not None:
+            raise RenderValidationError("Only a stored song can be made longer: name it.")
+        return None, None, None
     async with scoped_session(_maker(request), ctx_for(owner)) as session:
         source = await _repo(request).get(session, body.source_id)
     if source is None:
@@ -653,7 +661,11 @@ async def _lineage(
         raise RenderValidationError(
             f"The window starts past the song's end ({source.duration_s:.0f} s)."
         )
-    return source.id, window
+    if extend_from is not None and extend_from >= source.duration_s:
+        raise RenderValidationError(
+            f"The new part starts past the song's end ({source.duration_s:.0f} s)."
+        )
+    return source.id, window, extend_from
 
 
 @router.post("/generate")
@@ -996,6 +1008,63 @@ class EditPlanOut(_CamelModel):
     window_start_s: float | None
     window_end_s: float | None
     section: str | None
+    # Y6, make it longer: the second the new bars are cut on at; the rest is the exact take.
+    extend_from_s: float | None = None
+
+
+class ReshapeIn(_CamelModel):
+    """The song page's Reshape actions (Y6): any of a new key ("E minor", "+2"), a tempo, and
+    bars to add at the end."""
+
+    key: str | None = Field(default=None, max_length=24)
+    tempo: int | None = None
+    longer: int | None = None
+
+
+_LONGER_WAITS = (
+    "Making a song longer waits until YuE2's beat is checked on the box. A key or tempo"
+    " change renders the whole song and works now."
+)
+
+
+def _reshaped(
+    row: GeneratedMusic,
+    *,
+    score: str | None,
+    key: str | None,
+    tempo: int | None,
+    longer: int | None,
+) -> abc_reshape.Reshaped:
+    try:
+        return edit_plan.reshape_song(row, score=score, key=key, tempo=tempo, longer=longer)
+    except (abc_reshape.ReshapeError, splice.SpliceError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+@router.post("/generated/{music_id}/reshape")
+async def reshape_music(
+    music_id: str, body: ReshapeIn, owner: OwnerDep, request: Request
+) -> EditPlanOut:
+    """The song page's key, tempo and longer (YUE2_MUSIC_PLAN Y6), done to the score in code
+    with no model, so the page shows the plan at once; nothing renders until Apply."""
+    row = await _track(request, owner, music_id)
+    if not row.score_abc:
+        raise HTTPException(status_code=400, detail="only a YuE2 song has a score to reshape")
+    if body.key is None and body.tempo is None and body.longer is None:
+        raise HTTPException(status_code=400, detail="Pick a key, a tempo or bars to add.")
+    shaped = _reshaped(row, score=None, key=body.key, tempo=body.tempo, longer=body.longer)
+    waits = shaped.extend_from_s is not None and not YUE2_BEAT_CHECKED
+    return EditPlanOut(
+        steps=shaped.steps,
+        refusal=_LONGER_WAITS if waits else None,
+        prompt=row.prompt,
+        lyrics=row.lyrics,
+        score=shaped.score,
+        window_start_s=None,
+        window_end_s=None,
+        section=None,
+        extend_from_s=shaped.extend_from_s,
+    )
 
 
 @router.post("/generated/{music_id}/ask")
@@ -1019,6 +1088,8 @@ async def ask_music_edit(
             score=row.score_abc,
             duration_s=row.duration_s,
             lyric_check=row.lyric_check,
+            bpm=row.bpm,
+            keyscale=row.keyscale,
         )
     except assist.AssistError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
@@ -1027,6 +1098,39 @@ async def ask_music_edit(
     window: tuple[float, float] | None = None
     refusal = plan.refusal
     wants_part = bool(plan.section) or (plan.start is not None and plan.end is not None)
+    steps, score = plan.steps, plan.score or row.score_abc
+    extend_from: float | None = None
+    if plan.reshapes and refusal is None:
+        other = plan.style or plan.lyrics or (plan.score and plan.longer is None)
+        if wants_part:
+            refusal = (
+                "A key, tempo or longer song changes the whole song, so it can't be just one"
+                " part of it: ask for one or the other."
+            )
+        elif plan.longer is not None and (plan.style or plan.lyrics):
+            refusal = (
+                "Making it longer keeps the song as it is, so the new bars can't change its"
+                " sound or words: ask for those first, then make that version longer."
+            )
+        else:
+            try:
+                shaped = edit_plan.reshape_song(
+                    row, score=plan.score, key=plan.key, tempo=plan.tempo, longer=plan.longer
+                )
+            except abc_reshape.NothingToChange as exc:
+                # "Acoustic, at 90 BPM" on a song at 90: the style change still stands.
+                shaped = None
+                if not other:
+                    refusal = str(exc)
+            except (abc_reshape.ReshapeError, splice.SpliceError) as exc:
+                shaped, refusal = None, str(exc)
+            if shaped is not None:
+                # The code's steps say what the score now does; the model's are kept only when
+                # the edit also changes something the code didn't (the style, words, notes).
+                steps = [*plan.steps, *shaped.steps] if other else shaped.steps
+                score, extend_from = shaped.score, shaped.extend_from_s
+                if extend_from is not None and not YUE2_BEAT_CHECKED:
+                    refusal = _LONGER_WAITS
     # Said now, not after Apply: the render would refuse a window until Y1 checks the beat.
     if wants_part and refusal is None and not YUE2_BEAT_CHECKED:
         refusal = (
@@ -1041,12 +1145,13 @@ async def ask_music_edit(
     elif plan.start is not None and plan.end is not None:
         window = (plan.start, plan.end)
     return EditPlanOut(
-        steps=plan.steps,
+        steps=steps,
         refusal=refusal,
         prompt=plan.style or row.prompt,
         lyrics=plan.lyrics if plan.lyrics is not None else row.lyrics,
-        score=plan.score or row.score_abc,
+        score=score,
         window_start_s=window[0] if window else None,
         window_end_s=window[1] if window else None,
         section=plan.section,
+        extend_from_s=extend_from,
     )

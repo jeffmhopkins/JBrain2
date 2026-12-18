@@ -31,6 +31,17 @@ early*. What stays for Y2's exit: `probe_only` off and `generate_music.tool`'s d
 when to pick `yue2`, both once Y1's numbers are in, so jerv is never told of a model it can't
 use.
 
+**Built ahead of Y1 (Y6, make it longer and change key or tempo):** `music/abc_reshape.py`
+transposes a score (each note's pitch read from the old key and bar, written back against the
+new key and bar, chord symbols moved with it), sets its `Q:` tempo, and adds bars at its end
+(the closing bars again as an instrumental tag, the sung voice resting), all in code with no
+model; `music/splice.extend` keeps the source up to the bar the new music starts on and the new
+take from there; `edit_music` gains `key`, `tempo` and `longer` (version 2); the ask bar's
+prompt plans them and the route does them to the score; and the Score tab gets Key, BPM and
+Longer with a plan to apply (`POST /api/music/generated/{id}/reshape`, no model). A key or tempo
+renders the whole song again and works once YuE2 is offered; longer is a splice, so it waits for
+`YUE2_BEAT_CHECKED` like the other window edits.
+
 The owner asked on 2026-12-18 to look into running YuE2 through
 [Gufo](https://gufo.blog/docs/0.43.0/models/yue2) "vs ace". The research reply found that YuE2
 scores higher than ACE-Step 1.5 on sung songs. It is also about half as fast, sings only
@@ -348,6 +359,10 @@ re-render, splice and mix links to its source, listed with a quick A/B switch to
 bar on, so the start stays the exact take); **key or tempo** (the score transposed or re-tempoed
 and rendered again); and **export** of the score as MIDI or a PDF of the notation. Each is an
 `edit_music` argument or a song-page action, not a new tool.
+Key, tempo and longer are built (see the top): `key` takes a key name that keeps the song major or
+minor, or semitones; `tempo` is quarter-note BPM; `longer` is 1-32 bars, and with an edited
+`score` it splices those written bars instead of the tag. Longer never comes with a key or
+tempo, which re-render every bar.
 **Exit:** each works from the song page and from chat, and a version list shows where each take
 came from.
 

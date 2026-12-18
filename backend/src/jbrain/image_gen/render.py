@@ -727,6 +727,7 @@ class ImageRenderService:
         score: str | None = None,
         source_id: uuid.UUID | None = None,
         window: tuple[float, float] | None = None,
+        extend_from: float | None = None,
     ) -> GeneratedMusic:
         """Render a track and store it as one row under the caller's RLS scope. `in_library`
         False keeps a chat track out of the Music library until the owner adds it; `title` is
@@ -737,13 +738,26 @@ class ImageRenderService:
         `score` is an ABC score to render from (YuE2 only: ACE-Step plans none), and
         `source_id` the track it was edited from, kept as the new row's lineage the way a loop
         keeps its source (YUE2_MUSIC_PLAN Y3). With a `window` (start and end seconds) only
-        that stretch of the new take is kept, cut into the source on bar lines (`music.splice`)."""
+        that stretch of the new take is kept, cut into the source on bar lines (`music.splice`).
+        With `extend_from` (seconds) the source is kept up to that bar and the new take, a
+        longer score, from there to its own end (Y6, "make it longer")."""
         entry = catalog.get(model or "")
         gufo = entry is not None and entry.backend == GUFO_BACKEND
         if score is not None and not gufo:
             raise RenderValidationError("Only YuE2 renders from a score.")
         if score is not None and not score.strip():
             raise RenderValidationError("The score is empty.")
+        if window is not None and extend_from is not None:
+            raise RenderValidationError("Re-render a window or make the song longer, not both.")
+        if extend_from is not None:
+            if not gufo or source_id is None or score is None:
+                raise RenderValidationError(
+                    "Only a stored YuE2 song, rendered from its longer score, can be made longer."
+                )
+            if not YUE2_BEAT_CHECKED:
+                raise RenderValidationError(
+                    "Making a song longer waits until YuE2's beat is checked on the box."
+                )
         if window is not None:
             if not gufo or source_id is None:
                 raise RenderValidationError(
@@ -774,6 +788,7 @@ class ImageRenderService:
                 score=score,
                 source_id=source_id,
                 window=window,
+                extend_from=extend_from,
             )
         audio, spec, stats = await self.render_music(
             prompt=prompt,
@@ -816,29 +831,41 @@ class ImageRenderService:
         ctx: SessionContext,
         source_id: uuid.UUID,
         take: bytes,
-        window: tuple[float, float],
-    ) -> tuple[bytes, float, int, str, str, tuple[float, float]]:
-        """The source song with the new take cut in over `window`, on the source's own bar
-        grid, the tempo, key and metre it keeps (the rest of it is still the source), and the
-        window as cut, widened to those bar lines."""
+        window: tuple[float, float] | None,
+        extend_from: float | None = None,
+    ) -> tuple[bytes, float, int, str, str, tuple[float, float] | None]:
+        """The source song with the new take cut in over `window`, or carried on from
+        `extend_from` to the take's end, on the source's own bar grid, the tempo, key and
+        metre it keeps (the start of it is still the source), and a window as cut, widened to
+        those bar lines (None for an extension, which redoes no stretch)."""
         async with scoped_session(self._maker, ctx) as session:
             source = await self._music_repo.get(session, str(source_id))
         if source is None:
             raise RenderValidationError("The song to re-render part of is gone.")
         original = await self._blob_store.get(source.blob_sha256)
         try:
-            cut = await asyncio.to_thread(
-                splice.splice,
-                original,
-                take,
-                bpm=source.bpm,
-                beats_per_bar=splice.quarters_per_bar(source.timesignature),
-                start_s=window[0],
-                end_s=window[1],
-            )
+            beats = splice.quarters_per_bar(source.timesignature)
+            if window is not None:
+                cut = await asyncio.to_thread(
+                    splice.splice,
+                    original,
+                    take,
+                    bpm=source.bpm,
+                    beats_per_bar=beats,
+                    start_s=window[0],
+                    end_s=window[1],
+                )
+            else:
+                cut = await asyncio.to_thread(
+                    splice.extend,
+                    original,
+                    take,
+                    bpm=source.bpm,
+                    from_s=extend_from if extend_from is not None else 0.0,
+                )
         except (splice.SpliceError, LoopError) as exc:
             raise RenderValidationError(str(exc)) from exc
-        cut_window = (cut.start_s, cut.end_s)
+        cut_window = (cut.start_s, cut.end_s) if window is not None else None
         return (
             cut.audio,
             cut.duration_s,
@@ -866,6 +893,7 @@ class ImageRenderService:
         score: str | None = None,
         source_id: uuid.UUID | None = None,
         window: tuple[float, float] | None = None,
+        extend_from: float | None = None,
     ) -> GeneratedMusic:
         """A YuE2 song stored as a row. The stored tempo, key and metre are what its score's
         header says the song was written in (plan §2); with no header, the caller's tempo and
@@ -890,9 +918,9 @@ class ImageRenderService:
         key = header.keyscale or keyscale or MUSIC_DEFAULT_KEY
         metre = header.timesignature or MUSIC_DEFAULT_METRE
         cut: tuple[float, float] | None = None
-        if window is not None and source_id is not None:
+        if (window is not None or extend_from is not None) and source_id is not None:
             audio, duration, tempo, key, metre, cut = await self._spliced(
-                ctx, source_id, result.audio, window
+                ctx, source_id, result.audio, window, extend_from
             )
         sha = await self._blob_store.put(audio)
         async with scoped_session(self._maker, ctx) as session:

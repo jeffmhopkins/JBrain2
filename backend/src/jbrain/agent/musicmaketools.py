@@ -36,7 +36,12 @@ from jbrain.image_gen.comfyui import (
     ImageGenUnsupported,
     OnProgress,
 )
-from jbrain.image_gen.gufo_music import YUE2_LANGUAGES, YUE2_MAX_S, YUE2_MODEL
+from jbrain.image_gen.gufo_music import (
+    YUE2_BEAT_CHECKED,
+    YUE2_LANGUAGES,
+    YUE2_MAX_S,
+    YUE2_MODEL,
+)
 from jbrain.image_gen.render import (
     MUSIC_BPM_RANGE,
     MUSIC_DEFAULT_BPM,
@@ -52,8 +57,8 @@ from jbrain.image_gen.render import (
     RenderValidationError,
 )
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
+from jbrain.music import abc_reshape, edit_plan, loop_store, lyric_fit, splice
 from jbrain.music import loop as looper
-from jbrain.music import loop_store, lyric_fit, splice
 from jbrain.music.lyric_checker import LyricChecker
 from jbrain.music.title import clean_title
 from jbrain.storage import BlobStore
@@ -577,12 +582,44 @@ def _edit(arguments: dict, source: GeneratedMusic) -> dict[str, Any]:
     arguments: a new version from the song's score, with what the call changes (the style, the
     notes, the words) and the rest as it was, including the seed, so the take stays close. A
     `section` or a `start`/`end` window re-renders only that stretch and cuts it into the song on
-    its bar lines; without one the whole song is rendered again."""
+    its bar lines; without one the whole song is rendered again. A `key` or `tempo` (Y6) is
+    done to the score in code (`music/abc_reshape.py`) and the whole song rendered again; a
+    `longer` keeps the song up to its old end and cuts the new bars on after it."""
     style = str(arguments.get("style") or "").strip() or source.prompt
-    score = str(arguments.get("score") or "").strip() or (source.score_abc or "")
-    if len(score) > _SCORE_MAX_CHARS:
+    asked = str(arguments.get("score") or "").strip()
+    if len(asked) > _SCORE_MAX_CHARS:
         raise _Invalid(f"The `score` is too long: at most {_SCORE_MAX_CHARS} characters.")
+    score = asked or (source.score_abc or "")
     lyrics = _lyrics(arguments) if arguments.get("lyrics") else source.lyrics or None
+    window = _edit_window(arguments, source)
+    extend_from = None
+    key = _text(arguments, "key")
+    tempo, longer = _whole(arguments, "tempo"), _whole(arguments, "longer")
+    if key is not None or tempo is not None or longer is not None:
+        if window is not None:
+            raise _Invalid(
+                "`key`, `tempo` and `longer` change the whole song: leave out `section`,"
+                " `start` and `end`."
+            )
+        if longer is not None and (arguments.get("style") or arguments.get("lyrics")):
+            raise _Invalid(
+                "`longer` keeps the song as it is up to its end, so the new bars must sound and"
+                " sing like it: leave out `style` and `lyrics`, or change those first."
+            )
+        try:
+            shaped = edit_plan.reshape_song(
+                source, score=asked or None, key=key, tempo=tempo, longer=longer
+            )
+        except (abc_reshape.ReshapeError, splice.SpliceError) as exc:
+            raise _Invalid(str(exc)) from exc
+        if len(shaped.score) > _SCORE_MAX_CHARS:
+            raise _Invalid("The longer score is past the longest a song can carry.")
+        score, extend_from = shaped.score, shaped.extend_from_s
+        if extend_from is not None and not YUE2_BEAT_CHECKED:
+            raise _Invalid(
+                "Making a song longer waits until YuE2's beat is checked on the box. A `key`"
+                " or `tempo` change renders the whole song and works now."
+            )
     return {
         "prompt": _prompt({"prompt": style}),
         "duration_s": None,
@@ -593,7 +630,8 @@ def _edit(arguments: dict, source: GeneratedMusic) -> dict[str, Any]:
         "title": source.title,
         "score": score,
         "source_id": source.id,
-        "window": _edit_window(arguments, source),
+        "window": window,
+        "extend_from": extend_from,
     }
 
 
@@ -633,6 +671,15 @@ def _yue2_seconds(arguments: dict, lyrics: str | None, bpm: int | None) -> float
         f"at {tempo} BPM, and {seconds:g} seconds holds about {keep}. Leave `seconds` out and"
         f" YuE2 sizes the song to the words, or trim the lyrics to {keep} lines."
     )
+
+
+def _whole(arguments: dict, name: str) -> int | None:
+    value = _number(arguments, name)
+    if value is None:
+        return None
+    if not value.is_integer():
+        raise _Invalid(f"`{name}` must be a whole number.")
+    return int(value)
 
 
 def _number(arguments: dict, name: str) -> float | None:
