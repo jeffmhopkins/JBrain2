@@ -688,6 +688,41 @@ jobs:
           git -C "$RUNNER_TEMP/gufo" checkout --detach "$(tr -d '[:space:]' < deploy/patches/gufo/PIN)"
           bash deploy/patches/gufo/apply-gufo-patches.sh "$RUNNER_TEMP/gufo"
 
+  # The Gufo image and its GPU-test image, built end to end exactly as the box builds them
+  # (deploy/Dockerfile.gufo: patches, HIP-free tests, the Nix build and its install check, the
+  # GPU-test bundle). The box is the only other place they build, and a failure there costs an
+  # owner's Update and a held engine; nothing here needs a GPU. Only when Gufo's inputs change.
+  gufo-image:
+    needs: changes
+    if: needs.changes.outputs.gufo == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150  # the box builds both in ~10 min on 32 threads; the runner has 4
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      # The ROCm closure is tens of GB; the runner's preinstalled toolchains are not needed.
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache \
+            /usr/local/share/boost /usr/share/swift
+          sudo docker image prune -af
+          df -h /
+      - name: Build the Gufo image
+        run: docker build -f deploy/Dockerfile.gufo -t jbrain2-gufo:ci .
+      - name: Build the GPU-test image
+        run: docker build -f deploy/Dockerfile.gufo --target gputests -t jbrain2-gufo-gputests:ci .
+      - name: Check what the probe reads from the image
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint cat jbrain2-gufo:ci /opt/gufo-rocr.txt /opt/gufo-source.txt
+          docker run --rm --entrypoint gufo jbrain2-gufo:ci --version > version.txt
+          head -n 3 version.txt
+          docker run --rm --entrypoint sh jbrain2-gufo-gputests:ci -c \
+            'ls /opt/gufo-bundle /opt/gufo-bundle/checked /opt/gufo-bundle/checked/tests && python3 --version'
+
   # Documentation freshness — enforces docs/DOC_LIFECYCLE.md: no stale migration
   # counters in prose, no shipped plan still labeled active, every doc carries a
   # freshness header, every directory index names its folder. Pure bash/grep/awk
