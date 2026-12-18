@@ -551,3 +551,10 @@ async def test_the_music_api_still_refuses_yue2(tmp_path: Path) -> None:
     with pytest.raises(RenderValidationError):
         await svc.render_music(prompt="p", duration_s=30.0, model=YUE2)
     assert gufo.calls == 0
+
+
+async def test_an_ace_probe_with_no_length_still_renders_30_s(tmp_path: Path) -> None:
+    _provision(tmp_path, "ace-step-1.5-turbo")
+    svc, _, _, _ = _service(tmp_path)
+    out = await debug_image.music_probe(debug_image.MusicProbeRequest(), _request(svc), PRINCIPAL)
+    assert out.model != YUE2 and out.duration_s == 30.0 and out.finish is None

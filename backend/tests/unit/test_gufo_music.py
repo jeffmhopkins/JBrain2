@@ -466,3 +466,14 @@ def test_the_audio_beat_reads_within_two_bpm(bpm: int) -> None:
 def test_audio_too_short_or_unreadable_has_no_beat() -> None:
     assert audio_bpm(_clicks(120, seconds=2.0), RANGE) is None
     assert audio_bpm(b"not audio", RANGE) is None
+
+
+def test_audio_that_isnt_numbers_has_no_beat() -> None:
+    song = np.full(44100 * 20, np.nan, dtype=np.float32)
+    out = io.BytesIO()
+    sf.write(out, song, 44100, format="WAV", subtype="FLOAT")
+    assert audio_bpm(out.getvalue(), RANGE) is None
+
+
+def test_a_tempo_too_large_to_be_a_number_is_none() -> None:
+    assert score_header("X:1\nQ:" + "9" * 400 + "\nK:C\n", RANGE).bpm is None

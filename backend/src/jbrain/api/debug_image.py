@@ -424,7 +424,9 @@ async def music_probe_status(probe_id: str, _p: DebugDep) -> MusicProbeJobOut:
 
 
 def _length(body: MusicProbeRequest) -> str:
-    return "model's length" if body.duration_s is None else f"{body.duration_s:g}s"
+    if body.duration_s is not None:
+        return f"{body.duration_s:g}s"
+    return "model's length" if _is_gufo(body.model) else "30s"
 
 
 def _is_gufo(model: str | None) -> bool:

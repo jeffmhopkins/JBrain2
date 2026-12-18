@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import math
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -130,19 +131,20 @@ def audio_bpm(audio: bytes, bpm_range: tuple[int, int]) -> float | None:
     low, high = bpm_range
     frame_rate = rate / hop
     max_lag = int(frame_rate * 60 / low)
-    if rate <= 0 or frames < 4 * max_lag:
+    min_lag = max(1, int(frame_rate * 60 / high))
+    # Too few frames per beat to read one (no real MP3's rate), or audio that isn't numbers.
+    if rate <= 0 or frames < 4 * max_lag or min_lag < 2 or not np.isfinite(mono).all():
         return None
     energy = np.square(mono[: frames * hop]).reshape(frames, hop).sum(axis=1)
     onset = np.maximum(np.diff(np.log1p(energy * 1000.0)), 0.0)
     onset -= onset.mean()
     corr = np.correlate(onset, onset, mode="full")[len(onset) - 1 :]
-    min_lag = max(1, int(frame_rate * 60 / high))
     # A beat rarely falls on a whole number of frames: its peak spreads over the two lags
     # around it, so each lag is read with its neighbours.
     smooth = np.convolve(corr, np.ones(3), mode="same")
     window = smooth[min_lag : max_lag + 1]
     best = float(window.max())
-    if best <= 0:
+    if not np.isfinite(best) or best <= 0:
         return None
     # Every multiple of the beat's lag correlates as well as the beat: the shortest lag that
     # comes close to the strongest is the beat, not its half.
@@ -387,6 +389,8 @@ def _tempo(line: str, bpm_range: tuple[int, int]) -> int | None:
         return None
     num, den, value = match.groups()
     beat = float(value)
+    if not math.isfinite(beat):
+        return None
     if num is not None and den is not None:
         if int(den) == 0:
             return None
