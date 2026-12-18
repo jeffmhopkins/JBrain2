@@ -246,21 +246,6 @@ stop_serve
 client compare "/models/$SCRATCH_NAME/greedy-patched-f16.log" \
   "/models/$SCRATCH_NAME/greedy-patched-q8.log" agree_gufo_q8 || true
 
-# The other q8 types against the same F16 answers. Reported beside q8_0, not judged: which
-# one serves is the owner's K/V type setting.
-for kv in $Q8_VARIANTS; do
-  if serve_up gufo-probe-patched --model "$STOCK_MODEL" --ngram-table "$SHARD2_TABLE" \
-      --mmproj "$MMPROJ_PATH" --served-model-name probe $SMALL $SMALL_POOL --kv-type "$kv" \
-      --speculative mtp; then
-    greedy "patched-$kv" --image --many
-  else
-    g1_fail "the patched image did not serve with $kv"
-  fi
-  stop_serve
-  client compare "/models/$SCRATCH_NAME/greedy-patched-f16.log" \
-    "/models/$SCRATCH_NAME/greedy-patched-$kv.log" "agree_gufo_$kv" || true
-done
-
 llama_up() {
   docker rm -f "$LLAMA" >/dev/null 2>&1 || true
   [ "$(left)" -gt 2400 ] || return 1
@@ -298,7 +283,7 @@ fi
 
 # --- P4 speed at 32k ---------------------------------------------------------------------------
 
-for kv in f16 q8_0 $Q8_VARIANTS; do
+for kv in f16 q8_0; do
   if [ "$(left)" -lt 2400 ]; then
     result "bench_$kv" '{"error":"out of time"}'
     continue
@@ -315,6 +300,37 @@ done
 # P4's judged exit: q8_0 agrees with F16 at least as well as llama.cpp's q8_0 does, and is
 # within 10% of F16 at 32k. The pool's 15% check needs G0's F16 rate and is read by hand.
 client verdict "/models/$SCRATCH_NAME" || g1_fail "P4's agreement or speed"
+
+# The other q8 types against the same F16 answers, after the judged checks so that a type
+# that hangs cannot cost q8_0 its verdict. Reported beside q8_0, never judged and never the
+# stage's failure: which one serves is the owner's K/V type setting.
+for kv in $Q8_VARIANTS; do
+  if serve_up gufo-probe-patched --model "$STOCK_MODEL" --ngram-table "$SHARD2_TABLE" \
+      --mmproj "$MMPROJ_PATH" --served-model-name probe $SMALL $SMALL_POOL --kv-type "$kv" \
+      --speculative mtp; then
+    greedy "patched-$kv" --image --many
+  else
+    log "the patched image did not serve with $kv"
+  fi
+  stop_serve
+  client compare "/models/$SCRATCH_NAME/greedy-patched-f16.log" \
+    "/models/$SCRATCH_NAME/greedy-patched-$kv.log" "agree_gufo_$kv" || true
+done
+for kv in $Q8_VARIANTS; do
+  if [ "$(left)" -lt 2400 ]; then
+    result "bench_$kv" '{"error":"out of time"}'
+    continue
+  fi
+  out=$(timeout "$(budget)" docker compose --profile gufo-probe run --rm --no-deps -T --name "$RUN" gufo-probe-patched gufo bench \
+    -m "$STOCK_MODEL" --ngram-table "$Q8_ENGRAM" --kv-type "$kv" -p 2048 -n 128 -d 32768 -r 2 2>&1)
+  echo "$out" | quote
+  pp=$(echo "$out" | awk -F'|' '/pp2048 @ d32768/ {gsub(/ /,"",$(NF-1)); split($(NF-1),a,"±"); print a[1]}')
+  tg=$(echo "$out" | awk -F'|' '/tg128 @ d32768/ {gsub(/ /,"",$(NF-1)); split($(NF-1),a,"±"); print a[1]}')
+  docker rm -f "$RUN" >/dev/null 2>&1 || true
+  result "bench_$kv" "{\"pp_32k\":${pp:-null},\"tg_32k\":${tg:-null}}" | tee -a "$SCRATCH/bench.log"
+done
+# The verdict again, now with the types above under `variants`; q8_0 was judged already.
+client verdict "/models/$SCRATCH_NAME" || true
 
 if [ "$STAGE" = g1 ]; then
   # --- 2M x 14 x 1M with the projector and the Q8 engram, then needles ------------------------

@@ -845,20 +845,21 @@ def verdict_report(folder: str) -> dict[str, Any]:
     ok = True
     gufo = _compare_files(log("greedy-patched-f16.log"), log("greedy-patched-q8.log"))
     llama = _compare_files(log("greedy-llama-f16.log"), log("greedy-llama-q8_0.log"))
+
+    def share(rep: dict[str, Any], names: list[str]) -> float | None:
+        got = [rep["prompts"][n].get("share") for n in names]
+        vals = [g for g in got if isinstance(g, float | int)]
+        if not names or len(vals) != len(names):
+            return None
+        return round(sum(vals) / len(vals), 4)
+
     if "error" in gufo or "error" in llama:
         out["agreement"] = {"error": gufo.get("error") or llama.get("error")}
         ok = False
+        common = sorted(gufo.get("prompts", {}))
     else:
         common = sorted(set(gufo["prompts"]) & set(llama["prompts"]))
-
-        def share(rep: dict[str, Any]) -> float | None:
-            got = [rep["prompts"][n].get("share") for n in common]
-            vals = [g for g in got if isinstance(g, float | int)]
-            if not common or len(vals) != len(common):
-                return None
-            return round(sum(vals) / len(vals), 4)
-
-        g, ll = share(gufo), share(llama)
+        g, ll = share(gufo, common), share(llama, common)
         agree = g is not None and ll is not None and g >= ll
         out["agreement"] = {
             "prompts": common,
@@ -867,13 +868,19 @@ def verdict_report(folder: str) -> dict[str, Any]:
             "ok": agree,
         }
         ok = ok and agree
-        for kv in Q8_VARIANTS:
-            rep = _compare_files(
-                log("greedy-patched-f16.log"), log(f"greedy-patched-{kv}.log")
-            )
-            # Over the same prompts as q8_0's number, so the two compare.
-            if "error" not in rep and set(common) <= set(rep["prompts"]):
-                variants[kv] = {"share": share(rep)}
+    for kv in Q8_VARIANTS:
+        rep = _compare_files(
+            log("greedy-patched-f16.log"), log(f"greedy-patched-{kv}.log")
+        )
+        if "error" in rep:
+            continue
+        # Over q8_0's prompts where it has them, so the two compare; llama.cpp's run
+        # is not needed for a type's own number.
+        if common and not set(common) <= set(rep["prompts"]):
+            continue
+        got = share(rep, common or sorted(rep["prompts"]))
+        if got is not None:
+            variants[kv] = {"share": got}
     speed: dict[str, Any] = {}
     try:
         f16 = _last_result(log("bench.log"), "bench_f16")

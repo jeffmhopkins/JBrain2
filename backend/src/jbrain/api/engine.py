@@ -76,8 +76,9 @@ class FlashModelOut(BaseModel):
     # Flash-Next, derived for Qwen4 until it has served on the box).
     load_gb: float
     supports_vision: bool
-    # The K/V cache type it is served with and the types the owner may pick (Gufo's q8_0 or
-    # f16, q8_0 the default); null and empty where the type is fixed by its flags.
+    # The K/V cache type it is served with and the types the owner may pick (Gufo's q8_0,
+    # f16 and the q8 types on trial, q8_0 the default); null and empty where the type is fixed
+    # by its flags.
     kv_type: str | None = None
     kv_types: list[str] = []
     default_kv_type: str | None = None

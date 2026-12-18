@@ -22,12 +22,12 @@ cache identity.
  .../qwen/qwen4exp_engine/rocm/kernels.hpp     |  11 +-
  .../rocm/kernels_attention.hip.cpp            | 134 ++++++++---
  .../qwen4exp_engine/rocm/kernels_gemm.hip.cpp |   2 +-
- .../qwen/qwen4exp_engine/rocm/kv_rows.hip.hpp |  72 +++++-
+ .../qwen/qwen4exp_engine/rocm/kv_rows.hip.hpp |  76 +++++-
  src/families/qwen/qwen4exp_engine/runner.cpp  |   5 +-
  src/models/qwen4_35b_a3b/extension.json       |   2 +-
  .../qwen/qwen4exp/attention_ops_test.cpp      | 218 +++++++++++++++++-
  tests/families/qwen/qwen4exp/kv_type_test.cpp |  96 +++++++-
- 13 files changed, 629 insertions(+), 72 deletions(-)
+ 13 files changed, 633 insertions(+), 72 deletions(-)
 
 diff --git a/src/families/qwen/qwen4exp_engine/drivers.cpp b/src/families/qwen/qwen4exp_engine/drivers.cpp
 index 91135a1e..7e4a6fb1 100644
@@ -680,7 +680,7 @@ index 0e8598d7..70b12101 100644
      return impl(weights, input, q_gamma, k_gamma, query, gate,
                  static_cast<__half*>(keys), static_cast<__half*>(values),
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/kv_rows.hip.hpp b/src/families/qwen/qwen4exp_engine/rocm/kv_rows.hip.hpp
-index 687ebeb9..4db0e186 100644
+index 687ebeb9..d2279843 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/kv_rows.hip.hpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/kv_rows.hip.hpp
 @@ -94,13 +94,45 @@ __device__ __forceinline__ uint4 KvChunkHalves(const KvChunk<kQ8>& chunk) {
@@ -732,7 +732,7 @@ index 687ebeb9..4db0e186 100644
    // Spelled out like QuantizeQ8_1Lane's block sum: a rolled loop would
    // dispatch XorLane's switch at run time.
    float amax = fabsf(x);
-@@ -110,14 +142,38 @@ __device__ __forceinline__ void StoreKvQ8Lane(float x, void* cache,
+@@ -110,14 +142,42 @@ __device__ __forceinline__ void StoreKvQ8Lane(float x, void* cache,
    amax = fmaxf(amax, XorLane(amax, 2));
    amax = fmaxf(amax, XorLane(amax, 1));
    const float d = amax / 127.0f;
@@ -754,7 +754,11 @@ index 687ebeb9..4db0e186 100644
 +      const float fitted =
 +          step > 0.0f ? fminf(fmaxf(roundf(x / step), -127.0f), 127.0f) : 0.0f;
 +      const float miss = (fitted * step) - x;
-+      const float error = KvBlockSum(miss * miss);
++      float square = miss * miss;
++      // Round the square before the sum: fast-math could otherwise contract it
++      // into the first addition, and a block's lanes would disagree on a scale.
++      asm volatile("" : "+v"(square));
++      const float error = KvBlockSum(square);
 +      if (error < best) {
 +        best = error;
 +        code = fitted;

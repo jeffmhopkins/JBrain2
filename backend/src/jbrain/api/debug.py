@@ -4865,8 +4865,8 @@ async def set_kv_type(
     settings: SettingsDep,
     _p: DebugDep,
 ) -> LlmSettingsOut:
-    """Set one model's K/V cache type (Gufo's `--kv-type`: q8_0, the default, or f16), the PWA
-    control mirrored here. null clears it back to the default. A costed setting, not an extra
+    """Set one model's K/V cache type (Gufo's `--kv-type`: q8_0, the default, f16, or a q8
+    type on trial), the PWA control mirrored here. null clears it back to the default. A costed setting, not an extra
     arg: the pool's price follows it, and a resident model is unloaded to take it."""
     request.state.debug_detail = f"{model_id}: {body.kv_type}"
     return await llm_settings.set_local_kv_type_value(

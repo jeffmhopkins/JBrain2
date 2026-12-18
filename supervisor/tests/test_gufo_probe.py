@@ -910,6 +910,17 @@ def test_the_verdict_reports_the_other_q8_types_beside_q8_0(tmp_path: Path) -> N
     assert got["ok"] is True
 
 
+def test_a_q8_types_agreement_does_not_need_llama_cpp(tmp_path: Path) -> None:
+    same = {"long": [1, 2, 3, 4], "code": [5, 6]}
+    for tag in ("patched-f16", "patched-q8", "patched-q8_fit"):
+        _greedy_log(tmp_path / f"greedy-{tag}.log", tag, same)
+
+    got = gufo_probe.verdict_report(str(tmp_path))
+
+    assert "error" in got["agreement"]
+    assert got["variants"] == {"q8_fit": {"share": 1.0}}
+
+
 def test_an_empty_greedy_run_counts_as_missing(tmp_path: Path) -> None:
     a = _greedy_log(tmp_path / "a.log", "a", {"code": [1]})
     empty = tmp_path / "e.log"
