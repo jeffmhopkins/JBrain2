@@ -265,10 +265,13 @@ def admit(
 # thinner than one of those steps, and expiring a PLANNED row under a live load is the worst
 # case this table has — the load carries on and the ledger forgets it. STARTING is a cold load
 # of a 69 GB model (MEASURED at 198 s here, so the ceiling is deliberately generous for the
-# same reason). DRAINING is llama-swap's 10 s graceful stop plus its escalation to a kill.
+# same reason) — and a Gufo cold first start, which may hash every weight file before it loads,
+# is waited on for up to 31 minutes (`local_gateway`, llama-swap's `healthCheckTimeout` plus a
+# minute), so STARTING outlasts that wait rather than sweeping a load still in progress.
+# DRAINING is llama-swap's 10 s graceful stop plus its escalation to a kill.
 TTL = {
     Phase.PLANNED: timedelta(minutes=10),
-    Phase.STARTING: timedelta(minutes=15),
+    Phase.STARTING: timedelta(minutes=35),
     Phase.DRAINING: timedelta(minutes=5),
 }
 

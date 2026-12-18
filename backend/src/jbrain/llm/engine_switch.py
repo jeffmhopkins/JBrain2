@@ -233,6 +233,9 @@ class EngineSwitcher:
         self._admission_closed = False
         # Set by `cancel` while the run is draining; read before anything is stopped.
         self._cancel_requested = False
+        # The debug route's fault injection: this run's smoke fails after its probes pass, so
+        # the rollback can be proven from the console on a healthy box.
+        self._fail_smoke = False
 
     @property
     def busy(self) -> bool:
@@ -279,6 +282,7 @@ class EngineSwitcher:
         source: str,
         force: bool = False,
         model: str | None = None,
+        fail_smoke: bool = False,
     ) -> dict[str, Any]:
         """Refuse (SwitchRefused) or start the switch in the background and return its status.
         Switching to the engine already up, with the other down, only re-persists the setting
@@ -291,6 +295,7 @@ class EngineSwitcher:
         if self._lock.locked():
             raise SwitchRefused(409, "an engine switch is already in progress")
         await self._lock.acquire()
+        self._fail_smoke = fail_smoke
         try:
             status, previous, up = await self._preflight(
                 deps, target, source=source, force=force, model=model
@@ -301,6 +306,8 @@ class EngineSwitcher:
             self._lock.release()
             raise
         if status["stage"] == DONE:
+            if fail_smoke:
+                status["notes"].append("fail_smoke had no effect: the engine was already up")
             self._lock.release()
             return dict(status)
         self._task = asyncio.create_task(self._run(deps, status, previous, up))
@@ -611,9 +618,9 @@ class EngineSwitcher:
             # may have just re-stamped with the old value.
             model = local_catalog.flash_model(status["flash_model"])
         if model is None:
-            status["notes"].append(f"no installed tool-capable {target} model — smoke test skipped")
+            self._smoke_skipped(status, f"no installed tool-capable {target} model")
         elif deps.gateway is None:
-            status["notes"].append("no gateway client — smoke test skipped")
+            self._smoke_skipped(status, "no gateway client")
         else:
             status["model"] = model.served_model
             try:
@@ -666,7 +673,7 @@ class EngineSwitcher:
 
         await self._stage(deps, status, LOADING)
         if new is None or deps.gateway is None:
-            status["notes"].append("no gateway client — smoke test skipped")
+            self._smoke_skipped(status, "no gateway client")
             await deps.store.set_llm_local_engine(deps.ctx, target)
             return DONE, None
         status["model"] = new.served_model
@@ -724,6 +731,12 @@ class EngineSwitcher:
         status["notes"].append(f"model selection put back to {previous}")
         self._effective_written_at = self._clock()
 
+    def _smoke_skipped(self, status: dict[str, Any], why: str) -> None:
+        status["notes"].append(f"{why} — smoke test skipped")
+        if self._fail_smoke:
+            # Said out loud: a console run meant to prove the rollback must not read as a pass.
+            status["notes"].append("fail_smoke had no effect: no smoke test ran")
+
     async def _smoke(
         self, gateway: SwitchGateway, model: local_catalog.LocalModel, status: dict[str, Any]
     ) -> str | None:
@@ -742,6 +755,10 @@ class EngineSwitcher:
                 return f"{name} probe: {exc}"
             detail = said if isinstance(said, str) else "ok"
             status["smoke"].append({"probe": name, "ok": True, "detail": detail})
+        if self._fail_smoke:
+            why = "failure injected by the debug route (fail_smoke)"
+            status["smoke"].append({"probe": "fault", "ok": False, "detail": why})
+            return why
         return None
 
     async def _rollback(

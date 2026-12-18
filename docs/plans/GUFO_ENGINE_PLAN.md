@@ -459,9 +459,14 @@ drives (the RAM cache stays on). Uninstalling Gufo drops its image and its `gufo
 The weights sync and layout landed next: the gufo entry downloads only its own shard 2 and
 projector, links q8e's shard 1 and engram in by relative symlink, installs q8e first when it is
 missing (the disk check and the PWA's progress count only what the entry downloads itself,
-`own_size_gb`), and keeps q8e from the prune while the entry is installed. Still to come: the page
-cache keep rule, `/ready` load probe, the remaining two-engine readers, `fail_smoke`, the
-pinned-request count, the PWA selector and the docs it names. One deliberate narrowing: the
+`own_size_gb`), and keeps q8e from the prune while the entry is installed. Then the console
+checks: every page-cache drop site resolves an entry's folders through
+`local_catalog.served_folders`, so while Gufo is up its base keeps the Q8 engram's cache (the
+rest of the base is dropped) and its unload drops both folders; a Gufo load waits on `/ready`
+for as long as llama-swap does; the debug switch takes `fail_smoke`; and `GET
+/llm/slot-pin-leaks` counts, from box events written where each request leaves for the engine,
+any `id_slot` or slot action that reached a non-pinning engine. Still to come: the remaining
+two-engine readers, the PWA selector and the docs it names. One deliberate narrowing: the
 Gufo engine has one entry, so it has no selected-model setting yet (`local_catalog.gufo_model`
 serves its first installed entry); G6's comparison sibling adds one.
 

@@ -103,6 +103,11 @@ KV_PREFIX_RESTORED = "kv_prefix_restored"
 # that ran in the background while the GPU went quiet and then busy again.
 ENGINE_SWITCH = "engine_switch"
 
+# A request that pinned a slot (`id_slot`, a `/slots/{i}?action=` call) went out to an engine
+# that hands out its own sessions (Gufo). Expected never; the debug console counts these
+# (jbrain.llm.pin_audit).
+SLOT_PIN_ON_UNPINNED_ENGINE = "slot_pin_on_unpinned_engine"
+
 # How long rows are kept. The surface's widest window is fifteen minutes; a day gives the
 # debug console something to read back after the fact without the table ever mattering.
 RETENTION = timedelta(days=1)

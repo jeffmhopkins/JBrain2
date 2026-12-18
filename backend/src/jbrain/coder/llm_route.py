@@ -87,7 +87,7 @@ from jbrain.coder.request_check import (
     read_capped,
     recorded_tools,
 )
-from jbrain.llm import gpu_guard, local_catalog
+from jbrain.llm import gpu_guard, local_catalog, pin_audit
 from jbrain.llm.code_proxy import apply_level, apply_replay, engine_efforts, engine_level
 from jbrain.llm.drain import LocalAdmissionClosedError
 from jbrain.llm.kv_pool_guard import KvPoolBusyError
@@ -749,6 +749,7 @@ class CoderCompletion(Response):
                 purpose="Working on your request",
             )
         )
+        await pin_audit.check(model, payload=payload)
         return await stack.enter_async_context(
             client.stream("POST", "/chat/completions", json=payload)
         )

@@ -452,6 +452,20 @@ def test_switch_aborts_before_stopping_anything_if_unload_fails(
     assert state.settings_store.values["llm_local_admission"] == {"closed": False}
 
 
+def test_fail_smoke_proves_the_rollback_from_the_console(
+    box: tuple[TestClient, str, Any],
+) -> None:
+    client, key, state = box
+    _, final = _switch(client, key, "flash-next", fail_smoke=True)
+    assert final is not None and final["stage"] == "rolled_back"
+    assert final["smoke"][-1] == {
+        "probe": "fault",
+        "ok": False,
+        "detail": "failure injected by the debug route (fail_smoke)",
+    }
+    assert state.supervisor_client.events[-2:] == ["stop flash-next", "start local-llm"]
+
+
 def test_switch_rejects_an_unknown_engine(box: tuple[TestClient, str, Any]) -> None:
     client, key, state = box
     for body in ({"engine": "turbo"}, {"engine": "standard", "service": "api"}):
