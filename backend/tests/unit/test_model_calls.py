@@ -696,7 +696,7 @@ async def test_a_running_call_writes_the_newest_of_what_it_is_writing(
         call.wrote("Thinking about it. ")
         call.progress(5)
         await asyncio.sleep(0.05)
-        call.wrote("x" * 500 + "the end")
+        call.wrote("x" * 1000 + "the end")
         call.progress(130)
         await asyncio.sleep(0.05)
     await _drain()

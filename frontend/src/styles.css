@@ -30138,7 +30138,33 @@ button.task-band:active {
   flex: none;
 }
 
-.vc-live > span::after {
+/* The call page's live text: a chat reply's last few lines, the newest at the bottom. The
+   box holds exactly --vc-lines lines and bottom-aligns its text, so each new line pushes the
+   oldest up and out under the fade. */
+.vc-live-lines {
+  --vc-lh: 1.45em;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: calc(var(--vc-lines, 4) * var(--vc-lh));
+  /* clip, not hidden: overflow past the top is never a scroll position that could show
+     the oldest lines instead. */
+  overflow: clip;
+  font-size: var(--fs-secondary);
+  line-height: var(--vc-lh);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-top: 2px;
+  mask-image: linear-gradient(to bottom, transparent, #000 0.6em);
+}
+
+.vc-live-lines > span {
+  flex: none;
+}
+
+.vc-live > span::after,
+.vc-live-lines > span::after {
   content: "";
   display: inline-block;
   width: 0.45em;
@@ -30156,7 +30182,8 @@ button.task-band:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vc-live > span::after {
+  .vc-live > span::after,
+  .vc-live-lines > span::after {
     animation: none;
   }
 }

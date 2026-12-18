@@ -1128,6 +1128,19 @@ describe("every model call", () => {
     expect(screen.getByText("Let me check the gateway logs")).toBeInTheDocument();
   });
 
+  it("shows a running call's own page the last four lines of its reply, breaks kept", async () => {
+    // The owner, 2026-12-18: the list's one line tells what is active; the call's page is
+    // where the writing is read, so it wraps like a chat reply and keeps four lines.
+    const writing = call({ live_text: "First paragraph.\n\n\n\nSecond   one" });
+    opsVitalsCalls.mockResolvedValue(calls({ running: [writing] }));
+    render(<VitalsScreen selectedTurnId={`call:${writing.id}`} onSelectTurn={vi.fn()} />);
+
+    const box = await screen.findByLabelText(/^writing:/);
+    expect(box).toHaveClass("vc-live-lines");
+    expect(box.style.getPropertyValue("--vc-lines")).toBe("4");
+    expect(box.textContent).toBe("First paragraph.\n\nSecond one");
+  });
+
   it("lists the owner's calls and the debug token's for the same thing apart", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     opsVitalsCalls.mockResolvedValue(
