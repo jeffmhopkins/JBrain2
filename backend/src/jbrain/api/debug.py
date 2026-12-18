@@ -4874,6 +4874,31 @@ async def set_kv_type(
     )
 
 
+_INSTALL_ACTIONS = {
+    ("POST", "install"): llm_settings.queue_install_value,
+    ("DELETE", "install"): llm_settings.cancel_install_value,
+    ("POST", "uninstall"): llm_settings.queue_uninstall_value,
+    ("DELETE", "uninstall"): llm_settings.cancel_uninstall_value,
+}
+
+
+@router.post("/llm/local-models/{model_id}/install")
+@router.delete("/llm/local-models/{model_id}/install")
+@router.post("/llm/local-models/{model_id}/uninstall")
+@router.delete("/llm/local-models/{model_id}/uninstall")
+async def local_model_install_queue(
+    model_id: str, request: Request, settings: SettingsDep, _p: DebugDep
+) -> LlmSettingsOut:
+    """On-box models' Install / Uninstall and their cancels, the PWA's buttons mirrored here so
+    a model can be queued with no one at the screen (CLAUDE.md rule 10). Each only edits a
+    queue, with the owner route's checks (disk room, a base still in use); the next update does
+    the download or the removal."""
+    action = request.url.path.rsplit("/", 1)[-1]
+    request.state.debug_detail = f"{request.method} {action} {model_id}"
+    run = _INSTALL_ACTIONS[(request.method, action)]
+    return await run(model_id, settings, _store(request), _OWNER_CTX, _gateway(request))
+
+
 @router.put("/llm/local-models/{model_id}/parallel-slots")
 async def set_parallel_slots(
     model_id: str,
