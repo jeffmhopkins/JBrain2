@@ -68,6 +68,7 @@ import {
   type AgentStatus,
   agentStatus,
   compactingPrefill,
+  loadForChat,
   modelLoadStatus,
   planWaitingStatus,
 } from "./status";
@@ -85,8 +86,15 @@ import {
   nextAutoSection,
   reconcileFoot,
 } from "./transcript";
-import type { ChatAttachment, EntityRef, ProposalRef, ViewPayload, WebSource } from "./types";
-import type { FullBrain } from "./useFullBrain";
+import type {
+  ChatAttachment,
+  EntityRef,
+  PlanContinuation,
+  ProposalRef,
+  ViewPayload,
+  WebSource,
+} from "./types";
+import { type FullBrain, MAX_LIVE_TURNS } from "./useFullBrain";
 import { usePacedCount, usePacedText } from "./usePacedText";
 import { PREVIEW_BLUR_FLOOR, STEP_VIEWS, ToolView } from "./views/registry";
 
@@ -423,13 +431,14 @@ export function AgentTranscript({
   // with no turn at all: a load the owner kicked off from Settings, or one the worker
   // started, is the reason the next thing they type will sit there, and saying so before
   // they type it is the point.
-  const loadStatus = modelLoad
+  const ownLoad = loadForChat(modelLoad, fb.active?.id);
+  const loadStatus = ownLoad
     ? modelLoadStatus(
-        modelLoad.model,
-        modelLoad.percent,
-        modelLoad.at_ms,
-        modelLoad.kind,
-        modelLoad.reading,
+        ownLoad.model,
+        ownLoad.percent,
+        ownLoad.at_ms,
+        ownLoad.kind,
+        ownLoad.reading,
         compactingPrefill(fb.messages),
       )
     : null;
@@ -446,6 +455,7 @@ export function AgentTranscript({
           {fb.messages.map((m, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
             <CoderAskContext.Provider key={i} value={askState(fb, i)}>
+              {m.continuation ? <PlanContinueDivider continuation={m.continuation} /> : null}
               <Bubble
                 // Transcript is append-only; the positional key is stable.
                 // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
@@ -467,7 +477,7 @@ export function AgentTranscript({
                   void fb.send(msg, { deferredOutcome: true });
                 }}
                 onPlanChanged={fb.reloadSessions}
-                chatBusy={fb.busy}
+                chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
                 onStop={fb.stop}
                 onOpenSession={fb.requestOpen}
                 // The positional key doubles as the read-aloud turn key (append-only,
@@ -554,7 +564,7 @@ export function FullBrainSurface({
           sessions={fb.sessions}
           agentOptions={fb.agentOptions}
           activeId={fb.active?.id ?? null}
-          activeTurn={fb.activeTurn}
+          activeTurns={fb.activeTurns}
           onOpen={fb.open}
           onCreate={fb.create}
           onClose={() => setPanel("none")}
@@ -582,6 +592,7 @@ export function FullBrainSurface({
             sessionId={fb.active?.id}
             onClose={() => setPanel("none")}
             shown={panel === "artifacts"}
+            onPlanChanged={fb.reloadSessions}
           />
         )}
       </aside>
@@ -615,6 +626,28 @@ export function ProposalSheet({
         />
       )}
     </aside>
+  );
+}
+
+/** The hairline above a turn the approved plan started by itself after its pause between
+ * steps. Without it a run of step answers stacked with no question between them, which read
+ * as the agent replying to itself (owner 2026-12-17). Quiet on purpose: it marks the seam,
+ * the bubble below carries the work. */
+export function PlanContinueDivider({
+  continuation,
+}: {
+  continuation: PlanContinuation;
+}): ReactNode {
+  const { step, of } = continuation;
+  return (
+    <div className="fb-plan-continue">
+      <span className="fb-plan-continue-lab">
+        <span className="fb-plan-continue-mark" aria-hidden="true">
+          ▶
+        </span>
+        Continuing plan · step {step} of {of}
+      </span>
+    </div>
   );
 }
 
@@ -1378,7 +1411,9 @@ function Bubble({
   const loopNote =
     (message.loops ?? 0) > 0 || message.stopReason === "repetition" ? (
       <LoopNote
-        gaveUp={message.stopReason === "repetition"}
+        cutOff={message.loopCause === "cut_off"}
+        gaveUp={message.stopReason === "repetition" || message.loopGaveUp === true}
+        again={(message.loops ?? 0) > 1}
         retrying={message.streaming && message.stopReason === undefined}
       />
     ) : null;
@@ -1413,6 +1448,12 @@ function Bubble({
   // end of the thinking trace: a long argument is minutes of decoding that otherwise showed as
   // nothing at all, and it is the model's working, not its reply.
   const draft = message.streaming ? message.draftCall : undefined;
+  // A live turn with nothing above its foot yet (only reasoning or tool steps so far) holds a
+  // greyed "Thinking…" where the answer will land, so the bubble never reads as a bare empty
+  // frame — once a thinking phase ends the foot says "Thought for …" and, without this line,
+  // the bubble showed only a rule over that chip until the first token.
+  const answerPending =
+    message.streaming && runs.length === 0 && !(message.plan && message.plan.length > 0);
   const activityLine =
     message.reasoning || draft || message.tools.length > 0 || settledAnswer || streamingAudio ? (
       <ActivityLine
@@ -1421,6 +1462,7 @@ function Bubble({
         thinking={message.thinking}
         streaming={message.streaming}
         answerLength={message.text.length}
+        answerPending={answerPending}
         tools={message.tools}
         turnMs={message.streaming ? undefined : message.elapsedMs}
         copyText={settledAnswer ? stripModelCitations(message.text) : ""}
@@ -1566,7 +1608,18 @@ function Bubble({
     generalKnowledge ||
     loopNote !== null ||
     activityLine !== null;
-  if (last === undefined || (last.media && hasFoot)) groups.push({ media: false, nodes: [] });
+  if (last === undefined) {
+    groups.push({
+      media: false,
+      nodes: answerPending
+        ? [
+            <p className="fb-answer-pending" key="pending">
+              Thinking…
+            </p>,
+          ]
+        : [],
+    });
+  } else if (last.media && hasFoot) groups.push({ media: false, nodes: [] });
   return (
     <>
       {calc && (
@@ -1734,6 +1787,7 @@ function ActivityLine({
   thinking,
   streaming,
   answerLength,
+  answerPending = false,
   tools,
   turnMs,
   copyText,
@@ -1749,6 +1803,8 @@ function ActivityLine({
   thinking: boolean;
   streaming: boolean;
   answerLength: number;
+  // A "Thinking…" placeholder sits above the strip, so it doesn't lead the bubble.
+  answerPending?: boolean;
   tools: ToolActivity[];
   /** The settled turn's total wall time (send → settle, or the transcript's `elapsed_ms`);
    * undefined while it streams, or when no figure is known (a pre-feature turn). */
@@ -1913,8 +1969,8 @@ function ActivityLine({
     copyText !== "",
   ]);
   // No top border (and flush to the top) while the line leads a still-thinking
-  // bubble with no answer above it yet.
-  const bare = (thinking || drafting) && answerLength === 0;
+  // bubble with nothing above it yet.
+  const bare = (thinking || drafting) && answerLength === 0 && !answerPending;
 
   return (
     // The line and its disclosure share one foot strip — a single flex child of the
@@ -2283,14 +2339,31 @@ function GeneralKnowledgeNote(): ReactNode {
   );
 }
 
-// A round the router stopped for repeating itself (`loop_stopped`). The amber warning
-// register (DESIGN.md: warning=amber): it is a failure on the turn, retried or final.
-function LoopNote({ gaveUp, retrying }: { gaveUp: boolean; retrying: boolean }): ReactNode {
-  const text = gaveUp
-    ? "Stopped: the model got stuck repeating itself again. Try asking again, or in smaller pieces."
-    : retrying
-      ? "The model got stuck repeating itself. Stopped it and trying that step again…"
-      : "The model got stuck repeating itself once; that step was stopped and redone.";
+// A round the router stopped for repeating itself, or one the output cap cut off inside a tool
+// call (`loop_stopped`). The amber warning register (DESIGN.md: warning=amber): it is a failure
+// on the turn, retried or final.
+function LoopNote({
+  again,
+  cutOff,
+  gaveUp,
+  retrying,
+}: {
+  again: boolean;
+  cutOff: boolean;
+  gaveUp: boolean;
+  retrying: boolean;
+}): ReactNode {
+  const text = cutOff
+    ? gaveUp
+      ? `Stopped: a tool call ran past the output limit${again ? " again" : ""}. Try asking for it in smaller pieces.`
+      : retrying
+        ? "A tool call ran past the output limit. Trying that step again in smaller pieces…"
+        : "A tool call ran past the output limit once; that step was redone in smaller pieces."
+    : gaveUp
+      ? "Stopped: the model got stuck repeating itself again. Try asking again, or in smaller pieces."
+      : retrying
+        ? "The model got stuck repeating itself. Stopped it and trying that step again…"
+        : "The model got stuck repeating itself once; that step was stopped and redone.";
   return (
     <p className="fb-genknow fb-loopnote" role="note">
       <svg className="fb-genknow-ic" viewBox="0 0 24 24" aria-hidden="true">

@@ -32,7 +32,7 @@ from jbrain.agent.readtools import (
 from jbrain.agent.researchtools import build_research_report_handlers
 from jbrain.agent.toolfile import load_tool
 from jbrain.agent.weatherhistorytools import build_weather_history_handlers
-from jbrain.agent.weathertools import build_weather_handlers
+from jbrain.agent.weathertools import build_weather_handlers, build_weather_umbrella
 from jbrain.agent.webtools import build_web_handlers
 from jbrain.agent.wikiwritetools import build_wiki_write_handlers
 from jbrain.connectors.base import ConnectorRegistry
@@ -824,19 +824,23 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
                 FederalRegisterClient(""),
             ),
             **build_portal_handlers(WebFetcher(), (FlSunbizResolver(""),)),
-            **build_weather_handlers(WeatherClient("", ""), object(), NwsClient("")),  # type: ignore[arg-type]
-            **build_weather_history_handlers(
-                WeatherHistoryClient(""),
-                WeatherClient("", ""),
-                object(),  # type: ignore[arg-type]
-            ),
-            **build_hurricane_handlers(
-                HurricaneClient(""),
-                WeatherClient("", ""),
-                object(),  # type: ignore[arg-type]
-                NhcGisClient(""),
-                NwsClient(""),
-                NhcSurgeClient(""),
+            **build_weather_umbrella(
+                build_weather_handlers(WeatherClient("", ""), object(), NwsClient(""))[  # type: ignore[arg-type]
+                    "weather"
+                ],
+                build_weather_history_handlers(
+                    WeatherHistoryClient(""),
+                    WeatherClient("", ""),
+                    object(),  # type: ignore[arg-type]
+                )["weather_history"],
+                build_hurricane_handlers(
+                    HurricaneClient(""),
+                    WeatherClient("", ""),
+                    object(),  # type: ignore[arg-type]
+                    NhcGisClient(""),
+                    NwsClient(""),
+                    NhcSurgeClient(""),
+                )["hurricane"],
             ),
         },
         object(),  # type: ignore[arg-type]  # city geocoder
@@ -850,15 +854,17 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
     # so do the archivist's memory tools (owner-only scratchpad, archivist-only) — they
     # sit with the web tools here.
     web = {
+        # The chat's pad (agent/padtools.py): its own text files, jerv's by allowlist.
+        "pad_read",
+        "pad_write",
+        "pad_edit",
+        "pad_delete",
         "web_search",
-        "news_search",
+        "news",
         "science_search",
-        "news_feed",
         "web_fetch",
         "current_location",
         "weather",
-        "weather_history",
-        "hurricane",
         "archivist_memory_read",
         "archivist_memory_write",
         # The note conversation's `ask_owner` — always wired (the note_conversations
@@ -903,27 +909,21 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # The spawn primitive is `web`-classed + NEVER_DEFAULT: offered to jerv (and
         # research/review children) by allowlist, never to the curator wildcard.
         "spawn_subagent",
-        # external_video is the `web`-classed (jerv-only) read umbrella (search/list/read) over
-        # the external-source video corpus, via a purpose-built scope, never the curator wildcard.
+        # external_video is the `web`-classed (jerv-only) umbrella (search/list/read/show/
+        # channel) over the external-source video corpus, via a purpose-built scope, never the
+        # curator wildcard.
         "external_video",
-        # show_external_video is `web`-classed (jerv-only): the video-analysis card from corpus.
-        "show_external_video",
         # remove_external_video is `web`-classed (jerv-only): stages an owner-approved removal.
         "remove_external_video",
-        # check_channel is `web`-classed (jerv-only): lists a channel's new uploads.
-        "check_channel",
         # The deep-research report library (docs/plans/DEEP_RESEARCH_TOOL_PLAN.md) —
         # `web`-classed (jerv-only), reading/managing the research-report corpus via a
         # purpose-built scope, never the curator wildcard.
         "research_report",
-        "show_research_report",
         "remove_research_report",
         # jerv's per-conversation planning tools are `web`-classed (jerv-only), over the
         # owner-only agent_session_plans table, never offered to the curator wildcard.
-        "read_plan",
         "plan",
         "update_task",
-        "task_note",
         "save_report",
         # write_document is `web`-classed (jerv-only): a Markdown document as a chat artifact.
         "write_document",
@@ -985,11 +985,6 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "time_at_place",
         "find_when_at",
         "save_place",
-        # `name_session` is `mutate`-classed and declares no domains, so it is offered to
-        # every scope INCLUDING the default knowledge agent — deliberately: any chat agent
-        # may name the chat it is in, and the handler refuses one that already has a name
-        # (jbrain.agent.sessiontools). Not in `web`: it touches no network.
-        "name_session",
         # The note persona's standing instructions (AGENT_INGEST_CONVERSATION_PLAN D15).
         # Registered — a handler must exist for the sidecar — but reachable by nobody:
         # both are in NEVER_DEFAULT and in no profile's allowlist, so registration here
@@ -1122,30 +1117,22 @@ def test_sidecars_pinned_to_their_versions() -> None:
             4,
             "577fac4a370f18732cb7f9cb71a8a4e540ba565f92676c2979cc82622552c50d",
         ),
-        "sdr_aprs_logging.tool": (
-            "sdr_aprs_logging",
-            2,
-            "717e1a57eca5d65391637d97f25ca126dd31f17a417b70780d4bfb82bd463399",
+        # v1 folds sdr_listen, sdr_stop and sdr_aprs_logging (TOOL_CATALOG_PLAN.md T1).
+        "radio.tool": (
+            "radio",
+            1,
+            "0b3086bb969920080abe898d6c546b7376b9faeedbcbb9c08863153e8f9f768c",
         ),
-        "sdr_listen.tool": (
-            "sdr_listen",
-            5,
-            "4c2ed92284771f34baaca365bc1769d7f4bb9a4c6c20772664c28ba7555ebbef",
-        ),
+        # v2 of both: they point at `radio` rather than `sdr_listen`.
         "sdr_read.tool": (
             "sdr_read",
-            1,
-            "4b8e602ddf01178e2a1671834dcbe219ee7a7aefc20bd4a23546118f8d88ada0",
+            2,
+            "4fd70cf13ce79ad96e65073e216d791c97c53f3f4ccf0c25d36c648af063c094",
         ),
         "sdr_signal.tool": (
             "sdr_signal",
-            1,
-            "038b29fe8dfb98e5c329d8bde8709c377025530270d391104f4c0a380ea5723a",
-        ),
-        "sdr_stop.tool": (
-            "sdr_stop",
-            4,
-            "a61c07ba16215aa535a23ee68d4c588970c83f139bfd1e8e28962c0d5b2aacfa",
+            2,
+            "0f50935aad9152e80017eb8f1db83a7e5d5d1c916aac1c8e8fabf3bbd716976a",
         ),
         "search.tool": (
             "search",
@@ -1362,15 +1349,40 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "1139d8705fe31c1738afc01d13487a27626339de11b370cbafea4a446f35e02c",
         ),
+        # v2: dice_at_least / dice_at_most / dice_exactly, and a bad probability is a bad formula.
         "calculate.tool": (
             "calculate",
-            1,
-            "92460bb3b090a5689b5fca13cbf0489865095e3112cc2150bf80f45634a877d6",
+            2,
+            "94c87228079c565b83e2a755da6ea8f1edad7a91934384a96d30410e33976085",
         ),
+        # v2: checks are asserts, and a failed check means the numbers are not reported.
+        # v3: `pad` and `versions`, the chat's pad files in the working folder.
         "run_python.tool": (
             "run_python",
+            3,
+            "273c90347c35709fec8dd50d224bf72a8dfce0c3b943d00f85e4612f0d451625",
+        ),
+        # The chat's pad (agent/padtools.py): text files kept, read by line, edited in
+        # place and versioned, so long work is never retyped from memory.
+        "pad_read.tool": (
+            "pad_read",
             1,
-            "18f0c0e4d8f244b144ba7a90126954fa4fa41ab5c3f0afdf77005a0016d09a89",
+            "65a120ec5f00a06d15135685cafff2b40facae6643b36876dbbd3bf1eefd14f2",
+        ),
+        "pad_write.tool": (
+            "pad_write",
+            1,
+            "5ce88836f23be08c8787c1c9b8d7b6e1431950b4136dbcf971c32a4f8b2da57f",
+        ),
+        "pad_edit.tool": (
+            "pad_edit",
+            1,
+            "c5fbec2cbb9a360bb4addc9a31b0a920ccad423ad46677a30f32d7685a5ed007",
+        ),
+        "pad_delete.tool": (
+            "pad_delete",
+            1,
+            "e691bf4acddf00b74a4eaa1535b4ae53d36dc2a61049cb3cc42b46c2e4017b7b",
         ),
         "current_location.tool": (
             "current_location",
@@ -1382,23 +1394,19 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # rewording (the 2026-10-03 Titusville turn reworded one query twenty times).
         "web_search.tool": (
             "web_search",
-            6,
-            "991d5e3f938112248dacb25677770ee15e7afdc342553557e33867da8f2b1720",
+            8,
+            "6926829193583726757456f79f7b9c771585d95f540ecf233fc67872436f771c",
         ),
-        "news_search.tool": (
-            "news_search",
+        # v1 folds news_search and news_feed into one tool (TOOL_CATALOG_PLAN.md T1).
+        "news.tool": (
+            "news",
             1,
-            "3d67951c5d5cc7da93cb42e57a182f0dcb1b507de44613ecc75a4c68807de952",
+            "7a138d3a87f393e1e893a5c2ede8f8fab23d8ec32f98a21955a845d76da701ad",
         ),
         "science_search.tool": (
             "science_search",
             1,
             "f14a716caf625961f96daf93fcf920b1f19c4fb05048bd0d3a11cb74df058824",
-        ),
-        "news_feed.tool": (
-            "news_feed",
-            1,
-            "97509b710035ac8af6ea5ac2f011767943a0a1af4c941c0a4fd10438a3f1234f",
         ),
         "moltbook.tool": (
             "moltbook",
@@ -1465,11 +1473,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             4,
             "636b14551df38e562a5ee22659e87674973e93ccdc158f3b673573ff3e3f7e8e",
         ),
-        # The Traveller rules persona's tools (v1).
+        # The Traveller rules persona's tools (v1). v2 of search, read and characters: a
+        # snippet isn't the rule, a miss isn't a missing book, a sheet read stays above.
         "rpg_characters.tool": (
             "rpg_characters",
-            1,
-            "10622cda89108e2437e8cffee747e3282b598a246493bd23c6e5d6adb2864e22",
+            2,
+            "995c5a14467b110ab65865370e0b22299be8f41b8859e92966e99d9a809e6798",
         ),
         "rpg_campaigns.tool": (
             "rpg_campaigns",
@@ -1483,13 +1492,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "traveller_rules_search.tool": (
             "traveller_rules_search",
-            1,
-            "b7376d550530d0633b1595f28a8e979249ba93879eefc37f6a6d9ef44a51d57a",
+            2,
+            "694c8c687f3bbe62be36c923ad8dcebae6de3512ff109d28c79d03cdaa5758a7",
         ),
         "traveller_rules_read.tool": (
             "traveller_rules_read",
-            1,
-            "511207e801378c0bdaab62844bbfdecb1cdb5147bfa45f3d93f64e42bbf7d023",
+            2,
+            "35a4e3da7f329b30168cb46b4c3873dbee6c7ef9f4fc97017921374ee693fd0a",
         ),
         "rpg_character_describe.tool": (
             "rpg_character_describe",
@@ -1498,10 +1507,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v13: one sentence on reading a public GitHub repo/folder/file from a snapshot
         # (GITHUB_FETCH_PLAN.md) — no new params, the schema is unchanged.
+        # v16: trimmed by half (tool catalog T1); every rule kept, said once.
         "web_fetch.tool": (
             "web_fetch",
-            14,
-            "2bd1caa260255ed3e7cf57c22f81df9293067af887a3b256fa639f81864024e9",
+            16,
+            "4f334afcf089e05bc7a8113bf806a68f4386dee6e6af3da60e14b3070761dae9",
         ),
         "portal_search.tool": (
             "portal_search",
@@ -1513,16 +1523,20 @@ def test_sidecars_pinned_to_their_versions() -> None:
             4,
             "aa506e5826104d10d056bc22af4094565dfa998f380bf14fc3adbe452445db76",
         ),
-        # Names, notes and keepers on a chat's artifacts, and the search over them.
+        # Names, notes and Final / Source marks on a chat's artifacts, and the search over them.
+        # v2: a picture, track or video made earlier in the same turn is named by its id.
+        # v3: Final / Source replace the keeper mark (`role`, `source_for`).
         "name_artifact.tool": (
             "name_artifact",
-            1,
-            "087ce0fa51483badb5e8af606576586fcfe603421950be3002bfa936451cc45a",
+            3,
+            "d549c4560d3e1e1120af003831466c6d6b3ee3fe22da7d6a8acd427b6bad54fb",
         ),
+        # v2: a chat's plans are artifacts, and `plan` lists what one plan's steps made.
+        # v3: filter by `role`, or to one final's sources (`source_for`).
         "find_artifacts.tool": (
             "find_artifacts",
-            1,
-            "7420fc2f88775a78d48fd44a357ec720135ee01368cf40eff93921a4fdb47c28",
+            3,
+            "13f204c5ccb69d56314ee467186627cbb097c0a63e080a5b1a301c059ce3d975",
         ),
         "read_artifact.tool": (
             "read_artifact",
@@ -1537,10 +1551,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v2: text over the picture goes on a canvas page, not render_html (FIGURE_TOOL_PLAN F2).
         # v3 (generate) and v4 (edit): `model`, standard or hd, the FLUX.2 klein 9B (owner,
         # 2026-12-15).
+        # v6: picks hd itself for a crowded scene, a face close-up or a retry.
         "generate_image.tool": (
             "generate_image",
-            5,
-            "45a1ed2e3949dc61eac43dba72af62df700ca256c7aa5be70dc2e6199dd22283",
+            6,
+            "8980bc965aaf97f104ba9c6c57a3ad1703e87d45fb22c0f2727d55107266ac92",
         ),
         # v3: `seconds`, and loops cut clear of the track's intro and ending (owner, 2026-12-14).
         "make_loop.tool": (
@@ -1567,10 +1582,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v2: a caption on an attached photo goes through render_html by its id now.
         # v3: ...on a canvas page, since render_html folded into canvas (FIGURE_TOOL_PLAN F2).
+        # v5: look at the source before editing one part of it, and at the result before
+        # describing it (tool-use review 2026-12-07).
+        # v6: picks hd itself for a crowded scene, a face close-up or a retry.
         "edit_image.tool": (
             "edit_image",
-            4,
-            "27105178c8784436d7c8cd59d651a25f77526a1c1e42e2d5fb14f8e767f33ed7",
+            6,
+            "13e9396f990b2512c55472bfb2966117283db9540dd560d7bd5156999c35b8dd",
         ),
         "transcribe.tool": (
             "transcribe",
@@ -1595,11 +1613,18 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "358ebfa8562aabab208b23355e3b01b4780faf9d0a8067a4814445663ce675b0",
         ),
-        # v9: a filter the page tweens itself goes on a wrapper (JBFX's replace it per frame).
+        # v11: data-shots lists, per-shot transitions with dip and morph, fadeIn, endCard,
+        # lyrics, and a kenBurns that lasts its shot. v12: "gl:<Name>" shader cuts and glCut.
+        # v13: shaderLook. v14: lyric presets (stomp, slot, drop, flip, stretch), on-beat parts,
+        # a sweep karaoke, kinetic captions and lyrics.
+        # v15: zoomPunch, stutter, montage, mirror looks. v16: data-depth and depthParallax.
+        # v17: pages are written in the pad and passed as html="pad:<name>"; draft_id with
+        # html replaces a draft's page as a revision.
+        # v18: trimmed (tool catalog T1); every JBFX helper kept, said tersely.
         "check_video.tool": (
             "check_video",
-            9,
-            "bc4b03ff5beedb3d7fa974120df7a12a34a22bbd5105c0e7d98beff03d2ff489",
+            18,
+            "ca206793d13b502c47f5903443115465f26756a6cccc595bf4f0bdfcb4571caa",
         ),
         "read_video.tool": (
             "read_video",
@@ -1642,25 +1667,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "ff7e83690ee415d541b41428f1fbf72c0c535f27059e8c0f423da6661bc01d0c",
         ),
+        # v4: sampled every 5 s and read from minute rollups past two days (owner 2026-12-16).
         "query_server_metrics.tool": (
             "query_server_metrics",
-            3,
-            "d83fc779eae615c2243c77a06e3b230ae208d6818d17206a73f49e1d4bb930cd",
+            4,
+            "e0f473353030bb0cc2f3b311b16922afdc26502e7d5b2fd3c91a5fe4a6b5b379",
         ),
+        # v5 takes weather_history and hurricane as `when: past|storm` (TOOL_CATALOG_PLAN.md T1).
         "weather.tool": (
             "weather",
-            4,
-            "9cb9ca4b5a348300d763d9b2244141d3bdf4c99bdaaea6613b75fdd31c210d1e",
-        ),
-        "weather_history.tool": (
-            "weather_history",
-            3,
-            "fec732e5f17cdecf54df9efdb6a139ddd19186d584eb7c248a1e71ee57046a82",
-        ),
-        "hurricane.tool": (
-            "hurricane",
-            3,
-            "09606a541b29539f643447c27ba33a13e0219e7cd76a871c14e67d285ba77ad7",
+            5,
+            "c49616eea4516f6e5e3f119b0629a6d311738b224b09034734160665dfda5194",
         ),
         "gmail_search.tool": (
             "gmail_search",
@@ -1729,25 +1746,16 @@ def test_sidecars_pinned_to_their_versions() -> None:
             7,
             "b90e379d2e1a76a8b8882a7c6bbfcf58501eb9d0599eb73d9f15f109dd982dfd",
         ),
+        # v4 takes show and check_channel as actions (TOOL_CATALOG_PLAN.md T1).
         "external_video.tool": (
             "external_video",
-            3,
-            "c1833a868baee45ea201f75b712a9321a5f79d05e07f2f815bacadbfe21eb7b2",
-        ),
-        "show_external_video.tool": (
-            "show_external_video",
-            1,
-            "71d6c7ae15fa33195fdccd85ed80d2bb93146a6bd16009354e626cb20bf24602",
+            4,
+            "5a5a969f0921a0c4fa204ecfa1f45cf18c8b3069faa252758a9083f21eae58d0",
         ),
         "remove_external_video.tool": (
             "remove_external_video",
             1,
             "1cc3d5e411aa14afeffdb6521611f9ff1d7e42286f7c69690456202a672d2797",
-        ),
-        "check_channel.tool": (
-            "check_channel",
-            5,
-            "1667c8ab4f7a3f715719722944b9398a5cbeffc95a70bd237399f4ee46ca8c86",
         ),
         # The daily briefing on its own engine (JERV_PLANS_AND_TASKS_PLAN.md P3).
         "news_briefing.tool": (
@@ -1755,15 +1763,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "806b99e8f004ae00f05486792861155e9d4bf590cb0438e81f83e2ca1be5fb5f",
         ),
+        # v4 takes show as an action (TOOL_CATALOG_PLAN.md T1).
         "research_report.tool": (
             "research_report",
-            3,
-            "d3d424979048532249b8960f35326281986e0774a022825128feacc00b2ed1c4",
-        ),
-        "show_research_report.tool": (
-            "show_research_report",
-            1,
-            "02b1f6917c2974c4be7b6ccb864feb847d10f64c7ef7e63f8c5fd3ee9151b660",
+            4,
+            "c702a05cba76aa4fb17ce161d363360b785646e98c3f8822f8c8c9e90d820d1b",
         ),
         "remove_research_report.tool": (
             "remove_research_report",
@@ -1771,58 +1775,47 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "929e5c7f2db8bd613c4a96825eaa3d7e23098c1f6d561f01195b0b39f0939543",
         ),
         # v2 and the two below are JERV_PLANS_AND_TASKS_PLAN.md P1: the plan as tasks.
-        "read_plan.tool": (
-            "read_plan",
-            2,
-            "4d5bc258625ce8d7c8c5650e73b7d6e4d07ddf4eb05b52c3bb4496dd50786750",
-        ),
         # v5: call it again as each task finishes, so the card keeps up with the work.
         "plan.tool": (
             "plan",
-            7,
-            "6b28d2cfb9c1479ca77508449b908254273055d2934304a66b7b93e33109ca31",
+            8,
+            "e54df86199652cc299cce8c0c39c8185e632c1d8e3882cd423225012aca601f6",
         ),
         # v1: one task moved without resending the list — status, a progress line, sub-tasks
-        # (owner, 2026-12-15: sub-tasks and statuses need no approval).
+        # (owner, 2026-12-15: sub-tasks and statuses need no approval). v2 takes `note` (T1
+        # folded task_note in), and plan v8 reads the plan back when given nothing to save.
         "update_task.tool": (
             "update_task",
-            1,
-            "49907e2b3db7362e90570906b396e9d112a2d7253919dddbeaaeb264908c31fa",
-        ),
-        "task_note.tool": (
-            "task_note",
-            1,
-            "584291701ccb4440c4653d16290fa302e986b489ea555f6d63e0f87ba079e307",
+            2,
+            "1b3545e55efd9e29c073742d18687a7e55b0e3df99bb72634a1fd6193e993773",
         ),
         "save_report.tool": (
             "save_report",
             1,
             "f0bdc322b5eb960826364956260b292a46dba15d86a9639faab1ff6a14f6fa4c",
         ),
+        # v2: a long document is written in the pad and passed as markdown="pad:<name>".
         "write_document.tool": (
             "write_document",
-            1,
-            "799f39b2dd31d7ceb603c4958818f01f3e1f78cba4f35a0a02189fd0bf0d2e75",
+            2,
+            "819c7f8841057d5f6735ad5221501967e0da6750df08d5cb180abb772218bfda",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
         # with set/resize/edit to change a component without rewriting the figure.
         # v12: show each figure once, when it is right; a placed figure shows on its own
         # no-ops call after its render is checked (six cards of one live figure, 2026-12-14).
+        # v15: trimmed (tool catalog T1), and a chart of numbers in hand is drawn in the
+        # call with calc() widths and a viewBox in data units, no run_python first.
         "canvas.tool": (
             "canvas",
-            14,
-            "6398171086aa40e2cc809af0c76495052227dd69dbe2fd55bc6565aa8532b535",
+            15,
+            "50726d9bdcf357b0ad681e1caf1219b998ace9c31aae6c1c12848251c4fb0988",
         ),
         "crop_regions.tool": (
             "crop_regions",
             5,
             "a1135600b57db9fe19bb8425dedd0864683a88f8bda8475e80bf2ef78e8eec2b",
-        ),
-        "name_session.tool": (
-            "name_session",
-            1,
-            "adddc457294af91fcff49065a35c3dbad0eb9ed706bf5e2c4cc411240f566368",
         ),
         "prefs_read.tool": (
             "prefs_read",
@@ -1869,17 +1862,21 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "223d3110360fe3bb7c15dd6bf41db12a4ebf880f5be2a69d718ecd634e7bddb4",
         ),
         # jerv's look at the owner's PCs through JControl, on request only
-        # (agent/jcontroltools.py). v6: JControl 0.1.6's screenshot_window and focus_window.
+        # (agent/jcontroltools.py). v7: `tool` and `shot` spelled out per act, key_press vs
+        # type_text, action="show", examples, and no blind retries (tool-use review Dec 7-13).
+        # v8: trimmed (tool catalog T1); every gate and rule kept.
         "jcontrol.tool": (
             "jcontrol",
-            6,
-            "3ad7ec37ebafb6761049576b8d844af86da652186a9791fe4ec1e8b048cdf3aa",
+            8,
+            "a288a36e586319550cb79aa17b93bb9da97341881c5496aa37ad9b6c2d7cc751",
         ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
+        # v7: `candidates` is a list, one entry per option — a comma string split
+        # "Both good, go ahead as-is" into two answers.
         "ask_owner.tool": (
             "ask_owner",
-            6,
-            "8f8bf2931f5799253b08ccf7e2181efb0d0d4e95a0811d3b01791aa52c0c6581",
+            7,
+            "69ec1cf388ca73863b4e4693df65117ed747c4f41dfc37d7047e8bdaa6afb310",
         ),
         # Minecraft_Dave's tools (MINECRAFT_BEDROCK_PLAN.md §P1).
         # v2: an optional `item` and `count`, "I need 23 iron blocks" (§M24).
@@ -2158,7 +2155,8 @@ def test_the_radio_tools_reach_jerv_and_only_jerv() -> None:
 
     The tools were registered but absent from JERV_TOOLS, so the one agent that is
     supposed to tune the radio could not see them — and `sdr_listen` is the ONLY way
-    to take the tuner lease, so the composer icon and the whole tuner sheet were
+    to take the tuner lease (now `radio`'s listen action), so the composer icon and the
+    whole tuner sheet were
     unreachable no matter what the owner asked for.
 
     They were also `external` rather than `web`, which is the opposite mistake: an
@@ -2173,7 +2171,7 @@ def test_the_radio_tools_reach_jerv_and_only_jerv() -> None:
     async def noop(_args: dict, _ctx: ToolContext) -> ToolOutput:
         return ToolOutput("")
 
-    radio = {"sdr_listen", "sdr_stop"}
+    radio = {"radio"}
     assert radio <= JERV_TOOLS
     registry = ToolRegistry(
         [RegisteredTool(load_tool(TOOLS_DIR / f"{name}.tool"), noop) for name in sorted(radio)]

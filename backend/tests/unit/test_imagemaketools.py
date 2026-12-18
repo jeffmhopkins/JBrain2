@@ -372,6 +372,61 @@ async def test_a_seeing_model_sees_what_it_made(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_result_says_whether_the_model_has_seen_it(monkeypatch) -> None:
+    """The 2026-12-07 review caught edits described from their prompt, never looked at: a
+    seeing model is told to check the picture (and to say when the edit missed), a blind one
+    that it has not seen it, rather than both being told to "describe it"."""
+    import io
+
+    from PIL import Image
+
+    from jbrain.toolreview.render import RESULT_CHARS, clip
+
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), (200, 10, 10)).save(buf, format="PNG")
+
+    class _Blobs:
+        def __init__(self, data: bytes | None) -> None:
+            self.data = data
+
+        async def get(self, sha: str) -> bytes:
+            if self.data is None:
+                raise FileNotFoundError(sha)
+            return self.data
+
+    async def _resolve(image_id, attachment_id, **_kw):
+        return (buf.getvalue(), "sha-src")
+
+    monkeypatch.setattr("jbrain.agent.imagemaketools.resolve_source", _resolve)
+    monkeypatch.setattr("jbrain.agent.imagemaketools.chat_image_view", lambda row: "VIEW")
+    args = {"prompt": "add a hat", "resolution": "tiny", "source_image_id": SRC}
+
+    def _edit(data: bytes | None):
+        handlers = build_image_make_handlers(
+            *cast(Any, (_Render(), _Blobs(data), None, None, None))
+        )
+        return handlers["edit_image"]
+
+    seen = await _edit(buf.getvalue())(args, _ctx(can_see_images=True))
+    assert isinstance(seen, ToolOutput) and len(seen.images) == 1
+    assert "look at it before you say anything about it" in seen
+    assert "say so" in seen and "Describe it in a sentence" not in seen
+    # The tool review reads a clipped result; the vision line sits in the head it keeps.
+    assert "It is attached" in clip(str(seen), RESULT_CHARS)
+
+    blind = await _edit(buf.getvalue())(args, _ctx())
+    assert isinstance(blind, ToolOutput) and blind.images == ()
+    assert "you have NOT seen it" in blind and "analyze_image with source_image_id img-new" in blind
+    assert "It is attached" not in blind and "rides this result" not in blind
+    assert "NOT seen" in clip(str(blind), RESULT_CHARS)
+
+    # A seeing model whose picture is gone is not told it is attached.
+    lost = await _edit(None)(args, _ctx(can_see_images=True))
+    assert isinstance(lost, ToolOutput) and lost.images == ()
+    assert "you have NOT seen it" in lost and "view_images" in lost
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("arg", "gen", "edit"),
     [

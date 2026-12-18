@@ -11,11 +11,12 @@ holds no owner data, no database credentials and no route off the box. The relat
 the one `docs/archive/JCODE_PLAN.md` settled — JBrain *fronts* a sandbox rather than
 *embodying* one — and the same one the api has with `htmlrender` and ComfyUI.
 
-**One property callers must not undo: never send owner content.** The sandbox is a
-calculator for numbers the model already has in front of it, not somewhere to paste a note
-body, a lab result, a location fix or an email. It has no way to fetch anything itself, so
-the only way owner data reaches it is if a caller puts it there — which is why the handler
-(`jbrain.agent.pythontools`) passes the model's snippet and nothing else.
+**One property callers must not undo: never send owner content a handler fetched.** The
+sandbox is a calculator for what the model already has in front of it, not somewhere to
+paste a note body, a lab result, a location fix or an email. It has no way to fetch anything
+itself, so the only way owner data reaches it is if a caller puts it there — which is why the
+handler (`jbrain.agent.pythontools`) passes the model's snippet and, when the model asks, the
+chat's pad: files the model itself wrote, the same text it could have typed into the snippet.
 """
 
 from __future__ import annotations
@@ -31,7 +32,9 @@ log = structlog.get_logger()
 # timeout, sized above the sidecar's own ceiling plus its queue wait, so a slow-but-legal run
 # comes back as the sandbox's own TimeoutError — a message the model can act on — rather than
 # as a transport failure that says nothing about the code.
-_TIMEOUT = httpx.Timeout(90.0)
+# A pad run may wait 30 s for the box to itself, run 60 s, then sweep and read its files
+# back: past that the api would report a run that finished as unreachable.
+_TIMEOUT = httpx.Timeout(120.0)
 
 # Mirrors the sidecar's cap so an oversized snippet fails here, cheaply, with a message the
 # tool can hand the model rather than as a 422 from a container.
@@ -80,6 +83,9 @@ class Ran:
     error: str | None = None
     truncated: bool = False
     duration_ms: int = 0
+    # The files the code made or changed, by name, when the call sent the chat's pad; None
+    # when it sent none, or when a sidecar older than the pad ignored them.
+    files: dict[str, str] | None = None
 
 
 class PySandboxClient:
@@ -93,8 +99,17 @@ class PySandboxClient:
     def configured(self) -> bool:
         return bool(self._base_url)
 
-    async def run(self, code: str, *, timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS) -> Ran:
-        """Execute `code` in the sandbox and return what it produced."""
+    async def run(
+        self,
+        code: str,
+        *,
+        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        files: dict[str, str] | None = None,
+        versions: dict[str, str] | None = None,
+    ) -> Ran:
+        """Execute `code` in the sandbox and return what it produced. `files` (the chat's pad)
+        start in its working folder, and the ones it made or changed come back; `versions` (earlier
+        versions of them, keyed `name@n`) sit read-only under `versions/`."""
         if not self._base_url:
             raise PySandboxError("the Python sandbox is not configured on this instance")
         if not code.strip():
@@ -103,10 +118,14 @@ class PySandboxClient:
             raise PySandboxError(
                 f"that snippet is too long to run ({MAX_CODE_BYTES // 1000}KB limit)"
             )
-        payload = {
+        payload: dict[str, object] = {
             "code": code,
             "timeout_seconds": max(0.1, min(timeout_seconds, MAX_TIMEOUT_SECONDS)),
         }
+        if files is not None:
+            payload["files"] = files
+        if versions:
+            payload["versions"] = versions
         try:
             async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client:
                 response = await client.post(f"{self._base_url}/run", json=payload)
@@ -126,4 +145,11 @@ class PySandboxClient:
             error=body.get("error"),
             truncated=bool(body.get("truncated")),
             duration_ms=int(body.get("duration_ms") or 0),
+            files=_files(body.get("files")),
         )
+
+
+def _files(raw: object) -> dict[str, str] | None:
+    if not isinstance(raw, dict):
+        return None
+    return {str(k): v for k, v in raw.items() if isinstance(v, str)}

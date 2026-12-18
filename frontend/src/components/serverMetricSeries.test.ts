@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MetricPoint } from "../api/client";
-import { serverMetricSeries } from "./serverMetricSeries";
+import { bucketWidth, serverMetricSeries } from "./serverMetricSeries";
 
 function point(over: Partial<MetricPoint> = {}): MetricPoint {
   return {
@@ -62,5 +62,13 @@ describe("serverMetricSeries", () => {
     const disk = series.find((s) => s.label === "Disk I/O");
     const write = disk?.lines.find((l) => l.label === "write");
     expect(write?.values[0]).toBeNull();
+  });
+});
+
+describe("bucketWidth", () => {
+  it("names a bucket in seconds, minutes or hours", () => {
+    expect(bucketWidth(5)).toBe("5 s");
+    expect(bucketWidth(240)).toBe("4 min");
+    expect(bucketWidth(7200)).toBe("2 h");
   });
 });

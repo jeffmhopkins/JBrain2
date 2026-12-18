@@ -640,13 +640,16 @@ class GeneralKnowledgeEvent(BaseModel):
 
 
 class LoopStoppedEvent(BaseModel):
-    """The router stopped a round that was repeating itself (`llm/repetition.py`). With
-    `retrying` the loop runs the round again once, with a note to the model (its looped
+    """The router stopped a round that was repeating itself (`llm/repetition.py`), or, with
+    `cause` `cut_off`, the output cap cut a round off inside a tool call's arguments. With
+    `retrying` the loop runs the round again once, with a note to the model (its stopped
     answer text, if any, has already moved to the thinking trace); without it the turn ends
-    as `repetition`, the second loop in one turn. Either way the PWA tells the owner."""
+    (as `repetition` for a second loop, as an error for a second cut). Either way the PWA
+    tells the owner."""
 
     type: Literal["loop_stopped"] = "loop_stopped"
     retrying: bool
+    cause: Literal["repetition", "cut_off"] = "repetition"
 
 
 class HistoryCompactedEvent(BaseModel):
@@ -656,6 +659,14 @@ class HistoryCompactedEvent(BaseModel):
     that wait "Compacting a long chat" instead of "Reading your prompt". Ephemeral."""
 
     type: Literal["history_compacted"] = "history_compacted"
+
+
+class SessionTitledEvent(BaseModel):
+    """The server named this unnamed chat from its first message (agent/chat_title.py), so
+    the PWA re-reads its chat list and shows the title before the turn settles. Ephemeral."""
+
+    type: Literal["session_titled"] = "session_titled"
+    title: str
 
 
 ChatEvent = Annotated[
@@ -681,6 +692,7 @@ ChatEvent = Annotated[
     | VerdictEvent
     | GeneralKnowledgeEvent
     | HistoryCompactedEvent
+    | SessionTitledEvent
     | LoopStoppedEvent,
     Field(discriminator="type"),
 ]

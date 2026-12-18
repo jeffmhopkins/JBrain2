@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<title>Three engines · C — one Engine row + Sheet</title>
+<meta name="claude:search" content="A clickable phone mock of an engine settings page with one engine row whose Change button opens a sheet of three engine choices, pool sizes and a K/V cache type with a memory bar. A scenario panel drives a switch, a rollback and a nightly guard.">
+<style>
+:root{--bg:#0E0F11;--surface:#17181B;--surface-2:#1E2024;--border:#26282C;--text:#E6E7E9;--text-2:#9A9DA3;--text-3:#5C5F66;
+--steel:#7FA7C9;--green:#8FBC9A;--amber:#C9A36A;--rose:#CF8A8F;--violet:#A493C9;
+--steel-tint:rgba(127,167,201,.13);--green-tint:rgba(143,188,154,.13);--amber-tint:rgba(201,163,106,.13);--rose-tint:rgba(207,138,143,.13);
+--steel-text:var(--steel);--ok-text:var(--green);--warn-text:var(--amber);--danger-text:var(--rose);
+--r-input:12px;--r-card:16px;--fs-micro:12px;--fs-secondary:14px;--fs-body:16px;--fs-title:18px;--fs-screen:22px;
+--font-mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
+font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;}
+[data-theme="light"]{color-scheme:light;--bg:#F7F7F5;--surface:#FFFFFF;--surface-2:#F0F0EE;--border:#E2E2DF;--text:#1A1B1E;--text-2:#5C5F66;--text-3:#9A9DA3;
+--steel-text:color-mix(in srgb,var(--steel) 50%,#1A1B1E);--ok-text:color-mix(in srgb,var(--green) 50%,#1A1B1E);
+--warn-text:color-mix(in srgb,var(--amber) 50%,#1A1B1E);--danger-text:color-mix(in srgb,var(--rose) 50%,#1A1B1E);}
+[data-theme="dark"]{color-scheme:dark}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:#000;color:var(--text);display:flex;flex-direction:column;align-items:center;gap:12px;padding:18px 0 40px;min-height:100vh;line-height:1.4}
+[data-theme="light"] body{background:#DADAD6}
+button{font:inherit;color:inherit}
+svg{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+
+/* reviewer chrome */
+.caption{max-width:390px;padding:0 16px;color:var(--text-2);font-size:13px;line-height:1.55}
+.caption b{color:var(--text);font-weight:500}
+.caption .tag{display:inline-block;background:var(--steel-tint);color:var(--steel-text);font-size:11px;padding:2px 8px;border-radius:999px;margin-bottom:6px}
+.toggle{display:inline-flex;background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:3px;margin-left:8px;vertical-align:middle}
+.toggle button{appearance:none;border:none;background:none;color:var(--text-2);font-size:11px;padding:4px 11px;border-radius:999px;cursor:pointer}
+.toggle button[aria-pressed="true"]{background:var(--steel-tint);color:var(--steel-text);font-weight:600}
+.sim{max-width:390px;width:100%;padding:10px 12px;background:var(--surface);border:1px dashed var(--border);border-radius:14px;display:flex;flex-direction:column;gap:8px}
+.sim .srow{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.sim .sl{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);width:58px;flex:none}
+.sim button{appearance:none;border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);font-size:11.5px;padding:5px 10px;border-radius:999px;cursor:pointer}
+.sim button[aria-pressed="true"]{background:var(--steel-tint);border-color:transparent;color:var(--steel-text);font-weight:600}
+.sim button.fail[aria-pressed="true"]{background:var(--rose-tint);color:var(--danger-text)}
+.sim button.warn[aria-pressed="true"]{background:var(--amber-tint);color:var(--warn-text)}
+
+/* phone */
+.phone{width:390px;height:820px;background:var(--bg);border:1px solid #2a2c30;border-radius:34px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+[data-theme="light"] .phone{border-color:#C9C9C4}
+@media (max-width:430px){body{padding-top:12px}.phone{width:100%;height:100dvh;border-radius:0;border-left:0;border-right:0}}
+.bar{height:56px;display:flex;align-items:center;gap:6px;padding:0 14px 0 4px;border-bottom:1px solid var(--border);flex:none}
+.bar .back{width:44px;height:44px;display:flex;align-items:center;justify-content:center;color:var(--text-2)}
+.bar .ttl{font-size:var(--fs-screen);font-weight:500}
+.gb{display:flex;align-items:center;gap:9px;padding:0 4px 0 14px;min-height:44px;font-size:13px;border-bottom:1px solid var(--border);flex:none}
+.gb .d{width:8px;height:8px;border-radius:999px;background:currentColor;flex:none}
+.gb .gt{flex:1;min-width:0;color:var(--text);padding:7px 0}
+.gb .gt span{color:var(--text-2)}
+.gb .gx{appearance:none;border:none;background:none;color:var(--text-2);width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.gb.amber{background:var(--amber-tint);color:var(--amber)} .gb.rose{background:var(--rose-tint);color:var(--rose)}
+.body{flex:1;overflow-y:auto;padding:12px 14px 28px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:4px 14px}
+.row{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--border)}
+.row:last-child{border-bottom:none}
+.k{width:72px;flex:none;color:var(--text-2);font-size:var(--fs-secondary);padding-top:1px}
+.v{flex:1;min-width:0;font-size:var(--fs-body);font-variant-numeric:tabular-nums}
+.v small{display:block;color:var(--text-2);font-size:var(--fs-micro);margin-top:2px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:999px;background:var(--green);margin-right:7px;vertical-align:1px;flex:none}
+.dot.warn{background:var(--amber)} .dot.off{background:var(--text-3)} .dot.err{background:var(--rose)}
+.dot.hollow{background:none;border:1.5px solid var(--text-3)}
+.dot.live{animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+.link{appearance:none;background:none;border:none;color:var(--steel-text);font-size:var(--fs-secondary);font-weight:600;cursor:pointer;min-height:44px;padding:0 4px;margin:-12px 0}
+.link:disabled{color:var(--text-3);cursor:not-allowed}
+.link.inl{margin:0;min-height:44px;display:inline-flex;align-items:center;padding:0}
+.meter{height:6px;border-radius:999px;background:var(--surface-2);margin-top:6px;overflow:hidden;position:relative}
+.meter i{display:block;height:100%;background:var(--steel);border-radius:999px;transition:width .18s ease-out}
+.chk{display:inline-flex;align-items:center;gap:3px;font-size:var(--fs-micro);color:var(--text-2);margin-right:8px}
+.chk svg{color:var(--green)} .chk.no{color:var(--text-3)}
+.section-h{font-size:var(--fs-micro);letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);margin:4px 2px 0}
+.hidden{display:none!important}
+
+/* inline confirm / progress / notices (engine-switch A register) */
+.confirm{border:1px solid var(--border);background:var(--surface-2);border-radius:var(--r-input);padding:12px}
+.confirm .ct{font-size:15px;font-weight:500;margin-bottom:5px}
+.confirm p{font-size:13px;color:var(--text-2);line-height:1.5}
+.confirm p b{color:var(--text);font-weight:500}
+.guard{margin-top:10px;background:var(--amber-tint);border-radius:10px;padding:9px 10px;font-size:13px;color:var(--text)}
+.guard label{display:flex;gap:9px;align-items:center;min-height:44px;margin-top:2px;cursor:pointer;color:var(--text)}
+.guard input{width:18px;height:18px;accent-color:var(--rose)}
+.acts{display:flex;gap:8px;margin-top:12px}
+.acts .btn{flex:1}
+.btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid transparent;font-size:14px;font-weight:500;cursor:pointer}
+.btn.primary{background:var(--steel-tint);color:var(--steel-text)}
+.btn.secondary{background:var(--surface-2);border-color:var(--border);color:var(--text)}
+.btn.danger{background:var(--rose-tint);color:var(--danger-text)}
+.btn.ghost{background:none;color:var(--text-2)}
+.btn:disabled{background:var(--surface-2);border-color:var(--border);color:var(--text-3);cursor:not-allowed}
+.prog{border:1px solid var(--border);border-radius:var(--r-input);padding:11px 12px;background:var(--surface)}
+.prog .ph{display:flex;align-items:center;gap:8px;font-size:14px}
+.prog .ph b{font-weight:500}
+.prog .ph .el{margin-left:auto;font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums}
+.prog .pd{font-size:12.5px;color:var(--text-2);margin:3px 0 10px 16px}
+.steps{list-style:none;display:flex;flex-direction:column;gap:2px}
+.steps li{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-3);min-height:24px}
+.steps li .si{width:16px;display:flex;justify-content:center}
+.steps li .sd{margin-left:auto;font-size:11.5px;font-variant-numeric:tabular-nums}
+.steps li.done{color:var(--text-2)} .steps li.done .si{color:var(--green)}
+.steps li.run{color:var(--text)} .steps li.fail{color:var(--danger-text)} .steps li.fail .si{color:var(--rose)}
+.steps li.rbh{color:var(--warn-text);font-size:11px;letter-spacing:.06em;text-transform:uppercase;margin-top:6px}
+.notice{border-radius:var(--r-input);padding:11px 12px;font-size:13px;line-height:1.45;display:flex;gap:10px;align-items:flex-start}
+.notice .nt{flex:1;min-width:0;color:var(--text)} .notice .nt span{color:var(--text-2)}
+.notice.ok{background:var(--green-tint)} .notice.ok svg{color:var(--green)}
+.notice.err{background:var(--rose-tint)} .notice.err svg{color:var(--rose)}
+.notice.off{background:var(--surface-2);border:1px solid var(--border)} .notice.off svg{color:var(--text-2)}
+.notice .acts{margin-top:9px}
+
+/* sheet */
+.scrim{position:absolute;inset:0;background:rgba(14,15,17,.6);display:flex;align-items:flex-end;z-index:20}
+.sheet{background:var(--surface);border-top:1px solid var(--border);border-radius:20px 20px 0 0;width:100%;max-height:92%;overflow-y:auto;padding:10px 16px 22px;display:flex;flex-direction:column;gap:10px}
+.grab{width:36px;height:4px;border-radius:2px;background:var(--border);align-self:center;margin-bottom:6px;flex:none}
+.sheet h3{font-size:var(--fs-title);font-weight:500}
+.sheet .sub{color:var(--text-2);font-size:var(--fs-secondary)}
+.opt{border:1px solid var(--border);border-radius:var(--r-input)}
+.opt.sel{border-color:var(--steel);background:var(--steel-tint)}
+.opt label{display:flex;gap:12px;align-items:flex-start;padding:12px;cursor:pointer;min-height:56px}
+.opt input[type=radio]{margin-top:4px;width:18px;height:18px;accent-color:var(--steel);flex:none}
+.opt .on{font-size:var(--fs-body);font-weight:500}
+.opt small{display:block;color:var(--text-2);font-size:var(--fs-micro);margin-top:3px;font-variant-numeric:tabular-nums}
+.opt.dis label{cursor:not-allowed}
+.opt .gb2{display:flex;align-items:center;gap:8px;margin-top:6px}
+.chip{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;background:var(--surface-2);color:var(--text-2);margin-left:6px;vertical-align:2px;font-weight:500}
+.chip.serve{background:var(--green-tint);color:var(--ok-text)}
+.chip.new{background:var(--amber-tint);color:var(--warn-text)}
+.more{padding:0 12px 12px 42px;display:flex;flex-direction:column;gap:8px}
+.seg{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.seg .pl{color:var(--text-2);font-size:var(--fs-micro);width:66px}
+.seg button{appearance:none;border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);border-radius:999px;min-height:44px;min-width:56px;padding:0 12px;font-size:var(--fs-micro);cursor:pointer;font-variant-numeric:tabular-nums}
+.seg button[aria-pressed="true"]{background:var(--steel-tint);border-color:transparent;color:var(--steel-text);font-weight:600}
+.mem{font-size:var(--fs-micro);color:var(--text-2);font-variant-numeric:tabular-nums}
+.mem b{color:var(--text);font-weight:500}
+.mbar{height:10px;border-radius:999px;background:var(--surface-2);border:1px solid var(--border);position:relative;overflow:hidden;margin:5px 0 4px}
+.mbar i{position:absolute;left:0;top:0;bottom:0;background:var(--steel);transition:width .18s ease-out}
+.mbar i.warn{background:var(--amber)}
+.mbar .floor{position:absolute;top:0;bottom:0;right:0;background:repeating-linear-gradient(135deg,var(--border) 0 3px,transparent 3px 6px)}
+.speed{border-top:1px solid var(--border);padding-top:10px;font-size:var(--fs-micro);color:var(--text-2);font-variant-numeric:tabular-nums}
+.speed .sr{display:grid;grid-template-columns:54px 1fr 1fr;gap:6px;align-items:center;margin-top:4px}
+.speed .sr b{color:var(--text);font-weight:500}
+.speed .hb{height:6px;border-radius:999px;background:var(--surface-2);overflow:hidden}
+.speed .hb i{display:block;height:100%;background:var(--steel)}
+.sheet .acts{margin-top:2px}
+#toast{position:absolute;left:14px;right:14px;bottom:18px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:12px 14px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:30}
+#toast.show{opacity:1}
+</style></head><body>
+<div class="caption"><span class="tag">Three engines · C — one Engine row + Sheet</span>
+<span class="toggle" role="group" aria-label="theme"><button id="t-dark" aria-pressed="true" onclick="setTheme('dark')">dark</button><button id="t-light" aria-pressed="false" onclick="setTheme('light')">light</button></span><br/>
+The Engine page keeps today's quiet label rows. One of them, <b>Engine</b>, now names the engine <i>and</i> what it serves (<b>Pooled · Qwen4 Q4 + Q8 engram · 2M</b>) beside a <b>Change</b> link. Change opens one Sheet: the three engines as radios, each with its model and loaded GB, and a <b>Pooled vs Gufo</b> speed line under them. Picking Gufo shows its pool and <b>q8_0 | f16</b> K/V choice in the Sheet, with a live memory bar against the box's 108 GB. <b>Continue</b> only closes the Sheet and arms the page's inline confirm: nothing runs from the Sheet. Timings in the mock are about 12× faster than real.</div>
+<div class="sim" id="sim" aria-label="Mock scenario controls"></div>
+<div class="phone">
+ <div class="bar"><span class="back" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></span><span class="ttl">Engine</span></div>
+ <div id="banner"></div>
+ <div class="body" id="screen"></div>
+ <div id="sheetHost"></div>
+ <div id="toast" role="status"></div>
+</div>
+<script>
+// Footprints are the backend's own pricing (GB loaded). The box: 128 GB unified, ~108 GB usable GTT, 6 GB host floor.
+const USABLE=108, FLOOR=6;
+const GUFO_GB={'1M':{q8_0:40.3,f16:50.6},'1.5M':{q8_0:46.5,f16:61.9},'2M':{q8_0:52.7,f16:73.3}};
+const ENG={
+ standard:{name:'Standard',model:'gpt-oss-120b',line:'llama-server · gpt-oss-120b +2 more',gb:81.9,dec:'38.2',pre:'—',
+   checks:['text','image','tool'],load:'about 4 min'},
+ pooled:{name:'Pooled',model:'Qwen4 Q4 + Q8 engram',line:'Flash engine · Qwen4 35B-A3B Q4 + Q8 engram · 14 slots',gb:62.3,dec:'58',pre:'900',
+   checks:['text','image','video','tool'],load:'about 2 min'},
+ gufo:{name:'Gufo',model:'Qwen4 Q4 + Q8 engram',line:'C++/HIP · Qwen4 35B-A3B Q4 + Q8 engram · 14 sessions · images, no video',dec:'125',pre:'3,400',
+   checks:['text','image','tool'],load:'about 1 min'},
+};
+const FAIL_REASON='tool-call check — Gufo answered with a reply the JSON schema rejected (missing "arguments")';
+const GUARD_TEXT='Nightly window, 02:00–05:00 — the wiki rebuild and 2 queued ingests use the local engine now. They may fail while it is paused.';
+
+const S={theme:'dark',serving:'pooled',pool:'2M',kv:'q8_0',gufoLoaded:true,installed:true,guard:false,failNext:false,
+ sheet:null, armed:null, tick:false, phase:'idle', stages:[], si:0, from:null, target:null, rolled:false,
+ result:null, banner:null, clock:14*3600+20*60+5, since:'06:02', unloadNote:null, scen:'idle-pooled'};
+const pad=n=>String(n).padStart(2,'0');
+const hms=s=>`${pad(Math.floor(s/3600)%24)}:${pad(Math.floor(s/60)%60)}:${pad(Math.floor(s)%60)}`;
+const hm=s=>hms(s).slice(0,5);
+const gbOf=(e,pool,kv)=>e==='gufo'?GUFO_GB[pool||S.pool][kv||S.kv]:ENG[e].gb;
+const I={
+ check:'<svg width="14" height="14" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+ x:'<svg width="14" height="14" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+ undo:'<svg width="16" height="16" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
+ ok:'<svg width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></svg>',
+ dl:'<svg width="16" height="16" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
+ info:'<svg width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>',
+};
+const switching=()=>S.phase==='switching';
+
+// ---------- scenario panel ----------
+const SCEN=[
+ ['idle-pooled','Idle on Pooled'],['idle-gufo','Idle on Gufo'],['switch','Switch Pooled → Gufo'],
+ ['fail','Smoke fails → rollback'],['noinstall','Gufo not installed'],['kv','Gufo K/V → f16'],['pool','Gufo pool → 1.5M'],
+];
+function renderSim(){
+ document.getElementById('sim').innerHTML=
+  `<div class="srow"><span class="sl">State</span>${SCEN.map(([k,l])=>`<button aria-pressed="${S.scen===k}" onclick="scen('${k}')">${l}</button>`).join('')}</div>
+   <div class="srow"><span class="sl">Server</span><button class="warn" aria-pressed="${S.guard}" onclick="S.guard=!S.guard;S.tick=false;render()">Nightly guard</button>
+   <button class="fail" aria-pressed="${S.failNext}" onclick="S.failNext=!S.failNext;render()">Fail next smoke</button></div>`;
+}
+function reset(){clearInterval(timer);Object.assign(S,{sheet:null,armed:null,tick:false,phase:'idle',stages:[],result:null,banner:null,unloadNote:null,rolled:false});}
+function scen(k){
+ reset();S.scen=k;S.failNext=false;S.installed=true;S.pool='2M';S.kv='q8_0';S.gufoLoaded=true;
+ if(k==='idle-pooled'){S.serving='pooled';S.since='06:02'}
+ if(k==='idle-gufo'){S.serving='gufo';S.since='14:12'}
+ if(k==='switch'){S.serving='pooled';openSheet();S.sheet.eng='gufo'}
+ if(k==='fail'){S.serving='pooled';S.failNext=true;openSheet();S.sheet.eng='gufo'}
+ if(k==='noinstall'){S.serving='pooled';S.installed=false;openSheet()}
+ if(k==='kv'){S.serving='gufo';S.since='14:12';openSheet();S.sheet.kv='f16'}
+ if(k==='pool'){S.serving='gufo';S.since='14:12';openSheet();S.sheet.pool='1.5M'}
+ render();
+}
+function setTheme(t){S.theme=t;document.documentElement.dataset.theme=t;
+ document.getElementById('t-dark').setAttribute('aria-pressed',t==='dark');document.getElementById('t-light').setAttribute('aria-pressed',t==='light');}
+
+// ---------- the page ----------
+function engineRow(){
+ if(switching()){const t=S.rolled?S.from:S.target;
+  return `<div class="row"><span class="k">Engine</span><div class="v"><span class="dot warn live"></span>${S.rolled?'Rolling back to ':'Switching to '}${ENG[t].name}<small>${ENG[S.from].name} → ${ENG[S.target].name} · local AI paused</small></div><button class="link" disabled>Change</button></div>`;}
+ const e=S.serving, g=e==='gufo';
+ const what=e==='standard'?'gpt-oss-120b':`${ENG[e].model} · ${g?S.pool:'2M'}${g?' · '+S.kv:''}`;
+ const sub=g&&!S.gufoLoaded?'unloaded — loads on its next call':`serving since ${S.since}`;
+ return `<div class="row"><span class="k">Engine</span><div class="v"><span class="dot ${g&&!S.gufoLoaded?'off':''}"></span>${ENG[e].name} · ${what}<small>${sub}</small></div><button class="link" onclick="openSheet()" aria-haspopup="dialog">Change</button></div>`;
+}
+function readouts(){
+ if(switching())return `<div class="row"><span class="k">Memory</span><div class="v">— <small>reads again once an engine is up</small></div></div>
+  <div class="row"><span class="k">Speed</span><div class="v">—</div></div>`;
+ const e=S.serving,g=e==='gufo',gb=gbOf(e);
+ if(g&&!S.gufoLoaded)return `<div class="row"><span class="k">Memory</span><div class="v">0 GB loaded<small>${gb.toFixed(1)} GB once it loads at ${S.pool} · ${S.kv}</small><div class="meter"><i style="width:0"></i></div></div></div>
+  <div class="row"><span class="k">Speed</span><div class="v">—<small>no call since the unload</small></div></div>`;
+ const free=(USABLE-gb).toFixed(1);
+ return `<div class="row"><span class="k">Memory</span><div class="v">${gb.toFixed(1)} GB of ${USABLE} GB GTT<small>${free} GB headroom · ${FLOOR} GB host floor kept</small><div class="meter"><i style="width:${gb/USABLE*100}%"></i></div></div></div>
+ <div class="row"><span class="k">Speed</span><div class="v">${ENG[e].dec} tok/s write<small>${ENG[e].pre==='—'?'prefill —':ENG[e].pre+' tok/s prompt read'} · last 15 min</small></div></div>
+ <div class="row"><span class="k">Smoke</span><div class="v" style="font-size:var(--fs-secondary)">passed ${S.since}<small>${['text','image','video','tool'].map(c=>ENG[e].checks.includes(c)?`<span class="chk">${I.check}${c}</span>`:`<span class="chk no">no ${c}</span>`).join('')}</small></div></div>`;
+}
+function confirmPanel(){
+ const a=S.armed; let title,body,verb;
+ if(a.kind==='switch'){
+  const to=a.eng,from=S.serving,tgb=gbOf(to,a.pool,a.kv);
+  title=`Switch to ${ENG[to].name}?`;
+  body=`Local AI pauses for <b>${ENG[to].load}</b>: calls in flight finish first (up to 90 s), ${ENG[from].name} stops, ${ENG[to].name} starts and loads ${to==='gufo'?`Qwen4 Q4 + Q8 engram with a <b>${a.pool}</b> pool and <b>${a.kv}</b> K/V (${tgb.toFixed(1)} GB)`:`${ENG[to].model} (${tgb.toFixed(1)} GB)`}, then a smoke test runs. ${to==='gufo'?'Gufo takes images but not video, so video calls are refused while it serves. ':''}If the smoke test fails, ${ENG[from].name} comes back by itself.`;
+  verb='Switch';
+ }else{
+  const parts=[];if(a.kv!==S.kv)parts.push(`K/V to <b>${a.kv}</b>`);if(a.pool!==S.pool)parts.push(`pool to <b>${a.pool}</b>`);
+  const was=gbOf('gufo'),now=gbOf('gufo',a.pool,a.kv);
+  title=a.pool!==S.pool&&a.kv===S.kv?`Resize Gufo's pool to ${a.pool}?`:`Change Gufo's K/V cache to ${a.kv}?`;
+  body=`Sets ${parts.join(' and ')}. Gufo <b>unloads now</b> and reloads on its next call, which waits about 40 s for it. Open sessions start over with an empty cache. Memory goes from ${was.toFixed(1)} to <b>${now.toFixed(1)} GB</b>.`;
+  verb=a.pool!==S.pool&&a.kv===S.kv?'Resize it':'Change it';
+ }
+ const guard=S.guard?`<div class="guard">${GUARD_TEXT}<label><input type="checkbox" ${S.tick?'checked':''} onchange="S.tick=this.checked;render()"/> I understand — nightly jobs may fail</label></div>`:'';
+ const btn=S.guard?`<button class="btn danger" ${S.tick?'':'disabled'} onclick="go()">${verb} anyway</button>`:`<button class="btn primary" onclick="go()">${verb}</button>`;
+ return `<div class="confirm" role="group" aria-label="Confirm"><div class="ct">${title}</div><p>${body}</p>${guard}
+  <div class="acts"><button class="btn secondary" onclick="S.armed=null;S.tick=false;render()">Cancel</button>${btn}</div></div>`;
+}
+function stepIcon(s){return s.status==='done'?I.check:s.status==='fail'?I.x:s.status==='run'?'<span class="dot warn live" style="margin:0"></span>':'<span class="dot hollow" style="margin:0"></span>';}
+function progress(){
+ const st=S.stages[S.si],fwd=S.stages.filter(s=>!s.rb),rb=S.stages.filter(s=>s.rb);
+ const n=(st.rb?rb:fwd).indexOf(st)+1,tot=(st.rb?rb:fwd).length;
+ let rows='';S.stages.forEach((s,i)=>{
+  if(s.rb&&!S.stages[i-1].rb)rows+=`<li class="rbh">${I.undo} Rolling back to ${ENG[S.from].name}</li>`;
+  rows+=`<li class="${s.status}"><span class="si">${stepIcon(s)}</span>${s.label}<span class="sd">${s.at?hms(s.at):''}</span></li>`;});
+ return `<div class="prog" aria-live="polite"><div class="ph"><span class="dot warn live"></span><b>${st.rb?'Rollback':'Step'} ${n} of ${tot} · ${st.label}</b><span class="el">${hms(S.clock)}</span></div>
+  <div class="pd">${st.detail}</div><ol class="steps">${rows}</ol>
+  ${st.k==='drain'?`<button class="btn ghost" style="width:100%;margin-top:8px" onclick="cancelSwitch()">Cancel — nothing has stopped yet</button>`:''}</div>`;
+}
+function resultNotice(){
+ const r=S.result;if(!r||switching())return'';
+ if(r.kind==='ok')return `<div class="notice ok">${I.ok}<div class="nt">${ENG[r.target].name} is serving <span>— smoke test passed (${ENG[r.target].checks.join(' · ')}), switched at ${r.at}.</span></div></div>`;
+ if(r.kind==='cancel')return `<div class="notice off">${I.info}<div class="nt">Switch canceled <span>— ${ENG[S.serving].name} still serving; nothing was stopped.</span></div></div>`;
+ if(r.kind==='unload')return `<div class="notice off">${I.info}<div class="nt">Gufo unloaded at ${r.at} <span>— it reloads at ${S.pool} · ${S.kv} on its next call.</span></div></div>`;
+ return `<div class="notice err">${I.undo}<div class="nt">Switch to ${ENG[r.target].name} failed at the smoke test — <b>rolled back</b>; ${ENG[r.back].name} is serving again.
+  <span style="display:block;margin-top:4px">Reason: ${r.reason}.</span>
+  <div class="acts"><button class="btn secondary" onclick="openSheet('${r.target}')">Try again</button><button class="btn ghost" onclick="toast('Log copied')">Copy log</button></div></div></div>`;
+}
+function render(){
+ renderSim();
+ const b=document.getElementById('banner');
+ b.innerHTML=switching()?`<div class="gb amber"><span class="d dot live" style="margin:0"></span><div class="gt">${S.rolled?'Rolling back':'Switching engine'} <span>· ${S.stages[S.si].label.toLowerCase()} · local AI paused</span></div></div>`
+  :S.banner?`<div class="gb rose"><span class="d"></span><div class="gt">${ENG[S.banner.target].name} failed its smoke test <span>· rolled back to ${ENG[S.banner.back].name}</span></div><button class="gx" aria-label="Dismiss" onclick="S.banner=null;render()">${I.x}</button></div>`:'';
+ document.getElementById('screen').innerHTML=
+  `<div class="card">${engineRow()}${readouts()}</div>
+   ${S.armed&&!switching()?confirmPanel():''}${switching()?progress():''}${resultNotice()}
+   <p class="section-h">Prompt cache</p>
+   <div class="card"><div class="row"><span class="k">On disk</span><div class="v">Keep chats on disk<small>18.2 of 40 GB</small></div></div></div>`;
+ renderSheet();
+}
+
+// ---------- the sheet ----------
+function openSheet(eng){if(switching())return;S.armed=null;S.tick=false;
+ S.sheet={eng:eng||S.serving,pool:S.pool,kv:S.kv};if(!S.installed&&S.sheet.eng==='gufo')S.sheet.eng=S.serving;render();
+ setTimeout(()=>{const el=document.querySelector('.sheet input[type=radio]:checked');el&&el.focus()},0);}
+function closeSheet(){S.sheet=null;render()}
+function pick(e){S.sheet.eng=e;render();setTimeout(()=>{const el=document.getElementById('r-'+e);el&&el.focus()},0);}
+function sheetChange(){const s=S.sheet;
+ if(s.eng!==S.serving)return{kind:'switch',eng:s.eng,pool:s.pool,kv:s.kv};
+ if(s.eng==='gufo'&&(s.pool!==S.pool||s.kv!==S.kv))return{kind:'gufo',pool:s.pool,kv:s.kv};
+ return null;}
+function optHTML(e){
+ const s=S.sheet,sel=s.eng===e,serving=S.serving===e,dis=e==='gufo'&&!S.installed;
+ const gb=e==='gufo'?`${gbOf('gufo',s.pool,s.kv).toFixed(1)} GB at ${s.pool} · ${s.kv}`:`${ENG[e].gb.toFixed(1)} GB loaded`;
+ const chip=serving?'<span class="chip serve">serving</span>':e==='gufo'?'<span class="chip new">new</span>':'';
+ let more='';
+ if(dis)more=`<div class="more"><div class="mem">Not installed — about 12 GB of its own; it reuses Pooled's Qwen4 q8e files.</div>
+   <button class="link inl" onclick="toast('Opens Ops → On-box models → Gufo · Install')">${I.dl}&nbsp;Install in On-box models</button></div>`;
+ else if(e==='gufo'&&sel){
+  const g=gbOf('gufo',s.pool,s.kv),left=USABLE-FLOOR-g,warn=g>70;
+  more=`<div class="more">
+   <div class="seg" role="group" aria-label="Gufo pool"><span class="pl">Pool</span>${['1M','1.5M','2M'].map(p=>`<button aria-pressed="${s.pool===p}" onclick="S.sheet.pool='${p}';render()">${p}</button>`).join('')}</div>
+   <div class="seg" role="group" aria-label="Gufo K/V cache"><span class="pl">K/V cache</span>${['q8_0','f16'].map(k=>`<button aria-pressed="${s.kv===k}" onclick="S.sheet.kv='${k}';render()">${k}${k==='q8_0'?' · default':''}</button>`).join('')}</div>
+   <div><div class="mem">Loaded <b>${g.toFixed(1)} GB</b> of ${USABLE} GB usable · ${left.toFixed(1)} GB left over the ${FLOOR} GB host floor</div>
+    <div class="mbar" role="img" aria-label="${g.toFixed(1)} of ${USABLE} GB"><i class="${warn?'warn':''}" style="width:${g/USABLE*100}%"></i><span class="floor" style="width:${FLOOR/USABLE*100}%"></span></div>
+    <div class="mem">${s.kv==='f16'?'f16 keeps K/V exact; it costs '+(g-GUFO_GB[s.pool].q8_0).toFixed(1)+' GB more than q8_0 at '+s.pool+'.':'q8_0 halves K/V memory; f16 would be '+GUFO_GB[s.pool].f16.toFixed(1)+' GB.'}${serving?' Changing either unloads Gufo now.':''}</div></div>
+  </div>`;}
+ return `<div class="opt ${sel?'sel':''} ${dis?'dis':''}"><label for="r-${e}"><input type="radio" name="eng" id="r-${e}" ${sel?'checked':''} ${dis?'disabled':''} onchange="pick('${e}')"/>
+  <span><span class="on">${ENG[e].name}</span>${chip}<small>${ENG[e].line}</small><small>${dis?'not installed':gb}</small></span></label>${more}</div>`;
+}
+function renderSheet(){
+ const host=document.getElementById('sheetHost');
+ if(!S.sheet){host.innerHTML='';return;}
+ const ch=sheetChange();
+ const label=!ch?'Nothing changed':'Continue';
+ host.innerHTML=`<div class="scrim" onclick="if(event.target===this)closeSheet()"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sh-t">
+  <div class="grab"></div><h3 id="sh-t">Local engine</h3>
+  <p class="sub">One engine runs at a time. Picking one here changes nothing yet — you confirm on the page.</p>
+  <div role="radiogroup" aria-labelledby="sh-t" style="display:flex;flex-direction:column;gap:8px">${optHTML('standard')}${optHTML('pooled')}${optHTML('gufo')}</div>
+  <div class="speed"><div>Pooled vs Gufo, same Qwen4 weights — Gufo reads prompts ~3.5× faster and writes ~2× faster; Pooled also takes video.</div>
+   <div class="sr"><span>read</span><span><b>900</b> Pooled<div class="hb"><i style="width:26%"></i></div></span><span><b>3,400</b> Gufo<div class="hb"><i style="width:100%"></i></div></span></div>
+   <div class="sr"><span>write</span><span><b>58</b> Pooled<div class="hb"><i style="width:46%"></i></div></span><span><b>125</b> Gufo<div class="hb"><i style="width:100%"></i></div></span></div>
+   <div style="margin-top:4px;color:var(--text-3)">tok/s · one user · Gufo benchmark on this chip</div></div>
+  <div class="acts"><button class="btn ghost" onclick="closeSheet()">Cancel</button><button class="btn primary" ${ch?'':'disabled'} onclick="cont()">${label}</button></div>
+ </div></div>`;
+}
+function cont(){const ch=sheetChange();S.sheet=null;S.armed=ch;S.tick=false;S.result=null;render();}
+
+// ---------- the switch ----------
+let timer=null;
+function plan(from,to,a){const mdl=to==='gufo'?`Qwen4 q8e · ${a.pool} · ${a.kv}`:ENG[to].model;
+ return [{k:'drain',label:'Drain',detail:'2 calls in flight finishing · new calls wait',ms:2200},
+  {k:'stop',label:`Stop ${ENG[from].name}`,detail:`${gbOf(from).toFixed(1)} GB freeing`,ms:1400},
+  {k:'start',label:`Start ${ENG[to].name}`,detail:'container up · waiting for /health',ms:1400},
+  {k:'load',label:`Load ${mdl}`,detail:`${gbOf(to,a.pool,a.kv).toFixed(1)} GB into GTT`,ms:2600},
+  {k:'smoke',label:'Smoke test',detail:ENG[to].checks.join(' · '),ms:2000}].map(s=>({...s,status:'pending'}));}
+function go(){
+ const a=S.armed;S.armed=null;S.tick=false;
+ if(a.kind==='gufo'){S.pool=a.pool;S.kv=a.kv;S.gufoLoaded=false;S.result={kind:'unload',at:hm(S.clock)};render();return;}
+ S.phase='switching';S.from=S.serving;S.target=a.eng;S.pending=a;S.rolled=false;S.result=null;S.banner=null;
+ S.stages=plan(S.from,S.target,a);S.si=0;S.stages[0].status='run';S.stages[0].at=S.clock;S.left=S.stages[0].ms;
+ clearInterval(timer);timer=setInterval(step,200);render();
+}
+function step(){
+ S.clock+=2.4;S.left-=200;if(S.left>0){render();return;}
+ const st=S.stages[S.si];
+ if(st.k==='smoke'&&!st.rb&&S.failNext){
+  st.status='fail';S.rolled=true;S.failNext=false;
+  S.stages.push(...[{label:`Stop ${ENG[S.target].name}`,ms:1200},{label:`Start ${ENG[S.from].name}`,ms:1200},{label:`Load ${ENG[S.from].model}`,ms:2000},{k:'smoke',label:'Smoke test',ms:1600}]
+   .map(s=>({...s,rb:true,status:'pending',detail:s.k==='smoke'?ENG[S.from].checks.join(' · '):'restoring the engine that was serving'})));
+ }else st.status='done';
+ S.si++;
+ if(S.si>=S.stages.length){clearInterval(timer);S.phase='idle';
+  if(S.rolled){S.result={kind:'fail',target:S.target,back:S.from,reason:FAIL_REASON};S.banner={target:S.target,back:S.from};}
+  else{S.serving=S.target;S.since=hm(S.clock);if(S.target==='gufo'){S.pool=S.pending.pool;S.kv=S.pending.kv;S.gufoLoaded=true;}S.result={kind:'ok',target:S.target,at:S.since};}
+  render();return;}
+ const n=S.stages[S.si];n.status='run';n.at=S.clock;S.left=n.ms;render();
+}
+function cancelSwitch(){clearInterval(timer);S.phase='idle';S.result={kind:'cancel'};render();}
+function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>el.classList.remove('show'),1800);}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.sheet)closeSheet();});
+setTheme(matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');
+render();
+</script></body></html>

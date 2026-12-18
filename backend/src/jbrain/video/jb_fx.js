@@ -61,8 +61,16 @@
     return ctx;
   }
 
+  // An ignored `dur` ran a 7.5 s Ken Burns for the whole 140 s video (2026-12-17), so a helper
+  // that reads `duration` takes `dur` too. Not the other way: where a helper reads `dur` it can
+  // mean something else (a title's time on screen), and `duration` there stays ignored.
+  var ALIAS = { duration: "dur" };
+
   function opt(o, k, d) {
-    return o && o[k] !== undefined && o[k] !== null ? o[k] : d;
+    if (!o) return d;
+    if (o[k] !== undefined && o[k] !== null) return o[k];
+    var a = ALIAS[k];
+    return a && o[a] !== undefined && o[a] !== null ? o[a] : d;
   }
 
   // ---- audio, real or synthetic
@@ -662,8 +670,30 @@
     return times;
   }
 
+  // The timed element (a shot, a clip) a target sits in, or null: its window is the natural
+  // span for a move on it.
+  function window_(e) {
+    for (var p = e; p && p.getAttribute; p = p.parentNode) {
+      if (p.hasAttribute && p.hasAttribute("data-composition-id")) return null;
+      var st = p.getAttribute("data-start"), du = p.getAttribute("data-duration");
+      if (st !== null && du !== null && st !== "" && du !== "" && isFinite(+st) && isFinite(+du)) {
+        return [+st, +du];
+      }
+    }
+    return null;
+  }
+
   function kenBurns(target, tl, o) {
-    var e = el(target), fr = opt(o, "from", {}), to = opt(o, "to", {}), start = opt(o, "start", 0);
+    var e = el(target), fr = opt(o, "from", {}), to = opt(o, "to", {});
+    // Inside a shot, a drift lasts the shot, not the rest of the video.
+    var win = opt(o, "duration", null) === null ? window_(e) : null;
+    var start = opt(o, "start", win ? win[0] : 0);
+    if (win) o = Object.assign({}, o, { duration: Math.max(1, win[0] + win[1] - start) });
+    // `zoom` is the shorthand pages reach for: the end scale (1.09), or how much it grows (0.09).
+    var zoom = opt(o, "zoom", null);
+    if (zoom !== null && opt(to, "scale", null) === null) {
+      to = Object.assign({}, to, { scale: zoom >= 1 ? zoom : opt(fr, "scale", 1.04) + zoom });
+    }
     var dur = opt(o, "duration", Math.max(1, span(tl) - start));
     return tl.fromTo(e,
       { scale: opt(fr, "scale", 1.04), xPercent: opt(fr, "x", 0), yPercent: opt(fr, "y", 0),
@@ -1097,10 +1127,28 @@
   }
 
   // Each item an element, a selector or {el, start, dur}; missing times come from cutTimes.
+  // `items` may instead be one container (a selector or element) whose children are the shots,
+  // as a data-shots list builds them; `cuts` then times them, by index.
   function shots(items, o, tl) {
-    var list = items.map(function (it) {
-      var given = it && typeof it === "object" && "el" in it;
-      return given ? { el: el(it.el), start: it.start, dur: it.dur } : { el: el(it) };
+    if (!Array.isArray(items)) {
+      var box = el(items);
+      // A selector that misses would otherwise render a silent black video.
+      if (!box || !box.children || !box.children.length) {
+        throw new Error("slides: no shots in " + items);
+      }
+      items = Array.prototype.slice.call(box.children);
+    }
+    var cuts = opt(o, "cuts", []);
+    var list = items.map(function (it, i) {
+      var given = it && typeof it === "object" && "el" in it, c = cuts[i] || {};
+      if (typeof c === "number") c = { start: c };
+      var s = given ? { el: el(it.el), start: it.start, dur: it.dur, cut: it.transition,
+        params: it.params } : { el: el(it) };
+      if (s.start === undefined) s.start = c.start;
+      if (s.dur === undefined) s.dur = c.dur;
+      if (s.cut === undefined) s.cut = c.transition;
+      if (s.params === undefined) s.params = c.params;
+      return s;
     });
     var end = opt(o, "to", span(tl)), times = null;
     for (var i = 0; i < list.length; i++) {
@@ -1135,16 +1183,18 @@
   function slides(tl, items, o) {
     var list = shots(items, o, tl), kinds = [].concat(opt(o, "transition", "crossfade"));
     var W = frameSize()[0], drift = opt(o, "drift", 0.08), seed = opt(o, "seed", 1), flash = null;
-    var live = false;
+    var dip = null;
+    var live = false, gl = false;
     for (var i = 0; i < list.length; i++) {
       var s = list[i], e = s.el, prev = i ? list[i - 1] : null;
-      // A list of transitions takes turns, cut by cut.
-      var kind = (s.kind = kinds[(i + kinds.length - 1) % kinds.length]);
+      // A shot's own `transition` brings it in; otherwise a list of transitions takes turns.
+      var kind = (s.kind = s.cut || kinds[(i + kinds.length - 1) % kinds.length]);
       var want = opt(o, "duration", kind === "flash" ? 0.5 : 0.8);
       var d = Math.min(want, s.dur * 0.45, prev ? prev.dur * 0.45 : 9);
       var pic = (e.querySelector && e.querySelector("img,video,canvas")) || e;
       s.transition = d;
       s.fx = {};
+      s.pic = pic;
       if (opt(o, "kenBurns", true)) {
         var r = rng(seed * 977 + i), px = (r() - 0.5) * 3, py = (r() - 0.5) * 2;
         var lo = { scale: 1.04, x: 0, y: 0 };
@@ -1153,14 +1203,34 @@
         kenBurns(pic, tl, { from: i % 2 ? hi : lo, to: i % 2 ? lo : hi, start: s.start,
           duration: s.dur + nxt, ease: "none" });
       }
-      if (!prev) continue;
+      if (!prev) {
+        // The first shot is turned on as every later one is at its cut: a page that hides its
+        // shots in CSS for slides to bring in opened on 7.5 s of black (2026-12-17). From its
+        // start, or from frame 0 at once, since a tween at 0 still renders its from-state there.
+        if (s.start > 0) tw(tl, e, FROM0, TO1, 0.001, s.start);
+        else tw(tl, e, TO1, TO1, 0.001, 0);
+        continue;
+      }
       var c = s.start, a = prev.el, quick = 0.001;
+      // A shader cut ("gl:CrossWarp", jb-gl.js) draws both shots on a canvas above them, so
+      // underneath it is a hard cut at its end; one that cannot run is a crossfade.
+      if (/^gl:/i.test(kind)) {
+        s.gl = root.JBFX._gl ? root.JBFX._gl.prepare(kind, s.params, e.parentNode, [a, e],
+          list.map(function (x) { return x.el; })) : null;
+        if (s.gl) {
+          gl = true;
+          tw(tl, e, FROM0, TO1, quick, c);
+          tw(tl, a, TO1, FROM0, quick, c + d - quick, "none", false);
+          continue;
+        }
+        kind = s.kind = "crossfade";
+      }
       if (CUTFX[kind]) {
         live = true;
         s.fx[kind] = s.fx[kind] || CUTFX[kind]();
         prev.fx[kind] = prev.fx[kind] || CUTFX[kind]();
       }
-      if (kind === "crossfade") {
+      if (kind === "crossfade" || kind === "morph") {
         tw(tl, e, FROM0, TO1, d, c, "power1.out");
         tw(tl, a, TO1, FROM0, d, c, "power2.in", false);
         continue;
@@ -1186,6 +1256,15 @@
         tw(tl, a, Object.assign({ autoAlpha: 1 }, z1), Object.assign({ autoAlpha: 0 }, zout), d, c,
           "power2.in", false);
         continue;
+      } else if (kind === "dip") {
+        // Through a colour (black unless `dipColor`): the old shot is gone and the new one
+        // waiting while the screen is fully covered.
+        dip = dip || overlay(opt(o, "dipColor", "#000000"), 7900);
+        var half = d / 2;
+        tw(tl, dip, { opacity: 0 }, { opacity: 1 }, half, c - half, "power1.in", false);
+        tw(tl, dip, { opacity: 1 }, { opacity: 0 }, half, c, "power1.out", false);
+        tw(tl, a, TO1, FROM0, quick, c, "none", false);
+        continue;
       } else if (kind === "flash") {
         flash = flash || overlay(opt(o, "color", "#ffffff"), 8000);
         var rise = Math.min(0.08, d / 3);
@@ -1201,6 +1280,7 @@
         for (var j = 0; j < list.length; j++) cutFx(list, j, t, seed);
       });
     }
+    if (gl) root.JBFX._gl.runCuts(tl, list);
     return list;
   }
 
@@ -1210,11 +1290,12 @@
     glitch: rift,
     whip: smear,
     dissolve: burn,
+    morph: warp,
     iris: function () { return null; },
   };
 
   function cutFx(list, j, t, seed) {
-    var s = list[j], nx = list[j + 1], W = frameSize()[0], f = "", mask = "";
+    var s = list[j], nx = list[j + 1], W = frameSize()[0], f = "", mask = "", melt = "";
     var roles = [[j ? s.kind : "", j ? (t - s.start) / s.transition : 9, 1],
       [nx ? nx.kind : "", nx ? (t - nx.start) / nx.transition : 9, 0]];
     for (var q = 0; q < 2; q++) {
@@ -1226,6 +1307,11 @@
           (r + 12).toFixed(2) + "%)";
       } else if (kind === "dissolve" && inn && on) {
         f = fx(u);
+      } else if (kind === "morph" && on) {
+        // Both shots melt as they cross, worst mid-cut, so one seems to turn into the other. On
+        // the picture, whose Ken Burns scale (1.04) covers the 2% the warp pulls in at the edges.
+        var mk = Math.sin(Math.PI * u);
+        if (mk > 0.01) melt = fx(mk * W * 0.04);
       } else if (kind === "whip" && on) {
         var bl = Math.pow(Math.sin(Math.PI * u), 4);
         if (bl > 0.01) f = fx(bl * W * 0.03);
@@ -1242,7 +1328,9 @@
       }
     }
     if ("iris" in s.fx) s.el.style.maskImage = s.el.style.webkitMaskImage = mask;
-    if (s.fx.glitch || s.fx.whip || s.fx.dissolve || s.fx.zoom) filt(s.el, "cut", f);
+    var fx = s.fx;
+    if (fx.glitch || fx.whip || fx.dissolve || fx.zoom) filt(s.el, "cut", f);
+    if (fx.morph) filt(s.pic, "melt", melt);
   }
 
   // Fades a full-frame layer in over the last `duration` s (and out of `in` s at the start).
@@ -1256,6 +1344,14 @@
       tw(tl, ov, { opacity: 1 }, { opacity: 0 }, fin, 0, "power1.out");
     }
     tw(tl, ov, { opacity: 0 }, { opacity: 1 }, dur, Math.max(0, end - dur), "power1.in", false);
+    return ov;
+  }
+
+  // From a colour (black by default) at the start: the opening every music video hand-built.
+  function fadeIn(tl, o) {
+    var ov = overlay(opt(o, "color", "#000000"), 9000), dur = opt(o, "duration", 1.5);
+    ov.style.opacity = "1";
+    tw(tl, ov, { opacity: 1 }, { opacity: 0 }, dur, opt(o, "start", 0), "power1.out");
     return ov;
   }
 
@@ -1275,12 +1371,24 @@
 
   // Captions bottom-centred with a readable backing, each fading up in and out. Lines are
   // {text, start, dur} (built here) or elements (or {el, start, dur}) the page made itself.
+  // Captions sit above a letterbox's bottom bar, whichever is placed first: at 8% up, a 2.39:1
+  // bar covered the lower half of every line (2026-12-17).
+  var autoCaps = [], barPx = 0;
+
+  function capBottom() {
+    var h = frameSize()[1];
+    return Math.max(0.08 * h, barPx > 0 ? barPx + 0.025 * h : 0).toFixed(1) + "px";
+  }
+
   function captions(tl, lines, o) {
     var d = root.document, fs = frameSize(), host = rootEl(), style = opt(o, "style", "box");
+    var mine = opt(o, "bottom", null) === null;
     var made = lines.map(function (ln) {
       if (!ln || ln.text === undefined) return ln;
       var wrap0 = d.createElement("div"), span0 = d.createElement("span");
-      wrap0.style.cssText = "position:absolute;left:0;right:0;bottom:" + opt(o, "bottom", "8%") +
+      if (mine) autoCaps.push(wrap0);
+      wrap0.style.cssText = "position:absolute;left:0;right:0;bottom:" +
+        (mine ? capBottom() : opt(o, "bottom", "8%")) +
         ";display:flex;justify-content:center;pointer-events:none;z-index:" + opt(o, "z", 60);
       span0.style.cssText = "max-width:78%;text-align:center;line-height:1.25;font-weight:600;color:" +
         opt(o, "color", "#ffffff") + ";font-size:" + opt(o, "size", Math.round(fs[1] * 0.044)) + "px;" +
@@ -1297,6 +1405,12 @@
       if (list[i + 1]) dur = Math.min(dur, list[i + 1].start - L.start);
       inOut(tl, L.el, L.start, dur, [{ autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0 }, "power3.out"],
         [{ autoAlpha: 1, y: 0 }, { autoAlpha: 0, y: -12 }, "power2.in"], 0.4, 0.3);
+      // `kinetic` animates each line's words or letters in as it comes on (lyrics passes it).
+      // Only on lines built here: a page's own line may hold markup that splitting flattens.
+      if (opt(o, "kinetic", null) && lines[i] && lines[i].text !== undefined) {
+        kinetic(L.el.children[0], tl, { style: o.kinetic, start: L.start, on: opt(o, "on", null),
+          until: L.start + dur });
+      }
     }
     return list;
   }
@@ -1322,6 +1436,36 @@
         false);
     }
     return e;
+  }
+
+  // A closing card: comes in `dur` seconds before the end and holds to the last frame.
+  function endCard(tl, target, o) {
+    var end = rootDuration() || span(tl), dur = opt(o, "dur", 4);
+    return titleCard(tl, target, { style: opt(o, "style", "fade"), start: Math.max(0, end - dur) });
+  }
+
+  // The song's sung lines as captions, each on when it is sung and off when the next begins
+  // (or `hold` s after its last word): the lyric check's timing, not times typed in.
+  // Sections are the song's own tags ("Chorus 2"), so "chorus" matches any chorus.
+  function sectionIn(name, want) {
+    var n = String(name || "").toLowerCase();
+    for (var i = 0; i < want.length; i++) {
+      if (n.indexOf(String(want[i]).toLowerCase()) === 0) return true;
+    }
+    return false;
+  }
+
+  function lyrics(tl, o) {
+    var A = track(), sung = (A && A.lyrics) || [], lead = opt(o, "lead", 0.15);
+    var hold = opt(o, "hold", 1.5), want = opt(o, "sections", null);
+    var lines = [];
+    for (var i = 0; i < sung.length; i++) {
+      var L = sung[i];
+      if (want && !sectionIn(L.section, want)) continue;
+      var at = Math.max(0, L.start - lead);
+      lines.push({ text: L.text, start: at, dur: L.end - at + hold });
+    }
+    return lines.length ? captions(tl, lines, o) : [];
   }
 
   // A name strap wiped on from the left, and off to the right when dur ends.
@@ -1469,6 +1613,20 @@
       f.d.setAttribute("scale", slice.toFixed(1));
       f.ro.setAttribute("dx", split.toFixed(2));
       f.co.setAttribute("dx", (-split).toFixed(2));
+      return f.url;
+    };
+  }
+
+  // The picture pushed about by slow cloudy noise: a liquid warp, `px` at its strongest.
+  function warp() {
+    var f = svgFilter([
+      ["feTurbulence", { type: "fractalNoise", baseFrequency: 0.006, numOctaves: 2, seed: 3,
+        result: "n" }],
+      ["feDisplacementMap", { in: "SourceGraphic", in2: "n", scale: 0, xChannelSelector: "R",
+        yChannelSelector: "G", result: "d" }],
+    ]);
+    return function (px) {
+      f.d.setAttribute("scale", px.toFixed(1));
       return f.url;
     };
   }
@@ -1645,6 +1803,8 @@
       e.style.transformOrigin = i ? "50% 100%" : "50% 0%";
       return e;
     });
+    barPx = Math.max(barPx, h);
+    for (var c = 0; c < autoCaps.length; c++) autoCaps[c].style.bottom = capBottom();
     tw(tl, bars, { scaleY: 0 }, { scaleY: 1 }, dur, at, "power3.inOut");
     if (until > at) tw(tl, bars, { scaleY: 1 }, { scaleY: 0 }, dur, until, "power3.inOut", false);
     return bars;
@@ -1655,7 +1815,8 @@
   // Times for a hit helper: `at` (one time or a list), else the beat or bar grid.
   function hitList(o, tl, kind, upto) {
     var at = opt(o, "at", null);
-    if (at !== null) return [].concat(at);
+    // hitAt walks back from the end, so the times must be in order.
+    if (at !== null) return [].concat(at).sort(function (a, b) { return a - b; });
     var to = Math.min(opt(o, "to", Infinity), upto === undefined ? Infinity : upto);
     return grid(opt(o, "on", kind), Math.max(1, opt(o, "every", 1) | 0), opt(o, "from", 0), to, tl);
   }
@@ -1692,6 +1853,76 @@
     });
   }
 
+  // A scale punch on each hit (beats by default) dying over `decay`, with a touch of
+  // brightness; through nudge and filt, so it adds to a shake, a grade or a react.
+  function zoomPunch(target, tl, o) {
+    var e = el(target), times = hitList(o, tl, "beat"), amt = opt(o, "amount", 0.06);
+    var dec = opt(o, "decay", 0.25), br = opt(o, "flash", 0.15);
+    return drawLoop(tl, function (t) {
+      var h = hitAt(times, t, dec), k = h ? h[0] : 0;
+      nudge(e, "punch", 0, 0, 0, 1 + amt * k);
+      filt(e, "punch", k > 0.01 && br ? "brightness(" + (1 + br * k).toFixed(3) + ")" : "");
+    });
+  }
+
+  // A stutter on each hit (bars by default): for `len` s the element jumps between three
+  // seeded positions and sizes in steps of 1/`rate` s, like a few frames caught repeating.
+  function stutter(target, tl, o) {
+    var e = el(target), times = hitList(o, tl, "bar"), len = opt(o, "len", 0.35);
+    var rate = opt(o, "rate", 12), amt = opt(o, "amount", 0.03), seed = opt(o, "seed", 1);
+    var W = frameSize()[0];
+    return drawLoop(tl, function (t) {
+      var h = hitAt(times, t, len);
+      if (!h) {
+        nudge(e, "stutter", 0, 0, 0, 1);
+        filt(e, "stutter", "");
+        return;
+      }
+      var f = Math.floor(h[1] * rate) % 3, s = seed * 131 + h[2] * 17;
+      nudge(e, "stutter", (hash(f, s, 1) - 0.5) * 2 * amt * W, 0, 0, 1 + hash(f, s, 2) * amt * 2);
+      filt(e, "stutter", f === 1 ? "contrast(1.25) saturate(1.3)" : "");
+    });
+  }
+
+  var GRIDS = { split: [2, 1], "3col": [3, 1], "2x2": [2, 2], "3x3": [3, 3] };
+
+  // Several pictures at once in a grid over the frame from `start` for `dur` (a chorus), each
+  // cell popping in on its own beat (all at start with on: null) and pushing in slowly. Cells
+  // copy the pictures (an img's src), so the shots underneath keep their own moves.
+  function montage(tl, pics, o) {
+    var d = root.document, g = GRIDS[opt(o, "layout", "2x2")] || GRIDS["2x2"], n = g[0] * g[1];
+    var start = opt(o, "start", 0), dur = opt(o, "dur", 4), host = rootEl();
+    var src = typeof pics === "string" ? Array.prototype.slice.call(d.querySelectorAll(pics))
+      : [].concat(pics).map(function (x) { return el(x && x.el ? x.el : x); });
+    var imgs = src.map(function (e) {
+      return e && (e.tagName === "IMG" ? e : e.querySelector && e.querySelector("img"));
+    }).filter(Boolean);
+    if (!imgs.length) throw new Error("JBFX.montage: no img among the pictures given");
+    var box = d.createElement("div"), on = o && o.on === null ? null : opt(o, "on", "beat");
+    box.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;display:grid;" +
+      "grid-template-columns:repeat(" + g[0] + ",1fr);grid-template-rows:repeat(" + g[1] +
+      ",1fr);gap:" + opt(o, "gap", 6) + "px;background:" + opt(o, "color", "#000000") +
+      ";visibility:hidden;z-index:" + opt(o, "z", 50);
+    // No cell pops in as the grid goes; cells past the last beat come on with it.
+    var beats = on ? grid(on, 1, start - 1e-6, start + dur - 0.4, tl) : [], cells = [];
+    for (var i = 0; i < n; i++) {
+      var cell = d.createElement("div"), im = d.createElement("img");
+      cell.style.cssText = "position:relative;overflow:hidden;visibility:hidden";
+      im.src = imgs[i % imgs.length].src;
+      im.style.cssText = "width:100%;height:100%;object-fit:cover;display:block";
+      cell.appendChild(im);
+      box.appendChild(cell);
+      cells.push(cell);
+      var at = beats.length ? beats[Math.min(i, beats.length - 1)] : start;
+      tw(tl, cell, { autoAlpha: 0, scale: 1.15 }, { autoAlpha: 1, scale: 1 }, 0.35, at, "power3.out");
+      tw(tl, im, { scale: 1.04 }, { scale: 1.14 }, dur, start, "none");
+    }
+    if (host) host.appendChild(box);
+    tw(tl, box, FROM0, TO1, 0.001, start);
+    tw(tl, box, TO1, FROM0, 0.001, start + dur, "none", false);
+    return cells;
+  }
+
   // A soft flash over the frame on each hit (bars by default), for a drawLoop.
   function beatFlash(target, t, o) {
     var ctx = ctxOf(target), b = box(ctx, o), h = hitAt(hitList(o, null, "bar", t + 1e-6), t,
@@ -1711,6 +1942,9 @@
   // in a little more, each scaled just enough that its edges never show.
   function parallax(layers, tl, o) {
     var fs = frameSize(), start = opt(o, "start", 0), z = opt(o, "zoom", 0.04);
+    // How much the nearest layer grows; a page that writes it as a scale (1.05) means 0.05, not
+    // the doubling it read as.
+    if (z >= 1) z -= 1;
     var dur = opt(o, "duration", Math.max(1, span(tl) - start));
     var dx = (fs[0] * opt(o, "x", 4)) / 100, dy = (fs[1] * opt(o, "y", 1.5)) / 100;
     return layers.map(function (L, i) {
@@ -1779,7 +2013,9 @@
     e.appendChild(line);
     if (root.SplitText) {
       line.textContent = text;
-      var st = new root.SplitText(line, { type: "words,chars" });
+      // Words alone when words are wanted: char divs inside a word can drop out of a
+      // background-clip:text fill (karaoke's sweep).
+      var st = new root.SplitText(line, { type: by === "words" ? "words" : "words,chars" });
       return by === "words" ? st.words : st.chars;
     }
     var words = text.split(/\s+/).filter(Boolean);
@@ -1815,24 +2051,51 @@
     blur: [{ autoAlpha: 0, scale: 1.15 }, { autoAlpha: 1, scale: 1 }, "power2.out", 0.8, 0.04, "chars",
       12],
     typeOn: [{ autoAlpha: 0 }, { autoAlpha: 1 }, "none", 0.01, 0.045, "chars"],
+    // Lyric presets: each word slammed down, letters rolled in on a drum, dropped with a
+    // bounce, turned in like cards, or snapped back from a stretch.
+    stomp: [{ autoAlpha: 0, scale: 2.6 }, { autoAlpha: 1, scale: 1 }, "back.out(1.4)", 0.45, 0.12,
+      "words"],
+    slot: [{ autoAlpha: 0, rotationX: -100, yPercent: -30 }, { autoAlpha: 1, rotationX: 0,
+      yPercent: 0 }, "back.out(1.6)", 0.6, 0.05, "chars"],
+    drop: [{ autoAlpha: 0, yPercent: -160 }, { autoAlpha: 1, yPercent: 0 }, "bounce.out", 0.8, 0.04,
+      "chars"],
+    flip: [{ autoAlpha: 0, rotationY: 90 }, { autoAlpha: 1, rotationY: 0 }, "power3.out", 0.7, 0.06,
+      "words"],
+    stretch: [{ autoAlpha: 0, scaleX: 2.4, scaleY: 0.4 }, { autoAlpha: 1, scaleX: 1, scaleY: 1 },
+      "elastic.out(1, 0.5)", 0.9, 0.05, "chars"],
   };
 
   // Text that animates in letter by letter (or word by word), out again after `dur` if given.
   function kinetic(target, tl, o) {
     var e = el(target), st = KINETIC[opt(o, "style", "pop")] || KINETIC.pop, start = opt(o, "start", 0);
-    var parts = split(e, opt(o, "by", st[5]));
-    var gap = opt(o, "stagger", st[4]);
-    var to = { duration: st[3], ease: st[2], stagger: gap, transformOrigin: "50% 70%" };
-    tl.fromTo(parts, st[0], Object.assign(to, st[1]), start);
+    var hold = opt(o, "dur", 0), on = opt(o, "on", null);
+    // On the beat it is a word a beat, whatever the style: letters a beat would take a line
+    // longer than it is on screen.
+    var parts = split(e, on ? "words" : opt(o, "by", st[5])), gap = opt(o, "stagger", st[4]);
+    var until = opt(o, "until", hold > 0 ? start + hold : Infinity);
+    var beats = on ? grid(on, 1, start - 1e-6, until - 0.3, tl) : [];
+    // The turning styles need depth on each part, or a rotation about x or y only squashes.
+    var deep = "rotationX" in st[0] || "rotationY" in st[0] ? { transformPerspective: 700 } : {};
+    var from = Object.assign({ transformOrigin: "50% 70%" }, deep, st[0]);
+    var to = Object.assign({ transformOrigin: "50% 70%" }, deep, st[1]);
+    var at = parts.map(function (_, i) {
+      return beats.length >= parts.length ? beats[i] : start + i * gap;
+    });
+    if (beats.length >= parts.length) {
+      // One word a beat (or bar), from the first one at or after start: a word on each kick.
+      for (var p = 0; p < parts.length; p++) tw(tl, parts[p], from, to, st[3], at[p], st[2]);
+    } else {
+      tl.fromTo(parts, from, Object.assign({ duration: st[3], ease: st[2], stagger: gap }, to),
+        start);
+    }
     if (st[6]) {
       drawLoop(tl, function (t) {
         for (var i = 0; i < parts.length; i++) {
-          var b = st[6] * (1 - ease((t - start - i * gap) / st[3], "out"));
+          var b = st[6] * (1 - ease((t - at[i]) / st[3], "out"));
           filt(parts[i], "kinetic", b > 0.01 ? "blur(" + b.toFixed(2) + "px)" : "");
         }
       });
     }
-    var hold = opt(o, "dur", 0);
     if (hold > 0) tw(tl, e, { autoAlpha: 1 }, { autoAlpha: 0 }, 0.5, start + hold - 0.5, "power2.in", false);
     return parts;
   }
@@ -1841,6 +2104,7 @@
   function karaoke(target, tl, o) {
     var e = el(target), words = split(e, "words"), times = opt(o, "times", []);
     var hl = opt(o, "color", "#ffd84a"), base = opt(o, "base", "#ffffff"), dim = opt(o, "dim", 0.6);
+    if (opt(o, "style", "light") === "sweep") return sweep(tl, words, times, hl, base, o);
     for (var i = 0; i < words.length; i++) {
       var w = words[i], at = times[i];
       w.style.opacity = String(dim);
@@ -1850,6 +2114,27 @@
       tw(tl, w, { opacity: dim, color: base }, { opacity: 1, color: hl }, 0.12, at, "power1.out", false);
       tw(tl, w, { scale: 1.12 }, { scale: 1 }, 0.35, at, "power2.out", false);
     }
+    return words;
+  }
+
+  // Karaoke as a fill: each word's colour wipes left to right while it is sung, from its start
+  // to the next word's (or `last` s for the final one), set from t.
+  function sweep(tl, words, times, hl, base, o) {
+    var at = times.map(function (x) { return typeof x === "number" ? x : x && x.start; });
+    words.forEach(function (w) {
+      w.style.webkitBackgroundClip = w.style.backgroundClip = "text";
+      w.style.webkitTextFillColor = "transparent";
+      // A caption's shadow would paint over the clipped fill.
+      w.style.textShadow = "none";
+    });
+    drawLoop(tl, function (t) {
+      for (var i = 0; i < words.length; i++) {
+        var a = at[i], b = at[i + 1] != null ? at[i + 1] : a + opt(o, "last", 0.6);
+        var u = a == null ? 0 : clamp((t - a) / Math.max(0.05, b - a), 0, 1), pc = u * 100;
+        words[i].style.backgroundImage = "linear-gradient(90deg, " + hl + " " + pc.toFixed(1) +
+          "%, " + base + " " + pc.toFixed(1) + "%)";
+      }
+    });
     return words;
   }
 
@@ -1897,7 +2182,10 @@
     cutTimes: cutTimes,
     slides: slides,
     fadeOut: fadeOut,
+    fadeIn: fadeIn,
+    endCard: endCard,
     captions: captions,
+    lyrics: lyrics,
     titleCard: titleCard,
     lowerThird: lowerThird,
     countUp: countUp,
@@ -1916,5 +2204,10 @@
     react: react,
     kinetic: kinetic,
     karaoke: karaoke,
+    zoomPunch: zoomPunch,
+    stutter: stutter,
+    montage: montage,
+    // For jb-gl.js, appended to this file: not part of the page-facing API.
+    _u: { el: el, opt: opt, frameSize: frameSize, hitList: hitList, hitAt: hitAt },
   };
 })(typeof window !== "undefined" ? window : this);

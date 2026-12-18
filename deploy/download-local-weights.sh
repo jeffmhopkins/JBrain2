@@ -49,8 +49,11 @@ docker run --rm $TTY_FLAG --name "$CONTAINER" \
   # no shell expansion here. The quoted delimiter is written '"'"'PY'"'"' to survive
   # this outer single-quoted bash -c string.
   python - <<'"'"'PY'"'"'
-import json, os, signal, subprocess, time
+import glob, json, os, re, signal, subprocess, time
 import huggingface_hub
+
+# The container mounts the weights here; a test points it elsewhere.
+ROOT = os.environ.get("MODELS_ROOT", "/models")
 
 # Kill and resume a transfer that writes NOTHING for this long. A silently hung
 # connection (never errors, never returns) would make a plain check_call block
@@ -104,20 +107,51 @@ def _run_until_stalled(args, dest):
 # is often a stale hub, so the reader wants this pinned in the log.
 print(f"== huggingface_hub {huggingface_hub.__version__} ==", flush=True)
 
-for m in json.loads(os.environ["MANIFEST"]):
-    mid = m["id"]
-    dest = f"/models/{mid}"
-    includes = [m["gguf_include"]] + [
-        m[k] for k in ("mmproj_include", "ple_include") if m.get(k)
-    ]
-    args = ["hf", "download", m["hf_repo"], "--local-dir", dest]
+_SHARD = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$")
+
+def _link_base_shards(mid, dest, base):
+    # A `weights_from` entry (the Gufo one) downloads only the shards that differ from its
+    # base and serves the rest from the base folder: each missing shard of a split set it
+    # holds becomes a RELATIVE link, named exactly like the base file and sitting beside its
+    # own shard, because the Gufo split reader looks for the set beside the path it is given
+    # and the link must resolve inside the engine container, which mounts the same root.
+    # Never replaces a real file (a dangling link is redone), skips anything reached through
+    # a planted link out of the folder, and a base shard that is missing is a failed install.
+    real_dest = os.path.realpath(dest)
+    for own in glob.glob(os.path.join(dest, "**", "*.gguf"), recursive=True):
+        if "/.cache/" in own or os.path.islink(own):
+            continue
+        if not os.path.realpath(own).startswith(real_dest + os.sep):
+            continue
+        hit = _SHARD.match(os.path.basename(own))
+        if not hit:
+            continue
+        stem, total = hit.group(1), int(hit.group(3))
+        rel_dir = os.path.relpath(os.path.dirname(own), dest)
+        for n in range(1, total + 1):
+            name = f"{stem}-{n:05d}-of-{total:05d}.gguf"
+            link = os.path.join(os.path.dirname(own), name)
+            if os.path.islink(link) and not os.path.exists(link):
+                os.unlink(link)
+            if os.path.lexists(link):
+                continue
+            target = os.path.normpath(os.path.join(ROOT, base, rel_dir, name))
+            if not os.path.isfile(target):
+                print(f"== MODEL {mid} FAILED: its base {base} has no {rel_dir}/{name} ==", flush=True)
+                raise SystemExit(1)
+            os.symlink(os.path.relpath(target, os.path.dirname(link)), link)
+            print(f"== {mid}: linked {rel_dir}/{name} to the copy in {base} ==", flush=True)
+
+def _download(mid, repo, local_dir, includes, revision):
+    args = ["hf", "download", repo, "--local-dir", local_dir]
     for inc in includes:
         args += ["--include", inc]
     # A fresh release gets re-quantized in place; pinning the revision keeps the
     # weights the box was qualified on.
-    if m.get("hf_revision"):
-        args += ["--revision", m["hf_revision"]]
+    if revision:
+        args += ["--revision", revision]
     print("==>", " ".join(args), flush=True)
+    dest = local_dir
     # Progress-aware resume. A 100 GB pull over a flaky link can reset its
     # connection every few hundred MB; `hf download` resumes from the .incomplete
     # partials each attempt. A FIXED retry count gives up mid-download (5 retries
@@ -147,9 +181,29 @@ for m in json.loads(os.environ["MANIFEST"]):
                 # code, and what (if anything) landed on disk, for the log tail the
                 # PWA and /api/debug/provision/status read.
                 listing = sorted(os.listdir(dest)) if os.path.isdir(dest) else "MISSING"
-                print(f"== MODEL {mid} FAILED: {m['hf_repo']} — hf exited {rc} after {stuck} attempts with no progress ==", flush=True)
+                print(f"== MODEL {mid} FAILED: {repo} — hf exited {rc} after {stuck} attempts with no progress ==", flush=True)
                 print(f"== {mid} dest {dest} contains: {listing} ==", flush=True)
                 raise SystemExit(1)
             time.sleep(min(15, 3 * (stuck + 1)))
+
+# A base first, so a `weights_from` entry finds the files it links.
+manifest = sorted(json.loads(os.environ["MANIFEST"]), key=lambda m: bool(m.get("weights_from")))
+for m in manifest:
+    mid = m["id"]
+    dest = f"{ROOT}/{mid}"
+    base = m.get("weights_from") or ""
+    if not base:
+        includes = [m["gguf_include"]] + [
+            m[k] for k in ("mmproj_include", "ple_include") if m.get(k)
+        ]
+        _download(mid, m["hf_repo"], dest, includes, m.get("hf_revision"))
+        continue
+    # Its own shards only; its engram table is read from the base folder.
+    _download(mid, m["hf_repo"], dest, [m["gguf_include"]], m.get("hf_revision"))
+    # The projector in its own subfolder, never beside the shards or in their parent, where
+    # Gufo would find and load it on its own (GUFO_ENGINE_PLAN §2 "Model and weights").
+    if m.get("mmproj_include"):
+        _download(mid, m["hf_repo"], f"{dest}/mmproj", [m["mmproj_include"]], m.get("hf_revision"))
+    _link_base_shards(mid, dest, base)
 PY
 '

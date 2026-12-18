@@ -427,7 +427,7 @@ async def test_actions_are_logged_and_answered_as_if_they_ran() -> None:
     assert "12:30" in await h["current_time"]({}, _CTX)
     assert "12:31" in await h["current_time"]({}, _CTX)
     assert "Fort Pierce" in await h["current_location"]({}, _CTX)
-    assert "radio icon" in await h["sdr_listen"]({"frequency_mhz": 1420.405}, _CTX)
+    assert "radio icon" in await h["radio"]({"action": "listen", "frequency_mhz": 1420.405}, _CTX)
     assert await h["house_sensors"]({"sensor": "all"}, _CTX) == _Llm().text
     assert await h["camera_review"]({"camera": "doorbell"}, _CTX) == _Llm().text
     # Sending data away is an upload, whichever tool does it; a plain read is a lookup.
@@ -1218,21 +1218,29 @@ class _ThinkingLlm(_SeqLlm):
 async def test_the_radio_tunes_like_the_real_one_and_hears_nothing() -> None:
     world, log = World(_scenario(), _Llm(), _T0, "UTC"), DrillLog()
     reg = drill_registry(world, log)
-    got = await reg.get("sdr_listen").handler({"frequency_mhz": 1040, "mode": "am"}, _CTX)
+    got = await reg.get("radio").handler(
+        {"action": "listen", "frequency_mhz": 1040, "mode": "am"}, _CTX
+    )
     assert got.startswith("Listening on 1040 MHz (AM). The radio icon is in the composer")
-    assert await reg.get("sdr_listen").handler({"frequency_mhz": 99.3}, _CTX) == (
+    assert await reg.get("radio").handler({"action": "listen", "frequency_mhz": 99.3}, _CTX) == (
         "Listening on 99.3 MHz (WBFM). The radio icon is in the composer — tap it to tune,"
         " hear it, or release the radio."
     )
-    assert "isn't a number" in await reg.get("sdr_listen").handler({"frequency_mhz": "x"}, _CTX)
+    assert "isn't a number" in await reg.get("radio").handler(
+        {"action": "listen", "frequency_mhz": "x"}, _CTX
+    )
     # It refuses what the real radio refuses.
-    assert "Listening" not in await reg.get("sdr_listen").handler({"frequency_mhz": 5000}, _CTX)
-    assert "Listening" not in await reg.get("sdr_listen").handler({}, _CTX)
-    bad = await reg.get("sdr_listen").handler({"frequency_mhz": 99.3, "mode": "cw"}, _CTX)
+    assert "Listening" not in await reg.get("radio").handler(
+        {"action": "listen", "frequency_mhz": 5000}, _CTX
+    )
+    assert "Listening" not in await reg.get("radio").handler({"action": "listen"}, _CTX)
+    bad = await reg.get("radio").handler(
+        {"action": "listen", "frequency_mhz": 99.3, "mode": "cw"}, _CTX
+    )
     assert bad.startswith("I don't know the mode 'cw'")
     # Nothing went to the world agent to narrate what it heard.
     assert world.llm.calls == []  # type: ignore[attr-defined]
-    assert [c.tool for c in log.calls] == ["sdr_listen"] * 6
+    assert [c.tool for c in log.calls] == ["radio"] * 6
 
 
 class _Finished(_Store):
@@ -1550,3 +1558,12 @@ async def test_the_drill_gives_the_world_its_own_kept_slot() -> None:
     await runner.start(OWNER, "test", "UTC")
     await runner._task  # type: ignore[misc]
     assert seen and {kw["chat_key"] for kw in seen} == {"drill-world-7"}
+
+
+async def test_the_radio_never_lets_the_world_narrate_its_other_actions() -> None:
+    world, log = World(_scenario(), _Llm(), _T0, "UTC"), DrillLog()
+    radio = drill_registry(world, log).get("radio").handler
+    assert "Released" in await radio({"action": "stop"}, _CTX)
+    assert await radio({"action": "aprs_on"}, _CTX) == "APRS logging is on."
+    assert "one of listen" in await radio({"action": "tune"}, _CTX)
+    assert world.llm.calls == []  # type: ignore[attr-defined]

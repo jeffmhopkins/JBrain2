@@ -244,7 +244,7 @@ describe("a waiting thread", () => {
     expect(screen.getByText("What's the medication called?")).toBeInTheDocument();
     expect(screen.getByText("Which Dr. Chen?")).toBeInTheDocument();
     expect(screen.getByText("Which Sam is dinner with?")).toBeInTheDocument();
-    expect(screen.getByText("3 questions · answers ride with your next send")).toBeInTheDocument();
+    expect(screen.getByText("3 questions for you")).toBeInTheDocument();
   });
 
   it("counts a filled answer into the carry strip without sending it", async () => {
@@ -337,10 +337,8 @@ describe("the reply turn", () => {
     expect(screen.getByText("3 questions · 2 answered, 1 still open")).toBeInTheDocument();
     expect(screen.getByText("still open — not answered in your reply")).toBeInTheDocument();
     expect(screen.queryByText("answered in your reply")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Sam Okonkwo/ })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
+    // A frozen row keeps only the option it was answered with; this one was not.
+    expect(screen.queryByRole("button", { name: /Sam Okonkwo/ })).not.toBeInTheDocument();
   });
 
   it("gives a taps-only turn no bubble, because the block already is its record", async () => {
@@ -462,11 +460,7 @@ describe("the reply turn", () => {
     // it is this state, so the give-up branch drops the exchange it can see never left the
     // device. The block is live again, holding the answers, over a thread the server still
     // has `waiting_on_owner`.
-    await waitFor(() =>
-      expect(
-        screen.getByText("3 questions · answers ride with your next send"),
-      ).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByText("3 questions for you")).toBeInTheDocument());
     expect(document.querySelector(".fb-qblock-done")).toBeNull();
     expect(document.querySelectorAll(".bubble.me")).toHaveLength(0);
     expect(screen.getByTestId("carry")).toHaveTextContent("2 of 3 answered");
@@ -520,7 +514,7 @@ describe("the reply turn", () => {
     // And nothing is handed back to be re-sent against a question set that has closed.
     expect(screen.getByTestId("draft")).toHaveTextContent("{}");
     expect(screen.getByTestId("restored")).toHaveTextContent("");
-    expect(screen.queryByText("3 questions · answers ride with your next send")).toBeNull();
+    expect(screen.queryByText("3 questions for you")).toBeNull();
   });
 
   // The other half of the same hand-back: a MIXED send loses nothing either. The bubble
@@ -680,10 +674,8 @@ describe("a settled thread, reopened later", () => {
     // it is read as what it is — the owner's words, not an answer to a third question.
     expect(screen.getByText("Which Sam is dinner with?")).toBeInTheDocument();
     expect(screen.getByText("still open — not answered in your reply")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Sam Reyes/ })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
+    // A frozen row keeps only the option it was answered with; this one was not.
+    expect(screen.queryByRole("button", { name: /Sam Reyes/ })).not.toBeInTheDocument();
     // No live line, no carry strip, no re-arm.
     expect(screen.queryByTestId("carry")).not.toBeInTheDocument();
     expect(screen.queryByText(/Nothing here sends/)).not.toBeInTheDocument();

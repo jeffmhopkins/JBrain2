@@ -224,7 +224,8 @@ class MetricsResponse(BaseModel):
     net: NetCountersOut | None = None
     # Cumulative read/write byte counters (whole block devices); None if unreadable.
     disk_io: DiskCountersOut | None = None
-    containers: list[ContainerMemoryOut]
+    # None when the caller asked to skip them (`containers=false`).
+    containers: list[ContainerMemoryOut] | None
 
 
 class ProcessMemoryOut(BaseModel):
@@ -553,6 +554,18 @@ class PerplexityRequest(BaseModel):
     chunks: int | None = Field(default=None, ge=1, le=PERPLEXITY_CHUNKS_MAX)
 
 
+class GufoProbeRequest(BaseModel):
+    """GUFO_ENGINE_PLAN G0 and G1. The job is fixed (deploy/gufo-probe-inner.sh); a
+    caller says only whether to keep the ~12 GB of scratch weights it fetched, for a
+    rerun, and which stage to run: g0 (stock Gufo), g1 (our patched build, G1's exit
+    checks) or p4 (only G1's q8_0 agreement and speed checks, for a rerun)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    keep_scratch: bool = False
+    stage: Literal["g0", "g1", "p4"] = "g0"
+
+
 # /models/<catalog id>/[<quant dir>/]<file>.gguf — every segment starts alphanumeric, so
 # none can be `..` or begin with `-`.
 PERPLEXITY_MODEL_RE = re.compile(
@@ -853,7 +866,10 @@ def create_app(
         return ServiceActionResponse(service=body.service, action="stop")
 
     @authed.get("/metrics")
-    def metrics() -> MetricsResponse:
+    def metrics(containers: bool = True) -> MetricsResponse:
+        """`containers=false` skips the per-container memory: it asks Docker for each
+        container's stats, the one slow part, and the 5 s history sampler needs it only
+        every sixth reading."""
         host = host_metrics.read_host_metrics()
         return MetricsResponse(
             mem_total_bytes=host.mem_total_bytes,
@@ -895,10 +911,14 @@ def create_app(
                 if host.disk_io is not None
                 else None
             ),
-            containers=[
-                ContainerMemoryOut(service=c.service, mem_bytes=c.mem_bytes)
-                for c in gateway.container_memory()
-            ],
+            containers=(
+                [
+                    ContainerMemoryOut(service=c.service, mem_bytes=c.mem_bytes)
+                    for c in gateway.container_memory()
+                ]
+                if containers
+                else None
+            ),
         )
 
     @authed.get("/usb")
@@ -1180,6 +1200,31 @@ def create_app(
                 raise HTTPException(
                     status_code=409, detail="another one-shot is running"
                 ) from None
+
+    @authed.post("/gufo-probe", status_code=202)
+    def start_gufo_probe(body: GufoProbeRequest) -> OneshotStartResponse:
+        # Stock Gufo measured on the box (GUFO_ENGINE_PLAN G0): it stops the engine like
+        # the perplexity job, pulls the digest-pinned `gufo-probe` image, and puts the
+        # engine back on exit. Nothing in the request reaches the script but one bit.
+        with engine_lock:
+            _refuse_while_switching()
+            try:
+                return OneshotStartResponse(
+                    oneshot=gateway.start_gufo_probe(body.keep_scratch, body.stage)
+                )
+            except UpdateInProgressError:
+                raise HTTPException(
+                    status_code=409, detail="another one-shot is running"
+                ) from None
+
+    @authed.get("/gufo-probe/status")
+    def gufo_probe_status(
+        tail: Annotated[int, Query(ge=1)] = 400,
+    ) -> UpdateStatusResponse:
+        status = gateway.oneshot_status("gufo-probe", min(tail, MAX_LOG_TAIL))
+        return UpdateStatusResponse(
+            state=status.state, exit_code=status.exit_code, log_tail=status.log_tail
+        )
 
     @authed.get("/perplexity/status")
     def perplexity_status(

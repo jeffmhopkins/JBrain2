@@ -107,3 +107,10 @@ export function serverMetricSeries(points: MetricPoint[]): PlotSeries[] {
     },
   ];
 }
+
+/** A history bucket's width in the words the chart note uses: "15 s", "4 min", "2 h". */
+export function bucketWidth(seconds: number): string {
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  return `${Math.round(seconds / 3600)} h`;
+}

@@ -19,8 +19,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from jbrain import model_calls
-from jbrain.llm import FakeLlmClient, LlmRouter
-from jbrain.llm.types import UserMessage
+from jbrain.llm import FakeLlmClient, LlmRouter, live
+from jbrain.llm.types import ReasoningChunk, TextChunk, ToolCallChunk, UserMessage
 
 pytestmark = pytest.mark.usefixtures("legacy_models")
 
@@ -505,3 +505,253 @@ def test_decode_columns_leave_a_sliver_of_writing_untimed() -> None:
     t0 = datetime(2026, 1, 1, tzinfo=UTC).timestamp()
     cols = model_calls._decode_columns([_traced("m", [[0, 0], [500, 40]])], t0, 10, 1)
     assert cols["m"] == [None]
+
+
+class _SpeakingClient(FakeLlmClient):
+    """A whole-answer client that streams on the wire, as the real adapters do: it hands its
+    parts to the narrator (`llm.live`) before it returns the finished answer."""
+
+    async def complete(self, **kw: Any) -> Any:
+        await live.heard(ReasoningChunk(text="a" * 40))
+        await live.heard(TextChunk(text="b" * 40))
+        return await super().complete(**kw)
+
+    async def converse(self, **kw: Any) -> Any:
+        await live.heard(ToolCallChunk(index=0, name="t", text="c" * 80))
+        return await super().converse(**kw)
+
+
+async def test_a_whole_answer_call_is_narrated_like_a_stream(
+    writes: Writes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`complete` and `converse` used to settle with no first word and nothing written until
+    the answer was whole (owner, 2026-12-16): the tool-use review read "reading the prompt…
+    written 0" for its whole run. Their parts now reach the row on the stream's own path."""
+    monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.01)
+    router = LlmRouter(
+        {"xai": _SpeakingClient(["done"])},
+        {"agent.tool_review": ("xai", "grok-4.3"), "agent.turn": ("xai", "grok-4.3")},
+    )
+    await router.complete("agent.tool_review", system="s", user_text="u")
+    await router.converse("agent.turn", system="s", messages=[UserMessage(text="hi")])
+    await _drain()
+    settles = [p for sql, p in writes if "ended_at = :ended_at" in sql]
+    assert len(settles) == 2
+    assert all(p["first_token_at"] is not None for p in settles)
+    # Every channel counts as written: 80 chars of thinking and answer, 80 of tool arguments.
+    assert [p["live_tokens"] for p in settles] == [20, 20]
+
+
+async def test_parts_heard_outside_a_narrated_call_go_nowhere() -> None:
+    await live.heard(TextChunk(text="x"))
+
+
+async def test_a_failing_narrator_costs_a_reading_never_the_call() -> None:
+    async def broken(_part: Any) -> None:
+        raise RuntimeError("boom")
+
+    with live.listening(broken):
+        await live.heard(TextChunk(text="x"))
+
+
+async def test_an_answer_that_arrived_whole_gets_its_first_word_from_the_engine(
+    writes: Writes,
+) -> None:
+    """A proxied client that asked for no stream sees no first word; the engine's own decode
+    time puts it that long before the end, so the call is not all prefill on the page."""
+    async with model_calls.track(model_calls.EXTERNAL, "x", model="m") as call:
+        call.report(input_tokens=900, output_tokens=40, prompt_ms=10.0, decode_ms=20.0)
+        await asyncio.sleep(0.05)
+    await _drain()
+    settled = writes[-1][1]
+    assert settled["ended_at"] - settled["first_token_at"] == timedelta(milliseconds=20)
+
+
+async def test_a_call_with_no_engine_timings_keeps_no_first_word(writes: Writes) -> None:
+    async with model_calls.track(model_calls.EXTERNAL, "x", model="m") as call:
+        call.report(input_tokens=900, output_tokens=40)
+    await _drain()
+    assert writes[-1][1]["first_token_at"] is None
+
+
+async def test_a_first_word_from_timings_never_lands_before_the_call_began(
+    writes: Writes,
+) -> None:
+    async with model_calls.track(model_calls.EXTERNAL, "x", model="m") as call:
+        call.report(input_tokens=9, output_tokens=4, decode_ms=60_000.0)
+    await _drain()
+    settled = writes[-1][1]
+    assert settled["first_token_at"] == writes[0][1]["started_at"]
+
+
+async def test_only_a_watched_stream_opens_a_prefill_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The prefill row feeds the chat's status line; a background `complete` or `converse`
+    opening one would read "Reading your prompt…" over the owner's own turn."""
+    from jbrain import box_events
+
+    opened: list[str | None] = []
+
+    @contextlib.asynccontextmanager
+    async def fake_span(
+        _kind: str, _subject: str, *, detail: str | None = None, ref: str = ""
+    ) -> AsyncIterator[Any]:
+        del ref
+        opened.append(detail)
+
+        async def publish(_fraction: float, _rate: float | None = None) -> None: ...
+
+        async def done() -> None: ...
+
+        yield publish, done
+
+    monkeypatch.setattr(box_events, "lazy_span", fake_span)
+    router = LlmRouter({"xai": FakeLlmClient(["one"])}, {"agent.turn": ("xai", "grok-4.3")})
+    await router.complete("agent.turn", system="s", user_text="u")
+    await router.converse("agent.turn", system="s", messages=[UserMessage(text="hi")])
+    assert opened == []
+    async for _ in router.converse_stream(
+        "agent.turn", system="s", messages=[UserMessage(text="hi")]
+    ):
+        pass
+    assert opened == ["your prompt"]
+
+
+async def test_a_running_call_writes_the_prompt_the_engine_saw(
+    writes: Writes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A local stream's usage comes with its last chunk, so the prompt the slot reported as
+    the answer began rides the live writes, and a settle with no usage keeps it."""
+    monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.01)
+    async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
+        call.progress(5)
+        call.prompt_seen(input_tokens=0, cached_tokens=0)  # no count: nothing to say
+        await asyncio.sleep(0.05)
+        call.prompt_seen(input_tokens=30_000, cached_tokens=12_000)
+        await asyncio.sleep(0.05)
+    await _drain()
+    live = [p for sql, p in writes if "live_tokens = :live_tokens" in sql]
+    assert (live[0]["seen_input"], live[0]["seen_cached"]) == (None, None)
+    assert (live[-1]["seen_input"], live[-1]["seen_cached"]) == (30_000, 12_000)
+    settle_sql, settled = writes[-1]
+    assert settled["input_tokens"] is None
+    assert "COALESCE(CAST(:input_tokens AS integer), input_tokens)" in settle_sql
+
+
+async def test_a_local_call_reads_its_prompt_off_the_engine_as_it_begins_answering() -> None:
+    """The router's narration reads the slot once, in the background, when the first part
+    streams: the stream never waits on it, and a read that fails says nothing."""
+    from jbrain.llm import router as router_mod
+
+    outcome: dict[str, Any] = {"status": "ok", "error": "", "live_tokens": None}
+    outcome.update(model_calls._NO_USAGE)
+    call = model_calls.Call(outcome)
+    asked: list[str] = []
+
+    async def probe(model: str) -> list[dict[str, object]]:
+        asked.append(model)
+        return [
+            {
+                "id": 2,
+                "is_processing": True,
+                "n_prompt_tokens": 8000,
+                "n_prompt_tokens_cache": 6000,
+                "next_token": [{"n_decoded": 1}],
+            }
+        ]
+
+    async def settle() -> None:
+        return None
+
+    reader = router_mod._prompt_reader(probe, "qwen", 2, call)
+    assert reader is not None
+    live = router_mod._Live(call, settle, lambda: None, reader)
+    await live.part(TextChunk(text="Hello"))
+    await live.part(TextChunk(text=" there"))
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    live.close()
+    assert asked == ["qwen"]
+    assert (outcome["seen_input"], outcome["seen_cached"]) == (8000, 6000)
+
+    async def broken(model: str) -> list[dict[str, object]]:
+        raise RuntimeError("gateway gone")
+
+    quiet: dict[str, Any] = {}
+    reader = router_mod._prompt_reader(broken, "qwen", None, model_calls.Call(quiet))
+    assert reader is not None
+    await reader()
+    assert "seen_input" not in quiet
+    assert router_mod._prompt_reader(None, "cloud", None, call) is None
+
+
+async def test_a_running_call_writes_the_newest_of_what_it_is_writing(
+    writes: Writes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A running card shows one line of what the call is writing (owner, 2026-12-17), so the
+    row keeps only the newest stretch of it, rides the live write, and drops it at the end."""
+    monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.01)
+    async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
+        call.wrote("Thinking about it. ")
+        call.progress(5)
+        await asyncio.sleep(0.05)
+        call.wrote("x" * 1000 + "the end")
+        call.progress(130)
+        await asyncio.sleep(0.05)
+    await _drain()
+    live = [p["live_text"] for sql, p in writes if "live_text = :live_text" in sql]
+    assert live[0] == "Thinking about it. "
+    assert len(live[-1]) == model_calls._TAIL_MAX and live[-1].endswith("the end")
+    sql, _ = writes[-1]
+    assert "live_text = NULL" in sql
+
+
+def test_the_tap_keeps_what_a_proxied_stream_wrote() -> None:
+    outcome = _tapped(
+        [
+            b'data: {"choices":[{"delta":{"reasoning_content":"hmm "}}]}\n\n',
+            b'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n',
+            b'data: {"choices":[{"delta":{"tool_calls":[{"function":{"arguments":"{}"}}]}}]}\n',
+        ]
+    )
+    assert outcome["live_text"] == "hmm Hello{}"
+
+
+async def test_the_router_narrates_what_a_call_is_writing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr(model_calls.Call, "wrote", lambda _self, text: seen.append(text))
+    router = LlmRouter({"xai": FakeLlmClient(["ok"])}, {"agent.turn": ("xai", "grok-4.3")})
+    streamed = [
+        part.text
+        async for part in router.converse_stream(
+            "agent.turn", system="s", messages=[UserMessage(text="hi")]
+        )
+        if isinstance(part, TextChunk)
+    ]
+    assert streamed and "".join(seen) == "".join(streamed)
+
+
+async def test_a_call_says_who_set_it_going(writes: Writes) -> None:
+    """A debug-console call is listed as the token holder's: the mark outlives any scope
+    opened under it and reaches a task started after it."""
+
+    async def job() -> None:
+        with model_calls.about(activity=model_calls.CHAT, kind="Chat"):
+            async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+                pass
+
+    async def request() -> None:
+        model_calls.mark_via(model_calls.DEBUG_TOKEN)
+        await asyncio.create_task(job())
+
+    await asyncio.create_task(request())
+    async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+        pass
+    await _drain()
+    marked, own = (p for sql, p in writes if "INSERT" in sql)
+    assert (marked["via"], marked["kind"]) == ("debug token", "Chat")
+    # The mark ended with the task that set it: the owner's own calls carry none.
+    assert own["via"] == ""

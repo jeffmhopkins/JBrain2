@@ -207,6 +207,9 @@ class AgentTurn(Base):
     wire: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     # A Coder turn's latest plan (`TranscriptAccumulator.plan`); None for every other turn.
     plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
+    # A plan auto-continuation turn's place in its plan (`{"step": n, "of": m}`), so the chat
+    # marks where the plan carried on by itself; None for every turn the owner started.
+    continuation: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -283,9 +286,10 @@ class TurnToolArtifact(Base):
 
 
 class ArtifactLabel(Base):
-    """A name, note and keeper mark on one of a chat's artifacts (migration 0316), set from
+    """A name, note and role on one of a chat's artifacts (migrations 0316, 0320), set from
     the Artifacts panel or by jerv's `name_artifact`. `artifact_key` is the panel's own key
-    (`img:<id>`, `att:<id>`, ...); `domain_code` is stamped like a tool artifact's."""
+    (`img:<id>`, `att:<id>`, ...); `domain_code` is stamped like a tool artifact's. `role` is
+    '' (a draft), 'final' or 'source'; a source's `source_for` is the key of the final it fed."""
 
     __tablename__ = "artifact_labels"
     __table_args__ = {"schema": "app"}
@@ -298,7 +302,8 @@ class ArtifactLabel(Base):
     artifact_key: Mapped[str] = mapped_column(Text)
     name: Mapped[str] = mapped_column(Text, default="", server_default="")
     note: Mapped[str] = mapped_column(Text, default="", server_default="")
-    keeper: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    role: Mapped[str] = mapped_column(Text, default="", server_default="")
+    source_for: Mapped[str] = mapped_column(Text, default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

@@ -654,6 +654,7 @@ describe("OpsScreen", () => {
         services: {
           standard: { service: "local-llm", state: "exited" },
           "flash-next": { service: "flash-next", state: "running" },
+          gufo: { service: "gufo", state: "missing" },
         },
       }),
     );
@@ -682,6 +683,18 @@ describe("OpsScreen", () => {
     expect(card.querySelectorAll(".ops-sdot-off")).toHaveLength(2);
   });
 
+  it("lists Gufo among the models as an engine switched off, not down", async () => {
+    serveContainers([container("api"), container("flash-next"), container("gufo", "exited")]);
+    render(<OpsScreen />);
+    await openTile("Services");
+    const models = await screen.findByRole("button", { name: /^Models/ });
+    expect(models).toHaveTextContent("1 off");
+    fireEvent.click(models);
+    const card = models.closest("section") as HTMLElement;
+    expect(within(card).getByText(/Gufo engine/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /down/ })).toBeNull();
+  });
+
   it("treats the chosen engine stopping as a failure even though it is opt-in", async () => {
     setEngineState(
       engineState({
@@ -691,6 +704,7 @@ describe("OpsScreen", () => {
         services: {
           standard: { service: "local-llm", state: "exited" },
           "flash-next": { service: "flash-next", state: "exited" },
+          gufo: { service: "gufo", state: "missing" },
         },
       }),
     );
@@ -712,7 +726,7 @@ describe("OpsScreen", () => {
     // Peak label reflects the bucket MAX band (load_1m_max 1.9), not the avg line (1.5) — so a
     // spike shorter than a bucket still shows as the peak.
     expect(screen.getByText("1.90 peak")).toBeInTheDocument();
-    expect(screen.getByText("2 30s buckets")).toBeInTheDocument();
+    expect(screen.getByText("2 buckets of 1 min")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "7d" }));
     await waitFor(() =>
@@ -991,7 +1005,7 @@ describe("OpsScreen engine", () => {
     );
   }
 
-  it("names the serving engine on its tile, and its page is a status, not a switch", async () => {
+  it("names the serving engine on its tile and on its page", async () => {
     resetEngineStore();
     serveEngine(
       engineState({ desired: "flash-next", effective: "flash-next", running: ["flash-next"] }),

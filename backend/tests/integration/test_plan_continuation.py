@@ -27,15 +27,17 @@ from jbrain.agent.continuation import (
     PlanContinuationRunner,
     maybe_schedule_continuation,
 )
+from jbrain.agent.contracts import ToolCallEvent, ToolResultEvent
 from jbrain.agent.live_turn import _LiveTurn
 from jbrain.agent.loop import ToolContext
 from jbrain.agent.plantools import build_plan_handlers
 from jbrain.agent.run_bus import RunBus
 from jbrain.agent.session import AgentSessionRepo
-from jbrain.api.agent import _plan_blocks
+from jbrain.api.agent import PLAN_NOT_IN_FORCE_BLOCK, PLAN_RECORD_MAX_CHARS, _plan_blocks
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.llm.errors import LlmToolArgumentsError
 from jbrain.models.plan import FOREGROUND_LIMITS, PlanRepo, chain_spent
 from jbrain.tasks.scheduler import _owner_principal_id
 from tests.conftest import docker_available
@@ -325,9 +327,11 @@ class _FakeRunLog:
 class _FakeTranscript:
     def __init__(self) -> None:
         self.answers: list[str] = []
+        self.continuations: list[object] = []
 
     async def record_answer(self, ctx: object, *, session_id: str, **kwargs: object) -> None:
         self.answers.append(session_id)
+        self.continuations.append(kwargs.get("continuation"))
 
 
 async def test_sweep_tick_fires_a_due_continuation(maker: async_sessionmaker) -> None:
@@ -365,6 +369,8 @@ async def test_sweep_tick_fires_a_due_continuation(maker: async_sessionmaker) ->
     # No client presence registered → the step runs on the ordinary bounded budget.
     assert executor.calls[0]["supervised"] is False
     assert transcript.answers == [sid]  # recorded answer-only
+    # The step it set out to do, so the chat marks where the plan carried on by itself.
+    assert transcript.continuations == [{"step": 1, "of": 2}]
     async with scoped_session(maker, owner) as s:
         plan = await PlanRepo().get_by_id(s, pid)
         assert plan is not None and plan.continuations_used == 1  # the fire was counted
@@ -376,6 +382,7 @@ class _ContextExecuted:
     reasoning = ""
     context_used = 1500  # the fullest step's prompt+output
     context_window = 5000  # the model's window it ran against
+    context_slots = {"scheduled": {"used": 1500, "window": 5000}}
 
 
 class _ContextFakeExecutor:
@@ -384,12 +391,16 @@ class _ContextFakeExecutor:
 
 
 async def test_continuation_persists_the_context_meter_seed(maker: async_sessionmaker) -> None:
-    """The meter fix (Gap #2): after a continuation turn settles, the runner persists the turn's
-    context fill onto the AgentSession row via `record_context`, so a client that reopens the
-    chat AFTER the live stream is gone still sees the true context usage instead of a stale
-    foreground value. Gated on `sessions` being wired (production wires it in main.py)."""
+    """After a continuation turn settles, the runner persists the step's slot fill onto the
+    AgentSession row via `record_context`, so a client that reopens the chat AFTER the live
+    stream is gone sees it. The headline stays the chat's own prompt: the step ran a short brief
+    on the scheduled slot, and writing its size there showed a 226k chat as 70k. Gated on
+    `sessions` being wired (production wires it in main.py)."""
     owner = await _owner(maker)
     sid, pid = await _chat(maker, owner, body=_OPEN, status="approved")
+    await AgentSessionRepo(maker).record_context(
+        owner, sid, 9000, 8000, slots={"interactive": {"used": 9000, "window": 8000}}
+    )
     async with scoped_session(maker, owner) as s:
         await PlanRepo().schedule_continuation(s, pid, delay_s=0)
 
@@ -408,13 +419,18 @@ async def test_continuation_persists_the_context_meter_seed(maker: async_session
         row = (
             await s.execute(
                 text(
-                    "SELECT context_tokens, context_window FROM app.agent_sessions WHERE id = :id"
+                    "SELECT context_tokens, context_window, context_slots"
+                    " FROM app.agent_sessions WHERE id = :id"
                 ),
                 {"id": sid},
             )
         ).one()
-    assert row.context_tokens == 1500  # the meter seed the continuation persisted
-    assert row.context_window == 5000
+    assert row.context_tokens == 9000  # the chat's own prompt, not the step's brief
+    assert row.context_window == 8000  # the chat's window, not the step's
+    assert row.context_slots == {
+        "interactive": {"used": 9000, "window": 8000},
+        "scheduled": {"used": 1500, "window": 5000},
+    }
 
 
 async def test_superseded_plan_is_not_run(maker: async_sessionmaker) -> None:
@@ -796,8 +812,9 @@ async def test_plan_blocks_only_injects_a_sanctioned_plan(maker: async_sessionma
     req = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(session_maker=maker)))
     jerv = SimpleNamespace(agent="jerv", id=sid)
 
-    # A draft is NOT injected.
-    assert await _plan_blocks(req, owner, jerv) == []  # type: ignore[arg-type]
+    # A draft is NOT injected: only a note that an earlier turn's replayed plan no longer holds.
+    assert [b.text for b in await _plan_blocks(req, owner, jerv)] == [PLAN_NOT_IN_FORCE_BLOCK]  # type: ignore[arg-type,union-attr]
+    assert "do the thing" not in PLAN_NOT_IN_FORCE_BLOCK
 
     # Once the owner approves, it IS injected — a DATA-framed operating block.
     async with scoped_session(maker, owner) as s:
@@ -808,6 +825,25 @@ async def test_plan_blocks_only_injects_a_sanctioned_plan(maker: async_sessionma
 
     # A non-jerv agent never receives it.
     assert await _plan_blocks(req, owner, SimpleNamespace(agent="curator", id=sid)) == []  # type: ignore[arg-type]
+
+
+async def test_a_plan_block_with_long_notes_still_fits_its_record(
+    maker: async_sessionmaker,
+) -> None:
+    """The block is recorded with its turn only under `PLAN_RECORD_MAX_CHARS`, so a plan whose
+    notes outgrow it sends the newest that fit and names the rest: sent whole, every turn went
+    unrecorded and each answer to a question re-read the turn before it."""
+    owner = await _owner(maker)
+    sid, pid = await _chat(maker, owner, body="- [ ] do the thing", status="approved")
+    async with scoped_session(maker, owner) as s:
+        for i in range(6):
+            await PlanRepo().append_note(s, pid, note=f"note{i} " + "x" * 3_000, task_id=None)
+    req = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(session_maker=maker)))
+    blocks = await _plan_blocks(req, owner, SimpleNamespace(agent="jerv", id=sid))  # type: ignore[arg-type]
+    text = blocks[0].text  # type: ignore[union-attr]
+    assert len(text) <= PLAN_RECORD_MAX_CHARS
+    assert "do the thing" in text and "note5 " in text and "note0 " not in text
+    assert "`plan` with no tasks shows them" in text
 
 
 class _RootTreeExecutor:
@@ -995,3 +1031,44 @@ async def test_a_continuation_that_asks_leaves_its_task_open(
     assert [t["status"] for t in plan.tasks] == ["todo", "todo"]
     assert plan.results == []
     assert plan.continuation_due_at is None
+
+
+class _FailingAfterWorkExecutor:
+    """Runs some tools, then fails as a step did on the box when the output cap cut a tool
+    call off (2026-12-17)."""
+
+    async def run_turn(self, **kwargs: object) -> _FakeExecuted:
+        acc = kwargs["acc"]
+        acc.feed(ToolCallEvent(id="c1", name="web_search", arguments={"q": "strix halo"}))  # type: ignore[attr-defined]
+        acc.feed(ToolResultEvent(tool_call_id="c1", ok=True, summary="3 results"))  # type: ignore[attr-defined]
+        raise LlmToolArgumentsError("local: streamed tool_call arguments were not a JSON object")
+
+
+class _KeepingTranscript:
+    def __init__(self) -> None:
+        self.recorded: list[dict] = []
+
+    async def record_answer(self, ctx: object, *, session_id: str, **kwargs: object) -> None:
+        self.recorded.append({"sid": session_id, **kwargs})
+
+
+async def test_a_failed_step_keeps_the_work_it_did(maker: async_sessionmaker) -> None:
+    owner = await _owner(maker)
+    sid, pid = await _chat(maker, owner, body=_OPEN, status="approved")
+    async with scoped_session(maker, owner) as s:
+        await PlanRepo().schedule_continuation(s, pid, delay_s=0)
+    transcript = _KeepingTranscript()
+    runner = PlanContinuationRunner(
+        maker=maker,
+        executor=_FailingAfterWorkExecutor(),  # type: ignore[arg-type]
+        runlog=_FakeRunLog(),  # type: ignore[arg-type]
+        transcript=transcript,  # type: ignore[arg-type]
+        live_turns={},
+        owner_principal_id=lambda: _owner_principal_id(maker),
+    )
+    await runner.tick()
+    assert len(transcript.recorded) == 1
+    kept = transcript.recorded[0]
+    assert kept["sid"] == sid and kept["run_id"] == "run-1"
+    assert [t["name"] for t in kept["tools"]] == ["web_search"]  # type: ignore[index]
+    assert kept["continuation"] == {"step": 1, "of": 2}

@@ -374,6 +374,24 @@ describe("useModelLoad", () => {
     });
   });
 
+  it("carries whose prefill it is, and leaves an older box's unnamed", async () => {
+    // A chat shows only its own prefill (`loadForChat`): a scheduled task's "what gmail_search
+    // returned" once showed over the owner's open chat. An empty owner is none.
+    const { useModelLoad } = await load();
+    opsVitals.mockResolvedValue({ gpu_busy_percent: null, loading: null });
+
+    const line = renderHook(() => useModelLoad());
+    await waitFor(() => expect(FakeSource.open).toHaveLength(1));
+
+    const prefill = { model: "qwen4", at_ms: 5, percent: 0.8, kind: "prefill" };
+    FakeSource.open[0]?.send(90, { ...prefill, ref: "task:abc" });
+    expect(line.result.current?.ref).toBe("task:abc");
+    FakeSource.open[0]?.send(90, { ...prefill, ref: "" });
+    expect(line.result.current?.ref).toBeNull();
+    FakeSource.open[0]?.send(90, prefill);
+    expect(line.result.current && "ref" in line.result.current).toBe(false);
+  });
+
   it("holds the stream open for a reader that only wants the load", async () => {
     // The chat status line may be the only thing watching — the top bar's chart is a
     // separate reader, and a screen can be showing one without the other.
@@ -538,6 +556,33 @@ describe("useModelLoad", () => {
     // A seeded second from the box's ring carries it too.
     seedVitalsHistory([{ at_ms: now - 30_000, gpu: 80, prefill: 330 }]);
     expect(vitalsHistory(60).find((s) => s.gpu === 80)?.prefill).toBe(330);
+  });
+
+  it("keeps each second's decode speed from the box's ring, live and seeded", async () => {
+    const { useModelLoad, vitalsHistory, seedVitalsHistory } = await load();
+    opsVitals.mockResolvedValue({ gpu_busy_percent: 40, loading: null });
+
+    renderHook(() => useModelLoad());
+    await waitFor(() => expect(FakeSource.open).toHaveLength(1));
+
+    const now = Date.now();
+    FakeSource.open[0]?.frame(
+      JSON.stringify({
+        gpu_busy_percent: 95,
+        loading: null,
+        prefill_tps: null,
+        samples: [
+          { at_ms: now - 2000, gpu: 94, prefill: null, decode: { qwen: 22.5, bad: -1 } },
+          { at_ms: now - 1000, gpu: 95, prefill: null, decode: null },
+        ],
+      }),
+    );
+    const held = vitalsHistory(60);
+    expect(held.at(-2)?.decode).toEqual({ qwen: 22.5 });
+    expect(held.at(-1)?.decode).toBeNull();
+
+    seedVitalsHistory([{ at_ms: now - 30_000, gpu: 80, decode: { qwen: 31 } }]);
+    expect(vitalsHistory(60).find((s) => s.gpu === 80)?.decode).toEqual({ qwen: 31 });
   });
 
   it("carries the prefill speed, and drops a reading that is no speed at all", async () => {

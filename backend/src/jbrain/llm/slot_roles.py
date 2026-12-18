@@ -258,6 +258,20 @@ QWEN4_POOL: Final = dataclasses.replace(
     ),
 )
 
+# Qwen4 on the Gufo engine (GUFO_ENGINE_PLAN §4 "Pool shape"): the same roles and caps over
+# fourteen sessions, but a pool Gufo shares by demand-mapped pages rather than llama.cpp's
+# allocated cells, so its size is an owner choice among three (§3: with the weights it is one of
+# the two largest costs on the box). Its per-request context (1M) is kept apart from the pool
+# size: an unsaved pool is priced at `n_ctx`, never at the context window
+# (`LocalModel.default_window`).
+GUFO_QWEN4_POOL_CELLS: Final = (1_048_576, 1_572_864, 2_097_152)
+GUFO_QWEN4_POOL: Final = dataclasses.replace(
+    QWEN4_POOL,
+    cell_choices=GUFO_QWEN4_POOL_CELLS,
+    trial_cells=(),
+    slot_choices=(),
+)
+
 # The role a task lands in when its caller names none. `agent.turn` defaults to the interactive
 # slot: the chat is its one caller that cannot name itself (the AgentLoop default), so every
 # background caller must pass its own role, or it evicts jerv's prefix.
@@ -279,12 +293,16 @@ TASK_ROLES: Final[Mapping[str, SlotRole]] = {
     # the live conversation between tool rounds.
     "agent.vision": SlotRole.SMALL,
     "research.title": SlotRole.SMALL,
+    "session.title": SlotRole.SMALL,
     "music.title": SlotRole.SMALL,
     "music.lyrics": SlotRole.SMALL,
     "agent.script_repair": SlotRole.SMALL,
     # The browse sub-agent's own slot: its pages never enter jerv's interactive prefix, and a
     # research agent's turn never evicts a run mid-way (docs/plans/BROWSER_AGENT_PLAN.md B1).
     "browse.step": SlotRole.BROWSE,
+    # The nightly tool-use review shares the background slot with scheduled tasks and jmolt,
+    # never jerv's: a week of transcripts must not evict the chat's primed prefix.
+    "agent.tool_review": SlotRole.SCHEDULED,
     "triage.classify": SlotRole.SMALL,
     "pet.turn": SlotRole.PET,
     "pet.thought": SlotRole.PET,

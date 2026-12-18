@@ -32,6 +32,7 @@ import asyncio
 import operator
 from collections.abc import Callable
 from decimal import Decimal, localcontext
+from functools import lru_cache
 from itertools import islice
 from typing import Any
 
@@ -149,6 +150,73 @@ def _checked_factorial(value: sympy.Expr) -> sympy.Expr:
     return sympy.factorial(value)
 
 
+# Dice odds, exact. Models get these wrong by formula rather than by arithmetic: the
+# 2026-12-07 tool review caught `calculate` fed hand-built 2d6 formulas that came back as 183%
+# "probabilities". Counting every outcome here leaves the model only the target to choose.
+# The caps keep the outcome table small (50d100 is 5,000 totals) so it builds in well
+# under a second.
+MAX_DICE = 100
+MAX_DICE_SIDES = 1_000
+MAX_DICE_TOTALS = 5_000
+
+
+@lru_cache(maxsize=8)
+def _dice_counts(n: int, sides: int) -> tuple[int, ...]:
+    """How many of the sides**n rolls give each total, indexed from the lowest (n)."""
+    counts = [1]
+    for _ in range(n):
+        # Convolve with one more die through a running window sum: each new total is the
+        # sum of the `sides` previous totals that one face can lift into it.
+        grown: list[int] = []
+        window = 0
+        for i in range(len(counts) + sides - 1):
+            if i < len(counts):
+                window += counts[i]
+            if i >= sides:
+                window -= counts[i - sides]
+            grown.append(window)
+        counts = grown
+    return tuple(counts)
+
+
+def _dice_ints(
+    name: str, n: sympy.Expr, sides: sympy.Expr, total: sympy.Expr
+) -> tuple[int, int, int]:
+    if not (n.is_Integer and sides.is_Integer and total.is_Integer):
+        raise MathError(f"ValueError: {name}(dice, sides, total) takes whole numbers")
+    dice, faces, target = int(n), int(sides), int(total)
+    if not 1 <= dice <= MAX_DICE or not 1 <= faces <= MAX_DICE_SIDES:
+        raise MathError(
+            f"ValueError: {name} takes 1 to {MAX_DICE} dice of 1 to {MAX_DICE_SIDES} sides"
+        )
+    if dice * faces > MAX_DICE_TOTALS:
+        raise MathError(f"ValueError: {name} is capped at dice x sides = {MAX_DICE_TOTALS:,}")
+    return dice, faces, target
+
+
+def _dice_share(n: int, sides: int, lo: int, hi: int) -> sympy.Expr:
+    """The exact chance that the total of n dice lands in [lo, hi]."""
+    counts = _dice_counts(n, sides)
+    first, last = max(lo, n) - n, min(hi, n * sides) - n
+    hits = sum(counts[first : last + 1]) if first <= last else 0
+    return sympy.Rational(hits, sides**n)
+
+
+def _dice_exactly(n: sympy.Expr, sides: sympy.Expr, total: sympy.Expr) -> sympy.Expr:
+    dice, faces, target = _dice_ints("dice_exactly", n, sides, total)
+    return _dice_share(dice, faces, target, target)
+
+
+def _dice_at_least(n: sympy.Expr, sides: sympy.Expr, total: sympy.Expr) -> sympy.Expr:
+    dice, faces, target = _dice_ints("dice_at_least", n, sides, total)
+    return _dice_share(dice, faces, target, dice * faces)
+
+
+def _dice_at_most(n: sympy.Expr, sides: sympy.Expr, total: sympy.Expr) -> sympy.Expr:
+    dice, faces, target = _dice_ints("dice_at_most", n, sides, total)
+    return _dice_share(dice, faces, dice, target)
+
+
 _BINARY_OPS: dict[type[ast.operator], Callable[[Any, Any], Any]] = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
@@ -203,6 +271,9 @@ _FUNCTIONS: dict[str, Callable[..., Any]] = {
     "gcd": sympy.gcd,
     "lcm": sympy.lcm,
     "binomial": sympy.binomial,
+    "dice_exactly": _dice_exactly,
+    "dice_at_least": _dice_at_least,
+    "dice_at_most": _dice_at_most,
     "min": lambda *a: sympy.Min(*a),
     "max": lambda *a: sympy.Max(*a),
     "degrees": lambda x: x * 180 / sympy.pi,

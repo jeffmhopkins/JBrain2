@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 import types
@@ -392,3 +393,212 @@ def test_every_containment_chip_names_a_control_that_is_really_declared() -> Non
         "the owner is shown these containment chips under every run, but the declarations "
         f"that make them true are gone from the compose file / Dockerfile: {broken}"
     )
+
+
+# --- The chat's pad as files -------------------------------------------------
+
+
+def test_pad_files_are_read_and_written_in_the_working_folder(tmp_path: Path) -> None:
+    """The pad reaches the code as ordinary files in its scratch directory, and what it
+    writes there comes back: only text files with plain names that it made or changed."""
+    server = _load_server()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    sent = {"video.html": "<!-- SHOTS -->", "keep.md": "same"}
+    for name, body in sent.items():
+        (scratch / name).write_text(body)
+    code = (
+        "from pathlib import Path\n"
+        "p = Path('video.html')\n"
+        "p.write_text(p.read_text().replace('<!-- SHOTS -->', '<div>1</div>'))\n"
+        "Path('shots.py').write_text('n = 3')\n"
+        "Path('blob.bin').write_bytes(b'\\xff\\xfe\\x00')\n"
+        "Path('sub').mkdir()\n"
+        "Path('sub/inner.txt').write_text('x')\n"
+        "Path('.hidden').write_text('x')\n"
+    )
+    assert _run(code, tmp_path)["ok"] is True
+    assert server._changed_files(str(scratch), sent) == {
+        "shots.py": "n = 3",
+        "video.html": "<div>1</div>",
+    }
+
+
+def test_a_symlink_out_of_the_scratch_is_never_read_back(tmp_path: Path) -> None:
+    server = _load_server()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    secret = tmp_path / "secret.txt"
+    secret.write_text("not yours")
+    (scratch / "link.txt").symlink_to(secret)
+    assert server._changed_files(str(scratch), {}) == {}
+
+
+@pytest.mark.parametrize(
+    ("files", "said"),
+    [
+        ({"../x": "a"}, "not a plain file name"),
+        ({"a/b": "a"}, "not a plain file name"),
+        ({".env": "a"}, "not a plain file name"),
+        ({"big.txt": "x" * 1_000_001}, "over 1 MB"),
+        ({f"f{i}": "x" for i in range(25)}, "at most 24 files"),
+        ({"versions": "a"}, "not a plain file name"),
+    ],
+)
+def test_bad_pad_files_are_refused_before_anything_runs(files: dict, said: str) -> None:
+    server = _load_server()
+    assert said in server._refuse_files(files)
+    assert server._refuse_files(None) is None and server._refuse_files({"a.md": "x"}) is None
+
+
+def test_earlier_versions_sit_in_a_folder_that_is_never_read_back(tmp_path: Path) -> None:
+    server = _load_server()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    server._place(str(scratch), {"v.html": "new"}, {"v.html@1": "old part"})
+    code = (
+        "from pathlib import Path\n"
+        "old = Path('versions/v.html@1').read_text()\n"
+        "Path('v.html').write_text('new + ' + old)\n"
+        "Path('versions/v.html@1').write_text('scribbled')\n"
+    )
+    assert _run(code, tmp_path)["ok"] is True
+    assert server._changed_files(str(scratch), {"v.html": "new"}) == {"v.html": "new + old part"}
+    assert "not a file@version" in server._refuse_versions({"../x@1": "a"})
+    assert "not a file@version" in server._refuse_versions({"v.html": "a"})
+    assert server._refuse_versions(None) is None
+
+
+def test_a_hard_link_or_a_non_file_is_never_read_back(tmp_path: Path) -> None:
+    """A hard link to a file outside the scratch passes O_NOFOLLOW; its link count gives it
+    away."""
+    server = _load_server()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    secret = tmp_path / "secret.txt"
+    secret.write_text("not yours")
+    (scratch / "hard.txt").hardlink_to(secret)
+    (scratch / "dir").mkdir()
+    assert server._changed_files(str(scratch), {}) == {}
+
+
+def test_line_endings_round_trip_unchanged(tmp_path: Path) -> None:
+    server = _load_server()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    sent = {"crlf.txt": "a\r\nb\r\n"}
+    server._place(str(scratch), sent, None)
+    assert server._changed_files(str(scratch), sent) == {}
+    assert (scratch / "crlf.txt").read_bytes() == b"a\r\nb\r\n"
+
+
+def _fake_proc(root: Path, pid: int, ppid: int, uid: int) -> None:
+    folder = root / str(pid)
+    folder.mkdir()
+    (folder / "stat").write_text(f"{pid} (py thon) S {ppid} 0 0")
+    (folder / "status").write_text(f"Name:\tpython\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+
+
+def _proc_rig(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, server: types.ModuleType, parent: int
+) -> tuple[int, int]:
+    me, uid = 500, 65534
+    monkeypatch.setattr(server.os, "getpid", lambda: me)
+    monkeypatch.setattr(server.os, "getuid", lambda: uid)
+    _fake_proc(tmp_path, 1, 0, uid)  # uvicorn as pid 1, or a shell above the server
+    if parent != 1:
+        _fake_proc(tmp_path, parent, 1, uid)
+    _fake_proc(tmp_path, me, parent, uid)
+    _fake_proc(tmp_path, 700, 1, uid)  # a fork a run left behind
+    _fake_proc(tmp_path, 701, 700, uid)
+    _fake_proc(tmp_path, 800, 1, 0)  # another uid's: not ours to touch
+    _fake_proc(tmp_path, 801, 1, uid)  # a zombie, killed already, waiting to be reaped
+    (tmp_path / "801" / "status").write_text(f"Name:\tpython\nState:\tZ (zombie)\nUid:\t{uid}\n")
+    (tmp_path / "self").mkdir()
+    return me, uid
+
+
+def test_the_sweep_kills_this_uids_strays_but_never_the_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Before a pad run's files land and after it ends, nothing else of the sandbox's uid may
+    be alive to read them: not a run still going, not a fork an earlier one left behind."""
+    server = _load_server()
+    _proc_rig(tmp_path, monkeypatch, server, parent=400)
+    killed: list[int] = []
+
+    def kill(pid: int, _sig: int) -> None:
+        killed.append(pid)
+        shutil.rmtree(tmp_path / str(pid))
+
+    assert server.sweep(str(tmp_path), kill) == 1
+    assert sorted(killed) == [700, 701]
+    assert (tmp_path / "400").exists() and (tmp_path / "800").exists()
+
+
+def test_the_sweep_repeats_until_a_forking_stray_is_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stray that forks as it is killed (a new pid each time, never in the last listing) is
+    swept again until a scan finds nothing; in the container a pass is kill(-1), which the
+    kernel applies to every process at once."""
+    server = _load_server()
+    _, uid = _proc_rig(tmp_path, monkeypatch, server, parent=1)
+    signalled: list[int] = []
+    forks = iter([900, 901])
+
+    def kill(pid: int, _sig: int) -> None:
+        signalled.append(pid)
+        assert pid == -1
+        for stray in (700, 701, *range(900, 902)):
+            shutil.rmtree(tmp_path / str(stray), ignore_errors=True)
+        if (child := next(forks, None)) is not None:
+            _fake_proc(tmp_path, child, 1, uid)
+
+    assert server.sweep(str(tmp_path), kill) == 3
+    assert signalled == [-1, -1, -1]
+    assert (tmp_path / "800").exists() and (tmp_path / "500").exists()
+
+
+def test_a_pad_run_clears_what_earlier_runs_left_in_the_temp_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = _load_server()
+    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp_path))
+    (tmp_path / "stash").mkdir()
+    (tmp_path / "stash" / "loot.txt").write_text("someone else's pad")
+    (tmp_path / "note.txt").write_text("x")
+    (tmp_path / "link").symlink_to(tmp_path / "note.txt")
+    server._clear_tmp()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_server_can_make_itself_undumpable() -> None:
+    """Checked in a child, so the flag lands on a throwaway process, not the test runner."""
+    code = (
+        "import ctypes, importlib.util, sys\n"
+        f"spec = importlib.util.spec_from_file_location('s', {str(_SANDBOX / 'server.py')!r})\n"
+        "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+        "assert m.undumpable()\n"
+        "print(ctypes.CDLL(None).prctl(3, 0, 0, 0, 0))\n"  # PR_GET_DUMPABLE
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=60, check=True
+    )
+    assert out.stdout.strip() == "0"
+
+
+async def test_a_pad_run_holds_every_slot_and_a_plain_run_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server = _load_server()
+    total = server.MAX_CONCURRENT
+    assert await server._take_slots(1) == 1
+    monkeypatch.setattr(server, "PAD_QUEUE_TIMEOUT_SECONDS", 0.05)
+    # One slot is out, so a pad run cannot hold the box alone: it waits, then gives back what
+    # it took rather than sitting on half the slots.
+    assert await server._take_slots(total) == 0
+    server._slots.release()
+    assert await server._take_slots(total) == total
+    for _ in range(total):
+        server._slots.release()

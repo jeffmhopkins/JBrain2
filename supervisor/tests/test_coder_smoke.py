@@ -343,6 +343,7 @@ def test_a_smoke_builds_network_gateway_disk_sandbox_then_reports_and_cleans(
             "supervisor": [],
             "local-llm": [],
             "flash-next": [],
+            "gufo": [],
             "embed": [],
             "worker": [],
         },

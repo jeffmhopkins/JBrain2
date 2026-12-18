@@ -29,6 +29,7 @@ CHECK_EVERY: Final = 250
 
 _EMPTY_TITLE = re.compile(r'"title"\s*:\s*""')
 _DIGIT = re.compile(r"[0-9]")
+_NOTE = re.compile(r'"note"\s*:')
 
 
 class TaskListWatch:
@@ -56,7 +57,10 @@ class TaskListWatch:
         if self._since >= CHECK_EVERY:
             self._since = 0
             masked = _DIGIT.sub("0", self._args[-(WINDOW_CHARS * 2) :])
+            # An `update_task` note is prose a task found (T1 folded task_note in), and a
+            # table of figures in one repeats once its digits are masked: only titles count.
+            noted = self._name == "update_task" and _NOTE.search(self._args) is not None
             self.runaway = len(_EMPTY_TITLE.findall(self._args)) >= MAX_EMPTY_TITLES or (
-                len(masked) > WINDOW_CHARS and periodic(masked, WINDOW_CHARS)
+                not noted and len(masked) > WINDOW_CHARS and periodic(masked, WINDOW_CHARS)
             )
         return self.runaway

@@ -7,25 +7,36 @@ runs as the full-scope owner — the narrowing applies to a session's tool reads
 not to the session list.
 """
 
+import asyncio
 import contextlib
+import difflib
 import uuid
 from datetime import datetime
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from jbrain.agent import chat_shares, context_view
 from jbrain.agent.agents import DEFAULT_AGENT, OWNER_AGENTS, is_owner_agent
-from jbrain.agent.artifact_labels import MAX_NAME, MAX_NOTE, ArtifactLabelRepo, LabelConflict
+from jbrain.agent.artifact_labels import (
+    MAX_KEY,
+    MAX_NAME,
+    MAX_NOTE,
+    ArtifactLabelRepo,
+    Label,
+    LabelConflict,
+)
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, EngineSessionRescope
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
+from jbrain.db.session import scoped_session
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_prefix, local_catalog, slot_roles
 from jbrain.llm.router import TASK_DEFAULTS, spec_on_engine
+from jbrain.models.pad import PadEntry, PadError, PadRepo
 
 log = structlog.get_logger()
 
@@ -261,6 +272,9 @@ class TurnOut(BaseModel):
     # Why an assistant turn's run ended ("end_turn", "repetition", "budget", ...), so a
     # reopened failed turn still shows its failure; null for user turns and run-less turns.
     stop_reason: str | None = None
+    # A plan auto-continuation turn's `{"step": n, "of": m}`, drawn as the "Continuing plan"
+    # divider above it; null for every turn the owner started.
+    continuation: dict[str, Any] | None = None
 
 
 @router.get("/{session_id}/transcript")
@@ -276,16 +290,36 @@ class ArtifactLabelOut(BaseModel):
     key: str
     name: str
     note: str
-    keeper: bool
+    # '' (a draft), final or source; a source's `source_for` is its final's key.
+    role: str
+    source_for: str
+
+    @classmethod
+    def of(cls, lb: Label) -> "ArtifactLabelOut":
+        return cls(key=lb.key, name=lb.name, note=lb.note, role=lb.role, source_for=lb.source_for)
 
 
 class ArtifactLabelSet(BaseModel):
     # The panel's artifact key (`img:<id>`, `att:<id>`, ...). A field left out keeps its
-    # value; clearing name, note and keeper removes the label.
-    key: str = Field(min_length=3, max_length=400)
+    # value; clearing name, note and role removes the label. A `source_for` makes a source.
+    key: str = Field(min_length=3, max_length=MAX_KEY)
     name: str | None = Field(default=None, max_length=MAX_NAME * 2)
     note: str | None = Field(default=None, max_length=MAX_NOTE * 2)
+    role: Literal["", "final", "source"] | None = None
+    source_for: str | None = Field(default=None, max_length=MAX_KEY)
+    # A PWA cached from before Final and Source still sends its star as `keeper`.
     keeper: bool | None = None
+
+    @model_validator(mode="after")
+    def _one_meaning(self) -> "ArtifactLabelSet":
+        # The rule name_artifact holds jerv to: a link is a source's, and never to itself.
+        if self.source_for and self.role in ("", "final"):
+            raise ValueError("source_for links a source; it can't go with that role")
+        if self.source_for and self.source_for == self.key:
+            raise ValueError("an artifact can't be a source for itself")
+        if self.role is None and self.keeper is not None:
+            self.role = "final" if self.keeper else ""
+        return self
 
 
 def _artifact_labels(request: Request) -> ArtifactLabelRepo:
@@ -296,23 +330,21 @@ def _artifact_labels(request: Request) -> ArtifactLabelRepo:
 async def list_artifact_labels(
     request: Request, principal: PrincipalDep, session_id: str
 ) -> list[ArtifactLabelOut]:
-    """The names, notes and keeper marks on this chat's artifacts, for the Artifacts panel."""
+    """The names, notes and Final / Source marks on this chat's artifacts, for the panel."""
     repo = _artifact_labels(request)
     resolved = await repo.session_context(ctx_for(principal), session_id)
     if resolved is None:
         raise HTTPException(status_code=404, detail="no such chat")
     labels = await repo.list(resolved[0], session_id)
-    return [
-        ArtifactLabelOut(key=lb.key, name=lb.name, note=lb.note, keeper=lb.keeper) for lb in labels
-    ]
+    return [ArtifactLabelOut.of(lb) for lb in labels]
 
 
 @router.put("/{session_id}/artifact-labels")
 async def set_artifact_label(
     request: Request, principal: PrincipalDep, session_id: str, body: ArtifactLabelSet
 ) -> ArtifactLabelOut:
-    """Name, note or star one of this chat's artifacts. Returns the label as stored; a label
-    cleared of everything comes back empty (and is gone)."""
+    """Name, note or mark (final or source) one of this chat's artifacts. Returns the label
+    as stored; a label cleared of everything comes back empty (and is gone)."""
     repo = _artifact_labels(request)
     resolved = await repo.session_context(ctx_for(principal), session_id)
     if resolved is None:
@@ -326,15 +358,159 @@ async def set_artifact_label(
             domain_code=domain,
             name=body.name,
             note=body.note,
-            keeper=body.keeper,
+            role=body.role,
+            source_for=body.source_for,
         )
     except LabelConflict as exc:
         raise HTTPException(
             status_code=409, detail="labelled under a scope this chat no longer has"
         ) from exc
     if label is None:
-        return ArtifactLabelOut(key=body.key, name="", note="", keeper=False)
-    return ArtifactLabelOut(key=label.key, name=label.name, note=label.note, keeper=label.keeper)
+        return ArtifactLabelOut.of(Label(body.key, "", ""))
+    return ArtifactLabelOut.of(label)
+
+
+class PadFileOut(BaseModel):
+    name: str
+    size: int
+    lines: int
+    version: int
+    updated_at: datetime
+    # A version's note of what saved it ("pad_edit, 2 changes", "restored v3").
+    note: str = ""
+
+    @classmethod
+    def of(cls, e: PadEntry) -> "PadFileOut":
+        return cls(
+            name=e.name,
+            size=e.size,
+            lines=e.lines,
+            version=e.version,
+            updated_at=e.updated_at,
+            note=e.note,
+        )
+
+
+class PadTextOut(BaseModel):
+    name: str
+    version: int
+    content: str
+    # With `diff`: `content` is the unified diff from that version to this one.
+    diff_from: int | None = None
+
+
+class PadRestore(BaseModel):
+    version: int = Field(ge=1)
+
+
+# What the panel's Changes view shows: past this the diff is cut, never sent whole.
+MAX_PAD_DIFF_CHARS = 400_000
+
+
+def _pad_diff(name: str, old: str, new: str, before: int, after: int) -> str:
+    changes = "".join(
+        difflib.unified_diff(
+            old.splitlines(keepends=True),
+            new.splitlines(keepends=True),
+            f"{name} version {before}",
+            f"{name} version {after}",
+            n=3,
+        )
+    )
+    if len(changes) <= MAX_PAD_DIFF_CHARS:
+        return changes
+    cut = changes[:MAX_PAD_DIFF_CHARS].rsplit("\n", 1)[0]
+    return cut + f"\n[the diff goes on for {len(changes) - len(cut)} more characters]\n"
+
+
+def _chat_key(session_id: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="no such chat") from exc
+
+
+@router.get("/{session_id}/pad")
+async def list_pad(request: Request, principal: PrincipalDep, session_id: str) -> list[PadFileOut]:
+    """The chat's pad files (agent/padtools.py), for the Artifacts panel. Owner-only RLS on
+    the table is the firewall; an unknown chat simply has none."""
+    chat = _chat_key(session_id)
+    async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
+        entries = await PadRepo().list(db, chat)
+    return [PadFileOut.of(e) for e in entries]
+
+
+@router.get("/{session_id}/pad/{name}/versions")
+async def pad_versions(
+    request: Request, principal: PrincipalDep, session_id: str, name: str
+) -> list[PadFileOut]:
+    """A pad file's kept versions, newest first."""
+    chat = _chat_key(session_id)
+    async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
+        kept = await PadRepo().history(db, chat, name)
+    if not kept:
+        raise HTTPException(status_code=404, detail="no such file")
+    return [PadFileOut.of(e) for e in kept]
+
+
+@router.get("/{session_id}/pad/{name}")
+async def read_pad(
+    request: Request,
+    principal: PrincipalDep,
+    session_id: str,
+    name: str,
+    version: int | None = None,
+    diff: int | None = None,
+) -> PadTextOut:
+    """A pad file's text: as it stands, or one kept version; with `diff`, what changed from
+    that version to it, as a unified diff."""
+    chat = _chat_key(session_id)
+    repo = PadRepo()
+    async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
+        if version is None:
+            entry = next((e for e in await repo.list(db, chat) if e.name == name), None)
+            text = await repo.get(db, chat, name) if entry else None
+            version = entry.version if entry else 0
+        else:
+            text = await repo.get_version(db, chat, name, version)
+        old = await repo.get_version(db, chat, name, diff) if diff is not None else None
+    if text is None or (diff is not None and old is None):
+        raise HTTPException(status_code=404, detail="no such file")
+    if old is None or diff is None:
+        return PadTextOut(name=name, version=version, content=text)
+    # Off the event loop: two 1 MB files can take difflib a while, and nothing else should wait.
+    changes = await asyncio.to_thread(_pad_diff, name, old, text, diff, version)
+    return PadTextOut(name=name, version=version, content=changes, diff_from=diff)
+
+
+@router.post("/{session_id}/pad/{name}/restore")
+async def restore_pad(
+    request: Request, principal: PrincipalDep, session_id: str, name: str, body: PadRestore
+) -> PadFileOut:
+    """Make a kept version the file's text again, as its newest version: the owner undoing an
+    edit that went wrong. Nothing is lost, since the version it replaces is kept too."""
+    chat = _chat_key(session_id)
+    repo = PadRepo()
+    async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
+        text = await repo.get_version(db, chat, name, body.version)
+        if text is None:
+            raise HTTPException(status_code=404, detail="no such version")
+        try:
+            await repo.put(db, chat, name, text, f"restored v{body.version}")
+        except PadError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        entry = next(e for e in await repo.list(db, chat) if e.name == name)
+    return PadFileOut.of(entry)
+
+
+@router.delete("/{session_id}/pad/{name}", status_code=204)
+async def delete_pad(request: Request, principal: PrincipalDep, session_id: str, name: str) -> None:
+    """Delete a pad file and its versions: the owner clearing what the agent no longer needs."""
+    chat = _chat_key(session_id)
+    async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
+        gone = await PadRepo().delete(db, chat, name)
+    if not gone:
+        raise HTTPException(status_code=404, detail="no such file")
 
 
 def turn_out(t: TurnRecord) -> TurnOut:
@@ -348,6 +524,7 @@ def turn_out(t: TurnRecord) -> TurnOut:
         elapsed_ms=t.elapsed_ms,
         plan=t.plan,
         stop_reason=t.stop_reason,
+        continuation=t.continuation,
         attachments=[
             TurnAttachmentOut(
                 id=a.id,

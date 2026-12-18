@@ -18,6 +18,7 @@ import {
   VitalsScreen,
   buildColumns,
   columnGrid,
+  decodeColumns,
   formatChip,
   formatElapsed,
   prefillColumns,
@@ -1005,6 +1006,7 @@ function group(over: Partial<ModelCallGroup> = {}): ModelCallGroup {
     who: "Dave",
     label: "think",
     model: "qwen3-vl-30b",
+    via: "",
     local: true,
     calls: 214,
     running: 0,
@@ -1042,10 +1044,12 @@ function call(over: Partial<ModelCall> = {}): ModelCall {
     subject: "",
     ref: "persona:1",
     purpose: "Choosing its next move",
+    via: "",
     input_tokens: null,
     cached_tokens: null,
     output_tokens: null,
     live_tokens: null,
+    live_text: null,
     first_token_ms: null,
     prefill_tps: null,
     decode_tps: null,
@@ -1103,6 +1107,62 @@ describe("every model call", () => {
     expect(screen.getByText("decode 31 t/s")).toBeInTheDocument();
     expect(screen.getByText(/92% cached/)).toBeInTheDocument();
     expect(screen.queryByText("assistant turn")).not.toBeInTheDocument();
+  });
+
+  it("says a call came through the debug token and shows a line of what it is writing", async () => {
+    // The report: two bare "assistant turn" cards the owner had to ask about (2026-12-17).
+    const debug = gm();
+    Object.assign(debug, {
+      kind: "",
+      subject: "",
+      purpose: "",
+      via: "debug token",
+      live_text: "Let me check\nthe gateway logs",
+    });
+    opsVitalsCalls.mockResolvedValue(
+      calls({ groups: [group({ running: 1, via: "debug token" })], running: [debug] }),
+    );
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    expect((await screen.findAllByText("debug token")).length).toBeGreaterThan(0);
+    expect(screen.getByText("Let me check the gateway logs")).toBeInTheDocument();
+  });
+
+  it("shows a running call's own page the last four lines of its reply, breaks kept", async () => {
+    // The owner, 2026-12-18: the list's one line tells what is active; the call's page is
+    // where the writing is read, so it wraps like a chat reply and keeps four lines.
+    const writing = call({ live_text: "First paragraph.\n\n\n\nSecond   one" });
+    opsVitalsCalls.mockResolvedValue(calls({ running: [writing] }));
+    render(<VitalsScreen selectedTurnId={`call:${writing.id}`} onSelectTurn={vi.fn()} />);
+
+    const box = await screen.findByLabelText(/^writing:/);
+    expect(box).toHaveClass("vc-live-lines");
+    expect(box.style.getPropertyValue("--vc-lines")).toBe("4");
+    expect(box.textContent).toBe("First paragraph.\n\nSecond one");
+  });
+
+  it("lists the owner's calls and the debug token's for the same thing apart", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    opsVitalsCalls.mockResolvedValue(
+      calls({ groups: [group({ calls: 3 }), group({ calls: 5, via: "debug token" })] }),
+    );
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    expect(await screen.findByText("debug token")).toBeInTheDocument();
+    expect(screen.getByText("3")).toBeInTheDocument();
+    expect(screen.getByText("5")).toBeInTheDocument();
+    expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+    errors.mockRestore();
+  });
+
+  it("shows no live line while a call is still reading its prompt", async () => {
+    opsVitalsCalls.mockResolvedValue(
+      calls({ running: [call({ live_text: "stale words", first_token_ms: null })] }),
+    );
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    expect(await screen.findByText("reading the prompt…")).toBeInTheDocument();
+    expect(screen.queryByText("stale words")).not.toBeInTheDocument();
   });
 
   it("names an undescribed call by its caller rather than leaving it blank", async () => {
@@ -1391,6 +1451,62 @@ describe("prefillColumns", () => {
     );
     expect(cols.values).toEqual([null, null, 450, 450]);
     expect(cols.now).toBe(450);
+  });
+});
+
+describe("decodeColumns", () => {
+  it("reads the box's decode meter per column, and the calls' output where it has none", () => {
+    const now = 1_800_000_030_500;
+    const start = 1_800_000_000_000;
+    const cols = decodeColumns(
+      [
+        // Another model's background job writing beside it is not this line's.
+        { at: start + 21_000, gpu: 90, tps: null, decode: { qwen: 20, small: 90 } },
+        { at: start + 22_000, gpu: 90, tps: null, decode: { qwen: 24 } },
+        { at: now - 500, gpu: 90, tps: null, decode: { qwen: 30 } },
+      ],
+      "qwen",
+      start,
+      10_000,
+      4,
+      0,
+      now,
+      // The calls' grid starts a column later; its first column fills the meter's second.
+      { startMs: start + 10_000, stepMs: 10_000, values: [18, 99, null] },
+    );
+    // A long answer with nothing finished in the window still draws, from the meter.
+    expect(cols.values).toEqual([null, 18, 22, 30]);
+    expect(cols.now).toBe(30);
+  });
+
+  it("ignores the calls' columns when they were cut for another range", () => {
+    const now = 1_800_000_030_500;
+    const start = 1_800_000_000_000;
+    const cols = decodeColumns([], "qwen", start, 10_000, 2, 0, now, {
+      startMs: start,
+      stepMs: 60_000,
+      values: [40, 40],
+    });
+    expect(cols.values).toEqual([null, null]);
+    expect(cols.now).toBeNull();
+  });
+
+  it("with no model to follow, counts only a second one model wrote", () => {
+    const start = 1_800_000_000_000;
+    const cols = decodeColumns(
+      [
+        { at: start + 1000, gpu: 90, tps: null, decode: { a: 20, b: 40 } },
+        { at: start + 11_000, gpu: 90, tps: null, decode: { a: 25 } },
+      ],
+      null,
+      start,
+      10_000,
+      2,
+      0,
+      start + 60_000,
+      null,
+    );
+    expect(cols.values).toEqual([null, 25]);
   });
 });
 

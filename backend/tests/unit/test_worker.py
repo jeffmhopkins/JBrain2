@@ -543,7 +543,14 @@ async def test_run_loop_samples_and_maintains_metrics_when_supervisor_set(
     calls: dict[str, Any] = {"samples": 0, "rollup_windows": [], "prunes": 0}
 
     async def fake_sample(
-        maker: Any, ctx: Any, client: Any, token: str, *, tracker: Any = None, now_s: Any = None
+        maker: Any,
+        ctx: Any,
+        client: Any,
+        token: str,
+        *,
+        tracker: Any = None,
+        now_s: Any = None,
+        containers: bool = True,
     ) -> bool:
         assert ctx is queue.SYSTEM_CTX
         assert isinstance(tracker, worker.ops_metrics.RateTracker)
@@ -554,19 +561,22 @@ async def test_run_loop_samples_and_maintains_metrics_when_supervisor_set(
         calls["rollup_windows"].append(window)
         return 0
 
-    async def fake_prune(maker: Any, ctx: Any) -> tuple[int, int]:
+    async def fake_prune(maker: Any, ctx: Any) -> tuple[int, int, int]:
         calls["prunes"] += 1
-        return (0, 0)
+        return (0, 0, 0)
 
     monkeypatch.setattr(worker.ops_metrics, "sample_once", fake_sample)
     monkeypatch.setattr(worker.ops_metrics, "rollup", fake_rollup)
     monkeypatch.setattr(worker.ops_metrics, "prune", fake_prune)
     # Pin the clock past both intervals so the first iteration fires deterministically:
-    # last_sample/last_maintenance start at 0, and a freshly-booted runner's real
+    # last_maintenance starts at 0, and a freshly-booted runner's real
     # monotonic() can be < the 300s maintenance interval (the CI-vs-local difference).
     monkeypatch.setattr(worker.time, "monotonic", lambda: 1_000_000.0)
 
+    real_sleep = asyncio.sleep
+
     async def fake_sleep(seconds: float) -> None:
+        await real_sleep(0)  # the sampler's own task takes its first reading
         raise asyncio.CancelledError
 
     monkeypatch.setattr(worker.asyncio, "sleep", fake_sleep)
@@ -579,7 +589,7 @@ async def test_run_loop_samples_and_maintains_metrics_when_supervisor_set(
         )
     # First pass samples once and runs the boot maintenance (full-window rollup).
     assert calls["samples"] == 1
-    assert calls["rollup_windows"] == [worker.ops_metrics.RAW_RETENTION]
+    assert calls["rollup_windows"] == [worker.ops_metrics.BOOT_ROLLUP_WINDOW]
     assert calls["prunes"] == 1
 
 
@@ -602,6 +612,69 @@ async def test_run_loop_skips_metrics_without_supervisor(monkeypatch: pytest.Mon
     with pytest.raises(asyncio.CancelledError):
         await worker.run_loop(None, {})  # type: ignore[arg-type]
     assert sampled is False  # no supervisor client -> no sampling
+
+
+async def test_the_host_is_sampled_while_a_long_job_holds_the_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sampled between jobs, a three-minute tool-use review left one reading per job and the
+    6h graph drew gaps through the night's busiest stretch (owner, 2026-12-16)."""
+    fake = FakeQueue([job()])
+    install(monkeypatch, fake)
+    samples = 0
+    real_sleep = asyncio.sleep
+
+    async def fake_sample(*_a: Any, **_k: Any) -> bool:
+        nonlocal samples
+        samples += 1
+        return True
+
+    async def tick(_seconds: float) -> None:
+        await real_sleep(0)
+
+    async def long_job(_payload: dict[str, Any]) -> None:
+        for _ in range(20):
+            await real_sleep(0)
+        raise asyncio.CancelledError  # end the loop from inside the job
+
+    monkeypatch.setattr(worker.ops_metrics, "sample_once", fake_sample)
+    monkeypatch.setattr(worker, "_sampler_sleep", tick)
+    with pytest.raises(asyncio.CancelledError):
+        await worker.run_loop(
+            None,  # type: ignore[arg-type]
+            {"ingest_note": long_job},
+            supervisor_client=object(),  # type: ignore[arg-type]
+            supervisor_token="t",
+        )
+    assert samples > 1  # read again and again while the one job ran
+
+
+async def test_container_memory_is_read_every_sixth_sample(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Docker stats is the slow part of a reading; at 5 s it would run back to back, so it
+    keeps the old 30 s pace while the cheap host numbers go six times faster."""
+    flags: list[bool] = []
+    real_sleep = asyncio.sleep
+
+    async def fake_sample(*_a: Any, containers: bool = True, **_k: Any) -> bool:
+        flags.append(containers)
+        if len(flags) == 13:
+            raise asyncio.CancelledError
+        return True
+
+    async def tick(_seconds: float) -> None:
+        await real_sleep(0)
+
+    monkeypatch.setattr(worker.ops_metrics, "sample_once", fake_sample)
+    monkeypatch.setattr(worker, "_sampler_sleep", tick)
+    with pytest.raises(asyncio.CancelledError):
+        await worker._sample_metrics_forever(
+            None,  # type: ignore[arg-type]
+            object(),  # type: ignore[arg-type]
+            "t",
+        )
+    assert [i for i, c in enumerate(flags) if c] == [0, 6, 12]
 
 
 async def test_sample_metrics_safely_swallows_errors(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -722,6 +795,10 @@ async def test_run_registers_all_job_handlers(
         # in ACTION_SPECS / the app.actions seed; migration 0122 seeds its triggers.
         "emr_import",
         "emr_parse",
+        # The tool-use review (docs/reference/TOOL_USE_REVIEW.md) — in-code only; migration
+        # 0318 seeds its nightly schedule and the report's manual trigger.
+        "review_tool_use",
+        "write_tool_review_report",
     }
 
 

@@ -1,6 +1,6 @@
 ---
 name: web_search
-version: 6
+version: 8
 permission: web
 params:
   type: object
@@ -26,7 +26,7 @@ params:
       description: 'Optional — basic (default) or advanced. advanced is more thorough on niche, local or very specific questions (a small business, an obscure fact, a multi-faceted query) and returns each page''s most relevant passages instead of a generic summary — but it costs TWICE as much from a limited monthly allowance. Start with basic; use advanced when a basic search came back thin or off-target, not by default.'
     since:
       type: string
-      description: 'Optional recency window — one of day, week, month, or year. Filters on when a PAGE WAS PUBLISHED, NOT on what the page is about. Set it ONLY when you want recently-published pages (a story that broke this week, a just-released version). Do NOT set it for "what is on today", showtimes, hours, prices, addresses, or anything else that lives on a standing page — the page is years old and the window hides it. Omit for no time limit; an unrecognized value is ignored. For a news brief, prefer news_search.'
+      description: 'Optional recency window — one of day, week, month, or year. Filters on when a PAGE WAS PUBLISHED, NOT on what the page is about. Set it ONLY when you want recently-published pages (a story that broke this week, a just-released version). Do NOT set it for "what is on today", showtimes, hours, prices, addresses, or anything else that lives on a standing page — the page is years old and the window hides it. Omit for no time limit; an unrecognized value is ignored. For a news brief, prefer the news tool.'
     limit:
       type: integer
       description: Maximum number of results (default 6, max 10).
@@ -48,7 +48,10 @@ count instead of firing near-identical rewordings:
 - If a basic search came back thin or off-target, try `depth: advanced` (it digs deeper and
   returns the most relevant passages of each page) before rewording a third time.
 - Two searches on the same thing that both missed means change APPROACH (`exact`, `sites`,
-  `depth`, or fetch a page you can name), not wording.
+  `depth`, or fetch a page you can name), not wording. Off-topic hits usually mean a word
+  with another common meaning (the publisher Mongoose vs the animal): drop that word, or
+  quote it with `exact`. The reply says when a reworded search came back with the same
+  pages as an earlier one, and an exact repeat in the same turn is refused.
 
 `since` (day/week/month/year) bounds the PUBLISH DATE of the pages returned — it is not a
 way to ask about today. A cinema's showtimes, a shop's hours, or a phone number live on a

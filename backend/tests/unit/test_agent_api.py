@@ -23,8 +23,7 @@ from jbrain.agent.contracts import EntityRef, NoteSource, ProposalRef, ToolSpec,
 from jbrain.agent.identity import _ME_FRAME
 from jbrain.agent.loop import ToolOutput
 from jbrain.agent.run_bus import RunBus, RunEvent
-from jbrain.agent.session import AgentSessionInfo
-from jbrain.agent.sessiontools import UNNAMED_CHAT_BLOCK
+from jbrain.agent.session import AgentSessionInfo, is_unnamed
 from jbrain.agent.toolfile import ToolFile
 from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry
 from jbrain.agent.transcript_store import TurnRecord
@@ -105,6 +104,13 @@ class FakeAgentSessions:
         info = self._by_id.get(session_id)
         if info is not None:
             self._by_id[session_id] = replace(info, title=title)
+
+    async def rename_if_unnamed(self, ctx, session_id, title):  # type: ignore[no-untyped-def]
+        info = self._by_id.get(session_id)
+        if info is None or not is_unnamed(info):
+            return False
+        self._by_id[session_id] = replace(info, title=title)
+        return True
 
     async def record_context(self, ctx, session_id, tokens, window, slots=None):  # type: ignore[no-untyped-def]
         self.recorded_context = (session_id, tokens, window)
@@ -305,6 +311,19 @@ class HangStreamClient:
     async def converse_stream(self, **_kw):  # type: ignore[no-untyped-def]
         yield TextChunk(text="working ")
         await asyncio.sleep(60)  # canceled by the (patched-tiny) turn wall-clock
+
+
+class SwallowingStreamClient:
+    """Streams a partial answer, goes quiet past the idle watchdog, swallows the cancel the
+    watchdog sends, and then finishes: what a router stuck behind a slot tender did on the box
+    (2026-12-17). Its late frames land on an expiring watchdog."""
+
+    async def converse_stream(self, **_kw):  # type: ignore[no-untyped-def]
+        yield TextChunk(text="working ")
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.sleep(60)
+        yield TextChunk(text="done")
+        yield LlmTurn("working done", (), "end_turn", LlmUsage(7, 3))
 
 
 @pytest.fixture
@@ -1398,11 +1417,12 @@ def test_session_transcript_endpoint_replays_stored_turns(
             reasoning="checked the birthday note",
             elapsed_ms=112_000,
         ),
+        TurnRecord("assistant", "Step done.", continuation={"step": 5, "of": 9}),
     ]
     resp = client.get("/api/sessions/sess-1/transcript")
     assert resp.status_code == 200
     data = resp.json()
-    assert [t["role"] for t in data] == ["user", "assistant"]
+    assert [t["role"] for t in data] == ["user", "assistant", "assistant"]
     assert data[1]["content"] == "March 19, 1986."
     assert data[1]["tools"][0]["sources"][0]["note_id"] == "n1"
     # The stored reasoning replays so the "thinking" disclosure reopens (collapsed).
@@ -1410,6 +1430,8 @@ def test_session_transcript_endpoint_replays_stored_turns(
     assert data[0]["reasoning"] == ""
     # The turn's total wall time rides on the assistant turn for its "Thought for …" label.
     assert data[1]["elapsed_ms"] == 112_000
+    # A plan step that started itself carries its place, for the "Continuing plan" divider.
+    assert [t["continuation"] for t in data] == [None, None, {"step": 5, "of": 9}]
     assert data[0]["elapsed_ms"] is None
 
 
@@ -1438,11 +1460,9 @@ def test_chat_history_is_replayed_into_the_turn(
     )
     assert resp.status_code == 200
     # The loop received prior turns plus the new user message, in order — after the ambient
-    # blocks in the volatile suffix (filtered out here): the date/time line, and — because this
-    # session is untitled — the `name_session` hint.
+    # date/time line in the volatile suffix (filtered out here).
     msgs = fake.stream_calls[0]["messages"]
-    ambient = (_CLOCK_FRAME, UNNAMED_CHAT_BLOCK)
-    sent = [m for m in msgs if not any(frame in getattr(m, "text", "") for frame in ambient)]
+    sent = [m for m in msgs if _CLOCK_FRAME not in getattr(m, "text", "")]
     assert [type(m).__name__ for m in sent] == [
         "UserMessage",
         "AssistantMessage",
@@ -2090,6 +2110,28 @@ def test_chat_turn_idle_watchdog_force_ends_a_stalled_turn(
     assert runlog.finished[-1]["stop_reason"] == "turn_timeout"
 
 
+def test_a_frame_landing_on_an_expiring_watchdog_does_not_fail_the_turn(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    runlog: FakeRunLog,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rescheduling an expiring watchdog raised RuntimeError and ended the turn as an error,
+    losing the tool calls its last round had just written."""
+    import jbrain.api.agent as agent_mod
+
+    monkeypatch.setattr(agent_mod, "_TURN_IDLE_S", 0.1)
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"xai": cast(LlmClient, SwallowingStreamClient())}, {"agent.turn": ("xai", "grok-4.3")}
+    )
+    resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"})
+    assert resp.status_code == 200
+    assert runlog.finished[-1]["stop_reason"] != "error"
+
+
 def test_chat_turn_timeout_persists_the_partial_turn(
     client: TestClient,
     repo: FakeAuthRepo,
@@ -2711,28 +2753,69 @@ def test_list_carries_card_metadata(
     assert card["staged_count"] == 0
 
 
-def test_an_untitled_chat_is_told_it_has_no_name(
+def _titling_router(title: str = "ok") -> tuple[LlmRouter, FakeLlmClient]:
+    """The turn's stream plus a routed `session.title`, as the box's router has both."""
+    fake = FakeLlmClient(
+        responses=[title],
+        turns=[LlmTurn("hi there", (), "end_turn", LlmUsage(7, 3))],
+        stream_chunks=[["hi there"]],
+    )
+    routes = {"agent.turn": ("xai", "grok-4.3"), "session.title": ("xai", "grok-4.3")}
+    return LlmRouter({"xai": fake}, routes), fake
+
+
+def test_an_untitled_chat_is_named_by_the_server_beside_the_turn(
     client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
 ) -> None:
-    """The chat names ITSELF now, via the `name_session` tool. All the API owes it is the
-    signal that naming is needed — and NO second completion: the `session.title` call this
-    replaced followed agent.turn onto the interactive model, where it evicted the primed
-    prefix and cost the real turn a ~100 s cold prefill."""
+    """T1 moved naming off the model's tool list: the server names an unnamed chat from its
+    first message in a small-slot one-shot (`session.title`), and the PWA hears it on the
+    turn's stream. Nothing in the turn's own prompt asks the model to name anything."""
     login(client, repo)
-    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
-    router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", (), (), NOW, NOW, agent="jerv"))
+    router, fake = _titling_router('"Roof Quote Comparison".')
+    client.app.state.llm_router = router  # type: ignore[attr-defined]
 
-    client.post("/api/chat", json={"session_id": "sess-1", "message": "what happened this week?"})
+    resp = client.post(
+        "/api/chat", json={"session_id": "sess-1", "message": "compare these roof quotes"}
+    )
 
-    msgs = fake.stream_calls[0]["messages"]
-    assert any(UNNAMED_CHAT_BLOCK in getattr(m, "text", "") for m in msgs)
-    # The hint rides the VOLATILE suffix — after the history, before the current message — so
-    # it never disturbs the cache-stable prefix it exists to protect.
-    texts = [getattr(m, "text", "") for m in msgs]
-    assert texts.index(UNNAMED_CHAT_BLOCK) < len(texts) - 1
-    # And nothing else called the model to name the chat.
+    assert sessions_store._by_id["sess-1"].title == "Roof Quote Comparison"
+    assert '"type": "session_titled"' in resp.text or '"type":"session_titled"' in resp.text
+    assert [c["user_text"] for c in fake.calls] == ["compare these roof quotes"]
+    texts = [getattr(m, "text", "") for m in fake.stream_calls[0]["messages"]]
+    assert not any("no name yet" in t for t in texts)
+
+
+def test_server_written_text_never_names_a_chat(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    """A deferred outcome is text the server wrote, not the owner's words."""
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", (), (), NOW, NOW, agent="jerv"))
+    router, fake = _titling_router()
+    client.app.state.llm_router = router  # type: ignore[attr-defined]
+
+    client.post(
+        "/api/chat",
+        json={"session_id": "sess-1", "message": "Analysis finished.", "deferred_outcome": True},
+    )
+
     assert fake.calls == []
+    assert sessions_store._by_id["sess-1"].title == ""
+
+
+def test_a_persona_whose_chats_are_not_named_makes_no_title_call(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", (), (), NOW, NOW, agent="teacher"))
+    router, fake = _titling_router()
+    client.app.state.llm_router = router  # type: ignore[attr-defined]
+
+    client.post("/api/chat", json={"session_id": "sess-1", "message": "help with fractions"})
+
+    assert fake.calls == []
+    assert sessions_store._by_id["sess-1"].title == ""
 
 
 def test_a_spoken_turn_asks_for_brevity_out_of_band_and_records_only_his_words(
@@ -2792,30 +2875,16 @@ def test_the_run_event_stream_is_the_owner_s_alone(client: TestClient) -> None:
     assert client.get("/api/chat/events").status_code == 401
 
 
-def test_a_named_chat_gets_no_naming_hint(
-    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
-) -> None:
-    """The hint is what tells jerv to call `name_session`; a named chat must not get it, or
-    every turn would invite a rename the handler then has to refuse."""
-    login(client, repo)
-    sessions_store.add(AgentSessionInfo("sess-1", "My Chat", "active", ("general",), (), NOW, NOW))
-    router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
-
-    client.post("/api/chat", json={"session_id": "sess-1", "message": "anything"})
-
-    msgs = fake.stream_calls[0]["messages"]
-    assert not any(UNNAMED_CHAT_BLOCK in getattr(m, "text", "") for m in msgs)
-
-
 def test_chat_does_not_retitle_a_named_session(
     client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
 ) -> None:
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "My Chat", "active", ("general",), (), NOW, NOW))
+    router, fake = _titling_router()
+    client.app.state.llm_router = router  # type: ignore[attr-defined]
     client.post("/api/chat", json={"session_id": "sess-1", "message": "anything"})
-    # An owner-named chat is left alone: nothing in the turn path renames it, and
-    # `name_session` refuses a chat that already has a name.
+    # An owner-named chat is left alone: no title call, and nothing renames it.
+    assert fake.calls == []
     assert sessions_store._by_id["sess-1"].title == "My Chat"
 
 
@@ -2862,7 +2931,7 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v89") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v96") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
 
 
 def _note_write_registry() -> ToolRegistry:
@@ -4975,7 +5044,7 @@ def test_a_cloud_route_keeps_the_prose_replay_even_with_a_record(
     assert not any(getattr(m, "reasoning", "") for m in messages)
 
 
-def test_presence_plan_and_resume_are_sent_but_never_recorded_or_replayed(
+def test_presence_and_resume_are_sent_but_never_recorded_or_replayed(
     client: TestClient,
     repo: FakeAuthRepo,
     sessions_store: FakeAgentSessions,
@@ -4983,8 +5052,9 @@ def test_presence_plan_and_resume_are_sent_but_never_recorded_or_replayed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Presence is location-domain data: it must not outlive its scope in a transcript column
-    # outside that firewall. The plan and the resume are standing instructions that must not
-    # replay after the plan is revoked or the analysis claimed.
+    # outside that firewall. The resume is a standing instruction that must not replay after
+    # the analysis is claimed. The plan is recorded and replayed in place, so a long plan turn's
+    # follow-up extends the prompt instead of re-reading it from that turn's start.
     from jbrain.api import agent as agent_api
     from jbrain.llm import UserMessage
 
@@ -5009,11 +5079,12 @@ def test_presence_plan_and_resume_are_sent_but_never_recorded_or_replayed(
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "where am I?"})
-    unrecorded = {"[PRESENCE: at home]", "[APPROVED PLAN]", "[UNCLAIMED ANALYSIS]"}
+    unrecorded = {"[PRESENCE: at home]", "[UNCLAIMED ANALYSIS]"}
     sent = {getattr(m, "text", "") for m in fake.stream_calls[0]["messages"]}
-    assert unrecorded <= sent
+    assert unrecorded | {"[APPROVED PLAN]"} <= sent
     tail = transcript.recorded[-1]["wire"]["input"]["tail"]
     assert not unrecorded & set(tail) and "where am I?" in tail[-1]
+    assert "[APPROVED PLAN]" in tail
 
     # The scope is gone (no presence now): nothing of the earlier turn's presence comes back.
     async def none(*_a, **_kw):  # type: ignore[no-untyped-def]
@@ -5027,8 +5098,70 @@ def test_presence_plan_and_resume_are_sent_but_never_recorded_or_replayed(
     monkeypatch.setattr(agent_api, "_pending_resume_blocks", no_blocks)
     transcript.turns["sess-j"] = _stored(transcript.recorded[-1], 1)
     client.post("/api/chat", json={"session_id": "sess-j", "message": "and now?"})
-    replayed = {getattr(m, "text", "") for m in fake.stream_calls[-1]["messages"]}
-    assert not unrecorded & replayed
+    replayed = [getattr(m, "text", "") for m in fake.stream_calls[-1]["messages"]]
+    assert not unrecorded & set(replayed)
+    # The earlier turn's plan block replays exactly where it was sent: before its question.
+    assert replayed.index("[APPROVED PLAN]") < next(
+        i for i, t in enumerate(replayed) if "where am I?" in t
+    )
+
+
+def test_a_long_plan_block_is_sent_but_not_recorded(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Every recorded copy replays in each later turn: a plan with long notes costs less as one
+    # re-read than carried once per turn.
+    from jbrain.api import agent as agent_api
+    from jbrain.llm import UserMessage
+
+    long_plan = "[APPROVED PLAN]" + "n" * agent_api.PLAN_RECORD_MAX_CHARS
+
+    async def plan(*_a, **_kw):  # type: ignore[no-untyped-def]
+        return [UserMessage(text=long_plan)]
+
+    monkeypatch.setattr(agent_api, "_plan_blocks", plan)
+    login(client, repo)
+    _jerv_session(sessions_store)
+    fake = FakeLlmClient(turns=[LlmTurn("ok", (), "end_turn", LlmUsage(5, 1))])
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"local": fake},
+        {"agent.turn": ("local", "qwen3.8-flash-next")},
+        pinned=frozenset({"agent.turn"}),
+    )
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "go on"})
+    assert long_plan in {getattr(m, "text", "") for m in fake.stream_calls[0]["messages"]}
+    assert long_plan not in transcript.recorded[-1]["wire"]["input"]["tail"]
+
+
+def test_a_plan_that_cannot_be_read_says_earlier_copies_do_not_hold(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Earlier turns replay their recorded plan blocks; with no current block, nothing would
+    # contradict an approved copy the owner has since sent back to draft.
+    from jbrain.api import agent as agent_api
+
+    async def broken(*_a, **_kw):  # type: ignore[no-untyped-def]
+        raise RuntimeError("db hiccup")
+
+    monkeypatch.setattr(agent_api, "_plan_blocks", broken)
+    login(client, repo)
+    _jerv_session(sessions_store)
+    fake = FakeLlmClient(turns=[LlmTurn("ok", (), "end_turn", LlmUsage(5, 1))])
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"local": fake},
+        {"agent.turn": ("local", "qwen3.8-flash-next")},
+        pinned=frozenset({"agent.turn"}),
+    )
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "go on"})
+    sent = {getattr(m, "text", "") for m in fake.stream_calls[0]["messages"]}
+    assert agent_api.PLAN_STATE_UNKNOWN_BLOCK in sent
 
 
 def _blob_request(blobs: Any = None) -> Any:
@@ -5381,3 +5514,18 @@ def test_session_context_leaves_the_live_parts_null_when_nothing_is_wired(
     sessions_store.add(AgentSessionInfo("sess-1", "Hello", "active", ("general",), (), NOW, NOW))
     body = client.get("/api/sessions/sess-1/context").json()
     assert body["pool"] is None and body["disk"] is None
+
+
+def test_session_live_run_carries_a_plan_steps_place(
+    client: TestClient, repo: FakeAuthRepo
+) -> None:
+    """A plan step found while it streams draws its "Continuing plan" divider at once."""
+    login(client, repo)
+    live = _LiveTurn("sess-1")
+    client.app.state.live_turns["run-xyz"] = live  # type: ignore[attr-defined]
+    assert client.get("/api/chat/sessions/sess-1/live-run").json()["continuation"] is None
+    live.continuation = {"step": 5, "of": 9}
+    assert client.get("/api/chat/sessions/sess-1/live-run").json()["continuation"] == {
+        "step": 5,
+        "of": 9,
+    }

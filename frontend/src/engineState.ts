@@ -21,11 +21,7 @@ import { isForeground, onForegroundSignals } from "./visibility";
 export const ENGINE_LABEL: Record<EngineId, string> = {
   standard: "Standard",
   "flash-next": "Pooled",
-};
-
-export const OTHER_ENGINE: Record<EngineId, EngineId> = {
-  standard: "flash-next",
-  "flash-next": "standard",
+  gufo: "Gufo",
 };
 
 const TERMINAL = new Set<EngineSwitchStage>(["done", "rolled_back", "failed", "cancelled"]);

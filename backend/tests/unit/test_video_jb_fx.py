@@ -145,7 +145,7 @@ def _kicks(bpm: float, secs: float) -> np.ndarray:
 def test_the_library_ships_in_the_package() -> None:
     js = ad.jb_fx_js()
     assert b"root.JBFX" in js
-    assert (Path(ad.__file__).parent / "jb_fx.js").read_bytes() == js
+    assert js.startswith((Path(ad.__file__).parent / "jb_fx.js").read_bytes())
 
 
 def test_the_library_reads_no_clock_and_no_unseeded_random() -> None:
@@ -165,9 +165,10 @@ def test_the_library_reads_no_clock_and_no_unseeded_random() -> None:
 
 def test_the_library_stays_small() -> None:
     # Raised from 30 KB when scenes, captions, backgrounds and the shared utilities moved in,
-    # then from 60 KB for the finish, camera, cut and kinetic-text helpers of v3: one file a
-    # page loads with one tag beats a family of them Jerv must remember to load.
-    assert len(ad.jb_fx_js()) < 90_000
+    # then from 60 KB for the finish, camera, cut and kinetic-text helpers of v3, then from
+    # 90 KB for the lyric presets: one file a page loads with one tag beats a family of them
+    # Jerv must remember to load.
+    assert len((Path(ad.__file__).parent / "jb_fx.js").read_bytes()) < 100_000
 
 
 DRAWERS = """
@@ -730,3 +731,605 @@ console.log(JSON.stringify({during: cut(4.2), after: cut(6), w0: word(1), w1: wo
     assert "blur(" not in got["after"][1] and "hue-rotate(" in got["after"][1]
     assert got["w0"][0].startswith("blur(12.00px)") and "drop-shadow(" in got["w0"][0]
     assert got["w1"] == ["drop-shadow(0 0 " + got["w1"][0].split("drop-shadow(0 0 ")[1], "none"]
+
+
+@needs_node
+def test_slides_turns_the_first_shot_on_like_every_other(tmp_path: Path) -> None:
+    # A page that hid every shot in CSS for slides to bring in opened on 7.5 s of black: slides
+    # turned on shots 2..n at their cuts but never the first (2026-12-17).
+    got = _run(
+        tmp_path,
+        """
+const at0 = makeTl(12), late = makeTl(12);
+JBFX.slides(at0, ["a", "b"].map((id) => makeEl("", id)), {to: 12, kenBurns: false});
+JBFX.slides(late, [{el: makeEl("", "a"), start: 2, dur: 4}, {el: makeEl("", "b"), start: 6,
+  dur: 6}], {kenBurns: false});
+const first = (tl) => tl.tweens.filter((t) => t[3] === "a" && t[1].autoAlpha === 1)
+  .map((t) => [t[0].autoAlpha, t[2]]);
+console.log(JSON.stringify({at0: first(at0), late: first(late)}));
+""",
+        with_track=False,
+    )
+    # From frame 0 a from-state of 0 would still render black there, so it is on from 0 to 1.
+    assert got["at0"] == [[1, 0]]
+    assert got["late"] == [[0, 2]]
+
+
+@needs_node
+def test_a_duration_helper_takes_dur_and_a_scale_written_as_a_zoom(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const kb = makeTl(140), par = makeTl(12), same = makeTl(12);
+JBFX.kenBurns(makeEl("", "k1"), kb, {start: 0, dur: 7.5, zoom: 1.09});
+JBFX.kenBurns(makeEl("", "k2"), kb, {start: 7.5, duration: 4, zoom: 0.06});
+JBFX.parallax([makeEl("", "back"), makeEl("", "front")], par, {zoom: 1.05});
+JBFX.parallax([makeEl("", "back"), makeEl("", "front")], same, {zoom: 0.05});
+console.log(JSON.stringify({
+  kb: kb.tweens.map((x) => [x[3], x[2], x[1].duration, x[1].scale]),
+  par: par.tweens.map((x) => x[1].scale), same: same.tweens.map((x) => x[1].scale),
+}));
+""",
+        with_track=False,
+    )
+    assert got["kb"] == [["k1", 0, 7.5, 1.09], ["k2", 7.5, 4, 1.1]]
+    assert got["par"] == got["same"]
+
+
+@needs_node
+def test_captions_clear_a_letterbox_placed_before_or_after_them(tmp_path: Path) -> None:
+    # At 8% up, a 2.39:1 bar (138.3 px of 1080) covered the lower half of every line.
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(12);
+const before = JBFX.captions(tl, [{text: "one", start: 1, dur: 2}]);
+const bottom0 = before[0].el.style.cssText.match(/bottom:([^;]+)/)[1];
+JBFX.letterbox(tl, {ratio: 2.39});
+const after = JBFX.captions(tl, [{text: "two", start: 4, dur: 2}]);
+const own = JBFX.captions(tl, [{text: "three", start: 7, dur: 2}], {bottom: "3%"});
+JBFX.letterbox(tl, {ratio: 2.39});
+console.log(JSON.stringify({bottom0, lifted: before[0].el.style.bottom,
+  after: after[0].el.style.cssText.match(/bottom:([^;]+)/)[1],
+  own: own[0].el.style.cssText.match(/bottom:([^;]+)/)[1], ownLater: own[0].el.style.bottom}));
+""",
+        with_track=False,
+    )
+    assert got["bottom0"] == "86.4px"
+    assert got["lifted"] == got["after"] == "165.3px"
+    # A page that places its own captions keeps them where it put them.
+    assert got["own"] == "3%" and got.get("ownLater") is None
+
+
+@needs_node
+def test_a_shot_names_its_own_transition_dip_and_morph_among_them(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(12), shots = ["a", "b", "c", "d"].map((id) => makeEl("", id));
+const p = JBFX.slides(tl, [shots[0], {el: shots[1], transition: "dip"},
+  {el: shots[2], transition: "morph"}, shots[3]], {to: 12, kenBurns: false, transition: "push"});
+const dip = tl.tweens.filter((t) => t[3] === "div" && "opacity" in t[1])
+  .map((t) => [t[0].opacity, t[1].opacity, t[2]]);
+const at = (t) => { tl.seek(t); return shots.map((s) => s.style.filter || ""); };
+console.log(JSON.stringify({kinds: p.slice(1).map((s) => s.kind), dip, mid: at(6.4),
+  calm: at(7.5)}));
+""",
+        with_track=False,
+    )
+    assert got["kinds"] == ["dip", "morph", "push"]
+    # Into black over the half before the cut at 3 s, out of it over the half after.
+    assert got["dip"] == [[0, 1, 2.6], [1, 0, 3]]
+    # Mid-morph both shots warp; off the cut nothing is filtered.
+    assert [f.startswith("url(#jbfx-f") for f in got["mid"]] == [False, True, True, False]
+    assert not any(f.startswith("url(") for f in got["calm"])
+
+
+@needs_node
+def test_slides_takes_a_container_of_shots_timed_by_cuts(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(8), box = makeEl("", "shots");
+for (const id of ["a", "b", "c"]) box.appendChild(makeEl("", id));
+const p = JBFX.slides(tl, box, {to: 8, kenBurns: false,
+  cuts: [0, {start: 2, transition: "flash"}, 5]});
+let missed = "";
+try { JBFX.slides(makeTl(8), makeEl("", "empty")); } catch (e) { missed = e.message; }
+console.log(JSON.stringify({p: p.map((s) => [s.el.id, s.start, s.dur, s.kind]), missed}));
+""",
+        with_track=False,
+    )
+    assert got["p"] == [["a", 0, 2, "crossfade"], ["b", 2, 3, "flash"], ["c", 5, 3, "crossfade"]]
+    assert got["missed"].startswith("slides: no shots")
+
+
+@needs_node
+def test_fade_in_end_card_and_a_shot_long_ken_burns(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(10);
+JBFX.fadeIn(tl, {duration: 2});
+JBFX.endCard(tl, makeEl("The End", "end"), {dur: 3});
+const shot = makeEl("", "shot"), pic = makeEl("", "pic");
+shot.getAttribute = (k) => ({"data-start": "4", "data-duration": "2.5"}[k] ?? null);
+pic.getAttribute = () => null;
+pic.parentNode = shot;
+JBFX.kenBurns(pic, tl, {});
+console.log(JSON.stringify(tl.tweens.map((t) => [t[3], t[2], t[1].duration])));
+""",
+        with_track=False,
+    )
+    assert got == [["div", 0, 2], ["end", 7, 1], ["pic", 4, 2.5]]
+
+
+@needs_node
+def test_lyrics_are_captions_timed_from_the_sung_lines(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+JBAudio.lyrics = [{text: "Neon rain", section: "verse", start: 1, end: 2.5},
+  {text: "More than human", section: "Chorus 2", start: 3, end: 5}];
+const tl = makeTl(8);
+const all = JBFX.lyrics(tl), chorus = JBFX.lyrics(makeTl(8), {sections: ["chorus"]});
+console.log(JSON.stringify({all: all.map((l) => [l.el.children[0].textContent, l.start, l.dur]),
+  chorus: chorus.length}));
+""",
+        with_track=True,
+    )
+    assert got["all"] == [["Neon rain", 0.85, 3.15], ["More than human", 2.85, 3.65]]
+    assert got["chorus"] == 1
+
+
+# ---- jb_gl.js: the WebGL shader cuts appended to the library
+
+# A WebGL context that answers every call and records the ones that draw, and a DOM just big
+# enough to place two pictures: each shot fills a 640x360 frame and holds one 1600x900 img.
+GL_STUB = r"""
+class WebGLRenderingContext {}
+global.WebGLRenderingContext = WebGLRenderingContext;
+const glLog = [];
+let uploads = 0;
+function makeGl(canvas) {
+  const quiet = new Set(["createShader", "shaderSource", "compileShader", "attachShader",
+    "createProgram", "bindAttribLocation", "linkProgram", "createBuffer", "bindBuffer",
+    "bufferData", "createTexture", "texParameteri", "enableVertexAttribArray",
+    "vertexAttribPointer", "activeTexture", "bindTexture"]);
+  return new Proxy(Object.create(WebGLRenderingContext.prototype), {
+    get(t, k) {
+      if (k === "canvas") return canvas;
+      if (typeof k === "string" && /^[A-Z0-9_]+$/.test(k)) return k;
+      if (k === "getShaderParameter" || k === "getProgramParameter") return () => true;
+      if (k === "getUniformLocation") return (p, n) => n;
+      if (k === "texImage2D") return () => { uploads++; };
+      if (k === "getError") return () => "NO_ERROR";
+      if (quiet.has(k)) return () => ({});
+      return (...a) => { glLog.push([k, ...a.map((v) => (v && typeof v === "object" &&
+        v.length > 1 ? Array.from(v).map(r) : r(v)))]); };
+    },
+  });
+}
+const rect = (x, y, w, h) => ({left: x, top: y, width: w, height: h, right: x + w, bottom: y + h});
+global.getComputedStyle = (e) => ({zIndex: "auto", objectFit: e.fit || "fill",
+  objectPosition: "50% 50%"});
+const host = makeEl("", "host");
+host.insertBefore = (c, before) => {
+  const kids = host.children.filter((x) => x !== c), at = kids.indexOf(before);
+  if (at < 0) kids.push(c); else kids.splice(at, 0, c);
+  host.children = kids;
+  c.parentNode = host;
+};
+function shot(id) {
+  const pic = {tagName: "IMG", complete: true, naturalWidth: 1600, naturalHeight: 900,
+    offsetWidth: 640, offsetHeight: 360, fit: "cover", getBoundingClientRect: () => rect(0, 0, 640,
+    360)};
+  const s = makeEl("", id);
+  pic.parentNode = s;
+  s.parentNode = host;
+  host.children.push(s);
+  Object.defineProperty(s, "nextSibling", {get: () => host.children[host.children.indexOf(s) + 1]
+    || null});
+  s.querySelector = () => pic;
+  s.getBoundingClientRect = () => rect(0, 0, 640, 360);
+  return s;
+}
+const realCreate = document.createElement;
+document.createElement = (tag) => {
+  if (tag !== "canvas") return realCreate(tag);
+  const c = {tagName: "CANVAS", width: 0, height: 0, style: {}};
+  c.getContext = (kind) => (kind === "webgl" ? makeGl(c) : null);
+  c.getBoundingClientRect = () => rect(0, 0, 640, 360);
+  return c;
+};
+host.clientWidth = 640;
+host.clientHeight = 360;
+"""
+
+
+@needs_node
+def test_gl_cuts_fall_back_to_a_crossfade_without_webgl(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(12), shots = ["a", "b", "c"].map((id) => makeEl("", id));
+const p = JBFX.slides(tl, [shots[0], {el: shots[1], transition: "gl:CrossWarp"}, shots[2]],
+  {to: 12, kenBurns: false, transition: "gl:InkBleed"});
+const hand = makeTl(4), done = JBFX.glCut(hand, makeEl("", "x"), makeEl("", "y"), {start: 1});
+console.log(JSON.stringify({kinds: p.map((s) => s.kind), done,
+  hand: hand.tweens.map((t) => [t[3], t[1].autoAlpha, t[2], t[1].duration])}));
+""",
+        with_track=False,
+    )
+    assert got["kinds"][1:] == ["crossfade", "crossfade"]
+    assert got["done"] is False
+    assert got["hand"] == [["y", 1, 1, 1], ["x", 0, 1, 1]]
+
+
+@needs_node
+def test_a_gl_cut_draws_only_inside_its_cut_and_the_same_frame_every_visit(
+    tmp_path: Path,
+) -> None:
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + """
+const tl = makeTl(12), shots = ["a", "b", "c"].map(shot);
+const p = JBFX.slides(tl, [shots[0], {el: shots[1], transition: "gl:crosswarp"},
+  {el: shots[2], transition: "gl:NoSuchCut"}], {to: 12, kenBurns: false, duration: 1});
+const cv = host.children.find((c) => c.tagName === "CANVAS");
+function frame(t) {
+  glLog.length = 0;
+  tl.seek(t);
+  return JSON.stringify([cv.style.display, glLog]);
+}
+const first = frame(4.5);
+for (const t of [9, 4.2, 0.5, 4.99, 5.01]) frame(t);
+const again = frame(4.5);
+const prog = JSON.parse(first)[1].filter((c) => c[0] === "uniform1f" && c[1] === "progress");
+const box = JSON.parse(first)[1].filter((c) => c[0] === "uniform4fv" && c[1] === "u_fromBox");
+console.log(JSON.stringify({kinds: p.map((s) => s.kind), same: first === again,
+  shown: [4.5, 3.9, 5.2, 9].map((t) => JSON.parse(frame(t))[0]), prog, box, uploads,
+  vis: tl.tweens.filter((x) => x[2] >= 4 && x[2] < 6).map((x) => [x[3], x[1].autoAlpha, x[2]])}));
+""",
+        with_track=False,
+    )
+    assert got["kinds"] == ["crossfade", "gl:crosswarp", "crossfade"]
+    assert got["same"]
+    assert got["shown"] == ["block", "none", "none", "none"]
+    assert got["prog"] == [["uniform1f", "progress", 0.5]]
+    # A 16:9 picture covering a 16:9 frame lands exactly on it.
+    assert got["box"] == [["uniform4fv", "u_fromBox", [0, 0, 640, 360]]]
+    # Two stills, each uploaded once however many frames draw them.
+    assert got["uploads"] == 2
+    # Under the canvas it is a hard cut: b on at its cut, a off once the shader is done.
+    assert got["vis"] == [["b", 1, 4], ["a", 0, 4.999]]
+
+
+@needs_node
+def test_gl_cuts_on_one_canvas_each_draw_and_place_a_letterboxed_picture(tmp_path: Path) -> None:
+    # Two glCuts over one host share its canvas: each must draw in its own window, which a
+    # loop per cut broke (the later loop hid what the earlier had drawn). The second scene is
+    # square, its 16:9 picture contained, so the picture sits 140 px down inside its box.
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + """
+const tl = makeTl(10), a = shot("a"), b = shot("b"), c = shot("c");
+const sq = c.querySelector();
+sq.fit = "contain";
+sq.offsetHeight = 640;
+sq.getBoundingClientRect = () => rect(0, 0, 640, 640);
+c.getBoundingClientRect = () => rect(0, 0, 640, 640);
+JBFX.glCut(tl, a, b, {name: "CrossWarp", start: 2, duration: 1});
+JBFX.glCut(tl, b, c, {name: "BurnThrough", start: 6, duration: 1,
+  params: {burnColor: "#ff8800"}});
+const cv = host.children.filter((x) => x.tagName === "CANVAS");
+const order = host.children.map((x) => x.id || x.tagName);
+function at(t) { glLog.length = 0; tl.seek(t); return [cv[0].style.display, glLog.slice()]; }
+const first = at(2.5), second = at(6.5);
+const pick = (log, name) => log.filter((x) => x[1] === name).map((x) => x.slice(2));
+console.log(JSON.stringify({order, canvases: cv.length, shown: [first[0], second[0], at(4)[0]],
+  firstDrew: first[1].some((x) => x[0] === "drawArrays"), toBox: pick(second[1], "u_toBox"),
+  toClip: pick(second[1], "u_toClip"), burn: pick(second[1], "burnColor")}));
+""",
+        with_track=False,
+    )
+    assert got["canvases"] == 1
+    # The second cut brought a later shot, so the canvas moved after it, over all three.
+    assert got["order"] == ["a", "b", "c", "CANVAS"]
+    assert got["shown"] == ["block", "block", "none"]
+    assert got["firstDrew"]
+    assert got["toBox"] == [[[0, 140, 640, 360]]]
+    assert got["toClip"] == [[[0, 0, 640, 640]]]
+    assert got["burn"] == [[1, 0.533, 0]]
+
+
+def test_every_gl_transition_declares_what_it_reads() -> None:
+    # A uniform the runner never sets reads 0 and breaks the shader quietly, so each one a
+    # shader declares must have a type and a default; one the source lacks is a typo.
+    src = (Path(ad.__file__).parent / "jb_gl.js").read_text()
+    rows = re.findall(
+        r"^    (\w+): \{ by: \"[^\"]+\", ms: (\d+), types: (\{.*?\}), params: (\{.*?\}),\n"
+        r"      glsl: (\".*\") \},$",
+        src,
+        re.M,
+    )
+    assert len(rows) >= 25
+    for name, ms, types, params, glsl in rows:
+        code = json.loads(glsl)
+        declared = {n: ty for ty, n in re.findall(r"uniform\s+(\w+)\s+(\w+)\s*;", code)}
+        assert json.loads(types) == declared, name
+        assert set(json.loads(params)) == set(declared), name
+        assert re.search(r"vec4 transition\s*\(\s*vec2", code) and "sampler2D" not in code, name
+        assert int(ms) <= 700, name
+        # The runner's own names: a shader redefining one would not compile and crossfade.
+        assert not re.search(r"\bu_\w+|\b(getFromColor|getToColor)\s*\(\s*vec2\s+\w+\)\s*\{", code)
+        assert not re.search(r"uniform\s+\w+\s+(progress|ratio)\b", code), name
+
+
+def test_the_gl_shaders_ship_inside_the_library() -> None:
+    js = ad.jb_fx_js()
+    here = Path(ad.__file__).parent
+    assert js.startswith((here / "jb_fx.js").read_bytes())
+    assert js.endswith((here / "jb_gl.js").read_bytes())
+    assert b"gl-transitions contributors" in js
+    # The shaders are source text; the cap is there so the catalog grows on purpose.
+    assert len((here / "jb_gl.js").read_bytes()) < 100_000
+
+
+@needs_node
+def test_a_shader_look_rides_its_hits_and_a_style_holds(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + """
+const tl = makeTl(6), a = shot("a"), b = shot("b");
+const hit = JBFX.shaderLook(a, tl, {look: "shockwave", at: [1, 3], decay: 0.5});
+const style = JBFX.shaderLook([b], tl, {look: "halftone", amount: 0.7});
+const none = JBFX.shaderLook(a, tl, {look: "noSuchLook"});
+const cv = (e) => e.children.find((x) => x.tagName === "CANVAS");
+function at(t) {
+  glLog.length = 0;
+  tl.seek(t);
+  const k = glLog.filter((x) => x[0] === "uniform1f" && x[1] === "u_k").map((x) => x[2]);
+  return JSON.stringify([cv(a).style.display, cv(b).style.display, k]);
+}
+const first = at(1.2);
+for (const t of [5, 0.4, 3.1, 1.19]) at(t);
+console.log(JSON.stringify({hit, style, none, same: first === at(1.2),
+  frames: [0.5, 1.2, 2, 3.25].map((t) => JSON.parse(at(t)))}));
+""",
+        with_track=False,
+    )
+    assert got["hit"] is True and got["style"] is True and got["none"] is False
+    assert got["same"]
+    # Between hits the shot shows bare; on one, the look at (1 - since/decay)^2; the style
+    # look draws every frame at its amount.
+    assert got["frames"] == [
+        ["none", "block", [0.7]],
+        ["block", "block", [0.36, 0.7]],
+        ["none", "block", [0.7]],
+        ["block", "block", [0.25, 0.7]],
+    ]
+
+
+@needs_node
+def test_shader_looks_leave_the_picture_alone_without_webgl(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        "console.log(JSON.stringify([JBFX.shaderLook(makeEl('', 'a'), makeTl(4), {}),"
+        " JBFX.shaderLooks]));",
+        with_track=False,
+    )
+    assert got[0] is False
+    assert set(got[1]) >= {"shockwave", "zoomBlur", "rgbSplit", "glitch", "halftone", "crt"}
+
+
+@needs_node
+def test_a_shader_look_skips_bare_pictures_and_hidden_shots(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + """
+const tl = makeTl(6), a = shot("a"), bare = a.querySelector();
+const onBare = JBFX.shaderLook(bare, tl, {look: "crt"});
+const viaList = JBFX.shaderLook([{el: a}], tl, {look: "crt", amount: 0.5});
+const cv = a.children.find((x) => x.tagName === "CANVAS");
+tl.seek(1);
+const shown = cv.style.display;
+a.style.visibility = "hidden";
+tl.seek(2);
+console.log(JSON.stringify({onBare, viaList, shown, hidden: cv.style.display,
+  hostCanvases: host.children.filter((x) => x.tagName === "CANVAS").length}));
+""",
+        with_track=False,
+    )
+    assert got == {
+        "onBare": False,
+        "viaList": True,
+        "shown": "block",
+        "hidden": "none",
+        "hostCanvases": 0,
+    }
+
+
+@needs_node
+def test_lyric_presets_land_words_on_beats_and_sweep_a_fill(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const kin = makeTl(12), title = makeEl("one two three", "t");
+const parts = JBFX.kinetic(title, kin, {style: "stomp", start: 1, on: "beat"});
+const flip = makeTl(12), card = makeEl("turn me", "c");
+JBFX.kinetic(card, flip, {style: "flip"});
+const lt = makeTl(12), ln = makeEl("far too many words for two beats here", "x");
+JBFX.kinetic(ln, lt, {style: "stomp", start: 1, on: "beat", until: 2.5});
+const kar = makeTl(8), lyric = makeEl("sing it", "l");
+const words = JBFX.karaoke(lyric, kar, {style: "sweep", times: [1, 2], last: 1});
+function fill(t) { kar.seek(t); return words.map((w) => w.style.backgroundImage); }
+const caps = makeTl(12), own = makeEl("", "own");
+const lines = JBFX.captions(caps, [{text: "hey now", start: 2, dur: 3}, {el: own, start: 6,
+  dur: 2}], {kinetic: "drop"});
+console.log(JSON.stringify({
+  stomp: kin.tweens.map((x) => [x[2], x[0].scale, x[1].scale]), n: parts.length,
+  flip: flip.tweens.map((x) => [x[0].rotationY, x[0].transformPerspective, x[1].stagger]),
+  long: lt.tweens.map((x) => [x[2], x[1].stagger]),
+  fills: [0.5, 1.5, 2.5, 9].map(fill), clip: words[0].style.backgroundClip,
+  caps: caps.tweens.filter((x) => x[0].yPercent !== undefined).map((x) => [x[2], x[0].yPercent]),
+}));
+""",
+        with_track=False,
+    )
+    # Without a track the beat grid is 120 BPM: one word on each half second from 1 s.
+    assert got["stomp"] == [[1, 2.6, 1], [1.5, 2.6, 1], [2, 2.6, 1]] and got["n"] == 3
+    assert got["flip"] == [[90, 700, 0.06]]
+    # Seven words cannot land a beat each before the line goes: they stagger in instead.
+    assert got["long"] == [[1, 0.12]]
+    g = "linear-gradient(90deg, #ffd84a {0}%, #ffffff {0}%)"
+    assert got["fills"] == [
+        [g.format("0.0"), g.format("0.0")],
+        [g.format("50.0"), g.format("0.0")],
+        [g.format("100.0"), g.format("50.0")],
+        [g.format("100.0"), g.format("100.0")],
+    ]
+    assert got["clip"] == "text"
+    assert got["caps"] == [[2, -160]]
+
+
+@needs_node
+def test_beat_cut_tricks_punch_stutter_and_montage(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(12), pic = makeEl("", "pic");
+JBFX.zoomPunch(pic, tl, {at: [2], decay: 0.5, amount: 0.1});
+JBFX.stutter(pic, tl, {at: [5], len: 0.4, rate: 10, seed: 3});
+function look(t) { tl.seek(t); return [pic.style.scale, pic.style.translate, pic.style.filter]; }
+const firstPunch = JSON.stringify(look(2.25)), firstStutter = JSON.stringify(look(5.15));
+for (const t of [9, 5.05, 2.1, 0]) look(t);
+const imgs = ["a.png", "b.png", "c.png"].map((src) => {
+  const box = makeEl("", src), im = makeEl("", "img");
+  im.tagName = "IMG";
+  im.src = src;
+  box.querySelector = () => im;
+  return box;
+});
+const mon = makeTl(12);
+const cells = JBFX.montage(mon, imgs, {layout: "2x2", start: 4, dur: 4});
+console.log(JSON.stringify({
+  punch: JSON.parse(firstPunch), stutter: JSON.parse(firstStutter),
+  same: firstPunch === JSON.stringify(look(2.25)) && firstStutter === JSON.stringify(look(5.15)),
+  rest: look(3), srcs: cells.map((c) => c.children[0].src),
+  pops: mon.tweens.filter((x) => x[0].scale === 1.15).map((x) => x[2]),
+  frame: mon.tweens.filter((x) => x[1].duration === 0.001).map((x) => [x[2], x[1].autoAlpha]),
+}));
+""",
+        with_track=False,
+    )
+    # A quarter of a 0.5 s decay in: (1 - 0.5)^2 of the punch.
+    assert got["punch"][0] == "1.0250" and got["punch"][2].startswith("brightness(1.0")
+    assert got["stutter"][1] != "0.00px 0.00px" and got["same"]
+    assert got["rest"] == ["1.0000", "0.00px 0.00px", "none"]
+    assert got["srcs"] == ["a.png", "b.png", "c.png", "a.png"]
+    # Cells pop in on the 120 BPM beats from the montage's start.
+    assert got["pops"] == [4, 4.5, 5, 5.5]
+    assert got["frame"] == [[4, 1], [8, 0]]
+
+
+def test_the_mirror_looks_are_listed() -> None:
+    src = (Path(ad.__file__).parent / "jb_gl.js").read_text()
+    for name in ("mirror", "mirrorV", "quad"):
+        assert re.search(rf"^    {name}: \[\"style\"", src, re.M), name
+
+
+@needs_node
+def test_a_montage_with_more_cells_than_beats_fills_in_order(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const box = makeEl("", "p"), im = makeEl("", "img");
+im.tagName = "IMG";
+im.src = "a.png";
+box.querySelector = () => im;
+const pop = (tl) => tl.tweens.filter((x) => x[0].scale === 1.15).map((x) => x[2]);
+const bars = makeTl(12), flat = makeTl(12);
+JBFX.montage(bars, [box], {layout: "2x2", start: 0, dur: 4, on: "bar"});
+JBFX.montage(flat, [box], {layout: "split", start: 3, dur: 2, on: null});
+console.log(JSON.stringify({bars: pop(bars), flat: pop(flat)}));
+""",
+        with_track=False,
+    )
+    # Bars at 0 and 2 s (120 BPM): cells past the last bar come on with it, never before.
+    assert got == {"bars": [0, 2, 2, 2], "flat": [3, 3]}
+
+
+@needs_node
+def test_depth_parallax_moves_the_camera_from_t_and_plays_flat_without_a_map(
+    tmp_path: Path,
+) -> None:
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + """
+const map = {tagName: "IMG", complete: true, naturalWidth: 768, naturalHeight: 432,
+  getAttribute: () => "assets/_depth/p1.png.png"};
+document.querySelectorAll = (sel) => (sel === "img[data-depth-map]" ? [map] : []);
+const tl = makeTl(4), a = shot("a"), b = shot("b"), c = shot("c");
+a.querySelector().getAttribute = (k) => (k === "data-depth" ? "assets/_depth/p1.png.png" : null);
+b.querySelector().getAttribute = (k) => (k === "data-depth" ? "assets/_depth/gone.png" : null);
+c.querySelector().getAttribute = () => null;
+const pan = JBFX.depthParallax([{el: a, start: 1, dur: 1.2, transition: 0.5},
+  {el: b, start: 2.2, dur: 1.8, transition: 0.8}], tl, {move: "pan", amount: 0.05});
+const noMap = JBFX.depthParallax(b, tl, {});
+const unmarked = JBFX.depthParallax(c, tl, {});
+const odd = JBFX.depthParallax(a, tl, {move: "spin"});
+function at(t) {
+  glLog.length = 0;
+  tl.seek(t);
+  const off = glLog.find((x) => x[0] === "uniform2f" && x[1] === "u_off");
+  const zoom = glLog.find((x) => x[0] === "uniform1f" && x[1] === "u_zoom");
+  return JSON.stringify([+off[2].toFixed(4), +zoom[2].toFixed(4)]);
+}
+const first = at(2);
+for (const t of [3.9, 0.2, 1.5]) at(t);
+// A dolly spreads the layers apart as it goes in: positive, so near things grow.
+function dolly() {
+  const d = shot("d"), tl2 = makeTl(2);
+  d.querySelector().getAttribute = a.querySelector().getAttribute;
+  JBFX.depthParallax(d, tl2, {move: "dolly", amount: 0.04});
+  glLog.length = 0;
+  tl2.seek(2);
+  return glLog.find((x) => x[0] === "uniform1f" && x[1] === "u_radial")[2];
+}
+console.log(JSON.stringify({pan, noMap, unmarked, odd, same: first === at(2),
+  path: [0, 1, 2, 3, 4].map((t) => JSON.parse(at(t))), moves: JBFX.depthMoves,
+  dolly: dolly()}));
+""",
+        with_track=False,
+    )
+    assert got["pan"] is True
+    assert [got["noMap"], got["unmarked"], got["odd"]] == [False, False, False]
+    assert got["same"]
+    # Held at the start before the shot's window, eased across its 2 s (its own 1.2 s and the
+    # next shot's 0.8 s cut), held at the end after; the zoom stays put so the frame never
+    # breathes, overscaled by 1 / (1 - 2 x 0.05 x 0.5) so no shift reaches an edge.
+    assert got["path"] == [
+        [-0.05, 1.053],
+        [-0.05, 1.053],
+        [0.0, 1.053],
+        [0.05, 1.053],
+        [0.05, 1.053],
+    ]
+    assert set(got["moves"]) == {"dolly", "pan", "rise", "orbit"}
+    assert got["dolly"] == 0.12
+
+
+@needs_node
+def test_depth_parallax_plays_flat_without_webgl(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        "console.log(JSON.stringify(JBFX.depthParallax(makeEl('', 'a'), makeTl(4), {})));",
+        with_track=False,
+    )
+    assert got is False

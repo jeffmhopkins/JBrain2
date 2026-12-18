@@ -32,10 +32,7 @@ import {
 import { tidyLyrics } from "../../screens/MusicLibrary";
 import { TrackPlayButton, TrackWave, fmtTime, useTrackPlayer } from "../../screens/MusicPlayer";
 import { replaceCover, useCoverUrl } from "../../screens/musicCover";
-
-// Every card in a chat has its own <audio>; starting one pauses the others, so two tracks
-// never play over each other.
-const playing = new Set<HTMLAudioElement>();
+import { claimPlayer, releasePlayer } from "./chatPlayers";
 
 function trackOf(data: Record<string, unknown>): GeneratedMusicOut | null {
   const id = typeof data.music_id === "string" ? data.music_id : "";
@@ -134,7 +131,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
   useEffect(() => {
     const el = audioRef.current;
     return () => {
-      if (el) playing.delete(el);
+      if (el) releasePlayer(el);
     };
   }, [audioRef]);
 
@@ -337,12 +334,11 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
         hidden
         {...player.audioHandlers}
         onPlay={(e) => {
-          for (const other of playing) if (other !== e.currentTarget) other.pause();
-          playing.add(e.currentTarget);
+          claimPlayer(e.currentTarget);
           player.audioHandlers.onPlay();
         }}
         onPause={(e) => {
-          playing.delete(e.currentTarget);
+          releasePlayer(e.currentTarget);
           player.audioHandlers.onPause();
         }}
       />

@@ -52,8 +52,16 @@ class EngineIn(BaseModel):
     model: str | None = Field(default=None, max_length=64)
 
 
+class LoadChoiceOut(BaseModel):
+    """What a load books at one pool size and K/V type the owner may pick."""
+
+    pool_cells: int
+    kv_type: str | None = None
+    load_gb: float
+
+
 class FlashModelOut(BaseModel):
-    """One model the Pooled engine can serve, for the Engine page's model switcher."""
+    """One model the Pooled or Gufo engine can serve, for the Engine page's selector."""
 
     id: str
     label: str
@@ -68,6 +76,14 @@ class FlashModelOut(BaseModel):
     # Flash-Next, derived for Qwen4 until it has served on the box).
     load_gb: float
     supports_vision: bool
+    # The K/V cache type it is served with and the types the owner may pick (Gufo's q8_0 or
+    # f16, q8_0 the default); null and empty where the type is fixed by its flags.
+    kv_type: str | None = None
+    kv_types: list[str] = []
+    default_kv_type: str | None = None
+    # `load_gb` for every pool size and K/V type it may be set to, priced the same way, so the
+    # page's memory bar can show a choice before it is saved rather than guess at it.
+    load_choices: list[LoadChoiceOut] = []
 
 
 class EngineServiceOut(BaseModel):
@@ -160,6 +176,9 @@ class EngineStateOut(BaseModel):
     # The model the Pooled engine serves (catalog id) and every model it can serve.
     flash_model: str | None = None
     flash_models: list[FlashModelOut] = []
+    # Every model the Gufo engine can serve. It serves its first installed entry (one today, so
+    # it has no selection setting yet; `local_catalog.gufo_model`).
+    gufo_models: list[FlashModelOut] = []
     # When the effective engine last became effective (ISO), wherever that was written — a
     # switch, or the update's deploy/local-engine.sh. Null before the first record.
     effective_since: str | None = None
@@ -384,6 +403,7 @@ async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
     except SupervisorError as exc:
         raise HTTPException(status_code=502, detail=f"supervisor unreachable: {exc}") from exc
     store = deps.store
+    installed = list(deps.local_models)
     effective = await store.llm_local_engine_effective(ctx)
     services = {
         e: EngineServiceOut(
@@ -435,7 +455,8 @@ async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
         guard=guard,
         switch=SwitchStatusOut.model_validate(last) if last is not None else None,
         flash_model=_served_id(await store.llm_local_flash_model(ctx), list(deps.local_models)),
-        flash_models=await _flash_models(request, ctx, list(deps.local_models)),
+        flash_models=await _engine_models(request, ctx, installed, engines.FLASH_NEXT),
+        gufo_models=await _engine_models(request, ctx, installed, engines.GUFO),
     )
 
 
@@ -445,7 +466,9 @@ def _served_id(selection: str, local_models: list[str]) -> str | None:
     return served.id if served is not None else None
 
 
-async def _flash_models(request: Request, ctx: Any, local_models: list[str]) -> list[FlashModelOut]:
+async def _engine_models(
+    request: Request, ctx: Any, local_models: list[str], engine: engines.Engine
+) -> list[FlashModelOut]:
     windows: dict[str, int] = {}
     slots: dict[str, int] = {}
     with contextlib.suppress(Exception):
@@ -453,9 +476,12 @@ async def _flash_models(request: Request, ctx: Any, local_models: list[str]) -> 
     with contextlib.suppress(Exception):
         slots = await request.app.state.settings_store.llm_local_parallel_slots(ctx)
     out: list[FlashModelOut] = []
-    for m in local_catalog.flash_models():
+    for m in local_catalog.engine_models(engine):
         pool = local_catalog.effective_pool(m, windows)
         cells = pool.n_ctx if pool is not None else m.context_window
+        n_slots = m.served_slots(slots)
+        sizes = list(pool.cell_choices) if pool is not None else [cells]
+        types: list[str | None] = list(m.kv_types) or [None]
         out.append(
             FlashModelOut(
                 id=m.id,
@@ -464,20 +490,33 @@ async def _flash_models(request: Request, ctx: Any, local_models: list[str]) -> 
                 installed=m.id in local_models,
                 pool_cells=cells,
                 pool_choices=list(pool.cell_choices) if pool is not None else [],
-                n_slots=m.served_slots(slots),
-                load_gb=round(
-                    local_catalog.load_footprint_gb(m, cells, slots=m.served_slots(slots)), 1
-                ),
+                n_slots=n_slots,
+                load_gb=round(local_catalog.load_footprint_gb(m, cells, slots=n_slots), 1),
                 supports_vision=m.supports_vision,
+                kv_type=local_catalog.kv_type(m) or None,
+                kv_types=list(m.kv_types),
+                default_kv_type=m.default_kv_type if m.kv_types else None,
+                load_choices=[
+                    LoadChoiceOut(
+                        pool_cells=size,
+                        kv_type=kv,
+                        load_gb=round(
+                            local_catalog.load_footprint_gb(m, size, slots=n_slots, kv_type=kv), 1
+                        ),
+                    )
+                    for size in sizes
+                    for kv in types
+                ],
             )
         )
     return out
 
 
 async def begin_switch(
-    request: Request, body: EngineIn, *, source: str, ctx: Any
+    request: Request, body: EngineIn, *, source: str, ctx: Any, fail_smoke: bool = False
 ) -> SwitchStatusOut:
-    """Start (or refuse) a switch — the one entry both surfaces use."""
+    """Start (or refuse) a switch — the one entry both surfaces use. `fail_smoke` is the debug
+    route's alone: the owner route has no way to set it."""
     try:
         status = await switcher(request).begin(
             switch_deps(request, ctx),
@@ -485,6 +524,7 @@ async def begin_switch(
             source=source,
             force=body.force,
             model=body.model,
+            fail_smoke=fail_smoke,
         )
     except SwitchRefused as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from exc

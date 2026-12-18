@@ -53,6 +53,7 @@ from jbrain.llm.router import (
 from jbrain.main import create_app
 from jbrain.workflow.scheduler import ScheduleWindow, nightly_window_reason
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
+from tests.unit.streamed import whole_answer
 from tests.unit.test_debug_flash_next import _Gateway, _Supervisor
 
 pytestmark = pytest.mark.usefixtures("legacy_models")
@@ -559,6 +560,33 @@ async def test_a_failed_smoke_probe_rolls_back(recorded: list, probe: str) -> No
 
 
 @pytest.mark.asyncio
+async def test_an_injected_smoke_fault_rolls_back_after_the_probes_pass() -> None:
+    # The debug route's `fail_smoke`: proves the rollback from the console on a healthy box.
+    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    store = FakeSettingsStore()
+    sw = EngineSwitcher(_FAST)
+    status = await _run(sw, _deps(sup, gw, store), engines.FLASH_NEXT, fail_smoke=True)
+    assert status["stage"] == "rolled_back" and "fail_smoke" in status["reason"]
+    assert [s["ok"] for s in status["smoke"]] == [True, True, True, False]
+    assert sup.events[-2:] == ["stop flash-next", "start local-llm"]
+    # The fault is one run's: the next switch smokes for real.
+    status = await _run(sw, _deps(sup, gw, store), engines.FLASH_NEXT)
+    assert status["stage"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_a_smoke_fault_with_nothing_to_smoke_says_so() -> None:
+    # A console run meant to prove the rollback must not read as a plain pass.
+    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    store = FakeSettingsStore()
+    sw = EngineSwitcher(_FAST)
+    status = await _run(sw, _deps(sup, None, store), engines.FLASH_NEXT, fail_smoke=True)
+    assert status["stage"] == "done"
+    assert "fail_smoke had no effect: no smoke test ran" in status["notes"]
+
+
+@pytest.mark.asyncio
 async def test_a_failed_load_rolls_back() -> None:
     sup = _Sup({"local-llm": "running", "flash-next": "exited"})
     gw = FakeLocalGateway(running={"gpt-oss-120b"}, fail_load=True)
@@ -915,12 +943,45 @@ def _poll(client: TestClient, switch_id: str) -> dict[str, Any]:
     raise AssertionError("the switch never ended")
 
 
+def test_a_switch_onto_gufo_needs_its_container_and_weights_then_runs(
+    owner_box: tuple[TestClient, Any],
+) -> None:
+    """Gufo is selectable once G2 landed, but only a provisioned engine with its weights
+    installed may be started: each missing piece is refused before anything moves."""
+    client, app = owner_box
+    sup = app.state.supervisor_client
+    resp = client.post("/api/settings/llm/engine", json={"engine": "gufo"})
+    assert resp.status_code == 409 and "not provisioned" in resp.json()["detail"]
+
+    sup.states["gufo"] = "exited"
+    resp = client.post("/api/settings/llm/engine", json={"engine": "gufo"})
+    assert resp.status_code == 409 and "qwen4-35b-a3b-q8e-gufo" in resp.json()["detail"]
+    assert sup.states == {
+        "api": "running",
+        "local-llm": "running",
+        "flash-next": "exited",
+        "gufo": "exited",
+    }
+
+    app.state.settings.local_models = [
+        *_INSTALLED,
+        "qwen4-35b-a3b-q8e",
+        "qwen4-35b-a3b-q8e-gufo",
+    ]
+    resp = client.post("/api/settings/llm/engine", json={"engine": "gufo"})
+    assert resp.status_code == 202
+    body = _poll(client, resp.json()["id"])
+    assert body["switch"]["stage"] == "done" and body["effective"] == "gufo"
+    assert body["running"] == ["gufo"] and sup.violations == []
+
+
 def test_owner_switch_end_to_end(owner_box: tuple[TestClient, Any]) -> None:
     client, app = owner_box
     before = client.get("/api/settings/llm/engine").json()
     assert before["effective"] == "standard" and before["installed"] == {
         "standard": True,
         "flash-next": True,
+        "gufo": False,
     }
     assert before["switch"] is None and before["admission"]["closed"] is False
     assert before["memory"]["gtt_used_gb"] is None and before["guard"] is None
@@ -930,6 +991,15 @@ def test_owner_switch_end_to_end(owner_box: tuple[TestClient, Any]) -> None:
     body = _poll(client, resp.json()["id"])
     assert body["switch"]["stage"] == "done" and body["effective"] == "flash-next"
     assert body["running"] == ["flash-next"] and body["consistent"] is True
+    assert app.state.supervisor_client.violations == []
+
+
+def test_the_owner_route_cannot_inject_a_smoke_fault(owner_box: tuple[TestClient, Any]) -> None:
+    client, app = owner_box
+    resp = client.post(
+        "/api/settings/llm/engine", json={"engine": "flash-next", "fail_smoke": True}
+    )
+    assert resp.status_code == 422
     assert app.state.supervisor_client.violations == []
 
 
@@ -1626,9 +1696,8 @@ def _wire_router(
     def client(provider: str) -> OpenAiCompatClient:
         def handle(req: httpx.Request) -> httpx.Response:
             seen[provider].append(json.loads(req.content))
-            return httpx.Response(
-                200,
-                json={
+            return whole_answer(
+                {
                     "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
                     "usage": {"prompt_tokens": 1, "completion_tokens": 1},
                 },

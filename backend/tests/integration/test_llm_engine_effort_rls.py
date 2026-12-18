@@ -171,3 +171,50 @@ async def test_the_checks_refuse_an_unknown_engine_scope_or_level(
                     {"engine": engine, "scope": scope, "effort": effort},
                 )
     assert await _count(maker, owner) == 0
+
+
+async def test_migration_0325_admits_gufo_rows_and_still_refuses_an_unknown_engine(
+    maker: async_sessionmaker,
+) -> None:
+    """Gufo serves one model like the Pooled engine, so it carries levels too; the CHECK stays
+    a CHECK for any other name."""
+    owner = await _owner(maker)
+    store = SqlSettingsStore(maker)
+    await store.set_llm_engine_efforts(owner, {("gufo", "task", "agent.turn"): "low"})
+    efforts = await store.llm_engine_efforts(SYSTEM_CTX)
+    assert efforts.resolve("gufo", "agent.turn", "medium") == ("low", "task")
+    with pytest.raises(DBAPIError):
+        await store.set_llm_engine_efforts(owner, {("standard", "task", "agent.turn"): "low"})
+    # Gufo's rows sit under the same firewall: a non-owner sees none of them.
+    assert (await store.llm_engine_efforts(NON_OWNER)).rows == {}
+
+
+async def test_the_kv_type_setting_round_trips_and_drops_what_the_entry_does_not_offer(
+    maker: async_sessionmaker,
+) -> None:
+    from jbrain.llm import local_catalog
+
+    owner = await _owner(maker)
+    store = SqlSettingsStore(maker)
+    gufo = local_catalog.GUFO_QWEN4_ID
+    try:
+        assert await store.llm_local_kv_types(SYSTEM_CTX) == {}
+        assert await store.set_llm_local_kv_type(owner, model_id=gufo, kv_type="f16") == {
+            gufo: "f16"
+        }
+        # The worker reads it under the system context, and the engine read prices by it.
+        assert await store.llm_local_kv_types(SYSTEM_CTX) == {gufo: "f16"}
+        local_catalog.set_kv_type_selection({})
+        await store.llm_local_engine_effective(SYSTEM_CTX)
+        assert local_catalog.kv_type(local_catalog.get(gufo)) == "f16"  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            await store.set_llm_local_kv_type(owner, model_id=gufo, kv_type="q4_0")
+        with pytest.raises(ValueError):
+            await store.set_llm_local_kv_type(owner, model_id="qwen4-35b-a3b-q8e", kv_type="f16")
+        # A stale row (a type the entry no longer offers, an unknown id) reads as nothing.
+        await store.upsert(owner, "llm_local_kv_types", {gufo: "q4_0", "gone": "f16"})
+        assert await store.llm_local_kv_types(SYSTEM_CTX) == {}
+        await store.set_llm_local_kv_type(owner, model_id=gufo, kv_type=None)
+        assert await store.llm_local_kv_types(SYSTEM_CTX) == {}
+    finally:
+        local_catalog.set_kv_type_selection({})

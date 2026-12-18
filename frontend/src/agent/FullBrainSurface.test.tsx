@@ -155,6 +155,28 @@ describe("FullBrainSurface", () => {
     expect(getTranscript).toHaveBeenCalledWith("s1");
   });
 
+  it("draws the continuing-plan divider above an auto-continued step only", async () => {
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [
+        { role: "user", content: "make the video", tools: [] },
+        { role: "assistant", content: "Plan drafted.", tools: [] },
+        {
+          role: "assistant",
+          content: "Song rendered.",
+          tools: [],
+          continuation: { step: 5, of: 9 },
+        },
+      ],
+    );
+    render(<Harness d={deps({ getTranscript })} />);
+    await waitFor(() => expect(screen.getByText("Song rendered.")).toBeInTheDocument());
+    const dividers = [...document.querySelectorAll(".fb-plan-continue")];
+    expect(dividers).toHaveLength(1);
+    expect(dividers[0]?.textContent).toContain("Continuing plan · step 5 of 9");
+    // It sits directly above the step's bubble, not the owner's turn or the first answer.
+    expect(dividers[0]?.nextElementSibling?.textContent).toContain("Song rendered.");
+  });
+
   it("shows a code_run step's view INSTEAD of repeating it as prose", async () => {
     // Found by rendering the real app, not by a test: the step drew its `code_run` view and
     // then the fixed cascade printed the model-facing summary underneath it — the same
@@ -1654,6 +1676,50 @@ describe("FullBrainSurface", () => {
     expect(screen.getByText("here you go")).toBeInTheDocument();
   });
 
+  it("holds a greyed Thinking… in the bubble until the answer's first token", async () => {
+    // A reasoning-only turn: once a thinking phase ends the foot reads "Thought for …", so
+    // without the placeholder the bubble was an empty frame over that chip.
+    let resolveAnswer: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      resolveAnswer = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "reasoning_delta", text: "weighing it" };
+      await gate;
+      yield { type: "text_delta", text: "the answer" };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "hm?" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    const pending = await screen.findByText("Thinking…", { selector: ".fb-answer-pending" });
+    const bubble = pending.closest(".bubble.ai");
+    expect(bubble).not.toBeNull();
+    // The strip under it keeps its rule: it no longer leads the bubble.
+    expect(bubble?.querySelector(".fb-act-foot")).not.toBeNull();
+    expect(bubble?.querySelector(".fb-act-foot.bare")).toBeNull();
+
+    act(() => resolveAnswer());
+    expect(await screen.findByText("the answer")).toBeInTheDocument();
+    expect(document.querySelector(".fb-answer-pending")).toBeNull();
+  });
+
+  it("drops the Thinking… placeholder when a turn settles with no answer", async () => {
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "reasoning_delta", text: "only thoughts" };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "hm?" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    await screen.findByRole("button", { name: /Thought/ });
+    expect(document.querySelector(".fb-answer-pending")).toBeNull();
+  });
+
   it("re-opens the trace when the model thinks again, keeping its answer so far", async () => {
     // Qwen Flash-Next interleaves: it writes, goes back to thinking, then writes again. The
     // text already written must stay on screen while the trace re-opens for the new phase.
@@ -1742,6 +1808,30 @@ describe("FullBrainSurface", () => {
     act(() => s.push({ type: "loop_stopped", retrying: false }));
     act(() => s.push({ type: "done", stop_reason: "repetition" }));
     await screen.findByText(/Stopped: the model got stuck repeating itself again/);
+  });
+
+  it("says a tool call ran past the output limit, retried and then given up on", async () => {
+    const s = scriptedStream();
+    render(<Harness d={deps({ chat: s.chat })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "make it" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    act(() => s.push({ type: "loop_stopped", retrying: true, cause: "cut_off" }));
+    await screen.findByText(/ran past the output limit\. Trying that step again in smaller pieces/);
+    act(() => s.push({ type: "loop_stopped", retrying: false, cause: "cut_off" }));
+    act(() => s.push({ type: "done", stop_reason: "error" }));
+    await screen.findByText(/Stopped: a tool call ran past the output limit again/);
+  });
+
+  it("does not say again when the first cut-off round had no room to retry", async () => {
+    const s = scriptedStream();
+    render(<Harness d={deps({ chat: s.chat })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "make it" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    act(() => s.push({ type: "loop_stopped", retrying: false, cause: "cut_off" }));
+    act(() => s.push({ type: "done", stop_reason: "error" }));
+    await screen.findByText(/Stopped: a tool call ran past the output limit\. Try asking/);
   });
 
   it("still says so when a turn that ended on a loop is reopened", async () => {

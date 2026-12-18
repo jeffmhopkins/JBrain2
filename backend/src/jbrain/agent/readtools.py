@@ -33,8 +33,8 @@ from jbrain.agent.appointmenttools import (
 from jbrain.agent.archivisttools import build_archivist_memory_handlers
 from jbrain.agent.artifact_labels import (
     ArtifactLabelRepo,
+    artifact_finder,
     build_artifact_label_handlers,
-    image_finder,
 )
 from jbrain.agent.asktools import build_ask_owner_handlers
 from jbrain.agent.attachments import TurnAttachmentRepo
@@ -58,6 +58,7 @@ from jbrain.agent.memorytools import build_memory_handlers
 from jbrain.agent.mergetools import build_merge_handlers
 from jbrain.agent.metricstools import build_metrics_handlers
 from jbrain.agent.news_briefing import NewsBriefingRef, NewsBriefingService
+from jbrain.agent.padtools import build_pad_handlers, with_pad_refs
 from jbrain.agent.paneltools import OPTIONAL_PANEL_TOOL
 from jbrain.agent.plantools import build_plan_handlers
 from jbrain.agent.prefstools import build_owner_prefs_handlers
@@ -69,7 +70,6 @@ from jbrain.agent.reporttools import build_report_handlers
 from jbrain.agent.rpgtools import build_rpg_handlers
 from jbrain.agent.runlog import AgentRunLog
 from jbrain.agent.session import AgentSessionRepo
-from jbrain.agent.sessiontools import build_session_handlers
 from jbrain.agent.spawn import SpawnRef, SpawnService
 from jbrain.agent.toolregistry import ToolRegistry, load_registry
 from jbrain.agent.transcript_store import AgentTranscript
@@ -119,14 +119,12 @@ OPTIONAL_GENMODEL_TOOL = frozenset({"generation_models"})
 # whisper gateway is unconfigured (graceful degrade, like the image tools).
 OPTIONAL_TRANSCRIBE_TOOL = frozenset({"transcribe"})
 # jerv's radio tools, dropped from the registry on a box with no SDR — most boxes.
-# sdr_listen is load-bearing for the GUI as well as the chat: the composer's radio
+# radio is load-bearing for the GUI as well as the chat: the composer's radio
 # icon exists only while a session holds the tuner, so dropping the tool on a
 # radio-less box also correctly means that surface can never appear.
 OPTIONAL_SDR_TOOLS = frozenset(
     {
-        "sdr_listen",
-        "sdr_stop",
-        "sdr_aprs_logging",
+        "radio",
         "aprs_recent",
         # The MEASUREMENT half (F10). Optional for the same reason the control half is:
         # a box with no radio has no band to read and nothing to measure, and a tool
@@ -1271,9 +1269,6 @@ def build_registry(
             # exception to the no-code-execution refusal; it evaluates a closed expression
             # grammar, never code). `read`-class, so curator's wildcard holds it too.
             **build_math_handlers(),
-            # `name_session`: the chat names itself from inside its own turn, replacing the
-            # separate `session.title` completion that evicted the primed prefix to do it.
-            **build_session_handlers(AgentSessionRepo(maker)),
             **build_entity_handlers(entities),
             **build_list_handlers(lists),
             **build_appointment_handlers(appointments),
@@ -1305,7 +1300,7 @@ def build_registry(
             # the whisper gateway is configured; otherwise its sidecar is dropped below.
             **(transcribe_handlers or {}),
             # jerv's radio tools, present only when the box has an SDR; otherwise
-            # their sidecars are dropped below. sdr_listen is what puts the tuner
+            # their sidecars are dropped below. `radio`'s listen is what puts the tuner
             # icon in the composer, so without it that surface is unreachable.
             **(sdr_handlers or {}),
             # jerv's local video analysis (`web`-gated, on-box), present only when
@@ -1412,18 +1407,18 @@ def build_registry(
             **build_jmolt_observe_handlers(maker),
             # jerv's per-conversation planning tools (`web`-gated, jerv-only) over the
             # owner-only `agent_session_plans` table — always wired (the table always
-            # exists); curator never sees them (the opt-in web class). read_plan, plan,
-            # update_task and task_note let jerv draft a plan the owner approves, then work it
+            # exists); curator never sees them (the opt-in web class). `plan` and
+            # `update_task` let jerv draft a plan the owner approves, then work it
             # (docs/archive/JERV_PLANNING_TOOL_PLAN.md).
             **build_plan_handlers(maker),
             # `save_report`, a research plan's last task: files jerv's own report in the
             # library after checking each citation against the pages its tools read.
             **build_report_handlers(maker),
-            # Names, notes and keepers on the chat's artifacts, and the search over them.
+            # Names, notes and Final / Source marks on a chat's artifacts, and their search.
             **build_artifact_label_handlers(
                 ArtifactLabelRepo(maker, AgentSessionRepo(maker)),
                 AgentTranscript(maker, TurnAttachmentRepo(maker, AgentSessionRepo(maker))),
-                image_finder(maker),
+                artifact_finder(maker),
             ),
             # `write_document`: a Markdown document the owner keeps, as a chat artifact.
             **build_document_handlers(),
@@ -1435,7 +1430,12 @@ def build_registry(
             "spawn_subagent": spawn_ref,
             # The daily briefing engine, late-bound below once a router exists.
             "news_briefing": news_briefing_ref,
+            # A chat's pad (agent/padtools.py): named text files jerv edits in place, over the
+            # owner-only `chat_pad_files` table; always wired (the table always exists).
+            **build_pad_handlers(maker),
         },
+        # Every tool takes `pad:<name>` for a pad file's text, so long work passes by name.
+        wrap=lambda name, handler: with_pad_refs(name, handler, maker),
         optional=(
             OPTIONAL_IMAGE_TOOLS
             | OPTIONAL_MUSIC_TOOLS

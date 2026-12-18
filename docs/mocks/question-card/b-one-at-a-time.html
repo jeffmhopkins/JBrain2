@@ -1,0 +1,69 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../../../frontend/src/styles/tokens.css"><link rel="stylesheet" href="frame.css"><style>
+.qb { border: 1px solid color-mix(in srgb, var(--amber) 30%, var(--border)); border-radius: var(--r-card);
+  background: var(--surface); box-shadow: var(--shadow-card); padding: 11px 12px 10px; }
+.qb-top { display: flex; align-items: center; justify-content: space-between; }
+.qb-count { font-size: var(--fs-micro); font-weight: 650; color: var(--warn-text); letter-spacing: .02em; }
+.qb-count span { color: var(--text-2); font-weight: 400; }
+.qb-steps { display: flex; gap: 4px; }
+.qb-steps i { width: 26px; height: 4px; border-radius: 2px; background: var(--border); }
+.qb-steps i.done { background: color-mix(in srgb, var(--amber) 55%, var(--border)); }
+.qb-steps i.cur { background: var(--amber); }
+.qb-done { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 7px 10px; border-radius: 10px;
+  background: var(--surface-2); font-size: var(--fs-micro); }
+.qb-done .ck { flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--amber); color: var(--bg); display: grid; place-items: center; }
+.qb-done .t { color: var(--text-2); flex: none; }
+.qb-done b { flex: 1; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qb-done a { color: var(--steel-text); font-weight: 500; }
+.qb-why { display: inline-flex; align-items: center; gap: 5px; margin: 12px 0 5px; font-size: var(--fs-micro); color: var(--text-2); }
+.qb-text { margin: 0; font-size: var(--fs-note); font-weight: 600; line-height: 1.35; }
+.qb-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.qb-opt { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 12px; border: 1px solid var(--border);
+  border-radius: 12px; background: var(--surface-2); color: var(--text); font: inherit; text-align: left; }
+.qb-key { flex: none; width: 20px; height: 20px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface);
+  color: var(--text-2); font-size: 10.5px; font-weight: 650; display: grid; place-items: center; }
+.qb-body { flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.qb-name { font-size: var(--fs-secondary); font-weight: 500; }
+.qb-det { font-size: var(--fs-micro); color: var(--text-2); }
+.qb-rec { font-size: 9.5px; font-weight: 600; letter-spacing: .03em; color: var(--steel-text); padding: 2px 6px; border-radius: var(--r-pill); background: var(--steel-tint); }
+.qb-input { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 6px; padding: 0 12px; border: 1px dashed var(--border);
+  border-radius: 12px; color: var(--text-3); font-size: var(--fs-secondary); }
+.qb-nav { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--border);
+  font-size: var(--fs-micro); color: var(--text-2); }
+.qb-nav b { color: var(--text); font-weight: 600; }
+</style></head>
+<body><p class="title">B · One at a time</p><p class="sub">A stepper: one question fills the card, a pick advances to the next, and answered ones shrink to a one-line receipt with Change. Shortest card in the transcript and the clearest sense of progress, at the cost of not seeing every question at once. Typing your own answer is an always-visible field instead of a chip.</p><div class="row"><div class="col"><div class="cap">Dark <span>· on question 2</span></div><div class="phone">
+  <div class="topbar">Replicant Sci-Fi Music Video</div>
+  <div class="thread"><div class="img-tail"><i></i><small>1024 × 576 · seed 731204 · flux2-klein-9b</small></div>
+    <div class="strip"><span><b>Thought</b> for 4m 54s</span><span><b>Worked</b> · 11 steps</span></div>
+    
+<section class="qb">
+  <div class="qb-top"><span class="qb-count">QUESTION 2 OF 2 <span>· answers ride with your next send</span></span>
+    <span class="qb-steps"><i class="done"></i><i class="cur"></i></span></div>
+  <div class="qb-done"><span class="ck"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="t">The look</span><b>Re-roll A — darker face</b><a>Change</a></div>
+  <p class="qb-why"><svg viewBox="0 0 16 16" width="10" height="10"><path d="M5 3v10M11 3v10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg> Holds how long the finished video runs</p>
+  <p class="qb-text">The track is 140 s and its last sung line ends at 2:01, past the original 2-minute mark. Should the video run the track's full length?</p>
+  <div class="qb-opts"><button class="qb-opt"><span class="qb-key">A</span><span class="qb-body"><span class="qb-name">Run the full 140 s</span><span class="qb-det">10 shots at 14 s, no line clipped</span></span><span class="qb-rec">SUGGESTED</span></button><button class="qb-opt"><span class="qb-key">B</span><span class="qb-body"><span class="qb-name">Hold 120 s</span><span class="qb-det">the closing line clips under the fade</span></span></button></div>
+  <div class="qb-input"><svg viewBox="0 0 16 16" width="13" height="13"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg> Or type your own answer…</div>
+  <div class="qb-nav"><span>‹ Back</span><span>Last one, then just <b>send</b></span></div>
+</section></div>
+  <div class="composer"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div>
+    <div class="carry"><b>1 of 2</b> answered — send when ready, or just reply</div><div class="ph">Ask the web, or work a problem…</div></div>
+</div></div><div class="col"><div class="cap">Light <span>· on question 2</span></div><div class="phone" data-theme="light">
+  <div class="topbar">Replicant Sci-Fi Music Video</div>
+  <div class="thread"><div class="img-tail"><i></i><small>1024 × 576 · seed 731204 · flux2-klein-9b</small></div>
+    <div class="strip"><span><b>Thought</b> for 4m 54s</span><span><b>Worked</b> · 11 steps</span></div>
+    
+<section class="qb">
+  <div class="qb-top"><span class="qb-count">QUESTION 2 OF 2 <span>· answers ride with your next send</span></span>
+    <span class="qb-steps"><i class="done"></i><i class="cur"></i></span></div>
+  <div class="qb-done"><span class="ck"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="t">The look</span><b>Re-roll A — darker face</b><a>Change</a></div>
+  <p class="qb-why"><svg viewBox="0 0 16 16" width="10" height="10"><path d="M5 3v10M11 3v10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg> Holds how long the finished video runs</p>
+  <p class="qb-text">The track is 140 s and its last sung line ends at 2:01, past the original 2-minute mark. Should the video run the track's full length?</p>
+  <div class="qb-opts"><button class="qb-opt"><span class="qb-key">A</span><span class="qb-body"><span class="qb-name">Run the full 140 s</span><span class="qb-det">10 shots at 14 s, no line clipped</span></span><span class="qb-rec">SUGGESTED</span></button><button class="qb-opt"><span class="qb-key">B</span><span class="qb-body"><span class="qb-name">Hold 120 s</span><span class="qb-det">the closing line clips under the fade</span></span></button></div>
+  <div class="qb-input"><svg viewBox="0 0 16 16" width="13" height="13"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg> Or type your own answer…</div>
+  <div class="qb-nav"><span>‹ Back</span><span>Last one, then just <b>send</b></span></div>
+</section></div>
+  <div class="composer"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div>
+    <div class="carry"><b>1 of 2</b> answered — send when ready, or just reply</div><div class="ph">Ask the web, or work a problem…</div></div>
+</div></div></div></body></html>

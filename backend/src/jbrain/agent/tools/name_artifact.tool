@@ -1,6 +1,6 @@
 ---
 name: name_artifact
-version: 1
+version: 3
 permission: mutate
 params:
   type: object
@@ -20,18 +20,31 @@ params:
       description: >-
         Why it matters or what it is for, in a sentence ("the lighting the owner liked; use as
         the base for the poster"). An empty string clears it. Omit to keep the current one.
-    keeper:
-      type: boolean
+    role:
+      type: string
+      enum: [final, source, none]
       description: >-
-        true marks it as a keeper (the owner wants to keep or come back to it), false unmarks
-        it. Omit to leave it as it is.
+        final marks the finished piece (the video, the poster, the song the owner asked for);
+        source marks an approved part a final was built from (the song and the pictures of a
+        music video); none makes it a draft again. Omit to leave it as it is.
+    source_for:
+      type: string
+      description: >-
+        For a source: the final it fed, by key or id (genvideo:…, img:…). Setting it marks
+        this artifact a source. An empty string drops the link. Omit to keep it.
   required: [artifact]
 ---
-Name, note or mark as a keeper one of the things this chat made or was given: an image, a
-canvas or rendered page, a music track, a video, a research report, or a file the owner
-attached. The label shows on the owner's Artifacts panel and in the named-artifacts note you
-are shown each turn, so you can find the thing again by name in a long chat instead of
-hunting for its id. Use it when the owner says one is a keeper or gives it a name ("that's
-the one", "call this the logo"), and name a result yourself when it is one you will need to
-come back to. An image you made earlier in this turn can be named by its id. Fields you
-leave out keep their value; clearing every field removes the label.
+Name, note or mark one of the things this chat made or was given: an image, a canvas or
+rendered page, a music track, a video, a research report, or a file the owner attached. The
+label shows on the owner's Artifacts panel and in the named-artifacts note you are shown each
+turn, so you can find the thing again by name in a long chat instead of hunting for its id.
+
+Marks say where a thing stands: a **final** (★) is a finished piece, a **source** (◆) an
+approved part a final was built from, linked to it with `source_for`, and anything unmarked is
+a draft. When you finish a piece of work, mark the result final and each part that went into
+it a source for it (one call per source): for a music video, the video is final and its song
+and the pictures it cuts between are sources for it. Leave rejected tries and drafts unmarked.
+Use it too when the owner says one is the one or gives it a name ("that's the one", "call
+this the logo"). A picture, track or video you made earlier in this turn can be named by its
+id (a video's key is `genvideo:<id>`). Fields you leave out keep their value; clearing every
+field removes the label.

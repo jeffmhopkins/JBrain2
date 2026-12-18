@@ -58,6 +58,7 @@ from jbrain.agent.reflexion import (
     verify_computed_numbers,
     verify_grounding,
 )
+from jbrain.agent.retired_tools import refusal as retired_refusal
 from jbrain.agent.runaway_args import TaskListWatch
 from jbrain.agent.script_guard import ScriptGuard, make_repairer
 from jbrain.agent.toolregistry import ON_REQUEST, ToolRegistry, video_hidden, vision_hidden
@@ -74,6 +75,7 @@ from jbrain.llm import (
     LlmTurn,
     LlmVideo,
     ReasoningChunk,
+    StreamPart,
     TextChunk,
     ToolCall,
     ToolCallChunk,
@@ -82,7 +84,7 @@ from jbrain.llm import (
     UserMessage,
     local_catalog,
 )
-from jbrain.llm.errors import LlmStreamTruncatedError
+from jbrain.llm.errors import LlmStreamTruncatedError, LlmToolArgumentsError
 from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.slot_roles import (
     ConversationPin,
@@ -114,8 +116,8 @@ TURN_MAX_TOKENS: int = 16384
 # A STREAMED step of the owner's chat on a pooled local model may run past it (`fill_slot`, to
 # the router's `FILL_SLOT_MAX_TOKENS`): this cap cut a 4-page SVG comic off after 16,384 tokens
 # of thinking (~4m50s) with no answer. The ceiling, the loop watch and the owner's Stop guard a
-# runaway, and the owner sees one as it streams (tool arguments included). Only streamed: an
-# unstreamed call sends nothing until it ends, so a long think would outrun the read timeout.
+# runaway, and the owner sees one as it streams (tool arguments included). Only on a step the
+# owner watches: a whole-answer `converse` has no loop watch and no Stop in front of it.
 
 
 # Live context-meter cadence: while a step generates, emit a running token count at most this
@@ -139,6 +141,16 @@ _LOOP_NUDGE = (
     "repeating the same text and was stopped before anything ran. Do the step again and take "
     "a different path: do not repeat earlier lines, and write each tool call's arguments "
     "once, short and complete.)"
+)
+# A round cut off by its output cap partway through a tool call's arguments leaves them unreadable,
+# and the whole turn used to fail with them (owner, 2026-12-17: a plan step's 35 minutes of work
+# ended on a 16,384-token call writing one file). Tried again once, told why.
+_CUT_ARGS_RETRIES = 1
+_CUT_ARGS_NUDGE = (
+    "(A note from the app, not from the owner: your last tool call was cut off by the output "
+    "limit before its arguments were finished, so nothing ran. Do the step again with smaller "
+    "calls: split a long file or script into parts written by separate calls, and keep each "
+    "call's arguments well under ten thousand words.)"
 )
 _CHARS_PER_TOKEN = 4
 
@@ -445,6 +457,11 @@ class ToolContext:
     # `browse_gate.repeat_refusal`: one browse per site per turn — seen live, a timeout
     # followed by a second full browse of the same site.
     browsed: dict[str, str] = field(default_factory=dict)
+    # Per-turn log of this turn's web searches (query → the result URLs it returned), read
+    # by web_search to refuse an exact repeat and to say when a reworded query came back
+    # with the same pages: a jerv turn fired four "Mongoose …" variants that each returned
+    # the Wikipedia article on the animal (webtools.search_repeat_note).
+    web_searches: dict[str, frozenset[str]] = field(default_factory=dict)
     # Per-turn memo of read results (call key → the observation it returned), for a tool
     # whose identical call cannot return anything new within a turn. The handler answers a
     # repeat from here with a note saying so, because a model that got nothing will
@@ -818,12 +835,16 @@ def _step_message(turn: LlmTurn, reasoning: str | None = None) -> AssistantMessa
 
 
 def _billable_tokens(turn: LlmTurn) -> int:
-    """A round's cost against the loop's guardrail and the tree budget: its usage less the
-    replayed reasoning, which the model re-reads every round but which is its own earlier
-    output (this turn's or an earlier turn's), already paid for once. Counting it would end a
-    long Flash-Next tool loop on `budget` well before the same work on a model that does not
-    replay."""
-    return max(turn.usage.input_tokens - turn.replayed_tokens, 0) + turn.usage.output_tokens
+    """A round's cost against the loop's guardrail and the tree budget: the prompt tokens the
+    server read fresh, plus what it wrote. The cached prefix is not counted: every round
+    re-sends the whole chat, so billing it charged a 175k-token chat ~175k a step for ~2k of
+    real work, and a good 58-step video turn ended on `budget` at 2M having read ~0.4M
+    (measured on the box, 2026-12-17). Replayed reasoning is left out too, cached or not: it
+    is the model's own earlier output, already paid for once, and counting it would end a long
+    Flash-Next tool loop well before the same work on a model that does not replay."""
+    usage = turn.usage
+    skipped = max(usage.cached_tokens, turn.replayed_tokens)
+    return max(usage.input_tokens - skipped, 0) + usage.output_tokens
 
 
 def _prompt_message(message: LlmMessage) -> dict[str, Any]:
@@ -903,6 +924,27 @@ class _ProseBreaks:
         return chunk
 
 
+class _CutArgs:
+    """Pass a round's stream through, ending it quietly where the adapter finds a tool call's
+    arguments unreadable (`LlmToolArgumentsError`), which is kept for the loop to retry on."""
+
+    def __init__(self) -> None:
+        self.error: LlmToolArgumentsError | None = None
+        # Characters the round generated, for the estimate a cut round is charged.
+        self.chars = 0
+
+    async def watch(self, stream: AsyncIterator[StreamPart]) -> AsyncIterator[StreamPart]:
+        # Closed with this generator, so an owner's Stop still releases the router's slot pin.
+        async with contextlib.aclosing(stream):  # type: ignore[type-var]
+            try:
+                async for part in stream:
+                    if isinstance(part, (TextChunk, ReasoningChunk, ToolCallChunk)):
+                        self.chars += len(part.text)
+                    yield part
+            except LlmToolArgumentsError as exc:
+                self.error = exc
+
+
 class AgentLoop:
     def __init__(
         self,
@@ -918,8 +960,12 @@ class AgentLoop:
         slot_role: SlotRole | None = None,
         conversation_key: str | None = None,
         chat_key: str | None = None,
+        owner_watching: bool = False,
     ):
         self._router = router
+        # A background turn the owner has open (a supervised plan step) may write as much per
+        # step as the owner's chat does, though it runs outside the interactive slot.
+        self._owner_watching = owner_watching
         self._registry = registry
         self._recorder = recorder
         self._g = guardrails or Guardrails()
@@ -1571,7 +1617,8 @@ class AgentLoop:
         tool_results: list[str] = []
         guard = await self._script_guard(conversation, tool_results)
         loop_retries = 0
-        nudge = False
+        cut_retries = 0
+        nudge: str | None = None
 
         for _step in range(self._g.max_steps):
             turn: LlmTurn | None = None
@@ -1599,8 +1646,8 @@ class AgentLoop:
             # In-process and bounded (agent/prompt_capture.py) — an assembled prompt is
             # a verbatim copy of everything the turn retrieved, so it is deliberately
             # not written to a table that backups would then carry.
-            sent = [*messages, UserMessage(text=_LOOP_NUDGE)] if nudge else messages
-            nudge = False
+            sent = [*messages, UserMessage(text=nudge)] if nudge else messages
+            nudge = None
             if context_window is not None and _step == 0 and last_real_input == 0:
                 # A new chat has no earlier fill, and a base of 0 left the meter reading only
                 # the tokens generated so far (780 of a 51k prompt) until the step ended. The
@@ -1620,19 +1667,23 @@ class AgentLoop:
                 messages=[_prompt_message(m) for m in sent],
                 tools=[t.name for t in tools],
             )
-            async for part in self._router.converse_stream(
-                self._task,
-                system=system_prompt,
-                messages=sent,
-                tools=tools,
-                max_tokens=TURN_MAX_TOKENS,
-                fill_slot=True,
-                strength=SYSTEM_STRENGTH,
-                effort_override=self._effort_override,
-                spec_override=self._model_override,
-                stop_args=TaskListWatch().feed,
-                **self._slot_pin,
-                **self._conversation,
+            cut = _CutArgs()
+            async for part in cut.watch(
+                self._router.converse_stream(
+                    self._task,
+                    system=system_prompt,
+                    messages=sent,
+                    tools=tools,
+                    max_tokens=TURN_MAX_TOKENS,
+                    fill_slot=True,
+                    owner_watching=self._owner_watching,
+                    strength=SYSTEM_STRENGTH,
+                    effort_override=self._effort_override,
+                    spec_override=self._model_override,
+                    stop_args=TaskListWatch().feed,
+                    **self._slot_pin,
+                    **self._conversation,
+                )
             ):
                 if isinstance(part, TextChunk):
                     # A stray wrong-language word is held back and repaired before it streams.
@@ -1688,6 +1739,35 @@ class AgentLoop:
             if tail := await guard.flush():
                 (round_text if hide_tool_round_text else answer_parts).append(tail)
                 yield TextDelta(text=tail)
+            if cut.error is not None:
+                # Its usage never arrived (the adapter raised before the closing turn), so what
+                # it wrote is charged at ~4 chars a token: up to a whole lifted round, which
+                # the budget must see before it allows another.
+                spent_cut = cut.chars // _CHARS_PER_TOKEN
+                cost += spent_cut
+                if tree is not None:
+                    tree.charge(spent_cut)
+                await self._record(idx, "model", "converse", ok=False, cost_tokens=spent_cut)
+                idx += 1
+                retrying = (
+                    cut_retries < _CUT_ARGS_RETRIES
+                    and _step < self._g.max_steps - 1
+                    and cost < self._g.max_cost_tokens
+                    and not self._tree_exhausted(tree, depth)
+                )
+                # Like a looped round: none of it ran, so what it wrote is thinking, not answer.
+                unsent = "".join(answer_parts[round_parts:]) + "".join(round_text)
+                del answer_parts[round_parts:]
+                prose.written = round_written
+                if unsent:
+                    yield ReasoningReclassify(text=unsent)
+                yield LoopStoppedEvent(retrying=retrying, cause="cut_off")
+                log.warning("agent.cut_args_retry", task=self._task, run_id=run_id, retry=retrying)
+                if not retrying:
+                    raise cut.error
+                cut_retries += 1
+                nudge = _CUT_ARGS_NUDGE
+                continue
             if turn is not None and hide_tool_round_text and round_text:
                 # Classify this round now that its stop_reason is known. Its content already
                 # streamed live as TextDelta(s) into the answer bubble. A tool-call round's
@@ -1765,7 +1845,7 @@ class AgentLoop:
                     yield ReasoningReclassify(text=looped)
                 yield LoopStoppedEvent(retrying=True)
                 log.warning("agent.loop_retry", task=self._task, run_id=run_id)
-                nudge = True
+                nudge = _LOOP_NUDGE
                 continue
             if turn.stop_reason != "tool_use" or not turn.tool_calls:
                 if turn.stop_reason == "repetition":
@@ -2446,7 +2526,7 @@ class AgentLoop:
             # it wasn't granted, even if the model emits the call. Recoverable error,
             # not a crash. `allowed` ⊆ registry, so this also covers unknown names.
             err = ToolResult(
-                tool_call_id=call.id, content=f"tool not available: {call.name}", is_error=True
+                tool_call_id=call.id, content=retired_refusal(call.name, allowed), is_error=True
             )
             # Logged like any other call, and arguably the most worth having: a model naming
             # a tool it was never offered is either a slip worth noticing or an injection

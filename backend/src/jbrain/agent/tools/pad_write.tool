@@ -1,0 +1,28 @@
+---
+name: pad_write
+version: 1
+permission: web
+params:
+  type: object
+  properties:
+    name:
+      type: string
+      description: "A plain file name: letters, digits, dots, dashes, underscores (video.html, notes.md, shots.py)."
+    content:
+      type: string
+      description: The text. It replaces the whole file, or with append goes on the end.
+    append:
+      type: boolean
+      description: true adds content to the end of the file (making it if needed) instead of replacing it.
+  required: [name, content]
+examples:
+  - {name: notes.md, content: "# Shot list\n\n1. Dawn over the harbour\n"}
+  - {name: notes.md, content: "2. Gulls on the pier\n", append: true}
+---
+Write a file in this chat's pad, which keeps it across turns and plan steps. Put any long
+piece of work here (a video page, a document, a long reply draft, a script) and build it up
+in parts with `append` rather than in one huge call. Change it afterwards with pad_edit, never
+by writing it out again. Then hand it to any tool by giving that argument as exactly
+`pad:<name>`: `check_video html="pad:video.html"`, `write_document markdown="pad:letter.md"`,
+`run_python code="pad:make_shots.py"`. The tool gets the file's text. A pad holds 24 files of
+up to 1 MB each.

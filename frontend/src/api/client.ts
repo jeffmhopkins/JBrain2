@@ -18,6 +18,7 @@ import type {
   Decision,
   EnactResult,
   LiveRun,
+  PlanContinuation,
   ProposalDetail,
   RunAnnouncement,
   SessionCreate,
@@ -73,12 +74,46 @@ import type { SdrBands, SpectrumRange } from "../sdrBands";
 import type { SdrRadios } from "../sdrRadios";
 import type { SdrListening, SdrRecordingState, SdrState } from "../sdrSession";
 
-/** A name, note and keeper mark on one of a chat's artifacts (`agent/artifacts.ts` keys). */
+/** Where an artifact stands in the work: a finished piece, an approved part a final was
+ * built from, or (unmarked) a draft. */
+export type ArtifactRole = "" | "final" | "source";
+
+/** A name, note and Final / Source mark on one of a chat's artifacts (`agent/artifacts.ts`
+ * keys). A source's `source_for` is the key of the final it fed. */
 export interface ArtifactLabel {
   key: string;
   name: string;
   note: string;
-  keeper: boolean;
+  role: ArtifactRole;
+  source_for: string;
+}
+
+/** One of a chat's pad files (agent/padtools.py): text the agent keeps and edits in place.
+ * `version` is its newest kept version; a versions list carries one row per version. */
+export interface PadFile {
+  name: string;
+  size: number;
+  lines: number;
+  version: number;
+  updated_at: string;
+  /** A version's note of what saved it ("pad_edit, 2 changes", "restored v3"). */
+  note?: string;
+}
+
+export interface PadText {
+  name: string;
+  version: number;
+  content: string;
+  /** Set when `content` is the unified diff from this version to `version`. */
+  diff_from?: number | null;
+}
+
+/** The fields a label change sets; the rest keep their value. */
+export interface ArtifactLabelChange {
+  name?: string;
+  note?: string;
+  role?: ArtifactRole;
+  source_for?: string;
 }
 
 export interface Principal {
@@ -121,6 +156,9 @@ export interface ModelLoad {
    *  prefill trace. Null until the counter has moved twice, and through a weights read. Absent
    *  on an older box. */
   tps?: number | null;
+  /** `prefill` only: whose wait it is — "chat:<uuid>", "task:<uuid>" — or null when its run
+   *  named none. A chat shows only its own (`loadForChat`). Absent on an older box. */
+  ref?: string | null;
 }
 
 /** What a turn was asked to do, resolved at its start (backend migration 0166). Every
@@ -216,6 +254,9 @@ export interface VitalsHistorySample {
   /** The box-wide prefill speed that second; null while nothing reads a prompt, and absent
    *  on the host history's downsampled points. */
   prefill?: number | null;
+  /** Each writing model's decode speed that second, the mean over its streams; null while
+   *  nothing writes, absent on downsampled points and from an older box. */
+  decode?: Record<string, number> | null;
 }
 
 /** One thing the box DID that the GPU trace can be read against — a model load, the
@@ -257,6 +298,8 @@ export interface ModelCallGroup {
   who: string;
   label: string;
   model: string;
+  /** Who set the work going when it was not the owner's own app ("debug token"), else "". */
+  via: string;
   /** On the box's GPU, or a cloud model the trace never sees. */
   local: boolean;
   calls: number;
@@ -296,11 +339,16 @@ export interface ModelCall {
   ref: string;
   /** Why it ran, in the owner's words. */
   purpose: string;
+  /** Who set it going when it was not the owner's own app ("debug token"), else "". */
+  via: string;
   input_tokens: number | null;
   cached_tokens: number | null;
   output_tokens: number | null;
   /** A running call's output so far, estimated from what has streamed. */
   live_tokens: number | null;
+  /** The newest of what a running call is writing (answer, thinking or a tool call's
+   *  arguments), about a line's worth; null once it settles or before its first word. */
+  live_text: string | null;
   /** When the model started answering; before it, the call was reading its prompt. */
   first_token_ms: number | null;
   prefill_tps: number | null;
@@ -1525,8 +1573,9 @@ export interface MetricPoint {
 }
 
 export interface MetricsHistory {
-  /** "raw" 30s samples for short spans, the "hourly" rollup for long ones. */
-  resolution: "raw" | "hourly";
+  /** Which tier was read: 5 s samples up to two days, the minute rollup up to thirty, then
+   *  the hourly one. `step_seconds` is how wide each returned bucket is. */
+  resolution: "raw" | "minute" | "hourly";
   step_seconds: number;
   since: string;
   until: string;
@@ -1992,8 +2041,8 @@ export interface PublicUrlSetting {
 
 // ----- The on-box engine switch (GET/POST /api/settings/llm/engine) -----
 
-/** The two on-box LLM engines — exactly one runs at a time. */
-export type EngineId = "standard" | "flash-next";
+/** The three on-box LLM engines — exactly one runs at a time. */
+export type EngineId = "standard" | "flash-next" | "gufo";
 
 /** Where a switch is. Walks draining → stopping → starting → loading → smoke, then ends at
  * `done`, `rolled_back` (the previous engine was put back) or `failed` (it could not be). */
@@ -2057,6 +2106,13 @@ export interface FlashModel {
   /** Device memory a load books at that pool, GiB (estimated until it has served). */
   load_gb: number;
   supports_vision: boolean;
+  /** The K/V cache type it serves with, the types it offers and its default (Gufo's q8_0 or
+   * f16); null and empty where the type is fixed. Absent from an older server. */
+  kv_type?: string | null | undefined;
+  kv_types?: string[] | undefined;
+  default_kv_type?: string | null | undefined;
+  /** `load_gb` at every pool size and K/V type it may be set to, priced by the server. */
+  load_choices?: { pool_cells: number; kv_type: string | null; load_gb: number }[] | undefined;
 }
 
 export interface EngineState {
@@ -2103,6 +2159,9 @@ export interface EngineState {
    * predates model selection. */
   flash_model?: string | null | undefined;
   flash_models?: FlashModel[] | undefined;
+  /** Every model the Gufo engine can serve; it serves its first installed one. Absent from a
+   * server that predates it. */
+  gufo_models?: FlashModel[] | undefined;
 }
 
 /** The server has no cancel route for an engine switch (it predates it). */
@@ -2183,6 +2242,14 @@ export interface LocalModelInfo {
    * when nothing is downloaded / hosting off. Numerator of the live install bar:
    * download_gb / size_gb is the percentage while a queued model provisions. */
   download_gb: number | null;
+  /** What an install downloads into this model's own folder: size_gb, except for an entry that
+   * serves another model's files too (Gufo's), the progress bar's denominator. Absent from an
+   * older api. */
+  own_size_gb?: number;
+  /** The K/V cache type it serves with (Gufo's `--kv-type`), and the types the owner may pick;
+   * null and empty for a model whose type is fixed. Absent from an older api. */
+  kv_type?: string | null;
+  kv_types?: string[];
   note: string;
   /** The model's catalog default context window — the gateway's `-c` absent an
    * override (the picker's "no override" value). */
@@ -2227,7 +2294,7 @@ export interface LocalModelInfo {
   /** The catalog's own floor, so the drawer can mark it "(default)" and persist null for it
    * instead of a redundant override row. */
   image_min_tokens_default: number | null;
-  /** Which on-box engine serves this model ("standard" | "flash-next"). Absent from an
+  /** Which on-box engine serves this model ("standard" | "flash-next" | "gufo"). Absent from an
    * older server — read as standard. */
   engine?: string | undefined;
   /** Whether Stage/Load can work RIGHT NOW, and if not the sentence saying why — the same
@@ -4094,6 +4161,12 @@ export function exportFileUrl(name: string): string {
  *  surface that plays one uses its own element against this URL. */
 export function sdrRecordingUrl(id: string): string {
   return `/api/sdr/recordings/${encodeURIComponent(id)}/audio`;
+}
+
+/** One narration line `video_assets` recorded, by its manifest and its name there. Played
+ *  straight from the owner-only route, as a rendered video is. */
+export function narrationLineUrl(manifestId: string, name: string): string {
+  return `/api/videos/assets/${encodeURIComponent(manifestId)}/narration/${encodeURIComponent(name)}`;
 }
 
 /** A rendered video's MP4, played straight from the route (it answers Range, so iOS can seek)
@@ -7521,6 +7594,16 @@ export const api = {
     return (await response.json()) as LlmSettings;
   },
 
+  /** Set (or clear to the default, with null) a model's K/V cache type (Gufo: q8_0 or f16).
+   * Returns the full snapshot; a resident model unloads so its next request reloads with it. */
+  async setLocalKvType(id: string, kvType: string | null): Promise<LlmSettings> {
+    const response = await request(
+      `/api/settings/llm/local-models/${encodeURIComponent(id)}/kv-type`,
+      jsonInit("PUT", { kv_type: kvType }),
+    );
+    return (await response.json()) as LlmSettings;
+  },
+
   /** Set (or clear, with null) the model's `--image-min-tokens` floor — how much of an image
    * the model actually sees. Raise it when small text comes back garbled (a curved label, a
    * receipt); the cost is prefill and KV, not weights, so it does not move the load footprint.
@@ -9219,7 +9302,7 @@ export const api = {
     return (await response.json()) as SessionContextView;
   },
 
-  /** The names, notes and keeper marks on this chat's artifacts, keyed as the shelf keys
+  /** The names, notes and Final / Source marks on this chat's artifacts, keyed as the shelf keys
    * them (`agent/artifacts.ts`). Jerv sets them too (`name_artifact`). */
   async listArtifactLabels(sessionId: string): Promise<ArtifactLabel[]> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/artifact-labels`;
@@ -9230,10 +9313,52 @@ export const api = {
    * cleared of everything comes back empty and is gone. */
   async setArtifactLabel(
     sessionId: string,
-    change: { key: string; name?: string; note?: string; keeper?: boolean },
+    change: { key: string } & ArtifactLabelChange,
   ): Promise<ArtifactLabel> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/artifact-labels`;
     return (await (await request(path, jsonInit("PUT", change))).json()) as ArtifactLabel;
+  },
+
+  /** The chat's pad files, by name. */
+  async listPad(sessionId: string): Promise<PadFile[]> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/pad`;
+    return (await (await request(path)).json()) as PadFile[];
+  },
+
+  /** A pad file's text as it stands, or one kept version; with `diff`, what changed from that
+   * version to it, as a unified diff. */
+  async readPad(
+    sessionId: string,
+    name: string,
+    version?: number,
+    diff?: number,
+  ): Promise<PadText> {
+    const params = new URLSearchParams();
+    if (version) params.set("version", String(version));
+    if (diff) params.set("diff", String(diff));
+    const query = params.toString() ? `?${params}` : "";
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/pad/${encodeURIComponent(name)}${query}`;
+    return (await (await request(path)).json()) as PadText;
+  },
+
+  /** A pad file's kept versions, newest first. */
+  async padVersions(sessionId: string, name: string): Promise<PadFile[]> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/pad/${encodeURIComponent(name)}/versions`;
+    return (await (await request(path)).json()) as PadFile[];
+  },
+
+  /** Make a kept version the file's text again, as its newest version. */
+  async restorePad(sessionId: string, name: string, version: number): Promise<PadFile> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/pad/${encodeURIComponent(name)}/restore`;
+    return (await (await request(path, jsonInit("POST", { version }))).json()) as PadFile;
+  },
+
+  /** Delete a pad file and every kept version of it. */
+  async deletePad(sessionId: string, name: string): Promise<void> {
+    await request(
+      `/api/sessions/${encodeURIComponent(sessionId)}/pad/${encodeURIComponent(name)}`,
+      { method: "DELETE" },
+    );
   },
 
   async getTranscript(sessionId: string): Promise<TranscriptTurn[]> {
@@ -9363,6 +9488,7 @@ export const api = {
         frame_index: number;
         elapsed_ms?: number;
         question?: string;
+        continuation?: PlanContinuation | null;
       };
       return {
         runId: body.run_id,
@@ -9370,6 +9496,7 @@ export const api = {
         frameIndex: body.frame_index ?? 0,
         elapsedMs: body.elapsed_ms ?? 0,
         ...(body.question ? { question: body.question } : {}),
+        ...(body.continuation ? { continuation: body.continuation } : {}),
       };
     } catch {
       return null;

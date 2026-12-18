@@ -173,7 +173,7 @@ class SlotBroker:
         """Hold the api's claim on `slot` — or, for a slot outside this model's layout or an
         answer without a claim, send the call unpinned: the slot becomes `id_slot`, and
         llama-server wraps an out-of-range one onto another slot without an error."""
-        pool = local_catalog.pool_of(served_model)
+        pool = local_catalog.slot_pool_of(served_model)
         if pool is None or not 0 <= slot < pool.n_slots or not isinstance(claim, str):
             log.warning("llm.slot_broker_bad_placement", model=served_model, slot=slot)
             return None

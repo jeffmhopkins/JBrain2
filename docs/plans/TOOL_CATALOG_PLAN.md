@@ -1,7 +1,12 @@
 # Tool Catalog — a scalable tool surface for a growing tool count
 
-> **Status:** In progress (W1 shipped) · **Last verified:** 2026-08-17 ·
-> **Waves:** W0a◻️ W0b◻️ W1✅ W2◻️ W3◻️
+> **Status:** In progress (W1, T0 and T1 shipped) · **Last verified:** 2026-12-18 ·
+> **Waves:** W0a◻️ W0b◻️ W1✅ W2◻️ W3◻️ · restart (§11): T0✅ T1✅ T2◻️ T3◻️ T4◻️
+> **Restarted 2026-12-17 (§11).** jerv now holds 66 tools, 172.7k characters of description and
+> schema (~43k tokens) on every step, against 44 and 111k in August. T0 shipped the measuring
+> half the plan said must come first: `POST /api/debug/tool-eval` scores jerv's first tool
+> choice on a 31-case fixture with its real prompt and tools, repeated per case, and
+> `GET /api/debug/tool-usage` ranks what each persona calls. T1 to T4 are gated on its baseline.
 > **W1 (umbrellas) is shipped** — the four action/source families collapsed with no capability
 > change and no measurable tool-selection regression on the live gpt-oss-120b (validated first via
 > the `/api/debug/tool-probe` harness, then per-family): `grokipedia` (5→1),
@@ -318,3 +323,90 @@ add; W0 is broad (digest/version bumps), not "no-change." (W0 is now split W0a/W
 - **Gate:** W2/W3 (the catalog machinery) behind (1) resolving the mode-(a) contradiction and
   (2) a pre-built selection-accuracy eval with a numeric baseline/threshold — and only if a
   measured occupancy/accuracy problem survives W0+W1.
+
+## 11. The December restart (2026-12-17)
+
+The plan stalled after W1 on its two review findings: no pre-built accuracy eval, and mode (a)
+against native tool calling. The tool count grew 44 → 66 in the meantime. The restart orders
+the remaining work so the eval exists before anything it gates, and maps onto the waves above:
+
+| Wave | What | Old wave | Gate |
+|---|---|---|---|
+| **T0** ✅ | Measure: the fixture moves into the package (`evals/tool_selection_cases/jerv.json`, 16 → 31 cases (the two that claimed an attachment no probe can send were dropped), the new ones from the 2026-12-07 tool-use review's misses and from tools the old fixture never touched) and is scored on the box by `POST /api/debug/tool-eval` (`evals/tool_selection.py`), with jerv's real system prompt and tool list from the warm-prefix build (`agent/priming.prime_inputs`), every case repeated (default 5), in the workshop slot. `GET /api/debug/tool-usage` (`agent/tool_usage.py`) counts calls per persona and tool from `run_steps`, and the tools a persona's allowlist named (`runs.call_stamp`) but it never called. A first `tool_explain` call is scored as the tool it names, a reply cut off at the token cap is an error rather than a pick, and a case whose tools this box lacks is skipped. | new | none |
+| **T1** | Merge and trim: 13 cuts from the tool review (plan family 4 → 2, report and video library `show` folded into the read, radio 4 → 1, weather 3 → 1, news 2 → 1, `name_session` to a server-side title, `generation_models` folded into descriptions), and trim `check_video`, `canvas`, `web_fetch`, `jcontrol` toward ~4k characters. | W0b + more W1 | T0 `today` baseline (131/155), no case worse over 5 runs |
+| **T2** | `summary` and `family` as `ToolSpec` fields, one version-bump wave (settles §5 for route (a): model-facing text stays inside the digest). Each summary probed against the fixture. | W0a | same |
+| **T3** | Mode (b) for jerv behind `catalog_mode`: hot core from T0's usage data keeps full prose, the rest send summary + schema, `tool_guide` serves the prose once per tool per chat. | W2 | passes ≥ T0 `b` baseline (142/155) over 5 runs, prefill down |
+| **T4** | Only if T3 still leaves a real context problem: long-tail schemas behind a fixed `tool_guide` + `use_tool(name, arguments)` pair (server-validated arguments), which keeps the tools array, and so the prefix cache, unchanged. Answers §7 without arming mid-turn. | W3 | T3's gate plus the bad-argument rate |
+
+### T1 merge and trim (shipped 2026-12-17, measured 2026-12-18)
+
+Three PRs, one family each: weather and news (#2361), the library, radio and plan folds
+(#2363), then the server-side chat title and the four trims. jerv goes from 66 tools to 55.
+Old names still answer: `agent/retired_tools.py` adds "It was folded into …; call that
+instead." to the refusal, naming the replacement only when the caller holds it.
+
+Two cuts were not made, so the plan's 66 → 53 is 66 → 55:
+
+- **`aprs_recent` stays separate** (radio is 4 → 2, not 4 → 1): it is read-class, other
+  personas hold it, and the location firewall lists it by name. Folding it into the
+  side-effecting `radio` would hand those personas the radio's writes.
+- **`generation_models` stays a tool.** Its handler records why it is a tool and not prose:
+  the installed models change at runtime, and prose in the cached tool block would go stale
+  or break the prefix cache. It is 596 characters. The fixture should accept it as the first
+  call for `comic_pages` and `song`, where jerv's prompt asks for it.
+
+`name_session` is gone: `agent/chat_title.py` names an unnamed chat from its first message in
+a `session.title` one-shot beside the turn, in the small slot, so it neither delays the reply
+nor evicts the interactive prefix (the reason the old completion was removed in favor of the
+tool). The chart miss is settled in `canvas`: numbers in hand are drawn in the call, with
+`calc()` bar widths and an SVG viewBox in data units, so no `run_python` step is needed.
+
+Trims: `web_fetch` 8.1k → 4.2k, `jcontrol` 8.0k → 5.8k, `check_video` 13.6k → 9.2k,
+`canvas` 12.9k → 10.9k. `check_video` keeps every JBFX helper; going further means serving
+that reference on demand, which is T3's `tool_guide`.
+
+**Result** (`today`, 31 cases × 5, the same Qwen4 35B-A3B on the box): **133 / 155**, against
+T0's 131. 54 tools offered (was 65), 147.0k tool characters (was 171.0k), 50.4k mean prompt
+tokens (was 56.8k, −11%). No call failed or was cut off. Up: `bar_graph_in_hand` 0 → 1 (the
+first `canvas` pick), `research_writeup` 1 → 2, `game_loop` 1 → 4. Down: `comic_pages` 2 → 1
+and `song` 3 → 1, all but one miss (a `run_python` in `comic_pages`) a `generation_models` first
+call. Rerun ×10 each: `song` 7/10
+(T0 was 3/5), `comic_pages` 1/10 with the other nine all `generation_models`. jerv's prompt asks
+for that call before it researches how to prompt a model, so the fixture now accepts it for
+both cases, as the T0 notes proposed; with it accepted neither case is worse than T0, and the
+same run scores 140 / 155.
+The dated-series chart (`dated_trend_in_hand`) still goes to `run_python` 5/5: the `canvas` wording
+moved the bar chart once, not the line chart, so it is T2's to probe with a summary.
+
+### T0 baseline (recorded 2026-12-17)
+
+`POST /api/debug/tool-eval`, 31 cases × 5 runs, Qwen4 35B-A3B (`qwen4-35b-a3b-q8e`) on the box,
+hot core `web_search` + `web_fetch`. No case was skipped, no call failed or was cut off.
+
+| Mode | Tools | Tool chars | Mean prompt tokens | Passes |
+|---|---|---|---|---|
+| `today` | 65 (one of jerv's 66 isn't offered on the box) | 171.0k | 56.8k | **131 / 155** (84.5%) |
+| `b` | 66 | 81.6k | 32.0k | **142 / 155** (91.6%) |
+
+Mode (b) cut the prompt by 44% and scored higher, with no case worse. It gained on
+`research_writeup` (1 → 4, `plan`), `comic_pages` (2 → 4), `song` (3 → 5), `game_loop` (1 → 4,
+`make_loop` over `calculate`) and `keep_document` (4 → 5). It never called `tool_explain`.
+
+Misses to take into T1/T2:
+
+- **Charts of numbers in hand** (`bar_graph_in_hand`, `dated_trend_in_hand`): 0/5 in both. The
+  model picks `run_python` (in one run `calculate`) to compute before drawing, never `canvas` first. A
+  description problem in `canvas`/`run_python`, or a fixture that should accept a compute step;
+  decide before T1 trims `canvas`.
+- **`comic_pages` / `song` picking `generation_models`** first (in `today`; `comic_pages` still
+  misses once in `b`) is what jerv's prompt tells it to do before researching how to prompt the
+  models; the fixture should probably accept it (and T1
+  folds that tool into the descriptions anyway).
+- **`keep_document` picking `pad_write`** once, in `today` only: the draft pad shipped after the fixture was
+  written; accept it or say in the summaries which is for what.
+
+The 30-day usage read (`GET /api/debug/tool-usage`) behind the hot core: `web_fetch` 448 calls,
+`web_search` 200, `edit_image` 191, `generate_image` 138, `update_task` 118, `run_python` 111,
+`name_session` 91; 15 of jerv's tools were never called (the radio and APRS tools,
+`public_records`, `portal_search`, `science_search`, `weather_history`, `transcribe`,
+`current_location`, `panel_notify`, `save_report`, and the library show/remove tools).

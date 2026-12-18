@@ -158,6 +158,15 @@ describe("applyEvent reducer", () => {
     expect(ms[0]?.draftCall).toBeUndefined();
     ms = applyEvent(ms, { type: "loop_stopped", retrying: false });
     expect(ms[0]?.loops).toBe(2);
+    expect(ms[0]?.loopCause).toBe("repetition");
+    expect(ms[0]?.loopGaveUp).toBe(true);
+  });
+
+  it("keeps why a round was stopped", () => {
+    let ms: TranscriptMessage[] = [streaming()];
+    ms = applyEvent(ms, { type: "loop_stopped", retrying: true, cause: "cut_off" });
+    expect(ms[0]?.loopCause).toBe("cut_off");
+    expect(ms[0]?.loopGaveUp).toBe(false);
   });
 
   it("drops a draft call when the round turns out to be an answer", () => {

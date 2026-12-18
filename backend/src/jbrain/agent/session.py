@@ -23,6 +23,7 @@ from jbrain.agent.agents import ENGINE_ONLY_PERSONAS, agent_for
 from jbrain.agent.contracts import DEFAULT_OWNER_POLICY, PermissionClass, PolicyOutcome
 from jbrain.agent.slot_usage import SlotFill
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.llm.slot_roles import SlotRole
 from jbrain.models.agent import AgentSession, AgentTurn, Run
 from jbrain.models.plan import AgentSessionPlan
 from jbrain.models.proposals import Proposal
@@ -82,24 +83,33 @@ class AgentSessionInfo:
     # by `list` only.
     shared: bool = False
 
+    @property
+    def chat_prompt(self) -> int:
+        """The chat's own prompt: its conversation slot's last fill. A plan step runs on the
+        scheduled slot with a short brief instead of the chat, so the headline it last wrote
+        was that brief's size, not the chat's (70k shown for a 226k chat). The headline is
+        the fallback for a chat stored before per-slot fill, or one never on the local pool."""
+        fill = self.context_slots.get(SlotRole.INTERACTIVE.value)
+        used = fill.get("used") if isinstance(fill, dict) else None
+        return used if isinstance(used, int) else (self.context_tokens or 0)
+
 
 #: What the desk panel's thread is called until it has a name (`api.panel_agent`): shown in the
 #: PWA and on the panel, and NOT a name for `is_unnamed` — the owner's panel chats get the same
-#: in-turn title a PWA chat does.
+#: server-made title a PWA chat does.
 PANEL_PLACEHOLDER_TITLE = "Desk panel"
 
 
 def is_unnamed(session: object) -> bool:
     """Whether a chat still waits for its name: no title, or the desk panel's placeholder on a
-    panel-started chat whose agent can name it (`name_session`; Minecraft_Dave cannot, so his
-    panel chats stay "Desk panel"). An owner's own title is never unnamed."""
+    panel-started chat whose agent's chats are named (`names_chats`; Minecraft_Dave's are not,
+    so his panel chats stay "Desk panel"). An owner's own title is never unnamed."""
     title = str(getattr(session, "title", "")).strip()
     if not title:
         return True
     if getattr(session, "origin", None) != "panel" or title != PANEL_PLACEHOLDER_TITLE:
         return False
-    tools = agent_for(str(getattr(session, "agent", ""))).tools
-    return tools is None or "name_session" in tools
+    return agent_for(str(getattr(session, "agent", ""))).names_chats
 
 
 def _info(
@@ -473,11 +483,29 @@ class AgentSessionRepo:
                 .values(title=title)
             )
 
+    async def rename_if_unnamed(self, ctx: SessionContext, session_id: str, title: str) -> bool:
+        """Name a chat only while it is still unnamed (`is_unnamed`), in one statement, so a
+        title written in the background never overwrites a name the owner gave meanwhile.
+        Whether it renamed."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = await session.get(AgentSession, uuid.UUID(session_id))
+            if row is None or not is_unnamed(row):
+                return False
+            result = await session.execute(
+                update(AgentSession)
+                .where(
+                    AgentSession.id == uuid.UUID(session_id),
+                    AgentSession.title == row.title,
+                )
+                .values(title=title)
+            )
+        return bool(getattr(result, "rowcount", 0))
+
     async def record_context(
         self,
         ctx: SessionContext,
         session_id: str,
-        tokens: int,
+        tokens: int | None,
         window: int,
         slots: Mapping[str, SlotFill] | None = None,
     ) -> None:
@@ -486,12 +514,17 @@ class AgentSessionRepo:
         chat is reopened. `slots` is the turn's per-slot fill (`SlotUsageTally`), merged over
         the stored map so a slot this turn skipped keeps its last figure. Best-effort at the
         call site — it must never block settling a turn (the transcript is the source of
-        truth; this is only the meter's seed)."""
-        values: dict[str, Any] = {"context_tokens": tokens, "context_window": window}
+        truth; this is only the meter's seed). `tokens` None keeps the stored headline and its
+        window: a plan step's fill is not the chat's prompt, and the chat may run on another."""
+        values: dict[str, Any] = {}
+        if tokens is not None:
+            values = {"context_tokens": tokens, "context_window": window}
         if slots:
             values["context_slots"] = AgentSession.context_slots.op("||")(
                 cast({k: dict(v) for k, v in slots.items()}, JSONB)
             )
+        if not values:
+            return
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 update(AgentSession)

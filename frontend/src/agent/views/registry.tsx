@@ -38,7 +38,7 @@ import {
 import { TaskStatus } from "../../components/TaskStatus";
 import { TimeSeriesPlot } from "../../components/TimeSeriesPlot";
 import { VideoAnalysis, type VideoFrame } from "../../components/VideoAnalysis";
-import { serverMetricSeries } from "../../components/serverMetricSeries";
+import { bucketWidth, serverMetricSeries } from "../../components/serverMetricSeries";
 import { safeHref } from "../../safeHref";
 import { CoderAskCard } from "../CoderAskCard";
 import { DeepestRunCard } from "../DeepResearchProgress";
@@ -70,6 +70,7 @@ import {
 import { type InlineMapHandle, type TrailLegData, renderPlace, renderTrail } from "./locationMap";
 import { MinecraftMapCard } from "./minecraftMapCard";
 import { GeneratedMusicCard } from "./musicCard";
+import { NarrationCard } from "./narrationCard";
 import { GeneratedVideoCard } from "./videoCard";
 
 export interface ViewProps {
@@ -1308,7 +1309,13 @@ function EditView({
 function ServerMetrics({ data }: ViewProps): ReactNode {
   const points = (Array.isArray(data.points) ? data.points : []) as MetricPoint[];
   const range = typeof data.range === "string" ? data.range : "";
-  const resolution = data.resolution === "hourly" ? "hourly" : "30s";
+  // A view from before the 5 s sampler carries no width; its raw buckets were 30 s.
+  const step =
+    typeof data.step_seconds === "number"
+      ? data.step_seconds
+      : data.resolution === "hourly"
+        ? 3600
+        : 30;
   if (points.length === 0) {
     return <p className="tv-metrics-empty">No host-metrics samples recorded.</p>;
   }
@@ -1316,7 +1323,7 @@ function ServerMetrics({ data }: ViewProps): ReactNode {
     <div className="tv-metrics">
       <div className="tv-metrics-head">
         <span>Server health{range ? ` · ${range}` : ""}</span>
-        <span className="tv-metrics-sub">{`${points.length} ${resolution} buckets`}</span>
+        <span className="tv-metrics-sub">{`${points.length} buckets of ${bucketWidth(step)}`}</span>
       </div>
       <TimeSeriesPlot series={serverMetricSeries(points)} />
     </div>
@@ -4538,6 +4545,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   generated_music: GeneratedMusicCard,
   // jerv's generate_video render: a player card in the music card's mould (videoCard.tsx).
   generated_video: GeneratedVideoCard,
+  // The lines one video_assets call recorded, each playable (narrationCard.tsx).
+  narration_lines: NarrationCard,
   transcript: Transcript,
   video_analysis: VideoAnalysisView,
   task_status: TaskStatusView,

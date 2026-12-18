@@ -129,11 +129,13 @@ export interface ToolCallDelta {
   text: string;
   chars: number;
 }
-/** The router stopped a round that was repeating itself. `retrying`: the loop runs it again
- * once with a note to the model; otherwise the turn ends as `repetition` (a second loop). */
+/** The router stopped a round that was repeating itself, or (`cause` "cut_off") the output
+ * cap cut a round off inside a tool call's arguments. `retrying`: the loop runs it again once
+ * with a note to the model; otherwise the turn ends on it. */
 export interface LoopStoppedEvent {
   type: "loop_stopped";
   retrying: boolean;
+  cause?: "repetition" | "cut_off";
 }
 export interface ToolCallEvent {
   type: "tool_call";
@@ -293,6 +295,12 @@ export interface GeneralKnowledgeEvent {
 export interface HistoryCompactedEvent {
   type: "history_compacted";
 }
+/** The server named this unnamed chat from its first message (agent/chat_title.py), beside
+ * the turn. The PWA re-reads its chat list so the title shows before the turn settles. */
+export interface SessionTitledEvent {
+  type: "session_titled";
+  title: string;
+}
 /** A web-sandboxed sub-agent child `jerv` launched inside a `spawn_subagent` fan
  * (docs/archive/SUBAGENT_SPAWNING_PLAN.md). `tool_call_id` anchors the row under the spawning
  * tool call; `child_id` keys it; `persona` is a neutral text tag (never a color).
@@ -385,6 +393,7 @@ export type ChatEvent =
   | VerdictEvent
   | GeneralKnowledgeEvent
   | HistoryCompactedEvent
+  | SessionTitledEvent
   | LoopStoppedEvent
   | SubagentSpawnedEvent
   | SubagentProgressEvent
@@ -472,6 +481,15 @@ export interface TranscriptTurn {
   /** Why an assistant turn's run ended ("end_turn", "repetition", "budget", …), so a reopened
    * failed turn still shows its failure. Null/absent for user turns and run-less turns. */
   stop_reason?: string | null;
+  /** A plan auto-continuation turn's place in its plan, drawn as the "Continuing plan" divider
+   * above it. Null/absent for every turn the owner started. */
+  continuation?: PlanContinuation | null;
+}
+
+/** Which step an auto-continued plan turn set out to do, of how many the plan has. */
+export interface PlanContinuation {
+  step: number;
+  of: number;
 }
 
 /** A session's still-running detached turn, looked up after a full PWA reload
@@ -494,6 +512,8 @@ export interface LiveRun {
    * ends, so an attach mid-turn shows his bubble from this; absent or "" for a turn he did
    * not type (a plan step). */
   question?: string;
+  /** Set when the live turn is a plan auto-continuation step: the divider above its bubble. */
+  continuation?: PlanContinuation;
 }
 
 /** A turn starting or ending anywhere on the box (GET /api/chat/events): how an open chat

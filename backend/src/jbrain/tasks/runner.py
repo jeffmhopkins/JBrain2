@@ -67,7 +67,8 @@ class ExecutedTurn:
     # prompt+output (what the live meter shows — the same value /chat persists as
     # `last_context_used`; a ReAct context grows monotonically, so the last step is the fullest),
     # `context_window` the model's window it ran against. Both 0 when the turn emitted no usage.
-    # A continuation persists these via `record_context` so the meter restores on reopen — the
+    # A scheduled task persists these via `record_context` so the meter restores on reopen; a
+    # plan continuation files only `context_slots`, its brief not being the chat's prompt. The
     # live path already streams the UsageEvents to a reattached client.
     context_used: int = 0
     context_window: int = 0
@@ -167,6 +168,7 @@ class LoopTurnExecutor:
             guardrails=guardrails,
             hidden_tools_provider=compose_hidden_tools(canvas_hidden),
             slot_role=self.slot_role,
+            owner_watching=supervised,
         )
         # The same tool set /chat offers this model, so a plan step or task extends the prefix
         # the keeper primed (watch_video only for a model that takes video), and the pictures

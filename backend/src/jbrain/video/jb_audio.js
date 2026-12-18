@@ -115,6 +115,8 @@
     downbeats: downbeats,
     downbeatConfidence: src.downbeatConfidence || 0,
     bandHz: src.bandHz || [],
+    // The song's sung lines, timed from what the box heard: [{text, start, end, section}].
+    lyrics: src.lyrics || [],
     bandsAt: bandsAt,
     rmsAt: rmsAt,
     onsetAt: onsetAt,

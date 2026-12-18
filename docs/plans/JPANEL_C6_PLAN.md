@@ -1,6 +1,6 @@
 # Jeff's jpanel — the ESP32-C6 panel as a set of small apps
 
-> **Status:** In progress · **Last verified:** 2026-10-15 · **Waves:** C0✅ C1✅ C2🟡 C2d🟡 C2r🟡 C3🟡 C3b🟡 C4🟡
+> **Status:** In progress · **Last verified:** 2026-12-17 · **Waves:** C0✅ C1✅ C2🟡 C2d🟡 C2r🟡 C3🟡 C3b🟡 C4🟡
 > — C0 and C1 are proven on the board (2026-10-11): USB-flashed 0.0.1 from the PWA's board
 > picker, it joined Wi-Fi 6, reached the box over TLS, and took 0.0.2 over the air and kept it
 > across a reset. The deliberate bad-image test is dropped at the owner's call. C2's framework
@@ -407,8 +407,9 @@ exchanges through `panel_agent.condensed`, the newest answer up to 1,000 bytes a
 is `agent_sessions.origin` (migration 0239: "panel" from `panel_thread`, "pwa" from `POST
 /api/sessions`, NULL for every other maker; the backfill marks only what the rows can tell).
 Panel chats are titled like PWA chats: the "Desk panel" placeholder on a panel-started chat no
-longer counts as a name (`session.is_unnamed`), so Jerv's in-turn `name_session` titles it —
-no new LLM call. Dave has no `name_session`, so his panel chats stay "Desk panel".
+longer counts as a name (`session.is_unnamed`), so it is titled like a PWA chat (since tool
+catalog T1, by the server's `session.title` one-shot). Dave's chats are not named, so his panel
+chats stay "Desk panel".
 
 ### The threads carry the panels' real names (owner, 2026-10-12)
 

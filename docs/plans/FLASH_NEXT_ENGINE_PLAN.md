@@ -1,6 +1,6 @@
 # Flash-Next engine — a switchable second local-LLM stack (Qwen3.8-Flash-Next)
 
-> **Status:** In progress · **Last verified:** 2026-12-09 · **Waves:** F1✅ F2◻️ F3a✅ F3b◻️ F4🟡 F5◻️
+> **Status:** In progress · **Last verified:** 2026-12-17 · **Waves:** F1✅ F2◻️ F3a✅ F3b◻️ F4🟡 F5◻️
 
 Run **Qwen3.8-Flash-Next** (text + image; 125B MoE with ~6B active, plus a 51B n-gram
 "engram" table) on the Strix Halo box as the **only** local LLM, in its own container,
@@ -239,7 +239,11 @@ owner's chat, which then ends as "the model's memory is busy"). Each erase is pr
 fresh `/slots` read that must still show the slot idle, so jerv's slot is only ever erased off a
 read taken just before; an erase that still reaches a busy slot is deferred by the server and
 may land after that slot's turn. An `id_slot` beyond `-np` wraps silently, so the router checks
-the live slot count and sends unpinned (still capped) on a mismatch.
+the live slot count and sends unpinned (still capped) on a mismatch. A long generation's tender
+re-books its slot every 10 s while it decodes and stops when the call leaves the guard, by a
+stop flag as well as its cancel; the finished call waits at most a second for it, so a tender
+stuck in a `/slots` read cannot hold a finished turn (one held an 18-minute chat turn for 15
+more minutes until its idle watchdog ended it, 2026-12-17).
 
 | Slot | Workload | Cap | Evicted |
 |---|---|---|---|
@@ -850,6 +854,8 @@ Begins with the check moved out of F2, and gated on it:
    off and record it here.
 
 ### F5 — Custom engine track (evidence-gated) ◻️
+For Qwen4, this track is now `GUFO_ENGINE_PLAN.md` (2026-12-17): Gufo as a third engine with
+a patched 2M pool. What follows still applies to Flash-Next.
 The container's contract stays fixed — llama-swap in front, OpenAI API behind — so an
 engine is a `cmd` swap in its llama-swap config plus an image change.
 - Candidates: **gufo** (MIT, HIP, best published multi-user throughput), **EngramHalo.cpp**

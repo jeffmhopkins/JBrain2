@@ -101,6 +101,7 @@ class _Row:
     blob_sha256: str
     media_type: str = "image/jpeg"
     bpm: int = 96
+    lyric_check: dict | None = None
 
 
 class _ById:
@@ -590,6 +591,36 @@ async def test_a_generated_track_hints_its_bpm_and_resolves_by_prefix(env: _Env)
     assert env.manifest()["track"]["name"] == "track.flac"
 
 
+async def test_a_checked_song_s_sung_lines_reach_the_page_timed(env: _Env) -> None:
+    check = {
+        "state": "done",
+        "lines": [
+            {"n": 1, "text": "Neon rain", "section": "verse", "status": "sung",
+             "start_ms": 12500, "end_ms": 15000},
+            {"n": 2, "text": "Lost line", "section": "verse", "status": "skipped",
+             "start_ms": None, "end_ms": None},
+            {"n": 3, "text": "More than human", "section": "chorus", "status": "changed",
+             "start_ms": 30000, "end_ms": 33250},
+        ],
+    }  # fmt: skip
+    row = _Row(uuid.UUID(MUSIC), env.blobs.add(b"flac"), "audio/flac", lyric_check=check)
+    env.music.add(row)
+    out = await env.call(audio=MUSIC)
+    assert "2 sung lines are timed for JBFX.lyrics" in out
+    js = env.blobs.data[env.manifest()["track"]["audio_data_sha256"]].decode()
+    data = json.loads(js.removeprefix("window.__audio=").rstrip().rstrip(";"))
+    assert data["lyrics"] == [
+        {"text": "Neon rain", "section": "verse", "start": 12.5, "end": 15.0},
+        {"text": "More than human", "section": "chorus", "start": 30.0, "end": 33.25},
+    ]
+
+
+def test_an_unchecked_or_failed_song_times_no_lyrics() -> None:
+    assert vat.sung_lines(None) == []
+    assert vat.sung_lines({"state": "failed", "lines": []}) == []
+    assert vat.sung_lines({"state": "running"}) == []
+
+
 async def test_audio_failures_are_sentences(env: _Env, monkeypatch: pytest.MonkeyPatch) -> None:
     _image(env, _jpeg(4, 4), IMG1)
     assert "is a picture, not audio" in await env.call(audio=IMG1)
@@ -642,6 +673,24 @@ async def test_narration_speaks_in_the_owner_voice_and_lands_on_bars(env: _Env) 
     assert lines[0]["suggested_start_s"] < 60 < lines[1]["suggested_start_s"]
     assert "n1.wav 1.9 s suggested start" in out
     assert out.result_brief == "2 lines, track 2:00"
+
+
+async def test_recorded_lines_come_back_as_one_card_of_only_the_new_lines(env: _Env) -> None:
+    first = await env.call(narration=["First line."])
+    assert first.view is not None and first.view.view == "narration_lines"
+    out = await env.call(narration=["Second line.", "Third line."])
+    assert out.view is not None
+    data = out.view.data
+    assert data["manifest_id"] in out
+    assert [(n["name"], n["text"]) for n in data["lines"]] == [
+        ("n2.wav", "Second line."),
+        ("n3.wav", "Third line."),
+    ]
+    assert all(n["duration_s"] > 0 for n in data["lines"])
+    # By name only: no digest, no URL (invariant #9).
+    assert "sha256" not in str(data) and "/api/" not in str(data)
+    env.attachments.add(ATT_SONG, env.blobs.add(b"song"), "audio/mpeg")
+    assert (await env.call(audio=ATT_SONG)).view is None
 
 
 async def test_narration_without_a_track_spreads_over_its_own_length(env: _Env) -> None:

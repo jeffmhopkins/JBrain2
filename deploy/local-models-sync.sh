@@ -153,6 +153,20 @@ if [ -s "$remove_file" ]; then
 else
   ids="$(printf '%s\n' "$union" | grep -v '^[[:space:]]*$' | tr '\n' ' ')"
 fi
+# 3b. An entry that serves another's files (`weights_from`, Gufo's) brings its base: installing
+#    it installs the base, and the base stays (kept from the prune too) while it is installed,
+#    even when the base itself was queued for removal. Added AFTER the subtraction for that
+#    reason. A failed read leaves the roster as it is; a linked install then fails loudly in
+#    the download, which needs the base's files.
+if [ -n "$ids" ]; then
+  # shellcheck disable=SC2086  # $ids is a deliberately word-split id list.
+  _with_bases="$(catalog -m jbrain.llm.local_catalog --with-bases $ids 2>/dev/null | tail -n1 || true)"
+  if printf '%s' "$_with_bases" | grep -Eq '^[A-Za-z0-9._ -]+$'; then
+    for _b in $_with_bases; do
+      case " $ids " in *" $_b "*) ;; *) say "installing $_b too: an installed model serves its files"; ids="$ids $_b" ;; esac
+    done
+  fi
+fi
 # Empty `$ids` is a VALID terminal state now that the uninstall queue is subtracted
 # above: "uninstall every served model" leaves an empty roster that must still be
 # APPLIED (write LOCAL_MODELS=[], restart, prune, clear) — bailing here would wedge
@@ -201,9 +215,10 @@ incomplete_ids() {
 # Best-effort: a refusal is logged and the head on disk keeps serving.
 graft_mtp() {
   case "$manifest" in *'"mtp_graft_from": "'[0-9a-f]*) ;; *) return 0 ;; esac
-  # By label, not `compose ps`: both engines sit behind profiles, which `ps` may not see. One
-  # query per service, because docker ANDs label filters.
-  for svc in local-llm flash-next; do
+  # By label, not `compose ps`: the engines sit behind profiles, which `ps` may not see. One
+  # query per service, because docker ANDs label filters. Gufo maps q8e's shard 1 through its
+  # link, so it counts too.
+  for svc in local-llm flash-next gufo; do
     if [ -n "$(docker ps -q --filter "label=com.docker.compose.service=$svc" 2>/dev/null)" ]; then
       say "$svc is running — MTP graft deferred to the next update"
       return 0
@@ -232,6 +247,7 @@ say "syncing models: ${ids:-<none>}"
 # Whether the final roster holds a Flash-Next model: yes / no / unknown (a failed catalog
 # read). Its config is rendered on yes and deleted only on a definite no.
 fn_answer="$(local_engine_flash_next_answer "$ids")"
+gufo_answer="$(local_engine_answer gufo "$ids")"
 
 if [ -n "$ids" ]; then
   # 4. Download ONLY the models whose required weights are incomplete. `hf download` re-hashes
@@ -273,12 +289,13 @@ for m in json.loads(os.environ["MAN"]):
     # filesystem was already full — the same filesystem as the database, the blob store and
     # the backups.
     #
-    # Sized from the catalog's own `size_gb` for the models actually being downloaded, plus a
+    # Sized from the catalog's `own_size_gb` (else `size_gb`: a linked entry downloads only
+    # its own files) for the models actually being downloaded, plus a
     # 10 GB margin for hf's `.cache` staging and the rest of the box. REFUSES rather than
     # warns: the queue persists, so a refusal is a retry after the owner frees space, whereas
     # proceeding is a full disk with a half-downloaded model on it.
     need_gb="$(printf '%s' "$dl_manifest" | python3 -c 'import json,sys
-print(int(sum(m.get("size_gb") or 0 for m in json.load(sys.stdin))) + 10)' 2>/dev/null || echo 0)"
+print(int(sum(m.get("own_size_gb") or m.get("size_gb") or 0 for m in json.load(sys.stdin))) + 10)' 2>/dev/null || echo 0)"
     avail_gb="$(df -BG --output=avail "$PWD/local-models" 2>/dev/null | tail -1 | tr -dc '0-9')"
     if [ -n "$avail_gb" ] && [ "$need_gb" -gt 0 ] && [ "$avail_gb" -lt "$need_gb" ]; then
       say "NOT ENOUGH DISK for [${download_ids}] — need ~${need_gb} GB, only ${avail_gb} GB free."
@@ -326,6 +343,12 @@ print(int(sum(m.get("size_gb") or 0 for m in json.load(sys.stdin))) + 10)' 2>/de
       -e MANIFEST="$manifest" \
       api python -m jbrain.llm.llama_swap_config --engine flash-next /data/local-models
   fi
+  # 5b'. Gufo likewise renders its own (llama-swap.gufo.yaml), only with a Gufo model installed.
+  if [ "$gufo_answer" = yes ]; then
+    docker compose run --rm --no-deps -T --user 0 \
+      -e MANIFEST="$manifest" \
+      api python -m jbrain.llm.llama_swap_config --engine gufo /data/local-models
+  fi
 else
   # Empty roster: every served model was uninstalled. Skip download/swap (nothing to
   # fetch; `_manifest([])` would pull the whole catalog), but still apply the removal
@@ -338,6 +361,10 @@ fi
 if [ "$fn_answer" = no ] && [ -f "$PWD/local-models/llama-swap.flash-next.yaml" ]; then
   say "no Pooled-engine model remains — removing llama-swap.flash-next.yaml"
   rm -f -- "$PWD/local-models/llama-swap.flash-next.yaml"
+fi
+if [ "$gufo_answer" = no ] && [ -f "$PWD/local-models/llama-swap.gufo.yaml" ]; then
+  say "no Gufo-engine model remains — removing llama-swap.gufo.yaml"
+  rm -f -- "$PWD/local-models/llama-swap.gufo.yaml"
 fi
 
 own_kvslots
@@ -373,7 +400,7 @@ if [ -n "${JBRAIN_SKIP_GATEWAY_START:-}" ]; then
   docker compose up -d api
 else
   docker compose up -d
-  local_engine_start "$(local_engine_read)" "$(local_engine_flash_next_installed)"
+  local_engine_start "$(local_engine_read)" "$(local_engine_ready)"
 fi
 
 # 7b. Prune the weights for uninstalled models (DESTRUCTIVE — see prune-local-weights.sh
@@ -391,15 +418,21 @@ KEEP="$ids" sh src/deploy/prune-local-weights.sh "$PWD/local-models" $(cat "$rem
 #    *.gguf live ABOVE .cache, so dropping .cache never touches a usable weight — hf
 #    recreates it on the next download. The `*/` glob matches only direct children, and
 #    the realpath check rejects a symlinked-out cache. Best-effort, like the rest.
-for cache in "$PWD"/local-models/*/.cache; do
+#    A linked entry's projector downloads into its own `mmproj/` folder, so that one
+#    level down is swept the same way.
+for cache in "$PWD"/local-models/*/.cache "$PWD"/local-models/*/mmproj/.cache; do
   [ -d "$cache" ] || continue
   cache_abs="$(realpath "$cache" 2>/dev/null || true)"
   case "$cache_abs" in
     "$PWD"/local-models/*/.cache) : ;;
     *)                            continue ;;
   esac
-  [ "$(dirname "$(dirname "$cache_abs")")" = "$PWD/local-models" ] || continue
-  say "clearing partials: $(basename "$(dirname "$cache_abs")")/.cache"
+  case "$(dirname "$cache_abs")" in
+    "$PWD"/local-models/*/mmproj) model_dir="$(dirname "$(dirname "$cache_abs")")" ;;
+    *)                            model_dir="$(dirname "$cache_abs")" ;;
+  esac
+  [ "$(dirname "$model_dir")" = "$PWD/local-models" ] || continue
+  say "clearing partials: ${cache_abs#"$PWD"/local-models/}"
   rm -rf -- "$cache_abs" || true
 done
 
@@ -417,10 +450,12 @@ case " $ids " in *" $activate "*) : ;; *) activate='' ;; esac
 # Not a model of another engine: agent.turn would then name a model the serving gateway does
 # not list. Flash-Next is reached through the engine switch (and its remap), not by becoming
 # the standard engine's chat model.
-if [ -n "$activate" ] && local_engine_any_flash_next "$activate"; then
-  say "installed $activate — it serves through the Pooled engine, so the active chat model is left as it is"
-  activate=''
-fi
+for _alt in $LOCAL_ENGINE_ALTERNATIVES; do
+  if [ -n "$activate" ] && local_engine_any "$_alt" "$activate"; then
+    say "installed $activate — it serves through the $(local_engine_label "$_alt") engine, so the active chat model is left as it is"
+    activate=''
+  fi
+done
 if [ -n "$activate" ]; then
   say "activating just-installed model as the active chat model (agent.turn): $activate"
   docker compose run --rm -T api python -m jbrain.cli local-activate "$activate" || true

@@ -172,6 +172,27 @@ async def test_prune_drops_rows_past_retention(wired: async_sessionmaker) -> Non
     assert await model_calls.prune(wired, OWNER) == 1
 
 
+async def test_prune_drops_live_text_a_settle_never_cleared(wired: async_sessionmaker) -> None:
+    """A settle whose write failed, or an open row a dead process left, keeps no words."""
+    now = datetime.now(tz=UTC)
+    async with scoped_session(wired, OWNER) as session:
+        await session.execute(
+            text(
+                "INSERT INTO app.model_calls (started_at, ended_at, caller, model, live_text)"
+                " VALUES (:now, :now, 'assistant', 'settled', 'a'),"
+                " (:dead, NULL, 'assistant', 'dead', 'b'),"
+                " (:now, NULL, 'assistant', 'running', 'c')"
+            ),
+            {"now": now, "dead": now - model_calls.STALE_AFTER - timedelta(minutes=1)},
+        )
+    await model_calls.prune(wired, OWNER)
+    async with scoped_session(wired, OWNER) as session:
+        kept = await session.execute(
+            text("SELECT model FROM app.model_calls WHERE live_text IS NOT NULL")
+        )
+        assert kept.scalars().all() == ["running"]
+
+
 async def test_non_owner_sees_nothing_and_cannot_write(wired: async_sessionmaker) -> None:
     async with model_calls.track(model_calls.ASSISTANT, "x", model="m"):
         pass
@@ -426,3 +447,103 @@ async def test_a_call_keeps_its_output_over_time_for_its_speed_graph(
     assert counts[-1] == 60
     assert counts[0] == 20
     assert await model_calls.call_trace(wired, NON_OWNER, uuid.UUID(found["id"])) is None
+
+
+async def test_speed_follows_a_model_whose_only_call_is_still_writing(
+    wired: async_sessionmaker,
+) -> None:
+    """A long first answer on a model with nothing finished in the window drew no decode line
+    (owner, 2026-12-17): the running call's model is listed, last, with its columns."""
+    now = datetime.now(tz=UTC)
+    async with scoped_session(wired, OWNER) as session:
+        await session.execute(
+            text(
+                "INSERT INTO app.model_calls (started_at, first_token_at, caller, model, local,"
+                " status, kind, token_trace) VALUES (:at, :ft, 'assistant', 'writing', true,"
+                " 'ok', 'Chat', CAST(:trace AS jsonb))"
+            ),
+            {
+                "at": now - timedelta(seconds=120),
+                "ft": now - timedelta(seconds=60),
+                "trace": json.dumps([[60_000, 0], [90_000, 600], [119_000, 1180]]),
+            },
+        )
+    found = await model_calls.speed(wired, OWNER, seconds=900, buckets=90, now=now)
+    (writing,) = found["models"]
+    assert (writing["model"], writing["local"], writing["calls"]) == ("writing", True, 0)
+    cols = [v for v in writing["decode_cols"] if v is not None]
+    assert cols and max(cols) == pytest.approx(20, abs=0.5)
+
+
+async def test_a_running_call_reads_its_prompt_from_the_engine_until_its_usage(
+    wired: async_sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The running row carries the prompt the slot reported, so its page shows a prompt and a
+    prefill speed while it writes; the server's usage replaces it, and a call stopped with
+    none keeps it."""
+    monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.02)
+    async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m") as call:
+        await _until_open(wired)
+        call.progress(10)
+        call.prompt_seen(input_tokens=30_000, cached_tokens=12_000)
+        running: dict[str, object] = {"input_tokens": None}
+        for _ in range(100):
+            (running,) = (await model_calls.window(wired, OWNER, seconds=60))["running"]
+            if running["input_tokens"] is not None:
+                break
+            await asyncio.sleep(0.02)
+        assert (running["input_tokens"], running["cached_tokens"]) == (30_000, 12_000)
+        assert running["prefill_tps"] is not None
+        call.failed("stopped")  # settles with no usage reported
+    await _settled()
+    (stopped,) = (await model_calls.window(wired, OWNER, seconds=60))["calls"]
+    assert (stopped["input_tokens"], stopped["cached_tokens"]) == (30_000, 12_000)
+
+    async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m") as call:
+        await _until_open(wired)
+        call.progress(10)
+        call.prompt_seen(input_tokens=30_000, cached_tokens=12_000)
+        await asyncio.sleep(0.1)
+        call.usage(input_tokens=31_000, output_tokens=40, cached_tokens=11_000)
+    await _settled()
+    newest = (await model_calls.window(wired, OWNER, seconds=60))["calls"][0]
+    assert (newest["input_tokens"], newest["cached_tokens"]) == (31_000, 11_000)
+
+
+async def test_a_running_call_shows_what_it_writes_and_who_set_it_going(
+    wired: async_sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Migration 0324: a debug-console call is listed and grouped as the token holder's, and a
+    running call carries the newest of what it is writing until it settles, never after."""
+    monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.02)
+
+    async def debug_job() -> None:
+        model_calls.mark_via(model_calls.DEBUG_TOKEN)
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m") as call:
+            await _until_open(wired)
+            call.wrote("Let me look at the logs")
+            call.progress(6)
+            running: dict[str, object] = {"live_text": None}
+            for _ in range(100):
+                (running,) = (await model_calls.window(wired, OWNER, seconds=60))["running"]
+                if running["live_text"] is not None:
+                    break
+                await asyncio.sleep(0.02)
+            assert (running["live_text"], running["via"]) == (
+                "Let me look at the logs",
+                "debug token",
+            )
+
+    await asyncio.create_task(debug_job())
+    async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+        pass
+    await _settled()
+    found = await model_calls.window(wired, OWNER, seconds=60)
+    assert sorted(c["via"] for c in found["calls"]) == ["", "debug token"]
+    assert all(c["live_text"] is None for c in found["calls"])
+    assert sorted(g["via"] for g in found["groups"]) == ["", "debug token"]
+    async with scoped_session(wired, OWNER) as session:
+        kept = await session.execute(
+            text("SELECT count(*) FROM app.model_calls WHERE live_text IS NOT NULL")
+        )
+        assert kept.scalar() == 0

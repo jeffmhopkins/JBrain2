@@ -178,6 +178,18 @@ class FakeGateway:
         self.oneshots_started.append(("perplexity", f"{model_path}|{chunks}"))
         return f"jbrain-perplexity-{len(self.oneshots_started)}"
 
+    def start_gufo_probe(self, keep_scratch: bool, stage: str = "g0") -> str:
+        if self._busy():
+            raise UpdateInProgressError
+        self.oneshot_running = "gufo-probe"
+        self.oneshots_started.append(
+            (
+                "gufo-probe",
+                f"keep={keep_scratch}" + ("" if stage == "g0" else f" {stage}"),
+            )
+        )
+        return f"jbrain-gufo-probe-{len(self.oneshots_started)}"
+
     def oneshot_status(self, kind: str, tail: int) -> UpdateStatus:
         if not any(k == kind for k, _ in self.oneshots_started):
             return UpdateStatus(state="none", exit_code=None, log_tail="")

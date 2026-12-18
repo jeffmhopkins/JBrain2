@@ -1,6 +1,7 @@
 """The owner's rendered videos (docs/plans/HTML_VIDEO_PLAN.md §6): status, the MP4 (to
 stream, and to download at full quality), the poster, delete, a full-quality re-render of a
-draft, and a JShare link.
+draft, and a JShare link. Also a narration line `video_assets` recorded, so the chat's card
+and its Artifacts tile can play it.
 
 Every route is `OwnerDep` on an RLS-scoped session over the owner-only `generated_videos`
 table (rule 3), so another principal's id is a 404, never a 403. Bytes ride the BlobStore
@@ -24,7 +25,7 @@ from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.jshare import store as jshare_store
 from jbrain.jshare.content import new_slug
-from jbrain.models.video import GeneratedVideo, GeneratedVideoRepo
+from jbrain.models.video import GeneratedVideo, GeneratedVideoRepo, VideoAssetsRepo
 from jbrain.storage import BlobStore
 from jbrain.video.render import VideoProjectError, VideoRenderService
 from jbrain.video.view import video_status
@@ -37,6 +38,11 @@ _NOSNIFF = {"X-Content-Type-Options": "nosniff"}
 def _repo(request: Request) -> GeneratedVideoRepo:
     repo = getattr(request.app.state, "generated_video_repo", None)
     return cast(GeneratedVideoRepo, repo) if repo is not None else GeneratedVideoRepo()
+
+
+def _assets(request: Request) -> VideoAssetsRepo:
+    repo = getattr(request.app.state, "video_assets_repo", None)
+    return cast(VideoAssetsRepo, repo) if repo is not None else VideoAssetsRepo()
 
 
 def _maker(request: Request) -> async_sessionmaker[AsyncSession]:
@@ -60,6 +66,22 @@ async def _video(request: Request, owner: PrincipalInfo, video_id: str) -> Gener
     if row is None:
         raise HTTPException(status_code=404, detail="video not found")
     return row
+
+
+@router.get("/assets/{manifest_id}/narration/{name}")
+async def serve_narration(
+    manifest_id: str, name: str, owner: OwnerDep, request: Request
+) -> FileResponse:
+    """One recorded narration line, by its manifest and its name there (`n1.wav`): never by
+    digest, so only a line the owner's own manifest names is reachable. The manifest table
+    is owner-only under RLS, so another principal's id is a 404."""
+    async with scoped_session(_maker(request), ctx_for(owner)) as session:
+        row = await _assets(request).get(session, manifest_id)
+    lines = row.manifest.get("narration") if row is not None else None
+    line = next((n for n in lines or [] if isinstance(n, dict) and n.get("name") == name), None)
+    if line is None:
+        raise HTTPException(status_code=404, detail="narration line not found")
+    return await _file(request, line.get("sha256"), "audio/wav", "narration line")
 
 
 @router.get("/{video_id}")

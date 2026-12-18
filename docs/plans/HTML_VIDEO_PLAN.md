@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-17 · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -556,3 +556,94 @@ the picture only: the renderer reads `<audio>` fades from the page's HTML before
 whip, glitch, dissolve and iris cuts in `slides` (or a list taking turns); `react` binding a
 property to a band of the track; and `kinetic` and `karaoke` text, where per-frame filters and
 moves on one element compose instead of overwriting each other.
+
+**V3 progress (2026-12-17).** The owner's 140 s, 25-shot music video, built free-form by hand,
+showed four ways a page's own use of `jb-fx.js` went wrong without any error:
+
+- `slides` turned shots 2-25 on at their cuts but never the first, and the page hid every shot
+  in CSS (`.clip{opacity:0}`), so it opened on 7.5 s of black. `slides` now shows the first
+  shot too, from frame 0 or from its start.
+- Half the helpers read `dur` and half `duration`, so a `kenBurns({start, dur: 7.5})` ran for
+  the whole video. A helper that reads `duration` now takes `dur` too (not the reverse, since
+  a `dur` elsewhere can mean time on screen), and `kenBurns` takes `zoom` as shorthand for
+  its end scale.
+- `parallax({zoom: 1.05})` doubled the layers' scale: zoom is how much they grow (0.04). A
+  zoom of 1 or more is now read as a scale.
+- `captions` sat at 8% up, under a 2.39:1 `letterbox`'s bottom bar. They now sit above the bar,
+  whichever is placed first.
+
+`check_video` spells out those options. On a draft's last revision with lint errors it now
+says to start a new draft, not "render it as it is", which the renderer refuses.
+
+**FX library from real use (2026-12-17).** Eighteen pages across the owner's video chats made
+about 280 raw GSAP calls for every 70 into `JBFX`, mostly rebuilding what the library almost
+did. Six changes followed:
+
+- `check_video` counts the HyperFrames warnings about its Studio editor (nested shots, dense
+  tracks, duplicate media, missing editable ids, file size) in one line instead of listing
+  them; they were 270 of the lines read back on revisions.
+- A `slides` shot may name its own `transition` (or `cuts[i].transition`), so "hard cut on a
+  section, flash on the chorus" no longer needs a rotating list.
+- A `data-shots="p1.png p2.png"` element is filled at build time (`render.expand_shots`) with
+  one full-frame shot per picture, every name checked against the manifest's pictures, and
+  `slides` takes that container with `cuts` timing its children by index.
+- `fadeIn`, an `endCard`, and a `dip` transition through black (or `dipColor`).
+- A `morph` transition: both shots warped by an SVG displacement map, strongest mid-cut, as
+  they crossfade.
+- `kenBurns` with no duration lasts the timed element it sits in. A generated track's lyric
+  check rides in `audio-data.js` as `lyrics` (sung lines in seconds, unheard lines left out)
+  and `JBFX.lyrics` captions them, so lyric times are never typed in.
+
+**Shader cuts (2026-12-17).** HyperFrames already runs its Chrome with SwiftShader WebGL, so a
+cut can be a real fragment shader. `jbrain/video/jb_gl.js` is appended to `vendor/jb-fx.js`
+(one tag still loads everything) and carries 27 transitions from gl-transitions 3.7.0 (MIT,
+the notice kept in the file): liquid and melt, burn and dissolve, glitch and tape, and hits
+for a drop. A `slides` shot whose `transition` is `"gl:<Name>"` (with optional `params`) is
+drawn on one WebGL canvas above the shots for the length of the cut, straight from the two
+shots' pictures as textures, each placed where layout has it that frame, so Ken Burns and
+`object-fit` carry through and text above the shots stays above the cut. Nothing captures the
+DOM and nothing is kept between frames, so it stays a pure function of t; without WebGL, or
+for a name not listed, the cut is a crossfade, and `check_video` hints at the unknown name.
+`JBFX.glCut` does the same between any two elements. Measured at 1080p on 4 cores: 31 to
+612 ms a frame, so a 0.8 s cut adds 1 to 15 s of render; `check_video` lists each one's
+cost. Effects that keep state between frames (Milkdrop/Butterchurn feedback, particle sims)
+stay out, since frames render in parallel and in any order.
+
+**Shader looks (2026-12-17).** `JBFX.shaderLook(shots, tl, {look, on, at, band, amount})`
+redraws each shot's picture through one of our own fragment shaders on a WebGL canvas inside
+the shot, using the same picture placement as the shader cuts. The hit looks (shockwave,
+zoomBlur, rgbSplit, glitch, twist, bulge, pixelate) ride the beat grid, `at` times or a band
+of the track and hide the canvas between hits, so the plain picture shows. The style looks
+(halftone, crt, kaleido) hold at `amount`. Each costs 20 to 50 ms a 1080p frame (zoomBlur
+about 225), only while it draws.
+
+**Lyric presets (2026-12-17).** `kinetic` gains five lyric-video styles: stomp (words slammed
+down), slot (letters rolled in on a drum), drop (letters bounced in), flip (words turned like
+cards) and stretch (letters snapped back from a stretch). `on: "beat"` lands one word or letter
+per beat instead of a fixed stagger. `karaoke` gains `style: "sweep"`, each word's colour
+wiping across while it is sung, set from t. `captions` and `lyrics` take `kinetic` (and `on`),
+so the song's sung lines come in with a style. `jb_fx.js`'s size cap rose to 100 KB for these.
+
+**Beat-cut tricks (2026-12-17).** `zoomPunch` (a scale punch with a flash on each kick) and
+`stutter` (an element jumping between three seeded positions in whole steps for a moment, like
+frames caught repeating) go through `nudge` and `filt`, so they add to a shake, a grade or a
+react. `montage` lays copies of several pictures in a split, 3-column, 2x2 or 3x3 grid over the
+frame for a stretch such as a chorus, a cell popping in on each beat, while the shots underneath
+keep their own moves. Mirror, vertical mirror and quad join `shaderLook`'s style looks.
+
+**Depth parallax (2026-12-17).** A picture marked `data-depth` (or a `data-shots` element so
+marked, for all its shots) gets a depth map at build time: `build_project` sends it to the
+OCR sidecar's `/depth` route, which runs Depth Anything V2 Small (Apache-2.0, ~99 MB ONNX
+pinned by checksum in `Dockerfile.rapidocr`, lazy-loaded and idle-unloaded like the OCR and
+face nets, ~0.3-1 s a picture on CPU). The map lands at `assets/_depth/<name>.png`, a folder
+no manifest name can reach, with a hidden `<img>` at the end of the body so the renderer waits
+for it; the api caches maps by content so a check, a render and a full-quality re-render make
+each one once. At most 12 a page. `JBFX.depthParallax(shots, tl, {move, amount, focus})` then
+marches the depth map per pixel (parallax occlusion, 32 layers) so near things slide over far
+ones as a dolly, pan, rise or orbit moves the camera, overscaled by the path's largest shift so
+no edge shows. The sidecar grows the near side of each edge a few pixels and softens it, so
+the stretch lands on the background rather than tearing a figure's outline. Any failure on
+the way (no sidecar, no model, a non-image) leaves the picture flat rather than failing the
+render; the first failure stops the rest, and the whole step has a 90 s deadline, because the
+render holds the renderer while it waits. Only manifest pictures of at most 25 MB are sent, and
+the sidecar caps a decode at 50 MP.

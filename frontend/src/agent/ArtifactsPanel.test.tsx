@@ -199,6 +199,99 @@ describe("ArtifactsPanel", () => {
     expect(screen.getByLabelText("Artifacts")).toBeInTheDocument();
   });
 
+  it("opens a plan live, with what its steps made, and goes back to it", async () => {
+    const plan = {
+      view: "plan_card",
+      surface: "inline" as const,
+      data: {
+        session_id: "s1",
+        plan_id: "p1",
+        title: "Fox study",
+        status: "in_work",
+        body: "",
+        tasks: [
+          { id: "1", title: "Read up", status: "done" as const },
+          { id: "2", title: "Write it up", status: "todo" as const },
+        ],
+        results: [{ task_id: "1", note: "Foxes cache food." }],
+      },
+      refs: [],
+    };
+    const getPlan = vi.spyOn(api, "getPlan").mockResolvedValue({
+      plan_id: "p1",
+      session_id: "s1",
+      title: "Fox study",
+      tasks: plan.data.tasks,
+      body: "",
+      status: "in_work",
+      updated_at: "2026-12-16T00:00:00Z",
+      results: plan.data.results,
+      continuation_due_at: null,
+      awaiting_owner: false,
+      continuations_used: 1,
+      max_continuations: 20,
+      background: false,
+      chain_tokens: 0,
+      max_chain_tokens: 3_000_000,
+      chain_started_at: null,
+      max_chain_seconds: 10_800,
+      budget_spent: false,
+    });
+    const turns = [
+      ...messages,
+      {
+        ...streamingAssistant(),
+        streaming: false,
+        views: [
+          {
+            view: "deep_research_report",
+            surface: "inline" as const,
+            data: { question: "Fox dens", report_md: "Dens." },
+            refs: [],
+          },
+          {
+            view: "generated_image",
+            surface: "inline" as const,
+            data: { image_id: "g2", prompt: "a den map" },
+            refs: [],
+          },
+          plan,
+        ],
+      },
+    ];
+    vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+    render(<ArtifactsPanel messages={turns} sessionId="s1" onClose={vi.fn()} />);
+    const tile = await screen.findByRole("button", { name: /^Fox study · plan · 1\/2/ });
+    // On the shelf, the plan's report says whose it is; the chat's own report doesn't.
+    expect(screen.getByRole("button", { name: /^Fox dens .*made for a plan/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Why foxes\? · report · made in this chat$/ }),
+    ).toBeInTheDocument();
+    fireEvent.click(tile);
+    // The live plan card reads the plan itself.
+    await waitFor(() => expect(getPlan).toHaveBeenCalledWith("p1"));
+    expect(screen.getByText("Made for this plan · 2")).toBeInTheDocument();
+    const work = document.querySelector(".art-plan-work") as HTMLElement;
+    expect(within(work).queryByText("Why foxes?")).toBeNull();
+    // A picture the plan made opens full-screen and takes its menu from inside the plan,
+    // paging through the plan's stills only.
+    const still = within(work).getByRole("button", { name: /^a den map · / });
+    fireEvent.click(still);
+    expect(document.querySelector(".fb-lightbox")).not.toBeNull();
+    expect(document.querySelector(".fb-lightbox")?.textContent ?? "").not.toMatch(/\d+ \/ \d+/);
+    fireEvent.keyDown(document, { key: "Escape" });
+    fireEvent.contextMenu(still);
+    // The plan's own Final, and the picture's in its menu.
+    expect(screen.getAllByRole("button", { name: "☆ Final" })).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(document.querySelector(".fb-lightbox")).not.toBeNull();
+    fireEvent.click(within(work).getByText("Fox dens"));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the plan" }));
+    expect(screen.getByText("Made for this plan · 2")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
+    expect(screen.getByLabelText("Artifacts")).toBeInTheDocument();
+  });
+
   it("opens a document in full, with share, download and copy", () => {
     const doc = [
       {
@@ -316,6 +409,40 @@ describe("ArtifactsPanel", () => {
     // A poster that won't load falls back to the glyph card.
     fireEvent.error(made.querySelector("img") as HTMLImageElement);
     expect(made.querySelector(".art-card-kind")?.textContent).toBe("video");
+  });
+
+  it("shelves a recording of narration lines as one tile that opens on its lines", () => {
+    render(
+      <ArtifactsPanel
+        messages={[
+          {
+            ...streamingAssistant(),
+            streaming: false,
+            views: [
+              {
+                view: "narration_lines",
+                surface: "inline" as const,
+                data: {
+                  manifest_id: "m1",
+                  lines: [
+                    { name: "n1.wav", text: "Once upon a time.", duration_s: 2 },
+                    { name: "n2.wav", text: "The end.", duration_s: 1 },
+                  ],
+                },
+                refs: [],
+              },
+            ],
+          },
+        ]}
+        onClose={vi.fn()}
+      />,
+    );
+    const name = "2 narration lines · Once upon a time. · audio · made in this chat";
+    const tile = screen.getByRole("button", { name });
+    expect(tile.querySelector(".art-card-wave")).toBeNull();
+    fireEvent.click(tile);
+    expect(screen.getByText("Narration · 2 lines")).toBeInTheDocument();
+    expect(screen.getByText("The end.")).toBeInTheDocument();
   });
 
   it("draws an audio tile's waveform from its own sound", async () => {
@@ -506,22 +633,28 @@ describe("ArtifactsPanel", () => {
 
   describe("labels", () => {
     const labelled = [
-      { key: "img:g1", name: "Fox hero", note: "the poster base", keeper: true },
-      { key: "att:a3", name: "", note: "kitchen memo", keeper: false },
+      {
+        key: "img:g1",
+        name: "Fox hero",
+        note: "the poster base",
+        role: "final" as const,
+        source_for: "",
+      },
+      { key: "att:a3", name: "", note: "kitchen memo", role: "" as const, source_for: "" },
     ];
 
-    it("shows names and keepers, and filters by search and Keepers", async () => {
+    it("shows names and finals, and filters by search and Finals", async () => {
       vi.spyOn(api, "listArtifactLabels").mockResolvedValue(labelled);
       render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
       expect(await screen.findByText("Fox hero")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /^Fox hero · .* · keeper$/ })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Fox hero · .* · final$/ })).toBeInTheDocument();
 
       fireEvent.change(screen.getByLabelText("Search artifacts"), { target: { value: "kitchen" } });
       expect(screen.getByRole("button", { name: /^memo\.m4a/ })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^Fox hero/ })).toBeNull();
 
       fireEvent.change(screen.getByLabelText("Search artifacts"), { target: { value: "" } });
-      fireEvent.click(screen.getByRole("button", { name: "★ Keepers" }));
+      fireEvent.click(screen.getByRole("button", { name: "★ Finals" }));
       expect(screen.getByRole("button", { name: /^Fox hero/ })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^memo\.m4a/ })).toBeNull();
 
@@ -529,17 +662,29 @@ describe("ArtifactsPanel", () => {
       expect(screen.getByText("Nothing matches.")).toBeInTheDocument();
     });
 
-    it("keeps and names a still from the viewer", async () => {
+    it("says when neither finals nor sources exist with both chips on", async () => {
       vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
-      const set = vi
-        .spyOn(api, "setArtifactLabel")
-        .mockImplementation(async (_sid, c) => ({ name: "", note: "", keeper: false, ...c }));
+      render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+      fireEvent.click(await screen.findByRole("button", { name: "★ Finals" }));
+      fireEvent.click(screen.getByRole("button", { name: "◆ Sources" }));
+      expect(screen.getByText(/^No finals or sources yet\./)).toBeInTheDocument();
+    });
+
+    it("marks final and names a still from the viewer", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+      const set = vi.spyOn(api, "setArtifactLabel").mockImplementation(async (_sid, c) => ({
+        name: "",
+        note: "",
+        role: "",
+        source_for: "",
+        ...c,
+      }));
       render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
       fireEvent.click(await screen.findByRole("button", { name: /^a fox · / }));
 
-      fireEvent.click(screen.getByRole("button", { name: "☆ Keep" }));
-      expect(set).toHaveBeenLastCalledWith("s1", { key: "img:g1", keeper: true });
-      expect(await screen.findByRole("button", { name: "★ Keeper" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "☆ Final" }));
+      expect(set).toHaveBeenLastCalledWith("s1", { key: "img:g1", role: "final" });
+      expect(await screen.findByRole("button", { name: "★ Final" })).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: "✎ Name" }));
       fireEvent.change(screen.getByLabelText("Name"), { target: { value: " Fox hero " } });
@@ -549,46 +694,115 @@ describe("ArtifactsPanel", () => {
       await waitFor(() => expect(screen.getAllByText("Fox hero").length).toBeGreaterThan(0));
     });
 
+    it("links a source to the chat's final, and lists it under the final", async () => {
+      const final = "report:Why foxes?:21";
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([
+        { key: final, name: "", note: "", role: "final", source_for: "" },
+        { key: "att:a3", name: "", note: "", role: "source", source_for: final },
+      ]);
+      const set = vi.spyOn(api, "setArtifactLabel").mockImplementation(async (_sid, c) => ({
+        name: "",
+        note: "",
+        role: "",
+        source_for: "",
+        ...c,
+      }));
+      render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+      expect(
+        await screen.findByRole("button", { name: /^Why foxes\? · .* · final$/ }),
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "◆ Sources" }));
+      expect(screen.getByRole("button", { name: /^memo\.m4a.* · source$/ })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Why foxes\?/ })).toBeNull();
+      // Finals on too shows both, the final with its source.
+      fireEvent.click(screen.getByRole("button", { name: "★ Finals" }));
+      expect(screen.getByRole("button", { name: /^memo\.m4a.* · source$/ })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /^Why foxes\? · .* · final$/ }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^a fox · / })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "★ Finals" }));
+      fireEvent.click(screen.getByRole("button", { name: "◆ Sources" }));
+
+      // With one final in the chat, Source on a still links it there at once.
+      fireEvent.click(screen.getByRole("button", { name: /^a fox · / }));
+      fireEvent.click(screen.getByRole("button", { name: "◇ Source" }));
+      expect(set).toHaveBeenLastCalledWith("s1", {
+        key: "img:g1",
+        role: "source",
+        source_for: final,
+      });
+      expect(await screen.findByRole("button", { name: "◆ Source" })).toBeInTheDocument();
+      expect(screen.getByRole("combobox")).toHaveValue(final);
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: "" } });
+      expect(set).toHaveBeenLastCalledWith("s1", { key: "img:g1", source_for: "" });
+      fireEvent.keyDown(document, { key: "Escape" });
+
+      // The final lists what it was built from, and a source opened there goes Back to it.
+      fireEvent.click(screen.getByRole("button", { name: /^Why foxes\?/ }));
+      expect(screen.getByText(/^Built from · /)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /^memo\.m4a/ }));
+      expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+    });
+
+    it("opens a picture final's sources from its viewer", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([
+        { key: "img:g1", name: "", note: "", role: "final", source_for: "" },
+        { key: "att:a3", name: "", note: "", role: "source", source_for: "img:g1" },
+      ]);
+      render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+      fireEvent.click(await screen.findByRole("button", { name: /^a fox · .* · final$/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Built from · 1" }));
+      expect(document.querySelector(".fb-lightbox")).toBeNull();
+      expect(screen.getByText("Built from · 1")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^memo\.m4a/ })).toBeInTheDocument();
+    });
+
     it("labels a report on its card, and offers nothing without a saved chat", async () => {
       vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
-      const set = vi
-        .spyOn(api, "setArtifactLabel")
-        .mockImplementation(async (_sid, c) => ({ name: "", note: "", keeper: false, ...c }));
+      const set = vi.spyOn(api, "setArtifactLabel").mockImplementation(async (_sid, c) => ({
+        name: "",
+        note: "",
+        role: "",
+        source_for: "",
+        ...c,
+      }));
       const { unmount } = render(
         <ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />,
       );
       fireEvent.click(await screen.findByRole("button", { name: /^Why foxes\?/ }));
-      fireEvent.click(screen.getByRole("button", { name: "☆ Keep" }));
-      expect(set).toHaveBeenCalledWith("s1", { key: "report:Why foxes?:21", keeper: true });
+      fireEvent.click(screen.getByRole("button", { name: "☆ Final" }));
+      expect(set).toHaveBeenCalledWith("s1", { key: "report:Why foxes?:21", role: "final" });
       unmount();
 
       render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
       expect(screen.queryByLabelText("Search artifacts")).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: /^Why foxes\?/ }));
-      expect(screen.queryByRole("button", { name: "☆ Keep" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "☆ Final" })).toBeNull();
     });
 
-    it("lets the newest Keep win when replies arrive out of order", async () => {
+    it("lets the newest Final tap win when replies arrive out of order", async () => {
       vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
       const replies: ((v: unknown) => void)[] = [];
       vi.spyOn(api, "setArtifactLabel").mockImplementation(
         (_sid, c) =>
           new Promise((res) => {
-            replies.push(() => res({ name: "", note: "", keeper: false, ...c }));
+            replies.push(() => res({ name: "", note: "", role: "", source_for: "", ...c }));
           }),
       );
       render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
       fireEvent.click(await screen.findByRole("button", { name: /^Why foxes\?/ }));
-      fireEvent.click(screen.getByRole("button", { name: "☆ Keep" }));
-      fireEvent.click(screen.getByRole("button", { name: "★ Keeper" }));
+      fireEvent.click(screen.getByRole("button", { name: "☆ Final" }));
+      fireEvent.click(screen.getByRole("button", { name: "★ Final" }));
       await act(async () => {
         replies[1]?.(undefined);
         replies[0]?.(undefined);
       });
-      expect(screen.getByRole("button", { name: "☆ Keep" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "☆ Final" })).toBeInTheDocument();
     });
 
-    it("keeps a Keep whose save landed before an older read came back", async () => {
+    it("keeps a Final whose save landed before an older read came back", async () => {
       let read: (rows: unknown) => void = () => {};
       vi.spyOn(api, "listArtifactLabels").mockImplementation(
         () =>
@@ -599,15 +813,16 @@ describe("ArtifactsPanel", () => {
       vi.spyOn(api, "setArtifactLabel").mockImplementation(async (_sid, c) => ({
         name: "",
         note: "",
-        keeper: false,
+        role: "",
+        source_for: "",
         ...c,
       }));
       render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
       fireEvent.click(screen.getByRole("button", { name: /^Why foxes\?/ }));
-      fireEvent.click(screen.getByRole("button", { name: "☆ Keep" }));
+      fireEvent.click(screen.getByRole("button", { name: "☆ Final" }));
       await act(async () => {});
       await act(async () => read([]));
-      expect(screen.getByRole("button", { name: "★ Keeper" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "★ Final" })).toBeInTheDocument();
     });
 
     it("says why a refused save didn't stick, and puts back the box's value", async () => {
@@ -617,18 +832,22 @@ describe("ArtifactsPanel", () => {
       );
       render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
       fireEvent.click(await screen.findByRole("button", { name: /^Why foxes\?/ }));
-      fireEvent.click(screen.getByRole("button", { name: "☆ Keep" }));
+      fireEvent.click(screen.getByRole("button", { name: "☆ Final" }));
       expect(await screen.findByRole("alert")).toHaveTextContent(/no longer has/);
-      expect(screen.getByRole("button", { name: "☆ Keep" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "☆ Final" })).toBeInTheDocument();
     });
 
-    it("opens a tile's Keep / Name menu on a long press, and the tap after it is eaten", async () => {
+    it("opens a tile's Final / Source / Name menu on a long press, and the tap after it is eaten", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
         vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
-        const set = vi
-          .spyOn(api, "setArtifactLabel")
-          .mockImplementation(async (_sid, c) => ({ name: "", note: "", keeper: false, ...c }));
+        const set = vi.spyOn(api, "setArtifactLabel").mockImplementation(async (_sid, c) => ({
+          name: "",
+          note: "",
+          role: "",
+          source_for: "",
+          ...c,
+        }));
         render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
         const tile = await screen.findByRole("button", { name: /^Why foxes\?/ });
         fireEvent.pointerDown(tile, { button: 0, clientX: 5, clientY: 5 });
@@ -639,8 +858,8 @@ describe("ArtifactsPanel", () => {
         fireEvent.click(tile);
         const sheet = screen.getByRole("dialog");
         expect(sheet).toHaveAccessibleName("Why foxes?");
-        fireEvent.click(within(sheet).getByRole("button", { name: "☆ Keep" }));
-        expect(set).toHaveBeenCalledWith("s1", { key: "report:Why foxes?:21", keeper: true });
+        fireEvent.click(within(sheet).getByRole("button", { name: "☆ Final" }));
+        expect(set).toHaveBeenCalledWith("s1", { key: "report:Why foxes?:21", role: "final" });
         fireEvent.click(within(sheet).getByRole("button", { name: "Open" }));
         expect(screen.queryByRole("dialog")).toBeNull();
         expect(screen.getByRole("button", { name: "Back to artifacts" })).toBeInTheDocument();

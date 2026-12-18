@@ -28,6 +28,7 @@ from sqlalchemy import (
     select,
     update,
 )
+from sqlalchemy import cast as sa_cast
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
@@ -147,6 +148,18 @@ class GeneratedVideoRepo:
         return (
             await session.execute(select(GeneratedVideo).where(GeneratedVideo.id == key))
         ).scalar_one_or_none()
+
+    async def get_by_prefix(self, session: AsyncSession, prefix: str) -> GeneratedVideo | None:
+        """The one row whose id starts with `prefix`, or None when none or several do
+        (`GeneratedImageRepo.get_by_prefix`: a model copies 8 characters of an id reliably, 36
+        badly). The caller passes hex and dashes only, so LIKE needs no escaping."""
+        rows = await session.execute(
+            select(GeneratedVideo)
+            .where(sa_cast(GeneratedVideo.id, Text).like(f"{prefix}%"))
+            .limit(2)
+        )
+        found = list(rows.scalars().all())
+        return found[0] if len(found) == 1 else None
 
     async def recent(self, session: AsyncSession, *, limit: int) -> list[GeneratedVideo]:
         rows = await session.execute(

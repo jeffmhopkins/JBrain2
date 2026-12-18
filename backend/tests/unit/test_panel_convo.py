@@ -92,7 +92,7 @@ def test_the_panel_s_placeholder_is_not_a_name_for_an_agent_that_can_name_its_ch
     assert is_unnamed(_chat(""))
     assert is_unnamed(_chat(PANEL_PLACEHOLDER_TITLE)), "Jerv titles a panel chat in its turn"
     assert not is_unnamed(_chat(PANEL_PLACEHOLDER_TITLE, agent="minecraft_dave")), (
-        "Dave has no name_session: his panel chats stay Desk panel"
+        "Dave's chats are not named: his panel chats stay Desk panel"
     )
     assert not is_unnamed(_chat(PANEL_PLACEHOLDER_TITLE, origin="pwa")), (
         "a PWA chat the owner called Desk panel is named"

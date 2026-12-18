@@ -1,26 +1,26 @@
 ---
 name: research_report
-version: 3
+version: 4
 permission: web
 params:
   type: object
   properties:
     action:
       type: string
-      enum: [search, list, read]
+      enum: [search, list, read, show]
       description: >-
         Which library operation. search: find stored reports matching a query. list:
         enumerate/count the whole library (most recent first). read: the FULL markdown of one
-        report by id or question.
+        report by id or question. show: put one report in front of the owner as its card.
     query:
       type: string
       description: For action=search — what to look for across the stored reports.
     id:
       type: string
-      description: For action=read — the report id from a list/search result.
+      description: For action=read or show — the report id from a list/search result.
     question:
       type: string
-      description: For action=read — alternatively the exact question a report answered (when you have no id).
+      description: For action=read or show — alternatively the exact question a report answered (when you have no id).
     limit:
       type: integer
       description: Max results — search (default 6, max 10) or list (default 20, max 50).
@@ -34,7 +34,7 @@ examples:
   - {action: read, id: "rr_9f2c"}
 ---
 Read the owner's library of saved research reports — the cited reports saved on earlier questions
-(by `save_report`, `news_briefing`, or the old `deep_research`). ONE tool, three read actions — set `action`:
+(by `save_report`, `news_briefing`, or the old `deep_research`). Set `action`:
 
 - search — find stored reports matching `query`; returns each match's question, id, and an
   excerpt. Reach for this when the owner asks what a report FOUND.
@@ -43,8 +43,8 @@ Read the owner's library of saved research reports — the cited reports saved o
   or "how many reports do I have?".
 - read — the FULL markdown of one report by `id` (or its exact `question`). This is how a
   follow-up turn references an earlier run, since chat history keeps only jerv's summary of it.
+- show — the report as its card, with cited sources, when the owner wants to SEE or re-open it
+  ("pull up that report"). The card is the answer: a brief line is enough, don't restate it.
 
-Typical path: search or list to find a report, then read for its full text. To SHOW a report's
-card to the owner, use show_research_report; to REMOVE one, use remove_research_report (those
-stay separate tools — this umbrella is read-only). Sandboxed jerv-only over the report corpus's
-own scope; it never reads the owner's notes.
+Typical path: search or list to find a report, then read (for words) or show (for the card).
+To REMOVE one, use remove_research_report. It never reads the owner's notes.

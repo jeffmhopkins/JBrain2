@@ -35,6 +35,7 @@ from jbrain.llm.types import (
     ToolResultMessage,
     UserMessage,
 )
+from tests.unit.streamed import whole_answer
 
 pytestmark = pytest.mark.usefixtures("legacy_models")
 
@@ -231,9 +232,8 @@ async def test_build_router_wires_all_three_providers() -> None:
         hosts.append(request.url.host)
         if request.url.host == "api.anthropic.com":
             assert request.headers["x-api-key"] == "ant-key"
-            return httpx.Response(
-                200,
-                json={
+            return whole_answer(
+                {
                     "content": [{"type": "text", "text": "from-anthropic"}],
                     "usage": {"input_tokens": 1, "output_tokens": 1},
                 },
@@ -241,9 +241,7 @@ async def test_build_router_wires_all_three_providers() -> None:
         if request.url.host == "api.x.ai":
             assert request.headers["authorization"] == "Bearer xai-key"
         body = json.loads(request.content)
-        return httpx.Response(
-            200, json={"choices": [{"message": {"content": f"from-{body['model']}"}}]}
-        )
+        return whole_answer({"choices": [{"message": {"content": f"from-{body['model']}"}}]})
 
     settings = Settings(
         anthropic_api_key="ant-key",
@@ -687,9 +685,7 @@ async def test_bucket_default_effort_sent_without_an_override() -> None:
 
 
 async def test_low_bucket_default_effort_sent_without_an_override() -> None:
-    # research.title, not session.title: naming a CHAT is no longer a routed completion at all
-    # (jerv calls `name_session` mid-turn), so the low bucket's remaining title task is the
-    # deep-research report heading.
+    # The deep-research report heading, one of the low bucket's title tasks.
     xai = FakeLlmClient(["a"])
     router = LlmRouter({"xai": xai}, {"research.title": ("xai", "grok-4.3")})
     await router.complete("research.title", system="s", user_text="u")
@@ -1028,6 +1024,38 @@ async def test_a_local_turn_stuck_in_prefill_is_probed(monkeypatch: pytest.Monke
     )
     await _drain(router)
     assert probed == ["gpt-oss-120b"]
+
+
+async def test_a_prefill_row_names_the_run_it_belongs_to(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The box reports its newest prefill to every open chat, so the row has to say whose it is:
+    # a 05:00 scheduled task's "what gmail_search returned" showed over the owner's chat.
+    from contextlib import asynccontextmanager
+
+    from jbrain import box_events, model_calls
+
+    refs: list[str] = []
+
+    @asynccontextmanager
+    async def lazy_span(kind: str, subject: str, *, detail: str | None = None, ref: str = ""):  # noqa: ANN202
+        refs.append(ref)
+
+        async def publish(fraction: float, rate: float | None = None) -> None:
+            pass
+
+        async def finish() -> None:
+            pass
+
+        yield publish, finish
+
+    monkeypatch.setattr(box_events, "lazy_span", lazy_span)
+    router = LlmRouter(
+        {"local": FakeLlmClient(["quick"])},
+        {"agent.turn": ("local", "gpt-oss-120b")},
+    )
+    with model_calls.about(ref="task:53679f47"):
+        await _drain(router)
+    await _drain(router)
+    assert refs == ["task:53679f47", ""]
 
 
 async def test_a_cloud_turn_is_never_probed(monkeypatch: pytest.MonkeyPatch) -> None:

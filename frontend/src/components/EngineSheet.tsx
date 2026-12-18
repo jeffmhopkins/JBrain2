@@ -1,0 +1,291 @@
+// Ops → Engine's one Sheet (binding mock: docs/mocks/engine-three/c-engine-sheet.html, the
+// owner's pick of 2026-12-18). The three engines as radios, each with what it serves and what it
+// loads; the Pooled engine keeps its model and pool choice, Gufo shows its pool and K/V cache
+// type with a memory bar. Continue only hands the choice back: the page arms its inline confirm,
+// so nothing that touches a running engine happens from here.
+
+import { useState } from "react";
+import type { EngineId, EngineState, FlashModel } from "../api/client";
+import { ENGINE_LABEL, openOnBoxModels } from "../engineState";
+import { FlashModelOptions, flashModelName, poolLabel, shortModelLabel } from "./FlashModelSheet";
+import { Sheet } from "./Sheet";
+
+export type EngineChoice =
+  | { engine: "standard" }
+  /** `id` and `pool` are null from a server that predates the Pooled engine's model choice. */
+  | { engine: "flash-next"; id: string | null; pool: number | null }
+  | { engine: "gufo"; id: string; pool: number; kv: string | null };
+
+const ENGINES: EngineId[] = ["standard", "flash-next", "gufo"];
+
+/** The model the Gufo engine serves: its first installed entry, else its first (the server's
+ *  `local_catalog.gufo_model`, which has no selection setting while there is one entry). */
+export function gufoModel(s: EngineState): FlashModel | null {
+  const models = s.gufo_models ?? [];
+  return models.find((m) => m.installed) ?? models[0] ?? null;
+}
+
+/** What a load of `m` books at `pool` and `kv`, as the server priced it; null when it did not. */
+export function loadGb(m: FlashModel, pool: number, kv: string | null): number | null {
+  const hit = m.load_choices?.find((c) => c.pool_cells === pool && (c.kv_type ?? null) === kv);
+  if (hit) return hit.load_gb;
+  return pool === m.pool_cells && kv === (m.kv_type ?? null) ? m.load_gb : null;
+}
+
+export function gbText(gb: number | null): string {
+  return gb === null ? "—" : `${gb.toFixed(1)} GB`;
+}
+
+function flashPicked(s: EngineState): string | null {
+  const models = s.flash_models ?? [];
+  return (
+    models.find((m) => m.id === s.flash_model && m.installed)?.id ??
+    models.find((m) => m.installed)?.id ??
+    null
+  );
+}
+
+/** Whether `c` differs from what the box serves now. Picking another engine is always a
+ *  change; on the serving engine only its model, pool or K/V is. */
+export function choiceChanges(s: EngineState, c: EngineChoice): boolean {
+  if (c.engine !== s.effective) return true;
+  if (c.engine === "flash-next") {
+    const m = s.flash_models?.find((x) => x.id === c.id);
+    return m !== undefined && (c.id !== (s.flash_model ?? null) || c.pool !== m.pool_cells);
+  }
+  if (c.engine === "gufo") {
+    const g = gufoModel(s);
+    return g !== null && (c.pool !== g.pool_cells || c.kv !== (g.kv_type ?? null));
+  }
+  return false;
+}
+
+export function EngineSheet({
+  s,
+  blocked,
+  onClose,
+  onContinue,
+}: {
+  s: EngineState;
+  /** Why an engine cannot be switched to ("isn't installed"), or null. */
+  blocked: (e: EngineId) => { kind: string; text: string } | null;
+  onClose: () => void;
+  onContinue: (choice: EngineChoice) => void;
+}) {
+  const flashModels = s.flash_models ?? [];
+  const gufo = gufoModel(s);
+  const [eng, setEng] = useState<EngineId>(s.effective);
+  const [picked, setPicked] = useState<string | null>(() => flashPicked(s));
+  const [pools, setPools] = useState<Record<string, number>>(() =>
+    Object.fromEntries(flashModels.map((m) => [m.id, m.pool_cells])),
+  );
+  const [gPool, setGPool] = useState<number | null>(gufo?.pool_cells ?? null);
+  const [gKv, setGKv] = useState<string | null>(gufo?.kv_type ?? gufo?.default_kv_type ?? null);
+
+  const choice = ((): EngineChoice | null => {
+    if (eng === "standard") return { engine: "standard" };
+    if (eng === "flash-next") {
+      const m = flashModels.find((x) => x.id === picked);
+      if (m === undefined)
+        return flashModels.length === 0 ? { engine: "flash-next", id: null, pool: null } : null;
+      return { engine: "flash-next", id: m.id, pool: pools[m.id] ?? m.pool_cells };
+    }
+    if (gufo === null || gPool === null) return null;
+    return { engine: "gufo", id: gufo.id, pool: gPool, kv: gKv };
+  })();
+  const changed = choice !== null && choiceChanges(s, choice);
+
+  function pick(e: EngineId) {
+    setEng(e);
+    if (e === "flash-next" && picked === null) setPicked(flashPicked(s));
+  }
+
+  function line(e: EngineId): string {
+    if (e === "standard") return "llama-server · the on-box model roster";
+    if (e === "flash-next") {
+      const m = flashModels.find((x) => x.id === s.flash_model);
+      return m
+        ? `${flashModelName(flashModels, m.id)} · ${m.n_slots} slots`
+        : "one model on a shared pool";
+    }
+    return gufo ? `${shortModelLabel(gufo.label)} · ${gufo.n_slots} sessions` : "no model reported";
+  }
+
+  function size(e: EngineId): string | null {
+    if (e === "standard")
+      return s.effective === "standard" && s.memory.gtt_used_gb != null
+        ? `${gbText(s.memory.gtt_used_gb)} loaded now`
+        : null;
+    if (e === "flash-next") {
+      const m = flashModels.find((x) => x.id === (eng === e ? picked : s.flash_model));
+      if (!m) return null;
+      const pool = pools[m.id] ?? m.pool_cells;
+      return `${gbText(loadGb(m, pool, m.kv_type ?? null))} at ${poolLabel(pool)}`;
+    }
+    if (!gufo || gPool === null) return null;
+    return `${gbText(loadGb(gufo, gPool, gKv))} at ${poolLabel(gPool)}${gKv ? ` · ${gKv}` : ""}`;
+  }
+
+  return (
+    <Sheet title="Local engine" onClose={onClose}>
+      <p className="sheet-hint">
+        One engine runs at a time. Picking one here changes nothing yet — you confirm on the page.
+      </p>
+      <div className="eng-list" role="radiogroup" aria-label="Local engine">
+        {ENGINES.map((e) => {
+          const sel = eng === e;
+          const why = e === s.effective ? null : blocked(e);
+          const off = why !== null && why.kind !== "oneshot";
+          const gb = off ? null : size(e);
+          return (
+            <div key={e} className={`eng-opt${sel ? " sel" : ""}${off ? " off" : ""}`}>
+              <label className="fmodel-head">
+                <input
+                  type="radio"
+                  name="engine"
+                  checked={sel}
+                  disabled={off}
+                  onChange={() => pick(e)}
+                />
+                <span className="fmodel-name">
+                  <b>{ENGINE_LABEL[e]}</b>
+                  {e === s.effective && <span className="fmodel-chip on">serving</span>}
+                  <small>{line(e)}</small>
+                  {off ? (
+                    <small>{why.kind === "install" ? "not installed" : why.text}</small>
+                  ) : (
+                    gb !== null && <small>{gb}</small>
+                  )}
+                </span>
+              </label>
+              {off && why.kind === "install" && (
+                <div className="eng-more">
+                  <button
+                    type="button"
+                    className="eng-link"
+                    onClick={() => {
+                      onClose();
+                      openOnBoxModels();
+                    }}
+                  >
+                    Install in On-box models
+                  </button>
+                </div>
+              )}
+              {sel && e === "flash-next" && flashModels.length > 0 && (
+                <div className="eng-more">
+                  <FlashModelOptions
+                    models={flashModels}
+                    selected={s.flash_model ?? null}
+                    serving={s.effective === "flash-next" ? (s.flash_model ?? null) : null}
+                    picked={picked}
+                    pools={pools}
+                    onPick={setPicked}
+                    onPool={(id, c) => setPools((p) => ({ ...p, [id]: c }))}
+                  />
+                </div>
+              )}
+              {sel && e === "gufo" && gufo !== null && gPool !== null && (
+                <GufoSettings
+                  s={s}
+                  m={gufo}
+                  pool={gPool}
+                  kv={gKv}
+                  onPool={setGPool}
+                  onKv={setGKv}
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="engine-acts">
+        <button type="button" className="engine-btn ghost" onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="engine-btn primary"
+          disabled={!changed}
+          onClick={() => {
+            if (choice !== null && changed) onContinue(choice);
+          }}
+        >
+          {changed ? "Continue" : "Nothing changed"}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+function GufoSettings({
+  s,
+  m,
+  pool,
+  kv,
+  onPool,
+  onKv,
+}: {
+  s: EngineState;
+  m: FlashModel;
+  pool: number;
+  kv: string | null;
+  onPool: (cells: number) => void;
+  onKv: (kv: string) => void;
+}) {
+  const gb = loadGb(m, pool, kv);
+  const total = s.memory.gtt_total_gb;
+  // The default first, as the server's order is its pricing table's.
+  const types = [...(m.kv_types ?? [])].sort(
+    (a, b) => Number(b === m.default_kv_type) - Number(a === m.default_kv_type),
+  );
+  const others = types
+    .filter((t) => t !== kv)
+    .map((t) => `${t} would be ${gbText(loadGb(m, pool, t))} at ${poolLabel(pool)}.`);
+  return (
+    <div className="eng-more">
+      {m.pool_choices.length > 1 && (
+        <fieldset className="fmodel-pool" aria-label="Gufo pool">
+          <span className="fmodel-pl">Pool</span>
+          {m.pool_choices.map((c) => (
+            <button key={c} type="button" aria-pressed={pool === c} onClick={() => onPool(c)}>
+              {poolLabel(c)}
+            </button>
+          ))}
+        </fieldset>
+      )}
+      {types.length > 1 && (
+        <fieldset className="fmodel-pool" aria-label="Gufo K/V cache">
+          <span className="fmodel-pl">K/V cache</span>
+          {types.map((t) => (
+            <button key={t} type="button" aria-pressed={kv === t} onClick={() => onKv(t)}>
+              {t}
+              {t === m.default_kv_type ? " · default" : ""}
+            </button>
+          ))}
+        </fieldset>
+      )}
+      <div className="eng-mem">
+        <span>
+          Loads <b>{gbText(gb)}</b>
+          {gb !== null && total != null
+            ? ` of ${total.toFixed(0)} GB GTT · ${(total - gb).toFixed(1)} GB left`
+            : ""}
+        </span>
+        {gb !== null && total ? (
+          <div
+            className="eng-mbar"
+            role="img"
+            aria-label={`${gb.toFixed(1)} of ${total.toFixed(0)} GB`}
+          >
+            <i style={{ width: `${Math.min(100, (gb / total) * 100)}%` }} />
+          </div>
+        ) : null}
+        <span>
+          {others.join(" ")}
+          {s.effective === "gufo" ? " Changing either unloads Gufo now." : ""}
+        </span>
+      </div>
+    </div>
+  );
+}

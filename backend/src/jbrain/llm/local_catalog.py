@@ -21,7 +21,7 @@ operator enables local hosting and selects it.
 import dataclasses
 import json
 import sys
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 
 from jbrain.llm import engine as engines
@@ -281,6 +281,15 @@ def vision_attn_buffer_gb(
     return round(n_patches**2 * _CLIP_ATTN_HEADS * 4 / 1024**3, 2)
 
 
+def _flag_value(args: Sequence[str], flag: str) -> str | None:
+    """The token after the last `flag` in `args`, or None when the flag is absent."""
+    value: str | None = None
+    for i, token in enumerate(args[:-1]):
+        if token == flag:
+            value = args[i + 1]
+    return value
+
+
 @dataclass(frozen=True)
 class LocalModel:
     """One self-hostable model and how to provision it."""
@@ -518,6 +527,30 @@ class LocalModel:
     # What sets this build apart from a sibling with the same quant (the Q8 engram table), for
     # display beside the quant. `quant` itself names files on disk, so it can't carry this.
     variant: str = ""
+    # Whether the engine takes `id_slot` and slot save/restore/erase. False on Gufo, which has
+    # no slot pinning (any session serves any request, its own cache restores the prefix), so
+    # every pinning and slot-work path is gated on this rather than on `kv_pool`.
+    pins_slots: bool = True
+    # A catalog id whose downloaded files this entry serves too (GUFO_ENGINE_PLAN §2): the Gufo
+    # entry links q8e's shard 1 and reads q8e's Q8_0 engram, adding only its own files. Set,
+    # `gguf_include` names only this entry's own shards, and installing it installs the base.
+    weights_from: str = ""
+    # GiB a `weights_from` entry downloads into its own folder (the rest is its base's): the
+    # install's disk check and progress bar count this, not `size_gb`. 0.0 means `size_gb`.
+    own_size_gb: float = 0.0
+    # GiB of K/V per 128k pool tokens for each K/V cache type the engine can serve, keyed by
+    # type, when the type is an owner setting (`set_kv_type_selection`); empty for an entry
+    # whose cache type is fixed by its flags (`kv_gb_per_128k` alone).
+    kv_gb_per_128k_by_type: dict[str, float] = field(default_factory=dict)
+    # The K/V type served when the owner has saved none; one of `kv_gb_per_128k_by_type`.
+    default_kv_type: str = ""
+    # HOST GiB for an engine-side prompt cache the entry serves with (Gufo's
+    # `--cache-ram-bytes`), booked like `CACHE_RAM_GB` but per entry. Rendered from this same
+    # field, so the flag and the booking move together.
+    cache_ram_gb: float = 0.0
+    # The GGUF's own trained-context key, where the engine (Gufo) refuses a longer context
+    # without YaRN. 0 = the engine needs no such flag.
+    gguf_context_length: int = 0
 
     @property
     def quant_label(self) -> str:
@@ -530,11 +563,32 @@ class LocalModel:
 
     @property
     def is_speculative(self) -> bool:
-        """Served with speculative decoding (`--spec-type <mode>` in its serving flags).
-        Read off the flags rather than a separate boolean so the fact and its cause can't
-        drift apart; `llama_swap_config._is_speculative` is the same test on the manifest
-        dicts the config generator sees."""
+        """Served with speculative decoding (`--spec-type <mode>` in its serving flags, or
+        Gufo's `--speculative <mode>` other than `none`). Read off the flags rather than a
+        separate boolean so the fact and its cause can't drift apart;
+        `llama_swap_config._is_speculative` is the same test on the manifest dicts the config
+        generator sees."""
+        if self.engine == engines.GUFO:
+            return _flag_value(self.extra_server_args, "--speculative") not in (None, "none")
         return "--spec-type" in self.extra_server_args
+
+    @property
+    def kv_types(self) -> tuple[str, ...]:
+        """The K/V cache types the owner may pick for this entry; empty when fixed."""
+        return tuple(self.kv_gb_per_128k_by_type)
+
+    @property
+    def default_window(self) -> int:
+        """The "window" every footprint reader passes when nothing is saved: a pooled entry's
+        pool size, else its context window. Kept apart because a pool may offer its context
+        window as one of its sizes (Gufo's 1M), and pricing an unsaved pool at that would
+        book the 2M default as 1M."""
+        return self.kv_pool.n_ctx if self.kv_pool is not None else self.context_window
+
+    def saved_window(self, windows: Mapping[str, int] | None) -> int:
+        """The saved window (a pooled entry's pool size) when there is one, else
+        `default_window`."""
+        return (windows or {}).get(self.id, self.default_window)
 
     @property
     def is_mtp_speculative(self) -> bool:
@@ -561,10 +615,10 @@ class LocalModel:
         got no signal saying so. A second slot is the only thing that stops a background task
         that FOLLOWS the interactive model (`research.title`, and anything a future feature
         routes the same way) from landing in the one slot and evicting a 32k primed prefix,
-        which costs a ~100 s cold prefill. The chat auto-titler was the worst offender and is
-        gone — jerv now names its chat in-turn via `name_session` — but the class of task
-        remains. Trading MTP's decode gain (~22 vs ~11-12 t/s measured) for that is a real
-        choice, and it is the operator's to make."""
+        which costs a ~100 s cold prefill. The chat titler (`session.title`) is one such task,
+        and runs in the small slot that a second slot keeps apart. Trading MTP's decode gain
+        (~22 vs ~11-12 t/s measured) for that is a real choice, and it is the operator's to
+        make."""
         if self.kv_pool is not None:
             return self.kv_pool.served_slots(requested)
         return max(1, requested)
@@ -907,6 +961,96 @@ CATALOG = CATALOG + (
     ),
 )
 
+# Qwen4 on the Gufo engine (GUFO_ENGINE_PLAN §2-3). Its own LocalModel rather than `_qwen4`,
+# which copies Flash-Next's llama.cpp-shaped fields: nothing here is a llama-server flag.
+#
+# K/V per 128k pool tokens, DERIVED from Gufo's source (§3), until G1 measures them: 10
+# attention layers x 2 heads x 256 x (K + V) plus the MTP layer, and the pooled indexer keys
+# (F16 in both cases). F16: 22 + 0.7 = 22.7 KiB a token; q8_0 (patch P4, 34 bytes per 32
+# values): 11.7 + 0.7 = 12.4 KiB. So 2M costs ~45 GiB at F16 and ~25 at q8_0.
+GUFO_KV_F16 = "f16"
+GUFO_KV_Q8_0 = "q8_0"
+_GUFO_QWEN4_KV_GB_PER_128K: dict[str, float] = {
+    GUFO_KV_F16: round(22.7 * _KV_REFERENCE_TOKENS / 1024**2, 3),
+    GUFO_KV_Q8_0: round(12.4 * _KV_REFERENCE_TOKENS / 1024**2, 3),
+}
+# DERIVED (§3 "What it costs after G1"): fourteen sessions' fixed state at ~0.2 GiB once P2
+# stops reserving vision rows and pooled keys per session, plus Gufo's deferred scratch.
+_GUFO_QWEN4_RUNTIME_OVERHEAD_GB = 4.0
+# Gufo's RAM prefix cache. Checkpoints are copies on this box (its GTT leaves Gufo's page
+# lending off), so the cache is booked at its full size. G4 makes it an owner setting.
+_GUFO_QWEN4_CACHE_RAM_GB = 16.0
+# The Unsloth GGUF's `qwen4exp.context_length`. Gufo's source calls 262,144 the shipped native
+# context, but the box's first Gufo load (2026-12-18) refused `--enable-yarn` with "context
+# 1048576 is within the native 1048576 tokens": the GGUF we pin carries 1M, so no YaRN.
+_QWEN4_GGUF_CONTEXT_LENGTH = slot_roles.QWEN4_CTX_TRAIN
+# GiB on disk of every file Gufo opens, each counted once wherever it lives: shard 1 (24.72
+# GB, through the link to q8e's copy), shard 2 (11.52 GB, the IQ4_NL table Gufo's split reader
+# needs present), the BF16 projector (0.90 GB) and q8e's Q8_0 engram (21.76 GB) = 58.90 GB.
+_GUFO_QWEN4_SIZE_GB = 54.86
+# Shard 2 (10.73 GiB) and the Q8_0 engram (20.27 GiB) are read from the files, never held
+# resident, which leaves ~23.9 GiB: shard 1 with the MTP head (23.0) and the projector (0.84).
+_GUFO_QWEN4_FILE_BACKED_GB = 31.0
+# What the Gufo entry downloads itself: shard 2 (10.73 GiB) and the projector (0.84 GiB).
+_GUFO_QWEN4_OWN_SIZE_GB = 11.57
+GUFO_QWEN4_ID = "qwen4-35b-a3b-q8e-gufo"
+_QWEN4_Q8E = next(m for m in CATALOG if m.id == "qwen4-35b-a3b-q8e")
+CATALOG = CATALOG + (
+    LocalModel(
+        id=GUFO_QWEN4_ID,
+        label="Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)",
+        served_model=GUFO_QWEN4_ID,
+        sampling=_QWEN4_Q8E.sampling,
+        sampling_thinking=_QWEN4_Q8E.sampling_thinking,
+        tiers=("vision", "high"),
+        supports_vision=True,
+        supports_tools=True,
+        recommended=False,
+        hf_repo="unsloth/Qwen4-35B-A3B-GGUF",
+        hf_revision=_QWEN4_HF_REVISION,
+        # Only this entry's own shard: shard 1 is a link to q8e's copy, so a glob matching it
+        # would have `hf download` replace the link with a 24.7 GB duplicate.
+        gguf_include="*UD-Q4_K_XL*-00002-of-00002.gguf",
+        # BF16: the file Gufo's lock pins and its quality report covers. Fetched into an
+        # `mmproj/` subfolder, since Gufo loads a `mmproj-BF16.gguf` it finds beside shard 1
+        # whether or not it was asked to.
+        mmproj_include="mmproj-BF16.gguf",
+        quant="UD-Q4_K_XL",
+        variant="Q8 engram",
+        size_gb=_GUFO_QWEN4_SIZE_GB,
+        note="Qwen4 35B-A3B Q4 with the Q8_0 engram, served by Gufo (GUFO_ENGINE_PLAN): about "
+        "3.5x the prefill and, with MTP, about 2x the decode of the Pooled engine, over a "
+        "shared pool of up to 2M tokens across fourteen sessions with q8_0 K/V. Uses q8e's "
+        "files and adds ~12 GiB of its own. Images, no video.",
+        supports_reasoning=True,
+        hybrid_thinking=True,
+        thinking_effort_map=dict(QWEN4_EFFORT_LEVELS),
+        template_default_effort=QWEN4_TEMPLATE_DEFAULT_EFFORT,
+        preserves_reasoning=True,
+        # Gufo's Qwen4 takes text and images only; clips fall back to sampled stills.
+        supports_video=False,
+        context_window=slot_roles.QWEN4_CTX_TRAIN,
+        native_context_window=slot_roles.QWEN4_CTX_TRAIN,
+        recurrent=True,
+        engine=engines.GUFO,
+        default_slots=slot_roles.GUFO_QWEN4_POOL.n_slots,
+        kv_pool=slot_roles.GUFO_QWEN4_POOL,
+        pins_slots=False,
+        weights_from="qwen4-35b-a3b-q8e",
+        own_size_gb=_GUFO_QWEN4_OWN_SIZE_GB,
+        kv_gb_per_128k=_GUFO_QWEN4_KV_GB_PER_128K[GUFO_KV_Q8_0],
+        kv_gb_per_128k_by_type=dict(_GUFO_QWEN4_KV_GB_PER_128K),
+        default_kv_type=GUFO_KV_Q8_0,
+        runtime_overhead_gb=_GUFO_QWEN4_RUNTIME_OVERHEAD_GB,
+        cache_ram_gb=_GUFO_QWEN4_CACHE_RAM_GB,
+        file_backed_gb=_GUFO_QWEN4_FILE_BACKED_GB,
+        gguf_context_length=_QWEN4_GGUF_CONTEXT_LENGTH,
+        # Gufo's own flags, bounded by `launch_flags.GUFO_EXTRA_ARG_FLAGS` when an operator adds
+        # more. MTP from the model's own head (no extra file); DFlash2 is G5.
+        extra_server_args=("--speculative", "mtp"),
+    ),
+)
+
 _BY_ID = {m.id: m for m in CATALOG}
 
 # DECOMMISSIONED model ids — entries removed from the catalog above that must be
@@ -1031,6 +1175,23 @@ def pool_of(served_model: str) -> slot_roles.KvPool | None:
     return model.kv_pool if model is not None else None
 
 
+def pins_slots(served_model: str) -> bool:
+    """Whether calls to `served_model` may name a slot (`id_slot`) and its slots may be saved,
+    restored or erased. False only for an entry that says so (Gufo, whose sessions float and
+    whose own cache restores prefixes); a name outside the catalog keeps llama-server's
+    behavior."""
+    model = _BY_SERVED.get(served_model)
+    return model.pins_slots if model is not None else True
+
+
+def slot_pool_of(served_model: str) -> slot_roles.KvPool | None:
+    """The pool whose SLOTS this process may pin, tend and save for `served_model`: its pool
+    when the engine pins slots, else None. Every slot-work path (placement, `id_slot`, the
+    keeper, the pool guard, slot save/restore/erase, the probes) reads this; the role caps,
+    the meter and pricing keep reading `pool_of`, which Gufo still has (GUFO_ENGINE_PLAN §4)."""
+    return pool_of(served_model) if pins_slots(served_model) else None
+
+
 def effective_pool(
     model: LocalModel, windows: Mapping[str, int] | None
 ) -> slot_roles.KvPool | None:
@@ -1111,9 +1272,31 @@ def _installed_ids() -> frozenset[str]:
     return _flash_installed
 
 
+def engine_models(engine: engines.Engine) -> tuple[LocalModel, ...]:
+    """Every catalog entry `engine` can serve, in catalog order."""
+    return tuple(m for m in CATALOG if engines.parse(m.engine) == engine)
+
+
 def flash_models() -> tuple[LocalModel, ...]:
     """Every catalog entry the Pooled engine can serve, Flash-Next first."""
-    return tuple(m for m in CATALOG if engines.parse(m.engine) == engines.FLASH_NEXT)
+    return engine_models(engines.FLASH_NEXT)
+
+
+# Engines that serve ONE model for every local call (the remap sends each call to it). The
+# standard gateway serves a roster.
+SOLE_MODEL_ENGINES: frozenset[engines.Engine] = frozenset({engines.FLASH_NEXT, engines.GUFO})
+
+
+def gufo_model() -> LocalModel | None:
+    """The model the Gufo engine serves: its first installed entry, else its first entry.
+    One entry today, so no selection setting yet; G6's comparison sibling brings one, the way
+    the Pooled engine has `llm_local_flash_model`."""
+    models = engine_models(engines.GUFO)
+    installed = _installed_ids()
+    for m in models:
+        if m.id in installed:
+            return m
+    return models[0] if models else None
 
 
 def flash_model(selection: str | None = None) -> LocalModel | None:
@@ -1151,9 +1334,11 @@ def sole_model(engine: engines.Engine) -> LocalModel | None:
     roster. The Pooled engine serves ONE model (plan §4c: every local call remaps to it), chosen
     by the owner among its entries; the standard gateway has many, so there is nothing to remap
     onto."""
-    if engine == engines.STANDARD:
-        return None
-    return flash_model()
+    if engine == engines.GUFO:
+        return gufo_model()
+    if engine == engines.FLASH_NEXT:
+        return flash_model()
+    return None
 
 
 def load_blocked_reason(m: LocalModel, active: engines.Engine) -> str | None:
@@ -1164,7 +1349,7 @@ def load_blocked_reason(m: LocalModel, active: engines.Engine) -> str | None:
     if blocked is not None:
         return blocked
     sole = sole_model(active)
-    if own == engines.FLASH_NEXT and sole is not None and sole.id != m.id:
+    if own in SOLE_MODEL_ENGINES and sole is not None and sole.id != m.id:
         return (
             f"The {engines.LABEL[own]} engine is serving {sole.label} — change its model "
             "to load this one"
@@ -1220,18 +1405,55 @@ def _checkpoints_gb(model: LocalModel, slots: int) -> float:
     )
 
 
-def _kv_gb(model: LocalModel, window: int, slots: int) -> float:
+# The owner's saved K/V cache type per catalog id, as this process last read it from the
+# settings store (`set_kv_type_selection`). A module-level selection like `_flash_selection`
+# rather than a parameter, because every pricing function funnels through `_kv_gb` and none of
+# their many callers then has to learn the setting: it is refreshed on every effective-engine
+# read (`settings_store`), before each render (`llama_swap_config`) and on save, so the worker
+# and every API process agree.
+_kv_type_selection: dict[str, str] = {}
+
+
+def set_kv_type_selection(saved: Mapping[str, object] | None) -> None:
+    global _kv_type_selection
+    _kv_type_selection = {
+        k: v for k, v in (saved or {}).items() if isinstance(k, str) and isinstance(v, str)
+    }
+
+
+def kv_type(model: LocalModel, saved: Mapping[str, str] | None = None) -> str:
+    """The K/V cache type `model` is served and priced at: the saved type when it is one of
+    the entry's, else its default; "" for an entry whose type is fixed by its flags. `saved`
+    defaults to this process's selection."""
+    if not model.kv_gb_per_128k_by_type:
+        return ""
+    chosen = (_kv_type_selection if saved is None else saved).get(model.id)
+    return chosen if chosen in model.kv_gb_per_128k_by_type else model.default_kv_type
+
+
+def kv_gb_per_128k(model: LocalModel, saved: Mapping[str, str] | None = None) -> float:
+    """GiB of K/V per 128k tokens at the type `model` is served with (`kv_type`)."""
+    if not model.kv_gb_per_128k_by_type:
+        return model.kv_gb_per_128k
+    return model.kv_gb_per_128k_by_type[kv_type(model, saved)]
+
+
+def _kv_gb(model: LocalModel, window: int, slots: int, kv_type: str | None = None) -> float:
     """KV cache (GiB) for `model` held at `window` tokens across `slots` parallel slots.
 
     Linear off the 128k reference. `--swa-full` (`kv_full_history`) gives the sliding-window
     layers a full-size cache instead of a ring, which roughly doubles the term — counted here
-    so the load reservation, the eviction budget and the settings meter cannot drift apart."""
+    so the load reservation, the eviction budget and the settings meter cannot drift apart.
+    The rate follows the owner's K/V type where the entry has one (`kv_gb_per_128k`), or
+    `kv_type` when a caller prices a type that is not saved (the Engine page's choices)."""
+    rate = kv_gb_per_128k(model, None if kv_type is None else {model.id: kv_type})
     if model.kv_pool is not None:
-        # One `--kv-unified` pool: the cells are allocated once at load, however many slots
-        # share them. A pooled model's "window" is its saved pool size (`effective_pool`).
-        kv = model.kv_gb_per_128k * model.kv_pool.resized(window).n_ctx / _KV_REFERENCE_TOKENS
+        # One shared pool: the cells (llama.cpp) or the shared cap (Gufo) are sized once at
+        # load, however many slots share them. A pooled model's "window" is its saved pool size
+        # (`effective_pool`).
+        kv = rate * model.kv_pool.resized(window).n_ctx / _KV_REFERENCE_TOKENS
     else:
-        kv = model.kv_gb_per_128k * window / _KV_REFERENCE_TOKENS * model.effective_slots(slots)
+        kv = rate * window / _KV_REFERENCE_TOKENS * model.effective_slots(slots)
     return kv * 2 if model.kv_full_history else kv
 
 
@@ -1277,6 +1499,7 @@ def footprint_gb(
         + kv
         + checkpoints
         + CACHE_RAM_GB
+        + model.cache_ram_gb
         + _runtime_overhead_gb(model)
         + _vision_resident_gb(model),
         2,
@@ -1291,7 +1514,9 @@ def _runtime_overhead_gb(model: LocalModel) -> float:
     base = (
         model.runtime_overhead_gb if model.runtime_overhead_gb is not None else RUNTIME_OVERHEAD_GB
     )
-    return base + (MTP_OVERHEAD_GB if model.is_speculative else 0.0)
+    # Gufo's MTP cache is in its per-token K/V figure, and it builds no second context.
+    mtp = model.is_speculative and model.engine != engines.GUFO
+    return base + (MTP_OVERHEAD_GB if mtp else 0.0)
 
 
 def _vision_resident_gb(model: LocalModel) -> float:
@@ -1301,12 +1526,20 @@ def _vision_resident_gb(model: LocalModel) -> float:
     In `footprint_gb` rather than only in the load estimate because it is PERSISTENT: the
     earlier code had this backwards, reserving it for the load and hiding it from the eviction
     budget, which is the arrangement that lets a box drift into trouble after the load
-    succeeded. Nothing for a text-only entry."""
+    succeeded. Nothing for a text-only entry, nor on Gufo, whose image rows are allocated per
+    image from the pool's shared cap (GUFO_ENGINE_PLAN P2) and whose projector weights are in
+    `size_gb`."""
+    if model.engine == engines.GUFO:
+        return 0.0
     return vision_attn_buffer_gb() if model.mmproj_include else 0.0
 
 
 def load_footprint_gb(
-    model: LocalModel, window: int | None = None, *, slots: int | None = None
+    model: LocalModel,
+    window: int | None = None,
+    *,
+    slots: int | None = None,
+    kv_type: str | None = None,
 ) -> float:
     """Device memory to have free before loading `model`, in GiB.
 
@@ -1330,16 +1563,19 @@ def load_footprint_gb(
     1.8x light, on the one code path whose stated job is refusing a load rather than freezing
     the host. KV is linear in the window, so any override at all moves this number.
 
+    `kv_type` prices a K/V cache type other than the saved one, for an entry that offers a
+    choice; None prices the type it is served with.
+
     Kept distinct from `footprint_gb` because the two answer different questions, but note the
     difference is now much smaller than the old code assumed — and pointed the other way."""
-    served_window = model.context_window if window is None else window
+    served_window = model.default_window if window is None else window
     n_slots = _slots_or_default(model, slots)
     total = (
         resident_weights_gb(model, None)
-        + _kv_gb(model, served_window, n_slots)
+        + _kv_gb(model, served_window, n_slots, kv_type)
         + _runtime_overhead_gb(model)
     )
-    if model.mmproj_include:
+    if model.mmproj_include and model.engine != engines.GUFO:
         warmup = (
             VISION_MAX_IMAGE_TOKENS
             if model.engine == engines.FLASH_NEXT
@@ -1387,7 +1623,7 @@ def declared_gb(
         + _vision_resident_gb(model)
     )
     checkpoints = 0.0 if _lazy_checkpoints(model) else _checkpoints_gb(model, slots)
-    host_only = checkpoints + CACHE_RAM_GB
+    host_only = checkpoints + CACHE_RAM_GB + model.cache_ram_gb
     return round(device + host_only, 2), round(device, 2)
 
 
@@ -1424,6 +1660,36 @@ def retired_ids() -> tuple[str, ...]:
     (RETIRED_IDS). These are no longer in CATALOG, so they can never be re-selected — the
     list only drives the removal of weights left on a box from before they were retired."""
     return RETIRED_IDS
+
+
+def with_bases(ids: Sequence[str]) -> list[str]:
+    """`ids` with each entry's `weights_from` base added just before it (installing an entry
+    installs its base, and the base is kept while the entry is), order kept, no repeats."""
+    out: list[str] = []
+    for i in ids:
+        model = _BY_ID.get(i)
+        for want in ((model.weights_from,) if model and model.weights_from else ()) + (i,):
+            if want not in out:
+                out.append(want)
+    return out
+
+
+def served_folders(model: LocalModel) -> tuple[str, ...]:
+    """The model folders `model` serves files from: its own, then its `weights_from` base's
+    (Gufo reads the base's Q8 engram from the SSD on every token). Every page-cache drop site
+    resolves an entry's folders through this, so a base is never treated as idle while an
+    entry that serves from it is up."""
+    return (model.id, model.weights_from) if model.weights_from else (model.id,)
+
+
+def linked_bases(model_ids: Iterable[str]) -> set[str]:
+    """The `weights_from` bases of the given entries: folders in use while those entries are."""
+    return {m.weights_from for i in model_ids if (m := _BY_ID.get(i)) and m.weights_from}
+
+
+def own_size_gb(model: LocalModel) -> float:
+    """GiB `model`'s install downloads into its own folder."""
+    return model.own_size_gb or model.size_gb
 
 
 def selected(ids: Sequence[str]) -> tuple[LocalModel, ...]:
@@ -1496,5 +1762,8 @@ def _manifest(ids: Sequence[str]) -> str:
     return json.dumps([asdict(m) for m in models], indent=2)
 
 
-if __name__ == "__main__":  # scripts/local-llm-setup.sh reads this
-    print(_manifest(sys.argv[1:]))
+if __name__ == "__main__":  # scripts/local-llm-setup.sh and the model sync read this
+    if sys.argv[1:2] == ["--with-bases"]:
+        print(" ".join(with_bases(sys.argv[2:])))
+    else:
+        print(_manifest(sys.argv[1:]))

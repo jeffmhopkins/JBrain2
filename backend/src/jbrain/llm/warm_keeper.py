@@ -273,7 +273,7 @@ class WarmKeeper:
                         )
                     except Exception:  # noqa: BLE001 — the disk layer must never wedge it
                         log.warning("warm_keeper.kv_restore_failed", model=served, exc_info=True)
-                if local_catalog.pool_of(served) is not None:
+                if local_catalog.slot_pool_of(served) is not None:
                     await self._tend_pooled_roles(served, system, tools, effort)
             return True  # already primed with the current tool set — leave any live conversation be
         # Bring the WEIGHTS up before priming, when the model is cold.
@@ -420,7 +420,7 @@ class WarmKeeper:
             log.info("warm_keeper.gate_probe", model=served, verdict=verdict)
 
     def _pooled(self, served: str) -> bool:
-        return self._kv_prefix is not None and local_catalog.pool_of(served) is not None
+        return self._kv_prefix is not None and local_catalog.slot_pool_of(served) is not None
 
     def _on_rewarm_due(self, _served: str) -> None:
         """A chat claimed jerv's warm slot: tick now (nothing is due yet — the chat is
@@ -628,7 +628,7 @@ class WarmKeeper:
         """Whether a slot holding jerv's chat is processing or claimed — or `/slots` cannot
         say."""
         store = self._kv_prefix
-        if store is None or local_catalog.pool_of(served) is None:
+        if store is None or local_catalog.slot_pool_of(served) is None:
             return False
         if store.chat_quiet_s(served) == 0.0:
             return True

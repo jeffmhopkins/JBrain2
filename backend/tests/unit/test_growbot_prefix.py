@@ -147,7 +147,9 @@ def _pooled(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _usage(tokens: int) -> tuple[bytes, ...]:
-    return (json.dumps({"choices": [], "usage": {"prompt_tokens": tokens}}).encode(),)
+    """The stream's closing usage event, split mid-line as a socket may split it."""
+    event = f"data: {json.dumps({'choices': [], 'usage': {'prompt_tokens': tokens}})}\n\n"
+    return (event[:9].encode(), event[9:].encode(), b"data: [DONE]\n\n")
 
 
 def _cold(*, cached: int = 0) -> tuple[bytes, ...]:
@@ -261,7 +263,8 @@ async def test_a_save_primes_the_slot_then_saves_by_its_token_count() -> None:
         {"role": "system", "content": _SYSTEM},
         {"role": "user", "content": "."},
     ]
-    assert sent["json"]["max_tokens"] == 1 and sent["json"]["stream"] is False
+    assert sent["json"]["max_tokens"] == 1 and sent["json"]["stream"] is True
+    assert sent["json"]["stream_options"] == {"include_usage": True}
     assert levels == [sent["json"]]
     assert store.saves == [("m", _SYSTEM, 7123, GROWBOT_ROLE)] and store.efforts == ["off"]
     assert saver.saved == {"k"} and gateway.closed == 1

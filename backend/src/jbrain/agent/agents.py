@@ -94,13 +94,13 @@ SPAWN_TOOL = "spawn_subagent"
 ASK_OWNER_TOOL = "ask_owner"
 
 # jerv's full allowlist: the internet tools, the dataless clock read, the
-# owner-approved coarse location read, the weather (forecast + history) + hurricane
-# lookups, the local vision read, the local audio transcription, the local video
+# owner-approved coarse location read, the weather lookup (forecast, history and storms),
+# the local vision read, the local audio transcription, the local video
 # analysis, and the host-metrics read.
 # `current_time` is allowlisted explicitly (a default-knowledge tool jerv's closed
-# allowlist could not otherwise reach); `current_location`, `weather`, `hurricane`,
-# `analyze_image`, `transcribe`, `analyze_video`, `analyze_stream`, `sdr_listen` and
-# `sdr_stop` are `web`-gated jerv-only tools (`analyze_stream` reads a video URL — live or VOD —
+# allowlist could not otherwise reach); `current_location`, `weather`,
+# `analyze_image`, `transcribe`, `analyze_video`, `analyze_stream` and `radio`
+# are `web`-gated jerv-only tools (`analyze_stream` reads a video URL — live or VOD —
 # via yt-dlp + ffmpeg, docs/archive/STREAM_ANALYSIS_PLAN.md; the SSRF-guarded second
 # outbound leg after web_fetch). `weather` runs directly over the pinned Open-Meteo upstreams (it
 # sends only a public place name / city center, never the owner's precise fix — the
@@ -118,21 +118,17 @@ ASK_OWNER_TOOL = "ask_owner"
 JERV_TOOLS = WEB_TOOLS | frozenset(
     {
         *MATH_TOOLS,
-        # A dated news search over SearXNG's news category — the current-events twin of
-        # web_search (returns article leads with publish dates; recency filter, not date-stuffing).
-        "news_search",
+        # Recent news (TOOL_CATALOG_PLAN.md T1): a dated search over SearXNG's news category
+        # with a `query`, or the curated per-category RSS/Atom feeds (NEWS_FEED_PLAN.md) with a
+        # `category`, full article text inline for the feeds that carry it.
+        "news",
         # A scholarly search over SearXNG's science category (arXiv/PubMed/Scholar/Crossref) —
         # the primary-literature twin of web_search, returning paper leads with authors + dates.
         "science_search",
-        # Curated per-category RSS/Atom feeds (docs/plans/NEWS_FEED_PLAN.md) — the daily brief's
-        # discovery source that sidesteps the search-engine throttling, with full article text
-        # inline for the feeds that carry it. Pinned feed list, never model-supplied.
-        "news_feed",
         "current_time",
         "current_location",
+        # Forecast, history and the nearest tropical storm, picked by `when` (T1).
         "weather",
-        "weather_history",
-        "hurricane",
         "analyze_image",
         # Paint or edit a picture with FLUX.2 [klein] on the box (imagemaketools): the
         # Images launcher's render core, beside the loaded LLM or refused, never evicting.
@@ -161,21 +157,19 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # on a turn whose model cannot take video; dropped from the registry without ffmpeg.
         "watch_video",
         "analyze_stream",
-        # The radio pair (SDR_RADIO_PLAN.md D7): tune the owner's USB SDR and release
-        # it. `web`-gated for the same reason as transcribe/analyze_video — an on-box
+        # The radio (SDR_RADIO_PLAN.md D7; one tool since TOOL_CATALOG_PLAN.md T1): tune the
+        # owner's USB SDR, release it, and start or stop APRS logging. `web`-gated for the
+        # same reason as transcribe/analyze_video — an on-box
         # sidecar on an internal-only network, jerv-only, with no owner data in the
         # call — and NOT `external`: the tuner is RX-only over the air, so nothing
         # leaves the box and there is no egress payload for invariant #9 to approve.
-        # sdr_listen is what takes the tuner lease, and the composer's radio icon
+        # radio's listen is what takes the tuner lease, and the composer's radio icon
         # exists only while a session holds it, so this allowlist entry is the whole
         # path to that surface. Absent from the registry on a box with no SDR (most
         # boxes), so naming them here is harmless without one.
-        "sdr_listen",
-        "sdr_stop",
-        # Start/stop APRS packet logging. Same `web` gate and same reasoning as the
-        # pair above — it reserves a tuner, so it is a lease operation, not a data one
-        # (APRS_CONTROL_PLAN.md P1a).
-        "sdr_aprs_logging",
+        # APRS logging rides the same `web` gate for the same reason: it reserves a tuner,
+        # so it is a lease operation, not a data one (APRS_CONTROL_PLAN.md P1a).
+        "radio",
         # The APRS heard log. `read` rather than `web` — it reads a table, not the
         # sidecar — but what it reads is UNTRUSTED: packets are transmissions from
         # anyone in range and a callsign forges trivially, so the tool's own prose
@@ -193,7 +187,13 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # YouTube transcript can be paged section-by-section across turns instead of
         # re-fetched from the top (CROSS_TURN_TOOL_RESULTS_PLAN.md).
         "read_artifact",
-        # Name, note or mark as a keeper an artifact of the chat, and search them by name
+        # The chat's pad (agent/padtools.py): text files kept and edited in place, so long
+        # work (a video page, a document) is fixed by find-and-replace, never retyped.
+        "pad_read",
+        "pad_write",
+        "pad_edit",
+        "pad_delete",
+        # Name, note or mark (final / source) a chat's artifact, and search them by name
         # (migration 0316): a long chat's renders stay findable without hunting for ids.
         "name_artifact",
         "find_artifacts",
@@ -250,22 +250,16 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # goal and web pages and nothing else, and its answer returns as quarantined data.
         # Absent from the registry when no browser sidecar is configured.
         "browse",
-        # The external-source video library read umbrella (TOOL_CATALOG_PLAN.md):
-        # `external_video(action=search|list|read)` — search the analyzed-YouTube corpus,
-        # browse/count the whole library, or read one video's FULL transcript. Sandboxed
-        # jerv-only alongside web_search; reads the general-domain corpus via a purpose-built
-        # scope, never the owner's notes (EXTERNAL_VIDEO_INGESTION_PLAN.md). show/remove stay
-        # SEPARATE (distinct shapes; keeps them out of the library sub-agents' read grant).
+        # The external-source video library umbrella (TOOL_CATALOG_PLAN.md, T1):
+        # `external_video(action=search|list|read|show|channel)` — search the analyzed-YouTube
+        # corpus, browse/count it, read one video's FULL transcript, show its analysis card, or
+        # list a channel's new uploads not yet in it (a scheduled Task calls that, then
+        # analyze_stream on each). Reads the general-domain corpus via a purpose-built scope,
+        # never the owner's notes (EXTERNAL_VIDEO_INGESTION_PLAN.md). Remove stays SEPARATE.
         "external_video",
-        # SHOW one library video as the video-analysis card (embed + frame timeline + tabs),
-        # rebuilt from stored corpus data — when the owner wants to see/watch it, not read it.
-        "show_external_video",
         # Stage the removal of one library video for the owner's inline approval — jerv proposes,
         # the owner approves, the trusted executor hard-deletes (jerv never deletes directly).
         "remove_external_video",
-        # List a channel's new uploads not yet in the corpus (the scheduling Task calls
-        # this, then analyze_stream on each new match).
-        "check_channel",
         "query_server_metrics",
         # A notice on the owner's desk panel, optionally a question whose tap comes back
         # (JPANEL_C6_PLAN.md §2). `web`-gated for the gate, not for egress: it reaches only the
@@ -273,15 +267,14 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "panel_notify",
         # Per-conversation plans as tasks (JERV_PLANS_AND_TASKS_PLAN.md P1): `plan` writes the
         # whole task list (sub-tasks, statuses, one-line results), `update_task` moves one task
-        # (status, a progress line, new sub-tasks), `task_note` appends a task's
-        # findings, `read_plan` reads it back. Jerv may never approve a plan (the owner's alone),
+        # (status, a progress line, new sub-tasks) and with a `note` appends its findings, and
+        # `plan` with nothing to save reads it back (T1 folded read_plan and task_note in).
+        # Jerv may never approve a plan (the owner's alone),
         # and a rewrite that changes an approved plan's work sends it back for approval. The
         # approved plan and its notes are re-injected each turn, the notes as untrusted data.
         # `save_report` files a research plan's report once its citations check out (P3).
-        "read_plan",
         "plan",
         "update_task",
-        "task_note",
         "save_report",
         # A Markdown document as a chat artifact the owner can share or download.
         "write_document",
@@ -293,21 +286,13 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # The daily news briefing on its own engine, so research can move to plans without
         # taking the briefing with it (JERV_PLANS_AND_TASKS_PLAN.md §6).
         "news_briefing",
-        # The deep-research report library (TOOL_CATALOG_PLAN.md): the read umbrella
-        # `research_report(action=search|list|read)` — action=read returns a report's FULL text,
-        # so a follow-up turn can reference an earlier run (chat history keeps only jerv's
-        # summary). show/remove stay SEPARATE tools (distinct output types, and keeping the
-        # destructive/owner-facing ones out of the umbrella lets the report sub-agents hold only
-        # the read umbrella — see RESEARCH_REPORTS_TOOLS).
+        # The deep-research report library (TOOL_CATALOG_PLAN.md, T1): the umbrella
+        # `research_report(action=search|list|read|show)` — action=read returns a report's FULL
+        # text, so a follow-up turn can reference an earlier run (chat history keeps only jerv's
+        # summary), and action=show re-opens its card. Remove stays a SEPARATE tool, so no
+        # grant of the umbrella reaches a deletion.
         "research_report",
-        "show_research_report",
         "remove_research_report",
-        # Name this chat, from inside the turn. Replaces the `session.title` completion that
-        # ran BEFORE every untitled chat's first reply: that call followed the interactive
-        # model, so on a one-slot local model its ~200-token prompt evicted jerv's ~32k primed
-        # prefix and the real turn behind it paid a ~100 s cold prefill. The handler refuses a
-        # chat that already has a name, so this is one-way (jbrain.agent.sessiontools).
-        "name_session",
         # The owner's JStream studio over its MCP server (agent/jstreamtools.py). In
         # `toolregistry.ON_REQUEST` too, so being allowlisted here is not enough: a /chat turn
         # offers it only when the owner's words in that chat name JStream.
@@ -519,11 +504,11 @@ SUBAGENT_PERSONAS = frozenset({"research"})
 # NO `current_location` (M2) either: the location read is never in a child persona.
 # This allowlist is a ceiling — a child's effective tools are still clamped to the
 # parent's at dispatch.
-# `news_search`/`science_search` ride the research children too: an angle on current events or
+# `news`/`science_search` ride the research children too: an angle on current events or
 # scholarship wants the categorized search, not just the general web. All ⊆ jerv, so the
 # clamp keeps them.
 RESEARCH_TOOLS = WEB_TOOLS | frozenset(
-    {*MATH_TOOLS, "news_search", "science_search", "news_feed", "current_time", "portal_search"}
+    {*MATH_TOOLS, "news", "science_search", "current_time", "portal_search"}
 )
 
 # The guided-intake interviewer's allowlist: EMPTY. A non-owner stranger drives this
@@ -765,6 +750,9 @@ class AgentProfile:
     # curator holds `run_python` and `ask_owner` this way. Empty for everyone else, so no
     # other persona's admitted set changes.
     extra_tools: frozenset[str] = frozenset()
+    # Whether the server names this persona's unnamed chats from their first message
+    # (agent/chat_title.py). The two that held the old `name_session` tool.
+    names_chats: bool = False
 
 
 def _profile(
@@ -775,6 +763,7 @@ def _profile(
     reads_knowledge_base: bool,
     budget_multiplier: int = 1,
     extra_tools: frozenset[str] = frozenset(),
+    names_chats: bool = False,
 ) -> AgentProfile:
     pf = load_prompt(_PROMPTS / filename)
     return AgentProfile(
@@ -786,6 +775,7 @@ def _profile(
         reads_knowledge_base=reads_knowledge_base,
         budget_multiplier=budget_multiplier,
         extra_tools=extra_tools,
+        names_chats=names_chats,
     )
 
 
@@ -808,6 +798,7 @@ AGENTS: dict[str, AgentProfile] = {
         # (SHOW_THE_WORKING_PLAN.md W4). In a plain conversation it records its set on the
         # turn rather than on a note conversation; the halt is the same.
         extra_tools=frozenset({RUN_PYTHON_TOOL, ASK_OWNER_TOOL}),
+        names_chats=True,
     ),
     # teacher is the one persona whose EMPTY allowlist was the design, so widening it is a
     # deliberate reversal, owner-decided: a Socratic tutor that cannot check a student's
@@ -826,6 +817,7 @@ AGENTS: dict[str, AgentProfile] = {
         "jerv",
         "jerv.prompt",
         tools=JERV_TOOLS,
+        names_chats=True,
         reads_knowledge_base=False,
         # 6 (not the archivist's 4): sized when jerv's heaviest turn was a breadth-5
         # two-wave research fan, which co-saturated the 4x tree pool (~10M) and the

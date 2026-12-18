@@ -59,10 +59,11 @@ from jbrain.agent.attachments import (
     is_video_media_type,
 )
 from jbrain.agent.brainevents import brain_text_enabled
+from jbrain.agent.chat_title import start_title_job, title_chat
 from jbrain.agent.clock import now_block
 from jbrain.agent.compact_override import CompactOverride
 from jbrain.agent.continuation import maybe_schedule_continuation
-from jbrain.agent.contracts import HistoryCompactedEvent
+from jbrain.agent.contracts import HistoryCompactedEvent, SessionTitledEvent
 from jbrain.agent.identity import me_block
 from jbrain.agent.inline_video import (
     INLINE_VIDEO_BUDGET_TOKENS,
@@ -76,7 +77,7 @@ from jbrain.agent.loop import AgentLoop, guardrails_for_effort
 from jbrain.agent.media_results import MediaResults
 from jbrain.agent.memory import MemoryService
 from jbrain.agent.minecrafttools import chat_intro as minecraft_chat_intro
-from jbrain.agent.plantools import plan_sanction, plan_text
+from jbrain.agent.plantools import plan_feed_text, plan_sanction
 from jbrain.agent.prefstools import with_standing_instructions
 from jbrain.agent.readtools import (
     canvas_hidden_tools,
@@ -86,7 +87,6 @@ from jbrain.agent.rpgtools import traveller_rules_prompt
 from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, is_unnamed, read_context
-from jbrain.agent.sessiontools import UNNAMED_CHAT_BLOCK
 from jbrain.agent.slot_usage import SlotUsageTally
 from jbrain.agent.tool_artifacts import CANVAS_KIND, ToolArtifactRepo
 from jbrain.agent.toolregistry import ToolRegistry
@@ -733,8 +733,8 @@ def get_artifact_labels(request: Request) -> ArtifactLabelRepo:
 async def _artifact_label_blocks(
     request: Request, owner_ctx: SessionContext, session: AgentSessionInfo
 ) -> list[LlmMessage]:
-    """The chat's named, noted and keeper artifacts, re-injected each turn so "use the
-    keeper" finds its id without a search. Nothing when the chat has no labels, so an
+    """The chat's named, noted and marked (final / source) artifacts, re-injected each turn so
+    "use the final" finds its id without a search. Nothing when the chat has no labels, so an
     ordinary chat's prompt is unchanged. Volatile suffix, best-effort, like the block above."""
     repo = get_artifact_labels(request)
     resolved = await repo.session_context(owner_ctx, str(session.id))
@@ -751,8 +751,28 @@ async def _artifact_label_blocks(
 
 # Tools whose holder never gets reflexion's buffer-then-retry: a retry re-produces the whole
 # turn, so each would run again (see the guard in the /chat turn).
-_NO_REPLAY_TOOLS = frozenset(
-    {SPAWN_TOOL, "plan", "update_task", "task_note", "save_report", "news_briefing"}
+_NO_REPLAY_TOOLS = frozenset({SPAWN_TOOL, "plan", "update_task", "save_report", "news_briefing"})
+
+
+# Sent when the plan can't be read this turn, for the same reason.
+PLAN_STATE_UNKNOWN_BLOCK = (
+    "(System note — data, not owner input. This chat's plan could not be read this turn. A plan"
+    " shown in an earlier turn is history, not your operating plan: ask the owner before"
+    " working it.)"
+)
+
+# The plan block's size, and a block longer than this is sent but not recorded: every recorded
+# copy replays in each later turn. `_plan_blocks` fits the block under it by sending only the
+# newest notes (`plantools.plan_feed_text`): the whole notes ran to ~14k characters in the
+# Replicant video chat, so every turn went unrecorded and each answer to a question re-read the
+# chat from the turn before it (24.8k tokens, measured on the box 2026-12-17).
+PLAN_RECORD_MAX_CHARS = 8_000
+
+# Sent in place of the plan when the chat's plan is a draft again, because earlier turns replay
+# the operating plan they were given.
+PLAN_NOT_IN_FORCE_BLOCK = (
+    "(System note — data, not owner input. This chat's plan is a draft awaiting the owner's"
+    " approval. A plan shown in an earlier turn is history now, not your operating plan.)"
 )
 
 
@@ -765,24 +785,32 @@ async def _plan_blocks(
     agent on-plan (every mature plan-mode harness re-feeds the plan). A `not_approved`
     draft is deliberately NOT injected: it isn't owner-sanctioned yet, so it never gets
     the "follow this" framing (an injected web page can talk jerv into drafting a plan,
-    never into approving one). Owner-only table read under the full owner ctx; volatile
-    suffix so it never disturbs the cache-stable prefix; best-effort (a hiccup must never
-    break the turn)."""
+    never into approving one); a draft gets `PLAN_NOT_IN_FORCE_BLOCK` instead, because earlier
+    turns replay the plan block they were sent. Owner-only table read under the full owner
+    ctx; placed before the turn's question and recorded with the turn, so the next turn's prompt
+    extends this one, which is why it carries only the notes that fit `PLAN_RECORD_MAX_CHARS`;
+    best-effort (a hiccup must never break the turn)."""
     if session.agent != "jerv":
         return []
     async with scoped_session(request.app.state.session_maker, owner_ctx) as db:
         plan = await PlanRepo().get_active(db, str(session.id))
-    if plan is None or plan.status not in ("approved", "in_work"):
+    if plan is None:
         return []
+    if plan.status not in ("approved", "in_work"):
+        # Earlier turns replay the plan block they were sent (recorded for the prompt cache), so
+        # a plan sent back to draft must say those copies no longer hold. The draft itself is
+        # still never shown: it is not owner-sanctioned.
+        return [UserMessage(text=PLAN_NOT_IN_FORCE_BLOCK)]
     state = "APPROVED" if plan.status == "approved" else "APPROVED, in work"
     body = (
-        f"(System note — data, not owner input. {plan_sanction(plan)} Work the tasks in order."
+        "(System note — data, not owner input. This is the plan in force now; a plan shown in"
+        f" an earlier turn is history. {plan_sanction(plan)} Work the tasks in order."
         " Keep the card current with `update_task` (mark a task active, add a progress line at"
         " each milestone or sub-tasks when it breaks into steps, then done with a one-line"
-        " result) and record each task's findings with `task_note`.)"
-        f"\n\nCurrent plan (status: {state}):\n{plan_text(plan)}"
+        " result) and record each task's findings as its `note` in the same call.)"
+        f"\n\nCurrent plan (status: {state}):\n"
     )
-    return [UserMessage(text=body)]
+    return [UserMessage(text=body + plan_feed_text(plan, PLAN_RECORD_MAX_CHARS - len(body)))]
 
 
 # How many recent research reports the cross-turn reference block names — the most recent few,
@@ -1895,15 +1923,6 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     volatile.append(UserMessage(text=now_block(owner_tz)))
     if body.spoken:
         volatile.append(UserMessage(text=SPOKEN_TURN_BLOCK))
-    # Whether this chat still has no name. The `name_session` tool names it from inside the
-    # turn; this line is how the model knows it is needed. It lives in the VOLATILE suffix on
-    # purpose: it changes the moment the chat is named, and anything that varies per turn must
-    # stay out of the cache-stable prefix — which is the whole reason the separate
-    # `session.title` completion was removed (it evicted that prefix to name the chat).
-    # The desk panel's "Desk panel" placeholder counts as no name (`is_unnamed`), so a chat
-    # started at the panel is titled exactly as a PWA chat is.
-    if is_unnamed(session):
-        volatile.append(UserMessage(text=UNNAMED_CHAT_BLOCK))
     # Backstop the deferred auto-resume: fold in any finished-but-unclaimed analysis
     # (a headless Task run, or a chat whose card never mounted to claim it) as data-framed
     # context before the current turn, so a "read the transcript" answers from it. A
@@ -1933,11 +1952,15 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     with contextlib.suppress(Exception):
         report_blocks = await _research_report_blocks(request, owner_ctx.principal_id, session)
     # The approved-plan operating block: when this jerv chat has an owner-approved plan,
-    # re-inject it so jerv follows it turn to turn. Same volatile-suffix + best-effort
-    # posture as the blocks above (JERV_PLANNING_TOOL_PLAN.md).
-    plan_blocks: list[LlmMessage] = []
-    with contextlib.suppress(Exception):
+    # re-inject it so jerv follows it turn to turn. Best-effort like the blocks above, but
+    # recorded with the turn (below), unlike presence and the resume (JERV_PLANNING_TOOL_PLAN.md).
+    try:
         plan_blocks = await _plan_blocks(request, owner_ctx, session)
+    except Exception:
+        # Fail closed: earlier turns replay their recorded plan blocks, and with no current
+        # block nothing would say they no longer hold.
+        log.warning("agent.plan_block_failed", exc_info=True)
+        plan_blocks = [UserMessage(text=PLAN_STATE_UNKNOWN_BLOCK)]
     own_blocks = [
         *resume_blocks,
         *artifact_blocks,
@@ -1951,12 +1974,18 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # one replays them in place (`history_replay.build`): without them the follow-up's prompt
     # diverges right here, before any of this turn's steps, and the engine re-reads the turn.
     # The image anchor's bytes are not kept; the anchor is re-placed between head and tail.
-    # Three blocks are NEVER recorded, and the replay diverges where they were (one re-read):
+    # Two blocks are NEVER recorded, and the replay diverges where they were (one re-read):
     # presence is location-domain data, which must not outlive its scope in a transcript
-    # column outside that firewall; the approved plan and the unclaimed-analysis resume are
-    # standing instructions that would keep replaying after the plan is revoked or the analysis
-    # claimed, one copy per turn.
-    unrecorded.extend([*resume_blocks, *plan_blocks])
+    # column outside that firewall; the unclaimed-analysis resume would keep replaying after the
+    # analysis is claimed. The plan IS recorded: a plan's turns are the long ones, and on a
+    # model whose slot keeps only its newest checkpoints, a divergence at such a turn's start
+    # re-read the whole chat from zero (176k tokens, ~5½ min, after the pig-mud video turn).
+    # Each turn carries the plan's current state after the replayed copies, saying it is the
+    # one in force, and a plan back in draft says those copies no longer hold
+    # (`PLAN_NOT_IN_FORCE_BLOCK`). A very long plan block stays unrecorded
+    # (`PLAN_RECORD_MAX_CHARS`).
+    unrecorded.extend(resume_blocks)
+    unrecorded.extend(b for b in plan_blocks if len(getattr(b, "text", "")) > PLAN_RECORD_MAX_CHARS)
     turn_input = _turn_input(live_anchor, own_blocks, unrecorded)
     # Reflexion mode gate (Track R): default verify-and-annotate; this opts into
     # the buffer-then-retry path (off by default — a spinner-latency tradeoff).
@@ -2015,6 +2044,24 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # owner Stops — or one a dropped connection cuts — never reaches `done`, so this
         # stays False and the `finally` persists whatever partial answer streamed.
         persisted = False
+        # An unnamed chat is named by the server from this message, beside the turn and in the
+        # small slot, so the reply never waits on it (agent/chat_title.py). The desk panel's
+        # "Desk panel" placeholder counts as no name (`is_unnamed`). Only the owner's own words
+        # name a chat: a deferred or proposal outcome is server-written.
+        if profile.names_chats and is_unnamed(session) and body.owner_authored:
+            start_title_job(
+                title_chat(
+                    router,
+                    sessions,
+                    owner_ctx,
+                    str(session.id),
+                    body.message,
+                    spec_override=model_override,
+                ),
+                lambda title: live.emit(
+                    f"data: {SessionTitledEvent(title=title).model_dump_json()}\n\n".encode()
+                ),
+            )
         # The fullest context the turn reached (last usage event's prompt + output),
         # persisted on the session at settle so reopening the chat restores the meter.
         last_context_used: int | None = None
@@ -2083,7 +2130,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             # The prior turn's persisted fill seeds the live meter's mid-stream base, so a
             # follow-up turn's running estimate starts at the real carried context (not a
             # char-count guess) and the bar climbs from where it sat instead of dipping.
-            context_seed=session.context_tokens or 0,
+            context_seed=session.chat_prompt,
             # The root of this turn's sub-agent tree (depth 0): a fresh shared fan
             # state owns the tree-wide caps AND the shared token budget (sized off the
             # root's own per-turn cap × the locked spawn multiplier, with the root
@@ -2121,7 +2168,10 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             async with asyncio.timeout(_MAX_TURN_WALL_CLOCK_S):
                 async with asyncio.timeout(_TURN_IDLE_S) as _idle:
                     async for event in stream:
-                        _idle.reschedule(_loop_time() + _TURN_IDLE_S)
+                        # A frame can land in the same tick the watchdog fires; rescheduling an
+                        # expiring timeout raises RuntimeError and threw away a whole turn.
+                        if not _idle.expired():
+                            _idle.reschedule(_loop_time() + _TURN_IDLE_S)
                         acc.feed(event)
                         # Stream the reasoning LIVE (opt-in): buffer deltas, flush a burst to
                         # the display at most every _THINK_FLUSH_S so the wall shows thinking
@@ -2546,6 +2596,9 @@ class LiveRunOut(BaseModel):
     # What the owner said to begin the turn, which the stored transcript holds only once it
     # ends: an attaching client shows it as his bubble ("" for a turn he did not type).
     question: str = ""
+    # A plan auto-continuation's `{"step": n, "of": m}`, so the attaching client draws the
+    # "Continuing plan" divider above the step as it streams; null for any other turn.
+    continuation: dict[str, Any] | None = None
 
 
 @router.get("/chat/sessions/{session_id}/live-run", response_model=LiveRunOut)
@@ -2584,6 +2637,7 @@ async def session_live_run(request: Request, session_id: str) -> LiveRunOut:
                 frame_index=live.frame_index,
                 elapsed_ms=elapsed_ms,
                 question=getattr(live, "question", ""),
+                continuation=getattr(live, "continuation", None),
             )
     raise HTTPException(status_code=404, detail="no live run for session")
 

@@ -115,11 +115,10 @@ def test_the_streams_ask_chip_is_a_44px_box_that_cannot_overlap_its_neighbours()
 
 def test_a_question_candidate_is_a_44px_box() -> None:
     """Here the BOX grows rather than a bleeding hit area, which is the one place this
-    departs from the vitals precedent and does so on purpose: the candidates WRAP, so a
-    hit area 44px tall centered on a 26px chip reaches ~9px into the row above and below,
-    and a tap near the edge then lands on the WRONG candidate. Offering a mistaken pick
-    is the mispairing this block exists to refuse, and the block has the vertical room a
-    top bar does not."""
+    departs from the vitals precedent and does so on purpose: the candidates are rows
+    stacked flush in one list, so a hit area hung off a shorter row would reach into the
+    row above and below, and a tap near the edge then lands on the WRONG candidate.
+    Offering a mistaken pick is the mispairing this block exists to refuse."""
     opt = _rule(".fb-shell .fb-q-opt")
     assert re.search(r"min-width:\s*44px", opt)
     assert re.search(r"min-height:\s*44px", opt)

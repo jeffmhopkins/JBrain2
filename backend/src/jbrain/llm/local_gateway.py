@@ -46,7 +46,16 @@ import httpx
 import structlog
 
 from jbrain import box_events, host_metrics
-from jbrain.llm import gpu_guard, local_catalog, local_weights, openai_compat, prefill
+from jbrain.llm import engine as engines
+from jbrain.llm import (
+    gpu_guard,
+    llama_swap_config,
+    local_catalog,
+    local_weights,
+    openai_compat,
+    pin_audit,
+    prefill,
+)
 from jbrain.llm.admission import Outcome, Phase
 from jbrain.llm.ledger import ReservationLedger
 from jbrain.llm.slot_roles import PROBE_ROLE, WARM_ROLE, SlotRole, layout_matches
@@ -582,7 +591,22 @@ class LocalGatewayClient:
         if model is None or not self._models_dir or not local_weights.serves_file_backed(model.id):
             return
         self._seen_resident.discard(served_model)
-        freed = local_weights.drop_weights_page_cache(self._models_dir, model.id)
+        # Every folder it served from: a Gufo entry's engram sits in its base's folder. A folder
+        # another model still up serves from keeps that model's engram.
+        others = {
+            m.id
+            for served in self._seen_resident | self._loading
+            if served != served_model and (m := local_catalog.get_by_served(served)) is not None
+        }
+        in_use = local_catalog.linked_bases(others)
+        freed = 0.0
+        for folder in local_catalog.served_folders(model):
+            drop = (
+                local_weights.drop_base_page_cache_keeping_engram
+                if folder in in_use
+                else local_weights.drop_weights_page_cache
+            )
+            freed += drop(self._models_dir, folder) or 0.0
         log.info("local_gateway.mapped_cache_dropped_after_unload", model=model.id, freed_gb=freed)
 
     async def _narrate_reload_casualties(self, before: set[str], loading: str) -> None:
@@ -658,7 +682,7 @@ class LocalGatewayClient:
         The same layout rule as the router's pool guard (`slot_roles.layout_matches`), read
         fresh each time and without the guard's last-good fallback: the probes and warms that
         ask are rare, and one sent unpinned costs a prefix, not a turn."""
-        pool = local_catalog.pool_of(served_model)
+        pool = local_catalog.slot_pool_of(served_model)
         if pool is None or self._slot_picker is None:
             return None
         try:
@@ -683,6 +707,7 @@ class LocalGatewayClient:
         slot = await self.slot_for(served_model, role)
         if slot is not None:
             body["id_slot"] = slot
+        await pin_audit.check(served_model, payload=body)
 
     async def slots(self, served_model: str) -> list[dict[str, object]]:
         """llama-server's `/slots` for one RESIDENT model — per-slot state, and on a
@@ -747,6 +772,7 @@ class LocalGatewayClient:
         --slot-save-path. The response's `n_saved` is the caller's verification hook —
         `jbrain.llm.kv_prefix` refuses to keep a file whose count does not exactly match
         the prime it believes it captured (the v1 failure was trusting this blindly)."""
+        _require_slot_engine(served_model, "save")
         body = await self._upstream_post(
             served_model, "slots-save", f"/slots/{slot_id}?action=save", {"filename": filename}
         )
@@ -755,6 +781,7 @@ class LocalGatewayClient:
     async def restore_slot(self, served_model: str, slot_id: int, filename: str) -> dict:
         """Restore a saved KV state into one slot; `n_restored` verifies it. ~2 s for the
         ~2 GiB jerv prefix off NVMe, against the ~60 s prefill it replaces."""
+        _require_slot_engine(served_model, "restore")
         body = await self._upstream_post(
             served_model,
             "slots-restore",
@@ -768,7 +795,9 @@ class LocalGatewayClient:
         own order (jbrain.llm.kv_pool_guard). False when the server cannot erase at all —
         llama-server answers 501 unless it was started with `--slot-save-path`, even though
         an erase writes nothing there."""
+        _require_slot_engine(served_model, "erase")
         await self._require_resident(served_model, "slots-erase")
+        await pin_audit.check(served_model, path=f"/slots/{slot_id}?action=erase")
         try:
             async with httpx.AsyncClient(
                 timeout=max(self._timeout, 180.0), transport=self._transport
@@ -794,6 +823,7 @@ class LocalGatewayClient:
         on some role's prefix."""
         if not isinstance(body.get("id_slot"), int):
             raise LocalGatewayError("a probe completion must name its id_slot")
+        _require_slot_engine(served_model, "probe")
         got = await self._upstream_post(
             served_model, "completion", "/completion", body, read_timeout_s=read_timeout_s
         )
@@ -809,6 +839,7 @@ class LocalGatewayClient:
         read_timeout_s: float | None = None,
     ) -> object:
         await self._require_resident(served_model, what)
+        await pin_audit.check(served_model, payload=payload, path=path)
         try:
             async with httpx.AsyncClient(
                 timeout=read_timeout_s or max(self._timeout, 180.0), transport=self._transport
@@ -991,13 +1022,22 @@ class LocalGatewayClient:
         if not self._models_dir:
             return False
         models_dir = self._models_dir
+        in_use = local_catalog.linked_bases(
+            m.id for m in local_catalog.CATALOG if m.served_model in resident
+        )
         stale = [m.id for m in local_catalog.CATALOG if m.served_model not in resident]
 
         def _drop() -> float:
             total = 0.0
             for model_id in stale:
+                # A base a resident entry serves from keeps its engram (read every token).
+                weights = (
+                    local_weights.drop_base_page_cache_keeping_engram
+                    if model_id in in_use
+                    else local_weights.drop_weights_page_cache
+                )
                 for got in (
-                    local_weights.drop_weights_page_cache(models_dir, model_id),
+                    weights(models_dir, model_id),
                     local_weights.drop_kvslot_page_cache(models_dir, model_id),
                 ):
                     total += got or 0.0
@@ -1079,7 +1119,7 @@ class LocalGatewayClient:
         `default_slots`. Best-effort: a settings read that fails must not block a load, so it
         degrades to the catalog shape rather than raising, and the watchdog still covers the
         difference."""
-        window, slots = model.context_window, model.default_slots
+        window, slots = model.default_window, model.default_slots
         try:
             if self._windows_loader is not None:
                 window = (await self._windows_loader()).get(model.id, window)
@@ -1255,6 +1295,13 @@ class LocalGatewayClient:
         weights, the device-memory guard around it, and the inference warm-up."""
         load_timeout = max(self._timeout, 120.0)
         model = local_catalog.get_by_served(served_model)
+        # Gufo's `/health` answers once the process is alive, before it has loaded; `/ready` is
+        # its loaded signal, and llama-swap's own wait on it is long enough for a cold first
+        # start that hashes every weight file, so this wait must not give up first.
+        ready_path = "/health"
+        if model is not None and model.engine == engines.GUFO:
+            ready_path = "/ready"
+            load_timeout = max(load_timeout, llama_swap_config.GUFO_HEALTH_CHECK_TIMEOUT_S + 60.0)
         projected_gb = 0.0
         window, slots = 0, 1
         if model:
@@ -1282,7 +1329,7 @@ class LocalGatewayClient:
                 async with httpx.AsyncClient(
                     timeout=load_timeout, transport=self._transport
                 ) as client:
-                    resp = await client.get(f"{self._root}/upstream/{served_model}/health")
+                    resp = await client.get(f"{self._root}/upstream/{served_model}{ready_path}")
                     resp.raise_for_status()
             except httpx.HTTPError as exc:
                 raise LocalGatewayError(str(exc)) from exc
@@ -1788,8 +1835,12 @@ class LocalGatewayClient:
             for served in self._seen_resident | self._loading
             if (m := local_catalog.get_by_served(served)) is not None
         }
+        in_use = local_catalog.linked_bases(serving) - serving
         for model_id in wanted:
-            if model_id in mapped:
+            if model_id in in_use:
+                got = local_weights.drop_base_page_cache_keeping_engram(self._models_dir, model_id)
+                log.info("local_gateway.page_cache_dropped_keeping_engram", model=model_id)
+            elif model_id in mapped:
                 got = local_weights.drop_weights_page_cache_except_mapped(
                     self._models_dir, model_id
                 )
@@ -1996,3 +2047,10 @@ def _parse_running_states(payload: object) -> dict[str, str]:
                     )
                     out[name] = state
     return out
+
+
+def _require_slot_engine(served_model: str, action: str) -> None:
+    # The backstop under every caller's own pins_slots gate: Gufo has no slot API, and a slot
+    # action that reached it would 404 at best and land on another session's state at worst.
+    if not local_catalog.pins_slots(served_model):
+        raise LocalGatewayError(f"{served_model} has no slots to {action}")

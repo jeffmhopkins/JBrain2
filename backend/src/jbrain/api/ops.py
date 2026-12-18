@@ -678,6 +678,9 @@ async def _read_load_in_flight(request: Request) -> dict[str, object] | None:
         # (`llm.prefill.PrefillRate`) — the top bar's prefill trace. Null until it has moved
         # twice, and through a load's weights read, which is not a prefill.
         "tps": row.get("prefill_tps"),
+        # Whose prefill it is ("chat:<uuid>", "task:<uuid>", or empty): the newest open row is
+        # the box's, not the chat's, and a chat filters out another run's reading by this.
+        "ref": row.get("ref") or None,
     }
 
 
@@ -1007,11 +1010,14 @@ class VitalsSampleOut(BaseModel):
     # The box-wide prefill speed that second, tokens/sec; null while nothing reads a prompt,
     # and on the host history's downsampled points, which do not keep it.
     prefill: float | None = None
+    # Each writing model's decode speed that second, the mean over its streams; null while
+    # nothing writes, and on the downsampled points.
+    decode: dict[str, float] | None = None
 
 
 class VitalsHistoryOut(BaseModel):
     samples: list[VitalsSampleOut]
-    # How far apart the samples are: 1 from the ring, 30 or more from the host history.
+    # How far apart the samples are: 1 from the ring, 5 or more from the host history.
     step_seconds: int = 1
 
 
@@ -1027,8 +1033,9 @@ async def vitals_history(
 ) -> VitalsHistoryOut:
     """The GPU load already recorded, so the graph opens with a past instead of filling from
     empty after a reload. Up to the ring's span (an hour) it is every one-second sample
-    (vitals_ring); past it, the host history Ops already keeps (30-second samples, hourly
-    beyond two days), downsampled to a few hundred points with each point's peak kept."""
+    (vitals_ring); past it, the host history Ops already keeps (5-second samples, one-minute
+    buckets past two days, hourly past thirty), downsampled to a few hundred points with each
+    point's peak kept."""
     ring = cast(VitalsRing, request.app.state.vitals_ring)
     window = max(1, min(seconds, _MAX_GRAPH_SECONDS))
     if window <= RING_SAMPLES:
@@ -1126,6 +1133,8 @@ class ModelCallGroupOut(BaseModel):
     who: str
     label: str
     model: str
+    # Who set the work going when it was not the owner's own app ("debug token"), else empty.
+    via: str
     # On the box (it is on the GPU trace) or a cloud model (it is not).
     local: bool
     calls: int
@@ -1164,12 +1173,17 @@ class ModelCallOut(BaseModel):
     ref: str
     # Why it ran, in the owner's words ("Narrating turn 14 of The Sunken Keep").
     purpose: str
+    # Who set it going when it was not the owner's own app ("debug token"), else empty.
+    via: str
     # What the server reported; null when it reported nothing (yet).
     input_tokens: int | None
     cached_tokens: int | None
     output_tokens: int | None
     # A running call's output so far, estimated from what has streamed; null once settled.
     live_tokens: int | None
+    # The newest of what a running call is writing (its answer, its thinking, a tool call's
+    # arguments), up to a line's worth; null once it settles.
+    live_text: str | None = None
     # When the model started answering; everything before was reading the prompt.
     first_token_ms: int | None
     # Prompt tokens read (not served from cache) and answer tokens written, per second.
@@ -1417,7 +1431,7 @@ async def metrics_history(
     request: Request, principal: PrincipalDep, range: str = "24h"
 ) -> dict[str, object]:
     """Downsampled host-metrics time series for the Ops graph (owner-only,
-    RLS-scoped). `range` selects the window; the resolution (raw vs hourly rollup)
+    RLS-scoped). `range` selects the window; the resolution (raw, minute or hourly rollup)
     and bucket width are chosen server-side so the payload stays small."""
     window = _HISTORY_RANGES.get(range)
     if window is None:

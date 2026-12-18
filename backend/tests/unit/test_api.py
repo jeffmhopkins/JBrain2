@@ -350,7 +350,10 @@ async def test_ops_vitals_stream_asks_only_for_samples_the_client_lacks(
     frames = [frame async for frame in ops.vitals_frames(_stops_after(2), frame)]
 
     assert asked == [None, 1_001_000], "the second tick did not resume from the first"
-    assert b'"samples": [{"at_ms": 1001000, "gpu": 20.0, "prefill": null}]' in frames[0]
+    assert (
+        b'"samples": [{"at_ms": 1001000, "gpu": 20.0, "prefill": null, "decode": null}]'
+        in frames[0]
+    )
     # Nothing new: the frame still ticks (it is the liveness signal) but repeats no sample.
     assert b'"samples": []' in frames[1]
 
@@ -538,6 +541,7 @@ async def test_the_load_probe_answers_repeat_readers_from_one_read(
         # different line — only a prefill names what it is reading.
         "reading": None,
         "tps": None,
+        "ref": None,
     }
     assert len(reads) == 1
 
@@ -559,6 +563,7 @@ async def test_a_prefill_carries_what_it_is_reading(monkeypatch: pytest.MonkeyPa
             "kind": "prefill",
             "detail": "what web_fetch returned",
             "prefill_tps": 640.0,
+            "ref": "chat:8c3ff79e-0dbd-44ec-a5b0-274257fe87a0",
         },
     )
 
@@ -570,6 +575,8 @@ async def test_a_prefill_carries_what_it_is_reading(monkeypatch: pytest.MonkeyPa
         "reading": "what web_fetch returned",
         # The speed rides the same row too: the top bar's prefill trace.
         "tps": 640.0,
+        # Whose wait it is, so only that chat's status line shows it.
+        "ref": "chat:8c3ff79e-0dbd-44ec-a5b0-274257fe87a0",
     }
 
 
@@ -615,6 +622,7 @@ async def test_a_load_with_no_measurement_still_reports_itself(
         "kind": "model_load",
         "reading": None,
         "tps": None,
+        "ref": None,
     }
 
 
@@ -664,7 +672,9 @@ def test_ops_vitals_frame_stamps_each_sample() -> None:
     frame = ops._vitals_frame(_request_with_ring(ring), None)
 
     assert frame["gpu_busy_percent"] == 44.0
-    assert frame["samples"] == [{"at_ms": int(at * 1000), "gpu": 44.0, "prefill": None}]
+    assert frame["samples"] == [
+        {"at_ms": int(at * 1000), "gpu": 44.0, "prefill": None, "decode": None}
+    ]
 
 
 def test_ops_vitals_frame_survives_a_box_with_no_sampler() -> None:

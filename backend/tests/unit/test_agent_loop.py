@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import hashlib
 import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
@@ -67,11 +68,13 @@ from jbrain.llm import (
     LlmTurn,
     LlmUsage,
     LlmVideo,
+    TextChunk,
     ToolCall,
     ToolCallChunk,
     ToolResultMessage,
     UserMessage,
 )
+from jbrain.llm.errors import LlmToolArgumentsError
 from jbrain.llm.slot_roles import SlotRole, video_tokens_charge
 from jbrain.models.note_conversation import state_for_stop
 
@@ -2660,6 +2663,41 @@ async def test_replayed_thinking_is_not_billed_against_the_cost_guardrail(
     assert result.text == "the answer"
 
 
+async def test_a_cached_prompt_is_not_billed_against_the_cost_guardrail() -> None:
+    # A long chat re-sends ~150k tokens a round, nearly all from the server's cache. Billing
+    # them ended the pig-mud video turn on `budget` right after its render; only the fresh
+    # read and the written tokens count.
+    turns = [
+        LlmTurn(
+            "",
+            (ToolCall(f"c{i}", "search", {"q": str(i)}),),
+            "tool_use",
+            LlmUsage(150_000 + i, 50, cached_tokens=149_000),
+        )
+        for i in range(3)
+    ] + [LlmTurn("the answer", (), "end_turn", LlmUsage(150_500, 50, cached_tokens=150_000))]
+    router, _ = stream_router_local(turns)
+    result = await AgentLoop(
+        router,
+        registry_with(make_tool("search", search)),
+        guardrails=Guardrails(max_cost_tokens=10_000),
+    ).run(session=OWNER, scopes=("general",), conversation=[UserMessage(text="q")])
+    assert result.stop_reason == "end_turn"
+    assert result.text == "the answer"
+
+
+async def test_fresh_prompt_reads_still_spend_the_cost_guardrail() -> None:
+    # The backstop still bites on what the server really reads: an uncached round is billed.
+    step = LlmTurn("", (ToolCall("c1", "search", {"q": "x"}),), "tool_use", LlmUsage(6_000, 10))
+    router, _ = stream_router_local([step, step, LlmTurn("never", (), "end_turn", LlmUsage(1, 1))])
+    result = await AgentLoop(
+        router,
+        registry_with(make_tool("search", search)),
+        guardrails=Guardrails(max_cost_tokens=10_000),
+    ).run(session=OWNER, scopes=("general",), conversation=[UserMessage(text="q")])
+    assert result.stop_reason == "budget"
+
+
 async def test_a_budget_warning_does_not_stop_the_earlier_steps_replaying() -> None:
     # The warning is a user message, but every step keeps its thinking on the wire
     # (`preserve_thinking=true`): dropping it behind a user message is what re-rendered history
@@ -3030,6 +3068,84 @@ async def test_a_streamed_chat_step_asks_to_fill_its_slot() -> None:
     router.converse_stream = spy  # type: ignore[method-assign]
     await collect(AgentLoop(router, registry_with()))
     assert seen == [True]
+
+
+class _CutArgsClient(FakeLlmClient):
+    """Streams the first `cuts` rounds as a tool call whose arguments never finish, raising as
+    the openai-compatible adapter does when the output cap lands inside them."""
+
+    def __init__(self, cuts: int, **kw: Any) -> None:
+        super().__init__(**kw)
+        self._cuts = cuts
+
+    async def converse_stream(self, **kw: Any) -> AsyncIterator[Any]:  # type: ignore[override]
+        if len(self.stream_calls) < self._cuts:
+            self.stream_calls.append(dict(kw))
+            yield TextChunk(text="writing it")
+            yield ToolCallChunk(index=0, name="run_python", text='{"code": "print(')
+            raise LlmToolArgumentsError("local: streamed tool_call arguments were not JSON")
+        async for part in super().converse_stream(**kw):
+            yield part
+
+
+def _cut_router(cuts: int, turns: list[LlmTurn]) -> tuple[LlmRouter, _CutArgsClient]:
+    fake = _CutArgsClient(cuts, turns=turns)
+    return LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")}), fake
+
+
+async def test_a_round_cut_off_inside_a_tool_call_is_retried_with_a_note() -> None:
+    """Owner, 2026-12-17: a plan step's 35 minutes of work failed on one tool call the output
+    cap cut off mid-arguments. The round is tried again, told to write in smaller pieces."""
+    router, fake = _cut_router(1, [LlmTurn("made it", (), "end_turn", LlmUsage(10, 3))])
+    steps: list[tuple[str, bool, int]] = []
+
+    class Recorder:
+        async def step(self, *, idx: int, kind: str, name: str, ok: bool, cost_tokens: int) -> None:
+            steps.append((kind, ok, cost_tokens))
+
+    events = await collect(AgentLoop(router, registry_with(), recorder=Recorder()))
+    assert LoopStoppedEvent(retrying=True, cause="cut_off") in events
+    assert ReasoningReclassify(text="writing it") in events
+    assert DoneEvent(stop_reason="end_turn") in events
+    nudge = fake.stream_calls[1]["messages"][-1]
+    assert isinstance(nudge, UserMessage) and "smaller calls" in nudge.text
+    assert fake.stream_calls[1]["messages"][:-1] == fake.stream_calls[0]["messages"]
+    # What the cut round wrote is charged (~4 chars a token), though its usage never arrived.
+    assert steps[0] == ("model", False, len('writing it{"code": "print(') // 4)
+    acc = TranscriptAccumulator()
+    for e in events:
+        acc.feed(e)
+    assert acc.answer_text == "made it"
+
+
+async def test_a_second_cut_off_round_ends_the_turn_with_the_error() -> None:
+    router, fake = _cut_router(2, [])
+    events: list[ChatEvent] = []
+    with pytest.raises(LlmToolArgumentsError):
+        async for e in AgentLoop(router, registry_with()).run_stream(
+            session=OWNER, scopes=("general",), conversation=[UserMessage(text="go")]
+        ):
+            events.append(e)
+    assert [e for e in events if isinstance(e, LoopStoppedEvent)] == [
+        LoopStoppedEvent(retrying=True, cause="cut_off"),
+        LoopStoppedEvent(retrying=False, cause="cut_off"),
+    ]
+    assert len(fake.stream_calls) == 2
+
+
+async def test_a_watched_background_turn_asks_for_the_chats_room() -> None:
+    router, _ = stream_router_with([LlmTurn("done", (), "end_turn", LlmUsage(1, 1))])
+    seen: list[object] = []
+    original = router.converse_stream
+
+    def spy(task: str, **kw: Any) -> Any:
+        seen.append(kw.get("owner_watching"))
+        return original(task, **kw)
+
+    router.converse_stream = spy  # type: ignore[method-assign]
+    await collect(AgentLoop(router, registry_with(), owner_watching=True))
+    await collect(AgentLoop(router, registry_with()))
+    assert seen == [True, False]
 
 
 def test_tool_argument_slices_are_batched_per_call() -> None:

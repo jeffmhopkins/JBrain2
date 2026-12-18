@@ -65,3 +65,38 @@ def test_the_flash_next_dockerfile_builds_the_patch_by_default() -> None:
     text = (_REPO / "deploy" / "Dockerfile.flash-next").read_text()
     assert "ARG PATCH_RESTORE_CHECKPOINT=1" in text
     assert "/apply-llama-patches.sh /llama" in text
+
+
+def test_gufo_is_an_alternative_engine_like_flash_next() -> None:
+    """Profile-gated, its own image and config, and reached at the one `local-llm` alias every
+    client already uses (GUFO_ENGINE_PLAN G2)."""
+    svc = _services()["gufo"]
+    assert svc["profiles"] == ["gufo"]
+    assert svc["build"]["dockerfile"] == "deploy/Dockerfile.gufo"
+    assert svc["image"] == "jbrain2-gufo:local"
+    command = svc["command"]
+    assert command[command.index("--config") + 1] == "/models/" + engine.CONFIG_FILE[engine.GUFO]
+    assert svc["networks"]["internal"]["aliases"] == ["local-llm"]
+    assert svc["restart"] == "unless-stopped"
+
+
+def test_gufo_gets_rocm_access_and_nothing_more() -> None:
+    svc = _services()["gufo"]
+    assert sorted(svc["devices"]) == ["/dev/dri:/dev/dri", "/dev/kfd:/dev/kfd"]
+    assert svc["ulimits"] == {"memlock": -1}
+    assert svc["cap_drop"] == ["ALL"]
+    assert "no-new-privileges:true" in svc["security_opt"]
+    assert "privileged" not in svc and "ports" not in svc
+    assert svc["group_add"] == _services()["local-llm"]["group_add"]
+
+
+def test_gufo_mounts_the_weights_read_only_and_its_cache_home() -> None:
+    vols = _services()["gufo"]["volumes"]
+    assert "./local-models:/models:ro" in vols
+    assert not any(".kvslots" in v for v in vols), "Gufo saves no slots"
+    assert "gufo_cache:/home/gufo/.cache" in vols
+    svc = _services()["gufo"]
+    assert svc["read_only"] is True
+    assert any(t.startswith("/tmp:") for t in svc["tmpfs"])
+    assert any(t.startswith("/home/gufo:") and "uid=10001" in t for t in svc["tmpfs"])
+    assert "gufo_cache" in yaml.safe_load(_COMPOSE.read_text())["volumes"]

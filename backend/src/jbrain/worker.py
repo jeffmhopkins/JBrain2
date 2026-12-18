@@ -19,6 +19,8 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from jbrain import box_events, model_calls, ops_metrics, queue
+from jbrain.agent.session import AgentSessionRepo
+from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.analysis import purge
 from jbrain.analysis.consolidation import Consolidator
 from jbrain.analysis.converse import NOTE_CONVERSE_SPEC, note_converse_handler
@@ -74,6 +76,10 @@ from jbrain.schema import get_registry
 from jbrain.sdr import aprslog
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import FsBlobStore
+from jbrain.toolreview.nightly import REPORT_SPEC as TOOL_REVIEW_REPORT_SPEC
+from jbrain.toolreview.nightly import REVIEW_SPEC as TOOL_REVIEW_SPEC
+from jbrain.toolreview.nightly import ToolReviewRunner, load_tool_docs, tool_review_handlers
+from jbrain.toolreview.repo import ToolReviewRepo
 from jbrain.transcribe import WhisperCppClient
 from jbrain.usage import SqlUsageRecorder, TokenScope
 from jbrain.vision import RapidOcrClient
@@ -94,9 +100,12 @@ log = structlog.get_logger()
 
 POLL_SECONDS = 2.0
 HEARTBEAT_SECONDS = 60
-# Host-metrics sampling cadence (the owner's 30s choice) and the slower rollup +
-# retention pass. Both ride the existing loop, like the scheduler tick.
-METRICS_SAMPLE_SECONDS = 30
+# Host-metrics sampling cadence, on its own task: every 5 s, bucketed out by the rollups
+# (owner, 2026-12-16: "log faster, and then slowly bucket that out"). Container memory, the
+# slow part of a reading, rides every sixth, so it keeps its old 30 s pace. The rollup and
+# retention pass is slower and rides the job loop like the scheduler tick.
+METRICS_SAMPLE_SECONDS = 5
+METRICS_CONTAINERS_EVERY = 6
 METRICS_MAINTENANCE_SECONDS = 300
 
 # What Box vitals lists a job's model calls under: the kind of work in the owner's words, and
@@ -118,6 +127,8 @@ _JOB_ABOUT: dict[str, tuple[str, str]] = {
     "wiki_reindex": ("Wiki", "Reindexing the wiki"),
     "wiki_prune": ("Wiki", "Pruning the wiki"),
     "wiki_lint": ("Wiki", "Checking the wiki's health"),
+    "review_tool_use": ("Tool-use review", "Reviewing a conversation's tool calls"),
+    "write_tool_review_report": ("Tool-use review", "Writing the weekly tool-use report"),
 }
 
 
@@ -428,24 +439,49 @@ async def _sample_metrics_safely(
     client: httpx.AsyncClient,
     token: str,
     tracker: ops_metrics.RateTracker,
+    *,
+    containers: bool = True,
 ) -> None:
     """Store one host-metrics sample, swallowing any error so a supervisor blip
     (or a transient DB error) never disturbs the job loop — like the scheduler tick.
     The `tracker` (one per worker) turns the supervisor's cumulative byte counters
     into the network/disk throughput rates the sample stores."""
     try:
-        await ops_metrics.sample_once(maker, queue.SYSTEM_CTX, client, token, tracker=tracker)
+        await ops_metrics.sample_once(
+            maker, queue.SYSTEM_CTX, client, token, tracker=tracker, containers=containers
+        )
     except Exception as exc:  # noqa: BLE001 - a missed sample must not kill the worker
         log.warning("worker.metrics_sample_error", error=repr(exc))
 
 
+# Captured at import, so the sampler keeps its own clock whatever a test does to the loop's.
+_sampler_sleep = asyncio.sleep
+
+
+async def _sample_metrics_forever(
+    maker: async_sessionmaker[AsyncSession], client: httpx.AsyncClient, token: str
+) -> None:
+    """Sample the host every `METRICS_SAMPLE_SECONDS`, on a task of its own.
+
+    It used to ride the job loop, which samples only between jobs: a three-minute tool-use
+    review left one reading per job, and the 6h graph drew the busiest stretch of the
+    night as thin bars with gaps between them (owner, 2026-12-16)."""
+    tracker = ops_metrics.RateTracker()
+    n = 0
+    while True:
+        containers = n % METRICS_CONTAINERS_EVERY == 0
+        await _sample_metrics_safely(maker, client, token, tracker, containers=containers)
+        n += 1
+        await _sampler_sleep(METRICS_SAMPLE_SECONDS)
+
+
 async def _maintain_metrics_safely(maker: async_sessionmaker[AsyncSession], *, boot: bool) -> None:
-    """Refresh the hourly rollup and prune past-retention rows — the host-metrics
+    """Refresh the minute and hourly rollups and prune past-retention rows — the host-metrics
     tables, and the box-event narration the vitals surface reads (kept a day). The boot
-    pass rolls up the full raw-retention window in case the worker was down for a while;
+    pass rolls up all but the oldest hour of raw retention in case the worker was down for a while;
     steady-state passes only refresh the trailing few hours."""
     try:
-        window = ops_metrics.RAW_RETENTION if boot else ops_metrics.ROLLUP_WINDOW
+        window = ops_metrics.BOOT_ROLLUP_WINDOW if boot else ops_metrics.ROLLUP_WINDOW
         await ops_metrics.rollup(maker, queue.SYSTEM_CTX, window=window)
         await ops_metrics.prune(maker, queue.SYSTEM_CTX)
         await box_events.prune(maker, queue.SYSTEM_CTX)
@@ -501,19 +537,51 @@ async def run_loop(
     supervisor_token: str = "",
     reservations: ReservationLedger | None = None,
 ) -> None:
+    # The run-log writer the dispatcher uses when LIVE: one pipeline run per
+    # dispatched event (§8). Built once off the same maker (owner-scoped writes).
+    run_log = PipelineRunLog(maker)
+    # The host-metrics sampler runs beside the loop, never inside it: a job holds the loop for
+    # as long as it runs, and the sampler must not wait for it.
+    sampler = (
+        asyncio.create_task(_sample_metrics_forever(maker, supervisor_client, supervisor_token))
+        if supervisor_client is not None
+        else None
+    )
+    try:
+        await _run_jobs(
+            maker,
+            handlers,
+            registry,
+            settings,
+            preconditions=preconditions,
+            supervisor_client=supervisor_client,
+            reservations=reservations,
+            run_log=run_log,
+        )
+    finally:
+        if sampler is not None:
+            sampler.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sampler
+
+
+async def _run_jobs(
+    maker: async_sessionmaker[AsyncSession],
+    handlers: dict[str, Handler],
+    registry: ActionRegistry | None,
+    settings: SqlSettingsStore | None,
+    *,
+    preconditions: Mapping[str, Precondition] | None,
+    supervisor_client: httpx.AsyncClient | None,
+    reservations: ReservationLedger | None,
+    run_log: PipelineRunLog,
+) -> None:
     backfilled = False
     last_heartbeat = 0.0
     last_tick = 0.0
     last_dispatch = 0.0
-    last_sample = 0.0
     last_maintenance = 0.0
     metrics_booted = False
-    # One tracker for the loop's lifetime: it remembers the previous sample's byte
-    # counters so each sample can store a network/disk throughput rate.
-    rate_tracker = ops_metrics.RateTracker()
-    # The run-log writer the dispatcher uses when LIVE: one pipeline run per
-    # dispatched event (§8). Built once off the same maker (owner-scoped writes).
-    run_log = PipelineRunLog(maker)
     while True:
         now = time.monotonic()
         if now - last_heartbeat >= HEARTBEAT_SECONDS:
@@ -558,12 +626,6 @@ async def run_loop(
         ):
             await dispatcher.run_tick_safely(maker, registry, settings=settings, run_log=run_log)
             last_dispatch = now
-        # Host-metrics telemetry rides the same loop (the worker is the singleton
-        # background process, the right home for a periodic sampler). Gated on a
-        # configured supervisor; both ticks are fault-swallowed like the others.
-        if supervisor_client is not None and now - last_sample >= METRICS_SAMPLE_SECONDS:
-            await _sample_metrics_safely(maker, supervisor_client, supervisor_token, rate_tracker)
-            last_sample = now
         if now - last_maintenance >= METRICS_MAINTENANCE_SECONDS:
             if supervisor_client is not None:
                 await _maintain_metrics_safely(maker, boot=not metrics_booted)
@@ -1061,6 +1123,21 @@ async def run() -> None:
             router=router,
             settings=worker_settings_store,
         ),
+        # The tool-use review (docs/reference/TOOL_USE_REVIEW.md): a local-model read of every
+        # agent conversation for tool-calling mistakes, and the weekly report it writes into a
+        # chat. In-code only (not in the app.actions seed); migration 0318 seeds the nightly
+        # schedule and the report's manual trigger.
+        **tool_review_handlers(
+            ToolReviewRunner(
+                maker=maker,
+                router=router,
+                repo=ToolReviewRepo(maker),
+                settings_store=worker_settings_store,
+                sessions=AgentSessionRepo(maker),
+                transcript=AgentTranscript(maker),
+                docs=load_tool_docs(),
+            )
+        ),
     }
     # Build the dispatch table from the action registry (W0.1): an action without
     # a handler — or a handler with no registered action — fails the worker LOUDLY
@@ -1095,6 +1172,8 @@ async def run() -> None:
             EMR_PARSE_SPEC,
             GRAPH_REBUILD_SPEC,
             NOTE_CONVERSE_SPEC,
+            TOOL_REVIEW_SPEC,
+            TOOL_REVIEW_REPORT_SPEC,
         )
     )
     handlers = registry.dispatch_table(impls)

@@ -2,6 +2,7 @@
 // transcript, for the indicator above the composer. Pure so it's unit-testable;
 // the view (AgentStatusLine in FullBrainSurface) just renders the result.
 
+import type { ModelLoad } from "../api/client";
 import type { DraftCall, TranscriptMessage } from "./transcript";
 
 export type AgentStatusKind =
@@ -215,6 +216,20 @@ export function modelLoadStatus(
   return what === "prefill"
     ? { kind: "loading", label: "Reading", emphasis: reading || "your prompt", percent, sinceMs }
     : { kind: "loading", label: "Loading", emphasis: model, percent, sinceMs };
+}
+
+/** The box's load as this chat should see it. A model load is the whole box's (nothing moves
+ * until the weights are in), but a prefill is one run's wait, and the box reports its newest
+ * from anywhere: a 05:00 scheduled task's "what gmail_search returned" once showed over the
+ * owner's open music-video chat. So a prefill shows only in the chat that owns it. An older
+ * box sends no owner, and its prefill shows as before. */
+export function loadForChat(
+  load: ModelLoad | null | undefined,
+  sessionId: string | undefined,
+): ModelLoad | null {
+  if (!load) return null;
+  if (load.kind !== "prefill" || load.ref === undefined) return load;
+  return sessionId !== undefined && load.ref === `chat:${sessionId}` ? load : null;
 }
 
 /** Whether the live turn compacted its chat and has not yet produced anything — so a prefill

@@ -109,3 +109,26 @@ async def test_load_serves_the_assistant_turns_run_stop_reason(
     )
     turns = await transcript.load(owner, chat.id)
     assert [(t.role, t.stop_reason) for t in turns] == [("user", None), ("assistant", "repetition")]
+
+
+async def test_load_serves_a_plan_steps_continuation_and_none_elsewhere(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner(maker)
+    chat = await AgentSessionRepo(maker).create(
+        owner, domain_scopes=["general"], title="t", agent="jerv"
+    )
+    transcript = AgentTranscript(maker)
+    await transcript.record_exchange(
+        owner, session_id=chat.id, run_id=None, user_text="go", assistant_text="a1", tools=[]
+    )
+    await transcript.record_answer(
+        owner,
+        session_id=chat.id,
+        run_id=None,
+        assistant_text="a2",
+        tools=[],
+        continuation={"step": 5, "of": 9},
+    )
+    turns = await transcript.load(owner, chat.id)
+    assert [t.continuation for t in turns] == [None, None, {"step": 5, "of": 9}]

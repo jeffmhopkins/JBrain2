@@ -31,7 +31,7 @@ import contextlib
 import re
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -120,6 +120,35 @@ _DURATION = (
 )
 
 
+# An element listing pictures by asset name, `data-shots="p1.png p2.png"`, filled with one
+# full-frame shot per name at build time, so a slideshow is one line in the page, not a
+# hand-copied block per picture.
+_SHOTS = re.compile(
+    r"""(<[A-Za-z][\w-]*\b[^>]*?\sdata-shots\s*=\s*(["'])(.*?)\2[^>]*>)""", re.DOTALL
+)
+_SHOT = (
+    '<div class="jbfx-shot" style="position:absolute;inset:0;overflow:hidden">'
+    '<img src="assets/{name}"{depth} alt="" style="width:100%;height:100%;object-fit:cover;'
+    'display:block"></div>'
+)
+
+# A picture marked data-depth gets a depth map made at build time (JBFX.depthParallax reads it).
+# Each map costs the OCR sidecar ~0.3-1 s of CPU, so a page gets at most this many.
+DepthFn = Callable[[bytes], Awaitable[bytes]]
+MAX_DEPTH_MAPS = 12
+# Under their own folder: a manifest name cannot hold a slash, so no asset can collide.
+DEPTH_DIR = "assets/_depth/"
+# A map is a few seconds of CPU at most; past this the sidecar is stuck, and the render waiting
+# on it holds the renderer, so the rest of the page plays flat instead.
+DEPTH_DEADLINE_S = 90.0
+# The sidecar decodes the whole picture before shrinking it, so a huge one could exhaust it.
+MAX_DEPTH_BYTES = 25 * 1024 * 1024
+_IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+_QUOTED = re.compile(r""""[^"]*"|'[^']*'""")
+_ATTR = re.compile(r"""\s([\w:.-]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?""")
+_BODY_END = re.compile(r"</body\s*>", re.IGNORECASE)
+
+
 class VideoProjectError(ValueError):
     """The page or its assets cannot make a project. The message is fit for Jerv or the card."""
 
@@ -162,6 +191,103 @@ def follow_limit_for(html: str) -> float:
             break
     seconds = min(seconds, SIDECAR_MAX_VIDEO_S)
     return SIDECAR_BASE_S + SIDECAR_S_PER_VIDEO_S * seconds + FOLLOW_MARGIN_S
+
+
+def expand_shots(html: str, manifest: dict[str, Any] | None) -> str:
+    """`html` with every data-shots list filled with its pictures, each name checked against
+    the manifest's pictures so a typo fails the check rather than rendering a blank shot."""
+    pictures = {
+        str(p.get("name")) for p in (manifest or {}).get("pictures") or [] if isinstance(p, dict)
+    }
+
+    def fill(match: re.Match[str]) -> str:
+        names = match.group(3).split()
+        if not names:
+            raise VideoProjectError("a data-shots list names no pictures")
+        unknown = [n for n in names if n not in pictures]
+        if unknown:
+            raise VideoProjectError(
+                "data-shots names " + ", ".join(unknown[:3]) + ", which is not one of the"
+                " video's pictures (use the names video_assets lists, like p1.png)"
+            )
+        depth = " data-depth" if "data-depth" in _attrs(match.group(1)) else ""
+        return match.group(1) + "".join(_SHOT.format(name=n, depth=depth) for n in names)
+
+    out, n = _SHOTS.subn(fill, html)
+    if n < html.count("data-shots"):
+        raise VideoProjectError(
+            'a data-shots list must be written data-shots="p1.png p2.png", in quotes, on the'
+            " element that holds the shots"
+        )
+    return out
+
+
+def _attrs(tag: str) -> dict[str, tuple[int, int, str]]:
+    """A tag's attributes: lower-cased name -> (start, end, unquoted value). Read from a copy
+    with every quoted value blanked, so text inside one (an alt saying "data-depth") is never
+    taken for an attribute; the values come from the tag itself."""
+    blank = _QUOTED.sub(lambda m: m.group(0)[0] + " " * (len(m.group(0)) - 2) + m.group(0)[-1], tag)
+    head = re.match(r"<[\w-]*", blank)
+    start = head.end() if head else 0
+    found: dict[str, tuple[int, int, str]] = {}
+    for m in _ATTR.finditer(blank, start):
+        value = tag[m.start(2) : m.end(2)].strip("\"'") if m.group(2) else ""
+        found.setdefault(m.group(1).lower(), (m.start(), m.end(), value))
+    return found
+
+
+def _depth_picture(tag: str, pictures: set[str]) -> str | None:
+    attrs = _attrs(tag)
+    src = attrs.get("src", (0, 0, ""))[2]
+    name = src.removeprefix("assets/")
+    if "data-depth" in attrs and src.startswith("assets/") and name in pictures:
+        return name
+    return None
+
+
+async def add_depth(
+    html: str, files: dict[str, bytes], depth: DepthFn | None, pictures: set[str]
+) -> str:
+    """`html` with every picture marked data-depth pointed at a depth map added to `files`,
+    and the maps loaded hidden at the end of the page so the renderer waits for them. A
+    picture whose map could not be made keeps its bare mark, and the parallax plays it flat:
+    depth is a flourish, never a reason for a video to fail."""
+    wanted = [
+        name
+        for tag in _IMG_TAG.finditer(html)
+        if (name := _depth_picture(tag.group(0), pictures))
+        and len(files.get(f"assets/{name}", b"")) <= MAX_DEPTH_BYTES
+    ]
+    if not wanted or depth is None:
+        return html
+    maps: dict[str, str] = {}
+    try:
+        async with asyncio.timeout(DEPTH_DEADLINE_S):
+            for name in list(dict.fromkeys(wanted))[:MAX_DEPTH_MAPS]:
+                png = await depth(files[f"assets/{name}"])
+                path = f"{DEPTH_DIR}{name}.png"
+                files[path] = png
+                maps[name] = path
+    # One failure stops the rest: a sidecar that is down or stuck would fail each in turn,
+    # each a timeout long, with the renderer held all the while.
+    except Exception as exc:  # noqa: BLE001 - any failure leaves the pictures flat
+        log.info("video.depth_failed", made=len(maps), error=repr(exc))
+
+    def point(tag: re.Match[str]) -> str:
+        name = _depth_picture(tag.group(0), pictures)
+        if name not in maps:
+            return tag.group(0)
+        start, end, _ = _attrs(tag.group(0))["data-depth"]
+        return f'{tag.group(0)[:start]} data-depth="{maps[name]}"{tag.group(0)[end:]}'
+
+    html = _IMG_TAG.sub(point, html)
+    if not maps:
+        return html
+    hidden = "".join(
+        f'<img data-depth-map="{p}" src="{p}" alt="" style="display:none">' for p in maps.values()
+    )
+    end = _BODY_END.search(html)
+    return html[: end.start()] + hidden + html[end.start() :] if end else html + hidden
 
 
 def _helper() -> bytes:
@@ -240,6 +366,7 @@ async def check_project(
     """Everything `build_project` would refuse, found without reading an asset: the files the
     project takes from the BlobStore, each stat'd, with their total held under 1 GB."""
     _check_page(html)
+    expand_shots(html, manifest)
     manifest = manifest or {}
     parts: list[_Part] = []
     seen: set[str] = set()
@@ -267,9 +394,11 @@ async def build_project(
     *,
     jb_audio: bytes | None = None,
     jb_fx: bytes | None = None,
+    depth: DepthFn | None = None,
 ) -> dict[str, bytes]:
     """The project's files (path -> bytes), laid out as the v1 contract says. `jb_audio` and
-    `jb_fx` override the packaged helpers, for tests and for a build that ships them elsewhere."""
+    `jb_fx` override the packaged helpers, for tests and for a build that ships them elsewhere;
+    `depth` makes the depth maps for pictures marked data-depth (None leaves them flat)."""
     parts = await check_project(html, manifest, blobs)
     files: dict[str, bytes] = {}
     total = 0
@@ -283,7 +412,9 @@ async def build_project(
             raise VideoProjectError(f"{part.what} is over 100 MB")
         total += len(data)
         files[part.path] = data
-    html, _ = with_track(html, manifest)
+    html, _ = with_track(expand_shots(html, manifest), manifest)
+    pictures = {str(p.get("name")) for p in (manifest or {}).get("pictures") or []}
+    html = await add_depth(html, files, depth, pictures)
     if manifest and manifest.get("track"):
         files[JB_AUDIO_PATH] = jb_audio if jb_audio is not None else _helper()
         html = inject_audio_scripts(html)
@@ -348,6 +479,7 @@ class VideoRenderService:
         queue_wait_s: float = QUEUE_WAIT_S,
         follow_limit_s: float | None = None,
         jb_audio: bytes | None = None,
+        depth: DepthFn | None = None,
     ) -> None:
         self._maker = maker
         self._blobs = blobs
@@ -361,6 +493,8 @@ class VideoRenderService:
         # Overrides the per-page limit, for tests.
         self._follow_limit_s = follow_limit_s
         self._jb_audio = jb_audio
+        # Public so check_video's build makes the same maps the render will.
+        self.depth = depth
         # The sidecar renders one job at a time; holding this is holding the renderer.
         self._lock = asyncio.Lock()
         self._live: dict[uuid.UUID, _Live] = {}
@@ -623,7 +757,9 @@ class VideoRenderService:
         """The project, fetched now that this render holds the renderer, and how long to
         follow it."""
         html = await self._read_page(live.html_sha256)
-        files = await build_project(html, live.manifest, self._blobs, jb_audio=self._jb_audio)
+        files = await build_project(
+            html, live.manifest, self._blobs, jb_audio=self._jb_audio, depth=self.depth
+        )
         try:
             packed = await asyncio.to_thread(pack_project, files)
         except VideoRenderError as exc:

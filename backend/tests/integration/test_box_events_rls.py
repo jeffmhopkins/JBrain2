@@ -248,6 +248,7 @@ async def test_in_flight_prefers_the_newer_of_two_open_rows(wired: async_session
             "subject": "gpt-oss-120b",
             "detail": "",
             "source": "api",
+            "ref": "",
         },
     )
 
@@ -427,6 +428,27 @@ async def test_a_lazy_span_settles_when_its_work_ends_not_when_its_block_does(
         )
         # The rest of the turn runs on inside the block, and must not reopen it.
         assert await box_events.in_flight(wired, owner) is None
+
+
+async def test_a_prefill_names_whose_wait_it_is(wired: async_sessionmaker) -> None:
+    """At 05:01 on 2026-12-17 the owner's music-video chat read "Reading what gmail_search
+    returned": the newest open prefill was the 05:00 Email overview task's. The row carries
+    its run's ref so the chat can tell the two apart; a span that names none reads empty."""
+    owner = await _owner(wired)
+
+    ref = "task:53679f47-d906-442c-9fd2-0b029ca58d3e"
+    async with box_events.lazy_span(
+        box_events.PREFILL, "qwen4-35b-a3b-q8e", detail="what gmail_search returned", ref=ref
+    ) as (publish, _finish):
+        await publish(0.4)
+        row = await box_events.in_flight(wired, owner)
+        assert row is not None
+        assert row["ref"] == ref
+
+    async with box_events.span(box_events.MODEL_LOAD, "gpt-oss-120b"):
+        load = await box_events.in_flight(wired, owner)
+        assert load is not None
+        assert load["ref"] == ""
 
 
 async def test_a_lazy_span_that_is_never_published_to_writes_no_row(

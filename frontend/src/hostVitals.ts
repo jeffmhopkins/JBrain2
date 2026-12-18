@@ -83,6 +83,9 @@ export interface VitalsSample {
    *  kept in its one-second ring, so a seeded second carries it too. Optional because an
    *  older box sent it only on the live stream. */
   prefill?: number | null;
+  /** Decode speed in tokens/sec of each model writing that second, read off the engine's
+   *  slots and kept in the same ring; absent from an older box. */
+  decode?: Record<string, number> | null;
 }
 
 const history: VitalsSample[] = [];
@@ -141,6 +144,8 @@ interface BoxSample {
   /** The box-wide prefill speed that second, kept beside the reading by the box; absent
    *  from a box that does not keep it. */
   prefill?: number | null;
+  /** Each writing model's decode speed that second; absent from a box that does not keep it. */
+  decode?: Record<string, number> | null;
 }
 
 /** The samples in a frame, or an empty list for anything that isn't one. A box that
@@ -158,6 +163,9 @@ function frameSamples(raw: unknown): BoxSample[] {
     };
     if (entry !== null && typeof entry === "object" && "prefill" in entry) {
       sample.prefill = rate((entry as { prefill?: unknown }).prefill);
+    }
+    if (entry !== null && typeof entry === "object" && "decode" in entry) {
+      sample.decode = speeds((entry as { decode?: unknown }).decode);
     }
     return [sample];
   });
@@ -280,6 +288,7 @@ function remember(
       gpu: sample.gpu,
       tps: currentTokenRate(),
       prefill: sample.prefill !== undefined ? sample.prefill : prefill,
+      decode: sample.decode ?? null,
     });
   }
 }
@@ -308,7 +317,12 @@ function append(sample: VitalsSample): void {
  *  is the authority for anything it has seen, and its samples carry the token rate,
  *  which the server never sees (that is measured in the browser off the chat stream). */
 export function seedVitalsHistory(
-  seeds: { at_ms: number; gpu: number | null; prefill?: number | null }[],
+  seeds: {
+    at_ms: number;
+    gpu: number | null;
+    prefill?: number | null;
+    decode?: Record<string, number> | null;
+  }[],
 ): void {
   const now = Date.now();
   // Seeds are stamped by the SERVER's clock and bucketed against the browser's, so they
@@ -317,7 +331,12 @@ export function seedVitalsHistory(
   // a several-seconds-old peak in the newest column and draw it as the current reading,
   // which the `<= now` filter is here to refuse.
   const usable = seeds
-    .map((s) => ({ at: s.at_ms + clockOffset, gpu: s.gpu, prefill: s.prefill ?? null }))
+    .map((s) => ({
+      at: s.at_ms + clockOffset,
+      gpu: s.gpu,
+      prefill: s.prefill ?? null,
+      decode: s.decode ?? null,
+    }))
     .filter((s) => s.at <= now);
   if (usable.length === 0) return;
 
@@ -331,7 +350,13 @@ export function seedVitalsHistory(
     // A sample this session saw wins: it carries the token rate, which the server
     // never sees, and its timestamp is on the clock the plot buckets against.
     if (!held.has(second)) {
-      held.set(second, { at: seed.at, gpu: seed.gpu, tps: null, prefill: seed.prefill });
+      held.set(second, {
+        at: seed.at,
+        gpu: seed.gpu,
+        tps: null,
+        prefill: seed.prefill,
+        decode: seed.decode,
+      });
     }
   }
   const merged = [...held.values()].sort((a, b) => a.at - b.at);
@@ -413,7 +438,7 @@ function fromFrame(value: unknown): GpuBusy {
  *  start time worth showing. `kind` is absent on an older box and reads as a load. */
 function loadFromFrame(value: unknown): ModelLoad | null {
   if (typeof value !== "object" || value === null) return null;
-  const { model, at_ms: at, percent, kind, reading, tps } = value as Record<string, unknown>;
+  const { model, at_ms: at, percent, kind, reading, tps, ref } = value as Record<string, unknown>;
   if (typeof model !== "string" || model === "") return null;
   if (typeof at !== "number" || !Number.isFinite(at)) return null;
   return {
@@ -424,7 +449,22 @@ function loadFromFrame(value: unknown): ModelLoad | null {
     // Same treatment as `model`: an empty string would put a blank where a phrase goes.
     reading: typeof reading === "string" && reading !== "" ? reading : null,
     tps: rate(tps),
+    // Absent stays absent: an older box names no owner, and its prefill keeps showing.
+    ...("ref" in (value as object)
+      ? { ref: typeof ref === "string" && ref !== "" ? ref : null }
+      : {}),
   };
+}
+
+/** A model → speed map off the wire, keeping only real speeds; null when none is left. */
+function speeds(value: unknown): Record<string, number> | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const kept: Record<string, number> = {};
+  for (const [model, v] of Object.entries(value)) {
+    const r = rate(v);
+    if (r !== null) kept[model] = r;
+  }
+  return Object.keys(kept).length > 0 ? kept : null;
 }
 
 /** A tokens/sec figure, or null for anything that is not a positive finite number. */

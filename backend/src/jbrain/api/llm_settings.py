@@ -105,10 +105,12 @@ TASK_LABELS: dict[str, str] = {
     "vision.caption": "Vision caption",
     "video.summarize": "Video summary",
     "research.title": "Research report title",
+    "session.title": "Chat title",
     "music.title": "Song title",
     "music.lyrics": "Song lyric check",
     "agent.script_repair": "Wrong-language word fix",
     "browse.step": "Browser agent step",
+    "agent.tool_review": "Tool-use review",
     "wiki.rewrite": "Wiki rewrite",
     "wiki.ground": "Wiki grounding",
     "wiki.lint.contradiction": "Wiki lint — contradiction",
@@ -125,8 +127,7 @@ TASK_LABELS: dict[str, str] = {
 # does nothing — and stops a stale pick from swapping in a second model just to name a report.
 # It stays in TASK_DEFAULTS (the router still routes it).
 #
-# The chat-title twin is gone: jerv names its own chat mid-turn via `name_session`, so there
-# is no second completion to route or to hide (jbrain.agent.sessiontools).
+# `session.title` follows agent.turn the same way (agent/chat_title.py).
 #
 # `music.title` follows agent.turn the same way (music/title.py).
 #
@@ -134,8 +135,19 @@ TASK_LABELS: dict[str, str] = {
 #
 # `browse.step` is hidden for the same reason: the browse sub-agent follows agent.turn, so a
 # picker entry for it would be a control that does nothing.
+#
+# `agent.tool_review` follows agent.turn too (toolreview/judge.py): the review must run on the
+# box's own model, so a separate pick could only ever point it somewhere it refuses to run.
 _HIDDEN_TASKS: frozenset[str] = frozenset(
-    {"research.title", "music.title", "music.lyrics", "browse.step", "agent.script_repair"}
+    {
+        "research.title",
+        "session.title",
+        "music.title",
+        "music.lyrics",
+        "browse.step",
+        "agent.script_repair",
+        "agent.tool_review",
+    }
 )
 # Following agent.turn's MODEL does not make a task's reasoning LEVEL meaningless: the router
 # still applies a per-engine level to a followed task. So the browse step stays on the
@@ -446,6 +458,9 @@ class LocalModelInfo(BaseModel):
     # install-progress bar: download_gb / size_gb is the percentage while a queued
     # model is being provisioned by an update.
     download_gb: float | None
+    # What an install downloads into this entry's own folder: `size_gb`, except for an entry
+    # that serves another's files too (Gufo's, `weights_from`), the progress bar's denominator.
+    own_size_gb: float
     # The weights a load actually pins: `disk_gb` (else `size_gb`) less what the engine serves
     # memory-mapped from disk (Flash-Next's engram table). The memory bar's weights segment —
     # `disk_gb` alone would add ~28 GiB the GPU never holds.
@@ -511,6 +526,10 @@ class LocalModelInfo(BaseModel):
     # The catalog's own floor, so the drawer can mark it "(default)" and store null for it
     # rather than persisting a redundant override row.
     image_min_tokens_default: int | None
+    # The K/V cache type it is served and priced at, and the types the owner may pick
+    # (GUFO_ENGINE_PLAN G2). None and empty where the type is fixed by its flags.
+    kv_type: str | None = None
+    kv_types: list[str] = []
 
 
 class LoadedModelsOut(BaseModel):
@@ -681,9 +700,12 @@ def _remap_note(pick: str, runs: str, engine: engines.Engine) -> str | None:
     """The owner's sentence for a pick the active engine remaps, or None when it runs as is."""
     if runs == pick:
         return None
-    if engine == engines.FLASH_NEXT:
+    if engine in local_catalog.SOLE_MODEL_ENGINES:
         return f"→ {engines.LABEL[engine]} (engine active)"
-    return f"→ task default ({engines.LABEL[engines.FLASH_NEXT]} is off)"
+    # The pick names a sole-model engine's model while a roster engine serves.
+    own = local_catalog.engine_of(pick.partition(":")[2] or pick)
+    off = own if own != engine else engines.FLASH_NEXT
+    return f"→ task default ({engines.LABEL[off]} is off)"
 
 
 def _effective(
@@ -836,7 +858,12 @@ async def _engine_efforts_info(
     out: dict[str, EngineEffortOut] = {}
     for engine in engines.ENGINES:
         levels = engine_effort.levels_for(engine)
-        if not levels:
+        # An engine that cannot be switched to, or whose model is not installed, gets no card
+        # unless it serves: its levels would set nothing the owner can see run.
+        installed = any(
+            m.id in (settings.local_models or []) for m in local_catalog.engine_models(engine)
+        )
+        if not levels or (engine != active and (engine not in engines.SELECTABLE or not installed)):
             continue
         tiers = [
             EngineEffortTierOut(
@@ -1051,6 +1078,7 @@ def _local_model_info(
         size_gb=m.size_gb,
         disk_gb=disk_gb,
         download_gb=_download_gb(settings, m.id),
+        own_size_gb=local_catalog.own_size_gb(m),
         resident_weights_gb=round(local_catalog.resident_weights_gb(m, disk_gb), 2),
         note=m.note,
         context_window=m.context_window,
@@ -1072,6 +1100,8 @@ def _local_model_info(
         # so the drawer renders no control rather than a dead one.
         image_min_tokens=image_floors.get(m.id) or m.image_min_tokens,
         image_min_tokens_default=m.image_min_tokens,
+        kv_type=local_catalog.kv_type(m) or None,
+        kv_types=list(m.kv_types),
     )
 
 
@@ -1343,6 +1373,8 @@ async def _unload_for_pool_resize(
     model: local_catalog.LocalModel,
     revert: Callable[[], Awaitable[object]],
     serving: str,
+    *,
+    because: str = "its memory pool was resized — it reloads at the new size",
 ) -> None:
     """Unload a resident pooled model whose saved pool shape just changed, or undo the change.
 
@@ -1360,7 +1392,7 @@ async def _unload_for_pool_resize(
             raise LocalGatewayError("the gateway's loaded-model list could not be read")
         if model.served_model not in states:
             return
-        with box_events.because("its memory pool was resized — it reloads at the new size"):
+        with box_events.because(because):
             await gateway.unload(model.served_model)
     except LocalGatewayError as exc:
         await revert()
@@ -1689,6 +1721,67 @@ async def set_local_context_window_value(
         raise HTTPException(status_code=422, detail=f"context window must be 1..{ceiling}")
     await store.set_llm_local_context_window(ctx, model_id=model_id, window=window)
     await _unload_if_loaded(settings, gateway, model)
+    return await _snapshot(settings, store, ctx, gateway)
+
+
+class KvTypeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # null clears the override (back to the entry's default type).
+    kv_type: str | None = None
+
+
+@router.put("/settings/llm/local-models/{model_id}/kv-type")
+async def set_local_kv_type(
+    model_id: str,
+    body: KvTypeIn,
+    principal: PrincipalDep,
+    settings: SettingsDep,
+    store: SettingsStoreDep,
+    gateway: LocalGatewayDep,
+) -> LlmSettingsOut:
+    """Set (or clear, with null) one model's K/V cache type, on an entry that offers a choice
+    (Gufo's q8_0 or f16). 409 when hosting is off, 404 for an unprovisioned id, 422 for an entry
+    with a fixed type or a type it does not offer. The pool's price follows it, so a resident
+    model is unloaded (or the change undone) exactly as a pool resize is."""
+    return await set_local_kv_type_value(
+        model_id, body.kv_type, settings, store, ctx_for(principal), gateway
+    )
+
+
+async def set_local_kv_type_value(
+    model_id: str,
+    kv_type: str | None,
+    settings: Settings,
+    store: SqlSettingsStore,
+    ctx: SessionContext,
+    gateway: LocalGatewayClient,
+) -> LlmSettingsOut:
+    """The K/V type edit, shared by the owner screen and the debug console."""
+    model = _require_provisioned(settings, model_id)
+    if not model.kv_types:
+        raise HTTPException(status_code=422, detail=f"{model.label} has a fixed K/V cache type")
+    if kv_type is not None and kv_type not in model.kv_types:
+        raise HTTPException(
+            status_code=422, detail=f"K/V type must be one of {', '.join(model.kv_types)}"
+        )
+    stored = (await store.llm_local_kv_types(ctx)).get(model_id)
+    before = local_catalog.kv_type(model, {model_id: stored} if stored else {})
+    # Only a non-default type is stored, so null and the default both clear the row.
+    saved = None if kv_type in (None, model.default_kv_type) else kv_type
+    await store.set_llm_local_kv_type(ctx, model_id=model_id, kv_type=saved)
+    if before != local_catalog.kv_type(model, {model_id: saved} if saved else {}):
+
+        async def revert() -> None:
+            await store.set_llm_local_kv_type(ctx, model_id=model_id, kv_type=stored)
+
+        await _unload_for_pool_resize(
+            gateway,
+            model,
+            revert,
+            f"{before} K/V",
+            because="its K/V cache type changed — it reloads with the new type",
+        )
     return await _snapshot(settings, store, ctx, gateway)
 
 
@@ -2029,7 +2122,7 @@ async def plan_load_local_model(
         victim = local_catalog.get_by_served(served)
         if victim is None:
             continue  # a served name outside the catalog can't be sized/labelled — skip it
-        window = windows.get(victim.id, victim.context_window)
+        window = victim.saved_window(windows)
         gb = local_catalog.footprint_gb(victim, window, disk_gb=_disk_gb(settings, victim.id))
         victims.append(EvictionVictimOut(id=victim.id, label=victim.label, gb=round(gb, 1)))
     return LoadPlanOut(
@@ -2068,9 +2161,16 @@ def _refuse_short_disk(
 
     def _remaining(m: local_catalog.LocalModel) -> float:
         have = local_weights.dir_size_gb(settings.local_models_dir, m.id) or 0.0
-        return max(0.0, m.size_gb - have)
+        return max(0.0, local_catalog.own_size_gb(m) - have)
 
-    pending = [m for m in local_catalog.selected(other_queued) if m.id not in settings.local_models]
+    # A `weights_from` entry downloads only its own files, plus its base when the base is
+    # neither installed nor queued (the sync installs it alongside).
+    wanted = local_catalog.with_bases([model.id, *other_queued])
+    pending = [
+        m
+        for m in local_catalog.selected(wanted)
+        if m.id != model.id and m.id not in settings.local_models
+    ]
     need = _remaining(model) + sum(_remaining(m) for m in pending) + INSTALL_DISK_MARGIN_GB
     if free < need:
         raise HTTPException(
@@ -2080,7 +2180,7 @@ def _refuse_short_disk(
                 f"GB more"
                 + (
                     f" (plus ~{need - _remaining(model) - INSTALL_DISK_MARGIN_GB:.0f} GB for "
-                    "the other queued installs)"
+                    "the other pending downloads)"
                     if pending
                     else ""
                 )
@@ -2103,18 +2203,30 @@ async def queue_local_install(
     when hosting is off or the model is already provisioned; 404 for an unknown id.
     Pure settings write (no download here), so it can't fail on an unreachable
     gateway; the download is followed live via each model's download_gb."""
+    return await queue_install_value(model_id, settings, store, ctx_for(principal), gateway)
+
+
+async def queue_install_value(
+    model_id: str,
+    settings: Settings,
+    store: SqlSettingsStore,
+    ctx: SessionContext,
+    gateway: LocalGatewayClient,
+) -> LlmSettingsOut:
+    """The body of `queue_local_install`, shared by the owner screen and the debug console."""
     model = _require_installable(settings, model_id)
-    ctx = ctx_for(principal)
     requested = await store.llm_local_provision_requested(ctx)
     _refuse_short_disk(settings, model, [r for r in requested if r != model_id])
     if model_id not in requested:
         requested.append(model_id)
         await store.set_llm_local_provision_requested(ctx, requested)
     # Disjoint-set guard: an id can't be queued for both install and uninstall, or
-    # the sync's set algebra is ambiguous. Strip it from the remove queue here.
+    # the sync's set algebra is ambiguous. Strip it from the remove queue here, with the base
+    # it serves files from, which the sync would keep anyway.
     removing = await store.llm_local_remove_requested(ctx)
-    if model_id in removing:
-        await store.set_llm_local_remove_requested(ctx, [r for r in removing if r != model_id])
+    staying = {model_id, model.weights_from}
+    if staying & set(removing):
+        await store.set_llm_local_remove_requested(ctx, [r for r in removing if r not in staying])
     return await _snapshot(settings, store, ctx, gateway)
 
 
@@ -2129,7 +2241,17 @@ async def cancel_local_install(
     """Remove a model from the install queue. Tolerant of an id no longer in the
     queue (a concurrent update may have just provisioned and cleared it) — returns
     the current snapshot rather than 404 so the drawer always reconciles."""
-    ctx = ctx_for(principal)
+    return await cancel_install_value(model_id, settings, store, ctx_for(principal), gateway)
+
+
+async def cancel_install_value(
+    model_id: str,
+    settings: Settings,
+    store: SqlSettingsStore,
+    ctx: SessionContext,
+    gateway: LocalGatewayClient,
+) -> LlmSettingsOut:
+    """The body of `cancel_local_install`, shared by the owner screen and the debug console."""
     requested = [r for r in await store.llm_local_provision_requested(ctx) if r != model_id]
     await store.set_llm_local_provision_requested(ctx, requested)
     return await _snapshot(settings, store, ctx, gateway)
@@ -2148,15 +2270,40 @@ async def queue_local_uninstall(
     guards, prunes its weights. 409 when hosting is off or the model isn't
     provisioned; 404 for an unknown id. Pure settings write (no disk/gateway action
     here), so it can't fail on an unreachable gateway; the removal lands on update."""
+    return await queue_uninstall_value(model_id, settings, store, ctx_for(principal), gateway)
+
+
+async def queue_uninstall_value(
+    model_id: str,
+    settings: Settings,
+    store: SqlSettingsStore,
+    ctx: SessionContext,
+    gateway: LocalGatewayClient,
+) -> LlmSettingsOut:
+    """The body of `queue_local_uninstall`, shared by the owner screen and the debug console."""
     _require_uninstallable(settings, model_id)
-    ctx = ctx_for(principal)
     removing = await store.llm_local_remove_requested(ctx)
+    # The sync keeps a base while an entry that serves its files stays (`with_bases`), so an
+    # uninstall here would be accepted and then silently undone. Refuse it up front instead,
+    # unless the dependent is itself queued for removal.
+    requested = await store.llm_local_provision_requested(ctx)
+    users = [
+        m.id
+        for m in local_catalog.CATALOG
+        if m.weights_from == model_id
+        and (m.id in settings.local_models or m.id in requested)
+        and m.id not in removing
+    ]
+    if users:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{', '.join(users)} serves files from {model_id}; uninstall it first",
+        )
     if model_id not in removing:
         removing.append(model_id)
         await store.set_llm_local_remove_requested(ctx, removing)
     # Disjoint-set guard: an id can't be queued for both install and uninstall, or
     # the sync's set algebra is ambiguous. Strip it from the install queue here.
-    requested = await store.llm_local_provision_requested(ctx)
     if model_id in requested:
         await store.set_llm_local_provision_requested(ctx, [r for r in requested if r != model_id])
     return await _snapshot(settings, store, ctx, gateway)
@@ -2173,8 +2320,22 @@ async def cancel_local_uninstall(
     """Remove a model from the uninstall queue. Tolerant of an id no longer in the
     queue (a concurrent update may have just removed and cleared it) — returns the
     current snapshot rather than 404 so the drawer always reconciles."""
-    ctx = ctx_for(principal)
-    removing = [r for r in await store.llm_local_remove_requested(ctx) if r != model_id]
+    return await cancel_uninstall_value(model_id, settings, store, ctx_for(principal), gateway)
+
+
+async def cancel_uninstall_value(
+    model_id: str,
+    settings: Settings,
+    store: SqlSettingsStore,
+    ctx: SessionContext,
+    gateway: LocalGatewayClient,
+) -> LlmSettingsOut:
+    """The body of `cancel_local_uninstall`, shared by the owner screen and the debug console."""
+    # A model that stays keeps the base it serves files from, so that base's queued removal
+    # goes too rather than being silently undone by the sync.
+    model = local_catalog.get(model_id)
+    staying = {model_id, model.weights_from if model else ""}
+    removing = [r for r in await store.llm_local_remove_requested(ctx) if r not in staying]
     await store.set_llm_local_remove_requested(ctx, removing)
     return await _snapshot(settings, store, ctx, gateway)
 
@@ -2557,8 +2718,9 @@ def _validate_extra_args(
     config renderer also re-applies to what is stored). 422 rather than a silent drop — a
     caller that thinks it set a flag and did not would misread every measurement that
     follows."""
+    gufo = model is not None and model.engine == engines.GUFO
     try:
-        cleaned = launch_flags.validate(args)
+        cleaned = launch_flags.validate(args, gufo=gufo)
     except launch_flags.LaunchFlagError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     _refuse_unbudgeted_vision(cleaned, model)

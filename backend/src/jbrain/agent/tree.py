@@ -44,8 +44,10 @@ CHILD_WALL_CLOCK_S = 1800.0  # hard per-child time limit; past it the child retu
 # The token cap is the last backstop, scaled with the wall clock (its whole job is to bite
 # comfortably UNDER it) after the iTTP cross-check burned 906k and was force-cut with NO
 # synthesized answer (the budget stop early-returns, unlike the step cap's forced final
-# answer). At the observed ~2.2k tok/s it bites near ~1090s — still well under the 1800s
-# wall clock above, so a heavy verifier finishes.
+# answer). Sized when every round billed its whole prompt, at the observed ~2.2k tok/s near
+# ~1090s; since rounds bill only the uncached prompt and output (`loop._billable_tokens`), a
+# child on a cached local route reaches it far later, and its step cap and the 1800s wall
+# clock above bound it first.
 CHILD_MAX_COST_TOKENS = 2_400_000  # per-child token backstop (steps/wall-clock bite first)
 
 

@@ -406,6 +406,7 @@ def test_the_snapshot_reports_levels_tiers_and_tasks(
         "agent.turn": {"spec": "local:gpt-oss-120b", "reasoning_effort": "low"}
     }
     flash = _flash(client.get("/api/settings/llm").json())
+    # Standard serves a roster and Gufo is not installed here, so only the Pooled engine has one.
     assert set(client.get("/api/settings/llm").json()["engine_efforts"]) == {"flash-next"}
     assert flash["label"] == "Pooled" and flash["active"] is False
     assert flash["levels"] == ["none", "low", "medium", "high"]

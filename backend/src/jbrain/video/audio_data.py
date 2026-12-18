@@ -15,12 +15,14 @@ from __future__ import annotations
 import base64
 import json
 import math
+import re
 import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
@@ -453,11 +455,12 @@ def _b64(values: np.ndarray) -> str:
     return base64.b64encode(_quantize(values).tobytes()).decode("ascii")
 
 
-def to_js(analysis: AudioAnalysis) -> bytes:
+def to_js(analysis: AudioAnalysis, lyrics: list[dict[str, Any]] | None = None) -> bytes:
     """`audio/audio-data.js`: sets `window.__audio`, with rms, onset and bands as Uint8
     columns (0..255 for 0..1) in base64. `bands` is frame-major, `BAND_COUNT` per frame. The
-    file is a script, not JSON, so the page loads it synchronously before its timeline."""
-    data = {
+    file is a script, not JSON, so the page loads it synchronously before its timeline.
+    `lyrics` are the song's sung lines with their times in seconds, for JBFX.lyrics."""
+    data: dict[str, Any] = {
         "v": 1,
         "duration": round(analysis.duration_s, 4),
         "fps": analysis.fps,
@@ -471,6 +474,8 @@ def to_js(analysis: AudioAnalysis) -> bytes:
         "onset": _b64(analysis.onset),
         "bands": _b64(analysis.bands.reshape(-1)),
     }
+    if lyrics:
+        data["lyrics"] = lyrics
     return ("window.__audio=" + json.dumps(data, separators=(",", ":")) + ";\n").encode()
 
 
@@ -480,6 +485,15 @@ def jb_audio_js() -> bytes:
     return (Path(__file__).parent / "jb_audio.js").read_bytes()
 
 
+@cache
+def gl_transitions() -> frozenset[str]:
+    """The shader cuts jb_gl.js carries ("gl:<Name>" in a page), read from its catalog."""
+    src = (Path(__file__).parent / "jb_gl.js").read_text()
+    return frozenset(re.findall(r"^    (\w+): \{ by: ", src, re.M))
+
+
 def jb_fx_js() -> bytes:
-    """The vendored drawing and motion helpers the api ships as `JB_FX_PATH`."""
-    return (Path(__file__).parent / "jb_fx.js").read_bytes()
+    """The vendored drawing and motion helpers the api ships as `JB_FX_PATH`: jb_fx.js with
+    jb_gl.js (the WebGL shaders) appended, so a page still loads JBFX with one tag."""
+    here = Path(__file__).parent
+    return (here / "jb_fx.js").read_bytes() + b"\n" + (here / "jb_gl.js").read_bytes()

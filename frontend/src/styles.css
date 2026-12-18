@@ -11663,6 +11663,12 @@ button.small {
   /* leads a still-thinking bubble (no answer yet): flush to the top, no rule */
   margin-top: 0;
 }
+/* stands where the answer will land while a turn has only reasoning or steps so far */
+.fb-shell .fb-answer-pending {
+  margin: 0;
+  color: var(--text-3);
+  font-style: italic;
+}
 .fb-shell .fb-activity {
   display: flex;
   align-items: center;
@@ -13734,6 +13740,32 @@ button.small {
   color: var(--text-2);
 }
 
+/* A plan step that started itself after the pause: a centred label between hairlines, the
+   seam between two of the agent's turns rather than a turn of its own. */
+.fb-shell .fb-plan-continue {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  margin: calc(6px * var(--font-scale)) calc(4px * var(--font-scale));
+  color: var(--text-3);
+  font-size: calc(11.5px * var(--font-scale));
+}
+.fb-shell .fb-plan-continue::before,
+.fb-shell .fb-plan-continue::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.fb-shell .fb-plan-continue-lab {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.fb-shell .fb-plan-continue-mark {
+  margin-right: calc(5px * var(--font-scale));
+  font-size: 0.8em;
+}
+
 /* The between-steps plan countdown (JERV_PLANNING_TOOL_PLAN.md): a calm amber line whose
    emphasized tail is the ticking remaining time, with an inline Stop to hold the armed
    auto-continuation — the wait is interruptible right where it's announced. */
@@ -15021,6 +15053,83 @@ button.small {
   font-size: var(--fs-secondary);
   line-height: 1.55;
   color: var(--text);
+}
+/* The narration lines one video_assets call recorded (agent/views/narrationCard.tsx): the
+   document card's head with a teal mic, then a row per line, its play button, words and
+   length. The playing row takes the teal tint. */
+.fb-shell .tv-narr-head {
+  display: flex;
+  align-items: center;
+  gap: calc(9px * var(--font-scale));
+}
+.fb-shell .tv-narr-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(30px * var(--font-scale));
+  height: calc(30px * var(--font-scale));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--teal) 13%, transparent);
+  color: var(--teal);
+  flex: none;
+}
+.fb-shell .tv-narr-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  color: var(--text);
+}
+.fb-shell .tv-narr-meta,
+.fb-shell .tv-narr-len {
+  font-size: calc(11px * var(--font-scale));
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.fb-shell .tv-narr-lines {
+  list-style: none;
+  margin: calc(8px * var(--font-scale)) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(2px * var(--font-scale));
+}
+.fb-shell .tv-narr-line {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  padding: calc(4px * var(--font-scale)) calc(6px * var(--font-scale));
+  border-radius: 8px;
+}
+.fb-shell .tv-narr-line.on {
+  background: color-mix(in srgb, var(--teal) 13%, transparent);
+}
+.fb-shell .tv-narr-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(28px * var(--font-scale));
+  height: calc(28px * var(--font-scale));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  flex: none;
+}
+.fb-shell .tv-narr-line.on .tv-narr-play {
+  border-color: var(--teal);
+  color: var(--teal);
+}
+.fb-shell .tv-narr-text {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-secondary);
+  line-height: 1.4;
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 /* jerv's Markdown document (agent/views/documentCard.tsx): a titled card whose body reads like
    a reply. In the chat it previews its opening lines behind a fade; opened from Artifacts it
@@ -17157,9 +17266,24 @@ button.small {
   background: var(--rose-tint);
   color: var(--rose);
 }
+.fb-shell .art-plan .art-card-ic {
+  background: color-mix(in srgb, var(--teal) 14%, transparent);
+  color: var(--teal);
+}
 .fb-shell .art-image .art-card-ic {
   background: var(--steel-tint);
   color: var(--steel);
+}
+/* A plan's work, under the live plan in its viewer: the shelf's own grid, headed. */
+.fb-shell .art-plan-work {
+  margin-top: calc(14px * var(--font-scale));
+}
+.fb-shell .art-plan-work-head {
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin-bottom: calc(8px * var(--font-scale));
 }
 .fb-shell .art-card-title {
   flex: 1;
@@ -17295,8 +17419,9 @@ button.small {
   width: 60%;
   height: 60%;
 }
-/* Names, notes and keepers (owner 2026-12-16, mock C "label where you look"): the shelf
-   shows them and filters by them; they are set where a thing is looked at. */
+/* Names, notes and Final / Source marks (owner 2026-12-16, mock C "label where you look";
+   Final and Source 2026-12-17): the shelf shows them and filters by them; they are set where
+   a thing is looked at. */
 .fb-shell .art-find {
   display: flex;
   gap: calc(8px * var(--font-scale));
@@ -17329,6 +17454,11 @@ button.small {
   background: var(--amber-tint);
   color: var(--warn-text);
 }
+.fb-shell .art-find-keep.art-find-source.on {
+  border-color: color-mix(in srgb, var(--violet) 45%, transparent);
+  background: var(--violet-tint);
+  color: var(--violet);
+}
 /* A named picture's name over a scrim at its foot, as a video's title sits. */
 .fb-shell .art-tile-name {
   position: absolute;
@@ -17345,7 +17475,8 @@ button.small {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Amber fill with dark ink, as every amber badge: the keeper reads at a glance. */
+/* Amber fill with dark ink, as every amber badge: a final reads at a glance. A source wears
+   the same badge in violet, a part of the work rather than the result. */
 .fb-shell .art-tile-star {
   position: absolute;
   right: calc(5px * var(--font-scale));
@@ -17366,6 +17497,11 @@ button.small {
 .fb-shell .art-tile-star.art-tile-star-card {
   top: auto;
   bottom: calc(8px * var(--font-scale));
+}
+.fb-shell .art-tile-star.art-tile-source {
+  background: var(--violet);
+  color: #fff;
+  font-size: calc(10px * var(--font-scale));
 }
 .art-label {
   display: flex;
@@ -17440,6 +17576,28 @@ button.small {
   background: var(--amber);
   color: #0e0f11;
   font-weight: 600;
+}
+.art-label .art-label-pill.art-label-source {
+  border-color: var(--violet);
+  background: var(--violet);
+  color: #fff;
+  font-weight: 600;
+}
+.art-label-for {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.art-label-viewer .art-label-for {
+  color: #c9ccd1;
+}
+.art-label-in.art-label-select {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  font-size: var(--fs-secondary);
 }
 .art-label .art-label-pill.art-label-save {
   border-color: var(--green);
@@ -29956,6 +30114,80 @@ button.task-band:active {
   color: var(--danger-text);
 }
 
+/* Who set the call going, when not the owner's own app: in the warning tone, because a call
+   he did not make is the thing he is checking for. */
+.vc-what .kind.via {
+  color: var(--warn);
+  border-color: currentColor;
+}
+
+/* One line of what a running call is writing, newest words at the right edge. The text is
+   held to the end of the box, so it runs off the left, faded rather than cut. */
+.vc-live {
+  display: flex;
+  justify-content: flex-end;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  margin-top: 2px;
+  mask-image: linear-gradient(to right, transparent, #000 2.5em);
+}
+
+.vc-live > span {
+  flex: none;
+}
+
+/* The call page's live text: a chat reply's last few lines, the newest at the bottom. The
+   box holds exactly --vc-lines lines and bottom-aligns its text, so each new line pushes the
+   oldest up and out under the fade. */
+.vc-live-lines {
+  --vc-lh: 1.45em;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: calc(var(--vc-lines, 4) * var(--vc-lh));
+  /* clip, not hidden: overflow past the top is never a scroll position that could show
+     the oldest lines instead. */
+  overflow: clip;
+  font-size: var(--fs-secondary);
+  line-height: var(--vc-lh);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-top: 2px;
+  mask-image: linear-gradient(to bottom, transparent, #000 0.6em);
+}
+
+.vc-live-lines > span {
+  flex: none;
+}
+
+.vc-live > span::after,
+.vc-live-lines > span::after {
+  content: "";
+  display: inline-block;
+  width: 0.45em;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--text-3);
+  animation: vc-caret 1s steps(2, start) infinite;
+}
+
+@keyframes vc-caret {
+  to {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vc-live > span::after,
+  .vc-live-lines > span::after {
+    animation: none;
+  }
+}
+
 .vc-where {
   font-size: var(--fs-secondary);
   white-space: nowrap;
@@ -33380,105 +33612,185 @@ button.wf-sigpill {
   overflow-wrap: anywhere;
 }
 
-/* The question block. AMBER, not the mock's rose, for the reason the stream chip is
-   amber: rose is the MEDICAL domain here, so a rose block says the same thing twice on a
-   medical note. Amber is the open-ask register, and the words carry it regardless. */
+/* The question block (QuestionBlock.tsx): the owner's pick A of three mocks,
+   `docs/mocks/question-card/` — numbered rows, each question's options as one grouped
+   list of full-width radio rows, the count and the no-send line in the header.
+   AMBER, not the first mock's rose, for the reason the stream chip is amber: rose is the
+   MEDICAL domain here, so a rose block says the same thing twice on a medical note. Amber
+   is the open-ask register, and the words carry it regardless. */
 .fb-shell .fb-qblock {
+  /* The ink a check mark takes on an amber fill: near-black in both themes, because
+     --bg is near-WHITE in light and a white tick on the muted amber is under 3:1. */
+  --q-on-amber: var(--bg);
   display: flex;
   flex-direction: column;
   /* Its own frame under the turn, like the sub-agent fan — stretched to the column
-     because it is a separate object, not because the bubble is narrow: `.bubble.ai` is
-     already `max-width: 100%` and only `.bubble.me` keeps the 80% cap. */
+     because it is a separate object, not because the bubble is narrow. */
   align-self: stretch;
   margin-top: calc(-2px * var(--font-scale));
-  padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
   border: 1px solid color-mix(in srgb, var(--amber) 30%, var(--border));
   border-radius: var(--r-card);
   background: var(--surface);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+[data-theme="light"] .fb-shell .fb-qblock {
+  --q-on-amber: var(--text);
 }
 .fb-shell .fb-qblock-done {
   /* Answered and spent: still legible on a reopened thread (§3b I9), no longer inviting.
-     DIMMED BY TOKEN, never by opacity, and that is R3f's fourth review, finding 4. An
-     `opacity: 0.72` here multiplied every color under it, so computed over --bg it put
-     the "still open" line at 1.81:1 in light, the answer's own words at 3.41:1 (--text-2 —
-     DESIGN.md's CERTIFIED body text, failing for no reason but this) and a candidate's
-     detail at 1.81:1, against a binding 4.5:1 floor. A descendant cannot undo an
-     ancestor's opacity, so the last round could only buy back one line at a time by
-     re-coloring it; dropping the opacity buys all four at once.
-     What carries "spent" instead is the neutral border, the head going from amber to
-     --text, and the CANDIDATES giving up their raised fill below — dimming the things that
-     look like controls rather than the words the owner has to read. */
+     DIMMED BY TOKEN, never by opacity (R3f's fourth review, finding 4): an opacity here
+     multiplied every color under it and put the answer's own words under the 4.5:1
+     floor, and a descendant cannot undo an ancestor's opacity. What carries "spent" is
+     the neutral border, the neutral header mark, and the rows keeping only what was
+     answered (`QuestionRow`). */
   border-color: var(--border);
 }
-/* The chips stop reading as controls: no raised --surface-2 fill, the label at --text-2.
-   The one he PICKED keeps its amber tint and full-strength label, so a reopened thread
-   shows what he chose rather than a uniformly gray row. Every measured line comes out
-   ABOVE where the opacity left it — the candidate detail included (1.81 → 2.72 light,
-   1.90 → 2.78 dark; still the --text-3 token's own shortfall, which is filed as a
-   design-system call and is the same on a live block). */
-.fb-shell .fb-qblock-done .fb-q-opt:not(.fb-q-picked) {
-  background: transparent;
+.fb-shell .fb-qblock-head {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  padding: calc(11px * var(--font-scale)) calc(12px * var(--font-scale))
+    calc(10px * var(--font-scale));
+}
+.fb-shell .fb-qblock-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(26px * var(--font-scale));
+  height: calc(26px * var(--font-scale));
+  border-radius: 50%;
+  background: var(--amber-tint);
+  color: var(--warn-text);
+  font-size: var(--fs-secondary);
+  font-weight: 700;
+}
+.fb-shell .fb-qblock-done .fb-qblock-mark {
+  background: var(--surface-2);
   color: var(--text-2);
 }
-.fb-shell .fb-qblock-head {
-  margin: 0 0 calc(8px * var(--font-scale));
-  color: var(--amber);
-  font-family: var(--font-mono);
-  font-size: var(--fs-micro);
-  letter-spacing: 0.04em;
+.fb-shell .fb-qblock-hd {
+  flex: 1;
+  min-width: 0;
 }
-.fb-shell .fb-qblock-done .fb-qblock-head {
-  /* --text, not the --text-3 this used to take, and not the live block's amber either.
-     This line is the count of what the send actually LANDED — the first thing the owner
-     reads on a frozen block (`QuestionBlock.tsx`), and the one place R3f's second review
-     found lying outright — so it is the last line here allowed to be hard to read, and
-     --text is what DESIGN.md certifies for text that must be read (14.4:1 dark, 17.2:1
-     light over the block's --surface). Amber stays on the LIVE head, where it is the
-     invitation rather than the report. (R3f's third review finding 4, kept after the
-     fourth review removed the opacity that first forced it.) */
+/* --text in every state. On a frozen block this line is the count of what the send
+   actually LANDED — the first thing the owner reads, and the one place R3f's second
+   review found lying outright — so it is the last line here allowed to be hard to read. */
+.fb-shell .fb-qblock-title {
+  margin: 0;
   color: var(--text);
+  font-size: var(--fs-secondary);
+  font-weight: 650;
+}
+/* States what the block cannot do, where the owner would otherwise assume it does. */
+.fb-shell .fb-qblock-sub {
+  margin: calc(1px * var(--font-scale)) 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+.fb-shell .fb-qblock-prog {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: calc(4px * var(--font-scale));
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+.fb-shell .fb-qblock-prog i {
+  width: calc(14px * var(--font-scale));
+  height: calc(4px * var(--font-scale));
+  border-radius: 2px;
+  background: var(--border);
+}
+.fb-shell .fb-qblock-prog i.on {
+  background: var(--amber);
+}
+.fb-shell .fb-qblock-prog span {
+  margin-left: calc(3px * var(--font-scale));
 }
 .fb-shell .fb-q {
-  padding: calc(9px * var(--font-scale)) 0;
+  padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale))
+    calc(12px * var(--font-scale));
   border-top: 1px solid var(--border);
 }
-.fb-shell .fb-q:first-of-type {
-  padding-top: 0;
-  border-top: 0;
+.fb-shell .fb-q-head {
+  display: flex;
+  gap: calc(9px * var(--font-scale));
 }
-.fb-shell .fb-q-why {
-  margin: 0 0 calc(3px * var(--font-scale));
-  color: var(--text-3);
-  font-family: var(--font-mono);
+.fb-shell .fb-q-n {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(18px * var(--font-scale));
+  height: calc(18px * var(--font-scale));
+  margin-top: calc(1px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--text-2);
   font-size: var(--fs-micro);
+  font-weight: 650;
+}
+.fb-shell .fb-q-n-done {
+  border-color: var(--amber);
+  background: var(--amber);
+  color: var(--q-on-amber);
+}
+.fb-shell .fb-qblock-done .fb-q-n-done {
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.fb-shell .fb-q-hd {
+  flex: 1;
+  min-width: 0;
+}
+/* What the question blocks — the reason to answer it — in sans at --text-2, which
+   DESIGN.md certifies for read text; the old grey mono line sat at --text-3. */
+.fb-shell .fb-q-why {
+  margin: 0 0 calc(2px * var(--font-scale));
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+.fb-shell .fb-q-why b {
+  font-weight: 600;
 }
 .fb-shell .fb-q-text {
   margin: 0;
-  font-size: var(--fs-secondary);
+  font-size: var(--fs-note);
   font-weight: 600;
+  line-height: 1.35;
+}
+/* Everything that answers the row sits under the question's text, past the number, so
+   the eye runs down one edge from the question to its options. */
+.fb-shell .fb-q-body {
+  margin-left: calc(27px * var(--font-scale));
+}
+.fb-shell .fb-q-body:empty {
+  display: none;
 }
 .fb-shell .fb-q-opts {
   display: flex;
-  flex-wrap: wrap;
-  gap: calc(5px * var(--font-scale));
-  margin-top: calc(7px * var(--font-scale));
+  flex-direction: column;
+  margin-top: calc(9px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
 }
-/* 44×44 minimum (DESIGN.md), and here the BOX grows rather than a bleeding hit area —
-   which is the one place this departs from the vitals chart's precedent, on purpose. The
-   candidates WRAP: an out-of-flow hit area 44px tall centered on a 26px chip reaches ~9px
-   into the row above and below it, so on a two-row set the wrong candidate is what a tap
-   near the edge lands on. Offering a mistaken pick is exactly the mispairing this block
-   exists to refuse, and the block has the vertical room the top bar did not. */
+/* 44px minimum (DESIGN.md), and the BOX grows rather than a bleeding hit area: rows are
+   stacked flush, so an out-of-flow hit area would reach into the option above or below,
+   and a mistaken pick is exactly the mispairing this block exists to refuse. */
 .fb-shell .fb-q-opt {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: calc(1px * var(--font-scale));
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  width: 100%;
   min-width: 44px;
   min-height: 44px;
-  padding: calc(6px * var(--font-scale)) calc(9px * var(--font-scale));
-  border: 1px solid var(--border);
-  border-radius: 9px;
+  padding: calc(8px * var(--font-scale)) calc(11px * var(--font-scale));
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
   background: var(--surface-2);
   color: var(--text);
   font: inherit;
@@ -33487,53 +33799,118 @@ button.wf-sigpill {
   text-align: left;
   cursor: pointer;
 }
-/* The typed escape (§3b I6, R3f's review finding 4) — the same chip, reading as the way
-   out of the list rather than as one more name in it. */
-.fb-shell .fb-q-else {
-  border-style: dashed;
-  color: var(--text-2);
+.fb-shell .fb-q-opt:first-child {
+  border-top: 0;
 }
+/* A frozen row's option is its receipt, read rather than tapped: full strength, never
+   the global disabled opacity (the same 4.5:1 reason as `.fb-qblock-done`). */
 .fb-shell .fb-q-opt:disabled {
+  opacity: 1;
   cursor: default;
 }
-.fb-shell .fb-q-picked {
-  border-color: var(--amber);
-  background: var(--amber-tint);
+.fb-shell .fb-q-opt:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
+.fb-shell .fb-q-radio {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(16px * var(--font-scale));
+  height: calc(16px * var(--font-scale));
+  /* --text-2, not --text-3: an unpicked radio is a control's edge and needs 3:1. */
+  border: 1.5px solid var(--text-2);
+  border-radius: 50%;
+}
+.fb-shell .fb-q-radio svg,
+.fb-shell .fb-q-n svg,
+.fb-shell .fb-qblock-mark svg {
+  width: 75%;
+  height: 75%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fb-shell .fb-q-opt-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(1px * var(--font-scale));
+}
+.fb-shell .fb-q-opt-name {
+  font-weight: 500;
+}
+/* The detail that tells two options apart, in sans at --text-2: it is read, not
+   decoration, and the old mono --text-3 detail was the card's hardest line to read. */
 .fb-shell .fb-q-opt-detail {
-  color: var(--text-3);
-  font-family: var(--font-mono);
+  color: var(--text-2);
   font-size: var(--fs-micro);
 }
-.fb-shell .fb-q-picked .fb-q-opt-detail {
-  color: var(--amber);
+/* The option the agent recommends. */
+.fb-shell .fb-q-rec {
+  flex: none;
+  padding: calc(2px * var(--font-scale)) calc(7px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+}
+.fb-shell .fb-q-picked {
+  background: var(--amber-tint);
+}
+.fb-shell .fb-q-picked .fb-q-radio {
+  border-color: var(--amber);
+  background: var(--amber);
+  color: var(--q-on-amber);
+}
+/* The typed escape (§3b I6, R3f's review finding 4) — the way out of the list rather
+   than one more name in it: no fill, a pen where the radio would be. */
+.fb-shell .fb-q-else {
+  background: transparent;
+  color: var(--text-2);
+}
+.fb-shell .fb-q-else .fb-q-radio {
+  border: 0;
+  color: var(--text-2);
+}
+.fb-shell .fb-q-else.fb-q-picked {
+  background: var(--amber-tint);
+  color: var(--text);
+}
+.fb-shell .fb-q-else.fb-q-picked .fb-q-radio {
+  background: transparent;
+  color: var(--warn-text);
 }
 .fb-shell .fb-q-input {
   width: 100%;
   min-height: 44px;
   margin-top: calc(7px * var(--font-scale));
-  padding: calc(7px * var(--font-scale)) calc(9px * var(--font-scale));
+  padding: calc(7px * var(--font-scale)) calc(11px * var(--font-scale));
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: 12px;
   background: var(--surface-2);
   color: var(--text);
   font: inherit;
   font-size: var(--fs-secondary);
 }
+.fb-shell .fb-q-input::placeholder {
+  color: var(--text-3);
+}
 .fb-shell .fb-q-answered {
   margin: calc(7px * var(--font-scale)) 0 0;
-  color: var(--text-2);
+  color: var(--text);
   font-size: var(--fs-secondary);
+  font-weight: 600;
 }
 /* A row the send did NOT answer, on a block that is otherwise spent — the one line on a
-   frozen block the owner has to notice: the agent may re-ask exactly these, and a row that
-   read as answered is what sent him round that loop (R3f's second review).
-   --text WITH AN AMBER RULE, not amber text (R3f's fourth review, finding 4). Amber body
-   text is 2.35:1 on the light theme's --surface whatever the block does — that is the
-   token, not this wave — and DESIGN.md is explicit that the muted accents are for chrome
-   and tints while body text is --text/--text-2. So the open-ask register is carried by the
-   rule, which is chrome, and the sentence itself is readable in both themes. The state is
-   in the words either way, which is the app's own rule about color. */
+   frozen block the owner has to notice: the agent may re-ask exactly these.
+   --text WITH AN AMBER RULE, not amber text (R3f's fourth review, finding 4): amber body
+   text is 2.35:1 on the light theme's --surface, and DESIGN.md keeps the muted accents
+   for chrome. The state is in the words either way. */
 .fb-shell .fb-q-open {
   margin: calc(7px * var(--font-scale)) 0 0;
   padding-left: calc(7px * var(--font-scale));
@@ -33541,12 +33918,13 @@ button.wf-sigpill {
   color: var(--text);
   font-size: var(--fs-secondary);
 }
-/* States what the block cannot do, where the owner would otherwise assume it does. */
+/* The read-only state's explanation (QuestionBlock), under its rows. */
 .fb-shell .fb-q-foot {
-  margin: calc(10px * var(--font-scale)) 0 0;
-  padding-top: calc(9px * var(--font-scale));
+  margin: 0;
+  padding: calc(9px * var(--font-scale)) calc(12px * var(--font-scale))
+    calc(11px * var(--font-scale));
   border-top: 1px dashed var(--border);
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--fs-micro);
 }
 
@@ -34001,6 +34379,90 @@ button.wf-sigpill {
   border-color: var(--border);
   color: var(--text-3);
   cursor: not-allowed;
+}
+
+/* Ops → Engine's Sheet: the three engines as radios (docs/mocks/engine-three/c-engine-sheet.html). */
+.eng-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+
+.eng-opt {
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  padding: 10px 12px;
+}
+
+.eng-opt.sel {
+  border-color: var(--steel);
+}
+
+.eng-opt.off {
+  color: var(--text-3);
+}
+
+.eng-opt.off .fmodel-name small {
+  color: var(--text-3);
+}
+
+.eng-more {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 0 30px;
+}
+
+.eng-more .fmodel-list {
+  margin: 4px 0 0;
+}
+
+.eng-more .fmodel-pool {
+  margin: 0;
+  flex-wrap: wrap;
+}
+
+.eng-link {
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--steel);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+}
+
+.eng-mem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.eng-mem b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.eng-mbar {
+  position: relative;
+  height: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.eng-mbar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--steel);
+  transition: width 0.18s ease-out;
 }
 
 /* The Pooled engine's model sheet (docs/mocks/flash-model/a-model-row-sheet.html). */
@@ -39673,11 +40135,6 @@ button.plan-task-head {
 .plan-task-note .plan-task-progress {
   margin: 0 0 4px;
 }
-/* The option the agent recommends on its question card. */
-.fb-shell .fb-q-rec {
-  font-weight: 500;
-  color: var(--steel);
-}
 
 /* ============================================================================
    generated_music — jerv's chat track card (docs/mocks/music-chat-card, pick A):
@@ -40339,4 +40796,75 @@ button.lyc-pill {
   line-height: 1.5;
   margin: 0;
   color: var(--rose);
+}
+
+/* The chat's pad in the Artifacts panel (agent/PadFiles.tsx): file rows above the shelf, and
+   a file open as a numbered, colored listing with its versions. */
+.fb-shell .art-pad {
+  margin-bottom: calc(12px * var(--font-scale));
+}
+.fb-shell .art-pad-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--font-scale));
+}
+.fb-shell .art-pad-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  padding: calc(8px * var(--font-scale)) calc(10px * var(--font-scale));
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.fb-shell .art-pad-ic {
+  display: inline-flex;
+  color: var(--text-3);
+}
+.fb-shell .art-pad-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fb-shell .art-pad-meta {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.fb-shell .art-pad-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(6px * var(--font-scale));
+  margin-bottom: calc(8px * var(--font-scale));
+}
+.fb-shell .art-pad-version {
+  flex: 1;
+  min-width: 0;
+  padding: calc(6px * var(--font-scale)) calc(8px * var(--font-scale));
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  font-size: var(--fs-secondary);
+}
+.fb-shell .art-pad-code {
+  max-width: 100%;
+}
+.fb-shell .art-pad-code code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+  white-space: pre;
 }

@@ -90,6 +90,7 @@ def test_get_defaults_grok_and_low_for_empty_store(
         "music.lyrics",
         "browse.step",
         "agent.script_repair",
+        "agent.tool_review",
     }
     effort = {t["id"]: t["reasoning_effort"] for t in body["tasks"]}
     assert all(t["provider"] == "grok" for t in body["tasks"])
@@ -1129,6 +1130,13 @@ def test_install_download_progress_climbs_with_on_disk_bytes(tmp_path: Any) -> N
     assert by_id["nemotron-3.5-lightning-30b"]["download_gb"] == 1.5
     # A model with nothing on disk reports null, not 0 — the drawer shows "queued".
     assert by_id["glm-4.5-air"]["download_gb"] is None
+    # The bar's denominator: the catalog size, except for a linked entry's own files.
+    assert (
+        by_id["nemotron-3.5-lightning-30b"]["own_size_gb"]
+        == (by_id["nemotron-3.5-lightning-30b"]["size_gb"])
+    )
+    gufo = by_id["qwen4-35b-a3b-q8e-gufo"]
+    assert gufo["own_size_gb"] < gufo["size_gb"]
 
 
 def test_uninstall_queues_a_provisioned_model() -> None:
@@ -1145,6 +1153,35 @@ def test_uninstall_queues_a_provisioned_model() -> None:
     # Queuing again is idempotent (no duplicate).
     c.post("/api/settings/llm/local-models/gpt-oss-120b/uninstall")
     assert store.values["llm_local_remove_requested"] == ["gpt-oss-120b"]
+
+
+def test_uninstall_of_a_base_is_refused_while_its_linked_entry_stays() -> None:
+    # The sync would keep q8e for the Gufo entry anyway; accepting the uninstall would be a
+    # queued removal that silently never happens.
+    gufo, base = "qwen4-35b-a3b-q8e-gufo", "qwen4-35b-a3b-q8e"
+    c, store = _authed_client(_cloud_settings(local_llm_enabled=True, local_models=[base, gufo]))
+    resp = c.post(f"/api/settings/llm/local-models/{base}/uninstall")
+    assert resp.status_code == 409
+    assert gufo in resp.json()["detail"]
+    assert store.values.get("llm_local_remove_requested", []) == []
+    # Once the Gufo entry is itself queued for removal, the base can go with it.
+    assert c.post(f"/api/settings/llm/local-models/{gufo}/uninstall").status_code == 200
+    assert c.post(f"/api/settings/llm/local-models/{base}/uninstall").status_code == 200
+    # Cancelling the Gufo entry's removal keeps its base too.
+    c.delete(f"/api/settings/llm/local-models/{gufo}/uninstall")
+    assert store.values["llm_local_remove_requested"] == []
+
+
+def test_install_of_a_linked_entry_cancels_its_base_s_removal(tmp_path: Any) -> None:
+    gufo, base = "qwen4-35b-a3b-q8e-gufo", "qwen4-35b-a3b-q8e"
+    settings = _cloud_settings(
+        local_llm_enabled=True, local_models=[base], local_models_dir=str(tmp_path)
+    )
+    c, store = _authed_client(settings)
+    assert c.post(f"/api/settings/llm/local-models/{base}/uninstall").status_code == 200
+    resp = c.post(f"/api/settings/llm/local-models/{gufo}/install")
+    assert resp.status_code == 200, resp.text
+    assert store.values["llm_local_remove_requested"] == []
 
 
 def test_uninstall_404_unknown_and_409_unprovisioned_or_hosting_off() -> None:
@@ -1831,3 +1868,63 @@ def test_an_unreadable_config_does_not_take_down_the_load_it_describes() -> None
     assert llm_settings._changed_entries(None, "models: {}") == ["<absent>"]
     assert llm_settings._changed_entries("models:\n  a: [", "models: {}") == ["<unparseable>"]
     assert llm_settings._changed_entries("- a\n- b\n", "models: {}") == ["<unexpected-shape>"]
+
+
+def _gufo_settings() -> Settings:
+    return _cloud_settings(
+        local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e", "qwen4-35b-a3b-q8e-gufo"]
+    )
+
+
+def test_the_kv_type_route_saves_prices_and_unloads_a_resident_gufo_model() -> None:
+    from jbrain.llm import local_catalog
+
+    gufo = "qwen4-35b-a3b-q8e-gufo"
+    gw = FakeLocalGateway(running={gufo})
+    c, store = _authed_client(_gufo_settings(), gw)
+    try:
+        info = next(m for m in c.get("/api/settings/llm").json()["local_models"] if m["id"] == gufo)
+        assert info["kv_type"] == "q8_0" and info["kv_types"] == ["f16", "q8_0"]
+        q8_kv = info["kv_gb"]
+
+        resp = c.put(f"/api/settings/llm/local-models/{gufo}/kv-type", json={"kv_type": "f16"})
+        assert resp.status_code == 200
+        info = next(m for m in resp.json()["local_models"] if m["id"] == gufo)
+        assert info["kv_type"] == "f16" and info["kv_gb"] > q8_kv
+        assert store.values["llm_local_kv_types"] == {gufo: "f16"}
+        # The pool's price moved, so the resident model reloads with the new type.
+        assert gw.unloaded == [gufo]
+
+        # The default clears the row rather than storing a redundant one.
+        resp = c.put(f"/api/settings/llm/local-models/{gufo}/kv-type", json={"kv_type": "q8_0"})
+        assert resp.status_code == 200 and store.values["llm_local_kv_types"] == {}
+
+        bad = c.put(f"/api/settings/llm/local-models/{gufo}/kv-type", json={"kv_type": "q4_0"})
+        assert bad.status_code == 422
+        fixed = c.put(
+            "/api/settings/llm/local-models/qwen4-35b-a3b-q8e/kv-type", json={"kv_type": "f16"}
+        )
+        assert fixed.status_code == 422
+        # A fixed-type entry reports no choice.
+        q8e = next(
+            m
+            for m in c.get("/api/settings/llm").json()["local_models"]
+            if m["id"] == "qwen4-35b-a3b-q8e"
+        )
+        assert q8e["kv_type"] is None and q8e["kv_types"] == []
+    finally:
+        local_catalog.set_kv_type_selection({})
+
+
+def test_gufo_gets_a_reasoning_card_once_it_is_installed() -> None:
+    from jbrain.llm import engine_effort
+
+    c, _ = _authed_client(_gufo_settings())
+    card = c.get("/api/settings/llm").json()["engine_efforts"]["gufo"]
+    assert tuple(card["levels"]) == engine_effort.levels_for("gufo") != ()
+
+    # An opt-in engine nobody installed gets no card: its levels would set nothing that runs.
+    bare, _ = _authed_client(
+        _cloud_settings(local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e"])
+    )
+    assert "gufo" not in bare.get("/api/settings/llm").json()["engine_efforts"]

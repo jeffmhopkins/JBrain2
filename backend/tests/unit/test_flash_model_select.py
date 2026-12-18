@@ -91,7 +91,9 @@ def test_the_manifest_carries_the_revision_and_the_download_pins_it() -> None:
     assert q4 is not None
     assert asdict(q4)["hf_revision"] == q4.hf_revision
     script = (_REPO / "deploy" / "download-local-weights.sh").read_text()
-    assert 'args += ["--revision", m["hf_revision"]]' in script
+    assert 'args += ["--revision", revision]' in script
+    calls = [ln for ln in script.splitlines() if ln.strip().startswith("_download(")]
+    assert calls and all(ln.rstrip().endswith('m.get("hf_revision"))') for ln in calls)
 
 
 def test_qwen4_grafts_the_mtp_update_onto_the_first_release() -> None:
@@ -447,6 +449,26 @@ def test_the_engine_read_lists_the_flash_models_and_refuses_an_uninstalled_one(
     assert rows[Q4]["quant"] == "UD-Q4_K_XL" and rows[Q4E]["quant"] == "UD-Q4_K_XL + Q8 engram"
     resp = client.post("/api/settings/llm/engine", json={"engine": "flash-next", "model": Q4})
     assert resp.status_code == 409 and "not installed" in resp.json()["detail"]
+
+
+def test_the_engine_read_prices_every_gufo_pool_and_kv_type(owner_box: tuple[Any, Any]) -> None:
+    client, _app = owner_box
+    body = client.get("/api/settings/llm/engine").json()
+    (gufo,) = body["gufo_models"]
+    assert gufo["id"] == local_catalog.GUFO_QWEN4_ID and gufo["installed"] is False
+    assert gufo["pool_choices"] == [1048576, 1572864, 2097152]
+    assert gufo["kv_type"] == gufo["default_kv_type"] == "q8_0"
+    assert sorted(gufo["kv_types"]) == ["f16", "q8_0"]
+    choices = {(c["pool_cells"], c["kv_type"]): c["load_gb"] for c in gufo["load_choices"]}
+    assert len(choices) == 6
+    # The served shape's figure is the one load_gb reports, and f16 costs more at every size.
+    assert choices[(gufo["pool_cells"], "q8_0")] == gufo["load_gb"]
+    for cells in gufo["pool_choices"]:
+        assert choices[(cells, "f16")] > choices[(cells, "q8_0")]
+    # A fixed-type Pooled model prices each pool once, with no type.
+    fn = next(m for m in body["flash_models"] if m["id"] == FN)
+    assert fn["kv_types"] == [] and fn["kv_type"] is None
+    assert [c["kv_type"] for c in fn["load_choices"]] == [None] * len(fn["pool_choices"])
 
 
 def test_an_uninstalled_selection_routes_where_the_config_points(tmp_path: Path) -> None:

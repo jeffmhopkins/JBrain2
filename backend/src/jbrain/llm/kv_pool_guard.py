@@ -171,6 +171,11 @@ TEND_ERASE_S: Final = 5.0
 OUT_OF_ROOM_TOKENS: Final = 2_048
 # Consecutive tends that must find no room before the call is stopped (~20 s, inside the margin).
 OUT_OF_ROOM_TICKS: Final = 2
+# How long a finished call waits for its tender to stop. A tender has nothing left to do once
+# the call is out of the block, so the call never waits on it longer than this: a tender stuck
+# in a read that swallowed its cancel once held a finished 18-minute video turn for 15 more
+# minutes, until the turn's idle watchdog ended it and lost its last tool calls (2026-12-17).
+TENDER_STOP_S: Final = 1.0
 
 
 def _projected(slot: Mapping[str, object], cap: int) -> int:
@@ -283,6 +288,8 @@ class KvPoolGuard:
         self._no_erase: dict[str, float] = {}
         # Model -> when a `/slots` read last matched its pool's layout.
         self._layout_seen: dict[str, float] = {}
+        # Tenders that outlived their call's wait; they end at their next tick (`_tend`).
+        self._lingering: set[asyncio.Task[None]] = set()
         # Placements (model, slot, ticket) the tender found the pool full ahead of.
         self._out_of_room: set[tuple[str, int, int]] = set()
         # (served model, slot) -> tokens the disk prefix store restored there and no request
@@ -415,9 +422,10 @@ class KvPoolGuard:
             return
         self._log_clamp(model, admission, prompt_tokens, max_tokens)
         key = (model, slot)
+        stop = asyncio.Event()
         tender = (
             asyncio.create_task(
-                self._tend(model, pool, slot, ticket, prompt_tokens + admission.max_tokens)
+                self._tend(model, pool, slot, ticket, prompt_tokens + admission.max_tokens, stop)
             )
             if admission.max_tokens > BOOKED_OUTPUT_TOKENS
             else None
@@ -427,17 +435,32 @@ class KvPoolGuard:
                 slot, admission.role, admission.max_tokens, prompt_tokens, model, ticket
             )
         finally:
-            if tender is not None:
-                tender.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await tender
-                self._out_of_room.discard((model, slot, ticket))
+            # The booking is released before the wait below, which a caller's own cancel can
+            # end: a cancelled wait must not leave the finished call holding cells.
+            stop.set()
             held = self._pending.get(key, {})
             held.pop(ticket, None)
             if not held:
                 self._pending.pop(key, None)
+            if tender is not None:
+                tender.cancel()
+                # `asyncio.wait`, not `await tender` under a suppress: that suppress also ate a
+                # cancel aimed at the CALLER, so a turn its watchdog had ended ran on. The stop
+                # flag ends a tender that missed its cancel at its next tick.
+                try:
+                    await asyncio.wait({tender}, timeout=TENDER_STOP_S)
+                    if not tender.done():
+                        log.warning("llm.slot_tender_lingered", model=model, slot=slot)
+                        # Held until it ends: a pending task nothing references can be
+                        # collected mid-await.
+                        self._lingering.add(tender)
+                        tender.add_done_callback(self._lingering.discard)
+                finally:
+                    self._out_of_room.discard((model, slot, ticket))
 
-    async def _tend(self, model: str, pool: KvPool, slot: int, ticket: int, limit: int) -> None:
+    async def _tend(
+        self, model: str, pool: KvPool, slot: int, ticket: int, limit: int, stop: asyncio.Event
+    ) -> None:
         """Keep `BOOKED_OUTPUT_TOKENS` of room ahead of a long generation in `slot`.
 
         It was placed booking only that much, and it grows a cell per token: each tick re-reads
@@ -447,12 +470,18 @@ class KvPoolGuard:
         the last occupant), so the booking is only ever raised. When no eviction can keep even
         `OUT_OF_ROOM_TOKENS` ahead, the call is marked out of room (`out_of_room`) so the router
         stops it cleanly before llama-server fails every busy request. A failed read or erase
-        never ends the call: only a pool whose every other cell is held by busy work does."""
+        never ends the call: only a pool whose every other cell is held by busy work does.
+
+        `stop` is set when the call leaves its block. It is checked as well as the task's cancel,
+        because a cancel a read swallows would otherwise leave a tender re-booking and evicting
+        for a call that has ended."""
         # The projection is conservative (a foreign prefill is charged up to 262k whatever its
         # size), and a stop cannot be taken back: the pool must read full on consecutive ticks.
         full_ticks = 0
-        while True:
+        while not stop.is_set():
             await self._sleep(TEND_S)
+            if stop.is_set():
+                return
             try:
                 read = await self._layout(model, pool)
                 if read is None:
@@ -465,6 +494,8 @@ class KvPoolGuard:
                 booked = self._pending.get((model, slot), {}).get(ticket, 0)
                 need = min(max(held + BOOKED_OUTPUT_TOKENS, booked), max(limit, booked))
                 async with self._lock:
+                    if stop.is_set():
+                        return
                     self._hold(model, slot, ticket, need)
                     fits = await self._evict_until_fits(
                         model, pool, slot, need, read, self._clock() + TEND_ERASE_S
@@ -472,6 +503,8 @@ class KvPoolGuard:
                     full = not fits and await self._no_room_left(model, pool, slot, limit)
                 full_ticks = full_ticks + 1 if full else 0
                 if full_ticks >= OUT_OF_ROOM_TICKS:
+                    if stop.is_set():
+                        return
                     self._out_of_room.add((model, slot, ticket))
                     log.warning("llm.slot_out_of_room", model=model, slot=slot, held=held)
                     return

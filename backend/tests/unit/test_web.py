@@ -28,6 +28,14 @@ from jbrain.web.tavily_health import TavilyHealth
 
 CTX = ToolContext(session=SessionContext(principal_kind="owner"), scopes=())
 
+
+@pytest.fixture(autouse=True)
+def _fresh_turn() -> None:
+    """CTX stands for one turn, but the module shares it: clear the per-turn search log so a
+    query one test ran is not refused as a repeat in the next."""
+    CTX.web_searches.clear()
+
+
 _SEARX_OK = {
     "results": [
         {"title": "Result one", "url": "https://a.example/1", "content": "first snippet"},
@@ -231,7 +239,7 @@ async def test_the_news_tool_says_when_it_dated_the_results_itself() -> None:
     calls: list[httpx.Request] = []
     wide = {"results": [_news_row("fresh", _iso(2))]}
     handlers = build_web_handlers(_searx(_news_handler({"results": []}, wide, calls)), WebFetcher())
-    out = str(await handlers["news_search"]({"query": "ai", "since": "day"}, CTX))
+    out = str(await handlers["news"]({"query": "ai", "since": "day"}, CTX))
     assert "fresh" in out
     assert "kept to the last day by each story's own date" in out
 
@@ -1591,7 +1599,7 @@ async def test_news_search_requests_news_category_and_surfaces_dated_leads() -> 
         return httpx.Response(200, json=_SEARX_NEWS_OK)
 
     handlers = build_web_handlers(_searx(handle), WebFetcher())
-    out = await handlers["news_search"]({"query": "federal reserve", "since": "day"}, CTX)
+    out = await handlers["news"]({"query": "federal reserve", "since": "day"}, CTX)
     assert isinstance(out, ToolOutput)
     # The request went to the news category with the recency window.
     assert (
@@ -1609,8 +1617,8 @@ async def test_news_search_rejects_an_empty_query() -> None:
     handlers = build_web_handlers(
         _searx(lambda r: httpx.Response(200, json=_SEARX_NEWS_OK)), WebFetcher()
     )
-    out = await handlers["news_search"]({"query": "  "}, CTX)
-    assert "needs a non-empty query" in str(out)
+    out = await handlers["news"]({"query": "  "}, CTX)
+    assert "needs a `query`" in str(out)
 
 
 _FEED_NOW = 1_786_000_000  # a fixed wall clock for deterministic recency windows
@@ -1660,7 +1668,7 @@ async def test_news_feed_surfaces_full_text_as_read_and_leads_as_unread() -> Non
         {"https://feed.example/rss": _feed_rss(feed)}, {"space": ["https://feed.example/rss"]}
     )
     handlers = build_web_handlers(SearxngClient(""), WebFetcher(), feeds=feeds)
-    out = await handlers["news_feed"]({"category": "space"}, CTX)
+    out = await handlers["news"]({"category": "space"}, CTX)
     assert isinstance(out, ToolOutput)
     body = str(out)
     assert "✓ full text" in body and "lead only" in body
@@ -1672,7 +1680,7 @@ async def test_news_feed_surfaces_full_text_as_read_and_leads_as_unread() -> Non
 
 async def test_news_feed_reports_not_configured_when_disabled() -> None:
     handlers = build_web_handlers(SearxngClient(""), WebFetcher())  # no feeds wired
-    assert "not configured" in str(await handlers["news_feed"]({"category": "space"}, CTX))
+    assert "not configured" in str(await handlers["news"]({"category": "space"}, CTX))
 
 
 async def test_news_feed_lists_known_categories_for_an_unknown_one() -> None:
@@ -1681,7 +1689,7 @@ async def test_news_feed_lists_known_categories_for_an_unknown_one() -> None:
         {"space": ["https://feed.example/rss"]},
     )
     handlers = build_web_handlers(SearxngClient(""), WebFetcher(), feeds=feeds)
-    out = str(await handlers["news_feed"]({"category": "sports"}, CTX))
+    out = str(await handlers["news"]({"category": "sports"}, CTX))
     assert "No feed items" in out and "space" in out
 
 
@@ -2023,6 +2031,23 @@ def test_is_challenge_page_precision() -> None:
     assert not _is_challenge_page("Cloudflare posts record earnings", article)
     # An ordinary short page is not a challenge either.
     assert not _is_challenge_page("Hi There", "Heading. First para. Second para.")
+
+
+def test_a_verifying_your_connection_page_is_a_challenge() -> None:
+    """The AMS wall read as a successful fetch, so jerv dropped the source quietly."""
+    from jbrain.web.fetch import _is_challenge_page
+
+    wall = (
+        "Verifying your connection\n========================\nIf you need assistance, please"
+        " contact us by email or by phone. Creating connections are trademarks and service"
+        " marks of the American Mathematical Society."
+    )
+    assert _is_challenge_page("Verifying your connection :: American Mathematical Society", wall)
+    # Gated to a short page: an article that discusses the phrase is not a wall.
+    essay = "A guide to verifying your connection to the VPN before you start work. " * 30
+    assert not _is_challenge_page("VPN setup", essay)
+    # A short help page using the phrase in its body only is not a wall either.
+    assert not _is_challenge_page("Router help", "Step 2: verifying your connection. Done.")
 
 
 def test_google_unusual_traffic_page_is_a_challenge() -> None:
@@ -4373,3 +4398,93 @@ async def test_deflate_reads_both_the_zlib_and_the_raw_form(wbits: int) -> None:
 
 def test_the_fetch_offers_only_the_encodings_it_reads() -> None:
     assert BROWSER_HEADERS["Accept-Encoding"] == "gzip, deflate"
+
+
+# --- the per-turn search log (tool-use review 2026-12-07, P3) --------------------------
+
+
+def _turn_ctx() -> ToolContext:
+    return ToolContext(session=SessionContext(principal_kind="owner"), scopes=())
+
+
+def _hits(*urls: str) -> dict:
+    return {"results": [{"title": u, "url": u, "content": "s"} for u in urls]}
+
+
+async def test_web_search_refuses_an_exact_repeat_without_searching() -> None:
+    """The same query again, case and spacing aside, is refused without a network call."""
+    calls: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, json=_SEARX_OK)
+
+    search = build_web_handlers(_searx(handle), WebFetcher())["web_search"]
+    ctx = _turn_ctx()
+    await search({"query": "Mongoose Traveller adventures"}, ctx)
+    out = str(await search({"query": "  mongoose   TRAVELLER adventures"}, ctx))
+    assert out.startswith("You already ran this search this turn")
+    # Quotes, an operator, a larger limit, a changed option or a new turn are all new searches.
+    for args, turn in (
+        ({"query": '"Mongoose Traveller" adventures'}, ctx),
+        ({"query": "Mongoose Traveller adventures -animal"}, ctx),
+        ({"query": "Mongoose Traveller adventures", "limit": 10}, ctx),
+        ({"query": "Mongoose Traveller adventures", "exact": True}, ctx),
+        ({"query": "Mongoose Traveller adventures"}, _turn_ctx()),
+    ):
+        assert "You already ran" not in str(await search(args, turn))
+
+
+async def test_web_search_says_when_a_rewording_returned_the_same_pages() -> None:
+    """The "Mongoose" loop: each reworded query came back with the animal's Wikipedia page."""
+    animal = _hits(
+        "https://en.wikipedia.org/wiki/Mongoose",
+        "https://www.merriam-webster.com/dictionary/mongoose",
+        "https://mongoosepublishing.com/",
+    )
+    search = build_web_handlers(_searx(lambda r: httpx.Response(200, json=animal)), WebFetcher())[
+        "web_search"
+    ]
+    ctx = _turn_ctx()
+    first = str(await search({"query": "Mongoose Traveller free adventure"}, ctx))
+    assert "Same pages again" not in first
+    second = str(await search({"query": "Mongoose Rift Adventure free PDF"}, ctx))
+    assert "Same pages again: 3 of these results" in second
+    assert "earlier search 'mongoose traveller free adventure'" in second
+    assert "another common meaning" in second
+    # A `|` in a query doesn't shift the fields the comparison reads.
+    third = str(await search({"query": "Traveller | Mongoose ships"}, ctx))
+    assert "Same pages again" in third
+    fourth = str(await search({"query": "Mongoose starship prices"}, ctx))
+    assert "earlier search 'mongoose traveller free adventure'" in fourth
+
+
+async def test_web_search_says_nothing_when_the_approach_changed() -> None:
+    """`depth: advanced` or `sites` is the change the note asks for: overlap is expected."""
+    same = _hits("https://a.example/1", "https://b.example/2", "https://c.example/3")
+    search = build_web_handlers(_searx(lambda r: httpx.Response(200, json=same)), WebFetcher())[
+        "web_search"
+    ]
+    ctx = _turn_ctx()
+    await search({"query": "q one"}, ctx)
+    assert "Same pages again" not in str(await search({"query": "q two", "depth": "advanced"}, ctx))
+
+
+async def test_web_search_stays_quiet_when_a_new_search_reaches_new_pages() -> None:
+    pages = iter(
+        [
+            _hits("https://a.example/1", "https://b.example/2"),
+            _hits(
+                "https://a.example/1",
+                "https://c.example/3",
+                "https://d.example/4",
+                "https://e.example/5",
+            ),
+        ]
+    )
+    search = build_web_handlers(
+        _searx(lambda r: httpx.Response(200, json=next(pages))), WebFetcher()
+    )["web_search"]
+    ctx = _turn_ctx()
+    await search({"query": "first"}, ctx)
+    assert "Same pages again" not in str(await search({"query": "second"}, ctx))

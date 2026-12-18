@@ -82,7 +82,7 @@ from jbrain.agent.videotools import build_video_handlers
 from jbrain.agent.videowatchtools import build_video_watch_handlers, whisper_hear
 from jbrain.agent.visiontools import build_compare_handlers
 from jbrain.agent.weatherhistorytools import build_weather_history_handlers
-from jbrain.agent.weathertools import build_weather_handlers
+from jbrain.agent.weathertools import build_weather_handlers, build_weather_umbrella
 from jbrain.agent.webtools import build_web_handlers
 from jbrain.agent.wikiwritetools import build_wiki_write_handlers
 from jbrain.analysis.converse import NOTE_CONVERSE_SPEC
@@ -107,6 +107,7 @@ from jbrain.api import (
     debug_minecraft,
     debug_panel,
     debug_tokens,
+    debug_toolreview,
     debug_video,
     devices,
     external_llm,
@@ -346,11 +347,16 @@ from jbrain.tasks.repo import TaskGroupRepo, TaskRepo, TaskRunRepo
 from jbrain.tasks.runner import LoopTurnExecutor, TaskRunner
 from jbrain.tasks.scheduler import _owner_principal_id, run_tasks_loop
 from jbrain.tiles import FsTileCache, HttpTileFetcher, TileService, TileSet, tile_cache_namespace
+from jbrain.toolreview.announce import run_announce_loop
+from jbrain.toolreview.nightly import REPORT_SPEC as TOOL_REVIEW_REPORT_SPEC
+from jbrain.toolreview.nightly import REVIEW_SPEC as TOOL_REVIEW_SPEC
+from jbrain.toolreview.repo import ToolReviewRepo
 from jbrain.transcribe import WhisperCppClient
 from jbrain.usage import SqlUsageRecorder
 from jbrain.video.render import VideoRenderService
 from jbrain.videorender import VideoRenderClient
 from jbrain.vision import RapidOcrClient
+from jbrain.vision.rapidocr import depth_map
 from jbrain.vitals_ring import VitalsRing, sample_loop
 from jbrain.web import (
     BraveConfig,
@@ -434,6 +440,8 @@ API_ACTION_SPECS = (
     # renders as "not in the action registry" beside the integrate trigger it now
     # runs next to.
     NOTE_CONVERSE_SPEC,
+    TOOL_REVIEW_SPEC,
+    TOOL_REVIEW_REPORT_SPEC,
 )
 
 
@@ -1176,6 +1184,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.videorender,
             notify=app.state.notify_bus,
             videos=app.state.generated_video_repo,
+            # The parallax's depth maps come from the OCR sidecar, which already holds the
+            # onnxruntime they need; with no sidecar the pictures play flat.
+            depth=functools.partial(depth_map, app.state.rapidocr),
         )
         # A YouTube URL through web_fetch reads as a lightweight title+channel+description+
         # captions view (jbrain.web.youtube) — no media download or GPU, unlike analyze_video.
@@ -1196,7 +1207,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # in the row) so a follow-up turn re-reads/continues it via read_artifact instead of a
         # network re-fetch. Its own AgentSessionRepo (app.state.agent_sessions is built later).
         app.state.tool_artifacts = ToolArtifactRepo(maker, AgentSessionRepo(maker))
-        # Names, notes and keeper marks on a chat's artifacts (migration 0316).
+        # Names, notes and Final / Source marks on a chat's artifacts (migrations 0316, 0320).
         app.state.artifact_labels = ArtifactLabelRepo(maker, AgentSessionRepo(maker))
         # The 24h paywall/bot-wall skip list (docs/archive/DOMAIN_HEALTH_PLAN.md): global SYSTEM
         # reference data (app.blocked_domains), so it needs only the sessionmaker — it reads and
@@ -1305,21 +1316,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             build_portal_handlers(web_fetcher, app.state.portal_resolvers, emit=brain_emit)
         )
         web_handlers.update(
-            build_weather_handlers(weather_client, app.state.city_geocoder, nws_client)
-        )
-        web_handlers.update(
-            build_weather_history_handlers(
-                weather_history_client, weather_client, app.state.city_geocoder
-            )
-        )
-        web_handlers.update(
-            build_hurricane_handlers(
-                hurricane_client,
-                weather_client,
-                app.state.city_geocoder,
-                nhc_gis_client,
-                nws_client,
-                nhc_surge_client,
+            build_weather_umbrella(
+                build_weather_handlers(weather_client, app.state.city_geocoder, nws_client)[
+                    "weather"
+                ],
+                build_weather_history_handlers(
+                    weather_history_client, weather_client, app.state.city_geocoder
+                )["weather_history"],
+                build_hurricane_handlers(
+                    hurricane_client,
+                    weather_client,
+                    app.state.city_geocoder,
+                    nhc_gis_client,
+                    nws_client,
+                    nhc_surge_client,
+                )["hurricane"],
             )
         )
         external_reverse = NominatimReverseClient(settings.external_geocoder_url)
@@ -1430,7 +1441,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # `transcribe` sidecar otherwise (graceful degrade, like the image tools).
         # The gateway frees the model after each call (load-on-demand / unload-after).
         # jerv's radio tools. Present only when the box has an SDR — and load-bearing
-        # for the GUI: sdr_listen is what takes the tuner lease, and the composer's
+        # for the GUI: `radio`'s listen is what takes the tuner lease, and the composer's
         # radio icon exists only while a session holds it, so without this tool the
         # tuner surface cannot be reached at all (SDR_RADIO_PLAN.md D7).
         async def _pick_radio(ctx: SessionContext, want: str) -> Choice:
@@ -1641,7 +1652,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # without one drops the sidecar from the registry and no persona is offered a tool
         # that would only ever report itself unavailable.
         python_handlers = (
-            build_python_handlers(app.state.pysandbox) if app.state.pysandbox.configured else None
+            build_python_handlers(app.state.pysandbox, maker)
+            if app.state.pysandbox.configured
+            else None
         )
         # jerv's `browse` sub-agent (docs/plans/BROWSER_AGENT_PLAN.md): our own loop, through
         # the LLM adapter, over the fenced playwright-mcp `browser` sidecar. On app.state so
@@ -1848,6 +1861,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 sample_loop(
                     app.state.vitals_ring,
                     prefill=getattr(getattr(app.state, "prefill_meter", None), "reading", None),
+                    decode=getattr(
+                        getattr(app.state, "prefill_meter", None), "decode_reading", None
+                    ),
                 )
             )
             if settings.vitals_sampler_enabled
@@ -2150,6 +2166,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         jpanel_retention_task = asyncio.create_task(
             jpanel_retention_loop(maker, app.state.blob_store, SYSTEM_CTX)
         )
+        # The tool-use review (docs/reference/TOOL_USE_REVIEW.md) runs as workflow actions in
+        # the worker; the web process keeps its repo for the debug reads and announces each
+        # delivered weekly report, since only this process holds the notification feed.
+        app.state.tool_review_repo = ToolReviewRepo(maker)
+        tool_review_task = asyncio.create_task(
+            run_announce_loop(maker, app.state.tool_review_repo, app.state.notify_bus)
+        )
         # JPet drives tick: advances the family wall-pet's needs on a clock, in the web
         # process (pure arithmetic, never the job queue → the pet takes second seat).
         # The broadcaster fans each tick/command state change out to the Wall + phone
@@ -2302,6 +2325,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         plan_continuation_task.cancel()
         intake_reaper_task.cancel()
         jpanel_retention_task.cancel()
+        tool_review_task.cancel()
         stranded_reaper_task.cancel()
         if vitals_sampler_task is not None:
             vitals_sampler_task.cancel()
@@ -2430,6 +2454,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(debug_image.router, prefix="/api")
         app.include_router(debug_video.router, prefix="/api")
         app.include_router(debug_jlaunch.router, prefix="/api")
+        app.include_router(debug_toolreview.router, prefix="/api")
         app.include_router(debug_cast.router, prefix="/api")
         app.include_router(home_network.debug_router, prefix="/api")
         app.include_router(jcontrol_api.debug_router, prefix="/api")

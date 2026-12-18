@@ -31,6 +31,16 @@ Models are read concurrently, so one slow model cannot hold the others back. Eac
 reading is timed at the moment its reply landed, which is right after the batch it reports
 finished.
 
+The same read gives the DECODE speed (`decode_reading`), for the same reason: the vitals
+graph's decode line came only from the calls' own rows, through each call's narration and a
+model with a finished call in the window, so a long chat answer on a model with nothing else
+finished in the last 15 minutes drew no decode line while the top bar showed it writing
+(owner, 2026-12-17). A busy slot that has decoded a token is writing; its `n_decoded` is the
+engine's exact count, timed between the reads it moved, as prefill is. The reading is kept
+PER MODEL, since the graph follows one model and a small model's background job averaged in
+would read as the chat speeding up; within a model it is the mean over its streams, not the
+sum, which for one call is the speed its own row reports.
+
 Best-effort: a model that cannot be read is skipped, and a meter that cannot read anything
 reports no speed rather than raising into the stream that carries it."""
 
@@ -44,7 +54,7 @@ from collections.abc import Awaitable, Callable, Mapping
 import structlog
 
 from jbrain.llm.local_gateway import STATE_READY
-from jbrain.llm.prefill import PrefillRate, is_prefilling
+from jbrain.llm.prefill import PrefillRate, decoded_tokens, is_prefilling
 
 log = structlog.get_logger()
 
@@ -89,11 +99,16 @@ class PrefillMeter:
         self._read = read
         self._clock = clock
         self._value: float | None = None
+        self._decode: dict[str, float] | None = None
         self._value_at: float | None = None
         self._asked_at = 0.0
         self._task: asyncio.Task[None] | None = None
         # (model, slot id) -> (id_task, its rate)
         self._tracks: dict[tuple[str, object], tuple[object, PrefillRate]] = {}
+        # (model, slot id) -> (id_task, its decode rate)
+        self._writing: dict[tuple[str, object], tuple[object, PrefillRate]] = {}
+        # The decode speeds of the latest pass, per model, one per writing slot that has one.
+        self._streams: dict[str, list[float]] = {}
         # model -> when its slots were last read successfully
         self._last_read: dict[str, float] = {}
         # Passes in a row that could not read `/running` at all.
@@ -110,6 +125,13 @@ class PrefillMeter:
             return None
         return self._value
 
+    def decode_reading(self) -> dict[str, float] | None:
+        """Tokens/sec each model is writing at, the mean over its writing slots, or None. Asked
+        beside `reading`, which keeps the sampler running, so it never starts one itself."""
+        if self._value_at is None or self._clock() - self._value_at > _STALE_S:
+            return None
+        return self._decode
+
     async def aclose(self) -> None:
         if self._task is not None:
             self._task.cancel()
@@ -120,23 +142,30 @@ class PrefillMeter:
         while self._clock() - self._asked_at <= _IDLE_S:
             try:
                 self._value = await self.read_slots_once()
+                self._decode = self.decode_now()
             except Exception:  # noqa: BLE001 — an instrument may never fail the stream
                 log.info("llm.prefill_meter_unavailable", exc_info=True)
                 self._value = None
+                self._decode = None
             self._value_at = self._clock()
             await asyncio.sleep(_BACKOFF_S if self._misses >= _BACKOFF_AFTER else _PERIOD_S)
         # Nobody watching: what continuity there was is gone by the time anyone asks again.
         self._tracks.clear()
+        self._writing.clear()
         self._last_read.clear()
         self._value = None
+        self._decode = None
         self._value_at = None
 
     async def read_slots_once(self) -> float | None:
-        """One pass over every ready model. Public so a test can drive it step by step."""
+        """One pass over every ready model. Public so a test can drive it step by step. Returns
+        the prefill speed; the same pass's decode speed is `decode_now` after it."""
+        self._streams = {}
         states = await self._states()
         if states is None:
             self._misses += 1
             self._tracks.clear()
+            self._writing.clear()
             self._last_read.clear()
             return None
         self._misses = 0
@@ -157,6 +186,11 @@ class PrefillMeter:
             self._forget(model)
         return total if total > 0 else None
 
+    def decode_now(self) -> dict[str, float] | None:
+        """The latest pass's decode speed per model: the mean over its slots that had one."""
+        speeds = {model: sum(v) / len(v) for model, v in self._streams.items() if v}
+        return speeds or None
+
     async def _read_model(
         self, model: str, states: Mapping[str, str]
     ) -> tuple[list[dict[str, object]], float]:
@@ -166,15 +200,23 @@ class PrefillMeter:
 
     def _forget(self, model: str) -> None:
         self._last_read.pop(model, None)
-        for key in [key for key in self._tracks if key[0] == model]:
-            del self._tracks[key]
+        for tracks in (self._tracks, self._writing):
+            for key in [key for key in tracks if key[0] == model]:
+                del tracks[key]
 
     def _observe_model(self, model: str, slots: list[dict[str, object]], at: float) -> float:
         previous = self._last_read.get(model)
         continuous = previous is not None and at - previous <= _CONTINUOUS_S
         total = 0.0
         seen: set[tuple[str, object]] = set()
+        writing: set[tuple[str, object]] = set()
         for slot in slots:
+            decoded = decoded_tokens(slot)
+            if decoded is not None:
+                key = (model, slot.get("id"))
+                writing.add(key)
+                self._observe_decode(key, slot.get("id_task"), decoded, at)
+                continue
             if not is_prefilling(slot):
                 continue
             processed = slot.get("n_prompt_tokens_processed")
@@ -198,4 +240,19 @@ class PrefillMeter:
                 total += reading
         for key in [key for key in self._tracks if key[0] == model and key not in seen]:
             del self._tracks[key]
+        for key in [key for key in self._writing if key[0] == model and key not in writing]:
+            del self._writing[key]
         return total
+
+    def _observe_decode(
+        self, key: tuple[str, object], task: object, decoded: int, at: float
+    ) -> None:
+        """Time one writing slot. Met already writing, its first read is only a baseline: when
+        its first word came is unknown, and a guess would draw a burst at the start."""
+        track = self._writing.get(key)
+        if track is None or track[0] != task:
+            track = (task, PrefillRate(at, decoded))
+            self._writing[key] = track
+        reading = track[1].observe(decoded, at)
+        if reading is not None:
+            self._streams.setdefault(key[0], []).append(reading)

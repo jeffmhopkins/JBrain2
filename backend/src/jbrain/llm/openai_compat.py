@@ -9,20 +9,21 @@ docs/reference/ANALYSIS.md "Privacy routing".
 import asyncio
 import contextlib
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
 from typing import Any, cast
 
 import httpx
 import structlog
 
-from jbrain.llm import local_catalog
+from jbrain.llm import live, local_catalog, pin_audit
 from jbrain.llm.errors import (
     LlmBadResponseError,
+    LlmStreamInterruptedError,
     LlmStreamTruncatedError,
     LlmToolArgumentsError,
     LlmVideoUnsupportedError,
 )
-from jbrain.llm.retry import post_json, stream_sse
+from jbrain.llm.retry import stream_sse
 from jbrain.llm.types import (
     DEFAULT_MAX_TOKENS,
     AssistantMessage,
@@ -47,6 +48,11 @@ from jbrain.llm.types import (
 )
 
 log = structlog.get_logger()
+
+# How many times a whole-answer call is asked before a cut stream raises. Three because the
+# streamed local tool-call path once truncated in over half of rounds (2026-08, gpt-oss),
+# and the unstreamed retry that covered it is gone; `llm.whole_stream_retry` counts them.
+_WHOLE_ASKS = 3
 
 
 def _timings_cached(body: Any) -> int:
@@ -290,38 +296,12 @@ class OpenAiCompatClient:
         self._apply_reasoning(payload, reasoning_effort)
         self._apply_sampling(payload, sampling)
         self._apply_slot(payload, id_slot)
-        # Local servers run keyless; omitting the header beats sending "Bearer ".
-        headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
-        data = await post_json(
-            f"{self._base_url}/chat/completions",
-            headers=headers,
-            payload=payload,
-            provider=self.provider,
-            request_timeout=self._timeout,
-            transport=self._transport,
-            sleep=self._sleep,
-        )
-        try:
-            message = data["choices"][0]["message"]
-            text = message.get("content") or ""
-            # A reasoning model served with `--reasoning-format deepseek` splits its
-            # `<think>` trace onto this channel; capture it so a one-shot's thinking
-            # stays OUT of `text` (mirroring `converse`) instead of being an invisible
-            # empty answer when the trace ran but no visible content followed.
-            reasoning = message.get("reasoning_content") or ""
-        except (KeyError, IndexError, TypeError) as exc:
-            raise LlmBadResponseError(f"{self.provider}: unexpected response shape") from exc
-        # Local servers may omit usage; zeros keep the call observable anyway.
-        usage_body = data.get("usage") or {}
-        usage = LlmUsage(
-            input_tokens=int(usage_body.get("prompt_tokens", 0)),
-            output_tokens=int(usage_body.get("completion_tokens", 0)),
-            cached_tokens=_cached_tokens(usage_body),
-            prompt_ms=_timing_ms(data, "prompt_ms"),
-            decode_ms=_timing_ms(data, "predicted_ms"),
-        )
-        parsed = parse_json_payload(text) if json_schema is not None else None
-        return LlmResult(text=text, parsed=parsed, usage=usage, reasoning=reasoning)
+        # A reasoning model served with `--reasoning-format deepseek` splits its `<think>`
+        # trace onto its own channel, which the turn carries apart from `text`, so a
+        # one-shot's thinking never reads as its answer.
+        turn = await self._whole(payload, model)
+        parsed = parse_json_payload(turn.text) if json_schema is not None else None
+        return LlmResult(text=turn.text, parsed=parsed, usage=turn.usage, reasoning=turn.reasoning)
 
     def _apply_reasoning(self, payload: dict[str, Any], reasoning_effort: str | None) -> None:
         # Put the routed reasoning setting on the wire. The ROUTER gates eligibility
@@ -419,7 +399,11 @@ class OpenAiCompatClient:
 
     def _apply_slot(self, payload: dict[str, Any], id_slot: int | None) -> None:
         # llama-server's own field; a cloud OpenAI-compatible API would reject or misread it.
-        if id_slot is not None and self.provider == "local":
+        if (
+            id_slot is not None
+            and self.provider == "local"
+            and local_catalog.pins_slots(str(payload.get("model", "")))
+        ):
             payload["id_slot"] = id_slot
 
     def _auth_headers(self) -> dict[str, str]:
@@ -450,50 +434,34 @@ class OpenAiCompatClient:
             id_slot=id_slot,
             replay_reasoning=replay_reasoning,
         )
-        headers = self._auth_headers()
-        data = await post_json(
-            f"{self._base_url}/chat/completions",
-            headers=headers,
-            payload=payload,
-            provider=self.provider,
-            request_timeout=self._timeout,
-            transport=self._transport,
-            sleep=self._sleep,
-        )
-        try:
-            choice = data["choices"][0]
-            message = choice["message"]
-            text = message.get("content") or ""
-            reasoning = message.get("reasoning_content") or ""
-            tool_calls = tuple(self._tool_call(tc) for tc in message.get("tool_calls") or ())
-            finish = choice.get("finish_reason", "stop")
-        except (KeyError, IndexError, TypeError) as exc:
-            raise LlmBadResponseError(f"{self.provider}: unexpected response shape") from exc
-        usage_body = data.get("usage") or {}
-        usage = LlmUsage(
-            input_tokens=int(usage_body.get("prompt_tokens", 0)),
-            output_tokens=int(usage_body.get("completion_tokens", 0)),
-            cached_tokens=_cached_tokens(usage_body) or _timings_cached(data),
-            prompt_ms=_timing_ms(data, "prompt_ms"),
-            decode_ms=_timing_ms(data, "predicted_ms"),
-        )
-        return LlmTurn(
-            text=text,
-            tool_calls=tool_calls,
-            stop_reason=_OPENAI_STOP.get(finish, "end_turn"),
-            usage=usage,
-            reasoning=reasoning,
-        )
+        return await self._whole(payload, model)
 
-    def _tool_call(self, raw: dict[str, Any]) -> ToolCall:
-        """Parse one OpenAI tool_call; its arguments are a JSON *string*."""
-        fn = raw["function"]
-        arguments = parse_json_payload(fn.get("arguments") or "{}")
-        if not isinstance(arguments, dict):
-            raise LlmToolArgumentsError(
-                f"{self.provider}: tool_call arguments were not a JSON object"
-            )
-        return ToolCall(id=raw["id"], name=fn["name"], arguments=arguments)
+    async def _whole(self, payload: dict[str, Any], model: str) -> LlmTurn:
+        """One finished turn, over the same stream as every other call, so its parts reach
+        the narrator (`llm.live`) as they are written. There is no unstreamed path: the
+        owner closed it (2026-12-16) so the vitals page can never again lose a call's first
+        word to it.
+
+        A stream cut short is asked again, still streamed, up to `_WHOLE_ASKS` times in all.
+        Nothing here has shown a reader any of it, so nothing can repeat; and it keeps the
+        promise the unstreamed transport made a whole-answer call, that a dropped connection
+        is retried rather than failed. The last cut raises, for the caller's own handling."""
+        streamed = {**payload, "stream": True, "stream_options": {"include_usage": True}}
+        for attempt in range(_WHOLE_ASKS):
+            try:
+                parts = self._stream_turn(streamed, model)
+                async with contextlib.aclosing(parts):
+                    async for part in parts:
+                        if isinstance(part, LlmTurn):
+                            return part
+                        await live.heard(part)
+            except (LlmStreamTruncatedError, LlmStreamInterruptedError) as exc:
+                if attempt == _WHOLE_ASKS - 1:
+                    raise
+                log.warning(
+                    "llm.whole_stream_retry", provider=self.provider, model=model, error=repr(exc)
+                )
+        raise LlmBadResponseError(f"{self.provider}: stream ended without a turn")
 
     async def converse_stream(
         self,
@@ -526,6 +494,15 @@ class OpenAiCompatClient:
         )
         payload["stream"] = True
         payload["stream_options"] = {"include_usage": True}
+        async with contextlib.aclosing(self._stream_turn(payload, model)) as parts:
+            async for part in parts:
+                yield part
+
+    async def _stream_turn(self, payload: dict[str, Any], model: str) -> AsyncGenerator[StreamPart]:
+        """The parts of one streamed request, ending in its turn: the one reader of this
+        adapter's SSE, whichever entry point asked."""
+        if self.provider == "local":
+            await pin_audit.check(str(payload.get("model", model)), payload=payload)
         events = stream_sse(
             f"{self._base_url}/chat/completions",
             headers=self._auth_headers(),

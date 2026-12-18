@@ -482,7 +482,7 @@ SHARED_IDENTITY_ROLES: frozenset[SlotRole] = frozenset({SlotRole.SCHEDULED})
 def chat_role(served_model: str, role: SlotRole | None) -> SlotRole | None:
     """`role` when it is this model's chat role — jerv's, on a pooled model — else None (no
     pool, or another role). Only chat slots carry conversation files."""
-    pool = local_catalog.pool_of(served_model)
+    pool = local_catalog.slot_pool_of(served_model)
     if pool is None:
         return None
     role = role or SlotRole.INTERACTIVE
@@ -959,7 +959,7 @@ class KvPrefixStore:
         (free, warm, conversation), role, conversation key (RAM only, never logged: the caller
         matches it against its own session id), when it was last used, whether a call claims
         it, and its last trip to or from disk. Empty for a model without a pool."""
-        pool = local_catalog.pool_of(served_model)
+        pool = local_catalog.slot_pool_of(served_model)
         if pool is None:
             return []
         slots = self._map(served_model, pool)
@@ -1134,7 +1134,8 @@ class KvPrefixStore:
 
     def _eligible(self, served_model: str) -> local_catalog.LocalModel | None:
         model = local_catalog.get_by_served(served_model)
-        if model is None:
+        if model is None or not model.pins_slots:
+            # No slot save/restore on an engine that does not pin slots (Gufo).
             return None
         # A patch-gated entry (Flash-Next): admitted until a save proves its engine was built
         # without the checkpoint sidecar, which restores never reach first — a restore needs
@@ -1164,7 +1165,7 @@ class KvPrefixStore:
     def _memo_key(served_model: str, slot: int | None) -> tuple[str, int]:
         """The restored-but-unused memo's key: per slot on a pooled model, one per model
         otherwise (see `_restored_unused`)."""
-        if slot is None or local_catalog.pool_of(served_model) is None:
+        if slot is None or local_catalog.slot_pool_of(served_model) is None:
             return (served_model, -1)
         return (served_model, slot)
 
@@ -1175,7 +1176,7 @@ class KvPrefixStore:
     def note_slot_erased(self, served_model: str, slot: int) -> None:
         """A pool guard erased `slot`: whatever was restored there is gone, and so is any
         conversation claim on it. The slot map frees it (unless a call claims it)."""
-        pool = local_catalog.pool_of(served_model)
+        pool = local_catalog.slot_pool_of(served_model)
         if pool is None or not 0 <= slot < pool.n_slots:
             return
         self._restored_unused.pop((served_model, slot), None)
@@ -1192,7 +1193,7 @@ class KvPrefixStore:
         return slots
 
     def _map_of(self, served_model: str) -> SlotMap | None:
-        pool = local_catalog.pool_of(served_model)
+        pool = local_catalog.slot_pool_of(served_model)
         return None if pool is None else self._map(served_model, pool)
 
     @staticmethod
@@ -1242,7 +1243,7 @@ class KvPrefixStore:
     def _place(
         self, served_model: str, role: SlotRole, key: str | None, *, ttl_s: float | None
     ) -> Placement | None:
-        pool = local_catalog.pool_of(served_model)
+        pool = local_catalog.slot_pool_of(served_model)
         if pool is None:
             raise KeyError(served_model)
         slots = self._map(served_model, pool)
@@ -1288,7 +1289,7 @@ class KvPrefixStore:
         """The slot a call for (`role`, `key`) runs in, claimed until `release`. None for a
         model without a pool (the call goes unpinned). Every slot busy: waits up to `wait_s`,
         then raises `KvPoolBusyError` (rule 5)."""
-        if local_catalog.pool_of(served_model) is None:
+        if local_catalog.slot_pool_of(served_model) is None:
             return None
         deadline = time.monotonic() + wait_s
         while True:
@@ -1355,7 +1356,7 @@ class KvPrefixStore:
         placed into — until `release_prime`, whatever the outcome. None when no slot is idle,
         or when the conversation it was taking came back during its save (rule 1 hands a
         returning key its slot even while tended; the prime yields)."""
-        pool = local_catalog.pool_of(served_model)
+        pool = local_catalog.slot_pool_of(served_model)
         if pool is None:
             return None
         slots = self._map(served_model, pool)
@@ -1745,7 +1746,7 @@ class KvPrefixStore:
         slot is a coincidence, not the prime. Whether or not it reaches disk, the prime left
         that slot holding `role`'s bare prefix — its warm slot, when `warm` — unless a call was
         placed there after it."""
-        pool = local_catalog.pool_of(served_model)
+        pool = local_catalog.slot_pool_of(served_model)
         if pool is not None:
             role = role or SlotRole.INTERACTIVE
             if slot is None:
@@ -2170,7 +2171,7 @@ class KvPrefixStore:
     ) -> bool:
         """`restore_if_lost`'s body, with `self._lock` held. Split out only so the lock has
         one acquisition point and cannot be taken twice on one path."""
-        pool = local_catalog.pool_of(served_model)
+        pool = local_catalog.slot_pool_of(served_model)
         if pool is not None:
             role = role or SlotRole.INTERACTIVE
             if slot is None:
@@ -2472,7 +2473,7 @@ class KvPrefixStore:
         oldest first — saved first when dirty (and the cache is on), then erased through the
         pool guard's idle check, so a call that started there meanwhile is never wiped.
         Warm slots never time out. Returns how many were freed."""
-        pool = local_catalog.pool_of(served_model)
+        pool = local_catalog.slot_pool_of(served_model)
         if pool is None:
             return 0
         slots = self._map(served_model, pool)
@@ -2589,7 +2590,7 @@ class KvPrefixStore:
         `need` cells in `slot_id` and must not push the pool past its size under a busy call.
         False when the model has no pool or its layout cannot be read. Release with
         `end_reserve`."""
-        pool = local_catalog.pool_of(served_model)
+        pool = local_catalog.slot_pool_of(served_model)
         await self._refresh_engine()
         line = await asyncio.to_thread(
             llama_swap_config.launch_line, self._models_root, served_model, self._current_engine()
@@ -2622,7 +2623,7 @@ class KvPrefixStore:
         outcome: str = "restored",
     ) -> bool:
         """Restore `path` into `slot_id` and verify what came back."""
-        pooled = role is not None and local_catalog.pool_of(served_model) is not None
+        pooled = role is not None and local_catalog.slot_pool_of(served_model) is not None
         if pooled:
             # Whatever the slot held, it holds none of it after this, verified or not.
             self._role_holds.pop((served_model, slot_id), None)
@@ -2716,7 +2717,7 @@ class KvPrefixStore:
         not apply: off, no pool, or the model is out of the disk layer."""
         if not self._conversations:
             return None
-        pool = local_catalog.pool_of(served_model)
+        pool = local_catalog.slot_pool_of(served_model)
         if pool is None or self._eligible(served_model) is None:
             return None
         return pool

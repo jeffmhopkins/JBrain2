@@ -22,10 +22,13 @@ from jbrain.analysis.rebuild import GRAPH_REBUILD_SPEC
 from jbrain.analysis.reembed import REEMBED_SPEC
 from jbrain.analysis.tagconsolidate import TAG_CONSOLIDATE_SPEC
 from jbrain.db.session import scoped_session
+from jbrain.toolreview.nightly import REPORT_SPEC as TOOL_REVIEW_REPORT_SPEC
+from jbrain.toolreview.nightly import REPORT_TRIGGER_ID, REVIEW_ACTION, REVIEW_TRIGGER_ID
+from jbrain.toolreview.nightly import REVIEW_SPEC as TOOL_REVIEW_SPEC
 from jbrain.wiki.actions import WIKI_SPECS
 from jbrain.wiki.lint import WIKI_LINT_SPEC
 from jbrain.workflow.registry import ACTION_SPECS, build_registry
-from jbrain.workflow.runlog import finalize_job_step
+from jbrain.workflow.runlog import enqueue_continuation, finalize_job_step
 from jbrain.workflow.scheduler import (
     GEOFENCE_SWEEP_ACTION,
     PURGE_ACTION,
@@ -65,6 +68,8 @@ def _registry():  # noqa: ANN202
             *WIKI_SPECS,
             WIKI_LINT_SPEC,
             GRAPH_REBUILD_SPEC,
+            TOOL_REVIEW_SPEC,
+            TOOL_REVIEW_REPORT_SPEC,
         )
     )
 
@@ -634,6 +639,7 @@ async def test_seeded_nightly_sweeps_exist_and_are_fireable(maker: async_session
         "nightly_entity_hygiene",
         "nightly_reembed_stale",
         "nightly_tag_consolidate",
+        "nightly_tool_review",  # 0318
     }
     # EVERY seeded nightly trigger resolves + enqueues against the worker-equivalent
     # registry Ops fires against — the lockstep guard that no in-code action is left out
@@ -853,3 +859,86 @@ async def test_seeded_graph_rebuild_triggers_exist_and_start_is_fireable(
     fired = await fire_trigger(maker, _registry(), str(start.id))
     assert fired.pipeline == "graph_rebuild_start"
     assert await _jobs_of_kind(maker, "graph_rebuild") == before + 1
+
+
+async def test_the_tool_review_automations_are_seeded_and_fireable(
+    maker: async_sessionmaker,
+) -> None:
+    """Migration 0318: the review runs daily on a `repeat` schedule (01:00 in the owner's
+    zone, or 06:00 UTC when none is stored), enabled; the report rewrite is run-now only."""
+    async with scoped_session(maker, queue.SYSTEM_CTX) as s:
+        rows = {
+            r.pipeline: r
+            for r in (
+                await s.execute(
+                    text(
+                        "SELECT t.id::text AS id, t.pipeline, t.manual, t.enabled,"
+                        " s.schedule_kind, s.schedule_freq, s.schedule_time, s.timezone,"
+                        " s.next_run_at, s.enabled AS schedule_enabled"
+                        " FROM app.triggers t JOIN app.schedules s ON s.id = t.on_schedule_id"
+                        " WHERE t.id = ANY(cast(:ids AS uuid[]))"
+                    ),
+                    {"ids": [REVIEW_TRIGGER_ID, REPORT_TRIGGER_ID]},
+                )
+            ).all()
+        }
+    nightly, report = rows["nightly_tool_review"], rows["tool_review_report"]
+    assert (nightly.schedule_kind, nightly.schedule_freq) == ("repeat", "daily")
+    # A fresh database has no owner timezone stored, so the UTC fallback.
+    assert (nightly.schedule_time, nightly.timezone) == ("06:00", "UTC")
+    assert nightly.enabled and nightly.schedule_enabled and nightly.manual
+    assert nightly.next_run_at is not None
+    assert report.schedule_kind == "on_demand" and report.next_run_at is None and report.manual
+    for trigger in (REVIEW_TRIGGER_ID, REPORT_TRIGGER_ID):
+        fired = await fire_trigger(maker, _registry(), trigger, require_manual=True)
+        assert len(fired.job_ids) == 1
+
+
+async def test_a_continuation_joins_its_run_and_keeps_it_open(maker: async_sessionmaker) -> None:
+    """A self-continuing action's next job is a step of the same run: the run stays open
+    until the whole chain ends, and a second chain merges into the queued continuation."""
+    fired = await fire_trigger(maker, _registry(), REVIEW_TRIGGER_ID, require_manual=True)
+    (first,) = fired.job_ids
+    async with scoped_session(maker, queue.SYSTEM_CTX) as s:
+        # Another chain's continuation may be queued from an earlier fire in this module.
+        await s.execute(
+            text("UPDATE app.jobs SET status = 'done' WHERE kind = :k AND id <> :id"),
+            {"k": REVIEW_ACTION, "id": first},
+        )
+        await s.execute(
+            text("UPDATE app.jobs SET status = 'running', locked_at = now() WHERE id = :id"),
+            {"id": first},
+        )
+    second = await enqueue_continuation(maker, queue.SYSTEM_CTX, REVIEW_ACTION, {"until": "x"})
+    assert second is not None
+    assert await enqueue_continuation(maker, queue.SYSTEM_CTX, REVIEW_ACTION, {}) is None
+    async with scoped_session(maker, queue.SYSTEM_CTX) as s:
+        steps = (
+            await s.execute(
+                text(
+                    "SELECT s.idx, s.job_id::text AS job_id, r.step_count FROM app.run_steps s"
+                    " JOIN app.runs r ON r.id = s.run_id"
+                    " WHERE s.run_id = (SELECT run_id FROM app.run_steps WHERE job_id = :id)"
+                    " ORDER BY s.idx"
+                ),
+                {"id": first},
+            )
+        ).all()
+        await s.execute(
+            text("UPDATE app.jobs SET status = 'done', locked_at = NULL WHERE id = :id"),
+            {"id": first},
+        )
+    assert [(r.idx, r.job_id) for r in steps] == [(0, first), (1, second)]
+    assert steps[0].step_count == 2
+    await finalize_job_step(maker, queue.SYSTEM_CTX, first, ok=True, cost_tokens=0)
+    async with scoped_session(maker, queue.SYSTEM_CTX) as s:
+        status = (
+            await s.execute(
+                text(
+                    "SELECT r.status FROM app.runs r JOIN app.run_steps s ON s.run_id = r.id"
+                    " WHERE s.job_id = :id"
+                ),
+                {"id": first},
+            )
+        ).scalar_one()
+    assert status == "running"  # the continuation is still queued

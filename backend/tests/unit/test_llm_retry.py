@@ -11,12 +11,20 @@ from jbrain.llm import (
     LlmTransientError,
 )
 from jbrain.llm.errors import LlmContextOverflowError
-from jbrain.llm.retry import BASE_DELAY_SECONDS, MAX_TRIES, post_json, stream_sse
+from jbrain.llm.retry import BASE_DELAY_SECONDS, MAX_TRIES, stream_sse
+from tests.unit.streamed import whole_answer
 
 OK = {
     "content": [{"type": "text", "text": "ok"}],
     "usage": {"input_tokens": 1, "output_tokens": 1},
 }
+
+
+async def _drain(url: str, **kw: object) -> None:
+    """Every model call is a stream now, so the transport's error taxonomy is read off
+    `stream_sse`, the one request path left."""
+    async for _ in stream_sse(url, **kw):  # type: ignore[arg-type]
+        pass
 
 
 class SleepRecorder:
@@ -34,7 +42,7 @@ def sequence_transport(statuses: list[int]) -> httpx.MockTransport:
     def handle(request: httpx.Request) -> httpx.Response:
         status = statuses[calls["n"]]
         calls["n"] += 1
-        return httpx.Response(status, json=OK if status == 200 else {"error": "x"})
+        return whole_answer(OK) if status == 200 else httpx.Response(status, json={"error": "x"})
 
     return httpx.MockTransport(handle)
 
@@ -69,7 +77,7 @@ async def test_network_error_retries_then_succeeds() -> None:
         calls["n"] += 1
         if calls["n"] == 1:
             raise httpx.ConnectError("refused")
-        return httpx.Response(200, json=OK)
+        return whole_answer(OK)
 
     client = AnthropicClient("k", transport=httpx.MockTransport(handle), sleep=SleepRecorder())
     result = await client.complete(model="m", system="s", user_text="u")
@@ -94,13 +102,13 @@ async def test_other_4xx_is_bad_response_no_retry() -> None:
     assert sleep.delays == []
 
 
-async def test_200_with_non_json_body_is_bad_response() -> None:
+async def test_200_with_a_non_json_event_is_bad_response() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, text="<html>not json</html>")
+        return httpx.Response(200, text="data: <html>not json</html>\n\n")
 
     sleep = SleepRecorder()
     with pytest.raises(LlmBadResponseError):
-        await post_json(
+        await _drain(
             "https://example.test/x",
             headers={},
             payload={},
@@ -109,6 +117,7 @@ async def test_200_with_non_json_body_is_bad_response() -> None:
             transport=httpx.MockTransport(handle),
             sleep=sleep,
         )
+    assert sleep.delays == []
 
 
 # llama.cpp/llama-swap's real 400 body when the prompt outgrows the served window.
@@ -126,7 +135,7 @@ async def _post_400(body: object) -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         return httpx.Response(400, json=body)
 
-    await post_json(
+    await _drain(
         "https://example.test/x",
         headers={},
         payload={},
@@ -146,7 +155,7 @@ async def test_context_overflow_400_is_a_typed_error_no_retry() -> None:
         return httpx.Response(400, json=_CTX_OVERFLOW_BODY)
 
     with pytest.raises(LlmContextOverflowError) as ei:
-        await post_json(
+        await _drain(
             "https://example.test/x",
             headers={},
             payload={},
@@ -180,7 +189,7 @@ async def test_cloud_overflow_is_not_context_typed() -> None:
         return httpx.Response(400, json=_CTX_OVERFLOW_BODY)
 
     with pytest.raises(LlmBadResponseError) as ei:
-        await post_json(
+        await _drain(
             "https://example.test/x",
             headers={},
             payload={},
@@ -256,7 +265,7 @@ async def test_a_rejected_call_logs_its_shape_never_its_prompt() -> None:
         "stream": False,
     }
     with capture_logs() as logs, pytest.raises(LlmBadResponseError):
-        await post_json(
+        await _drain(
             "https://example.test/v1/chat/completions",
             headers={},
             payload=payload,
@@ -286,7 +295,7 @@ async def test_an_overflow_body_never_reaches_the_rejection_log() -> None:
     assert entry["status"] == 400 and entry["said"] == ""
     # An odd payload shape still raises the real error, never the log's own.
     with pytest.raises(LlmBadResponseError):
-        await post_json(
+        await _drain(
             "https://example.test/x",
             headers={},
             payload={"messages": 3},

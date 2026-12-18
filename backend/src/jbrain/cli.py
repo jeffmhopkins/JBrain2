@@ -370,6 +370,18 @@ async def _local_llm_smoketest(engine: str = "standard") -> int:
         if (model := local_catalog.get_by_served(served)) is not None
     }
 
+    # And the K/V type, which prices a Gufo pool; `kv_type` ignores anything the entry does not
+    # offer, so a hand-edited line cannot move the price off the catalog's figures.
+    local_catalog.set_kv_type_selection(
+        {
+            model.id: kind
+            for served, kind in llama_swap_config.served_kv_types_from_config(
+                settings.local_models_dir, active
+            ).items()
+            if (model := local_catalog.get_by_served(served)) is not None
+        }
+    )
+
     async def _windows() -> dict[str, int]:
         return {mid: _pool_cells.get(mid, shape[0]) for mid, shape in _by_id.items()}
 
@@ -418,12 +430,14 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("local-provision-clear", help="empty the local-model install queue")
     sub.add_parser("local-remove-ids", help="print the local-model uninstall queue")
     sub.add_parser("local-remove-clear", help="empty the local-model uninstall queue")
-    sub.add_parser("local-engine", help="print the DESIRED on-box engine (standard|flash-next)")
+    sub.add_parser(
+        "local-engine", help="print the DESIRED on-box engine (standard|flash-next|gufo)"
+    )
     p_eff = sub.add_parser(
         "set-local-engine-effective",
         help="record the on-box engine actually started (the api routes by it)",
     )
-    p_eff.add_argument("engine", choices=["standard", "flash-next"])
+    p_eff.add_argument("engine", choices=list(llm_engine.ENGINES))
     p_eff.add_argument(
         "--reason", default=None, help="why this is not the desired engine (a fallback)"
     )
@@ -455,7 +469,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_smoke.add_argument(
         "--engine",
-        choices=["standard", "flash-next"],
+        choices=list(llm_engine.ENGINES),
         default="standard",
         help="which engine's gateway to test (its config file and its models)",
     )

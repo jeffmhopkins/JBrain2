@@ -170,7 +170,7 @@ docker compose up -d
 # Flash-Next must not start the standard gateway beside it. A first enable reads `standard`.
 # shellcheck source=deploy/local-engine.sh
 . "$INSTALL_DIR/src/deploy/local-engine.sh"
-local_engine_start "$(local_engine_read)" "$(local_engine_flash_next_installed)"
+local_engine_start "$(local_engine_read)" "$(local_engine_ready)"
 
 say "Done. Local models are now selectable in Settings → LLM. They stay OFF as"
 say "defaults — route specific tasks/tiers to them from that screen."

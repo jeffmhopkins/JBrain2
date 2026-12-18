@@ -100,14 +100,11 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
         == WEB_TOOLS
         | MATH_TOOLS
         | {
-            "news_search",
+            "news",
             "science_search",
-            "news_feed",
             "current_time",
             "current_location",
             "weather",
-            "weather_history",
-            "hurricane",
             "analyze_image",
             "generate_image",
             "edit_image",
@@ -123,12 +120,10 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "read_video",
             "watch_video",
             "analyze_stream",
-            # The radio pair: tune the owner's USB SDR and release it. jerv is the only
-            # agent that holds them, and sdr_listen is the only thing that takes the
+            # The radio: tune the owner's USB SDR, release it, log APRS. jerv is the only
+            # agent that holds it, and its listen action is the only thing that takes the
             # tuner lease the composer's radio icon reflects (SDR_RADIO_PLAN.md D7).
-            "sdr_listen",
-            "sdr_stop",
-            "sdr_aprs_logging",
+            "radio",
             # The APRS heard log (APRS_CONTROL_PLAN.md P1) — a `read` tool over a table,
             # whose CONTENTS are untrusted radio traffic from anyone in range.
             "aprs_recent",
@@ -142,33 +137,30 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "read_artifact",
             "name_artifact",
             "find_artifacts",
+            # The chat's pad: its own text files, kept and edited in place.
+            "pad_read",
+            "pad_write",
+            "pad_edit",
+            "pad_delete",
             "grokipedia",
             "public_records",
             "portal_search",
             # The browse sub-agent (BROWSER_AGENT_PLAN.md B1): jerv-only, never a child's.
             "browse",
             "external_video",
-            "show_external_video",
             "remove_external_video",
-            "check_channel",
             "query_server_metrics",
             # A notice on the owner's desk panel (JPANEL_C6_PLAN.md §2), jerv-only.
             "panel_notify",
-            "read_plan",
             "plan",
             "update_task",
-            "task_note",
             "save_report",
             "write_document",
             "news_briefing",
             "ask_owner",
             "spawn_subagent",
             "research_report",
-            "show_research_report",
             "remove_research_report",
-            # Names THIS chat, from inside the turn — replacing the `session.title`
-            # completion that evicted jerv's primed prefix to do the same job.
-            "name_session",
             # The owner's JStream studio; ON_REQUEST too, so offered only when asked for.
             "jstream",
             # A look at the owner's PCs through JControl; ON_REQUEST like jstream.
@@ -289,9 +281,8 @@ def test_subagent_persona_is_web_sandboxed_and_kb_less() -> None:
         == WEB_TOOLS
         | MATH_TOOLS
         | {
-            "news_search",
+            "news",
             "science_search",
-            "news_feed",
             "current_time",
             "portal_search",
         }
@@ -416,7 +407,7 @@ def test_the_on_reply_set_adds_exactly_the_seven_names_and_keeps_the_unattended_
     assert "prefs_read" not in NOTE_INGEST_ON_REPLY_TOOLS
     # Nothing outward-facing. The owner replying does not sanitize the note body still
     # sitting in this turn's context, so the trifecta is just as complete on-reply.
-    outward = WEB_TOOLS | GMAIL_TOOLS | {"news_feed", "news_search", "web_fetch", "grokipedia"}
+    outward = WEB_TOOLS | GMAIL_TOOLS | {"news", "web_fetch", "grokipedia"}
     assert not (outward & NOTE_INGEST_ON_REPLY_TOOLS)
 
 
@@ -795,16 +786,16 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v89",
-            "59dad3a1994f3371582ec1671de3568491c63dbd4d94782fecd262cf6601baac",
+            "agent-jerv-v96",
+            "156a5d9f63008e557e5d5d843b8b33aef5687825d2f17d864fdd89ff487fdc12",
         ),
         "archivist": (
             "agent-archivist-v16",
             "34858bbdbff9aae808d0c5d3b425b5678e4774db7df73a5f156486d41820949c",
         ),
         "research": (
-            "agent-research-v20",
-            "0feb048bd0c6d6412afd9c584554775f025ffd4ca8c769a0ce263fc7340caecb",
+            "agent-research-v21",
+            "7c3af9e91230db5b2783b6e32f93f9c461e2cc1dfe6f61136370ebb9b2debcea",
         ),
         "intake": (
             "agent-intake-v2",
@@ -875,10 +866,11 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "e8d3b97798d23758ce949d90e65f921b1ec15e006258569ca174da3932342676",
         ),
         # The rules books join this prompt at /chat time (api/agent.py), so the pin is the
-        # persona alone.
+        # persona alone. v4: cite only what was read this chat, a miss isn't a missing book,
+        # reuse a sheet already read, and the one write only when its tool is offered.
         "traveller_rules": (
-            "agent-traveller-rules-v3",
-            "52e49a677f275e6800dc2660415f52fe4dbae8f753c95393f42e006dc237156c",
+            "agent-traveller-rules-v4",
+            "d82366c2bb0f8e2b4c065980e171c0c857c92a2e477d64924e55b468093f0751",
         ),
         # Never sent to a model: a Coder chat's turns run in its sandbox.
         "coder": (

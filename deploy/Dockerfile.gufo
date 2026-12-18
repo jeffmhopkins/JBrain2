@@ -1,0 +1,143 @@
+# OPT-IN third on-box engine: Gufo serving Qwen4-35B-A3B on ROCm, behind its own llama-swap,
+# for AMD Strix Halo (gfx1151). docs/plans/GUFO_ENGINE_PLAN.md is the design; this image is its
+# §2 "Image" and wave G1.
+#
+# Gufo (MIT, github.com/gufo-org/gufo) is BUILT FROM SOURCE at a pinned commit with our patches
+# (deploy/patches/gufo: the shared K/V pool, demand-mapped pooled keys and per-image vision
+# memory, the Q8_0 engram table, and the q8_0 K/V cache once it lands). Its release build goes
+# through its Nix flake because the flake applies Gufo's patch to ROCm's own runtime
+# (rocr-fixed-cwsr: GPU queues stay resident under memory pressure, the ComfyUI-beside-it
+# case), so this image builds with that flake in a Nix stage and ships the whole Nix closure.
+#
+# Never part of the default stack, and never running beside another engine.
+
+# The Nix builder, pinned by digest (nixos/nix 2.36.1, 2026-12-17). A tag could move under the
+# box between two builds with nothing in the diff to show it.
+ARG GUFO_NIX_IMAGE=docker.io/nixos/nix@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90
+# The runtime base: the Nix closure carries its own glibc, ROCm and libraries, so this only
+# needs a shell and certificates (debian bookworm-slim, 2026-12-17).
+ARG GUFO_RUNTIME_IMAGE=docker.io/library/debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+
+# llama-swap at the same commit as the other two engines (v250; Dockerfile.local-llm says why a
+# commit and not a tag), so the api's admin client has one gateway contract on every engine.
+FROM golang:1.23-bookworm AS swap
+ENV GOTOOLCHAIN=auto
+ARG LLAMA_SWAP_VERSION=60226b63776efac11e15828abe0bb302ec259699
+RUN GOBIN=/out go install "github.com/mostlygeek/llama-swap@${LLAMA_SWAP_VERSION}"
+
+FROM ${GUFO_NIX_IMAGE} AS build
+# Empty takes deploy/patches/gufo/PIN, the commit the patches are made against. Overriding it
+# without new patches fails the apply step, by design.
+ARG GUFO_COMMIT=
+# qwen4_35b_a3b ships; "*" is G1's throwaway every-extension build (deploy/gufo/package.nix).
+ARG GUFO_EXTENSIONS=qwen4_35b_a3b
+# The binary cache Gufo's flake names in its nixConfig. ROCm 10.1 comes from Gufo's own nixpkgs
+# fork, and building it from source would take hours; trusting this cache and key is the price
+# (GUFO_ENGINE_PLAN.md §2). The key is copied from the flake at the pin; a key the flake no
+# longer names makes the build fail rather than trust something new. Both are constants, not
+# build args: they land in nix.conf, where an arg could add lines that switch signing off.
+ENV GUFO_CACHE=https://gufo.cachix.org \
+    GUFO_CACHE_KEY=gufo.cachix.org-1:rfZe3n4lHINgyoACKzs5EthIZmBNvEyCCtufUpth0PE=
+# The ONE upstream clone source; CI's apply check reads it from here too.
+ARG GUFO_REPO=https://github.com/gufo-org/gufo
+COPY deploy/patches/gufo/ /jbrain/patches/
+COPY deploy/gufo/ /jbrain/nix/
+# Docker's build containers cannot give Nix its sandbox namespaces; the build runs in this
+# stage's own container instead.
+RUN set -eux; \
+    { echo "experimental-features = nix-command flakes"; \
+      echo "sandbox = false"; \
+      echo "filter-syscalls = false"; \
+      echo "max-jobs = auto"; \
+      echo "extra-substituters = ${GUFO_CACHE}"; \
+      echo "extra-trusted-public-keys = ${GUFO_CACHE_KEY}"; \
+    } >> /etc/nix/nix.conf; \
+    pin="${GUFO_COMMIT:-$(tr -d '[:space:]' < /jbrain/patches/PIN)}"; \
+    printf '%s' "$pin" | grep -Eq '^[0-9a-f]{40}$' \
+        || { echo "FATAL: GUFO_COMMIT must be a full 40-char commit SHA, got '$pin'"; exit 1; }; \
+    # A full clone: Nix's git+file fetcher (getFlake) may refuse a partial clone's
+    # extensions.partialclone.
+    git clone "${GUFO_REPO}" /src/gufo; \
+    git -C /src/gufo checkout --detach "$pin"; \
+    grep -Fqx "      \"${GUFO_CACHE_KEY}\"" /src/gufo/flake.nix \
+        || { echo "FATAL: Gufo's flake at $pin no longer names the cache key ${GUFO_CACHE_KEY}"; exit 1; }; \
+    bash /jbrain/patches/apply-gufo-patches.sh /src/gufo /jbrain/patches
+
+# HIP-free tests of the patched source: the image does not build unless they pass.
+RUN set -eux; \
+    nix build --impure -L -f /jbrain/nix/tests.nix --argstr src /src/gufo --out-link /tests; \
+    tail -n 3 /tests/ctest-mem-qwen4exp.log /tests/ctest-text-model-runner.log
+
+# The engine. The dry run first logs how much comes from the caches and how much is built here
+# (G1 records it); then the build, with the package's own install check.
+RUN set -eux; \
+    nix build --impure --dry-run -f /jbrain/nix/package.nix --argstr src /src/gufo \
+        --argstr extensions "${GUFO_EXTENSIONS}" 2>&1 | grep -E 'will be (built|fetched)' || true; \
+    nix build --impure -L -f /jbrain/nix/package.nix --argstr src /src/gufo \
+        --argstr extensions "${GUFO_EXTENSIONS}" --out-link /gufo; \
+    # The wrapper must put the PATCHED ROCm runtime first on the library path: that patch is
+    # the reason this image builds through Nix at all. G1 also checks the loaded library at
+    # run time.
+    rocr="$(nix eval --impure --raw --expr \
+        "(builtins.getFlake \"git+file:///src/gufo\").packages.x86_64-linux.default.rocmRuntime.outPath")"; \
+    grep -Fq "${rocr}/lib" "$(readlink -f /gufo)/bin/gufo" \
+        || { echo "FATAL: the gufo wrapper does not load the patched ROCm runtime ${rocr}"; exit 1; }; \
+    mkdir -p /out/nix/store /out/opt; \
+    cp -a $(nix-store -qR /gufo) /out/nix/store/; \
+    ln -s "$(readlink -f /gufo)" /out/opt/gufo; \
+    # G1's on-box exit compares the library the running process maps against this one.
+    printf '%s\n' "${rocr}" > /out/opt/gufo-rocr.txt; \
+    git -C /src/gufo log -1 --format='%H %s' > /out/opt/gufo-source.txt; \
+    git -C /src/gufo rev-parse HEAD~1 >> /out/opt/gufo-source.txt
+
+# Gufo's own qwen4exp tests, GPU kernels included, against our patches: G1's on-box exit runs
+# them (`--target gputests`, compose service `gufo-gputests`), because the q8_0 kernels and the
+# pooled-key changes are HIP code the HIP-free tests above cannot reach. Upstream's checked
+# configuration (assertions on) with those tests bundled, packed by upstream's own relocatable
+# packer so the image needs no Nix store. Never built by an update.
+FROM build AS gputests-build
+RUN set -eux; \
+    nix build --impure -L -f /jbrain/nix/gputests.nix --argstr src /src/gufo --out-link /checked; \
+    py="$(nix eval --impure --raw --expr \
+        "(builtins.getFlake \"git+file:///src/gufo\").inputs.nixpkgs.legacyPackages.x86_64-linux.python3.outPath")"; \
+    nix build --impure --no-link --expr \
+        "(builtins.getFlake \"git+file:///src/gufo\").inputs.nixpkgs.legacyPackages.x86_64-linux.python3"; \
+    # The packer puts the relocated libraries in `runtime/` beside its output, and the test
+    # launchers find them by relative path, so the two stay together.
+    "$py/bin/python3" /src/gufo/tools/ci/linux_artifact.py pack --package /checked \
+        --revision "$(git -C /src/gufo rev-parse HEAD)" --output /out/bundle/checked; \
+    cp /src/gufo/tools/ci/ctest_bundle.py /out/bundle/ctest_bundle.py
+
+FROM ${GUFO_RUNTIME_IMAGE} AS gputests
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates python3; \
+    rm -rf /var/lib/apt/lists/*; \
+    useradd --uid 10001 --create-home --home-dir /home/gufo --shell /usr/sbin/nologin gufo
+COPY --from=gputests-build /out/bundle /opt/gufo-bundle
+USER gufo
+CMD ["python3", "/opt/gufo-bundle/ctest_bundle.py", "run", "--bundle", \
+     "/opt/gufo-bundle/checked", "--label", "qwen4exp", "--output", "/tmp/gufo-gputests"]
+
+FROM ${GUFO_RUNTIME_IMAGE}
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates; \
+    rm -rf /var/lib/apt/lists/*; \
+    # A fixed uid that owns nothing on the host. Compose adds the video and render groups for
+    # /dev/kfd and /dev/dri. Gufo ignores a digest cache that is not owner-only, and without
+    # one it hashes every weight file in full on each start that fingerprints them (any with
+    # the disk prompt cache on, G4), so the cache home is 0700.
+    useradd --uid 10001 --create-home --home-dir /home/gufo --shell /usr/sbin/nologin gufo; \
+    install -d -m 0700 -o gufo -g gufo /home/gufo/.cache
+COPY --from=build /out/nix /nix
+COPY --from=build /out/opt /opt
+COPY --from=swap /out/llama-swap /usr/local/bin/llama-swap
+RUN set -eu; \
+    ln -s /opt/gufo/bin/gufo /usr/local/bin/gufo; \
+    ln -s /opt/gufo/bin/gufo-server /usr/local/bin/gufo-server; \
+    gufo --version | head -n 3; \
+    cat /opt/gufo-source.txt
+ENV XDG_CACHE_HOME=/home/gufo/.cache
+USER gufo
+EXPOSE 8080

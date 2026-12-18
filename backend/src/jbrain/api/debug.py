@@ -25,7 +25,7 @@ import re
 import tempfile
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
@@ -39,9 +39,11 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain import box_events, media
+from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.attachments import is_allowed_media_type, is_video_media_type
 from jbrain.agent.browse import BrowseAgent, render_for_caller
 from jbrain.agent.chat_images import ImageTooLarge, UndecodableImage, image_dimensions
+from jbrain.agent.clock import now_block
 from jbrain.agent.grounding import (
     Convention,
     UnknownGroundingModel,
@@ -50,7 +52,11 @@ from jbrain.agent.grounding import (
     parse_grounding,
     to_pixels,
 )
+from jbrain.agent.loop import SYSTEM_STRENGTH, TURN_MAX_TOKENS
+from jbrain.agent.priming import prime_inputs
 from jbrain.agent.session import AgentSessionInfo
+from jbrain.agent.tool_usage import MAX_DAYS as TOOL_USAGE_MAX_DAYS
+from jbrain.agent.tool_usage import tool_usage
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.api import endpoint as endpoint_api
 from jbrain.api import engine as engine_api
@@ -67,6 +73,7 @@ from jbrain.coder import sessions as coder_sessions
 from jbrain.coder import smoke as coder_smoke
 from jbrain.coder import supervisor as coder_sup
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.evals import tool_selection
 from jbrain.ingest.imageprep import downscale_for_vision
 from jbrain.ingest.ocr import (
     DESCRIPTION_MAX_TOKENS,
@@ -280,6 +287,16 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             "jlaunch.archive",
             "jlaunch.refresh",
             "jlaunch.stop",
+            # The nightly tool-use review (`/tool-review/*`): its state and the weekly report
+            # as Markdown to hand to Claude, and its controls: run the pass now, write a
+            # week's report now, switch the nightly pass on or off. Listed for the same reason.
+            "tool_review.read",
+            "tool_review.run",
+            # Measuring jerv's tool list (TOOL_CATALOG_PLAN T0): `POST /tool-eval` scores its
+            # tool choices on the fixed fixture (a job, no handler runs) and `GET
+            # /tool-usage` counts which tools each persona calls. Listed for the same reason.
+            "tool_eval.run",
+            "tool_usage.read",
             # The Coder sandbox's runtime check and build-speed probe (`GET
             # /coder/runtime`, `POST /coder/probe`, a job): whether gVisor is on the box
             # and how much slower a real build runs under it; and the desktop probe (`POST
@@ -730,6 +747,113 @@ async def tool_probe(body: ToolProbeRequest, request: Request, _p: DebugDep) -> 
         stop_reason=turn.stop_reason,
         input_tokens=turn.usage.input_tokens,
         output_tokens=turn.usage.output_tokens,
+    )
+
+
+# --- Tool-selection eval and tool usage ------------------------------------
+# The measuring half of docs/plans/TOOL_CATALOG_PLAN.md: every wave that changes what jerv
+# reads about its tools is gated on `/tool-eval` scoring no worse than the baseline, and the
+# hot core and the cut list come from `/tool-usage`. Both are read-only: no tool handler runs
+# and nothing is written.
+
+_TOOL_EVAL_MAX_REPEATS = 10
+
+
+class ToolEvalRequest(BaseModel):
+    mode: tool_selection.Mode = "today"
+    # Each case is run this many times; one run is noise, so 5 is the floor for a gate.
+    repeats: int = Field(default=5, ge=1, le=_TOOL_EVAL_MAX_REPEATS)
+    # Case names to run (all when empty), so a long run can be split or one case re-run.
+    cases: list[str] = Field(default_factory=list)
+    # Tools that keep their full description in mode b.
+    hot: list[str] = Field(default_factory=lambda: sorted(tool_selection.DEFAULT_HOT))
+    persona: Literal["jerv"] = "jerv"
+
+
+class ToolEvalCaseOut(BaseModel):
+    name: str
+    expect: list[str]
+    passes: int
+    runs: int
+    # Every first pick and how often, so a near-miss reads differently from a scatter.
+    picks: dict[str, int]
+    # Picks that came through a `tool_explain` call first (mode b).
+    explained: int
+    # Failed calls and replies cut off before choosing: never counted as a pick.
+    errors: list[str]
+
+
+class ToolEvalOut(BaseModel):
+    mode: str
+    provider: str
+    model: str
+    persona: str
+    repeats: int
+    tool_count: int
+    # Description plus schema characters of the list the model was shown.
+    tool_chars: int
+    # Mean prompt tokens per call as the engine counted them (system, tools and message).
+    mean_input_tokens: int
+    passes: int
+    runs: int
+    cases: list[ToolEvalCaseOut]
+    # Cases none of whose right answers this box offers (no radio, music or video service),
+    # left out of the score rather than counted as misses.
+    skipped: list[str]
+
+
+class ToolUsageRowOut(BaseModel):
+    persona: str
+    tool: str
+    calls: int
+    failed: int
+    sessions: int
+    last_at: dt.datetime | None
+    # Turns whose allowlist named the tool (wider than what was sent: runtime gates and
+    # missing services hide some); null for a persona with no fixed list.
+    listed_turns: int | None
+
+
+class PersonaTurnsOut(BaseModel):
+    persona: str
+    turns: int
+
+
+class ToolUsageOut(BaseModel):
+    days: int
+    persona: str | None
+    turns: list[PersonaTurnsOut]
+    tools: list[ToolUsageRowOut]
+
+
+@router.get("/tool-usage")
+async def tool_usage_report(
+    request: Request,
+    _p: DebugDep,
+    days: Annotated[int, Query(ge=1, le=TOOL_USAGE_MAX_DAYS)] = 30,
+    persona: str | None = None,
+) -> ToolUsageOut:
+    """How often each persona called each tool in the last `days`, most-called first, with
+    the allowlisted tools it never called. Counts only, never arguments."""
+    async with scoped_session(_maker(request), _OWNER_CTX) as session:
+        await session.execute(text("SET TRANSACTION READ ONLY"))
+        turns, rows = await tool_usage(session, days=days, persona=persona)
+    return ToolUsageOut(
+        days=days,
+        persona=persona,
+        turns=[PersonaTurnsOut(persona=t.persona, turns=t.turns) for t in turns],
+        tools=[
+            ToolUsageRowOut(
+                persona=r.persona,
+                tool=r.tool,
+                calls=r.calls,
+                failed=r.failed,
+                sessions=r.sessions,
+                last_at=r.last_at,
+                listed_turns=r.listed_turns,
+            )
+            for r in rows
+        ],
     )
 
 
@@ -1594,6 +1718,7 @@ class JobStatusOut(BaseModel):
         | CoderSessionJobOut
         | CoderTurnOut
         | AgentTurnOut
+        | ToolEvalOut
         | None
     ) = None
     error: str | None = None
@@ -1623,6 +1748,7 @@ def _submit_job(
             | CoderSessionJobOut
             | CoderTurnOut
             | AgentTurnOut
+            | ToolEvalOut
         ],
     ],
 ) -> JobSubmitOut:
@@ -1661,6 +1787,117 @@ async def job_status(job_id: str, request: Request, _p: DebugDep) -> JobStatusOu
     return JobStatusOut(
         job_id=job_id, status=job["status"], result=job["result"], error=job["error"]
     )
+
+
+async def _run_tool_eval(
+    router_: LlmRouter, registry: ToolRegistry, body: ToolEvalRequest
+) -> ToolEvalOut:
+    """One scored run. The prompt is built the way a fresh jerv turn on the box builds it: the
+    warm-prefix system prompt and tool list (`priming.prime_inputs`), the turn's date line and
+    its strength tier, and the turn's own output cap. What it leaves out is per-chat: history,
+    and presence. The tool
+    gates (vision, video) are answered from the local catalog, so a hosted route is measured
+    with the text-only picture tools; the result's `provider` says which route ran."""
+    task = "agent.turn"
+    provider, model = await router_.effective_spec(task, SYSTEM_STRENGTH)
+    served = model if provider == "local" else None
+    system, base, _hidden = await prime_inputs(registry, served, body.persona)
+    tools = tool_selection.build_tools(base, body.mode, frozenset(body.hot))
+    offered = {t.name for t in tools}
+    wanted = set(body.cases)
+    cases = [c for c in tool_selection.load_cases(body.persona) if not wanted or c.name in wanted]
+    skipped = [c.name for c in cases if not tool_selection.offered_case(c, offered)]
+    cases = [c for c in cases if c.name not in skipped]
+    date_line = UserMessage(text=now_block(None))
+
+    async def converse(
+        sys_prompt: str, offered_tools: Sequence[LlmTool], user_text: str
+    ) -> tuple[list[tuple[str, dict[str, Any]]], int]:
+        turn = await router_.converse(
+            task,
+            system=sys_prompt,
+            messages=[date_line, UserMessage(text=user_text)],
+            tools=offered_tools,
+            max_tokens=TURN_MAX_TOKENS,
+            strength=SYSTEM_STRENGTH,
+            **_slot_pin(task, None),
+        )
+        if turn.stop_reason == "max_tokens" and not turn.tool_calls:
+            raise tool_selection.CutOff
+        return [(c.name, c.arguments) for c in turn.tool_calls], turn.usage.input_tokens
+
+    results = await tool_selection.run_cases(
+        converse, system=system, tools=tools, cases=cases, repeats=body.repeats
+    )
+    tokens = [t for r in results for t in r.input_tokens]
+    return ToolEvalOut(
+        mode=body.mode,
+        provider=provider,
+        model=model,
+        persona=body.persona,
+        repeats=body.repeats,
+        tool_count=len(tools),
+        tool_chars=tool_selection.tool_chars(tools),
+        mean_input_tokens=round(sum(tokens) / len(tokens)) if tokens else 0,
+        passes=sum(r.passes for r in results),
+        runs=sum(r.runs for r in results),
+        cases=[
+            ToolEvalCaseOut(
+                name=r.name,
+                expect=list(r.expect),
+                passes=r.passes,
+                runs=r.runs,
+                picks=r.pick_counts(),
+                explained=r.explained,
+                errors=r.errors,
+            )
+            for r in results
+        ],
+        skipped=skipped,
+    )
+
+
+# One eval at a time: a run is hundreds of calls, and two at once would hold two of the
+# workshop slots the box's own note and wiki work runs in (or, on a hosted route, double the
+# bill). Set when a run is accepted and cleared by the job however it ends, including a
+# failure while it builds the prompt, since a guard left set would 409 every later run until
+# a restart the owner can't do. Job tasks are only cancelled at process exit, which resets it.
+_TOOL_EVAL_RUNNING = asyncio.Event()
+
+
+@router.post("/tool-eval", status_code=202)
+async def tool_eval(body: ToolEvalRequest, request: Request, _p: DebugDep) -> JobSubmitOut:
+    """Score jerv's tool choices on the fixed fixture, as a background job (a full run is many
+    minutes on the box); poll GET /jobs/{job_id}. Runs in a workshop slot, so the warm jerv
+    prefix the owner's next chat reuses is left alone, though the box's own background work
+    shares that pool while it runs. 409 while another run is going."""
+    unknown_hot = sorted(set(body.hot) - JERV_TOOLS)
+    if unknown_hot:
+        raise HTTPException(status_code=400, detail=f"unknown hot tools: {unknown_hot}")
+    known = {c.name for c in tool_selection.load_cases(body.persona)}
+    unknown_cases = sorted(set(body.cases) - known)
+    if unknown_cases:
+        raise HTTPException(
+            status_code=400, detail=f"unknown cases: {[n[:40] for n in unknown_cases[:8]]}"
+        )
+    if _TOOL_EVAL_RUNNING.is_set():
+        raise HTTPException(status_code=409, detail="a tool eval is already running")
+    request.state.debug_detail = f"{body.mode} x{body.repeats} {','.join(body.cases[:8])}"
+    router_ = _llm_router(request)
+    registry = cast(ToolRegistry, request.app.state.agent_registry)
+
+    async def work() -> ToolEvalOut:
+        try:
+            return await _run_tool_eval(router_, registry, body)
+        finally:
+            _TOOL_EVAL_RUNNING.clear()
+
+    _TOOL_EVAL_RUNNING.set()
+    try:
+        return _submit_job(request, work)
+    except BaseException:
+        _TOOL_EVAL_RUNNING.clear()
+        raise
 
 
 @router.post("/video-async", status_code=202)
@@ -4620,6 +4857,48 @@ async def set_context_window(
     )
 
 
+@router.put("/llm/local-models/{model_id}/kv-type")
+async def set_kv_type(
+    model_id: str,
+    body: llm_settings.KvTypeIn,
+    request: Request,
+    settings: SettingsDep,
+    _p: DebugDep,
+) -> LlmSettingsOut:
+    """Set one model's K/V cache type (Gufo's `--kv-type`: q8_0, the default, or f16), the PWA
+    control mirrored here. null clears it back to the default. A costed setting, not an extra
+    arg: the pool's price follows it, and a resident model is unloaded to take it."""
+    request.state.debug_detail = f"{model_id}: {body.kv_type}"
+    return await llm_settings.set_local_kv_type_value(
+        model_id, body.kv_type, settings, _store(request), _OWNER_CTX, _gateway(request)
+    )
+
+
+_INSTALL_ACTIONS = {
+    ("POST", "install"): llm_settings.queue_install_value,
+    ("DELETE", "install"): llm_settings.cancel_install_value,
+    ("POST", "uninstall"): llm_settings.queue_uninstall_value,
+    ("DELETE", "uninstall"): llm_settings.cancel_uninstall_value,
+}
+
+
+@router.post("/llm/local-models/{model_id}/install")
+@router.delete("/llm/local-models/{model_id}/install")
+@router.post("/llm/local-models/{model_id}/uninstall")
+@router.delete("/llm/local-models/{model_id}/uninstall")
+async def local_model_install_queue(
+    model_id: str, request: Request, settings: SettingsDep, _p: DebugDep
+) -> LlmSettingsOut:
+    """On-box models' Install / Uninstall and their cancels, the PWA's buttons mirrored here so
+    a model can be queued with no one at the screen (CLAUDE.md rule 10). Each only edits a
+    queue, with the owner route's checks (disk room, a base still in use); the next update does
+    the download or the removal."""
+    action = request.url.path.rsplit("/", 1)[-1]
+    request.state.debug_detail = f"{request.method} {action} {model_id}"
+    run = _INSTALL_ACTIONS[(request.method, action)]
+    return await run(model_id, settings, _store(request), _OWNER_CTX, _gateway(request))
+
+
 @router.put("/llm/local-models/{model_id}/parallel-slots")
 async def set_parallel_slots(
     model_id: str,
@@ -4899,6 +5178,28 @@ async def _unload_resident(request: Request, why: str) -> list[str]:
     return released
 
 
+class SlotPinLeaksOut(BaseModel):
+    count: int
+    # The newest first, at most twenty: model, what leaked, which process sent it, when.
+    recent: list[dict[str, object]]
+
+
+@router.get("/llm/slot-pin-leaks")
+async def slot_pin_leaks(request: Request, _p: DebugDep) -> SlotPinLeaksOut:
+    """How many requests in the last day pinned a slot (`id_slot`, a `/slots/{i}?action=`
+    call) on an engine that hands out its own sessions (Gufo), from the api and the worker
+    alike (`jbrain.llm.pin_audit`). Expected zero while Gufo serves (GUFO_ENGINE_PLAN G2)."""
+    request.state.debug_detail = "slot pin leaks"
+    rows = await box_events.recent(
+        _maker(request), _OWNER_CTX, seconds=box_events.RETENTION.total_seconds()
+    )
+    hits = [r for r in rows if r["kind"] == box_events.SLOT_PIN_ON_UNPINNED_ENGINE]
+    recent = [{k: r[k] for k in ("at_ms", "subject", "detail", "source")} for r in reversed(hits)][
+        :20
+    ]
+    return SlotPinLeaksOut(count=len(hits), recent=recent)
+
+
 @router.get("/llm/engine")
 async def read_engine(request: Request, _p: DebugDep) -> engine_api.EngineStateOut:
     """`GET /api/settings/llm/engine` for the token: desired + effective engine, both
@@ -4908,15 +5209,25 @@ async def read_engine(request: Request, _p: DebugDep) -> engine_api.EngineStateO
     return await engine_api.engine_state(request, _OWNER_CTX)
 
 
+class DebugEngineIn(engine_api.EngineIn):
+    # Fail the smoke test after its probes pass, so the rollback is proven from the console
+    # on a healthy box (GUFO_ENGINE_PLAN G2 exit). Debug-only: the owner route's body forbids it.
+    fail_smoke: bool = False
+
+
 @router.post("/llm/engine", status_code=202)
 async def switch_engine(
-    body: engine_api.EngineIn, request: Request, _p: DebugDep
+    body: DebugEngineIn, request: Request, _p: DebugDep
 ) -> engine_api.SwitchStatusOut:
     """`POST /api/settings/llm/engine` for the token — the same orchestration, recorded with
     `source: "debug"`. 202 with the status; poll `GET /llm/engine` until `switch.stage` is
-    `done`, `rolled_back` or `failed`."""
-    request.state.debug_detail = f"engine → {body.engine}"
-    return await engine_api.begin_switch(request, body, source="debug", ctx=_OWNER_CTX)
+    `done`, `rolled_back` or `failed`. `fail_smoke: true` fails the smoke after its probes
+    pass, so the switch rolls back; the smoke list then ends with a `fault` row."""
+    fault = " (fail_smoke)" if body.fail_smoke else ""
+    request.state.debug_detail = f"engine → {body.engine}{fault}"
+    return await engine_api.begin_switch(
+        request, body, source="debug", ctx=_OWNER_CTX, fail_smoke=body.fail_smoke
+    )
 
 
 @router.post("/llm/engine/cancel", status_code=202)
@@ -5058,9 +5369,9 @@ async def slot_probe(
 
     **Overwrites both slots' caches** — pick slots no live workload is pinned to (on
     Flash-Next, not slot 0's persona). 409 when no model is resident (this never loads one),
-    when the model serves fewer than two slots, or when the server runs without
-    `--slot-save-path` (llama-server refuses every slot action then). 400 for a bad slot pair
-    or neither/both of `prompt` and `synth_tokens`."""
+    when its engine pins no slots (Gufo), when the model serves fewer than two slots, or when
+    the server runs without `--slot-save-path` (llama-server refuses every slot action then).
+    400 for a bad slot pair or neither/both of `prompt` and `synth_tokens`."""
     if (body.prompt is None) == (body.synth_tokens is None):
         raise HTTPException(status_code=400, detail="give exactly one of prompt, synth_tokens")
     gateway = _gateway(request)
@@ -5086,6 +5397,12 @@ async def slot_probe(
             status_code=400, detail=f"several models resident ({', '.join(resident)}); name one"
         )
     request.state.debug_detail = f"slot probe {served} ({engine})"
+    if not local_catalog.pins_slots(served):
+        raise HTTPException(
+            status_code=409,
+            detail=f"{served} has no slots to save or restore (its engine "
+            "floats sessions and keeps its own prefix cache)",
+        )
     try:
         n_slots = len(await gateway.slots(served))
     except LocalGatewayError as exc:
@@ -5328,6 +5645,126 @@ async def perplexity_status(
         "ppl": float(found.group(1)) if found else None,
         "ppl_error": float(found.group(2)) if found else None,
     }
+
+
+# --- Gufo on the box (GUFO_ENGINE_PLAN G0) -----------------------------------------------
+# Stock Gufo measured on this box before any of the engine is built: a supervisor one-shot
+# (`deploy/gufo-probe-inner.sh`) that holds the box like the perplexity job, pulls the
+# digest-pinned upstream image, and reports what the plan's exit needs. Its findings are
+# `[gufo-probe] RESULT <name> <json>` lines; the status route parses them.
+
+_GUFO_RESULT_RE = re.compile(r"^\[gufo-probe\] RESULT (\S+) (\{.*\})\s*$", re.MULTILINE)
+_GUFO_MEM_RE = re.compile(r"^\[gufo-probe\] (\w+) (mem_info_\w+)=(\d+)\s*$", re.MULTILINE)
+
+
+class GufoProbeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # The ~12 GB of shard 2 and the BF16 projector it fetches are deleted afterwards unless
+    # kept for a rerun.
+    keep_scratch: bool = False
+    # g0 measures stock Gufo; g1 builds our patched image from the box's checkout and runs
+    # G1's exit checks against it (GUFO_ENGINE_PLAN G1); p4 reruns only G1's q8_0 agreement
+    # and 32k speed checks against that image.
+    stage: Literal["g0", "g1", "p4"] = "g0"
+
+
+def parse_gufo_probe(log: str) -> dict[str, object]:
+    """The probe's findings, by name (a later line wins), and the GPU memory it read at each
+    stage, in bytes, so the baseline and the loaded footprint are numbers, not log text."""
+    results: dict[str, object] = {}
+    for name, raw in _GUFO_RESULT_RE.findall(log):
+        try:
+            results[name] = json.loads(raw)
+        except ValueError:
+            results[name] = {"unparsed": raw}
+    gpu: dict[str, dict[str, int]] = {}
+    for stage, field, value in _GUFO_MEM_RE.findall(log):
+        gpu.setdefault(stage, {})[field] = int(value)
+    return {"results": results, "gpu": gpu}
+
+
+@router.post("/llm/gufo-probe", status_code=202)
+async def start_gufo_probe(
+    body: GufoProbeIn, request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, object]:
+    """**Measure Gufo on the box** (GUFO_ENGINE_PLAN G0 and G1) — no terminal.
+
+    A FIXED supervisor job; its only inputs are `keep_scratch` and `stage`. Stage g0 stops the
+    running engine (unloading resident models first so the ledger is discharged, as the perplexity
+    job does), pulls Gufo's runtime image by the digest pinned in `docker-compose.yml`, fetches
+    shard 2 and the BF16 projector into `local-models/.gufo-probe` if the box lacks them (about 12.4
+    GB), and records the weight hashes against Gufo's lock, the GGUF header, `gufo diagnose`, `gufo
+    bench` at depth 0 / 8k / 32k, the largest session count that loads at 1M context, every
+    llama-server route our readers use, each sampler field we send, streamed prefill progress,
+    short-code decode with MTP, one request past 262,144 tokens and a needle near 1M. Then it puts
+    the engine back.
+
+    `stage: "g1"` runs G1's on-box exit instead: it builds our patched image and its GPU
+    tests from the box's checkout, runs those tests, and checks the patched build against
+    the stock one token for token, q8_0 against F16 (beside llama.cpp's own q8_0), the
+    loaded ROCm runtime, the 2M x 14 x 1M load and needles to 1M, an image against a full
+    pool, and the every-extension build. Its first build takes far longer than g0.
+    `stage: "p4"` reruns only the q8_0 agreement and 32k speed checks.
+
+    It needs `qwen4-35b-a3b-q8e` installed; g0 took 17 minutes on the box (it ends itself
+    by 5.5 h, before the one-shot reaper); local calls fail while it runs. Poll
+    `/llm/gufo-probe/status`. 409 while another one-shot or an engine switch is in flight,
+    or when the supervisor predates the job (Ops → Update first)."""
+    engine_api.refuse_while_switching(request, "run the Gufo probe")
+    request.state.debug_detail = f"gufo probe {body.stage} (keep scratch {body.keep_scratch})"
+    busy = await _oneshot_in_flight(request, settings)
+    if busy is not None:
+        raise HTTPException(status_code=409, detail=f"a supervisor one-shot ({busy}) is running")
+    released = await _unload_resident(request, "the Gufo probe needs the box")
+    resp = await _supervisor(request).post(
+        "/gufo-probe",
+        # Fields left at their defaults are not sent, so a g0 run still reaches a supervisor
+        # that predates the stage field.
+        json={
+            "keep_scratch": body.keep_scratch,
+            **({"stage": body.stage} if body.stage != "g0" else {}),
+        },
+        headers=_sup_headers(settings),
+    )
+    if resp.status_code == 404:
+        raise HTTPException(
+            status_code=409,
+            detail="the supervisor predates the Gufo probe; run Ops → Update first",
+        )
+    if resp.status_code == 409:
+        raise HTTPException(status_code=409, detail="another one-shot is running")
+    if resp.status_code == 422:
+        raise HTTPException(
+            status_code=409,
+            detail="the supervisor predates this probe stage; run Ops → Update first",
+        )
+    resp.raise_for_status()
+    return {**cast(dict[str, object], resp.json()), "unloaded": released}
+
+
+@router.get("/llm/gufo-probe/status")
+async def gufo_probe_status(
+    request: Request,
+    settings: SettingsDep,
+    _p: DebugDep,
+    tail: Annotated[int, Query(ge=1, le=2000)] = 2000,
+) -> dict[str, object]:
+    """The probe's state and log tail, with its findings parsed (`results`, by name) and the
+    GPU memory it read before the stop, after it, with Gufo loaded and after the requests
+    (`gpu`, bytes). The engine footprint is `before_stop` less `after_stop`."""
+    request.state.debug_detail = f"gufo probe (tail {tail})"
+    resp = await _supervisor(request).get(
+        "/gufo-probe/status", params={"tail": tail}, headers=_sup_headers(settings)
+    )
+    if resp.status_code == 404:
+        raise HTTPException(
+            status_code=409,
+            detail="the supervisor predates the Gufo probe; run Ops → Update first",
+        )
+    resp.raise_for_status()
+    data = cast(dict[str, object], resp.json())
+    return {**data, **parse_gufo_probe(str(data.get("log_tail", "")))}
 
 
 # --- What the panels heard, and asking them to say so now -------------------

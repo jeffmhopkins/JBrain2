@@ -349,7 +349,12 @@ function VitalsPlot({
   const listed = [...(calls?.running ?? []), ...(calls?.calls ?? [])];
   // The lines follow one model, the busiest on the GPU: two models' speeds on one line
   // would read as the box speeding up and slowing down when it only switched models.
-  const lead = speed?.models.find((m) => m.local) ?? null;
+  // A call writing now leads over one that finished: it is what the owner is watching.
+  const writing = (calls?.running ?? []).find((c) => c.local);
+  const lead =
+    speed?.models.find((m) => m.local && m.model === writing?.model) ??
+    speed?.models.find((m) => m.local) ??
+    null;
   const running = (calls?.running ?? []).filter((c) => c.local && c.model === lead?.model);
   const points = withFreshCalls(lead?.points ?? [], calls?.calls ?? [], lead?.model ?? null);
   const speedLines = buildSpeedLines(
@@ -358,8 +363,20 @@ function VitalsPlot({
     { startMs, stepMs, n: columns.length },
     now - offset,
     {
-      decode:
-        speed !== null && lead?.decode_cols != null
+      decode: range.live
+        ? decodeColumns(
+            samples,
+            lead?.model ?? null,
+            startMs,
+            stepMs,
+            columns.length,
+            offset,
+            now,
+            speed !== null && lead?.decode_cols != null
+              ? { startMs: speed.grid_start_ms, stepMs: speed.step_ms, values: lead.decode_cols }
+              : null,
+          )
+        : speed !== null && lead?.decode_cols != null
           ? { startMs: speed.grid_start_ms, stepMs: speed.step_ms, values: lead.decode_cols }
           : null,
       // The live ranges plot the box's one-second ring, which keeps its prefill meter too.
@@ -487,7 +504,15 @@ function VitalsPlot({
           </button>
         ))}
       </div>
-      {lead !== null && <SpeedRow model={lead} />}
+      {lead !== null && (
+        // The medians are of finished calls: a lead whose only call is still writing has none,
+        // so the row reads the busiest model that has them.
+        <SpeedRow
+          model={
+            lead.calls > 0 ? lead : (speed?.models.find((m) => m.local && m.calls > 0) ?? lead)
+          }
+        />
+      )}
       <p className="vitals-note">
         {range.live
           ? "One-second samples. "
@@ -510,8 +535,10 @@ function plotLine(line: SpeedLine): Pick<PlotLine, "d" | "live" | "chip" | "chip
   };
 }
 
-/** How recent the newest one-second sample must be for its prefill to count as now. */
+/** How recent the newest one-second sample must be for its meter reading to count as now. */
 const PREFILL_NOW_MS = 3000;
+
+type Columns = { startMs: number; stepMs: number; values: (number | null)[]; now: number | null };
 
 /** The box's prefill meter, averaged per column over the seconds it was reading, from the
  *  one-second samples the live ranges plot (box clock: a sample's `at` less the offset).
@@ -523,25 +550,70 @@ export function prefillColumns(
   n: number,
   offsetMs: number,
   phoneNow: number,
-): { startMs: number; stepMs: number; values: (number | null)[]; now: number | null } {
+): Columns {
+  return meterColumns(samples, (s) => s.prefill, startMs, stepMs, n, offsetMs, phoneNow);
+}
+
+/** The box's decode meter the same way: the engine's own count of what the followed model's
+ *  slots wrote, read each second, so the decode line does not hang on which calls the box
+ *  has finished or narrated (owner, 2026-12-17: a long answer drew a prefill line and no
+ *  decode). Per model, as the lines follow one: with no model to follow, only a second with
+ *  one model writing counts. A column the meter has no reading for (a ring from before a
+ *  restart) takes the calls' per-column output, `traced`, when the box sent it. */
+export function decodeColumns(
+  samples: VitalsSample[],
+  model: string | null,
+  startMs: number,
+  stepMs: number,
+  n: number,
+  offsetMs: number,
+  phoneNow: number,
+  traced: { startMs: number; stepMs: number; values: (number | null)[] } | null,
+): Columns {
+  const pick = (s: VitalsSample): number | null => {
+    if (s.decode == null) return null;
+    if (model !== null) return s.decode[model] ?? null;
+    const only = Object.values(s.decode);
+    return only.length === 1 ? (only[0] ?? null) : null;
+  };
+  const metered = meterColumns(samples, pick, startMs, stepMs, n, offsetMs, phoneNow);
+  if (traced === null || Math.abs(traced.stepMs - stepMs) >= 1) return metered;
+  const shift = Math.round((traced.startMs - startMs) / stepMs);
+  return {
+    ...metered,
+    values: metered.values.map((v, i) => v ?? traced.values[i - shift] ?? null),
+  };
+}
+
+function meterColumns(
+  samples: VitalsSample[],
+  pick: (s: VitalsSample) => number | null | undefined,
+  startMs: number,
+  stepMs: number,
+  n: number,
+  offsetMs: number,
+  phoneNow: number,
+): Columns {
   const sum = new Array<number>(n).fill(0);
   const count = new Array<number>(n).fill(0);
   // One reading a second: a second offered twice (a reconnect) is not counted twice.
   const seen = new Set<number>();
   for (const s of samples) {
-    if (s.prefill == null) continue;
+    const v = pick(s);
+    if (v == null) continue;
     const second = Math.floor(s.at / 1000);
     if (seen.has(second)) continue;
     seen.add(second);
     const i = Math.floor((s.at - offsetMs - startMs) / stepMs);
     if (i < 0 || i >= n) continue;
-    sum[i] = (sum[i] ?? 0) + s.prefill;
+    sum[i] = (sum[i] ?? 0) + v;
     count[i] = (count[i] ?? 0) + 1;
   }
   const newest = samples[samples.length - 1];
+  const reading = newest === undefined ? null : (pick(newest) ?? null);
   const now =
-    newest !== undefined && newest.prefill != null && phoneNow - newest.at <= PREFILL_NOW_MS
-      ? newest.prefill
+    newest !== undefined && reading !== null && phoneNow - newest.at <= PREFILL_NOW_MS
+      ? reading
       : null;
   const values = count.map((c, i) => (c > 0 ? (sum[i] ?? 0) / c : null));
   // A read still going when a new column has just opened (its last second landed in the

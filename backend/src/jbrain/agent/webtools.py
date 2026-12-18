@@ -31,6 +31,7 @@ from jbrain.web.fetch import (
     JS_SHELL_NOTE,
     LOCATION_GATE_NOTE,
     POST_CONTENT_TYPES,
+    THIN_PAGE_CHARS,
     FetchResult,
     SearchFormError,
     WebFetcher,
@@ -54,7 +55,7 @@ from jbrain.web.search import (
 log = structlog.get_logger()
 
 _MAX_LIMIT = 10
-# Per-item cap on a full-text feed item's inline body. A news_feed reply can carry several
+# Per-item cap on a full-text feed item's inline body. A feed reply can carry several
 # full articles at once, so each body is capped to a few sentences' worth of specifics — plenty
 # for a brief, bounded so the whole reply stays near one web_fetch window rather than dumping
 # every article whole. The reader can still web_fetch the URL for the untruncated page.
@@ -166,6 +167,16 @@ def _present_fetch(
     # A `find` that matched nothing: don't dump an irrelevant window — tell the model the term
     # isn't on the page (with its length) so it retries a different term or reads plainly.
     if find and not result.match_offsets:
+        # On a near-empty page the miss says nothing about the term: what came back is a
+        # bot check or an unrendered shell, not the content. Said plainly, or the model reads
+        # "no match" as "the site doesn't cover it" and answers from memory.
+        if result.total_chars < THIN_PAGE_CHARS:
+            return (
+                f"No match for {label}: {result.url} came back with only {result.total_chars}"
+                " chars of text. On a web page that is usually not its content (a bot check, a"
+                " JavaScript app or an empty shell), so the term may well be on the real page:"
+                " don't conclude it isn't covered there."
+            )
         return (
             f"No match for {label} in {result.url} ({result.total_chars} chars). Try a"
             " different term (check spelling/phrasing), or web_fetch with offset=0 to read"
@@ -389,10 +400,83 @@ def _search_health_note(result: "SearchResult") -> str:
 # The hand-off to `browse` (BROWSER_AGENT_PLAN.md B1), appended only for a caller that holds
 # the tool: a research child reading the same page has no browser to reach for.
 _BROWSE_HINT = (
-    "\n\n[This page needs a real browser to get past it. Call `browse` with a goal that says"
-    " which choice to make and what to read back, and start_url={url} — e.g. the theater or"
-    " store to pick and the showtimes, hours or stock to report.]"
+    "\n\n[This page needs a real browser to get past it. Don't drop this source or answer"
+    " from memory. Call `browse` now with a goal that says which choice to make and what to"
+    " read back, and start_url={url} — e.g. the theater or store to pick and the showtimes,"
+    " hours or stock to report.]"
 )
+
+# What to do after a hard block (bot wall, challenge page, paywall, a skip-listed site). The
+# block used to come back as a bare "could not be fetched", and jerv read it as "source
+# unavailable": it dropped the source and answered from memory, or ended with nothing.
+_BLOCKED_NEXT = (
+    "\n\n[Blocked by the site, not missing from the web. Don't drop this source or answer"
+    " from memory. {browse}web_search for another copy of the same thing (an HTML or mirror"
+    " copy, another site covering it). If an earlier result this turn already has what you"
+    " need, answer from that and say which source you couldn't open.]"
+)
+_BLOCKED_BROWSE = "Call `browse` with start_url={url} and a goal naming what to read back, or "
+
+
+def _blocked_next(url: str, ctx: ToolContext, *, paywalled: bool = False) -> str:
+    """The way forward after a hard block. `browse` is named only for a caller that holds
+    it (the block already opened its fetch-first gate for this site), and never for a
+    paywall, which a browser doesn't get past either."""
+    can_browse = "browse" in ctx.agent_tools and not paywalled
+    browse = _BLOCKED_BROWSE.format(url=url) if can_browse else ""
+    return _BLOCKED_NEXT.format(browse=browse)
+
+
+# A reworded search that shares at least half of the larger result list with an earlier one
+# reached nothing new. Two shared pages at least, so two tiny lists can't trip it by chance.
+_REPEAT_SHARE = 0.5
+_REPEAT_MIN_SHARED = 2
+
+
+def search_key(query: str, options: SearchOptions, window: str, limit: int) -> str:
+    """The identity of a search within a turn: the query as typed, less case and spacing
+    (quotes, operators and word order all change what the engines return), then every
+    option that changes what comes back, then the limit."""
+    return "|".join(
+        (
+            " ".join(query.lower().split()),
+            options.depth,
+            ",".join(sorted(options.include_domains)),
+            ",".join(sorted(options.exclude_domains)),
+            "exact" if options.exact else "",
+            window,
+            str(limit),
+        )
+    )
+
+
+def _search_options(key: str) -> str:
+    """The option part of a search key: what a rewording keeps and a change of approach
+    (`depth`, `sites`, `exact`, a window) does not. Read from the right: the query may
+    hold a `|` of its own."""
+    return "|".join(key.rsplit("|", 6)[1:-1])
+
+
+def search_repeat_note(key: str, urls: frozenset[str], earlier: dict[str, frozenset[str]]) -> str:
+    """A note when these results are mostly pages an earlier search with the same options
+    returned this turn, so a third rewording doesn't follow; empty otherwise. A search that
+    changed approach is never compared: its overlap is expected."""
+    options = _search_options(key)
+    for prior, seen in earlier.items():
+        if _search_options(prior) != options:
+            continue
+        shared = len(urls & seen)
+        if shared >= _REPEAT_MIN_SHARED and shared >= _REPEAT_SHARE * max(len(urls), len(seen)):
+            words = prior.rsplit("|", 6)[0]
+            return (
+                f"\n\n[Same pages again: {shared} of these results also came back for your"
+                f" earlier search '{words}'. Rewording is not reaching new pages, so change"
+                " approach instead: drop or replace a word with another common meaning (a"
+                " publisher named Mongoose pulls up the animal), add `exclude_sites` for a site"
+                " crowding the results, narrow with `sites`, or web_fetch a lead you already"
+                " have.]"
+            )
+    return ""
 
 
 def _with_browse_hint(
@@ -405,6 +489,7 @@ def _with_browse_hint(
     if (
         browse_gate.needs_browser(result, offset=offset, find=find) is None
         or "browse" not in ctx.agent_tools
+        or (find and result.match_offsets and not result.gated and not result.js_shell)
     ):
         return out
     hint = _BROWSE_HINT.format(url=url)
@@ -479,7 +564,7 @@ def build_web_handlers(
     paywall/bot-wall skip list (docs/archive/DOMAIN_HEALTH_PLAN.md): web_fetch short-circuits
     a listed host without a network call and records a fresh persistent block, and web_search
     drops listed hosts from its results with a transparency note; None disables both.
-    `feeds`, if given, backs the `news_feed` tool (curated per-category RSS/Atom pulls,
+    `feeds`, if given, backs `news` with a `category` (curated per-category RSS/Atom pulls,
     docs/plans/NEWS_FEED_PLAN.md); the handler is always registered so its sidecar binds, and
     reports 'not configured' when `feeds` is None or has no feeds. `github`, if given, answers
     a public GitHub repo/tree/blob/raw URL from a repo snapshot (docs/archive/GITHUB_FETCH_PLAN.md)
@@ -543,6 +628,13 @@ def build_web_handlers(
             exclude_domains=domain_list(arguments.get("exclude_sites")),
             exact=arguments.get("exact") is True,
         )
+        key = search_key(query, options, window, limit)
+        if key in ctx.web_searches:
+            return (
+                f"You already ran this search this turn ('{query}'), and running it again"
+                " returns the same results. Use those, or change approach: other words, `exact`,"
+                " `sites`, `exclude_sites`, or web_fetch a lead you already have."
+            )
         if emit:
             emit("web_search", query)
         try:
@@ -611,15 +703,25 @@ def build_web_handlers(
             "Web results — UNVERIFIED LEADS (a title/snippet is NOT a fact; web_fetch a result and"
             " read the page before reporting or citing anything from it):"
         )
+        urls = frozenset(h.url for h in kept)
+        repeat_note = search_repeat_note(key, urls, ctx.web_searches)
+        ctx.web_searches[key] = urls
         return ToolOutput(
-            extras + header + "\n" + "\n".join(lines) + note + window_note + health_note,
+            extras
+            + header
+            + "\n"
+            + "\n".join(lines)
+            + note
+            + window_note
+            + health_note
+            + repeat_note,
             web_sources=web_sources,
         )
 
     async def news_search_tool(arguments: dict, ctx: ToolContext) -> str:
         query = str(arguments.get("query", "")).strip()
         if not query:
-            return "news_search needs a non-empty query."
+            return "news needs a `query` to search, or a `category` for the curated feeds."
         # Coarse recency window (SearXNG time_range). Default to the day for a news brief; a bad
         # value degrades to the widest supported window rather than erroring.
         since = str(arguments.get("since", "day")).strip().lower() or "day"
@@ -719,11 +821,11 @@ def build_web_handlers(
         # Curated per-category RSS/Atom pull (docs/plans/NEWS_FEED_PLAN.md): dated article leads,
         # newest-first, with the FULL body inline for feeds that carry it.
         if feeds is None or not feeds.enabled:
-            return "news_feed is not configured on this instance."
+            return "The curated news feeds are not configured here; search with `query`."
         category = str(arguments.get("category", "")).strip()
         known = ", ".join(feeds.categories())
         if not category:
-            return f"news_feed needs a category — one of: {known}."
+            return f"news needs a category — one of: {known}."
         since = str(arguments.get("since", "day")).strip().lower() or "day"
         limit = max(1, min(int(arguments.get("limit", 8) or 8), _MAX_LIMIT))
         if emit:
@@ -736,7 +838,7 @@ def build_web_handlers(
         if not items:
             return (
                 f"No feed items for category '{category}' in the last {since} (known categories: "
-                f"{known}). Try a broader `since`, a different category, or news_search."
+                f"{known}). Try a broader `since`, a different category, or a `query` search."
             )
         # Drop hosts on the 24h paywall/bot-wall skip list, same as news_search — a listed outlet
         # is a dead lead the reader can't open (and a stale full-body item isn't worth citing).
@@ -749,7 +851,7 @@ def build_web_handlers(
         if not kept:
             return (
                 f"No usable feed items for '{category}': all {hidden} were on sites recently found"
-                " paywalled or inaccessible. Try a different category or news_search." + note
+                " paywalled or inaccessible. Try a different category or a `query` search." + note
             )
         blocks: list[str] = []
         for it in kept:
@@ -802,7 +904,7 @@ def build_web_handlers(
                 browse_gate.record_blocked(ctx.browser_needed, url)
                 return (
                     "that site was recently unreadable (paywall or bot-wall) and is being"
-                    " skipped for the next day; web_search for the same information elsewhere"
+                    " skipped for the next day." + _blocked_next(url, ctx)
                 )
         offset = _coerce_offset(arguments.get("offset"))
         find = str(arguments.get("find", "")).strip()
@@ -960,7 +1062,9 @@ def build_web_handlers(
             ctx.failed_fetches[key] = exc.status or 0
             # A hard block (bot wall, challenge page, paywall) is where a real browser helps:
             # it opens `browse` for this site. A 404, a glitch or a search form does not.
-            if _block_reason(exc) is not None:
+            reason = _block_reason(exc)
+            blocked = reason is not None
+            if blocked:
                 browse_gate.record_blocked(ctx.browser_needed, url)
             # A persistent hard block (paywall / bot-wall) also lands the DOMAIN on the 24h
             # skip list so later fetches/searches across turns skip it (best-effort, no-op for
@@ -969,7 +1073,8 @@ def build_web_handlers(
             # for a day, and the snapshot path already reads around it.
             if not github_url:
                 await _record_block(url, exc)
-            return str(exc) + github_note
+            nxt = _blocked_next(url, ctx, paywalled=reason == "paywalled") if blocked else ""
+            return str(exc) + nxt + github_note
         await _remember(ctx, result, url, "web_fetch")
         browse_gate.record_fetch(ctx.browser_needed, result, url, offset=offset, find=find)
         presented = _present_result(
@@ -1043,11 +1148,21 @@ def build_web_handlers(
             result_brief=f"chars {start}–{next_offset} of {total}",
         )
 
+    async def news_tool(arguments: dict, ctx: ToolContext) -> str:
+        # One `news` tool over the search and the curated feeds (TOOL_CATALOG_PLAN.md T1): the
+        # model had to guess between two tools for the same question. A category picks the
+        # feeds; anything else is a search.
+        feeds_on = feeds is not None and feeds.enabled
+        if str(arguments.get("category") or "").strip() and (
+            feeds_on or not str(arguments.get("query") or "").strip()
+        ):
+            return await news_feed_tool(arguments, ctx)
+        return await news_search_tool(arguments, ctx)
+
     handlers: dict[str, ToolHandler] = {
         "web_search": web_search_tool,
-        "news_search": news_search_tool,
+        "news": news_tool,
         "science_search": science_search_tool,
-        "news_feed": news_feed_tool,
         "web_fetch": web_fetch_tool,
     }
     # Only offer read_artifact when there's a store behind it — otherwise its sidecar has no

@@ -14,9 +14,6 @@ def client() -> OpenAiCompatClient:
 
 @pytest.mark.parametrize("cut", ['{"seat": "s1", "ask": "Wha', "[1, 2]"])
 def test_a_tool_call_cut_off_mid_arguments_is_a_tool_arguments_error(cut: str) -> None:
-    raw = {"id": "c1", "function": {"name": "spotlight", "arguments": cut}}
-    with pytest.raises(LlmToolArgumentsError):
-        client()._tool_call(raw)
     with pytest.raises(LlmToolArgumentsError):
         client()._finish_tool_call({"id": "c1", "name": "spotlight", "args": cut})
     with pytest.raises(LlmToolArgumentsError):
@@ -25,6 +22,6 @@ def test_a_tool_call_cut_off_mid_arguments_is_a_tool_arguments_error(cut: str) -
 
 def test_it_is_still_a_bad_response_for_every_existing_handler() -> None:
     assert issubclass(LlmToolArgumentsError, LlmBadResponseError)
-    assert client()._tool_call(
-        {"id": "c1", "function": {"name": "spotlight", "arguments": '{"seat": "s1"}'}}
+    assert client()._finish_tool_call(
+        {"id": "c1", "name": "spotlight", "args": '{"seat": "s1"}'}
     ).arguments == {"seat": "s1"}

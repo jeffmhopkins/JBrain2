@@ -520,7 +520,7 @@ def test_a_range_past_the_ring_reads_the_host_history(
 
     assert day["step_seconds"] == 288
     assert day["samples"] == [
-        {"at_ms": 1797156000000, "gpu": 40.0, "gpu_max": 97.0, "prefill": None}
+        {"at_ms": 1797156000000, "gpu": 40.0, "gpu_max": 97.0, "prefill": None, "decode": None}
     ]
     assert round(asked[0]) == 86400
     assert round(asked[1]) == 7 * 86400
@@ -802,10 +802,12 @@ def test_vitals_calls_serve_the_window_grouped_and_clamped(
         "subject": "",
         "ref": "",
         "purpose": "Choosing its next move",
+        "via": "debug token",
         "input_tokens": None,
         "cached_tokens": None,
         "output_tokens": None,
         "live_tokens": 40,
+        "live_text": "I could go left",
         "first_token_ms": 1_760_000_000_500,
         "prefill_tps": None,
         "decode_tps": 41.5,
@@ -823,6 +825,7 @@ def test_vitals_calls_serve_the_window_grouped_and_clamped(
             "who": "Dave",
             "label": "think",
             "model": "qwen3-vl",
+            "via": "debug token",
             "local": True,
             "calls": 214,
             "running": 1,
@@ -862,6 +865,11 @@ def test_vitals_calls_serve_the_window_grouped_and_clamped(
     assert body["running"][0]["purpose"] == "Choosing its next move"
     assert body["running"][0]["who"] == "Dave"
     assert body["calls"][0]["id"] == "c1"
+    assert (body["running"][0]["via"], body["running"][0]["live_text"]) == (
+        "debug token",
+        "I could go left",
+    )
+    assert body["groups"][0]["via"] == "debug token"
 
 
 # --- GET /ops/vitals/calls/{id}/trace — one call's speed over its own duration ------

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectArtifacts, isMine, shelfMatch } from "./artifacts";
+import { collectArtifacts, isMine, planProgress, planWork, shelfMatch } from "./artifacts";
 import { type TranscriptMessage, streamingAssistant, userMessage } from "./transcript";
 import type { ViewPayload } from "./types";
 
@@ -43,6 +43,36 @@ describe("collectArtifacts", () => {
     expect(got.map((a) => a.key)).toEqual(["music:m1", "img:c1"]);
     expect(got[1]?.title).toBe("Canvas");
     expect(got[1]).toMatchObject({ made: "canvas" });
+  });
+
+  it("shelves each recording of narration as one audio tile, however many lines", () => {
+    const got = collectArtifacts([
+      assistant(
+        view("narration_lines", {
+          manifest_id: "m-a",
+          lines: [{ name: "n1.wav", text: "Once upon a time." }],
+        }),
+      ),
+      assistant(
+        view("narration_lines", {
+          manifest_id: "m-b",
+          lines: [{ name: "n2.wav", text: "Then.\nmore" }, { name: "n3.wav" }],
+        }),
+        view("narration_lines", { manifest_id: "m-c", lines: [{}, {}, {}] }),
+        view("narration_lines", { manifest_id: "m-d", lines: [{ text: "\n  Hi" }] }),
+        view("narration_lines", { manifest_id: "m-e", lines: [{ text: "\n  Hi" }, 3] }),
+        view("narration_lines", { manifest_id: "m-d", lines: [] }),
+        view("narration_lines", { lines: [{ text: "x" }] }),
+      ),
+    ]);
+    // The same keys and titles as the backend's fold (test_artifact_labels).
+    expect(got.map((a) => [a.key, a.kind, a.title])).toEqual([
+      ["narr:m-e", "audio", "2 narration lines · Hi"],
+      ["narr:m-d", "audio", "Narration"],
+      ["narr:m-c", "audio", "3 narration lines"],
+      ["narr:m-b", "audio", "2 narration lines · Then."],
+      ["narr:m-a", "audio", "Once upon a time."],
+    ]);
   });
 
   it("shelves a document once, keeping its newest version", () => {
@@ -150,14 +180,97 @@ describe("collectArtifacts", () => {
   });
 });
 
+describe("plans on the shelf", () => {
+  const card = (id: string, status: string, tasks: unknown[] | null = [], title = "Trip") =>
+    view("plan_card", { plan_id: id, title, status, tasks, body: "" });
+
+  it("shelves each plan once, as its newest write", () => {
+    const got = collectArtifacts([
+      assistant(card("p1", "not_approved", [{ id: "1", title: "Pack", status: "todo" }])),
+      assistant(card("p1", "in_work", [{ id: "1", title: "Pack", status: "done" }])),
+    ]);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ key: "plan:p1", kind: "plan", origin: "made", title: "Trip" });
+    expect(got[0] && planProgress(got[0])).toEqual({ done: 1, total: 1 });
+  });
+
+  it("titles a Markdown plan by its heading", () => {
+    const got = collectArtifacts([
+      assistant(
+        view("plan_card", { plan_id: "p0", body: "# Old way\n- [ ] a", status: "approved" }),
+      ),
+    ]);
+    expect(got[0]?.title).toBe("Old way");
+    expect(got[0] && planProgress(got[0])).toBeNull();
+  });
+
+  it("counts a task's sub-tasks in its place", () => {
+    const [plan] = collectArtifacts([
+      assistant(
+        card("p1", "in_work", [
+          {
+            id: "1",
+            title: "Book",
+            status: "active",
+            subtasks: [
+              { id: "1a", title: "Hotel", status: "done" },
+              { id: "1b", title: "Car", status: "todo" },
+            ],
+          },
+          { id: "2", title: "Pack", status: "skipped" },
+        ]),
+      ),
+    ]);
+    expect(plan && planProgress(plan)).toEqual({ done: 2, total: 3 });
+  });
+
+  it("ties what a plan's step made to that plan, and nothing else", () => {
+    const got = collectArtifacts([
+      assistant(view("generated_image", { image_id: "before" })),
+      // A draft does no work: what its turn shows is not the plan's.
+      assistant(card("p1", "not_approved"), view("generated_image", { image_id: "draft" })),
+      // Made before the step wrote the plan, in the same turn: still the step's work.
+      assistant(
+        view("generated_image", { image_id: "s1" }),
+        view("markdown_document", { title: "Notes", markdown: "x" }),
+        card("p1", "in_work"),
+      ),
+      // A turn that wrote no plan made nothing for one.
+      assistant(view("generated_image", { image_id: "chat" })),
+      assistant(card("p2", "in_work"), view("generated_image", { image_id: "s2" })),
+    ]);
+    const plan = (k: string) => got.find((a) => a.key === k);
+    expect(plan("img:s1")).toMatchObject({ plan: "plan:p1" });
+    expect(plan("doc:Notes")).toMatchObject({ plan: "plan:p1" });
+    expect(plan("img:s2")).toMatchObject({ plan: "plan:p2" });
+    for (const k of ["img:before", "img:draft", "img:chat", "plan:p1"])
+      expect(plan(k)).not.toHaveProperty("plan");
+    expect(planWork(got, "plan:p1").map((a) => a.key)).toEqual(["doc:Notes", "img:s1"]);
+  });
+
+  it("keeps a thing's plan when a later turn, or another plan, shows it again", () => {
+    const got = collectArtifacts([
+      assistant(view("generated_image", { image_id: "c1" }), card("p1", "in_work")),
+      assistant(view("generated_image", { image_id: "c1" })),
+      assistant(view("generated_image", { image_id: "c1" }), card("p2", "in_work")),
+    ]);
+    expect(got.find((a) => a.key === "img:c1")).toMatchObject({ plan: "plan:p1" });
+  });
+});
+
 describe("shelfMatch", () => {
   const a = { key: "img:1", kind: "image", origin: "made", title: "a red fox" } as const;
-  it("needs every word in the title, name or note, and a keeper when asked", () => {
-    const label = { name: "Hero", note: "poster base", keeper: false };
-    expect(shelfMatch(a, label, "fox POSTER", false)).toBe(true);
-    expect(shelfMatch(a, label, "fox zebra", false)).toBe(false);
-    expect(shelfMatch(a, undefined, "", false)).toBe(true);
-    expect(shelfMatch(a, label, "", true)).toBe(false);
-    expect(shelfMatch(a, { ...label, keeper: true }, "hero", true)).toBe(true);
+  it("needs every word in the title, name or note, and the mark when asked", () => {
+    const label = { name: "Hero", note: "poster base", role: "" };
+    expect(shelfMatch(a, label, "fox POSTER")).toBe(true);
+    expect(shelfMatch(a, label, "fox zebra")).toBe(false);
+    expect(shelfMatch(a, undefined, "")).toBe(true);
+    expect(shelfMatch(a, label, "", ["final"])).toBe(false);
+    expect(shelfMatch(a, { ...label, role: "final" }, "hero", ["final"])).toBe(true);
+    expect(shelfMatch(a, { ...label, role: "final" }, "", ["source"])).toBe(false);
+    expect(shelfMatch(a, { ...label, role: "source" }, "", ["source"])).toBe(true);
+    expect(shelfMatch(a, { ...label, role: "final" }, "", ["final", "source"])).toBe(true);
+    expect(shelfMatch(a, { ...label, role: "source" }, "", ["final", "source"])).toBe(true);
+    expect(shelfMatch(a, label, "", ["final", "source"])).toBe(false);
   });
 });

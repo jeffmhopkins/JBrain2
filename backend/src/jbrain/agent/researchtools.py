@@ -1,5 +1,5 @@
-"""jerv's research report library tools: the read umbrella `research_report(action=…)`
-(search / list / read) plus the separate `show_research_report` and `remove_research_report`
+"""jerv's research report library tools: the umbrella `research_report(action=…)`
+(search / list / read / show) plus the separate `remove_research_report`
 (the reports `save_report`, `news_briefing` and the old `deep_research` persisted in
 external.research_corpus).
 
@@ -109,7 +109,7 @@ def build_research_report_handlers(
             f"{prefix}\n\nResearch reports matching '{query}':\n"
             + "\n".join(lines)
             + "\n\nUse research_report(action=read, id=…) for a report's full text, or"
-            " show_research_report(id=…) to re-open its card."
+            " research_report(action=show, id=…) to re-open its card."
         )
 
     async def list_research_report_tool(arguments: dict, ctx: ToolContext) -> str:
@@ -173,7 +173,7 @@ def build_research_report_handlers(
     async def show_research_report_tool(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
         ref = _ref(arguments)
         if not ref:
-            return "show_research_report needs the id (or question) of a stored report."
+            return "action=show needs the id (or question) of a stored report."
         rec = await fetch_report(maker, ref, principal_id=ctx.session.principal_id)
         if rec is None:
             return (
@@ -232,6 +232,9 @@ def build_research_report_handlers(
         "search": search_research_report_tool,
         "list": list_research_report_tool,
         "read": read_research_report_tool,
+        # Folded in by T1 (TOOL_CATALOG_PLAN.md §11): read in words or show as the card, one
+        # object. Remove stays its own tool.
+        "show": show_research_report_tool,
     }
 
     async def research_report_tool(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
@@ -239,16 +242,14 @@ def build_research_report_handlers(
         fn = _reads.get(action)
         if fn is None:
             return (
-                "research_report needs action= one of search, list, read (got"
-                f" {action or 'nothing'!r}). To show a report's card use show_research_report;"
-                " to remove one use remove_research_report."
+                "research_report needs action= one of search, list, read, show (got"
+                f" {action or 'nothing'!r}). To remove a report use remove_research_report."
             )
         return await fn(arguments, ctx)
 
     return {
-        # The read umbrella (search / list / read).
+        # The library umbrella (search / list / read / show).
         "research_report": research_report_tool,
-        "show_research_report": show_research_report_tool,
         # Always registered so its sidecar always pairs; returns "not available" without a
         # ProposalRepo (a read-only test build). In the app it's always present.
         "remove_research_report": remove_research_report_tool,

@@ -95,7 +95,7 @@ const PRINCIPAL: Principal = {
   label: "Mock device",
 };
 
-// Per-chat artifact labels (name, note, keeper), keyed by session then artifact key.
+// Per-chat artifact labels (name, note, Final / Source), keyed by session then artifact key.
 const mockArtifactLabels: Record<string, Record<string, ArtifactLabel>> = {};
 const mockUpdate = { state: "none" as "none" | "running" | "exited", ticks: 0 };
 const mockRebuild = { state: "none" as "none" | "running" | "exited", ticks: 0 };
@@ -1715,17 +1715,28 @@ function mockCompaction(): CompactionView {
 // The box's installed Kokoro voices, for the read-aloud voice picker mock.
 const BRAIN_VOICES = ["kokoro-af_heart", "kokoro-am_michael", "kokoro-bf_emma"];
 
-// The on-box engine (GET/POST /api/settings/llm/engine): Standard serving, both installed.
+// Gufo's loaded GB at each pool and K/V type (the backend's pricing, docs/mocks/engine-three/).
+const GUFO_MOCK_PRICES: [number, string, number][] = [
+  [1048576, "q8_0", 40.3],
+  [1048576, "f16", 50.6],
+  [1572864, "q8_0", 46.5],
+  [1572864, "f16", 61.9],
+  [2097152, "q8_0", 52.7],
+  [2097152, "f16", 73.3],
+];
+
+// The on-box engine (GET/POST /api/settings/llm/engine): Standard serving, all three installed.
 const ENGINE_STATE: EngineState = {
   desired: "standard",
   effective: "standard",
   services: {
     standard: { service: "local-llm", state: "running" },
     "flash-next": { service: "flash-next", state: "exited" },
+    gufo: { service: "gufo", state: "exited" },
   },
   running: ["standard"],
   consistent: true,
-  installed: { standard: true, "flash-next": true },
+  installed: { standard: true, "flash-next": true, gufo: true },
   oneshot: null,
   perplexity_running: false,
   switching: false,
@@ -1764,7 +1775,42 @@ const ENGINE_STATE: EngineState = {
       supports_vision: true,
     },
   ],
+  gufo_models: [
+    {
+      id: "qwen4-35b-a3b-q8e-gufo",
+      label: "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)",
+      quant: "UD-Q4_K_XL + Q8 engram",
+      installed: true,
+      pool_cells: 2097152,
+      pool_choices: [1048576, 1572864, 2097152],
+      n_slots: 14,
+      load_gb: 52.7,
+      supports_vision: true,
+      kv_type: "q8_0",
+      kv_types: ["f16", "q8_0"],
+      default_kv_type: "q8_0",
+      load_choices: GUFO_MOCK_PRICES.map(([pool_cells, kv_type, load_gb]) => ({
+        pool_cells,
+        kv_type,
+        load_gb,
+      })),
+    },
+  ],
 };
+
+/** Mirror a pool or K/V save onto the engine page's model rows, re-priced from their choices. */
+function mockEngineModelSet(id: string, set: { pool?: number | null; kv?: string | null }): void {
+  const m = [...(ENGINE_STATE.flash_models ?? []), ...(ENGINE_STATE.gufo_models ?? [])].find(
+    (x) => x.id === id,
+  );
+  if (!m) return;
+  if (set.pool != null) m.pool_cells = set.pool;
+  if (set.kv !== undefined) m.kv_type = set.kv ?? m.default_kv_type ?? null;
+  const hit = m.load_choices?.find(
+    (c) => c.pool_cells === m.pool_cells && c.kv_type === (m.kv_type ?? null),
+  );
+  if (hit) m.load_gb = hit.load_gb;
+}
 
 // Per-task LLM routing fixture (GET/PUT /api/settings/llm). Only grok carries
 // a reasoning level; reasoning_effort is null for any task off grok, mirroring
@@ -2620,8 +2666,9 @@ async function daveTranscript() {
   ];
 }
 
-// A jerv chat of renders with names, a note and keepers already set, so the Artifacts
-// shelf, its search and the viewer's Keep / Name controls have something to show.
+// A jerv chat of renders with names, a note, a final and its source already set, so the
+// Artifacts shelf, its search and the viewer's Final / Source / Name controls have something
+// to show.
 const RENDERS_SESSION = {
   id: "jerv-poster-renders",
   title: "Fox poster renders",
@@ -2669,10 +2716,17 @@ mockArtifactLabels[RENDERS_SESSION.id] = {
   "img:mock-render-fox-1": {
     key: "img:mock-render-fox-1",
     name: "Fox hero",
-    note: "The light Jeff liked. Base for the poster.",
-    keeper: true,
+    note: "The light Jeff liked. The poster.",
+    role: "final",
+    source_for: "",
   },
-  "img:mock-render-logo": { key: "img:mock-render-logo", name: "Logo B", note: "", keeper: false },
+  "img:mock-render-logo": {
+    key: "img:mock-render-logo",
+    name: "Logo B",
+    note: "",
+    role: "source",
+    source_for: "img:mock-render-fox-1",
+  },
 };
 
 // The live-scan GUI gate's chat (docs/mocks/minecraft-scan-on-map/, variant A): "Is
@@ -6784,14 +6838,22 @@ export const mockFetch: typeof fetch = async (input, init) => {
       const change = JSON.parse(String(init?.body ?? "{}")) as Partial<ArtifactLabel> & {
         key: string;
       };
-      const cur = shelf[change.key] ?? { key: change.key, name: "", note: "", keeper: false };
-      const next = {
+      const cur = shelf[change.key] ?? {
+        key: change.key,
+        name: "",
+        note: "",
+        role: "" as const,
+        source_for: "",
+      };
+      const next: ArtifactLabel = {
         key: change.key,
         name: change.name ?? cur.name,
         note: change.note ?? cur.note,
-        keeper: change.keeper ?? cur.keeper,
+        role: change.source_for ? "source" : (change.role ?? cur.role),
+        source_for: change.source_for ?? cur.source_for,
       };
-      if (next.name || next.note || next.keeper) shelf[change.key] = next;
+      if (next.role !== "source") next.source_for = "";
+      if (next.name || next.note || next.role) shelf[change.key] = next;
       else delete shelf[change.key];
       return json(next);
     }
@@ -7323,6 +7385,16 @@ export const mockFetch: typeof fetch = async (input, init) => {
     if (model) model.image_min_tokens = floor ?? model.image_min_tokens_default;
     return json(LLM_SETTINGS);
   }
+  const kvMatch = path.match(/^\/api\/settings\/llm\/local-models\/(.+)\/kv-type$/);
+  if (kvMatch && method === "PUT") {
+    const id = decodeURIComponent(kvMatch[1] ?? "");
+    const model = LLM_SETTINGS.local_models.find((m) => m.id === id);
+    const { kv_type: kv } = JSON.parse(String(init?.body ?? "{}")) as { kv_type?: string | null };
+    // Mirror the backend: null clears back to the entry's default.
+    if (model?.kv_types?.length) model.kv_type = kv ?? "q8_0";
+    mockEngineModelSet(id, { kv: kv ?? null });
+    return json(LLM_SETTINGS);
+  }
   const windowMatch = path.match(/^\/api\/settings\/llm\/local-models\/(.+)\/context-window$/);
   if (windowMatch && method === "PUT") {
     const id = decodeURIComponent(windowMatch[1] ?? "");
@@ -7334,6 +7406,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
       model.kv_gb =
         Math.round((model.kv_gb / model.context_window) * eff * 100) / 100 || model.kv_gb;
     }
+    mockEngineModelSet(id, { pool: body.context_window });
     return json(LLM_SETTINGS);
   }
 
@@ -9105,10 +9178,12 @@ function mockVitalsCalls(now: number) {
     subject: "",
     ref: "",
     purpose: "",
+    via: "",
     input_tokens: null,
     cached_tokens: null,
     output_tokens: null,
     live_tokens: null,
+    live_text: null,
     first_token_ms: null,
     prefill_tps: null,
     decode_tps: null,
@@ -9126,6 +9201,8 @@ function mockVitalsCalls(now: number) {
     input_tokens: 38_204,
     cached_tokens: 35_100,
     live_tokens: 1212,
+    live_text:
+      "the torchlight gutters as the water rises past your knees, and somewhere below the keep a bell rings once",
     first_token_ms: now - 320_000,
     prefill_tps: 410,
     decode_tps: 31,

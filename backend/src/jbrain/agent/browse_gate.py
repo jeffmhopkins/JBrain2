@@ -63,12 +63,14 @@ def _is_ip(host: str) -> bool:
 
 def needs_browser(result: FetchResult, *, offset: int, find: str) -> str | None:
     """Why this web_fetch result says the page needs a browser, or None. Thinness is judged
-    only on a plain read from the top: a `find` or an offset window is short by design."""
+    on the WHOLE page's length, so a `find` counts too: a find that missed on an 83-char
+    bot-check page is the same dead end as reading it. Not past the top, where the model has
+    already read the page."""
     if result.gated:
         return GATED
     if result.js_shell:
         return JS_SHELL
-    if offset == 0 and not find and result.total_chars < THIN_PAGE_CHARS:
+    if offset == 0 and result.total_chars < THIN_PAGE_CHARS:
         return THIN
     return None
 

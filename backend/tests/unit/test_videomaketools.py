@@ -28,6 +28,7 @@ from jbrain.agent.videomaketools import (
     apply_edits,
     build_video_make_handlers,
     declared_duration,
+    gl_cut_hint,
     jbfx_hint,
     snapshot_times,
 )
@@ -37,6 +38,7 @@ from jbrain.video import render
 from jbrain.video.recipes import RecipeError, RecipePage
 from jbrain.video.render import VideoBusyError, VideoRenderService
 from jbrain.videorender import VideoRenderClient
+from tests.unit.pad_fakes import FakePad
 from tests.unit.test_video_project import MemBlobs
 from tests.unit.test_video_render_service import (
     CHAT,
@@ -160,6 +162,7 @@ class Rig:
     assets: Assets
     drafts: Drafts
     blobs: MemBlobs
+    pad: FakePad
     progress: list[tuple[int, int, str | None]] = field(default_factory=list)
 
     def ctx(self, *, chat: uuid.UUID | None = CHAT, see: bool = True) -> ToolContext:
@@ -168,6 +171,7 @@ class Rig:
             scopes=(),
             agent_session_id=str(chat) if chat else None,
             can_see_images=see,
+            agent_tools=frozenset({"pad_read"}),
             emit_progress=lambda d, t, _p, label: self.progress.append((d, t, label)),
         )
 
@@ -178,7 +182,7 @@ class Rig:
 def _rig(*, wait_s: float = 5.0, url: str = "http://videorender") -> Rig:
     sidecar = Sidecar()
     blobs = MemBlobs()
-    videos, assets, drafts = FakeVideos(), Assets(), Drafts()
+    videos, assets, drafts, pad = FakeVideos(), Assets(), Drafts(), FakePad()
     client = VideoRenderClient(url, transport=httpx.MockTransport(sidecar.handler))
     service = VideoRenderService(
         object(),  # type: ignore[arg-type]
@@ -198,10 +202,11 @@ def _rig(*, wait_s: float = 5.0, url: str = "http://videorender") -> Rig:
         assets=assets,  # type: ignore[arg-type]
         drafts=drafts,  # type: ignore[arg-type]
         videos=videos,  # type: ignore[arg-type]
+        pad=pad,  # type: ignore[arg-type]
         wait_s=wait_s,
         progress_s=0.02,
     )
-    return Rig(tools, service, sidecar, videos, assets, drafts, blobs)
+    return Rig(tools, service, sidecar, videos, assets, drafts, blobs, pad)
 
 
 @pytest.fixture
@@ -425,6 +430,25 @@ async def test_lint_errors_are_listed_and_hold_back_the_stills() -> None:
     assert isinstance(out, ToolOutput) and out.result_brief == "1 errors"
 
 
+async def test_editor_only_warnings_are_counted_in_one_line_not_listed() -> None:
+    rig = _rig()
+    rig.sidecar.findings = [
+        {"code": "font", "severity": "warning", "message": "unknown font"},
+        *[
+            {"code": "studio_missing_editable_id", "severity": "warning", "message": "no id"}
+            for _ in range(5)
+        ],
+        {"code": "timeline_track_too_dense", "severity": "warning", "message": "dense"},
+    ]
+    out = await rig.call("check_video", {"html": PAGE})
+    assert "Lint: 0 error(s), 7 warning(s):" in out
+    assert "- warning font: unknown font" in out and "no id" not in out
+    assert (
+        "- 6 advisory warnings about the HyperFrames editor, not the video"
+        " (studio_missing_editable_id, timeline_track_too_dense): ignore them." in out
+    )
+
+
 async def test_edits_revise_the_draft_and_the_snapshot_round_runs_once() -> None:
     rig = _rig()
     await rig.call("check_video", {"html": PAGE})
@@ -482,6 +506,55 @@ async def test_a_draft_takes_three_revisions_then_points_at_a_recipe() -> None:
     assert draft.rounds == MAX_REVISIONS
 
 
+async def test_a_last_revision_that_fails_lint_asks_for_a_new_draft_not_a_render() -> None:
+    # Told "render it as it is" over a lint error, the model called make_video and the
+    # renderer refused the page (2026-12-17).
+    rig = _rig()
+    sha = await rig.blobs.put(PAGE.encode())
+    draft = rig.drafts.add(sha)
+    draft.rounds = MAX_REVISIONS - 1
+    rig.sidecar.findings = [
+        {"code": "gsap_animates_clip_element", "severity": "error", "message": "autoAlpha"}
+    ]
+    out = await rig.call(
+        "check_video",
+        {"draft_id": str(draft.id), "edits": [{"find": ">two<", "replace": ">deux<"}]},
+    )
+    assert "make_video cannot render it" in out and "never by typing the page out" in out
+    assert "render it with make_video as it is" not in out
+    assert "Fix them with check_video draft_id" not in out
+    # The broken page waits in the pad, so the fix is an edit, not a page recalled.
+    name = f"video-{str(draft.id)[:8]}.html"
+    assert rig.pad.files[CHAT][name] == PAGE.replace(">two<", ">deux<")
+    assert f'html="pad:{name}"' in out
+
+
+async def test_a_whole_new_page_revises_a_draft() -> None:
+    rig = _rig()
+    draft = rig.drafts.add(await rig.blobs.put(PAGE.encode()))
+    fixed = PAGE.replace(">two<", ">deux<")
+    out = await rig.call("check_video", {"draft_id": str(draft.id), "html": fixed})
+    assert f"Draft {draft.id} stored (2 revisions left)." in out
+    assert rig.blobs.data[draft.html_sha256].decode() == fixed
+    assert len(rig.drafts.rows) == 1
+    both = await rig.call(
+        "check_video",
+        {"draft_id": str(draft.id), "html": fixed, "edits": [{"find": "a", "replace": "b"}]},
+    )
+    assert both.startswith("edits go with a draft_id alone")
+    blank = await rig.call("check_video", {"draft_id": str(draft.id), "html": "  "})
+    assert blank == "html must be the page's text." and draft.rounds == 1
+
+
+async def test_a_spent_draft_points_at_the_pad() -> None:
+    rig = _rig()
+    draft = rig.drafts.add(await rig.blobs.put(PAGE.encode()))
+    draft.rounds = MAX_REVISIONS
+    out = await rig.call("check_video", {"draft_id": str(draft.id), "html": PAGE})
+    assert "has had its 3 revisions" in out
+    assert 'check_video html="pad:<name>"' in out
+
+
 async def test_another_chats_draft_is_a_miss() -> None:
     rig = _rig()
     draft = rig.drafts.add(await rig.blobs.put(PAGE.encode()), chat=OTHER_CHAT)
@@ -499,6 +572,11 @@ async def test_a_recipe_becomes_a_draft_for_hand_tuning(recipe_calls: list) -> N
     assert rig.blobs.data[draft.html_sha256].decode() == PAGE
     assert recipe_calls[0]["size"] == (1080, 1080)
     assert "Lint is clean." in out
+    name = "recipe-slideshow.html"
+    assert rig.pad.files[CHAT][name] == PAGE and f'html="pad:{name}"' in out
+    # Trying the recipe again is a version of the same file, not another file.
+    await rig.call("check_video", {"recipe": "slideshow", "aspect": "square"})
+    assert list(rig.pad.files[CHAT]) == [name]
     bad = await rig.call("check_video", {"recipe": "slideshow", "params": {"bad": 1}})
     assert bad.startswith("bad is not")
 
@@ -566,6 +644,15 @@ async def test_read_video_gives_an_outline_and_a_fresh_draft_never_the_page() ->
     assert draft.manifest_id == manifest.id
     assert f"Draft {draft.id}" in out
     assert isinstance(out, ToolOutput) and out.result_brief == "2 scenes"
+    # The page is not poured into the context, but it is in the pad to read and edit.
+    name = f"video-{str(row.id)[:8]}.html"
+    assert rig.pad.files[CHAT][name] == PAGE
+    # Reading it again is the same file, not another one filling the pad, and fixes made
+    # there are kept, not laid over by the rendered page.
+    rig.pad.files[CHAT][name] = PAGE + "<!-- fixed -->"
+    again = await rig.call("read_video", {"video_id": str(row.id)[:8]})
+    assert list(rig.pad.files[CHAT]) == [name] and "with changes made there" in again
+    assert rig.pad.files[CHAT][name].endswith("<!-- fixed -->")
 
 
 async def test_read_video_keeps_to_this_chat() -> None:
@@ -804,3 +891,21 @@ async def test_check_video_passes_the_hint_on_with_a_clean_lint() -> None:
     )
     assert "Lint is clean." in out and "JBFX already has fbm; use JBFX.fbm" in out
     assert isinstance(out, ToolOutput) and out.result_brief == "lint clean · 4 stills"
+
+
+def test_a_shader_cut_the_library_lacks_gets_a_hint() -> None:
+    page = (
+        "<script>JBFX.slides(tl, '#shots', {transition: 'gl:CrossWarp', cuts: [{}, "
+        '{transition: "gl:inkbleed"}, {transition: `gl:Melty`}]});</script>'
+    )
+    hint = gl_cut_hint(page)
+    assert hint is not None and hint.startswith(
+        "Hint (not an error): no shader cut is called Melty,"
+    )
+    assert "CrossWarp" in hint and "it crossfades" in hint
+    assert gl_cut_hint("<script>JBFX.slides(tl, s, {transition: 'gl:LensFlare'});</script>") is None
+    own = gl_cut_hint(
+        "<script>JBFX.glCut(tl, '#a', '#b', {start: 2, name: 'Wobble'});'GL:Fizz'</script>"
+    )
+    assert own is not None and "Wobble, Fizz" in own and "they crossfade" in own
+    assert gl_cut_hint("<script>JBFX.glCut(tl, a, b, {name: 'gl:CrossWarp'});</script>") is None

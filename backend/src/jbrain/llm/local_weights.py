@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import fnmatch
 import functools
+import glob
 import os
 import platform
 import re
@@ -51,6 +53,7 @@ def weights_size_gb(models_dir: str, model_id: str) -> float | None:
         return None
     total = 0
     found = False
+    # `getsize` follows a link, so a shard linked from a `weights_from` base counts here.
     for dirpath, _dirs, files in os.walk(root):
         if ".cache" in os.path.relpath(dirpath, root).split(os.sep):
             continue
@@ -59,7 +62,27 @@ def weights_size_gb(models_dir: str, model_id: str) -> float | None:
                 with contextlib.suppress(OSError):
                     total += os.path.getsize(os.path.join(dirpath, name))
                     found = True
+    if found:
+        total += _base_engram_bytes(models_dir, model_id)
     return round(total / _BYTES_PER_GIB, 1) if found else None
+
+
+def _base_engram_bytes(models_dir: str, model_id: str) -> int:
+    """The engram file an entry reads from its `weights_from` base's folder (Gufo's
+    `--ngram-table`), which is not under its own folder. Without it the measured size, less the
+    entry's file-backed share, would book ~20 GiB less resident weight than it holds."""
+    model = local_catalog.get(model_id)
+    base = local_catalog.get(model.weights_from) if model is not None else None
+    if base is None or not base.ple_include:
+        return 0
+    base_root = os.path.join(models_dir, base.id)
+    total = 0
+    for path in glob.glob(os.path.join(base_root, "**", base.ple_include), recursive=True):
+        if ".cache" in os.path.relpath(path, base_root).split(os.sep):
+            continue
+        with contextlib.suppress(OSError):
+            total += os.path.getsize(path)
+    return total
 
 
 def free_gb(models_dir: str) -> float | None:
@@ -93,11 +116,17 @@ def dir_size_gb(models_dir: str, model_id: str) -> float | None:
     if not os.path.isdir(root):
         return None
     total = 0
+    real_root = os.path.realpath(root)
     for dirpath, _dirs, files in os.walk(root):
         for name in files:
+            path = os.path.join(dirpath, name)
+            # A link out of the folder (a `weights_from` entry's shard 1, which is its base's
+            # file) is not this install's download.
+            if os.path.islink(path) and not os.path.realpath(path).startswith(real_root + os.sep):
+                continue
             # A file vanishing mid-walk (a shard being renamed out of .cache) is fine.
             with contextlib.suppress(OSError):
-                total += os.path.getsize(os.path.join(dirpath, name))
+                total += os.path.getsize(path)
     return round(total / _BYTES_PER_GIB, 1)
 
 
@@ -483,7 +512,19 @@ def _cached_pages(fd: int) -> int | None:
     return int(out.nr_cache)
 
 
-def _drop_page_cache(root: str, suffixes: tuple[str, ...]) -> float | None:
+def drop_base_page_cache_keeping_engram(models_dir: str, base_id: str) -> float | None:
+    """`drop_weights_page_cache` for a `weights_from` base while an entry that serves from it is
+    up: every weight file goes except the base's engram table (`ple_include`), which Gufo reads
+    from the SSD on every token, so its page cache is the working set. Kept whole, not by range:
+    Gufo reads the table as its own file rather than as tensors inside a shard."""
+    base = local_catalog.get(base_id)
+    keep = (base.ple_include,) if base is not None and base.ple_include else ()
+    return _drop_page_cache(os.path.join(models_dir, base_id), _LLM_WEIGHT_SUFFIXES, keep)
+
+
+def _drop_page_cache(
+    root: str, suffixes: tuple[str, ...], keep: tuple[str, ...] = ()
+) -> float | None:
     """Drop clean page cache for every matching file under `root`, returning the GiB
     ACTUALLY released — measured, not assumed.
 
@@ -502,7 +543,7 @@ def _drop_page_cache(root: str, suffixes: tuple[str, ...]) -> float | None:
         if ".cache" in os.path.relpath(dirpath, root).split(os.sep):
             continue
         for name in files:
-            if not name.endswith(suffixes):
+            if not name.endswith(suffixes) or any(fnmatch.fnmatch(name, k) for k in keep):
                 continue
             path = os.path.join(dirpath, name)
             with contextlib.suppress(OSError, AttributeError):
