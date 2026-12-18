@@ -240,7 +240,7 @@ queue save area (CWSR) or runtime arena evicts all of that process's GPU queues;
 did not. ComfyUI's image now carries the same patch (`deploy/Dockerfile.comfyui` rebuilds its
 `libhsa-runtime64` from the base's own rocm-systems commit with Gufo's patch). That narrows the
 exposure, but the kernel's KFD eviction races are fixed only in 6.18.68 / 7.3.8 and later, and the
-box was last recorded on 6.18.35. So until the box's logs
+box was last recorded on 6.18.35. Ops' host settings now flag a kernel without those fixes, and `GET /api/debug/gpu` reads each GPU process's queue-eviction time, so the test render that lifts the pause can be watched. So until the box's logs
 say why, every render on this engine is refused unless the owner lends the model away for it
 (`image_gen/llm_lend.py`): the lend's hold keeps Gufo from loading back mid-render, and the
 ledger must show no Gufo row, which a reservation leaves only once the process is reaped. The

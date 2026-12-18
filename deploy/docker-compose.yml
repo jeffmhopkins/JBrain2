@@ -753,6 +753,10 @@ services:
       - seccomp=unconfined
     environment:
       HSA_OVERRIDE_GFX_VERSION: "11.5.1"
+      # gfx1151 maps eight compute queues across every process, and a HIP process takes its
+      # cap plus one. The default (4) leaves Gufo (3) and ComfyUI (5) at the ceiling and no
+      # room for a third ROCm process (YuE2); one stream is all ComfyUI's PyTorch uses.
+      GPU_MAX_HW_QUEUES: "1"
     # Join the HOST's video/render GIDs to open /dev/dri/renderD128 — the setup
     # script writes the numeric host GIDs (shared with the local-llm gateway).
     group_add:

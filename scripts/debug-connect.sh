@@ -731,7 +731,9 @@ except Exception: print("")')
     echo "saved $f"
     ;;
 
-  host) _call GET /api/debug/host | _pp ;;   # host memory/swap/disk/load + per-container + per-process RSS
+  host) _call GET /api/debug/host | _pp ;;
+
+  gpu) _call GET /api/debug/gpu | _pp ;;   # kernel/MES/BIOS-split checks, KFD evictions per process, free 2 MiB blocks   # host memory/swap/disk/load + per-container + per-process RSS
 
   disk) # [--refresh] — disk usage breakdown: filesystems, docker df, PROJECT_DIR sizes
     q=""; [ "${1:-}" = "--refresh" ] && q="?refresh=1"

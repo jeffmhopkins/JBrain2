@@ -87,3 +87,12 @@ def test_update_builds_it_only_when_image_generation_is_on() -> None:
     # restore starts the new container only if it was running.
     build = m.start()
     assert text.index("\nquiesce_stack\n") < build < text.index("\nunquiesce_stack\n")
+
+
+def test_comfyui_caps_its_gpu_queues_and_gufo_has_no_memory_cap() -> None:
+    # gfx1151 maps eight compute queues across every process; a HIP process takes its cap
+    # plus one, so ComfyUI at 1 (2 queues) leaves room beside Gufo (3) and a third process.
+    assert 'GPU_MAX_HW_QUEUES: "1"' in _comfyui_service()
+    # A cgroup memory.max on Gufo makes it cap its budget at free GTT (gufo#2159).
+    gufo = re.search(r"^  gufo:\n(.*?)(?=^  \S|\Z)", _COMPOSE.read_text(), re.M | re.S)
+    assert gufo and "mem_limit" not in gufo.group(1) and "memory:" not in gufo.group(1)
