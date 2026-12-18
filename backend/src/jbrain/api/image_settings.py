@@ -114,7 +114,9 @@ async def _snapshot(settings: Settings, gateway: ComfyUiGatewayClient | None) ->
     return ImageSettingsOut(
         enabled=_enabled(settings),
         reachable=bool(status and status.reachable),
-        models=[_model_info(settings, m) for m in catalog.CATALOG],
+        # A probe-only model is not offered until measured: listed, it would read as missing
+        # and keep the recommended set's Download row up on every box.
+        models=[_model_info(settings, m) for m in catalog.CATALOG if not m.probe_only],
         memory=memory,
     )
 

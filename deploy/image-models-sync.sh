@@ -57,7 +57,6 @@ if [ "$#" -eq 0 ]; then
   auto=1
   say "models: the recommended set and whatever else is installed"
 else
-  # shellcheck disable=SC2086  # deliberately word-split: one catalog id per argument.
   selected="$(catalog -m jbrain.image_gen.catalog "$@")"
   auto=0
   say "models: $*"
@@ -122,12 +121,18 @@ for model in json.loads(os.environ["FULL"]):
         keep.setdefault(f["dest_subdir"], set()).add(os.path.basename(f["repo_path"]))
 selected = json.loads(os.environ["SELECTED"])
 if os.environ.get("AUTO") == "1":
-    # Update keeps the box as it is: the recommended set, and an opt-in entry only while all of
-    # its files are still here (installed), whatever revision they are.
-    selected = [
-        m for m in selected
-        if m.get("recommended") or all(os.path.exists(dest_of(f)) for f in m["files"])
-    ]
+    # Update keeps the box as it is: the recommended set, and an opt-in entry the box has.
+    # A pinned entry counts as installed by its markers (written only once a folder is whole),
+    # so a revision that adds a file is still fetched; an unpinned one by all its files.
+    def installed(m):
+        pinned = [f for f in m["files"] if f.get("revision")]
+        if pinned:
+            return any(
+                os.path.exists(os.path.join(root, f["dest_subdir"], marker_name)) for f in pinned
+            )
+        return all(os.path.exists(dest_of(f)) for f in m["files"])
+
+    selected = [m for m in selected if m.get("recommended") or installed(m)]
 # A manifest that names nothing, or a selection outside it, is a broken catalog read, never
 # "retire everything": refuse before the prune can touch a file.
 if not keep or not all(
@@ -213,6 +218,12 @@ if free_gb < need_gb:
 subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "-U", "huggingface_hub[cli]"])
 stage = "/models/.cache/hf_stage"
 pinned = {}
+# A folder is marked as soon as its last wanted file is in, so a later folder's failure never
+# costs a finished one a full download again.
+remaining = {}
+for _, _, _, revision, subdir in wanted:
+    if revision:
+        remaining[subdir] = remaining.get(subdir, 0) + 1
 for repo, repo_path, dest, revision, subdir in wanted:
     print("[image-models] ==>", repo, repo_path, revision or "", flush=True)
     os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -231,10 +242,11 @@ for repo, repo_path, dest, revision, subdir in wanted:
     # A rename, not a copy: the stage is on the same disk, and the file only appears under its
     # real name once whole, so a half download is never taken for an installed model.
     os.replace(os.path.join(stage, repo_path), dest)
-# Marked only once every file of the folder is in: a failed download raised above.
-for subdir, pin in pinned.items():
-    with open(os.path.join(root, subdir, marker_name), "w") as fh:
-        fh.write(pin + "\n")
+    if revision:
+        remaining[subdir] -= 1
+        if remaining[subdir] == 0:
+            with open(os.path.join(root, subdir, marker_name), "w") as fh:
+                fh.write(pinned[subdir] + "\n")
 shutil.rmtree(stage, ignore_errors=True)
 print("[image-models] download complete", flush=True)
 PY

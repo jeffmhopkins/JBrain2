@@ -234,3 +234,36 @@ def test_manifest_carries_the_fields_the_sync_reads() -> None:
     entry = next(m for m in json.loads(catalog._manifest(["yue2-3b"])))
     assert entry["recommended"] is False
     assert {"hf_repo", "repo_path", "dest_subdir", "revision"} <= set(entry["files"][0])
+
+
+def _place(root: Path, model: catalog.ImageModel) -> None:
+    for f in model.files:
+        folder = root / f.dest_subdir
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / Path(f.repo_path).name).write_bytes(b"w")
+
+
+def test_a_pinned_model_counts_installed_only_under_its_current_revision(
+    tmp_path: Path,
+) -> None:
+    """Every file present is not enough for a pinned model: each folder's marker must name the
+    catalog's revision, so a folder mid-way through a revision change is not rendered from."""
+    model = catalog.get("yue2-3b")
+    assert model is not None
+    _place(tmp_path, model)
+    assert not weights.is_provisioned(str(tmp_path), model)
+
+    pins = {f.dest_subdir: f"{f.hf_repo}@{f.revision}" for f in model.files}
+    for folder, pin in pins.items():
+        (tmp_path / folder / weights.REVISION_MARKER).write_text(pin + "\n")
+    assert weights.is_provisioned(str(tmp_path), model)
+
+    (tmp_path / catalog.YUE2_DIR / weights.REVISION_MARKER).write_text("m-a-p/YuE2-3B@old\n")
+    assert not weights.is_provisioned(str(tmp_path), model)
+
+
+def test_an_unpinned_model_needs_only_its_files(tmp_path: Path) -> None:
+    model = catalog.get("ace-step-1.5-turbo")
+    assert model is not None
+    _place(tmp_path, model)
+    assert weights.is_provisioned(str(tmp_path), model)

@@ -101,6 +101,9 @@ def test_disabled_lists_catalog_but_reports_off(client: tuple[TestClient, FastAP
     ids = {m["id"] for m in body["models"]}
     assert {"flux2-klein-4b", "flux2-klein-4b-edit"} <= ids
     assert all(m["enabled"] is False and m["disk_gb"] is None for m in body["models"])
+    # A probe-only model is not listed: it would read as missing on every box and keep the
+    # Download row up, which the recommended-set download could never clear.
+    assert ids.isdisjoint(catalog.probe_only_ids())
 
 
 def test_free_409_when_disabled(client: tuple[TestClient, FastAPI]) -> None:

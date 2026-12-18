@@ -887,6 +887,79 @@ def test_update_keeps_an_installed_opt_in_model_and_skips_an_absent_one(
     stale = _run_sync(tmp_path, [klein, _yue2()], [klein, _yue2()], auto=True)
     assert "all weights present" not in stale.stdout
 
+    # A revision that adds a file: the model is still installed by its markers, so
+    # Update fetches the new file rather than dropping the model.
+    _install_yue2(tmp_path)
+    (tmp_path / "gufo/YuE2-3B/config.json").unlink()
+    grown = _run_sync(tmp_path, [klein, _yue2()], [klein, _yue2()], auto=True)
+    assert "all weights present" not in grown.stdout
+
+
+def test_image_models_sync_places_a_pinned_download_and_marks_each_folder(
+    tmp_path: Path,
+) -> None:
+    """A stub `hf` on PATH stands in for the hub: the same-named model and decoder files
+    pass through the one stage into their own folders, each folder is marked with its
+    repo and revision, and a second run finds everything present."""
+    models = tmp_path / "models"
+    models.mkdir()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    hf = bin_dir / "hf"
+    # hf download <repo> <path> --local-dir <dir> [--revision <rev>]: write the file
+    # with the repo and revision in it, so the test can tell which landed where.
+    hf.write_text(
+        "#!/bin/sh\n"
+        'repo="$2"; path="$3"; dir="$5"; rev="$7"\n'
+        'mkdir -p "$dir/$(dirname "$path")"\n'
+        'printf "%s@%s" "$repo" "$rev" > "$dir/$path"\n'
+    )
+    hf.chmod(0o755)
+    yue2 = _yue2()
+    vae = {
+        "hf_repo": "m-a-p/YuE2-Vae",
+        "repo_path": "model.safetensors",
+        "dest_subdir": "gufo/YuE2-3B/vae",
+        "revision": "def",
+    }
+    yue2["files"] = [*yue2["files"][:2], vae]  # type: ignore[index]
+    # pip is skipped: the payload's `pip install` would run from the test's interpreter,
+    # so it becomes a print here (the real container installs huggingface_hub).
+    payload = _sync_payload(models).replace(
+        'subprocess.check_call([sys.executable, "-m", "pip"',
+        'print([sys.executable, "-m", "pip"',
+    )
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "FULL": json.dumps([yue2]),
+        "SELECTED": json.dumps([yue2]),
+        "MANAGED": "gufo",
+        "NESTED": "gufo",
+        "AUTO": "0",
+    }
+
+    def run() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-I", "-c", payload],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+
+    first = run()
+    assert first.returncode == 0, first.stdout + first.stderr
+    folder = models / "gufo/YuE2-3B"
+    assert (folder / "model.safetensors").read_text() == "m-a-p/YuE2-3B@abc"
+    assert (folder / "vae/model.safetensors").read_text() == "m-a-p/YuE2-Vae@def"
+    assert (folder / ".revision").read_text() == "m-a-p/YuE2-3B@abc\n"
+    assert (folder / "vae/.revision").read_text() == "m-a-p/YuE2-Vae@def\n"
+
+    second = run()
+    assert second.returncode == 0 and "all weights present" in second.stdout
+
 
 def test_image_models_sync_runs_after_the_engine_is_back_and_is_bounded() -> None:
     """A first ~16 GB download must never hold the LLM offline, nor hang forever."""
