@@ -851,7 +851,7 @@ async def test_unload_waits_longer_than_the_default_client_timeout() -> None:
 
 
 def test_parse_running_states_keeps_the_state() -> None:
-    states = local_gateway._parse_running_states(
+    states = local_gateway.parse_running_states(
         {"running": [{"model": "a", "state": "ready"}, {"model": "b", "state": "stopping"}]}
     )
     assert states == {"a": "ready", "b": "stopping"}
@@ -859,7 +859,7 @@ def test_parse_running_states_keeps_the_state() -> None:
 
 def test_parse_running_states_is_empty_string_when_the_build_reports_none() -> None:
     """An older gateway sends bare names. Unknown must not read as ready."""
-    assert local_gateway._parse_running_states(["a", "b"]) == {"a": "", "b": ""}
+    assert local_gateway.parse_running_states(["a", "b"]) == {"a": "", "b": ""}
 
 
 def test_parse_running_still_returns_names_only() -> None:

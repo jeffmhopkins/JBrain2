@@ -265,6 +265,7 @@ from jbrain.htmlrender import HtmlRenderClient
 from jbrain.image_gen import catalog as image_catalog
 from jbrain.image_gen.comfyui import ComfyUiImageGen
 from jbrain.image_gen.gateway import ComfyUiGatewayClient
+from jbrain.image_gen.gufo_music import GufoMusicGen, GufoMusicMemory, GufoMusicMemoryError
 from jbrain.image_gen.llm_lend import lent_here
 from jbrain.image_gen.render import (
     ImageRenderService,
@@ -1358,6 +1359,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # The management client (status/free) for the owner image-settings surface
             # — the sibling of app.state.local_gateway, wired on the same gate.
             app.state.comfyui_gateway = ComfyUiGatewayClient(settings.comfyui_url)
+            # YuE2's songs (docs/plans/YUE2_MUSIC_PLAN.md): the driver and the unload, both
+            # through the `gufo-music` service's llama-swap. Compose sets the URL on every box;
+            # one without the service just finds it unreachable.
+            gufo_music = gufo_memory = None
+            if settings.gufo_music_url:
+                gufo_music = GufoMusicGen(settings.gufo_music_url, image_gen_client)
+                gufo_memory = GufoMusicMemory(settings.gufo_music_url, image_gen_client)
+                # A song process outlives an api restart, and nothing here holds it warm any
+                # more: unload it now rather than leave its memory with no timer.
+                try:
+                    await asyncio.wait_for(gufo_memory.unload_if_running(), 15.0)
+                except (TimeoutError, GufoMusicMemoryError):
+                    structlog.get_logger().warning(
+                        "image_gen.boot_gufo_unload_failed", exc_info=True
+                    )
             # The render core (Wave L2): the Images launcher (api/images_render) and jerv's
             # generate_image/edit_image (agent/imagemaketools) both drive this one path, an
             # "API" any feature can call (owner, 2026-12-13). It owns the co-load budget
@@ -1386,6 +1402,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     lambda: getattr(app.state, "reservation_ledger", None),
                     lent_here,
                 ),
+                gufo_music=gufo_music,
+                gufo_memory=gufo_memory,
             )
         else:
             app.state.image_gen = None
