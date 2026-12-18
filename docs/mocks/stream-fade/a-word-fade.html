@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A · Word fade</title>
+<link rel="stylesheet" href="../../../frontend/src/styles/tokens.css"><link rel="stylesheet" href="frame.css">
+<style>
+.sf { animation-name: sf-in; animation-timing-function: cubic-bezier(.2,.7,.3,1); animation-fill-mode: both; }
+@keyframes sf-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .sf { animation: none !important; } }
+</style>
+<script>window.SF = { unit: "word", durMs: 240, spreadMs: 80 };</script><script src="stream.js"></script></head>
+<body><p class="title">A · Word fade</p><p class="sub">Each word is placed the moment it arrives and fades up from transparent over 240 ms, ease-out. A burst that lands in one delivery (a 50 ms or 250 ms slice) ripples across its words over at most 80 ms, so slices stop reading as blocks. The idea behind LibreChat's smooth streaming and Streamdown's animate plugin, with the stagger cap added for Gufo's bursts. Finished words fold back into plain text.</p>
+<div class="ctl" id="ctl"></div><div class="hud" id="hud"></div><div class="row" id="row"></div></body></html>

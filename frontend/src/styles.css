@@ -11985,6 +11985,10 @@ button.small {
   color: var(--text-2);
   white-space: pre-wrap;
 }
+/* The reasoning and its tool marks, as one fade surface apart from the draft below them. */
+.fb-shell .fb-trace-flow {
+  display: contents;
+}
 /* A tool call still being written, at the end of the thinking trace: its row (the
    inline-tool register, live mark) and then the last lines of its arguments, dimmer than
    the reasoning around it. */

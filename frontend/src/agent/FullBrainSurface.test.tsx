@@ -2266,7 +2266,7 @@ describe("FullBrainSurface", () => {
     );
     const trace = document.querySelector(".fb-thinking-trace");
     expect(trace?.textContent).toContain("9.5k chars");
-    // The slice types out (usePacedCount) and reads as written: the JSON escape is undone.
+    // The slice shows as it lands and reads as written: the JSON escape is undone.
     const full = '{"html": "<canvas>\nvar live=1;';
     await waitFor(() => expect(trace?.querySelector(".fb-draft-tail")?.textContent).toBe(full));
     // Its own short window stays on the newest line as the argument grows.

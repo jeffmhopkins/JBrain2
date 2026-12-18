@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api/client";
+import { useStreamFade } from "../streamFade";
 import { parseIntakeSecret } from "./share";
 import "./intake.css";
 import type { IntakeConfig } from "./types";
@@ -245,7 +246,7 @@ export function GuidedIntakeApp(): JSX.Element {
                     <i />
                   </div>
                 ) : (
-                  <div className="intake-bubble">{m.text}</div>
+                  <IntakeBubble text={m.text} streaming={m.streaming === true} />
                 )}
               </div>
             ))}
@@ -334,6 +335,17 @@ export function GuidedIntakeApp(): JSX.Element {
           </p>
         </div>
       )}
+    </div>
+  );
+}
+
+// The interviewer's words fade in as they stream, the same fade as the chat (`streamFade.ts`).
+function IntakeBubble({ text, streaming }: { text: string; streaming: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useStreamFade(ref, streaming, text);
+  return (
+    <div className="intake-bubble" ref={ref}>
+      {text}
     </div>
   );
 }

@@ -23,6 +23,7 @@ import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/clien
 import { FileIcon, ImageIcon } from "../components/icons";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
+import { useStreamFade } from "../streamFade";
 import { ArtifactsPanel } from "./ArtifactsPanel";
 import { CoderAskContext, type CoderAskState } from "./CoderAskCard";
 import { CoderPlanCard } from "./CoderPlanCard";
@@ -95,7 +96,6 @@ import type {
   WebSource,
 } from "./types";
 import { type FullBrain, MAX_LIVE_TURNS } from "./useFullBrain";
-import { usePacedCount, usePacedText } from "./usePacedText";
 import { PREVIEW_BLUR_FLOOR, STEP_VIEWS, ToolView } from "./views/registry";
 
 // A tool call can finish in a blink; pin its label for at least this long so the
@@ -1024,11 +1024,8 @@ function Bubble({
   // The inline tool mark last tapped: the Worked panel opens to its step(s). `nonce` makes a
   // second tap on the same mark land again (re-scroll, re-flash).
   const [markFocus, setMarkFocus] = useState<MarkFocus | null>(null);
-  // Pace the *displayed* prose: a steady typewriter reveal while the turn streams,
-  // snapping to the full text once it settles. Only the Markdown text is paced —
-  // sources, entities, and flags below still read the full `message.text`, so they
-  // resolve correctly the moment the turn finishes.
-  const shownText = usePacedText(message.text, message.streaming);
+  // The prose shows as it arrives; its new words fade in inside <Markdown> while it streams.
+  const shownText = message.text;
   // Read before the early returns below, so a bubble that renders nothing while it streams
   // and something once it settles calls the same hooks on both renders.
   const shared = useContext(ShareModeContext);
@@ -1687,10 +1684,9 @@ function unescapeJsonText(raw: string): string {
 // step joins the trace where it was called) or the turn settles.
 function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
   // The server sends the argument in quarter-second slices, which landed as four jumps a
-  // second against the token-by-token flow of the reasoning above it (owner, 2026-12-18). So
-  // it is typed out at the reply's own pace: the slices' not-yet-typed end is held back.
-  const typed = usePacedCount(draft.typed, true);
-  let raw = draft.tail.slice(0, Math.max(0, draft.tail.length - (draft.typed - typed)));
+  // second against the token-by-token flow of the reasoning above it (owner, 2026-12-18). Each
+  // slice's words fade in, rippling across the slice, like every other streamed text.
+  let raw = draft.tail;
   // Never stop mid-escape, or a `\n` about to land flashes as a bare backslash.
   if (/(^|[^\\])(\\\\)*\\$/.test(raw)) raw = raw.slice(0, -1);
   // The whole kept tail, not a sliding cut: the window scrolls through it, and a front that
@@ -1699,6 +1695,9 @@ function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
   // The tail is its own four-line window inside the trace, kept on its newest line, so a
   // long argument doesn't push the reasoning out of view (owner, 2026-12-15).
   const tail = useRef<HTMLSpanElement>(null);
+  // The kept tail's front is trimmed as it grows, so the fade counts the argument's characters,
+  // as shown: escapes undone are fewer characters than the raw count.
+  useStreamFade(tail, true, preview, { total: draft.typed - draft.tail.length + preview.length });
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-pin on every new chunk (the effect reads the DOM, not `preview`).
   useLayoutEffect(() => {
     const el = tail.current;
@@ -1862,6 +1861,8 @@ function ActivityLine({
   const startRef = useRef<number | null>(null);
   const [ms, setMs] = useState<number | null>(null);
   const traceRef = useRef<HTMLDivElement | null>(null);
+  const flowRef = useRef<HTMLDivElement | null>(null);
+  useStreamFade(flowRef, streaming, reasoning);
   const stepsRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
 
@@ -2069,15 +2070,18 @@ function ActivityLine({
             {hasReasoning && (
               <div className={`fb-act-view${open === "think" ? " show" : ""}`}>
                 <div className="fb-thinking-trace" ref={traceRef}>
-                  {thinkingTrace(reasoning, tools).map((it, i) =>
-                    it.kind === "text" ? (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: trace items append in order
-                      <span key={i}>{it.text}</span>
-                    ) : (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: trace items append in order
-                      <ThinkTool key={i} step={it.step} />
-                    ),
-                  )}
+                  {/* Its own fade, apart from the draft's: the draft's text is trimmed. */}
+                  <div className="fb-trace-flow" ref={flowRef}>
+                    {thinkingTrace(reasoning, tools).map((it, i) =>
+                      it.kind === "text" ? (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: trace items append in order
+                        <span key={i}>{it.text}</span>
+                      ) : (
+                        // biome-ignore lint/suspicious/noArrayIndexKey: trace items append in order
+                        <ThinkTool key={i} step={it.step} />
+                      ),
+                    )}
+                  </div>
                   {draft && <DraftTrace draft={draft} />}
                 </div>
               </div>

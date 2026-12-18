@@ -7,6 +7,7 @@
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RpgEntry, RpgGame, RpgSeat } from "../../api/client";
+import { FadeIn, useFreshFrom } from "../../components/FadeIn";
 import { LinkIcon } from "../../components/icons";
 import "../../screens/rpg.css";
 import { useForeground } from "../../visibility";
@@ -152,6 +153,7 @@ export function SeatApp(): ReactNode {
 export function SeatPage({ client }: { client: SeatClient }): ReactNode {
   const [phase, setPhase] = useState<Phase>("loading");
   const [view, setView] = useState<SeatView | null>(null);
+  const freshFrom = useFreshFrom(view?.transcript.length ?? 0);
   const [error, setError] = useState("");
   const [actError, setActError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -445,7 +447,9 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
         <div className="rpg-lines" role="log">
           {view.transcript.map((e, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: the transcript is append-only
-            <Line key={i} entry={e} game={game} personas={[]} taken={taken.has(i)} />
+            <FadeIn key={i} fresh={i >= freshFrom}>
+              <Line entry={e} game={game} personas={[]} taken={taken.has(i)} />
+            </FadeIn>
           ))}
         </div>
         {!pending && !done && spot && spot !== view.seat && spotName && (

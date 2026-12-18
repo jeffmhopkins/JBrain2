@@ -2,14 +2,7 @@
 // how fast it read and wrote (docs/mocks/vitals-v2/, mock A). The speeds over time are lines
 // on the graph itself (vitalsSpeedLines.ts); the range's slowest calls fold into this list.
 
-import {
-  type CSSProperties,
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 
 import {
   type CallTrace,
@@ -20,6 +13,7 @@ import {
 } from "../api/client";
 import { ChevronLeftIcon, ChevronRightIcon } from "../components/icons";
 import { vitalsClockOffset } from "../hostVitals";
+import { useStreamFade } from "../streamFade";
 
 /** The features the page colors by, in a fixed order so a color always means one thing.
  *  The order is also the stack's, bottom up: the four busiest first. Renders hold the GPU
@@ -136,11 +130,9 @@ function Via({ via }: { via: string }) {
   return via === "" ? null : <span className="kind via">{via}</span>;
 }
 
-/** How long a newly read stretch of a call's text takes to type out. The server narrates a
- *  running call every two seconds; typing each stretch over most of that keeps the line
- *  moving between reads rather than jumping once per read. */
-const TYPE_MS = 1800;
-const TYPE_TICK_MS = 50;
+/** The server narrates a running call every two seconds; each read's new words ripple in
+ *  across most of the wait for the next, so the line keeps moving between reads. */
+const READ_SPREAD_MS = 1800;
 /** How much of the line's old end is looked for in the new text to find where the new
  *  writing starts. Long enough that a repeated word does not match by chance. */
 const ANCHOR = 24;
@@ -155,11 +147,7 @@ export function addedSince(prev: string, next: string): number {
   return at < 0 ? next.length : next.length - (at + anchor.length);
 }
 
-function reducedMotion(): boolean {
-  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-}
-
-/** What a running call is writing this second, typed out as it arrives. On the Vitals list
+/** What a running call is writing this second, faded in as it arrives. On the Vitals list
  *  it is one line, newest words at the right edge, enough to see what is active (owner,
  *  2026-12-17: "a 1 line streaming stream of text from the turn that's active"). With
  *  `lines`, it wraps like a chat reply and shows only its last few lines, new ones riding
@@ -175,40 +163,20 @@ export function LiveLine({ text, lines }: { text: string; lines?: number }) {
           .replace(/[ \t]+/g, " ")
           .replace(/\n\s*\n\s*/g, "\n\n")
           .trimStart();
-  // Characters of `flat` not typed yet. The line mounts whole: only writing that arrives
-  // while it is on screen is typed out.
-  const [pending, setPending] = useState(0);
+  // The server keeps only the newest stretch, so the fade counts what has been written, not
+  // the stretch's length. The line mounts whole: only writing read while it is on screen fades.
+  const written = useRef(0);
   const last = useRef(flat);
-  const left = useRef(0);
-  // Characters per tick, set when new writing arrives so its whole stretch takes TYPE_MS.
-  const step = useRef(1);
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  // Before paint, so the new text never flashes whole and then shrinks back to be typed.
-  useLayoutEffect(() => {
-    const added = addedSince(last.current, flat);
+  if (flat !== last.current) {
+    written.current += addedSince(last.current, flat);
     last.current = flat;
-    // Writing that arrives mid-typing joins what is still to type rather than replacing it.
-    left.current = reducedMotion() ? 0 : Math.min(flat.length, left.current + added);
-    step.current = Math.max(1, Math.ceil(left.current / (TYPE_MS / TYPE_TICK_MS)));
-    setPending(left.current);
-    if (left.current > 0 && timer.current === null) {
-      timer.current = setInterval(() => {
-        left.current = Math.max(0, left.current - step.current);
-        setPending(left.current);
-        if (left.current === 0 && timer.current !== null) {
-          clearInterval(timer.current);
-          timer.current = null;
-        }
-      }, TYPE_TICK_MS);
-    }
-  }, [flat]);
-  useEffect(
-    () => () => {
-      if (timer.current !== null) clearInterval(timer.current);
-    },
-    [],
-  );
-  const shown = flat.slice(0, flat.length - pending);
+  }
+  const box = useRef<HTMLSpanElement>(null);
+  useStreamFade(box, true, flat, {
+    total: written.current,
+    fadeExisting: false,
+    spreadMs: READ_SPREAD_MS,
+  });
   if (lines !== undefined) {
     return (
       <div
@@ -216,13 +184,13 @@ export function LiveLine({ text, lines }: { text: string; lines?: number }) {
         style={{ "--vc-lines": lines } as CSSProperties}
         aria-label={`writing: ${flat}`}
       >
-        <span>{shown}</span>
+        <span ref={box}>{flat}</span>
       </div>
     );
   }
   return (
     <span className="vc-live" aria-label={`writing: ${flat}`}>
-      <span>{shown}</span>
+      <span ref={box}>{flat}</span>
     </span>
   );
 }

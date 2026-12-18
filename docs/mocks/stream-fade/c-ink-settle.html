@@ -1,0 +1,11 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>C · Ink settle</title>
+<link rel="stylesheet" href="../../../frontend/src/styles/tokens.css"><link rel="stylesheet" href="frame.css">
+<style>
+.sf { animation-name: sf-in; animation-timing-function: cubic-bezier(.2,.7,.3,1); animation-fill-mode: both; }
+@keyframes sf-in { 0% { opacity: 0; filter: blur(3px); color: var(--sf-ink); } 45% { opacity: 1; filter: blur(0); color: var(--sf-ink); } }
+@media (prefers-reduced-motion: reduce) { .sf { animation: none !important; } }
+</style>
+<script>window.SF = { unit: "word", durMs: 420, spreadMs: 80 };</script><script src="stream.js"></script></head>
+<body><p class="title">C · Ink settle</p><p class="sub">Word fade plus a settle: each word arrives a touch blurred and in the surface's accent (violet in the thinking trace, steel in the answer, green on Vitals), then sharpens to the text color over 420 ms. Same 80 ms burst ripple as A. The most alive of the three, after FlowToken's blurIn; blur costs more GPU on the phone, so watch the worst-frame number at 400 tok/s.</p>
+<div class="ctl" id="ctl"></div><div class="hud" id="hud"></div><div class="row" id="row"></div></body></html>

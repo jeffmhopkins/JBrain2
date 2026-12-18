@@ -1685,7 +1685,7 @@ types a secret into a page there, is outside what the box can fence.
 
 | ACP | Chat event | Renders as |
 |---|---|---|
-| `agent_message_chunk` (text) | `text_delta` | the answer, paced; each main completion's prose starts a new paragraph |
+| `agent_message_chunk` (text) | `text_delta` | the answer, faded in as it streams; each main completion's prose starts a new paragraph |
 | `agent_thought_chunk` | `reasoning_delta` | the reasoning fold |
 | text and thoughts of a **compaction** completion (told at the model route by OpenCode's summarizer prompt, `request_check.is_compaction`; ACP marks nothing) | one `tool_call` `coder.compact`, its `tool_result` summary the summary's tail | one "Summarized the conversation" row, not the reply |
 | `tool_call` (`kind`: read, edit, delete, move, search, execute, think, fetch, switch_mode, other) | `tool_call` (name `coder.<kind>`, arguments = title + locations) | a tool row; runs of one kind fold into one Worked row (`stepGroups.ts`) |

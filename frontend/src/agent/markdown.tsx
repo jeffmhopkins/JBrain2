@@ -19,11 +19,20 @@
 
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { Fragment, type ReactNode, createContext, useContext, useMemo, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  createContext,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { faviconUrl } from "../api/client";
 import { PlaceIcon } from "../components/icons";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
+import { useStreamFade } from "../streamFade";
 import { CodeBlock } from "./codeBlock";
 import { type FenceLang, fenceLang } from "./codeLang";
 import type { ViewPayload } from "./types";
@@ -1294,8 +1303,8 @@ export function Markdown({
   onFlag?: ((flagId: string) => void) | undefined;
   /** The id of the flag whose reason note is currently open. */
   openFlag?: string | null | undefined;
-  /** The turn is still streaming — a not-yet-complete formula shows a "building
-   * math render…" placeholder instead of its raw source. */
+  /** The turn is still streaming: new words fade in (`streamFade.ts`), and a not-yet-complete
+   * formula shows a "building math render…" placeholder instead of its raw source. */
   streaming?: boolean;
   /** This text's citations index a numbered sources list (a deep-research report), so a
    * gpt-oss harmony citation (【N†…】) is a REAL source ref — convert it to `[^N]` instead
@@ -1306,6 +1315,8 @@ export function Markdown({
   marks?: readonly { at: number; node: ReactNode }[] | undefined;
 }): ReactNode {
   const index = useMemo(() => buildIndex(entities), [entities]);
+  const root = useRef<HTMLDivElement>(null);
+  useStreamFade(root, streaming, text);
   const linkHosts = useContext(LinkHostContext);
   const markAt = marks?.map((m) => m.at).join(",") ?? "";
   // Fresh per render: `placed` is mutated as the blocks scan, then read below to
@@ -1361,7 +1372,7 @@ export function Markdown({
       flagIndex.byNorm.get(normalizeClaim(f.claim))?.id === f.id,
   );
   return (
-    <div className="md">
+    <div className="md" ref={root}>
       {rendered}
       {stranded.length > 0 && (
         <p className="md-flag-fallback">

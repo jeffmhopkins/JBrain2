@@ -34,7 +34,6 @@ import { FONT_SCALES, type FontScale, getFontScale, setFontScale } from "../font
 import { isLocationCaptureEnabled, setLocationCaptureEnabled } from "../location";
 import { publicOrigin } from "../publicOrigin";
 import { type ThemePref, getThemePref, setThemePref } from "../theme";
-import { TOKEN_RATES, type TokenRate, getTokenRate, setTokenRate } from "../tokenRate";
 import { voiceLabel } from "../voices";
 import { DevicesSettings } from "./DevicesSettings";
 import { ReadTextScreen } from "./ReadTextScreen";
@@ -136,7 +135,6 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
   const [category, setCategory] = useState<SettingsCategory | null>(null);
   const [theme, setTheme] = useState<ThemePref>(getThemePref);
   const [fontScale, setScale] = useState<FontScale>(getFontScale);
-  const [tokenRate, setRate] = useState<TokenRate>(getTokenRate);
   const [locationOn, setLocationOn] = useState<boolean>(isLocationCaptureEnabled);
   // Inline confirm per DESIGN.md — no window.confirm for destructive acts.
   const [confirmingLogout, setConfirmingLogout] = useState(false);
@@ -941,32 +939,6 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
                       }}
                     >
                       {scale}%
-                    </button>
-                  ))}
-                </div>
-              </section>
-
-              <section className="settings-card">
-                <h2 className="settings-label">Response typing speed</h2>
-                <p className="settings-meta">
-                  how fast the assistant's answer types out, in tokens per second — the reveal is
-                  paced steadily so fast local models read as smooth typing rather than snapping in,
-                  and speeds up when it would fall more than a moment behind the model. Instant
-                  turns pacing off; the full answer shows the moment it lands.
-                </p>
-                <div className="theme-picker" aria-label="Response typing speed">
-                  {TOKEN_RATES.map((rate) => (
-                    <button
-                      key={rate}
-                      type="button"
-                      aria-pressed={tokenRate === rate}
-                      className={`seg${tokenRate === rate ? " seg-on" : ""}`}
-                      onClick={() => {
-                        setTokenRate(rate);
-                        setRate(rate);
-                      }}
-                    >
-                      {rate === 0 ? "Instant" : `${rate}/s`}
                     </button>
                   ))}
                 </div>
