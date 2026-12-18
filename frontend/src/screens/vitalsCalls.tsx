@@ -2,7 +2,14 @@
 // how fast it read and wrote (docs/mocks/vitals-v2/, mock A). The speeds over time are lines
 // on the graph itself (vitalsSpeedLines.ts); the range's slowest calls fold into this list.
 
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import {
   type CallTrace,
@@ -152,11 +159,22 @@ function reducedMotion(): boolean {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 
-/** One line of what a running call is writing this second, its newest words at the right
- *  edge, typed out as they arrive (owner, 2026-12-17: "a 1 line streaming stream of text
- *  from the turn that's active"). */
-export function LiveLine({ text }: { text: string }) {
-  const flat = text.replace(/\s+/g, " ");
+/** What a running call is writing this second, typed out as it arrives. On the Vitals list
+ *  it is one line, newest words at the right edge, enough to see what is active (owner,
+ *  2026-12-17: "a 1 line streaming stream of text from the turn that's active"). With
+ *  `lines`, it wraps like a chat reply and shows only its last few lines, new ones riding
+ *  in at the bottom and pushing the old up, so the call's own page can be read (owner,
+ *  2026-12-18: "four lines … like a normal chat reply"). */
+export function LiveLine({ text, lines }: { text: string; lines?: number }) {
+  // The list's single line flattens every break; the wrapped view keeps paragraph breaks
+  // but not runs of blank lines, which would spend the few lines it has on nothing.
+  const flat =
+    lines === undefined
+      ? text.replace(/\s+/g, " ")
+      : text
+          .replace(/[ \t]+/g, " ")
+          .replace(/\n\s*\n\s*/g, "\n\n")
+          .trimStart();
   // Characters of `flat` not typed yet. The line mounts whole: only writing that arrives
   // while it is on screen is typed out.
   const [pending, setPending] = useState(0);
@@ -190,9 +208,21 @@ export function LiveLine({ text }: { text: string }) {
     },
     [],
   );
+  const shown = flat.slice(0, flat.length - pending);
+  if (lines !== undefined) {
+    return (
+      <div
+        className="vc-live-lines"
+        style={{ "--vc-lines": lines } as CSSProperties}
+        aria-label={`writing: ${flat}`}
+      >
+        <span>{shown}</span>
+      </div>
+    );
+  }
   return (
     <span className="vc-live" aria-label={`writing: ${flat}`}>
-      <span>{flat.slice(0, flat.length - pending)}</span>
+      <span>{shown}</span>
     </span>
   );
 }
@@ -548,7 +578,7 @@ export function CallDetail({
           <div className="vc-hero-title">{callTitle(call)}</div>
           {where !== "" && <div className="vc-where">{where}</div>}
           {call.purpose !== "" && <div className="vc-why">{call.purpose}</div>}
-          {running && call.live_text && <LiveLine text={call.live_text} />}
+          {running && call.live_text && <LiveLine text={call.live_text} lines={4} />}
           {call.error !== "" && <div className="vc-error">{call.error}</div>}
         </section>
 

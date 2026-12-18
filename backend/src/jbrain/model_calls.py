@@ -99,10 +99,10 @@ _TEXT_MAX = 200
 # How often a running call's live token count is written. The page polls at 1 Hz, but a row
 # per second per streaming call is write load for a number the eye reads as a rate anyway.
 _LIVE_EVERY_SECONDS = 2.0
-# The most of a running call's newest output its row holds: one line on a phone, with room
-# for the page to keep the line's end when it trims. Narration of what is being written,
-# never a copy of it: the row drops it the moment the call settles.
-_TAIL_MAX = 160
+# The most of a running call's newest output its row holds: enough to fill the call page's
+# four wrapped lines on a tablet, which the list's single line also trims from. Narration of
+# what is being written, never a copy of it: the row drops it the moment the call settles.
+_TAIL_MAX = 600
 
 _maker: async_sessionmaker[AsyncSession] | None = None
 _source = ""
