@@ -922,6 +922,20 @@ if ! docker compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build; then
   docker compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build
 fi
 
+# On-box image generation's image (Dockerfile.comfyui: kyuz0's ComfyUI with its ROCm runtime
+# patched, so a render beside Gufo keeps its GPU queues resident). Profile-gated, so the build
+# above skips it. `up --no-start` then swaps the container onto the new image without starting
+# it: the quiesce restore starts it if it was running, and an owner who switched it off keeps
+# it off. Best-effort: a failed build keeps the old image and container serving.
+if grep -q '^COMFYUI_ENABLED=true' .env; then
+  if docker compose --profile comfyui build comfyui; then
+    docker compose --profile comfyui up -d --no-start comfyui \
+      || echo "[update] WARNING: comfyui did not move to its new image — Rebuild it from Ops"
+  else
+    echo "[update] WARNING: the comfyui image build failed — keeping the previous image"
+  fi
+fi
+
 # DEFAULT-ON: track the newest llama.cpp on the gateway so a freshly-released model's
 # architecture is supported WITHOUT any manual step — the owner drives this box from the
 # PWA with no terminal (CLAUDE.md #10), so "edit .env / re-run a command" is not a path

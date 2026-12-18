@@ -1,0 +1,111 @@
+# OPT-IN on-box image generation: kyuz0's ROCm ComfyUI for Strix Halo with ONE file replaced,
+# its ROCm runtime (libhsa-runtime64), rebuilt from the same source with Gufo's patch
+# (deploy/patches/comfyui-rocr/rocr-fixed-cwsr.patch). Gufo carries that patch because host
+# memory compaction migrating a movable queue save area (CWSR) or a runtime arena evicts every
+# GPU queue of the process; the stock runtime ComfyUI ships keeps those areas movable. With
+# Gufo serving beside ComfyUI the box compacts hard, and a render there hard-hung the box
+# (2026-12-18). Patching ComfyUI's runtime gives both ROCm processes the same protection. It
+# narrows the exposure; the kernel's own eviction races are fixed only by a newer kernel.
+#
+# Everything else stays the base image's: same torch, same TheRock ROCm, same ComfyUI.
+
+# kyuz0/amd-strix-halo-comfyui pinned by digest (pushed 2026-08-19; TheRock ROCm
+# 7.15.0a20260721, torch 2.14.0a0). The runtime is rebuilt at the exact rocm-systems commit
+# this image's TheRock manifest names, so a new base means a new matching build, never a mix.
+ARG COMFYUI_BASE=docker.io/kyuz0/amd-strix-halo-comfyui@sha256:384aa1fecef6a841832e0d5552949977330308d8c25e212a94f5e8dfcc061cae
+
+FROM ${COMFYUI_BASE} AS rocr
+# TheRock's devel SDK of the base's exact ROCm build: the amdgcn clang and LLVM/Clang CMake
+# configs the runtime's blit and trap-handler kernels compile with, and the bundled sysdeps
+# (libdrm, libelf, libnuma) headers, so the rebuilt library links the same renamed sysdeps as
+# the one it replaces. Its hash is pinned with the base; a new base needs a new hash.
+ARG ROCM_SDK_DEVEL_SHA256=a5d9fce2050af70f1f8c968b891181a16f8b805df17891fb1c5d3376a7e928e7
+ARG ROCM_INDEX=https://rocm.nightlies.amd.com/whl-multi-arch
+ARG ROCM_SYSTEMS_REPO=https://github.com/ROCm/rocm-systems
+# The rocm-systems commit the base's TheRock manifest names, written here too so CI can check
+# the patch against it without pulling the 22 GB base. The build refuses a manifest that
+# disagrees.
+ARG ROCM_SYSTEMS_COMMIT=03d8462e6138a63940ff2b6f025a046cceba0e07
+COPY deploy/patches/comfyui-rocr/rocr-fixed-cwsr.patch /jbrain/rocr-fixed-cwsr.patch
+# The devel SDK links into the core package beside it, so it unpacks next to it, in this
+# build stage only.
+ENV CORE=/opt/venv/lib/python3.13/site-packages/_rocm_sdk_core \
+    SDK=/opt/venv/lib/python3.13/site-packages/_rocm_sdk_devel
+# The base's own TheRock manifest names its ROCm build and rocm-systems commit.
+RUN set -eux; \
+    manifest="$CORE/share/therock/therock_manifest.json"; \
+    python -c 'import json,sys; print(json.load(open(sys.argv[1]))["rocm_package_version"])' \
+        "$manifest" > /tmp/rocm-version; \
+    python -c 'import json,sys; print(next(s["pin_sha"] for s in json.load(open(sys.argv[1]))["submodules"] if s["submodule_name"] == "rocm-systems"))' \
+        "$manifest" > /tmp/rocm-systems-pin; \
+    [ "$(cat /tmp/rocm-systems-pin)" = "${ROCM_SYSTEMS_COMMIT}" ] \
+        || { echo "FATAL: the base's rocm-systems is $(cat /tmp/rocm-systems-pin), not ROCM_SYSTEMS_COMMIT"; exit 1; }; \
+    # Build tools in a throwaway venv, so the base's venv (torch's) is never touched.
+    python -m venv /tmp/tools; \
+    /tmp/tools/bin/pip install --no-cache-dir cmake==4.5.1 ninja==1.13.2
+RUN set -eux; \
+    whl="rocm_sdk_devel-$(cat /tmp/rocm-version)-py3-none-linux_x86_64.whl"; \
+    curl -fsSL --retry 3 -o "/tmp/$whl" "${ROCM_INDEX}/${whl}"; \
+    echo "${ROCM_SDK_DEVEL_SHA256}  /tmp/$whl" | sha256sum -c -; \
+    python -m zipfile -e "/tmp/$whl" /tmp/whl; \
+    tar -xf /tmp/whl/rocm_sdk_devel/_devel.tar -C "$(dirname "$SDK")"; \
+    rm -rf "/tmp/$whl" /tmp/whl
+RUN set -eux; \
+    git init -q /src; \
+    git -C /src remote add origin "${ROCM_SYSTEMS_REPO}"; \
+    git -C /src sparse-checkout set --no-cone projects/rocr-runtime; \
+    git -C /src fetch -q --depth 1 --filter=blob:none origin "$(cat /tmp/rocm-systems-pin)"; \
+    git -C /src checkout -q FETCH_HEAD; \
+    # A hunk that no longer matches fails the build rather than shipping half the patch.
+    git -C /src/projects/rocr-runtime apply --whitespace=nowarn /jbrain/rocr-fixed-cwsr.patch
+RUN set -eux; \
+    PKG_CONFIG_PATH="$SDK/lib/rocm_sysdeps/lib/pkgconfig:$SDK/lib/pkgconfig" \
+    /tmp/tools/bin/cmake -S /src/projects/rocr-runtime -B /tmp/build -G Ninja \
+        -DCMAKE_MAKE_PROGRAM=/tmp/tools/bin/ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_SHARED_LIBS=ON \
+        -DCMAKE_INSTALL_PREFIX=/tmp/dist \
+        -DROCM_PATH="$SDK" \
+        -DCMAKE_PREFIX_PATH="$SDK;$SDK/lib/llvm;$SDK/lib/rocm_sysdeps"; \
+    /tmp/tools/bin/cmake --build /tmp/build; \
+    /tmp/tools/bin/cmake --install /tmp/build
+RUN set -eux; \
+    new="$(readlink -f /tmp/dist/lib*/libhsa-runtime64.so.1)"; \
+    old="$CORE/lib/libhsa-runtime64.so.1"; \
+    # The drop-in must load where the old one did: no library the old one did not need. It
+    # may need fewer: built against this glibc, libdl/libpthread/librt are part of libc.
+    needed() { readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort; }; \
+    needed "$old" > /tmp/needed.old; needed "$new" > /tmp/needed.new; \
+    extra="$(comm -13 /tmp/needed.old /tmp/needed.new)"; \
+    [ -z "$extra" ] || { echo "FATAL: the rebuilt runtime also needs: $extra"; exit 1; }; \
+    # ...and export every symbol the old one did, so HIP and torch find all they call.
+    syms() { nm -D --defined-only "$1" | awk '{print $NF}' | sort -u; }; \
+    syms "$old" > /tmp/syms.old; syms "$new" > /tmp/syms.new; \
+    missing="$(comm -23 /tmp/syms.old /tmp/syms.new)"; \
+    [ -z "$missing" ] || { echo "FATAL: the rebuilt runtime lacks: $missing"; exit 1; }; \
+    mkdir -p /out; \
+    cp "$new" /out/libhsa-runtime64.so.1; \
+    { echo "rocm=$(cat /tmp/rocm-version) rocm-systems=$(cat /tmp/rocm-systems-pin)"; \
+      echo "patch=$(sha256sum /jbrain/rocr-fixed-cwsr.patch | cut -d' ' -f1)"; \
+      echo "lib=$(sha256sum /out/libhsa-runtime64.so.1 | cut -d' ' -f1)"; } > /out/jbrain-rocr.txt; \
+    cat /out/jbrain-rocr.txt
+
+FROM ${COMFYUI_BASE}
+COPY --from=rocr /out/libhsa-runtime64.so.1 /opt/venv/lib/python3.13/site-packages/_rocm_sdk_core/lib/libhsa-runtime64.so.1
+# Names the patched runtime and its hash, so the box can check that the library a running
+# ComfyUI maps (/proc/<pid>/maps) is this one.
+COPY --from=rocr /out/jbrain-rocr.txt /opt/jbrain-rocr.txt
+# torch must load THIS runtime, not another copy on its path. With no GPU in the build, HIP's
+# init still loads libhsa-runtime64; the mapped file has to carry the patched hash.
+RUN python - <<'EOF'
+import hashlib
+import torch
+torch.cuda.is_available()
+want = dict(t.split("=", 1) for t in open("/opt/jbrain-rocr.txt").read().split())["lib"]
+mapped = {line.split()[-1] for line in open("/proc/self/maps") if "libhsa-runtime64" in line}
+assert len(mapped) == 1, f"expected one libhsa-runtime64 mapped, got {mapped}"
+got = hashlib.sha256(open(mapped.pop(), "rb").read()).hexdigest()
+assert got == want, f"torch loaded an unpatched runtime ({got})"
+print("patched ROCm runtime loads:", got)
+EOF
+# The base's ENTRYPOINT/CMD carry over; compose sets the command.

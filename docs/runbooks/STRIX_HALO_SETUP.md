@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-18 — every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
+> **Status:** Living · **Last verified:** 2026-12-18 — the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -1518,6 +1518,17 @@ Prereqs are the same gfx1151 floor as the rest of this runbook: **kernel ≥
 `HSA_OVERRIDE_GFX_VERSION=11.5.1` (the `comfyui` compose service sets this) so
 ROCm treats the iGPU as gfx1151 — without it the stack silently CPU-falls-back.
 
+**The image is built on the box.** `jbrain2-comfyui:local` (`deploy/Dockerfile.comfyui`) is
+kyuz0's `amd-strix-halo-comfyui` pinned by digest, with one file replaced: its ROCm runtime
+(`libhsa-runtime64`), rebuilt from the exact rocm-systems commit the base's TheRock manifest
+names, carrying Gufo's queue-residency patch (`deploy/patches/comfyui-rocr/`). Without it,
+host memory compaction moving ComfyUI's queue save areas evicts all of its GPU queues, and
+that is what a render beside Gufo drives the box into. The build checks the new library is a
+drop-in (no new dependencies, every old symbol exported) and that torch loads it. Ops →
+Update builds it whenever image generation is on, and moves the container onto it without
+starting it if it was off. It narrows the two-ROCm-process exposure; the kernel's own eviction
+races need 6.18.68 / 7.3.8 or later.
+
 **Turning it on the first time is a host step** (`sudo bash scripts/comfyui-setup.sh`): it
 downloads the weights, writes `COMFYUI_ENABLED` / `COMFYUI_URL` into `.env` and starts the
 `comfyui` profile. That one-time `.env` write is the remaining terminal dependency. After it,
@@ -1526,7 +1537,7 @@ everything is PWA-operable:
 - **Settings → Image models → Download image model** fetches them on demand. The row shows
   while a catalog model is missing; it runs the supervisor's `image-provision` one-shot
   (`deploy/image-models-sync.sh`, best-effort, then the `comfyui` container force-recreated;
-  it never pulls the floating ComfyUI image tag) with the last log line as progress. A download cut off by the sync's
+  it never rebuilds the ComfyUI image; Ops → Update does, see below) with the last log line as progress. A download cut off by the sync's
   one-hour bound resumes on Retry, from its staging folder. The debug twin is
   `POST /api/debug/image/provision` (`scripts/debug-connect.sh image-provision [status]`).
   It exists because the first update after a catalog change runs the updater script it
