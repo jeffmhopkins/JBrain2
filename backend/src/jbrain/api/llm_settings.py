@@ -2203,8 +2203,18 @@ async def queue_local_install(
     when hosting is off or the model is already provisioned; 404 for an unknown id.
     Pure settings write (no download here), so it can't fail on an unreachable
     gateway; the download is followed live via each model's download_gb."""
+    return await queue_install_value(model_id, settings, store, ctx_for(principal), gateway)
+
+
+async def queue_install_value(
+    model_id: str,
+    settings: Settings,
+    store: SqlSettingsStore,
+    ctx: SessionContext,
+    gateway: LocalGatewayClient,
+) -> LlmSettingsOut:
+    """The body of `queue_local_install`, shared by the owner screen and the debug console."""
     model = _require_installable(settings, model_id)
-    ctx = ctx_for(principal)
     requested = await store.llm_local_provision_requested(ctx)
     _refuse_short_disk(settings, model, [r for r in requested if r != model_id])
     if model_id not in requested:
@@ -2231,7 +2241,17 @@ async def cancel_local_install(
     """Remove a model from the install queue. Tolerant of an id no longer in the
     queue (a concurrent update may have just provisioned and cleared it) — returns
     the current snapshot rather than 404 so the drawer always reconciles."""
-    ctx = ctx_for(principal)
+    return await cancel_install_value(model_id, settings, store, ctx_for(principal), gateway)
+
+
+async def cancel_install_value(
+    model_id: str,
+    settings: Settings,
+    store: SqlSettingsStore,
+    ctx: SessionContext,
+    gateway: LocalGatewayClient,
+) -> LlmSettingsOut:
+    """The body of `cancel_local_install`, shared by the owner screen and the debug console."""
     requested = [r for r in await store.llm_local_provision_requested(ctx) if r != model_id]
     await store.set_llm_local_provision_requested(ctx, requested)
     return await _snapshot(settings, store, ctx, gateway)
@@ -2250,8 +2270,18 @@ async def queue_local_uninstall(
     guards, prunes its weights. 409 when hosting is off or the model isn't
     provisioned; 404 for an unknown id. Pure settings write (no disk/gateway action
     here), so it can't fail on an unreachable gateway; the removal lands on update."""
+    return await queue_uninstall_value(model_id, settings, store, ctx_for(principal), gateway)
+
+
+async def queue_uninstall_value(
+    model_id: str,
+    settings: Settings,
+    store: SqlSettingsStore,
+    ctx: SessionContext,
+    gateway: LocalGatewayClient,
+) -> LlmSettingsOut:
+    """The body of `queue_local_uninstall`, shared by the owner screen and the debug console."""
     _require_uninstallable(settings, model_id)
-    ctx = ctx_for(principal)
     removing = await store.llm_local_remove_requested(ctx)
     # The sync keeps a base while an entry that serves its files stays (`with_bases`), so an
     # uninstall here would be accepted and then silently undone. Refuse it up front instead,
@@ -2290,7 +2320,17 @@ async def cancel_local_uninstall(
     """Remove a model from the uninstall queue. Tolerant of an id no longer in the
     queue (a concurrent update may have just removed and cleared it) — returns the
     current snapshot rather than 404 so the drawer always reconciles."""
-    ctx = ctx_for(principal)
+    return await cancel_uninstall_value(model_id, settings, store, ctx_for(principal), gateway)
+
+
+async def cancel_uninstall_value(
+    model_id: str,
+    settings: Settings,
+    store: SqlSettingsStore,
+    ctx: SessionContext,
+    gateway: LocalGatewayClient,
+) -> LlmSettingsOut:
+    """The body of `cancel_local_uninstall`, shared by the owner screen and the debug console."""
     # A model that stays keeps the base it serves files from, so that base's queued removal
     # goes too rather than being silently undone by the sync.
     model = local_catalog.get(model_id)

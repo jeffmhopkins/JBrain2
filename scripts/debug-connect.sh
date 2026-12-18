@@ -906,6 +906,10 @@ PY
 
   load)   m="${1:?usage: debug-connect.sh load <model_id>}";   _call POST "/api/debug/llm/local-models/$m/load" | _pp ;;
   unload) m="${1:?usage: debug-connect.sh unload <model_id>}"; _call POST "/api/debug/llm/local-models/$m/unload" | _pp ;;
+  install|uninstall) # <model_id> [cancel] — On-box models' Install/Uninstall: queue it for the next update
+    m="${1:?usage: debug-connect.sh $cmd <model_id> [cancel]}"
+    if [ "${2:-}" = cancel ]; then verb=DELETE; else verb=POST; fi
+    _call "$verb" "/api/debug/llm/local-models/$m/$cmd" | _pp ;;
   task-stop) t="${1:?usage: debug-connect.sh task-stop <task_id>}"; _call POST "/api/debug/tasks/$t/stop" && echo "stopped" ;;
 
   replay) # --body-file f.json — multi-turn sitting replay against recorded tool results
