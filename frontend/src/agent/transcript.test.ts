@@ -133,6 +133,7 @@ describe("applyEvent reducer", () => {
       name: "canvas",
       chars: 16,
       tail: '{"html": "<h1>Hi',
+      typed: 16,
     });
     // The draft leaves the thinking state alone (the reasoning before it set it).
     expect(ms[0]?.thinking).toBe(true);
@@ -143,6 +144,7 @@ describe("applyEvent reducer", () => {
       name: "show",
       chars: 1,
       tail: '{"html": "<h1>Hi\n\n· show\n{',
+      typed: 26,
     });
     ms = applyEvent(ms, { type: "tool_call", id: "c1", name: "canvas", arguments: {} });
     expect(ms[0]?.draftCall).toBeUndefined();
@@ -180,6 +182,8 @@ describe("applyEvent reducer", () => {
       tails.push(ms[0]?.draftCall?.tail ?? "");
     }
     expect(ms[0]?.draftCall?.chars).toBe(50 * step);
+    // The typed count keeps counting past the trim, so the reveal paces only the newest slice.
+    expect(ms[0]?.draftCall?.typed).toBe(50 * step);
     const tail = ms[0]?.draftCall?.tail ?? "";
     expect(tail.length).toBeLessThanOrEqual(DRAFT_TAIL_CHARS);
     // The kept text's front moves in rare big jumps, not on every delta: most deltas only

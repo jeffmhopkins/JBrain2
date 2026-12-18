@@ -170,6 +170,9 @@ export interface DraftCall {
   name: string;
   chars: number;
   tail: string;
+  /** Characters appended to `tail` over the draft's life, trimmed front included: the PWA
+   * paces its reveal on this count, since the trimmed tail's front is not stable. */
+  typed: number;
 }
 
 /** How much of a draft call's arguments the transcript keeps for its live preview. Past it,
@@ -363,6 +366,7 @@ export function applyEvent(
         name: event.name || (same ? (next.draftCall?.name ?? "") : ""),
         chars: event.chars,
         tail: trimDraft(tail),
+        typed: (prev?.typed ?? 0) + tail.length - (prev?.tail.length ?? 0),
       };
       // `thinking` is left as it is: the trace shows the draft and opens for it on its own
       // (ActivityLine), so a call landing after answer text still opens Worked.
