@@ -1199,6 +1199,10 @@ if grep -q '^COMFYUI_ENABLED=true' .env; then
   echo "[update] syncing on-box image models"
   sh src/deploy/image-models-sync.sh \
     || echo "[update] image-model sync skipped or timed out (will retry next update)"
+  # YuE2's music service follows the weights the sync just settled, and is rebuilt here so a
+  # changed Dockerfile or llama-swap config reaches the box with the update.
+  sh src/deploy/gufo-music-service.sh \
+    || echo "[update] music service step failed (will retry next update)"
 fi
 
 # Reclaim space, but never let a prune hiccup fail the whole update (set -e) after

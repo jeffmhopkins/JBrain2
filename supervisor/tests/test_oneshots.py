@@ -1,5 +1,8 @@
 """Export/import/reset one-shot endpoints: triggers, validation, mutual exclusion."""
 
+import subprocess
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -114,13 +117,15 @@ def test_image_provision_is_its_own_guarded_oneshot(
 
 def test_image_provision_syncs_then_starts_comfyui() -> None:
     """The command: the weight sync first (best-effort, so its failure still starts
-    the service), then a forced recreate, which is what rebuilds a container left on a
-    network an update removed. Never a pull: the image is a floating tag, and moving it
-    under a working box has no smoke test and no rollback."""
+    the service), the music service brought in line with it, then a forced recreate,
+    which is what rebuilds a container left on a network an update removed. Never a
+    pull: the image is a floating tag, and moving it under a working box has no smoke
+    test and no rollback."""
     from supervisor.gateway import IMAGE_PROVISION_COMMAND
 
     assert IMAGE_PROVISION_COMMAND.split("; ") == [
         "sh src/deploy/image-models-sync.sh",
+        "sh src/deploy/gufo-music-service.sh",
         "exec docker compose --profile comfyui up -d --force-recreate comfyui",
     ]
     assert "pull" not in IMAGE_PROVISION_COMMAND
@@ -169,13 +174,38 @@ def test_image_provision_refuses_a_bad_model_list(
 def test_image_models_command_quotes_each_id_and_never_recreates_comfyui() -> None:
     from supervisor.gateway import image_models_command
 
-    assert image_models_command(["yue2-3b"], remove=False) == (
-        "exec sh src/deploy/image-models-sync.sh yue2-3b"
+    assert "image-models-sync.sh yue2-3b ||" in image_models_command(
+        ["yue2-3b"], remove=False
     )
-    assert image_models_command(["a b"], remove=True) == (
-        "exec sh src/deploy/image-models-sync.sh --remove 'a b'"
+    assert "image-models-sync.sh --remove 'a b' ||" in image_models_command(
+        ["a b"], remove=True
     )
     assert "comfyui" not in image_models_command(["yue2-3b"], remove=False)
+
+
+@pytest.mark.parametrize(
+    ("sync_rc", "service_rc", "want"), [(0, 0, 0), (3, 0, 3), (0, 1, 1), (3, 1, 1)]
+)
+def test_image_models_command_runs_the_service_step_and_reports_either_failure(
+    tmp_path: Path, sync_rc: int, service_rc: int, want: int
+) -> None:
+    """A half-done remove may have left no model, so the service step runs after a
+    failed sync too; and a failure of either shows in Settings as the run's stop."""
+    from supervisor.gateway import image_models_command
+
+    deploy = tmp_path / "src" / "deploy"
+    deploy.mkdir(parents=True)
+    (deploy / "image-models-sync.sh").write_text(f"echo sync $*\nexit {sync_rc}\n")
+    (deploy / "gufo-music-service.sh").write_text(f"echo service\nexit {service_rc}\n")
+    result = subprocess.run(
+        ["sh", "-c", image_models_command(["yue2-3b"], remove=True)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.stdout.split("\n")[:2] == ["sync --remove yue2-3b", "service"]
+    assert result.returncode == want
 
 
 def test_oneshots_and_update_exclude_each_other(client: TestClient, gateway) -> None:  # type: ignore[no-untyped-def]

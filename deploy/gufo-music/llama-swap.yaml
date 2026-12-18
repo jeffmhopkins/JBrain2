@@ -1,0 +1,15 @@
+# YuE2 on Gufo's audio-generation server (docs/plans/YUE2_MUSIC_PLAN.md Y0). Static: one model,
+# no TTL, because the api's render core decides when it unloads (keep-warm, the floor, Settings),
+# exactly as it does for ComfyUI. The job root is on a tmpfs sized for one song's WAV and score;
+# Gufo clears it on start and expires a finished job after --ttl seconds.
+healthCheckTimeout: 600
+models:
+  yue2-3b:
+    cmd: >
+      gufo serve --host 127.0.0.1 --port ${PORT} audio-generation
+      --model /models/gufo/YuE2-3B
+      --served-model-name yue2-3b
+      --root /jobs
+      --ttl 3600
+    checkEndpoint: /ready
+    ttl: 0

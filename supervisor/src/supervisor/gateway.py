@@ -66,8 +66,13 @@ PROVISION_COMMAND = "exec sh src/deploy/local-models-sync.sh"
 # (CLAUDE.md #10). No `pull`: the ComfyUI image is a floating tag, and moving it is a
 # deliberate act with no smoke test or rollback (update-inner.sh); `up` fetches it only
 # when the box has none.
+# The music service follows the weights (gufo-music-service.sh): a sync that installed
+# or removed a gufo-backed model starts or removes it.
+GUFO_MUSIC_SERVICE = "sh src/deploy/gufo-music-service.sh"
+
 IMAGE_PROVISION_COMMAND = (
     "sh src/deploy/image-models-sync.sh"
+    f"; {GUFO_MUSIC_SERVICE}"
     "; exec docker compose --profile comfyui up -d --force-recreate comfyui"
 )
 
@@ -86,7 +91,12 @@ def image_models_target(ids: list[str] | None, *, remove: bool) -> str:
 def image_models_command(ids: list[str], *, remove: bool) -> str:
     quoted = " ".join(shlex.quote(i) for i in ids)
     flag = "--remove " if remove else ""
-    return f"exec sh src/deploy/image-models-sync.sh {flag}{quoted}"
+    # The service step runs after a failed sync too (a half-done remove may have left no
+    # model), and either failing fails the run, so Settings shows the stop.
+    return (
+        f"rc=0; sh src/deploy/image-models-sync.sh {flag}{quoted} || rc=$?"
+        f"; {GUFO_MUSIC_SERVICE} || rc=1; exit $rc"
+    )
 
 
 # Rebuild ONE service: `docker compose build <svc>` then `up -d <svc>` — a targeted

@@ -1534,7 +1534,9 @@ everything is PWA-operable:
 - **An opt-in model (YuE2) has its own Download and Remove** on its row in Settings → Image
   models, so its ~8 GB is fetched only when asked for and freed again from the PWA. Either runs
   the same one-shot with that model named (`image-models-sync.sh [--remove] <id>`), which never
-  touches the recommended set, and a recommended model can't be removed. The debug twins are
+  touches the recommended set, and a recommended model can't be removed. The one-shot then runs
+  `deploy/gufo-music-service.sh`, which builds and starts YuE2's `gufo-music` service once its
+  weights are whole and removes it with the last of them (Ops → Update runs it too). The debug twins are
   `POST /api/debug/image/models/{id}/download` and `/remove`.
 - **Start recovers a stale container.** An update recreates the compose network, and a
   stopped `comfyui` container still points at the old one, so a plain start fails

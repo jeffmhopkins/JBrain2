@@ -46,6 +46,7 @@ jobs:
       jlaunch: ${{ steps.f.outputs.jlaunch }}
       frontend: ${{ steps.f.outputs.frontend }}
       gufo: ${{ steps.f.outputs.gufo }}
+      gufo_music: ${{ steps.f.outputs.gufo_music }}
     steps:
       # paths-filter uses the compare API on pull_request events, but falls back to
       # local git on push (merge to main) — where it needs a checkout, or it exits
@@ -117,6 +118,10 @@ jobs:
               - 'deploy/Dockerfile.egress'
               - 'deploy/egress/**'
               - 'deploy/docker-compose.yml'
+              # YuE2's music service: test_music_compose.py pins its fence, its runtime digest
+              # and its llama-swap config.
+              - 'deploy/gufo-music/**'
+              - 'deploy/Dockerfile.gufo-music'
               # The two /internal callers (S2.2): test_internal_callers_deploy.py loads the
               # wall's serve.py by path and runs mosquitto's entrypoint.sh under sh, so a
               # change to either half of the token handshake runs the test that pins it.
@@ -150,6 +155,10 @@ jobs:
               - 'deploy/patches/gufo/**'
               - 'deploy/gufo/**'
               - 'deploy/Dockerfile.gufo'
+              - '.github/workflows/ci.yml'
+            gufo_music:
+              - 'deploy/gufo-music/**'
+              - 'deploy/Dockerfile.gufo-music'
               - '.github/workflows/ci.yml'
             supervisor:
               - 'supervisor/**'
@@ -204,6 +213,11 @@ jobs:
               - 'deploy/update-inner.sh'
               - 'deploy/host-helpers.sh'
               - 'deploy/coder-runtime.sh'
+              # The image-weight sync and YuE2's music service step: test_deploy_scripts.py
+              # runs both under sh, and the host CLI's profile rule beside them.
+              - 'deploy/image-models-sync.sh'
+              - 'deploy/gufo-music-service.sh'
+              - 'deploy/jbrain'
               - '.github/workflows/ci.yml'
             jcode:
               - 'jcode/**'
@@ -716,6 +730,27 @@ jobs:
           head -n 3 version.txt
           docker run --rm --entrypoint sh jbrain2-gufo-gputests:ci -c \
             'ls /opt/gufo-bundle /opt/gufo-bundle/checked /opt/gufo-bundle/checked/tests && python3 --version'
+
+  # YuE2's music image (deploy/Dockerfile.gufo-music) is built on the box, so without this the
+  # first build of a broken one would be the owner's Download in Settings. The build also runs
+  # the check that Gufo's wrapper puts its patched ROCm runtime first.
+  gufo-music-image:
+    needs: changes
+    if: needs.changes.outputs.gufo_music == 'true' || needs.changes.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build the music image
+        run: docker build -f deploy/Dockerfile.gufo-music -t jbrain2-gufo-music:ci .
+      - name: Check llama-swap runs in the image
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint llama-swap jbrain2-gufo-music:ci --version
 
   # Documentation freshness — enforces docs/DOC_LIFECYCLE.md: no stale migration
   # counters in prose, no shipped plan still labeled active, every doc carries a

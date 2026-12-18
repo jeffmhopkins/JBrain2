@@ -1,0 +1,38 @@
+# YuE2 music on Gufo (docs/plans/YUE2_MUSIC_PLAN.md Y0): Gufo's STOCK runtime image, pinned by
+# digest, with llama-swap in front so `gufo serve audio-generation` runs only while a song is
+# asked for. Gufo's media server loads its weights at start and has no idle unload, and only a
+# process exit returns its memory and GPU queues, so llama-swap starts the process on the first
+# request and the render core unloads it through llama-swap's /api/models/unload.
+#
+# Stock, not our patched Gufo build: YuE2 needs none of our LLM patches, and the release image
+# builds every extension, YuE2 included. It still carries Gufo's patched ROCm runtime (queues
+# kept resident under memory pressure): Gufo's Nix package wraps `gufo` with that ROCr first on
+# LD_LIBRARY_PATH, and the check below fails the build if the wrapper ever stops doing so.
+
+# The same v0.43.0 digest the gufo-probe service runs. A new digest is a reviewed PR, never a tag.
+ARG GUFO_MUSIC_RUNTIME_IMAGE=ghcr.io/gufo-org/toolboxes/gufo-runtime@sha256:c4595aabf4e4222b0daa2966e851ef05612c3bc3704e12569fb838c4ae34cf6d
+
+# llama-swap at the engines' commit (Dockerfile.local-llm says why a commit and not a tag), so
+# the api's unload call meets one gateway contract everywhere.
+FROM golang:1.23-bookworm AS swap
+ENV GOTOOLCHAIN=auto
+ARG LLAMA_SWAP_VERSION=60226b63776efac11e15828abe0bb302ec259699
+RUN GOBIN=/out go install "github.com/mostlygeek/llama-swap@${LLAMA_SWAP_VERSION}"
+
+FROM ${GUFO_MUSIC_RUNTIME_IMAGE}
+COPY --from=swap /out/llama-swap /usr/local/bin/llama-swap
+COPY deploy/gufo-music/llama-swap.yaml /etc/gufo-music/llama-swap.yaml
+# The toolbox image is Nix-built: bash is certain, /bin/sh is not.
+SHELL ["/bin/bash", "-c"]
+# The first LD_LIBRARY_PATH entry of the `gufo` wrapper is the ROCr Gufo patched; it must hold
+# the HSA runtime, or a release changed how it ships the patch and this image needs a look.
+RUN set -eu; \
+    wrapper="$(readlink -f "$(command -v gufo)")"; \
+    first="$(grep -o "LD_LIBRARY_PATH='[^':]*" "$wrapper" | head -n 1 | cut -d"'" -f2)"; \
+    test -n "$first" || { echo "FATAL: gufo's wrapper sets no LD_LIBRARY_PATH"; exit 1; }; \
+    ls "$first"/libhsa-runtime64.so* >/dev/null \
+        || { echo "FATAL: $first holds no ROCr; the patched runtime is not first"; exit 1; }; \
+    echo "patched ROCr first: $first"; \
+    gufo --version | head -n 1
+EXPOSE 8080
+CMD ["llama-swap", "--listen", ":8080", "--config", "/etc/gufo-music/llama-swap.yaml"]
