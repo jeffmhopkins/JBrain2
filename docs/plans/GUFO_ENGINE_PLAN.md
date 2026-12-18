@@ -504,6 +504,15 @@ starts. Run 2 passed every check except P4's agreement, and `pool_image` did not
   prefix agreement across two engines is a coarse proxy, so G2's q8_0 default stays until the
   owner chooses, with a KL or perplexity comparison as the sharper measure.
 
+**Pin bump to `50f23c7` (2026-12-18).** `PIN` moved from `f3ed1488` to Gufo main at `50f23c7`, 17
+commits later, and the five patches were rebased onto it with no conflicts and regenerated; the
+patched tree is the same as `git rebase` of the old series gives. The one upstream change that
+meets ours is `gufo` #2151: every pass now pools the indexer blocks it completes, rather than only
+once a session passes `indexer_top_k`. P2 maps pooled-key rows from the token frontier
+(`EnsureKv`), so blocks pooled earlier stay inside the rows it backs. #2151 also bumps Qwen4's
+snapshot payload version, so the first start on the new image discards the disk cache once. The
+G1 probe is owed again on the box before this image is trusted like the last one.
+
 ### G2 — The engine, with slot work off ✅
 *Landed so far (2026-12-17):* the engine identity (`gufo` in `llm/engine.py`, kept out of
 `engines.SELECTABLE`, so a switch onto it was a 409 until the rest of this wave landed), the
