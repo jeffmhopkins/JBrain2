@@ -4525,6 +4525,53 @@ export interface GenerateMusicRequest {
   model?: string | null;
   /** The owner said yes to unloading the language model for this render; it reloads after. */
   freeLlm?: boolean;
+  /** YuE2 only (YUE2_MUSIC_PLAN Y3): an edited ABC score to render from, the track it came
+   *  from, and the stretch of that track to re-render (both ends, in seconds, or neither). */
+  score?: string | null;
+  sourceId?: string | null;
+  windowStartS?: number | null;
+  windowEndS?: number | null;
+}
+
+/** The song page's ask bar plan (`POST /api/music/generated/{id}/ask`): what the edit does,
+ *  and the request fields to apply it with, a section already turned into its window. */
+/** A YuE2 score with no audio (`POST /api/music/sketches`): the plan a render would sing,
+ *  in seconds instead of minutes, with what its header says. */
+export interface MusicSketch {
+  score: string;
+  seed: number;
+  bpm: number | null;
+  keyscale: string | null;
+  timesignature: string | null;
+}
+
+export interface MusicSketchRequest {
+  prompt: string;
+  lyrics: string;
+  bpm: number | null;
+  keyscale: string | null;
+  language: string | null;
+  seed: number | null;
+  model: string;
+}
+
+interface MusicSketchJobOut {
+  id: string;
+  state: string;
+  errorStatus: number | null;
+  error: string | null;
+  sketch: MusicSketch | null;
+}
+
+export interface MusicEditPlan {
+  steps: string[];
+  refusal: string | null;
+  prompt: string;
+  lyrics: string;
+  score: string;
+  windowStartS: number | null;
+  windowEndS: number | null;
+  section: string | null;
 }
 
 // No `bin_hz`: the width of a bin is `rate / N` off the band table's capture ladder,
@@ -10210,6 +10257,37 @@ export const api = {
       throw new ApiError(job.errorStatus ?? 502, job.error ?? "the music model did not respond");
     }
     return job.track;
+  },
+
+  /** The ABC score a YuE2 track was written from (`text/vnd.abc`). */
+  async getMusicScore(id: string): Promise<string> {
+    const response = await request(`/api/music/generated/${encodeURIComponent(id)}/score`);
+    return response.text();
+  },
+
+  /** Sketch a YuE2 score as a polled job: a cold model load outlives the tunnel's timeout. */
+  async sketchMusic(req: MusicSketchRequest, signal?: AbortSignal): Promise<MusicSketch> {
+    const started = await request("/api/music/sketches", jsonInit("POST", req));
+    let job = (await started.json()) as MusicSketchJobOut;
+    while (job.state === "running") {
+      await new Promise((resolve) => setTimeout(resolve, MUSIC_POLL_MS));
+      if (signal?.aborted) throw new ApiError(499, "stopped waiting for the sketch");
+      const res = await request(`/api/music/sketches/${encodeURIComponent(job.id)}`);
+      job = (await res.json()) as MusicSketchJobOut;
+    }
+    if (job.state === "failed" || !job.sketch) {
+      throw new ApiError(job.errorStatus ?? 502, job.error ?? "the music model did not respond");
+    }
+    return job.sketch;
+  },
+
+  /** The owner's words about a YuE2 song, planned by the agent's model into one edit. */
+  async askMusicEdit(id: string, text: string): Promise<MusicEditPlan> {
+    const response = await request(
+      `/api/music/generated/${encodeURIComponent(id)}/ask`,
+      jsonInit("POST", { text }),
+    );
+    return (await response.json()) as MusicEditPlan;
   },
 
   /** Cut a seamless loop of whole bars from a stored track, stored as its own FLAC row (the

@@ -1,6 +1,6 @@
 # YuE2 on Gufo: a third, switchable music model beside ACE-Step
 
-> **Status:** In progress · **Last verified:** 2026-12-18 · **Waves:** Y0✅ Y1◻️ Y2🟡 Y3◻️ Y4◻️
+> **Status:** In progress · **Last verified:** 2026-12-18 · **Waves:** Y0✅ Y1◻️ Y2🟡 Y3🟡 Y4◻️ Y5◻️ Y6◻️
 
 **Built (Y0, done):** the catalog entry (`yue2-3b`, opt-in and probe-only, a
 `gufo` backend with no workflow, pinned revisions) and the weight sync's nested folders, revision
@@ -212,16 +212,35 @@ The planned ABC score is YuE2's one capability ACE has nothing like, and the rea
   `package.json`, and abcjs joins `scripts/dev-setup.sh`'s "npm deps of note" line in the same
   PR (CLAUDE.md #8). A mock of the Score view (text, plus the preview if it goes in) comes first
   (`docs/reference/DESIGN.md`), and the owner picks.
-- **Edit and render again:** the owner edits the score, and the API renders it with `score`
-  set, the same prompt, lyrics and seed, and `gufo.planning` at `full` or `melody` (Gufo refuses
+- **Edit and render again:** the owner edits the score, the style or both, and the API renders
+  it with `score` set, the same lyrics and seed, the style as edited (owner, 2026-12-18:
+  "make a song, and then say 'remove the drums'": the score carries melody, chords and words,
+  and the instruments come from the style, so dropping one is a style edit; it is a new take,
+  and the vocal and mix differ a little — keeping the exact take is Y5's stems), and `gufo.planning` at `full` or `melody` (Gufo refuses
   a score with planning `off`). The result is a new row whose `source_id` points at the original, the
   pattern loops already use.
-- jerv gets `track_score(music_id)` to read a score, and `generate_music` gains `score_of`
-  (a music id), so it can change a melody line or a chord and render again from it. The tool
+- jerv gets `track_score(music_id)` to read a score and **one** `edit_music(music_id, …)` tool
+  that carries the whole change in one call (owner, 2026-12-18: "make sure agent tool is updated
+  to be not peacemeal"): `style`, `score`, `lyrics`, and a `section` (+ `occurrence`) or
+  `start`/`end` window. Y5 adds `remove` (stems) and Y6 `longer`, `key` and `tempo` to the same
+  tool, never a new one. `generate_music` stays for new songs. Both are wired only once YuE2 is
+  offered (`probe_only` off), so jerv is never handed a tool that can only refuse.
+- **Redo a part:** a window re-render keeps the source's audio outside the window sample for
+  sample: the new take is cut in on the source's bar lines with an equal-power seam
+  (`music/splice.py`). A section is found by the lyric check's line times ("the second chorus").
+  Gated on Y1's beat check (`gufo_music.YUE2_BEAT_CHECKED`): a bar line is only where the music
+  turns if the audio keeps the score's tempo.
+- **The song page** (owner's pick 2026-12-18, A with B's ask bar, `docs/mocks/music-reimagined/`):
+  Generate and Library fold into **Create | Songs**; a song opens its own page with the player,
+  section bands from the lyric check under the waveform (tap one: Redo this part, Edit words,
+  Edit notes), an ask bar ("remove the drums") that jerv plans through `edit_music` and the owner
+  applies, and tools in tabs: Score (the notation, text and style of `docs/mocks/yue2-score/` A),
+  Lyrics, Stems (Y5), Versions (Y6), More. Create gets model cards and Sketch the score. The tool
   checks the edited score is non-empty, and Gufo validates the rest.
-- **Plan only:** `plan_only` writes a score with no audio in about 20 s, so jerv or the owner
-  can look at the song's shape before spending a render. Offered only if Y1's timings make it
-  worth a step.
+- **Sketch the score:** `plan_only` writes a score with no audio in about 20 s, so jerv or the
+  owner can look at the song's shape and change it before spending a render (owner's pick,
+  2026-12-18: a standard step on Create, through `POST /api/music/sketches`, a job like a
+  render's; jerv's `generate_music` gains `sketch` and `score` with its YuE2 description at Y1).
 
 ## 7. Seams in this repo
 
@@ -278,7 +297,7 @@ a YuE2 one, with the box's hang reboot (#2384) as the backstop.
 measurements, the pairing judged safe or the §4 fallback built, and results written into this
 plan. If the pairing can't be made safe, the plan parks here.
 
-### Y2 — switchable everywhere ◻️
+### Y2 — switchable everywhere 🟡
 
 `probe_only` comes off. The `finish` and `score_abc` migration with its RLS test, the tool's `model: yue2`, its description and refusals,
 `generation_models`, the Music API accepting it, and the Music screen's three-way
@@ -288,20 +307,49 @@ refused), and the screen's states (not installed, YuE2 chosen, a Reuse of a YuE2
 **Exit:** the owner renders a sung song with YuE2 from the Music screen and from chat, and the
 same song with ACE, from the PWA alone.
 
-### Y3 — the score ◻️
+### Y3 — the score 🟡
 
-The score route, Playback's Score action from the owner's picked mock (with the read-only notation preview if cheap, §6), edit and
-render again, `track_score`, and `generate_music`'s `score_of`. `plan_only` only if Y1 says it
-pays.
+The score route; the song page that replaces Playback (`docs/mocks/music-reimagined/`, A with
+B's ask bar) with its Score tab (the notation, text and style of `docs/mocks/yue2-score/` A);
+render again from an edited score, style or words; the splice of a section or a window;
+Sketch the score; and jerv's `track_score` and `edit_music`.
 **Exit:** an edited score renders a new track linked to its source, from the PWA and from chat.
+**Built** (2026-12-18): all of the above, with the splice refused until Y1 sets
+`YUE2_BEAT_CHECKED`, and `edit_music` and `track_score` offered once YuE2 leaves `probe_only`.
+The exit waits on Y1, as Y2's does.
 
 ### Y4 — loops from YuE2, if the beat holds ◻️
 
 Only if Y1 found that the score's tempo and metre match the audio: `make_loop` accepts
 `yue2`, with its bar grid taken from the stored BPM and metre (from the score) and its body
 picked clear of the intro and the ending, as for ACE. If the beat doesn't hold, this wave is
-dropped and the plan closes after Y3.
+dropped, and Y5 follows Y3.
 **Exit:** a YuE2 loop plays seamlessly at the repeat on the box.
+
+### Y5 — stems: take one instrument out of the exact take, and a mixer ◻️
+
+Added 2026-12-18 at the owner's pick ("Both: prompt edit and stems"). A re-render from the score
+with "no drums" in the style (Y3) is a new take; to keep the take the owner liked, the finished
+audio is split into stems (drums, bass, vocals, other) by a source-separation model such as
+Demucs, and mixed back without the ones dropped. It works on any track, ACE-Step or YuE2. To
+be planned before it is built: the model and its licence, where it runs (a GPU service beside
+the render models under the same admission, or the CPU), its memory beside the language model,
+the stored result (a new row linked by `source_id`, like a loop), and jerv's tool
+argument (`edit_music`'s `remove`, never a tool of its own) and the song page's Stems tab: per-stem
+mute and level, a vocals-only and a karaoke version (the owner's pick of all eight, 2026-12-18).
+**Exit:** "remove the drums" on a stored track gives a new track with the rest of that same
+take, from the PWA and from chat.
+
+### Y6 — the song's versions and reshaping ◻️
+
+The rest of the owner's eight (2026-12-18, "All 8"): the song page's **Versions** tab (every
+re-render, splice and mix links to its source, listed with a quick A/B switch to keep the best);
+**make it longer** (bars or an outro appended to the score, re-rendered and spliced from that
+bar on, so the start stays the exact take); **key or tempo** (the score transposed or re-tempoed
+and rendered again); and **export** of the score as MIDI or a PDF of the notation. Each is an
+`edit_music` argument or a song-page action, not a new tool.
+**Exit:** each works from the song page and from chat, and a version list shows where each take
+came from.
 
 ## 9. Not in this plan
 

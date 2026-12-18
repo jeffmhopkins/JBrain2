@@ -45,6 +45,19 @@ import { useArmed } from "../review/useArmed";
 import { LyricCheckPanel } from "./LyricSheet";
 import { MusicLibrary, TITLE_MAX, TrackShareSheet, tidyLyrics, trackName } from "./MusicLibrary";
 import { type TrackPlayer, TrackPlayerView, fmtTime, useTrackPlayer } from "./MusicPlayer";
+import {
+  AskBar,
+  SONG_TAB_LABEL,
+  ScoreTab,
+  type Section,
+  SectionBands,
+  SketchPanel,
+  type SongTab,
+  sectionLabel,
+  seekTo,
+  songTabs,
+  useSections,
+} from "./SongTools";
 import { replaceCover, useCoverUrl } from "./musicCover";
 
 const ROOTS = [
@@ -441,6 +454,9 @@ export function MusicScreen({
   // api, or still probe-only before it is measured on the box).
   const [yue2Ready, setYue2Ready] = useState<boolean | null>(null);
   const [tab, setTab] = useState<Tab>("generate");
+  // Songs is the list until a song is opened, then that song's page; the tab itself is the
+  // way back (docs/mocks/music-reimagined A: Create | Songs).
+  const [songOpen, setSongOpen] = useState(false);
   const [framing, setFraming] = useState(false);
   const [customText, setCustomText] = useState("");
   const [customLen, setCustomLen] = useState(false);
@@ -521,10 +537,13 @@ export function MusicScreen({
     return () => clearInterval(id);
   }, [render.phase]);
 
-  // Opening a track is the Playback tab; null only clears the pick.
+  // Opening a track opens its song page under Songs; null only clears the pick.
   function setDetail(t: GeneratedMusicOut | null): void {
     setDetailState(t);
-    if (t) setTab("playback");
+    if (t) {
+      setTab("library");
+      setSongOpen(true);
+    }
   }
 
   // The writing help's draft for one field, from the form as it stands.
@@ -765,6 +784,7 @@ export function MusicScreen({
     setLibrary((prev) => (prev ?? []).filter((x) => x.id !== t.id));
     setRender((r) => (r.phase === "done" && r.result.id === t.id ? { phase: "idle" } : r));
     setDetailState(null);
+    setSongOpen(false);
   }
 
   function modelHint(choice: ModelChoice): string {
@@ -877,12 +897,15 @@ export function MusicScreen({
             role="tab"
             aria-selected={tab === id}
             className={`seg${tab === id ? " seg-on" : ""}`}
-            onClick={() => setTab(id)}
+            onClick={() => {
+              if (id === "library" && tab === "library") setSongOpen(false);
+              setTab(id);
+            }}
           >
             {TAB_LABEL[id]}
-            {/* Something is playing: three moving bars on Playback, from any tab (owner,
+            {/* Something is playing: three moving bars on Songs, from any tab (owner,
                 2026-12-14). */}
-            {id === "playback" && player.now.playing && (
+            {id === "library" && player.now.playing && (
               <span className="mueq" role="img" aria-label="playing">
                 <i />
                 <i />
@@ -1341,6 +1364,13 @@ export function MusicScreen({
                 )}
               </button>
             </fieldset>
+            {yue2 && (
+              <SketchPanel
+                request={requestOf(form)}
+                busy={running}
+                onRender={(req) => void runRender(req)}
+              />
+            )}
             <p className="munote mujerv">
               you can also ask jerv for a track or a seamless loop in chat
             </p>
@@ -1357,8 +1387,11 @@ export function MusicScreen({
           </>
         )}
 
-        {tab === "playback" &&
-          (shown ? (
+        {tab === "library" && songOpen && shown && (
+          <>
+            <button type="button" className="mulink muback" onClick={() => setSongOpen(false)}>
+              ‹ Songs
+            </button>
             <PlaybackPane
               // A cover sheet opened on one track must not carry its preview to the next.
               key={shown.id}
@@ -1372,21 +1405,19 @@ export function MusicScreen({
               onStar={(t) => void star(t)}
               onFiled={filed}
               canDraw={gate !== "disabled"}
+              busy={running}
+              onRender={(req) => {
+                setTab("generate");
+                void runRender(req);
+              }}
             />
-          ) : (
-            <div className="muempty">
-              Nothing playing yet.
-              <br />
-              <button type="button" className="mulink" onClick={() => setTab("library")}>
-                Pick a track from the library
-              </button>
-            </div>
-          ))}
+          </>
+        )}
 
-        {tab === "library" && (
+        {tab === "library" && !(songOpen && shown) && (
           <>
             <div className="mulibhead">
-              <span className="musect">library</span>
+              <span className="musect">songs</span>
               {tracks.length > 0 && <span className="mucnt">{tracks.length} tracks</span>}
             </div>
             {libraryError ? (
@@ -1708,6 +1739,8 @@ function PlaybackPane({
   onStar,
   onFiled,
   canDraw,
+  busy,
+  onRender,
 }: {
   track: GeneratedMusicOut;
   player: TrackPlayer;
@@ -1721,8 +1754,16 @@ function PlaybackPane({
   onFiled: (t: GeneratedMusicOut) => void;
   /** False on a box without on-box generation, where the cover route isn't mounted. */
   canDraw: boolean;
+  /** A render is running: an edit waits for it. */
+  busy: boolean;
+  /** Render an edit of this song through the screen's one render path. */
+  onRender: (req: GenerateMusicRequest) => void;
 }): ReactNode {
   const [sharing, setSharing] = useState(false);
+  const sections = useSections(track);
+  const [section, setSection] = useState<Section | null>(null);
+  const tabs = songTabs(track);
+  const [songTab, setSongTab] = useState<SongTab>(tabs[0] ?? "details");
   const cover = useCoverUrl(track);
   // The cover works like an RPG portrait (owner, 2026-12-14): a tap opens it large, with
   // Repaint, Edit by typed words and Choose a picture, each a preview until Keep. Every paint
@@ -1765,6 +1806,31 @@ function PlaybackPane({
         {whenLabel(track.createdAt)} · {vocalsLabel(track)}
       </p>
       <TrackPlayerView track={track} player={player} bars={60} />
+      <SectionBands
+        track={track}
+        sections={sections}
+        selected={section}
+        onSelect={(s) => {
+          setSection(s);
+          seekTo(player, track, s);
+        }}
+      />
+      {section && (
+        <div className="musectionctx">
+          <b>
+            {sectionLabel(section, sections)} · {fmtTime(section.start)}–{fmtTime(section.end)}
+          </b>
+          {track.hasScore && (
+            <button type="button" className="muact" onClick={() => setSongTab("score")}>
+              Redo this part
+            </button>
+          )}
+          <button type="button" className="muact" onClick={() => setSection(null)}>
+            Whole song
+          </button>
+        </div>
+      )}
+      {track.hasScore && <AskBar track={track} busy={busy} onRender={onRender} />}
       <TrackActions
         track={track}
         onDownload={onDownload}
@@ -1779,12 +1845,40 @@ function PlaybackPane({
           </button>
         }
       />
-      <LyricCheckPanel
-        key={track.id}
-        track={track}
-        player={player}
-        onNewSeed={() => onNewSeed(track)}
-      />
+      {tabs.length > 1 && (
+        <div className="seg-row musongtabs" role="tablist" aria-label="Song tools">
+          {tabs.map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={songTab === id}
+              className={`seg${songTab === id ? " seg-on" : ""}`}
+              onClick={() => setSongTab(id)}
+            >
+              {SONG_TAB_LABEL[id]}
+            </button>
+          ))}
+        </div>
+      )}
+      {songTab === "score" && track.hasScore && (
+        <ScoreTab
+          key={track.id}
+          track={track}
+          section={section}
+          sections={sections}
+          busy={busy}
+          onRender={onRender}
+        />
+      )}
+      {songTab === "lyrics" && (
+        <LyricCheckPanel
+          key={track.id}
+          track={track}
+          player={player}
+          onNewSeed={() => onNewSeed(track)}
+        />
+      )}
       {sharing && <TrackShareSheet track={track} onClose={() => setSharing(false)} />}
       {editor.open && (
         <PictureSheet
@@ -1809,25 +1903,29 @@ function PlaybackPane({
           }
         />
       )}
-      <div className="musheet-label">prompt</div>
-      <div className="musheet-prompt">{track.prompt}</div>
-      {track.lyrics && (
+      {songTab === "details" && (
         <>
-          <div className="musheet-label">lyrics</div>
-          <div className="musheet-prompt mulyrics-read">{tidyLyrics(track.lyrics)}</div>
+          <div className="musheet-label">prompt</div>
+          <div className="musheet-prompt">{track.prompt}</div>
+          {track.lyrics && (
+            <>
+              <div className="musheet-label">lyrics</div>
+              <div className="musheet-prompt mulyrics-read">{tidyLyrics(track.lyrics)}</div>
+            </>
+          )}
+          <MetaLine track={track} full />
+          <button
+            type="button"
+            className={`mudelete${deleteArmed ? " armed" : ""}`}
+            onClick={() => {
+              if (tap("delete")) onDelete(track);
+            }}
+            onBlur={() => deleteArmed && tap("delete")}
+          >
+            {deleteArmed ? "Tap again to delete this track" : "Delete track"}
+          </button>
         </>
       )}
-      <MetaLine track={track} full />
-      <button
-        type="button"
-        className={`mudelete${deleteArmed ? " armed" : ""}`}
-        onClick={() => {
-          if (tap("delete")) onDelete(track);
-        }}
-        onBlur={() => deleteArmed && tap("delete")}
-      >
-        {deleteArmed ? "Tap again to delete this track" : "Delete track"}
-      </button>
     </section>
   );
 }
@@ -1951,10 +2049,9 @@ function TrackTitle({
   );
 }
 
-type Tab = "generate" | "playback" | "library";
-const TABS: Tab[] = ["generate", "playback", "library"];
+type Tab = "generate" | "library";
+const TABS: Tab[] = ["generate", "library"];
 const TAB_LABEL: Record<Tab, string> = {
-  generate: "Generate",
-  playback: "Playback",
-  library: "Library",
+  generate: "Create",
+  library: "Songs",
 };

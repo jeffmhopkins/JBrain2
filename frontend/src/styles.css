@@ -40872,3 +40872,141 @@ button.lyc-pill {
   line-height: 1.5;
   white-space: pre;
 }
+
+/* The song page (YUE2_MUSIC_PLAN Y3; mock docs/mocks/music-reimagined/ A with B's ask bar):
+   sections as bands under the waveform, an ask bar, and tool tabs. */
+.musections {
+  position: relative;
+  height: 24px;
+  margin: 4px 0 10px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.musection {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding: 0 2px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 10.5px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.musection.on {
+  border-color: var(--amber);
+  color: var(--amber);
+  background: var(--amber-tint, rgba(230, 160, 40, 0.14));
+}
+.musectionctx {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  margin: 0 0 10px;
+  border: 1px solid var(--amber);
+  border-radius: 12px;
+}
+.musectionctx b {
+  flex-basis: 100%;
+  font-size: 13px;
+}
+.muask {
+  margin: 0 0 12px;
+}
+.muaskrow {
+  display: flex;
+  gap: 8px;
+}
+.muaskbox {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--mu);
+  border-radius: 22px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.muasksend {
+  flex: none;
+  border-radius: 22px;
+  padding: 0 16px;
+}
+.muplan {
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.muplan ol {
+  margin: 0 0 8px;
+  padding-left: 20px;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.muplanacts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.musongtabs {
+  margin: 14px 0 10px;
+}
+.musongtabs .seg-on {
+  color: var(--text);
+  background: var(--mu-tint);
+  box-shadow: inset 0 0 0 1px var(--mu);
+}
+/* Notation reads as paper in both themes: abcjs draws in currentColor on a light sheet. */
+.munotation {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fbfaf6;
+  color: #1b1c1e;
+}
+.muscoretext,
+.muscorestyle {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+}
+.muscoretext {
+  min-height: 180px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  line-height: 1.55;
+}
+.muscorestyle {
+  min-height: 56px;
+  font: inherit;
+  font-size: 13px;
+}
+.muback {
+  display: inline-block;
+  margin: 0 0 10px;
+}
+.musketch {
+  margin: 12px 0 0;
+}
+.musketch > .mubtn {
+  width: 100%;
+}
+.musketch .muscore {
+  margin-top: 12px;
+}

@@ -188,7 +188,8 @@ sync_python jlaunch
 # --- Frontend (React/Vite, vitest, biome) ---
 # npm deps of note: katex (math), leaflet (maps), xterm (jcode), @novnc/novnc (the Coder
 # desktop viewer), lowlight + highlight.js
-# (chat code-block syntax color — a lazy chunk, curated grammars only).
+# (chat code-block syntax color — a lazy chunk, curated grammars only), abcjs (a YuE2
+# song's score drawn as notation on the song page — a lazy chunk, MIT).
 if [ -f frontend/package.json ]; then
   if fresh node frontend/package-lock.json; then
     log "frontend dependencies already current"

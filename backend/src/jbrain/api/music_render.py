@@ -24,6 +24,7 @@ checks again.
 from __future__ import annotations
 
 import re
+import uuid
 from collections.abc import Awaitable
 from typing import Annotated, Any, cast
 
@@ -45,9 +46,10 @@ from jbrain.image_gen.comfyui import (
     ImageGenUnsupported,
     OnProgress,
 )
-from jbrain.image_gen.gufo_music import YUE2_MODEL
+from jbrain.image_gen.gufo_music import YUE2_MODEL, score_header
 from jbrain.image_gen.llm_lend import LlmLender, app_lender
 from jbrain.image_gen.render import (
+    MUSIC_BPM_RANGE,
     ImageRenderService,
     ModelNotInstalledError,
     NoRoomError,
@@ -57,7 +59,7 @@ from jbrain.jshare import store as jshare_store
 from jbrain.jshare.content import new_slug
 from jbrain.llm import LlmError, LlmRouter
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
-from jbrain.music import loop_store, lyric_check
+from jbrain.music import assist, edit_plan, loop_store, lyric_check, splice
 from jbrain.music.cover import COVER_EDIT_MAX, cover_edit_prompt, cover_prompt
 from jbrain.music.jobs import Job, JobLimitError, RenderJobs
 from jbrain.music.loop import LoopError
@@ -122,6 +124,9 @@ class GeneratedMusicOut(_CamelModel):
 PROMPT_MAX = 2000
 # A long song's verses and choruses with section tags: about 80 to 100 lines, an 8 min track.
 LYRICS_MAX = 4000
+# A full YuE2 score for a six-minute song runs to a few thousand characters; this leaves room
+# for an edited one without letting a request carry a novel.
+SCORE_MAX = 20000
 
 
 class GenerateMusicRequest(_CamelModel):
@@ -138,6 +143,12 @@ class GenerateMusicRequest(_CamelModel):
     model: str | None = Field(default=None, max_length=64)
     # The owner said yes to unloading the language model for this render (`llm_lend`).
     free_llm: bool = False
+    # YuE2 only (YUE2_MUSIC_PLAN Y3): an edited ABC score to render from, the track it came
+    # from, and the stretch of it to re-render (both ends, in seconds, or neither).
+    score: str | None = Field(default=None, max_length=SCORE_MAX)
+    source_id: str | None = Field(default=None, max_length=64)
+    window_start_s: float | None = Field(default=None, ge=0)
+    window_end_s: float | None = Field(default=None, ge=0)
 
 
 def _summary(row: GeneratedMusic) -> GeneratedMusicOut:
@@ -571,6 +582,7 @@ async def _render_one(
     request: Request,
     on_progress: OnProgress | None,
 ) -> GeneratedMusic:
+    source_id, window = await _lineage(body, owner, request)
     row = await _render(request).music(
         ctx_for(owner),
         prompt=body.prompt,
@@ -583,9 +595,32 @@ async def _render_one(
         language=body.language,
         model=body.model,
         on_progress=on_progress,
+        score=body.score,
+        source_id=source_id,
+        window=window,
     )
     start_lyric_check(request, ctx_for(owner), row)
     return row
+
+
+async def _lineage(
+    body: GenerateMusicRequest, owner: PrincipalInfo, request: Request
+) -> tuple[uuid.UUID | None, tuple[float, float] | None]:
+    """The source track (read under the owner's RLS scope, so another principal's id is
+    simply not found) and the window, checked before any render is spent."""
+    ends = (body.window_start_s, body.window_end_s)
+    if (ends[0] is None) != (ends[1] is None):
+        raise RenderValidationError("A window needs both its start and its end.")
+    window = (ends[0], ends[1]) if ends[0] is not None and ends[1] is not None else None
+    if body.source_id is None:
+        if window is not None:
+            raise RenderValidationError("A window re-renders part of a stored song: name it.")
+        return None, None
+    async with scoped_session(_maker(request), ctx_for(owner)) as session:
+        source = await _repo(request).get(session, body.source_id)
+    if source is None:
+        raise RenderValidationError("The song to render from is gone.")
+    return source.id, window
 
 
 @router.post("/generate")
@@ -810,3 +845,167 @@ async def get_music_job(job_id: str, owner: OwnerDep, request: Request) -> Music
     if job is None:
         raise HTTPException(status_code=404, detail="no such render (the box may have restarted)")
     return _job_out(request, job)
+
+
+class SketchRequest(_CamelModel):
+    """A YuE2 score with no audio (YUE2_MUSIC_PLAN Y3, Sketch the score): the same words a
+    render takes, so a sketch the owner likes is rendered with `score` set and nothing else
+    retyped."""
+
+    prompt: str = Field(max_length=PROMPT_MAX)
+    lyrics: str = Field(default="", max_length=LYRICS_MAX)
+    bpm: int | None = None
+    keyscale: str | None = None
+    language: str | None = Field(default=None, max_length=16)
+    seed: int | None = None
+    model: str = Field(default=YUE2_MODEL, max_length=64)
+
+
+class SketchOut(_CamelModel):
+    score: str
+    seed: int
+    # What the score's header says, as a render would store it (None when a line is missing).
+    bpm: int | None
+    keyscale: str | None
+    timesignature: str | None
+
+
+class SketchJobOut(_CamelModel):
+    id: str
+    state: str
+    step: int
+    total: int
+    error_status: int | None
+    error: str | None
+    sketch: SketchOut | None
+
+
+def _sketches(request: Request) -> RenderJobs[SketchOut]:
+    jobs = getattr(request.app.state, "music_sketches", None)
+    if jobs is None:
+        jobs = RenderJobs[SketchOut](classify)
+        request.app.state.music_sketches = jobs
+    return cast("RenderJobs[SketchOut]", jobs)
+
+
+async def _sketch(
+    body: SketchRequest, request: Request, on_progress: OnProgress | None
+) -> SketchOut:
+    result, _spec, _stats = await _render(request).render_gufo_music(
+        prompt=body.prompt,
+        lyrics=body.lyrics,
+        bpm=body.bpm,
+        keyscale=body.keyscale,
+        language=body.language,
+        seed=body.seed,
+        model=body.model,
+        plan_only=True,
+        on_progress=on_progress,
+    )
+    header = score_header(result.score, MUSIC_BPM_RANGE)
+    return SketchOut(
+        score=result.score,
+        seed=result.seed,
+        bpm=header.bpm,
+        keyscale=header.keyscale,
+        timesignature=header.timesignature,
+    )
+
+
+def _sketch_out(job: Job[SketchOut]) -> SketchJobOut:
+    failed = job.state == "failed"
+    return SketchJobOut(
+        id=job.id,
+        state=job.state,
+        step=job.step,
+        total=job.total,
+        error_status=job.status if failed else None,
+        error=job.detail if failed else None,
+        sketch=job.result,
+    )
+
+
+@router.post("/sketches", status_code=202)
+async def start_music_sketch(
+    body: SketchRequest, owner: OwnerDep, request: Request
+) -> SketchJobOut:
+    """Write a YuE2 score with no audio, in the background like a render (the first sketch also
+    loads the model, past the tunnel's timeout). Nothing is stored: the owner edits the score on
+    Create and renders it, or drops it."""
+    try:
+        job = _sketches(request).start(lambda progress: _sketch(body, request, progress))
+    except JobLimitError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    return _sketch_out(job)
+
+
+@router.get("/sketches/{job_id}")
+async def get_music_sketch(job_id: str, owner: OwnerDep, request: Request) -> SketchJobOut:
+    job = _sketches(request).get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="no such sketch (the box may have restarted)")
+    return _sketch_out(job)
+
+
+class AskEditIn(_CamelModel):
+    text: str = Field(min_length=1, max_length=600)
+
+
+class EditPlanOut(_CamelModel):
+    """The ask bar's plan, ready to apply: `POST /music/jobs` with these fields, the song's
+    seed and `sourceId`. A section is already resolved to its window."""
+
+    steps: list[str]
+    refusal: str | None
+    prompt: str
+    lyrics: str
+    score: str
+    window_start_s: float | None
+    window_end_s: float | None
+    section: str | None
+
+
+@router.post("/generated/{music_id}/ask")
+async def ask_music_edit(
+    music_id: str, body: AskEditIn, owner: OwnerDep, request: Request
+) -> EditPlanOut:
+    """The song page's ask bar (YUE2_MUSIC_PLAN Y3): the owner's words planned into one edit by
+    the agent's model, shown before anything renders."""
+    row = await _track(request, owner, music_id)
+    if not row.score_abc:
+        raise HTTPException(status_code=400, detail="only a YuE2 song has a score to edit")
+    llm = getattr(request.app.state, "llm_router", None)
+    if llm is None:
+        raise HTTPException(status_code=503, detail="No model is available on this box.")
+    try:
+        plan = await edit_plan.plan_edit(
+            cast("assist.Conversant", llm),
+            ask=body.text,
+            style=row.prompt,
+            lyrics=row.lyrics,
+            score=row.score_abc,
+            duration_s=row.duration_s,
+            lyric_check=row.lyric_check,
+        )
+    except assist.AssistError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    except LlmError:
+        raise HTTPException(503, "The model isn't answering; try again in a moment.") from None
+    window: tuple[float, float] | None = None
+    if plan.section:
+        try:
+            window = splice.section_window(row.lyric_check, plan.section, plan.occurrence or 1)
+        except splice.SpliceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+    elif plan.start is not None and plan.end is not None:
+        window = (plan.start, plan.end)
+    return EditPlanOut(
+        steps=plan.steps,
+        refusal=plan.refusal,
+        prompt=plan.style or row.prompt,
+        lyrics=plan.lyrics if plan.lyrics is not None else row.lyrics,
+        score=plan.score or row.score_abc,
+        window_start_s=window[0] if window else None,
+        window_end_s=window[1] if window else None,
+        section=plan.section,
+    )

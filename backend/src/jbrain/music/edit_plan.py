@@ -1,0 +1,142 @@
+"""The song page's ask bar (YUE2_MUSIC_PLAN Y3, the owner's pick A with B's ask bar,
+2026-12-18): the owner's words about a YuE2 song turned by the agent's model into one edit,
+the same arguments jerv's `edit_music` takes. The screen shows the plan's steps; nothing
+renders until the owner applies it, so a misread ask costs a glance, not a render.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+from jbrain import model_calls
+from jbrain.llm.promptfile import load_prompt
+from jbrain.llm.types import UserMessage
+from jbrain.music.assist import _EFFORT, _ROLE, _TASK, AssistError, Conversant
+
+EDIT_PROMPT: Final = load_prompt(Path(__file__).parent / "edit.prompt")
+# A whole edited score comes back in the answer, so the budget is a score's, not a caption's.
+_MAX_TOKENS = 8000
+_TRIES = 2
+_TEXT_FIELDS = ("style", "lyrics", "score", "section")
+
+
+@dataclass(frozen=True)
+class EditPlan:
+    steps: list[str]
+    style: str | None = None
+    lyrics: str | None = None
+    score: str | None = None
+    section: str | None = None
+    occurrence: int | None = None
+    start: float | None = None
+    end: float | None = None
+    refusal: str | None = None
+
+
+def sections_line(check: dict[str, Any] | None) -> str:
+    """The song's sections in order with their times, from its lyric check."""
+    runs: list[tuple[str, float, float]] = []
+    for line in (check or {}).get("lines") or []:
+        name = str(line.get("section") or "").strip() or "Song"
+        start, end = line.get("start_ms"), line.get("end_ms")
+        if start is None or end is None:
+            continue
+        if runs and runs[-1][0] == name:
+            runs[-1] = (name, runs[-1][1], end / 1000.0)
+        else:
+            runs.append((name, start / 1000.0, end / 1000.0))
+    if not runs:
+        return "(not checked yet: no times)"
+    return "; ".join(f"{name} {a:.0f}-{b:.0f} s" for name, a, b in runs)
+
+
+def parse_plan(text: str) -> EditPlan:
+    words = text.strip()
+    if words.startswith("```"):
+        words = words.split("\n", 1)[1] if "\n" in words else ""
+        words = words.rsplit("```", 1)[0]
+    start, end = words.find("{"), words.rfind("}")
+    try:
+        raw = json.loads(words[start : end + 1]) if start >= 0 < end else None
+    except json.JSONDecodeError:
+        raw = None
+    if not isinstance(raw, dict):
+        raise AssistError("The model's plan wasn't readable; try again.")
+    steps = [str(s).strip() for s in raw.get("steps") or [] if str(s).strip()]
+    refusal = str(raw.get("refusal") or "").strip() or None
+    text_fields = {k: (str(raw[k]).strip() or None) if raw.get(k) else None for k in _TEXT_FIELDS}
+    occurrence = _int(raw.get("occurrence"))
+    lo, hi = _float(raw.get("start")), _float(raw.get("end"))
+    if text_fields["section"] and (lo is not None or hi is not None):
+        lo = hi = None
+    if (lo is None) != (hi is None):
+        lo = hi = None
+    plan = EditPlan(
+        steps=steps,
+        occurrence=occurrence if text_fields["section"] else None,
+        start=lo,
+        end=hi,
+        refusal=refusal,
+        **text_fields,
+    )
+    if not plan.refusal and not any(
+        (plan.style, plan.lyrics, plan.score, plan.section, plan.start is not None)
+    ):
+        raise AssistError("The model planned no change; say it another way.")
+    return plan
+
+
+def _int(value: object) -> int | None:
+    try:
+        return max(1, int(str(value))) if value is not None else None
+    except ValueError:
+        return None
+
+
+def _float(value: object) -> float | None:
+    try:
+        number = float(str(value)) if value is not None else None
+    except ValueError:
+        return None
+    return number if number is not None and number >= 0 else None
+
+
+async def plan_edit(
+    llm: Conversant,
+    *,
+    ask: str,
+    style: str,
+    lyrics: str,
+    score: str,
+    duration_s: float,
+    lyric_check: dict[str, Any] | None,
+) -> EditPlan:
+    system = EDIT_PROMPT.render(
+        style=style.strip() or "(none)",
+        lyrics=lyrics.strip() or "(none: instrumental)",
+        sections=sections_line(lyric_check),
+        duration=f"{duration_s:.0f}",
+        score=score.strip(),
+    )
+    last: AssistError | None = None
+    for _ in range(_TRIES):
+        with model_calls.about(
+            activity=model_calls.CHAT, kind="Music", purpose="Planning a change to a song"
+        ):
+            result = await llm.converse(
+                _TASK,
+                system=system,
+                messages=[UserMessage(text=ask.strip())],
+                max_tokens=_MAX_TOKENS,
+                slot_role=_ROLE,
+                effort_override=_EFFORT,
+            )
+        try:
+            return parse_plan(str(getattr(result, "text", "") or ""))
+        except AssistError as exc:
+            last = exc
+    assert last is not None
+    raise last
