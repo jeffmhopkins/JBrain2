@@ -1695,8 +1695,9 @@ function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
   // The tail is its own four-line window inside the trace, kept on its newest line, so a
   // long argument doesn't push the reasoning out of view (owner, 2026-12-15).
   const tail = useRef<HTMLSpanElement>(null);
-  // The kept tail's front is trimmed as it grows, so the fade counts the argument's characters.
-  useStreamFade(tail, true, preview, { total: draft.typed });
+  // The kept tail's front is trimmed as it grows, so the fade counts the argument's characters,
+  // as shown: escapes undone are fewer characters than the raw count.
+  useStreamFade(tail, true, preview, { total: draft.typed - draft.tail.length + preview.length });
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-pin on every new chunk (the effect reads the DOM, not `preview`).
   useLayoutEffect(() => {
     const el = tail.current;

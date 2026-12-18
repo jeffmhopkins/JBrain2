@@ -15,6 +15,8 @@ export const FADE_MS = 240;
 // A burst delivered at once (a 50 ms or 250 ms slice) ripples across its words over at most this
 // long, so slices stop reading as blocks. It is the only delay the fade ever adds.
 export const SPREAD_MS = 80;
+// Text already there when a stream is first seen fades in only this far back from its end.
+const EXISTING_MAX = 400;
 // Opacity steps the fade is drawn in: one highlight per step per text colour.
 const LEVELS = 8;
 
@@ -78,14 +80,22 @@ export function scheduleWords(added: string, from: number, now: number, spread: 
   return words;
 }
 
-function textNodes(el: HTMLElement): Text[] {
-  const out: Text[] = [];
+/** The element's last text nodes, in order, covering at least its last `need` characters, and
+ *  how many characters they hold. Only a stream's end is ever new, so a long answer is not
+ *  walked whole on every delta and frame. */
+function tailNodes(el: HTMLElement, need: number): { nodes: Text[]; len: number } {
+  const nodes: Text[] = [];
+  let len = 0;
   const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  for (let n = walk.nextNode(); n; n = walk.nextNode()) out.push(n as Text);
-  return out;
+  for (let n = walk.lastChild(); n && len < need; n = walk.previousNode()) {
+    nodes.push(n as Text);
+    len += (n as Text).data.length;
+  }
+  nodes.reverse();
+  return { nodes, len };
 }
 
-function domText(nodes: Text[]): string {
+function tailText(nodes: Text[]): string {
   let s = "";
   for (const n of nodes) s += n.data;
   return s;
@@ -94,9 +104,9 @@ function domText(nodes: Text[]): string {
 /** Take in what arrived since the surface last looked. `total` is the caller's count of stream
  *  characters for a trimmed text; absent, the DOM's own text length is the count. */
 function grow(s: Surface, now: number, total?: number): void {
-  const nodes = textNodes(s.el);
-  const text = domText(nodes);
-  const next = s.counted && total !== undefined ? total : text.length;
+  // The DOM's own length is the count unless the caller counts a trimmed text.
+  const domLen = s.counted ? 0 : (s.el.textContent ?? "").length;
+  const next = s.counted && total !== undefined ? total : domLen;
   if (next < s.total) {
     // Replaced rather than grown (a restarted stream, a reformatted partial): nothing to fade.
     s.total = next;
@@ -106,6 +116,7 @@ function grow(s: Surface, now: number, total?: number): void {
   if (next === s.total) return;
   const added = next - s.total;
   // The new characters are the DOM text's end (a trimmed text keeps its newest end).
+  const text = tailText(tailNodes(s.el, added).nodes);
   const tail = text.slice(Math.max(0, text.length - added));
   if (s.lastGrow) s.gap = s.gap * 0.7 + (now - s.lastGrow) * 0.3;
   s.lastGrow = now;
@@ -173,20 +184,24 @@ function rangeFor(nodes: Text[], starts: number[], domLen: number, w: Word, tota
   return r;
 }
 
+// Text colours by element, kept while any fade runs (a theme switch mid-fade waits for the next).
+let colours = new WeakMap<Element, string>();
+
 function paint(now: number): boolean {
   for (const h of highlights.values()) h.clear();
-  const colours = new Map<Element, string>();
   let running = false;
   for (const s of surfaces) {
     s.live = s.live.filter((w) => now - w.t0 < FADE_MS);
     if (s.live.length === 0) continue;
     running = true;
-    const nodes = textNodes(s.el);
+    // Only as far back as the oldest word still fading.
+    const oldest = Math.min(...s.live.map((w) => w.start));
+    const { nodes, len } = tailNodes(s.el, s.total - oldest);
     const starts: number[] = [];
-    let len = 0;
+    let at = 0;
     for (const n of nodes) {
-      starts.push(len);
-      len += n.data.length;
+      starts.push(at);
+      at += n.data.length;
     }
     for (const w of s.live) {
       const r = rangeFor(nodes, starts, len, w, s.total);
@@ -202,16 +217,30 @@ function paint(now: number): boolean {
       highlight(`sf-${colourId(colour)}-${level}`).add(r);
     }
   }
+  if (!running) colours = new WeakMap();
   return running;
 }
 
+/** Paint, and never leave a fade half-drawn: a paint that throws clears every fade, so the text
+ *  shows whole, and lets the next delta start the loop again. */
+function safePaint(now: number): boolean {
+  try {
+    return paint(now);
+  } catch {
+    for (const h of highlights.values()) h.clear();
+    for (const s of surfaces) s.live = [];
+    return false;
+  }
+}
+
 function frame(now: number): void {
-  raf = paint(now) ? requestAnimationFrame(frame) : null;
+  raf = null;
+  if (safePaint(now)) raf = requestAnimationFrame(frame);
 }
 
 function kick(): void {
   // Painted before the browser does, so a new word never shows whole for a frame first.
-  const running = paint(performance.now());
+  const running = safePaint(performance.now());
   if (running && raf === null) raf = requestAnimationFrame(frame);
 }
 
@@ -262,7 +291,8 @@ export function useStreamFade(
       const now = total ?? shown;
       s.current = {
         el,
-        total: fadeExisting ? Math.max(0, now - shown) : now,
+        // Only the end of a long text already there fades (a chat opened mid-answer).
+        total: fadeExisting ? Math.max(0, now - Math.min(shown, EXISTING_MAX)) : now,
         counted: total !== undefined,
         live: [],
         lastGrow: 0,
