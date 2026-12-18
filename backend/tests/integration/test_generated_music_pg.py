@@ -424,8 +424,9 @@ def test_generate_list_serve_and_delete(
         "cover",
         "finish",
         "hasScore",
+        "stems",
     }
-    assert (track["finish"], track["hasScore"]) == (None, False)
+    assert (track["finish"], track["hasScore"], track["stems"]) == (None, False, False)
     assert (track["title"], track["starred"], track["tags"], track["inLibrary"]) == (
         "",
         False,
