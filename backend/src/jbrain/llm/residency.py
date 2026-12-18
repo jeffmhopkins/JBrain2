@@ -602,7 +602,7 @@ class ResidencyCoordinator:
 
         MEASUREMENT, not a behavior change. Both places this coordinator concludes "already
         resident" read that from `/running`, and llama-swap lists a model it is STOPPING there
-        (`local_gateway._parse_running_states`). So either skip can fire for a model on its way
+        (`local_gateway.parse_running_states`). So either skip can fire for a model on its way
         out — after which the completion reaches llama-swap, which relaunches it with no
         admission, no device guard and no `box_events` row. That is the shape of the incident on
         2026-08-21: a model the owner had unloaded served an hourly sweep an hour later, and no

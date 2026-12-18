@@ -132,27 +132,35 @@ async def free_image_memory(
     is off; 502 if ComfyUI rejects or can't be reached."""
     if not (gateway and _enabled(settings)):
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
+    render = getattr(request.app.state, "image_render", None)
+    if render is not None:
+        # A render in flight is stopped and a warm YuE2 unloaded too, which ComfyUI's own free
+        # below cannot reach.
+        await render.free_for_settings()
     try:
         await gateway.free()
     except ComfyUiGatewayError as exc:
         raise HTTPException(status_code=502, detail=f"comfyui free failed: {exc}") from exc
     # The render service may be holding the model warm on its idle timer; it is gone now, so
     # the next render must budget for a full load again.
-    render = getattr(request.app.state, "image_render", None)
     if render is not None:
         render.mark_cold()
     return await _snapshot(settings, gateway)
 
 
 @router.post("/interrupt", status_code=202)
-async def interrupt_image_render(settings: SettingsDep, gateway: GatewayDep) -> dict[str, str]:
+async def interrupt_image_render(
+    request: Request, settings: SettingsDep, gateway: GatewayDep
+) -> dict[str, str]:
     """Stop the in-flight generation (the chat 'Stop render' control). 409 when
     image hosting is off; 502 if ComfyUI rejects or can't be reached. The blocked
-    generate/edit tool then returns and the turn continues."""
+    generate/edit tool then returns and the turn continues. Through the render core, which
+    stops a YuE2 song by its own backend."""
     if not (gateway and _enabled(settings)):
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
+    render = getattr(request.app.state, "image_render", None)
     try:
-        await gateway.interrupt()
+        await (render.interrupt() if render is not None else gateway.interrupt())
     except ComfyUiGatewayError as exc:
         raise HTTPException(status_code=502, detail=f"comfyui interrupt failed: {exc}") from exc
     return {"status": "interrupted"}
@@ -316,6 +324,10 @@ async def change_opt_in_model(
             status_code=409,
             detail="the box's supervisor predates per-model downloads: run Ops → Update first",
         )
+    render = getattr(request.app.state, "image_render", None)
+    if remove and render is not None:
+        # A song in flight or a warm YuE2 lets go of its files before they are deleted.
+        await render.free_for_settings()
     return await start_provision(request, settings, [model.id], remove=remove)
 
 

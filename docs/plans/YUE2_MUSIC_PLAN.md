@@ -10,7 +10,13 @@ API's `POST /image/models/{id}/download|remove`), which never touch the recommen
 service: `gufo-music` (`deploy/Dockerfile.gufo-music`, its static llama-swap config, the
 compose service on the gatewayless `music` network) follows the weights through
 `deploy/gufo-music-service.sh`, which the image-provision one-shot and Ops → Update run after
-the sync. Next: the driver and the render core (nothing renders YuE2 until they land).
+the sync; and the driver and the render core: `image_gen/gufo_music.py` (the job client that
+polls, downloads the WAV and its ABC score, and encodes the MP3; the ABC header reader; and
+`GufoMusicMemory`, llama-swap's running list and unload with no load path) and
+`ImageRenderService.render_gufo_music`, whose backend switch frees a warm ComfyUI model before
+a song and unloads a warm YuE2 before an image, routes Stop and the floor watchdog to the song's
+own job, and stops and unloads a song before Settings' free and an opt-in Remove. Next: the
+debug probe (nothing outside it renders YuE2 until Y2).
 
 The owner asked on 2026-12-18 to look into running YuE2 through
 [Gufo](https://gufo.blog/docs/0.43.0/models/yue2) "vs ace". The research reply found that YuE2

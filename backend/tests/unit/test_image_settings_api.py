@@ -236,6 +236,12 @@ class _FakeRender:
     async def free_now(self) -> None:
         self.freed = getattr(self, "freed", 0) + 1
 
+    async def free_for_settings(self) -> None:
+        self.settings_freed = getattr(self, "settings_freed", 0) + 1
+
+    async def interrupt(self) -> None:
+        self.interrupted = getattr(self, "interrupted", 0) + 1
+
     async def apply_keep_warm(self) -> None:
         self.applied += 1
 
@@ -416,8 +422,8 @@ def _install_json_provisioner(
 def test_an_opt_in_model_downloads_and_removes_by_itself(
     client: tuple[TestClient, FastAPI],
 ) -> None:
-    """YuE2's own Download and Remove: the one-shot with its id. Nothing is freed: YuE2 never
-    loads in ComfyUI, so a warm ComfyUI model has nothing to do with its files."""
+    """YuE2's own Download and Remove: the one-shot with its id. A remove first stops a song in
+    flight and unloads YuE2 through the render core, so its files never go out from under it."""
     test_client, app = client
     _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
     seen: list[tuple[str, object]] = []
@@ -427,11 +433,11 @@ def test_an_opt_in_model_downloads_and_removes_by_itself(
 
     assert test_client.post("/api/settings/image/models/yue2-3b/download").status_code == 202
     assert seen[-1] == ("/image-provision", {"ids": ["yue2-3b"], "remove": False})
-    assert getattr(render, "freed", 0) == 0
+    assert getattr(render, "settings_freed", 0) == 0
 
     assert test_client.post("/api/settings/image/models/yue2-3b/remove").status_code == 202
     assert seen[-1] == ("/image-provision", {"ids": ["yue2-3b"], "remove": True})
-    assert getattr(render, "freed", 0) == 0
+    assert render.settings_freed == 1
 
 
 def test_an_old_supervisor_never_runs_the_whole_set_for_one_model(
@@ -531,3 +537,19 @@ def test_the_debug_twin_downloads_removes_and_keeps_the_refusals() -> None:
         assert test_client.post(f"{base}/{recommended}/remove", headers=auth).status_code == 409
         assert test_client.post(f"{base}/yue2-3b/remove").status_code == 401
         assert len(seen) == 2
+
+
+def test_stop_and_free_go_through_the_render_core(client: tuple[TestClient, FastAPI]) -> None:
+    """The core knows which backend a render runs on, so a YuE2 song stops (and unloads) the
+    way it must; ComfyUI's own free still follows for the Settings free."""
+    test_client, app = client
+    gw = _FakeGateway(GatewayStatus(reachable=True))
+    _enable(app, gw)
+    render = _FakeRender()
+    app.state.image_render = render
+
+    assert test_client.post("/api/settings/image/interrupt").status_code == 202
+    assert render.interrupted == 1 and not getattr(gw, "interrupted", False)
+
+    assert test_client.post("/api/settings/image/free").status_code == 200
+    assert render.settings_freed == 1 and gw.freed is True and render.cold == 1
