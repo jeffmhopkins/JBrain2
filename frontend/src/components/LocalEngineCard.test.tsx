@@ -63,12 +63,13 @@ afterEach(() => {
 });
 
 describe("LocalEngineSection", () => {
-  it("shows the readouts, with an em dash for anything not reported, and no switch", async () => {
+  it("shows the readouts, with an em dash for anything not reported, and one Change", async () => {
     stubEngine(engineState());
     render(<LocalEngineSection />);
     expect(await screen.findByText("Standard serving")).toBeInTheDocument();
-    // The owner settled on Flash-Next: there is no engine switch to flip.
-    expect(screen.queryByRole("group", { name: "Local engine" })).toBeNull();
+    // The engine is picked in the Sheet behind the Engine row's Change, never on the page.
+    expect(screen.getByRole("button", { name: "Change" })).toBeEnabled();
+    expect(screen.queryByRole("radiogroup", { name: "Local engine" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Pooled/ })).toBeNull();
     expect(screen.getByText("81.9 GB")).toBeInTheDocument();
     expect(screen.getByText(/host free 26\.3 GB/)).toBeInTheDocument();

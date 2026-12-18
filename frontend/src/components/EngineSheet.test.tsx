@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EngineState, FlashModel } from "../api/client";
-import { resetEngineStore, setEngineNavigator } from "../engineState";
+import { resetEngineStore, setEngineNavigator, setEngineState } from "../engineState";
 import { LocalEngineSection } from "./LocalEngineCard";
 import { Q8E, engineState, switchStatus } from "./engineFixtures";
 
@@ -68,24 +68,27 @@ const gufoServing = (over: Partial<EngineState> = {}) =>
     ...over,
   });
 
-function stub(state: EngineState) {
+/** GET serves `state`; a PUT is recorded, then answered by `putReply` (200 by default). */
+function stub(initial: EngineState) {
   const calls = {
+    state: initial,
     posts: [] as unknown[],
     puts: [] as { path: string; body: unknown }[],
+    putReply: (_path: string): Response | Promise<Response> => json({}),
   };
   vi.stubGlobal(
     "fetch",
     vi.fn<typeof fetch>(async (input, init) => {
       const path = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
-      if (path === "/api/settings/llm/engine" && method === "GET") return json(state);
+      if (path === "/api/settings/llm/engine" && method === "GET") return json(calls.state);
       if (path === "/api/settings/llm/engine" && method === "POST") {
         calls.posts.push(JSON.parse(String(init?.body)));
         return json(switchStatus({ stage: "draining", target: "gufo" }), 202);
       }
       if (method === "PUT" && path.startsWith("/api/settings/llm/local-models/")) {
         calls.puts.push({ path, body: JSON.parse(String(init?.body)) });
-        return json({});
+        return calls.putReply(path);
       }
       return json({ detail: "not found" }, 404);
     }),
@@ -284,5 +287,203 @@ describe("the three-engine Sheet", () => {
     expect(confirm).toHaveTextContent("Gufo stops");
     fireEvent.click(within(confirm).getByRole("button", { name: "Switch" }));
     await vi.waitFor(() => expect(calls.posts).toEqual([{ engine: "standard", force: false }]));
+  });
+});
+
+const confirmRegion = () => screen.queryByRole("region", { name: "Confirm engine change" });
+
+/** Open the Sheet, pick `engine`, set Gufo's K/V and pool if given, and Continue. */
+async function choose(engine: RegExp, gufo: { kv?: string; pool?: string } = {}) {
+  const sheet = await openSheet();
+  fireEvent.click(within(sheet).getByRole("radio", { name: engine }));
+  if (gufo.kv) fireEvent.click(within(sheet).getByRole("button", { name: gufo.kv }));
+  if (gufo.pool)
+    fireEvent.click(
+      within(within(sheet).getByRole("group", { name: "Gufo pool" })).getByRole("button", {
+        name: gufo.pool,
+      }),
+    );
+  fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
+}
+
+const fail = (detail: string) => json({ detail }, 500);
+
+describe("what the Sheet cannot do", () => {
+  it("offers no action for another engine while a one-shot runs", async () => {
+    const calls = stub(pooledServing({ oneshot: "update" }));
+    render(<LocalEngineSection />);
+    await choose(/^Gufo/, { kv: "f16" });
+    expect(await screen.findByRole("alert")).toHaveTextContent(/A server update is running/);
+    expect(confirmRegion()).toBeNull();
+    expect(calls.puts).toEqual([]);
+  });
+
+  it("refuses a change to the serving engine's settings while a one-shot runs", async () => {
+    const calls = stub(gufoServing({ oneshot: "update" }));
+    render(<LocalEngineSection />);
+    await choose(/^Gufo/, { kv: "f16" });
+    expect(await screen.findByRole("alert")).toHaveTextContent(/A server update is running/);
+    expect(confirmRegion()).toBeNull();
+    expect(calls.puts).toEqual([]);
+  });
+
+  it("takes the action away when a one-shot begins under an armed confirm", async () => {
+    const calls = stub(pooledServing());
+    render(<LocalEngineSection />);
+    await choose(/^Gufo/);
+    const confirm = await screen.findByRole("region", { name: "Confirm engine change" });
+    expect(within(confirm).getByRole("button", { name: "Switch" })).toBeEnabled();
+    act(() => setEngineState(pooledServing({ oneshot: "update" })));
+    expect(confirm).toHaveTextContent(/A server update is running/);
+    expect(within(confirm).queryByRole("button", { name: /Switch/ })).toBeNull();
+    expect(within(confirm).getByRole("button", { name: "Cancel" })).toBeEnabled();
+    expect(calls.posts).toEqual([]);
+  });
+
+  it("turns the same Switch button disabled when a guard appears, never sends force", async () => {
+    const calls = stub(pooledServing());
+    render(<LocalEngineSection />);
+    await choose(/^Gufo/);
+    const confirm = await screen.findByRole("region", { name: "Confirm engine change" });
+    const button = within(confirm).getByRole("button", { name: "Switch" });
+    act(() => setEngineState(pooledServing({ guard: "a workflow run is executing" })));
+    expect(button).toBeDisabled();
+    expect(button).toHaveTextContent("Switch anyway");
+    fireEvent.click(button);
+    expect(calls.posts).toEqual([]);
+  });
+});
+
+describe("a Sheet confirm describing a box that moved", () => {
+  it("is dropped when the serving engine changes", async () => {
+    stub(pooledServing());
+    render(<LocalEngineSection />);
+    await choose(/^Standard/);
+    expect(await screen.findByRole("region", { name: "Confirm engine change" })).toBeVisible();
+    act(() => setEngineState(gufoServing()));
+    expect(confirmRegion()).toBeNull();
+  });
+
+  it("is dropped when a switch starts", async () => {
+    stub(gufoServing());
+    render(<LocalEngineSection />);
+    await choose(/^Standard/);
+    expect(await screen.findByRole("region", { name: "Confirm engine change" })).toBeVisible();
+    act(() =>
+      setEngineState(
+        gufoServing({
+          switching: true,
+          switch: switchStatus({ stage: "draining", target: "gufo" }),
+        }),
+      ),
+    );
+    expect(confirmRegion()).toBeNull();
+  });
+
+  it("drops a Gufo K/V confirm when Gufo's pool is set elsewhere", async () => {
+    stub(gufoServing());
+    render(<LocalEngineSection />);
+    await choose(/^Gufo/, { kv: "f16" });
+    expect(await screen.findByRole("region", { name: "Confirm engine change" })).toBeVisible();
+    act(() => setEngineState(gufoServing({ gufo_models: [{ ...GUFO, pool_cells: M }] })));
+    expect(confirmRegion()).toBeNull();
+  });
+
+  it("drops a Pooled resize confirm when the served model's pool is set elsewhere", async () => {
+    stub(pooledServing());
+    render(<LocalEngineSection />);
+    const sheet = await openSheet();
+    fireEvent.click(
+      within(within(sheet).getByRole("group", { name: /pool$/ })).getByRole("button", {
+        name: "1M",
+      }),
+    );
+    fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("region", { name: "Confirm engine change" })).toBeVisible();
+    act(() => setEngineState(pooledServing({ flash_models: [{ ...Q8E, pool_cells: M }] })));
+    expect(confirmRegion()).toBeNull();
+  });
+
+  it("keeps a switch confirm when Gufo's settings move, as it reads only its own choice", async () => {
+    stub(pooledServing());
+    render(<LocalEngineSection />);
+    await choose(/^Gufo/);
+    expect(await screen.findByRole("region", { name: "Confirm engine change" })).toBeVisible();
+    act(() => setEngineState(pooledServing({ gufo_models: [{ ...GUFO, kv_type: "f16" }] })));
+    expect(confirmRegion()).not.toBeNull();
+  });
+});
+
+describe("saving at Continue", () => {
+  it("says a pool-only change in a sentence", async () => {
+    const calls = stub(pooledServing());
+    render(<LocalEngineSection />);
+    await choose(/^Gufo/, { pool: "1M" });
+    expect(
+      await screen.findByText("Gufo's pool is set to 1M; it applies when Gufo next starts."),
+    ).toBeInTheDocument();
+    expect(calls.puts).toEqual([{ path: poolPath, body: { context_window: M } }]);
+  });
+
+  it("shows a refused PUT's word and arms nothing", async () => {
+    const calls = stub(pooledServing());
+    calls.putReply = () => fail("the settings store is read-only");
+    render(<LocalEngineSection />);
+    await choose(/^Gufo/, { kv: "f16" });
+    expect(await screen.findByRole("alert")).toHaveTextContent("the settings store is read-only");
+    expect(confirmRegion()).toBeNull();
+    expect(screen.queryByText(/it applies when Gufo next starts/)).toBeNull();
+  });
+
+  it("says what landed when the K/V saves and the pool does not", async () => {
+    const calls = stub(pooledServing());
+    calls.putReply = (path) => (path === poolPath ? fail("pool busy") : json({}));
+    render(<LocalEngineSection />);
+    await choose(/^Gufo/, { kv: "f16", pool: "1M" });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Gufo's K/V is set to f16; the pool change failed: pool busy",
+    );
+    expect(confirmRegion()).toBeNull();
+  });
+
+  it("holds Change during the save, and arms nothing if a switch started meanwhile", async () => {
+    const calls = stub(pooledServing());
+    let release: () => void = () => {};
+    calls.putReply = () =>
+      new Promise((resolve) => {
+        release = () => resolve(json({}));
+      });
+    render(<LocalEngineSection />);
+    await choose(/^Gufo/, { kv: "f16" });
+    await vi.waitFor(() => expect(calls.puts).toHaveLength(1));
+    expect(screen.getByRole("button", { name: "Change" })).toBeDisabled();
+
+    const switching = pooledServing({
+      switching: true,
+      switch: switchStatus({ stage: "draining", target: "standard" }),
+    });
+    calls.state = switching;
+    act(() => setEngineState(switching));
+    await act(async () => release());
+    expect(
+      await screen.findByText("Gufo's K/V is set to f16; it applies when Gufo next starts."),
+    ).toBeInTheDocument();
+    expect(confirmRegion()).toBeNull();
+  });
+});
+
+describe("a partial save at the confirm", () => {
+  it("says the K/V landed and Gufo unloaded when the pool change fails", async () => {
+    const calls = stub(gufoServing());
+    calls.putReply = (path) => (path === poolPath ? fail("pool busy") : json({}));
+    render(<LocalEngineSection />);
+    await choose(/^Gufo/, { kv: "f16", pool: "1M" });
+    const confirm = await screen.findByRole("region", { name: "Confirm engine change" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Change it" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "K/V set to f16 (Gufo unloaded); the pool change failed: pool busy",
+    );
+    expect(calls.puts.map((p) => p.path)).toEqual([kvPath, poolPath]);
+    expect(screen.queryByText(/Gufo was unloaded and reloads/)).toBeNull();
   });
 });

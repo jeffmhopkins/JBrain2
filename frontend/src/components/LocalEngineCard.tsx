@@ -23,6 +23,7 @@ import {
   isTerminal,
   kickEnginePoll,
   noEngineUp,
+  peekEngineSnapshot,
   setEngineState,
   switchInFlight,
   switchSteps,
@@ -96,6 +97,17 @@ export function blockedReason(s: EngineState, to: EngineId): Blocked | null {
       text: `${ENGINE_LABEL[to]} has no container yet — Ops → Update creates it once its weights are installed.`,
     };
   return null;
+}
+
+/** Why a Sheet choice cannot be carried out now: another engine that cannot start, or any
+ *  change at all while a one-shot runs (a settings PUT on the serving engine re-stamps the
+ *  gateway mid-update). */
+function choiceBlocked(s: EngineState, c: EngineChoice): Blocked | null {
+  return c.engine !== s.effective || s.oneshot !== null ? blockedReason(s, c.engine) : null;
+}
+
+function errText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 function logLines(s: EngineState, sw: EngineSwitchStatus): string[] {
@@ -267,6 +279,19 @@ export function LocalEngineSection() {
   }, [inFlight]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: drop only when the served model moves
   useEffect(() => setChoiceArm(null), [servingModel]);
+  // A resize or K/V confirm on the serving engine states the memory before and after; a pool or
+  // K/V set by another route makes that stale. A switch confirm reads only its own choice, and
+  // this page's own PUTs (`savingOwn`) are the change the confirm is carrying out.
+  const gufoNow = s === null ? null : gufoModel(s);
+  const gufoPool = gufoNow?.pool_cells ?? null;
+  const gufoKv = gufoNow?.kv_type ?? null;
+  const servedPool = s?.flash_models?.find((m) => m.id === s.flash_model)?.pool_cells ?? null;
+  const savingOwn = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: drop only when those settings move
+  useEffect(() => {
+    if (savingOwn.current) return;
+    setChoiceArm((c) => (c !== null && c.engine === effective ? null : c));
+  }, [gufoPool, gufoKv, servedPool]);
 
   // Each arming starts unacknowledged.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on every new arm
@@ -332,39 +357,42 @@ export function LocalEngineSection() {
   }
 
   /** Save a model's pool size. The api unloads that model if it is resident (it reloads at
-   *  the new size on its next call), so a serving model's resize goes through the confirm. */
-  async function savePool(id: string, pool: number): Promise<boolean> {
+   *  the new size on its next call), so a serving model's resize goes through the confirm.
+   *  Returns the error's text, or null once saved. */
+  async function savePool(id: string, pool: number): Promise<string | null> {
     try {
       await api.setLocalContextWindow(id, pool);
       kickEnginePoll();
-      return true;
+      return null;
     } catch (err) {
-      setPostError(err instanceof Error ? err.message : String(err));
-      return false;
+      return errText(err);
     }
   }
 
   /** Save a model's K/V cache type; like a resize, the api unloads it if it is resident. */
-  async function saveKv(id: string, kv: string | null): Promise<boolean> {
+  async function saveKv(id: string, kv: string | null): Promise<string | null> {
     try {
       await api.setLocalKvType(id, kv);
       kickEnginePoll();
-      return true;
+      return null;
     } catch (err) {
-      setPostError(err instanceof Error ? err.message : String(err));
-      return false;
+      return errText(err);
     }
   }
 
   /** Save what the choice sets on an engine that is not serving: nothing resident reads it, so
    *  no confirm guards it. Returns the note to show, "" when nothing was saved, or null when a
-   *  save failed. */
+   *  save failed (its error already shown). */
   async function saveIdleSettings(c: EngineChoice): Promise<string | null> {
     if (s === null) return null;
     if (c.engine === "flash-next" && c.id !== null && c.pool !== null) {
       const m = s.flash_models?.find((x) => x.id === c.id);
       if (m === undefined || c.pool === m.pool_cells) return "";
-      if (!(await savePool(c.id, c.pool))) return null;
+      const err = await savePool(c.id, c.pool);
+      if (err !== null) {
+        setPostError(err);
+        return null;
+      }
       return `${modelName(s, c.id)}'s pool is set to ${poolLabel(c.pool)}; it applies when the Pooled engine next starts.`;
     }
     if (c.engine === "gufo") {
@@ -372,12 +400,23 @@ export function LocalEngineSection() {
       if (g === null) return "";
       const parts: string[] = [];
       if (c.kv !== (g.kv_type ?? null)) {
-        if (!(await saveKv(c.id, c.kv))) return null;
+        const err = await saveKv(c.id, c.kv);
+        if (err !== null) {
+          setPostError(err);
+          return null;
+        }
         parts.push(`K/V is set to ${c.kv ?? "its default"}`);
       }
       if (c.pool !== g.pool_cells) {
-        if (!(await savePool(c.id, c.pool))) return null;
-        parts.push(`pool to ${poolLabel(c.pool)}`);
+        const err = await savePool(c.id, c.pool);
+        if (err !== null) {
+          // The K/V did land: say so, or the owner retries a change that already took.
+          setPostError(
+            parts.length > 0 ? `Gufo's ${parts[0]}; the pool change failed: ${err}` : err,
+          );
+          return null;
+        }
+        parts.push(`pool is set to ${poolLabel(c.pool)}`);
       }
       return parts.length > 0
         ? `Gufo's ${parts.join(" and its ")}; it applies when Gufo next starts.`
@@ -394,14 +433,30 @@ export function LocalEngineSection() {
     setPostError(null);
     setNote(null);
     if (s === null || !choiceChanges(s, choice)) return;
-    if (posting || switchInFlight(s)) {
+    if (posting || starting.current || switchInFlight(s)) {
       setPostError("A switch is running; choose again once it has finished.");
       return;
     }
+    const why = choiceBlocked(s, choice);
+    if (why !== null) {
+      setPostError(why.text);
+      return;
+    }
     if (choice.engine !== s.effective) {
-      const saved = await saveIdleSettings(choice);
+      starting.current = true;
+      setPosting(true);
+      let saved: string | null;
+      try {
+        saved = await saveIdleSettings(choice);
+      } finally {
+        starting.current = false;
+        setPosting(false);
+      }
       if (saved === null) return;
       if (saved !== "") setNote(saved);
+      // The box may have moved during the save: a confirm armed now would describe the old one.
+      const now = peekEngineSnapshot().state;
+      if (now === null || switchInFlight(now) || now.effective !== s.effective) return;
     }
     armEngineSwitch(null);
     setChoiceArm(choice);
@@ -413,9 +468,19 @@ export function LocalEngineSection() {
    *  which unloads what serves. */
   async function confirmChoice(choice: EngineChoice, force: boolean) {
     if (s === null || starting.current) return;
+    setPostError(null);
+    // Armed against a box that has since come to match it: there is nothing to unload.
+    if (!choiceChanges(s, choice)) {
+      setChoiceArm(null);
+      return;
+    }
+    const why = choiceBlocked(s, choice);
+    if (why !== null) {
+      setPostError(why.text);
+      return;
+    }
     // Held across the PUTs and the switch, so a double tap sends neither twice.
     starting.current = true;
-    setPostError(null);
     try {
       if (choice.engine !== s.effective) {
         const model = choice.engine === "flash-next" ? (choice.id ?? undefined) : undefined;
@@ -427,9 +492,12 @@ export function LocalEngineSection() {
         if (m === undefined) return;
         if (choice.pool !== m.pool_cells) {
           setPosting(true);
-          const ok = await savePool(choice.id, choice.pool);
+          savingOwn.current = true;
+          const err = await savePool(choice.id, choice.pool);
+          savingOwn.current = false;
           setPosting(false);
-          if (!ok || choiceArmRef.current !== choice) return;
+          if (err !== null) setPostError(err);
+          if (err !== null || choiceArmRef.current !== choice) return;
         }
         if (choice.id === (s.flash_model ?? null)) {
           setChoiceArm(null);
@@ -445,18 +513,37 @@ export function LocalEngineSection() {
         const g = gufoModel(s);
         if (g === null) return;
         setPosting(true);
+        savingOwn.current = true;
         try {
+          let kvSet = false;
           if (choice.kv !== (g.kv_type ?? null)) {
-            if (!(await saveKv(choice.id, choice.kv)) || choiceArmRef.current !== choice) return;
+            const err = await saveKv(choice.id, choice.kv);
+            if (err !== null) {
+              setPostError(err);
+              return;
+            }
+            kvSet = true;
+            if (choiceArmRef.current !== choice) return;
           }
           if (choice.pool !== g.pool_cells) {
-            if (!(await savePool(choice.id, choice.pool)) || choiceArmRef.current !== choice)
+            const err = await savePool(choice.id, choice.pool);
+            if (err !== null) {
+              // The K/V did land and unloaded Gufo: say so, or a retry repeats a change that took.
+              setChoiceArm(null);
+              setPostError(
+                kvSet
+                  ? `K/V set to ${choice.kv ?? "its default"} (Gufo unloaded); the pool change failed: ${err}`
+                  : err,
+              );
               return;
+            }
+            if (choiceArmRef.current !== choice) return;
           }
+          setChoiceArm(null);
         } finally {
+          savingOwn.current = false;
           setPosting(false);
         }
-        setChoiceArm(null);
         setNote(
           `Gufo was unloaded and reloads at ${poolLabel(choice.pool)}${choice.kv ? ` · ${choice.kv}` : ""} on its next call.`,
         );
@@ -951,6 +1038,8 @@ function ChoiceConfirm({
   onStart: (choice: EngineChoice, force: boolean) => void;
 }) {
   const guard = s.guard;
+  // Became unable to start after it was armed (a one-shot began): no action, rather than a dead one.
+  const blocked = choiceBlocked(s, choice);
   const current =
     s.effective === "flash-next" ? modelName(s, s.flash_model) : ENGINE_LABEL[s.effective];
   let title: string;
@@ -1061,7 +1150,8 @@ function ChoiceConfirm({
     <section className="engine-confirm" aria-label="Confirm engine change">
       <div className="engine-confirm-title">{title}</div>
       {body}
-      {guard !== null && (
+      {blocked !== null && <p className="engine-guard">{blocked.text}</p>}
+      {blocked === null && guard !== null && (
         <>
           <p className="engine-guard">
             Not now: {guard}. Changing stops every local model for minutes. Going ahead overrides
@@ -1083,14 +1173,16 @@ function ChoiceConfirm({
         </button>
         {/* One button, never swapped under the finger: a guard turns it into a DISABLED
             "… anyway" until the box above is ticked. */}
-        <button
-          type="button"
-          className={`engine-btn ${guard === null ? "primary" : "danger"}`}
-          disabled={posting || (guard !== null && !acked)}
-          onClick={() => onStart(choice, guard !== null)}
-        >
-          {posting ? "Starting…" : `${verb}${guard !== null ? " anyway" : ""}`}
-        </button>
+        {blocked === null && (
+          <button
+            type="button"
+            className={`engine-btn ${guard === null ? "primary" : "danger"}`}
+            disabled={posting || (guard !== null && !acked)}
+            onClick={() => onStart(choice, guard !== null)}
+          >
+            {posting ? "Starting…" : `${verb}${guard !== null ? " anyway" : ""}`}
+          </button>
+        )}
       </div>
     </section>
   );

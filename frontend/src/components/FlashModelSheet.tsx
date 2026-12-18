@@ -30,11 +30,6 @@ export function poolLabel(cells: number): string {
     : `${Math.round(cells / 1024)}k`;
 }
 
-export interface FlashModelChoice {
-  id: string;
-  pool: number;
-}
-
 /** The Pooled engine's installed models as radios, each with its own pool buttons. Controlled:
  *  the engine Sheet holds the pick and the per-model pools. */
 export function FlashModelOptions({
