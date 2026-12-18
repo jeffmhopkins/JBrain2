@@ -1155,6 +1155,11 @@ sh src/deploy/local-models-sync.sh || echo "[update] local-model sync skipped (w
 # and exits 0 on any failure; the `||` is for a script that cannot even start.
 sh src/deploy/coder-runtime.sh || echo "[update] coder runtime step skipped (will retry next update)"
 
+# Self-recovery from a hard hang: reboot on a kernel panic or lockup, and the chipset's
+# hardware watchdog for a hang the kernel cannot report. Its own script for the same reason
+# as the Coder step; it reports each layer and exits 0.
+sh src/deploy/recovery-watchdog.sh || echo "[update] self-recovery step skipped (will retry next update)"
+
 # Bring the LLM gateway back up now the churn is over (it loads models on demand).
 # Only when it was up before this update: the model sync above restarts it when the
 # roster CHANGED, but the common no-op sync ("no models to sync") exits before its
