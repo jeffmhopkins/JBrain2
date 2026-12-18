@@ -5153,6 +5153,28 @@ async def _unload_resident(request: Request, why: str) -> list[str]:
     return released
 
 
+class SlotPinLeaksOut(BaseModel):
+    count: int
+    # The newest first, at most twenty: model, what leaked, which process sent it, when.
+    recent: list[dict[str, object]]
+
+
+@router.get("/llm/slot-pin-leaks")
+async def slot_pin_leaks(request: Request, _p: DebugDep) -> SlotPinLeaksOut:
+    """How many requests in the last day pinned a slot (`id_slot`, a `/slots/{i}?action=`
+    call) on an engine that hands out its own sessions (Gufo), from the api and the worker
+    alike (`jbrain.llm.pin_audit`). Expected zero while Gufo serves (GUFO_ENGINE_PLAN G2)."""
+    request.state.debug_detail = "slot pin leaks"
+    rows = await box_events.recent(
+        _maker(request), _OWNER_CTX, seconds=box_events.RETENTION.total_seconds()
+    )
+    hits = [r for r in rows if r["kind"] == box_events.SLOT_PIN_ON_UNPINNED_ENGINE]
+    recent = [{k: r[k] for k in ("at_ms", "subject", "detail", "source")} for r in reversed(hits)][
+        :20
+    ]
+    return SlotPinLeaksOut(count=len(hits), recent=recent)
+
+
 @router.get("/llm/engine")
 async def read_engine(request: Request, _p: DebugDep) -> engine_api.EngineStateOut:
     """`GET /api/settings/llm/engine` for the token: desired + effective engine, both
@@ -5162,15 +5184,25 @@ async def read_engine(request: Request, _p: DebugDep) -> engine_api.EngineStateO
     return await engine_api.engine_state(request, _OWNER_CTX)
 
 
+class DebugEngineIn(engine_api.EngineIn):
+    # Fail the smoke test after its probes pass, so the rollback is proven from the console
+    # on a healthy box (GUFO_ENGINE_PLAN G2 exit). Debug-only: the owner route's body forbids it.
+    fail_smoke: bool = False
+
+
 @router.post("/llm/engine", status_code=202)
 async def switch_engine(
-    body: engine_api.EngineIn, request: Request, _p: DebugDep
+    body: DebugEngineIn, request: Request, _p: DebugDep
 ) -> engine_api.SwitchStatusOut:
     """`POST /api/settings/llm/engine` for the token — the same orchestration, recorded with
     `source: "debug"`. 202 with the status; poll `GET /llm/engine` until `switch.stage` is
-    `done`, `rolled_back` or `failed`."""
-    request.state.debug_detail = f"engine → {body.engine}"
-    return await engine_api.begin_switch(request, body, source="debug", ctx=_OWNER_CTX)
+    `done`, `rolled_back` or `failed`. `fail_smoke: true` fails the smoke after its probes
+    pass, so the switch rolls back; the smoke list then ends with a `fault` row."""
+    fault = " (fail_smoke)" if body.fail_smoke else ""
+    request.state.debug_detail = f"engine → {body.engine}{fault}"
+    return await engine_api.begin_switch(
+        request, body, source="debug", ctx=_OWNER_CTX, fail_smoke=body.fail_smoke
+    )
 
 
 @router.post("/llm/engine/cancel", status_code=202)

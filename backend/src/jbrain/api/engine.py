@@ -475,9 +475,10 @@ async def _flash_models(request: Request, ctx: Any, local_models: list[str]) -> 
 
 
 async def begin_switch(
-    request: Request, body: EngineIn, *, source: str, ctx: Any
+    request: Request, body: EngineIn, *, source: str, ctx: Any, fail_smoke: bool = False
 ) -> SwitchStatusOut:
-    """Start (or refuse) a switch — the one entry both surfaces use."""
+    """Start (or refuse) a switch — the one entry both surfaces use. `fail_smoke` is the debug
+    route's alone: the owner route has no way to set it."""
     try:
         status = await switcher(request).begin(
             switch_deps(request, ctx),
@@ -485,6 +486,7 @@ async def begin_switch(
             source=source,
             force=body.force,
             model=body.model,
+            fail_smoke=fail_smoke,
         )
     except SwitchRefused as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from exc

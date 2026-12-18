@@ -15,7 +15,7 @@ from typing import Any, cast
 import httpx
 import structlog
 
-from jbrain.llm import live, local_catalog
+from jbrain.llm import live, local_catalog, pin_audit
 from jbrain.llm.errors import (
     LlmBadResponseError,
     LlmStreamInterruptedError,
@@ -501,6 +501,8 @@ class OpenAiCompatClient:
     async def _stream_turn(self, payload: dict[str, Any], model: str) -> AsyncGenerator[StreamPart]:
         """The parts of one streamed request, ending in its turn: the one reader of this
         adapter's SSE, whichever entry point asked."""
+        if self.provider == "local":
+            await pin_audit.check(str(payload.get("model", model)), payload=payload)
         events = stream_sse(
             f"{self._base_url}/chat/completions",
             headers=self._auth_headers(),

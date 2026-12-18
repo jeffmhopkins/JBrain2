@@ -15,7 +15,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from jbrain import model_calls
+from jbrain import box_events, model_calls
 from jbrain.api import endpoint as endpoint_api
 from jbrain.api.debug import VisionRequest, _jsonable, _run_vision
 from jbrain.auth import service as auth_service
@@ -2749,3 +2749,37 @@ def test_fetch_route_flags_a_location_gate(debug_client: tuple[TestClient, str])
     _state(client).web_fetcher = WebFetcher(transport=httpx.MockTransport(handle))
     resp = client.post("/api/debug/fetch", headers=_auth(key), json={"url": "https://c.example/"})
     assert resp.status_code == 200 and resp.json()["gated"] is True
+
+
+def test_slot_pin_leaks_counts_only_that_kind(
+    debug_client: tuple[TestClient, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, key = debug_client
+    rows = [
+        {"at_ms": 1, "kind": "model_load", "subject": "a", "detail": None, "source": "api"},
+        {
+            "at_ms": 2,
+            "kind": box_events.SLOT_PIN_ON_UNPINNED_ENGINE,
+            "subject": "qwen4-gufo",
+            "detail": "id_slot in the request body",
+            "source": "worker",
+        },
+    ]
+
+    async def recent(*_a: object, **_k: object) -> list[dict[str, object]]:
+        return rows
+
+    monkeypatch.setattr(box_events, "recent", recent)
+    resp = client.get("/api/debug/llm/slot-pin-leaks", headers=_auth(key))
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "count": 1,
+        "recent": [
+            {
+                "at_ms": 2,
+                "subject": "qwen4-gufo",
+                "detail": "id_slot in the request body",
+                "source": "worker",
+            }
+        ],
+    }

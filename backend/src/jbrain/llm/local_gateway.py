@@ -46,7 +46,16 @@ import httpx
 import structlog
 
 from jbrain import box_events, host_metrics
-from jbrain.llm import gpu_guard, local_catalog, local_weights, openai_compat, prefill
+from jbrain.llm import engine as engines
+from jbrain.llm import (
+    gpu_guard,
+    llama_swap_config,
+    local_catalog,
+    local_weights,
+    openai_compat,
+    pin_audit,
+    prefill,
+)
 from jbrain.llm.admission import Outcome, Phase
 from jbrain.llm.ledger import ReservationLedger
 from jbrain.llm.slot_roles import PROBE_ROLE, WARM_ROLE, SlotRole, layout_matches
@@ -582,7 +591,11 @@ class LocalGatewayClient:
         if model is None or not self._models_dir or not local_weights.serves_file_backed(model.id):
             return
         self._seen_resident.discard(served_model)
-        freed = local_weights.drop_weights_page_cache(self._models_dir, model.id)
+        # Every folder it served from: a Gufo entry's engram sits in its base's folder, and no
+        # other engine is ever up beside it to still be reading that.
+        freed = 0.0
+        for folder in local_catalog.served_folders(model):
+            freed += local_weights.drop_weights_page_cache(self._models_dir, folder) or 0.0
         log.info("local_gateway.mapped_cache_dropped_after_unload", model=model.id, freed_gb=freed)
 
     async def _narrate_reload_casualties(self, before: set[str], loading: str) -> None:
@@ -683,6 +696,7 @@ class LocalGatewayClient:
         slot = await self.slot_for(served_model, role)
         if slot is not None:
             body["id_slot"] = slot
+        await pin_audit.check(served_model, payload=body)
 
     async def slots(self, served_model: str) -> list[dict[str, object]]:
         """llama-server's `/slots` for one RESIDENT model — per-slot state, and on a
@@ -772,6 +786,7 @@ class LocalGatewayClient:
         an erase writes nothing there."""
         _require_slot_engine(served_model, "erase")
         await self._require_resident(served_model, "slots-erase")
+        await pin_audit.check(served_model, path=f"/slots/{slot_id}?action=erase")
         try:
             async with httpx.AsyncClient(
                 timeout=max(self._timeout, 180.0), transport=self._transport
@@ -813,6 +828,7 @@ class LocalGatewayClient:
         read_timeout_s: float | None = None,
     ) -> object:
         await self._require_resident(served_model, what)
+        await pin_audit.check(served_model, payload=payload, path=path)
         try:
             async with httpx.AsyncClient(
                 timeout=read_timeout_s or max(self._timeout, 180.0), transport=self._transport
@@ -995,13 +1011,22 @@ class LocalGatewayClient:
         if not self._models_dir:
             return False
         models_dir = self._models_dir
+        in_use = local_catalog.linked_bases(
+            m.id for m in local_catalog.CATALOG if m.served_model in resident
+        )
         stale = [m.id for m in local_catalog.CATALOG if m.served_model not in resident]
 
         def _drop() -> float:
             total = 0.0
             for model_id in stale:
+                # A base a resident entry serves from keeps its engram (read every token).
+                weights = (
+                    local_weights.drop_base_page_cache_keeping_engram
+                    if model_id in in_use
+                    else local_weights.drop_weights_page_cache
+                )
                 for got in (
-                    local_weights.drop_weights_page_cache(models_dir, model_id),
+                    weights(models_dir, model_id),
                     local_weights.drop_kvslot_page_cache(models_dir, model_id),
                 ):
                     total += got or 0.0
@@ -1259,6 +1284,13 @@ class LocalGatewayClient:
         weights, the device-memory guard around it, and the inference warm-up."""
         load_timeout = max(self._timeout, 120.0)
         model = local_catalog.get_by_served(served_model)
+        # Gufo's `/health` answers once the process is alive, before it has loaded; `/ready` is
+        # its loaded signal, and llama-swap's own wait on it is long enough for a cold first
+        # start that hashes every weight file, so this wait must not give up first.
+        ready_path = "/health"
+        if model is not None and model.engine == engines.GUFO:
+            ready_path = "/ready"
+            load_timeout = max(load_timeout, llama_swap_config.GUFO_HEALTH_CHECK_TIMEOUT_S + 60.0)
         projected_gb = 0.0
         window, slots = 0, 1
         if model:
@@ -1286,7 +1318,7 @@ class LocalGatewayClient:
                 async with httpx.AsyncClient(
                     timeout=load_timeout, transport=self._transport
                 ) as client:
-                    resp = await client.get(f"{self._root}/upstream/{served_model}/health")
+                    resp = await client.get(f"{self._root}/upstream/{served_model}{ready_path}")
                     resp.raise_for_status()
             except httpx.HTTPError as exc:
                 raise LocalGatewayError(str(exc)) from exc
@@ -1792,8 +1824,12 @@ class LocalGatewayClient:
             for served in self._seen_resident | self._loading
             if (m := local_catalog.get_by_served(served)) is not None
         }
+        in_use = local_catalog.linked_bases(serving) - serving
         for model_id in wanted:
-            if model_id in mapped:
+            if model_id in in_use:
+                got = local_weights.drop_base_page_cache_keeping_engram(self._models_dir, model_id)
+                log.info("local_gateway.page_cache_dropped_keeping_engram", model=model_id)
+            elif model_id in mapped:
                 got = local_weights.drop_weights_page_cache_except_mapped(
                     self._models_dir, model_id
                 )

@@ -21,7 +21,7 @@ operator enables local hosting and selects it.
 import dataclasses
 import json
 import sys
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 
 from jbrain.llm import engine as engines
@@ -1664,6 +1664,19 @@ def with_bases(ids: Sequence[str]) -> list[str]:
             if want not in out:
                 out.append(want)
     return out
+
+
+def served_folders(model: LocalModel) -> tuple[str, ...]:
+    """The model folders `model` serves files from: its own, then its `weights_from` base's
+    (Gufo reads the base's Q8 engram from the SSD on every token). Every page-cache drop site
+    resolves an entry's folders through this, so a base is never treated as idle while an
+    entry that serves from it is up."""
+    return (model.id, model.weights_from) if model.weights_from else (model.id,)
+
+
+def linked_bases(model_ids: Iterable[str]) -> set[str]:
+    """The `weights_from` bases of the given entries: folders in use while those entries are."""
+    return {m.weights_from for i in model_ids if (m := _BY_ID.get(i)) and m.weights_from}
 
 
 def own_size_gb(model: LocalModel) -> float:

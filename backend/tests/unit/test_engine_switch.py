@@ -560,6 +560,22 @@ async def test_a_failed_smoke_probe_rolls_back(recorded: list, probe: str) -> No
 
 
 @pytest.mark.asyncio
+async def test_an_injected_smoke_fault_rolls_back_after_the_probes_pass() -> None:
+    # The debug route's `fail_smoke`: proves the rollback from the console on a healthy box.
+    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    store = FakeSettingsStore()
+    sw = EngineSwitcher(_FAST)
+    status = await _run(sw, _deps(sup, gw, store), engines.FLASH_NEXT, fail_smoke=True)
+    assert status["stage"] == "rolled_back" and "fail_smoke" in status["reason"]
+    assert [s["ok"] for s in status["smoke"]] == [True, True, True, False]
+    assert sup.events[-2:] == ["stop flash-next", "start local-llm"]
+    # The fault is one run's: the next switch smokes for real.
+    status = await _run(sw, _deps(sup, gw, store), engines.FLASH_NEXT)
+    assert status["stage"] == "done"
+
+
+@pytest.mark.asyncio
 async def test_a_failed_load_rolls_back() -> None:
     sup = _Sup({"local-llm": "running", "flash-next": "exited"})
     gw = FakeLocalGateway(running={"gpt-oss-120b"}, fail_load=True)
@@ -945,6 +961,15 @@ def test_owner_switch_end_to_end(owner_box: tuple[TestClient, Any]) -> None:
     body = _poll(client, resp.json()["id"])
     assert body["switch"]["stage"] == "done" and body["effective"] == "flash-next"
     assert body["running"] == ["flash-next"] and body["consistent"] is True
+    assert app.state.supervisor_client.violations == []
+
+
+def test_the_owner_route_cannot_inject_a_smoke_fault(owner_box: tuple[TestClient, Any]) -> None:
+    client, app = owner_box
+    resp = client.post(
+        "/api/settings/llm/engine", json={"engine": "flash-next", "fail_smoke": True}
+    )
+    assert resp.status_code == 422
     assert app.state.supervisor_client.violations == []
 
 

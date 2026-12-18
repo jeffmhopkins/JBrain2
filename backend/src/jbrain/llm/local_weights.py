@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import fnmatch
 import functools
 import glob
 import os
@@ -511,7 +512,19 @@ def _cached_pages(fd: int) -> int | None:
     return int(out.nr_cache)
 
 
-def _drop_page_cache(root: str, suffixes: tuple[str, ...]) -> float | None:
+def drop_base_page_cache_keeping_engram(models_dir: str, base_id: str) -> float | None:
+    """`drop_weights_page_cache` for a `weights_from` base while an entry that serves from it is
+    up: every weight file goes except the base's engram table (`ple_include`), which Gufo reads
+    from the SSD on every token, so its page cache is the working set. Kept whole, not by range:
+    Gufo reads the table as its own file rather than as tensors inside a shard."""
+    base = local_catalog.get(base_id)
+    keep = (base.ple_include,) if base is not None and base.ple_include else ()
+    return _drop_page_cache(os.path.join(models_dir, base_id), _LLM_WEIGHT_SUFFIXES, keep)
+
+
+def _drop_page_cache(
+    root: str, suffixes: tuple[str, ...], keep: tuple[str, ...] = ()
+) -> float | None:
     """Drop clean page cache for every matching file under `root`, returning the GiB
     ACTUALLY released — measured, not assumed.
 
@@ -530,7 +543,7 @@ def _drop_page_cache(root: str, suffixes: tuple[str, ...]) -> float | None:
         if ".cache" in os.path.relpath(dirpath, root).split(os.sep):
             continue
         for name in files:
-            if not name.endswith(suffixes):
+            if not name.endswith(suffixes) or any(fnmatch.fnmatch(name, k) for k in keep):
                 continue
             path = os.path.join(dirpath, name)
             with contextlib.suppress(OSError, AttributeError):

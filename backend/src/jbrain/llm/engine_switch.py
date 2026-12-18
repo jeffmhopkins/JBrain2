@@ -233,6 +233,9 @@ class EngineSwitcher:
         self._admission_closed = False
         # Set by `cancel` while the run is draining; read before anything is stopped.
         self._cancel_requested = False
+        # The debug route's fault injection: this run's smoke fails after its probes pass, so
+        # the rollback can be proven from the console on a healthy box.
+        self._fail_smoke = False
 
     @property
     def busy(self) -> bool:
@@ -279,6 +282,7 @@ class EngineSwitcher:
         source: str,
         force: bool = False,
         model: str | None = None,
+        fail_smoke: bool = False,
     ) -> dict[str, Any]:
         """Refuse (SwitchRefused) or start the switch in the background and return its status.
         Switching to the engine already up, with the other down, only re-persists the setting
@@ -291,6 +295,7 @@ class EngineSwitcher:
         if self._lock.locked():
             raise SwitchRefused(409, "an engine switch is already in progress")
         await self._lock.acquire()
+        self._fail_smoke = fail_smoke
         try:
             status, previous, up = await self._preflight(
                 deps, target, source=source, force=force, model=model
@@ -742,6 +747,10 @@ class EngineSwitcher:
                 return f"{name} probe: {exc}"
             detail = said if isinstance(said, str) else "ok"
             status["smoke"].append({"probe": name, "ok": True, "detail": detail})
+        if self._fail_smoke:
+            why = "failure injected by the debug route (fail_smoke)"
+            status["smoke"].append({"probe": "fault", "ok": False, "detail": why})
+            return why
         return None
 
     async def _rollback(
