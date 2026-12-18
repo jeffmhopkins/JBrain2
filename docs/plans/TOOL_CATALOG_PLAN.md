@@ -1,7 +1,7 @@
 # Tool Catalog — a scalable tool surface for a growing tool count
 
-> **Status:** In progress (W1 and T0 shipped, T1 landing) · **Last verified:** 2026-12-17 ·
-> **Waves:** W0a◻️ W0b◻️ W1✅ W2◻️ W3◻️ · restart (§11): T0✅ T1🟡 T2◻️ T3◻️ T4◻️
+> **Status:** In progress (W1, T0 and T1 shipped) · **Last verified:** 2026-12-17 ·
+> **Waves:** W0a◻️ W0b◻️ W1✅ W2◻️ W3◻️ · restart (§11): T0✅ T1✅ T2◻️ T3◻️ T4◻️
 > **Restarted 2026-12-17 (§11).** jerv now holds 66 tools, 172.7k characters of description and
 > schema (~43k tokens) on every step, against 44 and 111k in August. T0 shipped the measuring
 > half the plan said must come first: `POST /api/debug/tool-eval` scores jerv's first tool
@@ -338,7 +338,7 @@ the remaining work so the eval exists before anything it gates, and maps onto th
 | **T3** | Mode (b) for jerv behind `catalog_mode`: hot core from T0's usage data keeps full prose, the rest send summary + schema, `tool_guide` serves the prose once per tool per chat. | W2 | passes ≥ T0 `b` baseline (142/155) over 5 runs, prefill down |
 | **T4** | Only if T3 still leaves a real context problem: long-tail schemas behind a fixed `tool_guide` + `use_tool(name, arguments)` pair (server-validated arguments), which keeps the tools array, and so the prefix cache, unchanged. Answers §7 without arming mid-turn. | W3 | T3's gate plus the bad-argument rate |
 
-### T1 merge and trim (landing 2026-12-17)
+### T1 merge and trim (shipped 2026-12-17, measured 2026-12-18)
 
 Three PRs, one family each: weather and news (#2361), the library, radio and plan folds
 (#2363), then the server-side chat title and the four trims. jerv goes from 66 tools to 55.
@@ -363,8 +363,19 @@ tool). The chart miss is settled in `canvas`: numbers in hand are drawn in the c
 
 Trims: `web_fetch` 8.1k → 4.2k, `jcontrol` 8.0k → 5.8k, `check_video` 13.6k → 9.2k,
 `canvas` 12.9k → 10.9k. `check_video` keeps every JBFX helper; going further means serving
-that reference on demand, which is T3's `tool_guide`. The gate is the T0 rerun after the
-owner updates the box.
+that reference on demand, which is T3's `tool_guide`.
+
+**Result** (`today`, 31 cases × 5, the same Qwen4 35B-A3B on the box): **133 / 155**, against
+T0's 131. 54 tools offered (was 65), 147.0k tool characters (was 171.0k), 50.4k mean prompt
+tokens (was 56.8k, −11%). No call failed or was cut off. Up: `bar_graph_in_hand` 0 → 1 (the
+first `canvas` pick), `research_writeup` 1 → 2, `game_loop` 1 → 4. Down: `comic_pages` 2 → 1
+and `song` 3 → 1, every miss a `generation_models` first call. Rerun ×10 each: `song` 7/10
+(T0 was 3/5), `comic_pages` 1/10 with the other nine all `generation_models`. That first call
+is what jerv's prompt asks for before it prompts a model, so the fixture now accepts it for
+both cases, as the T0 notes proposed; with it accepted neither case is worse than T0, and the
+same run scores 140 / 155. The
+dated-series chart (`dated_trend_in_hand`) still goes to `run_python` 5/5: the `canvas` wording
+moved the bar chart once, not the line chart, so it is T2's to probe with a summary.
 
 ### T0 baseline (recorded 2026-12-17)
 
