@@ -336,17 +336,20 @@ gpu_mem after_requests
 if [ "$(left)" -gt 3600 ]; then
   log "throwaway build with every extension (a break in a model sharing the patched code)"
   all_rc=0
-  quiet timeout "$(budget)" docker build -f src/deploy/Dockerfile.gufo --build-arg 'GUFO_EXTENSIONS=*' \
+  all_budget=$(budget)
+  all_start=$(date +%s)
+  quiet timeout "$all_budget" docker build -f src/deploy/Dockerfile.gufo --build-arg 'GUFO_EXTENSIONS=*' \
     -t jbrain2-gufo-all:probe src || all_rc=$?
   docker image rm jbrain2-gufo-all:probe >/dev/null 2>&1 || true
-  case "$all_rc" in
-    124|143)
-      # Out of time is not a break in another model: it compiles every extension's kernels.
-      result all_extensions '{"rc":null,"error":"out of time"}' ;;
-    *)
-      result all_extensions "{\"rc\":$all_rc}"
-      [ "$all_rc" -eq 0 ] || g1_fail "the every-extension build" ;;
-  esac
+  # Out of time is not a break in another model: it compiles every extension's kernels.
+  # Judged by the clock, since what busybox's `timeout` leaves the docker CLI to exit with
+  # depends on the CLI.
+  if [ "$all_rc" -ne 0 ] && [ $(( $(date +%s) - all_start )) -ge "$all_budget" ]; then
+    result all_extensions '{"rc":null,"error":"out of time"}'
+  else
+    result all_extensions "{\"rc\":$all_rc}"
+    [ "$all_rc" -eq 0 ] || g1_fail "the every-extension build"
+  fi
 else
   result all_extensions '{"rc":null,"error":"out of time"}'
 fi

@@ -290,7 +290,9 @@ case "$*" in
     mkdir -p "$out/UD-Q4_K_XL"
     echo s2 > "$out/UD-Q4_K_XL/$S2"
     echo mm > "$out/mmproj-BF16.gguf" ;;
-  *"build gufo"*|*"build gufo-gputests"*|"build -f"*)
+  "build -f"*)
+    [ -n "${FAIL_ALL:-}" ] && { echo 'nix: another extension failed'; exit 1; } ;;
+  *"build gufo"*|*"build gufo-gputests"*)
     [ -n "${FAIL_BUILD:-}" ] && { echo 'nix: build failed'; exit 1; } ;;
   *"/opt/gufo-rocr.txt"*) echo /nix/store/abc-rocr ;;
   *"/opt/gufo-source.txt"*) echo "deadbeef patches" ;;
@@ -300,7 +302,9 @@ case "$*" in
     n=$(cat "$LOG.ms" 2>/dev/null || echo 10000)
     echo $((n - 900)) > "$LOG.ms"
     echo "event=load_completed kind=text elapsed_ms=$n model=probe" ;;
-  *"/c:ro"*) echo "  3" ;;
+  *"/c:ro"*)
+    # With NEW_DIGESTS the second start rewrote its digests: a new inode each read.
+    if [ -n "${NEW_DIGESTS:-}" ]; then echo $$; else echo "  3"; fi ;;
   *"gufo-gputests"*) echo "[qwen4exp.attention_ops] passed in 2.0 s" ;;
   *"gufo-probe-client greedy"*)
     tag=$(echo "$*" | sed 's/.*greedy [^ ]* \\([^ ]*\\).*/\\1/')
@@ -879,3 +883,26 @@ def test_an_empty_greedy_run_counts_as_missing(tmp_path: Path) -> None:
     empty = tmp_path / "e.log"
     empty.write_text("[gufo-probe] RESULT greedy_e {}\n")
     assert "error" in gufo_probe.compare_report(a, str(empty))
+
+
+def test_stage_g1_fails_when_the_second_start_rehashes(tmp_path: Path) -> None:
+    _install_q8e(tmp_path)
+    _install_plain(tmp_path)
+
+    rc, _, out = _run_inner(tmp_path, "0", "g1", NEW_DIGESTS="1")
+
+    assert rc == 1, out
+    assert '"reused":false' in out
+    assert "FAILED: the second start did not reuse the weight digests" in out
+    assert 'RESULT g1 {"rc":1}' in out
+
+
+def test_stage_g1_fails_when_another_extension_breaks(tmp_path: Path) -> None:
+    _install_q8e(tmp_path)
+    _install_plain(tmp_path)
+
+    rc, _, out = _run_inner(tmp_path, "0", "g1", FAIL_ALL="1")
+
+    assert rc == 1, out
+    assert 'RESULT all_extensions {"rc":1}' in out
+    assert "FAILED: the every-extension build" in out

@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-17 · **Waves:** G0✅ G1🟡 G2◐ G3◻️ G4◻️ G5◻️ G6◻️
+> **Status:** In progress · **Last verified:** 2026-12-18 · **Waves:** G0✅ G1🟡 G2◐ G3◻️ G4◻️ G5◻️ G6◻️
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
