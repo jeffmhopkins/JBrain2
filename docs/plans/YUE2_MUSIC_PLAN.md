@@ -375,7 +375,8 @@ to drop their `source_id`). A part-redo keeps its window (`window_start_s`, `win
 insert-only, migration 0327) so the list can say *Part redone · 0:42–1:10*. The song page's
 **Versions** tab lists them with an A/B switch that keeps the playhead and *Keep* (star and add
 to Songs); **More** exports MIDI and ABC, a print view of the notation (Save as PDF), and MP3 or
-WAV, all on the device. Y6b (longer, key, tempo) is a separate piece.
+WAV, all on the device. With key, tempo and longer above, all of Y6 is built; it stays 🟡
+until YuE2 is measured on the box (Y1).
 
 ## 9. Not in this plan
 
