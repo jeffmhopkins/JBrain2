@@ -454,8 +454,16 @@ def test_the_engine_read_lists_the_flash_models_and_refuses_an_uninstalled_one(
 def test_the_engine_read_prices_every_gufo_pool_and_kv_type(owner_box: tuple[Any, Any]) -> None:
     client, _app = owner_box
     body = client.get("/api/settings/llm/engine").json()
-    (gufo,) = body["gufo_models"]
-    assert gufo["id"] == local_catalog.GUFO_QWEN4_ID and gufo["installed"] is False
+    rows = {m["id"]: m for m in body["gufo_models"]}
+    assert list(rows) == [
+        local_catalog.GUFO_QWEN4_ID,
+        local_catalog.GUFO_QWEN4_Q8_ID,
+        local_catalog.GUFO_FLASH_NEXT_ID,
+        local_catalog.GUFO_FLASH_NEXT_Q8E_ID,
+    ]
+    assert body["gufo_model"] == local_catalog.GUFO_QWEN4_ID
+    gufo = rows[local_catalog.GUFO_QWEN4_ID]
+    assert gufo["installed"] is False
     assert gufo["pool_choices"] == [1048576, 1572864, 2097152]
     assert gufo["kv_type"] == gufo["default_kv_type"] == "q8_0"
     assert sorted(gufo["kv_types"]) == ["f16", "q8_0", "q8_fit", "q8_mix", "q8_mix_fit"]
@@ -467,6 +475,13 @@ def test_the_engine_read_prices_every_gufo_pool_and_kv_type(owner_box: tuple[Any
         assert choices[(cells, "f16")] > choices[(cells, "q8_0")]
         for kv in local_catalog.GUFO_KV_Q8_VARIANTS:
             assert choices[(cells, kv)] == choices[(cells, "q8_0")]
+    # Flash-Next's 0004 refuses q8_0 K/V: F16 only, over a much smaller pool (G7).
+    for fid in (local_catalog.GUFO_FLASH_NEXT_ID, local_catalog.GUFO_FLASH_NEXT_Q8E_ID):
+        row = rows[fid]
+        assert row["kv_types"] == [] and row["kv_type"] is None
+        assert row["pool_choices"] == [262144, 393216, 524288]
+        assert [c["kv_type"] for c in row["load_choices"]] == [None] * 3
+    assert rows[local_catalog.GUFO_FLASH_NEXT_Q8E_ID]["quant"].endswith("Q8 engram")
     # A fixed-type Pooled model prices each pool once, with no type.
     fn = next(m for m in body["flash_models"] if m["id"] == FN)
     assert fn["kv_types"] == [] and fn["kv_type"] is None

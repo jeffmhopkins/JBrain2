@@ -2167,8 +2167,9 @@ export interface EngineState {
    * predates model selection. */
   flash_model?: string | null | undefined;
   flash_models?: FlashModel[] | undefined;
-  /** Every model the Gufo engine can serve; it serves its first installed one. Absent from a
-   * server that predates it. */
+  /** The model the Gufo engine serves (its selection, else its first installed one), and every
+   * model it can. Absent from a server that predates them. */
+  gufo_model?: string | null | undefined;
   gufo_models?: FlashModel[] | undefined;
 }
 
@@ -7629,7 +7630,8 @@ export const api = {
    * with the reason as the ApiError message — while a switch or one-shot runs, inside the
    * nightly window without `force`, or when the target isn't installed. */
   async switchEngine(engine: EngineId, force = false, model?: string): Promise<EngineSwitchStatus> {
-    // `model` changes the Pooled engine's model (the same switch: drain, load, smoke, roll back).
+    // `model` changes the Pooled or Gufo engine's model (the same switch: drain, load, smoke,
+    // roll back).
     const body = model === undefined ? { engine, force } : { engine, force, model };
     const response = await request("/api/settings/llm/engine", jsonInit("POST", body));
     return (await response.json()) as EngineSwitchStatus;

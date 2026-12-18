@@ -384,6 +384,10 @@ def test_qwen38_hybrids_publish_an_effort_level_map_and_older_hybrids_do_not() -
         "qwen4-35b-a3b",
         "qwen4-35b-a3b-q8e",
         "qwen4-35b-a3b-q8e-gufo",
+        "qwen4-35b-a3b-q8-gufo",
+        # Flash-Next on Gufo keeps Flash-Next's own levels: the template is the same.
+        "qwen3.8-flash-next-gufo",
+        "qwen3.8-flash-next-q8e-gufo",
     }
     for model_id in mapped:
         model = local_catalog.get(model_id)

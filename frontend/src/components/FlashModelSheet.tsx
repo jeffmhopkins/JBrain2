@@ -40,6 +40,7 @@ export function FlashModelOptions({
   pools,
   onPick,
   onPool,
+  name = "flash-model",
 }: {
   models: FlashModel[];
   /** The model the Pooled engine is set to serve, and the one it serves now (null while the
@@ -50,6 +51,8 @@ export function FlashModelOptions({
   pools: Record<string, number>;
   onPick: (id: string) => void;
   onPool: (id: string, cells: number) => void;
+  /** The radio group's name; each engine's list needs its own. */
+  name?: string;
 }) {
   return (
     <div className="fmodel-list">
@@ -61,7 +64,7 @@ export function FlashModelOptions({
             <label className="fmodel-head">
               <input
                 type="radio"
-                name="flash-model"
+                name={name}
                 checked={sel}
                 disabled={!m.installed}
                 onChange={() => onPick(m.id)}
@@ -77,7 +80,7 @@ export function FlashModelOptions({
                 )}
                 <small>
                   {m.installed
-                    ? `now ${poolLabel(m.pool_cells)} pool, ~${Math.round(m.load_gb)} GB${
+                    ? `${m.id === serving || m.id === selected ? `${m.quant} · ` : ""}now ${poolLabel(m.pool_cells)} pool, ~${Math.round(m.load_gb)} GB${
                         m.supports_vision ? " · vision" : ""
                       }`
                     : "Not installed — install it under On-box models"}

@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-18 (ComfyUI's runtime carries Gufo's queue-residency patch; the render pause stays) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4◻️ G5◻️ G6◻️
+> **Status:** In progress · **Last verified:** 2026-12-18 (G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4◻️ G5◻️ G6◻️ G7🟡
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -640,6 +640,76 @@ disambiguation layer; `evals/shape_probe.py`; `POST /api/debug/tool-eval`), and 
 no crash in the soak, and the owner picks Gufo as the default engine for Qwen4. The llama.cpp
 engine stays installed as the fallback.
 
+### G7 — More models on Gufo 🟡 (built; box probe owed)
+The owner asked on 2026-12-18 for four choices on this engine, with Flash-Next on "much less
+kvpool", the pool "by model/quant" and "settable before switch". What upstream supports decided
+the four (Gufo at `50f23c7`, Unsloth's repos at the revisions below):
+
+| Choice | Catalog id | Files | Resident (GiB) | Pool | K/V |
+|---|---|---|---|---|---|
+| Qwen4 Q4 + Q8 engram (G2's) | `qwen4-35b-a3b-q8e-gufo` | q8e's, plus shard 2 and the projector | ~24 | 1M / 1.5M / **2M** | q8_0 (owner-set) |
+| Qwen4 Q8 | `qwen4-35b-a3b-q8-gufo` | UD-Q8_K_XL at `400b9113`, its own folder, 58.9 GiB | ~38.6 | 1M / 1.5M / **2M** | q8_0 (owner-set) |
+| Flash-Next Q4 | `qwen3.8-flash-next-gufo` | UD-Q4_K_XL at `d9620119` (the revision Gufo's lock pins), the shared Q8_0 MTP head and the BF16 projector, 107.1 GiB | ~80.3 | **256k** / 384k / 512k | F16 only |
+| Flash-Next Q4 + Q8 engram | `qwen3.8-flash-next-q8e-gufo` | the Q8_0 engram file alone (50.7 GiB); everything else from the Flash-Next Q4 folder | ~80.3 | **256k** / 384k / 512k | F16 only |
+
+- **No Flash-Next Q8.** Unsloth ships no UD-Q8_K_XL for Flash-Next, and its plain Q8_0 holds
+  about 125 GiB beside its table, past the ~108 GiB the GPU maps. Gufo's model page documents
+  only UD-Q4_K_XL. The owner took the Q8_0 engram table in its place (the decision card,
+  2026-12-18), as Qwen4's q8e does: the table is read from the SSD, so GPU memory is unchanged.
+  Its header was read over HTTP: `per_layer_token_embd.weight`, (160, 320,001,536), Q8_0, the
+  shape of shard 4's IQ4_NL table.
+- **Flash-Next's own download.** The Pooled engine's UD-IQ4_XS is not a quant Gufo serves (its
+  maintainers declined it), so the Q4 entry downloads its own shards. Its shard 4 (the IQ4_NL
+  table) is byte-identical to the IQ4_XS build's, but linking it in is left for later: the
+  Pooled entry pins no revision.
+- **Patch 0006.** Flash-Next's extension runs on the same qwen4exp runner as Qwen4, which already
+  reads `--shared-state-tokens` (0001) and `--ngram-table` (0003) from its provider options; 0006
+  only declares both for Flash-Next's provider, which Gufo otherwise refuses as unknown. P2's
+  per-image reservation, in the shared engine, applies once the cap is set. `--kv-type` stays
+  Qwen4's: 0004 refuses q8_0 on Flash-Next's shape, so its entries take no K/V choice and their
+  launch line carries no `--kv-type`. G1's every-extension build already compiled Flash-Next
+  against the patched engine; the image now ships `qwen4_35b_a3b;qwen38_flash_next` and its
+  install check requires both.
+- **Pool and memory.** Flash-Next keeps the Pooled engine's roles, caps and eleven sessions at its
+  native 262,144 context (no YaRN). Its pool's floor is one full context (0001 refuses less).
+  K/V is Gufo's published 27.5 KiB a token at F16 with MTP (3.44 GiB per 128k); fixed state and
+  scratch are booked at Qwen4's derived 4 GiB, and the RAM cache at 4 GiB, a quarter of Qwen4's.
+  Load bookings: 91.2 / 94.6 / 98.1 GiB at 256k / 384k / 512k. Image and music cannot run beside
+  it, and with the render pause (§3) every render on Gufo needs the model lent away anyway.
+  Qwen4 Q8 books 55.0 / 61.2 / 67.4 GiB at 1M / 1.5M / 2M on q8_0 K/V.
+- **Selection.** Gufo gained `llm_local_gufo_model`, kept like the Pooled engine's
+  `llm_local_flash_model`: the render, the remap, the switch's preflight, model change and
+  rollback, and the engine read (`gufo_model`) all go through `local_catalog.served_gufo_model`.
+  The pool (the per-model window override) and the K/V type were already per catalog id, so each
+  choice keeps its own. Ops → Engine's Sheet lists Gufo's models the way it lists the Pooled
+  engine's (mock C's model list, reused rather than a new surface): pick one, set its pool (and
+  K/V, for Qwen4) and Continue; settings for an engine that is not serving are saved at once, and
+  a model change on a running Gufo goes through the same drain, load, smoke and rollback.
+- **Page cache.** A Gufo entry that reads its table from a file of its own (`engram_include`, or an
+  overlay's table) keeps that file's cache through every drop while it serves; G2's base-folder
+  rule still covers Qwen4 q8e.
+
+**Box probe, tonight** (PWA and debug console only):
+1. Ops → Update, so the image rebuilds with Flash-Next; the update log shows the install check
+   passing for both extensions.
+2. On-box models: install Qwen4 Q8 (Gufo), then Flash-Next (Gufo), then Flash-Next Q8 engram
+   (Gufo). The disk check refuses any that will not fit; Flash-Next's Q4 alone is ~107 GiB.
+3. Ops → Engine → Gufo: pick Qwen4 Q8 at 2M, Continue, Switch. Expect a pass of the text, tool and
+   image smoke; then `GET /llm/engine` for the switch record and the GTT reading against the
+   55-67 GiB booked.
+4. In the same Sheet, pick Flash-Next at 256k and serve it (a model change on the running
+   engine). Then `GET /llm/upstream-logs`: the load line names `--shared-state-tokens 262144`
+   and `--mtp-model`, and no `--kv-type`. `GET /llm/engine`'s GTT against the 91 GiB booked.
+   One `POST /complete` with a short code prompt reports the decode rate.
+5. Repeat 4 with Flash-Next Q8 engram: the load log carries `--ngram-table` and no error binding
+   the table. Compare its answer on the same prompt with step 4's.
+6. Resize Flash-Next to 512k from the Sheet while it serves, and confirm it loads (98 GiB booked).
+   If it is refused for memory, 384k is the ceiling and the 512k choice comes out.
+7. `GET /llm/slot-pin-leaks` stays at zero throughout; then switch back to Qwen4 q8e at 2M.
+
+**Exit:** each of the four loads, passes the smoke and answers a chat turn; Flash-Next's measured
+GTT is within 15% of its booking (else the overhead and cache figures move to the reading).
+
 ## 6. Risks
 
 - **GPU compute queues.** gfx1151 has 8 compute queues across every process, `serve llm` keeps 3, and past the limit the firmware time-slices them even when idle (about 26 W more, Gufo's internal server notes). Today's engine is Vulkan; on ROCm it shares that budget with ComfyUI's ROCm processes. G0 records the queue budget with klein resident and G3 requires no `queue_budget_exceeded`.
@@ -673,6 +743,6 @@ engine stays installed as the fallback.
 
 ## 7. Not in this plan
 
-Flash-Next on Gufo, Gufo's other services (speech, image, embeddings, reranking), two machines
+Flash-Next at Q8 weights (G7 says why), Gufo's other services (speech, image, embeddings, reranking), two machines
 over USB4, text LoRA adapters, and K/V types below q8_0. Each is a later decision once
 Qwen4 runs well here.
