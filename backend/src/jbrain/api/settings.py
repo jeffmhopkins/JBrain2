@@ -8,12 +8,15 @@ owner holds a session), and the store's RLS enforces it regardless.
 import asyncio
 from typing import Annotated, Literal, cast
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from jbrain import box_events
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.llm import local_catalog
+from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.minecraft.sessions import check_gamertag
 from jbrain.settings_store import (
     BASE_IMAGE_REFRESH_DEFAULT,
@@ -272,6 +275,30 @@ async def _read(ctx, store: SqlSettingsStore, kv_prefix: object = None) -> Setti
     )
 
 
+_log = structlog.get_logger()
+
+# How long a flip to Parakeet waits on whisper's gateway before answering the owner anyway.
+_WHISPER_UNLOAD_TIMEOUT_S = 10.0
+
+
+async def _unload_whisper(request: Request) -> None:
+    """Free whisper the moment the owner picks Parakeet, rather than leaving a loaded whisper
+    to its 5-minute idle unload. Best effort: an unreachable or unprovisioned gateway changes
+    nothing, and the setting is already saved."""
+    settings = getattr(request.app.state, "settings", None)
+    url = getattr(settings, "whisper_url", "")
+    if settings is None or not url:
+        return
+    try:
+        with box_events.because("speech-to-text switched to Parakeet"):
+            await asyncio.wait_for(
+                LocalGatewayClient(url).unload(settings.whisper_model),
+                timeout=_WHISPER_UNLOAD_TIMEOUT_S,
+            )
+    except Exception as exc:  # noqa: BLE001 — never fail the settings save over it
+        _log.info("settings.whisper_unload_failed", error=str(exc))
+
+
 @router.get("/settings")
 async def read_settings(
     request: Request, principal: PrincipalDep, store: SettingsStoreDep
@@ -333,6 +360,8 @@ async def update_settings(
         await store.upsert(ctx, STT_ENGINE_KEY, body.stt_engine)
         # This process sees the flip on its next transcription; the worker by TTL expiry.
         invalidate_stt_route()
+        if body.stt_engine == "parakeet":
+            await _unload_whisper(request)
     # Voice effects: store, then push to the wall (best-effort, like read_aloud) so the on-box
     # display reads at the chosen speed/pitch/chorus live, without waiting for a redeploy.
     value_emit = getattr(request.app.state, "brain_value_emit", None)

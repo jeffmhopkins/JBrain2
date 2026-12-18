@@ -333,6 +333,37 @@ def test_put_settings_round_trips_stt_engine_and_expires_the_route(
         transcribe.install_stt_route(None)
 
 
+def test_picking_parakeet_unloads_whisper_and_survives_a_dead_gateway(
+    client: tuple[TestClient, FakeSettingsStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jbrain.api import settings as settings_api
+
+    c, store = client
+    unloaded: list[tuple[str, str]] = []
+    fail = [False]
+
+    class FakeGateway:
+        def __init__(self, url: str) -> None:
+            self.url = url
+
+        async def unload(self, model: str) -> None:
+            if fail[0]:
+                raise RuntimeError("gateway down")
+            unloaded.append((self.url, model))
+
+    monkeypatch.setattr(settings_api, "LocalGatewayClient", FakeGateway)
+    app_settings = c.app.state.settings
+    monkeypatch.setattr(app_settings, "whisper_url", "http://tts-stt:8080/v1")
+
+    assert c.put("/api/settings", json={"stt_engine": "whisper"}).status_code == 200
+    assert unloaded == []  # picking whisper leaves it to load on demand
+    assert c.put("/api/settings", json={"stt_engine": "parakeet"}).status_code == 200
+    assert unloaded == [("http://tts-stt:8080/v1", app_settings.whisper_model)]
+    fail[0] = True
+    resp = c.put("/api/settings", json={"stt_engine": "parakeet"})
+    assert resp.status_code == 200 and store.values["stt_engine"] == "parakeet"
+
+
 def test_put_settings_round_trips_pronunciation_lexicon(
     client: tuple[TestClient, FakeSettingsStore],
 ) -> None:
