@@ -449,6 +449,11 @@ def test_stage_g1_builds_our_image_and_runs_every_check(tmp_path: Path) -> None:
     stock = [c for c in serves if " gufo-probe gufo serve" in c]
     patched = [c for c in serves if " gufo-probe-patched gufo serve" in c]
     assert stock and patched
+    # The restart pair turns the disk cache on, the only path where Gufo hashes weights;
+    # the token checks never do.
+    disk = [c for c in patched if "--cache-disk /tmp/gufo-disk" in c]
+    assert len(disk) == 2
+    assert all("--mmproj" in c for c in patched if c not in disk)
     # P1-P3 against stock: F16, shard 2's own table read through --ngram-table.
     assert any(
         "--kv-type f16" in c
@@ -473,8 +478,8 @@ def test_stage_g1_builds_our_image_and_runs_every_check(tmp_path: Path) -> None:
         assert f"RESULT {name} " in out
     assert 'RESULT bench_q8_0 {"pp_32k":3140.21,"tg_32k":58.68}' in out
     assert (
-        'RESULT restart {"first_load_ms":10000,"second_load_ms":9100,"digests":3,'
-        '"ok":true}' in out
+        'RESULT restart {"first_load_ms":10000,"second_load_ms":9100,"digests":1,'
+        '"reused":true}' in out
     )
     assert any("poolimage" in c for c in calls)
     assert any(
