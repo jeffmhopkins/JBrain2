@@ -22,6 +22,7 @@ from jbrain.image_gen.gufo_music import (
     GufoMusicMemoryError,
     GufoMusicSpec,
     ScoreHeader,
+    audio_bpm,
     score_header,
     wav_to_mp3,
 )
@@ -441,3 +442,27 @@ def test_the_memory_handle_has_no_way_to_load() -> None:
     """A YuE2 load starts only from a song request the render core admitted."""
     public = {n for n in dir(GufoMusicMemory) if not n.startswith("_")}
     assert public == {"running", "unload", "unload_if_running"}
+
+
+def _clicks(bpm: float, seconds: float = 20.0, rate: int = 44100) -> bytes:
+    rng = np.random.default_rng(1)
+    song = (rng.standard_normal(int(rate * seconds)) * 0.01).astype(np.float32)
+    t = np.arange(int(0.05 * rate)) / rate
+    click = (np.sin(2 * np.pi * 1000 * t) * np.exp(-t * 60)).astype(np.float32)
+    for beat in np.arange(0, seconds, 60 / bpm):
+        at = int(beat * rate)
+        song[at : at + len(click)] += click[: len(song) - at]
+    out = io.BytesIO()
+    sf.write(out, song, rate, format="MP3")
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("bpm", [45, 88, 120, 150, 172, 190])
+def test_the_audio_beat_reads_within_two_bpm(bpm: int) -> None:
+    played = audio_bpm(_clicks(bpm), RANGE)
+    assert played is not None and abs(played - bpm) <= 2
+
+
+def test_audio_too_short_or_unreadable_has_no_beat() -> None:
+    assert audio_bpm(_clicks(120, seconds=2.0), RANGE) is None
+    assert audio_bpm(b"not audio", RANGE) is None

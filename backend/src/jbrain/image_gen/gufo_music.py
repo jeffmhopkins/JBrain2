@@ -113,6 +113,49 @@ def wav_to_mp3(wav: bytes) -> tuple[bytes, float]:
     return out.getvalue(), round(len(data) / rate, 2)
 
 
+def audio_bpm(audio: bytes, bpm_range: tuple[int, int]) -> float | None:
+    """The beat the audio itself keeps, for the probe's check of a score's `Q:` against it
+    (plan Y1: the stored tempo must match what plays). An onset envelope (the rise in energy
+    frame to frame) autocorrelated over the lags `bpm_range` allows. Coarse by design, within
+    a few BPM, and blind to whether a half or double tempo is the one a listener taps: the
+    probe reports both numbers for a person to judge. None when the audio can't be read or is
+    too short to hold four beats."""
+    try:
+        data, rate = sf.read(io.BytesIO(audio), dtype="float32", always_2d=True)
+    except (sf.LibsndfileError, RuntimeError):
+        return None
+    hop = 512
+    mono = data.mean(axis=1)
+    frames = len(mono) // hop
+    low, high = bpm_range
+    frame_rate = rate / hop
+    max_lag = int(frame_rate * 60 / low)
+    if rate <= 0 or frames < 4 * max_lag:
+        return None
+    energy = np.square(mono[: frames * hop]).reshape(frames, hop).sum(axis=1)
+    onset = np.maximum(np.diff(np.log1p(energy * 1000.0)), 0.0)
+    onset -= onset.mean()
+    corr = np.correlate(onset, onset, mode="full")[len(onset) - 1 :]
+    min_lag = max(1, int(frame_rate * 60 / high))
+    # A beat rarely falls on a whole number of frames: its peak spreads over the two lags
+    # around it, so each lag is read with its neighbours.
+    smooth = np.convolve(corr, np.ones(3), mode="same")
+    window = smooth[min_lag : max_lag + 1]
+    best = float(window.max())
+    if best <= 0:
+        return None
+    # Every multiple of the beat's lag correlates as well as the beat: the shortest lag that
+    # comes close to the strongest is the beat, not its half.
+    near = min_lag + int(np.flatnonzero(window >= 0.9 * best)[0])
+    # The true lag between whole frames: the raw peak beside it, read off the parabola
+    # through it and its neighbours.
+    lag = near - 1 + int(np.argmax(corr[near - 1 : near + 2]))
+    before, at, after = corr[lag - 1], corr[lag], corr[lag + 1]
+    bend = before - 2 * at + after
+    offset = 0.5 * (before - after) / bend if bend < 0 else 0.0
+    return round(60 * frame_rate / (lag + offset), 1)
+
+
 class GufoMusicGen:
     """The driver. `client` is the app's shared `httpx.AsyncClient`; `monotonic` and `sleep`
     are seams for the tests."""

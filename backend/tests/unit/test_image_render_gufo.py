@@ -7,9 +7,13 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
+from fastapi import HTTPException
 
+from jbrain.api import debug_image
 from jbrain.image_gen import catalog
 from jbrain.image_gen import render as render_module
 from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted, OnProgress
@@ -27,6 +31,7 @@ from tests.unit.fakes import FakeComfyUiGateway
 YUE2 = "yue2-3b"
 _TOTAL_GB = 121.0
 _FLOOR_GB = 6.0
+PRINCIPAL: Any = SimpleNamespace(kind="debug")
 
 
 class _Memory:
@@ -491,3 +496,58 @@ async def test_a_yue2_restarted_after_the_floor_stop_is_unloaded_by_the_settle(
     with pytest.raises(NoRoomError):
         await svc.render_gufo_music(prompt="p", allow_probe_only=True)
     assert not memory.running and memory.unloads == 2
+
+
+def _request(svc: ImageRenderService) -> Any:
+    return SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(image_render=svc)), state=SimpleNamespace()
+    )
+
+
+async def test_the_probe_is_the_one_way_to_render_yue2_and_reports_the_song(
+    tmp_path: Path,
+) -> None:
+    svc, _, gufo, _ = _service(tmp_path)
+    body = debug_image.MusicProbeRequest(
+        model=YUE2, prompt="warm piano pop", lyrics="[Verse]\nla", seed=5, include_audio=True
+    )
+    out = await debug_image.music_probe(body, _request(svc), PRINCIPAL)
+
+    assert gufo.last is not None and gufo.last.max_duration_s is None
+    assert (out.model, out.duration_s, out.seed, out.finish) == (YUE2, 42.0, 5, "complete")
+    # From the score's header, not the request: what the song was written in.
+    assert (out.bpm, out.keyscale, out.score_metre) == (88, "D minor", "4")
+    assert out.score == gufo.score and out.phase_seconds and out.audio_base64
+    yue2 = catalog.get(YUE2)
+    assert yue2 is not None
+    assert out.need_gb == round(yue2.coload_gb + yue2.coload_gb_per_min * 6, 1)
+
+
+async def test_the_probe_passes_a_length_and_a_score_through(tmp_path: Path) -> None:
+    svc, _, gufo, _ = _service(tmp_path)
+    body = debug_image.MusicProbeRequest(model=YUE2, duration_s=90, score="X:1\nK:C\nCDEF|\n")
+    await debug_image.music_probe(body, _request(svc), PRINCIPAL)
+    assert gufo.last is not None
+    assert gufo.last.max_duration_s == 90.0 and gufo.last.score.startswith("X:1")
+
+
+async def test_the_probe_maps_yue2s_refusals(tmp_path: Path) -> None:
+    svc, _, gufo, _ = _service(tmp_path)
+    bad = debug_image.MusicProbeRequest(model=YUE2, language="ja")
+    with pytest.raises(HTTPException) as exc:
+        await debug_image.music_probe(bad, _request(svc), PRINCIPAL)
+    assert exc.value.status_code == 400
+    gufo.fail = ImageGenError("out of memory")
+    with pytest.raises(HTTPException) as exc:
+        await debug_image.music_probe(
+            debug_image.MusicProbeRequest(model=YUE2), _request(svc), PRINCIPAL
+        )
+    assert exc.value.status_code == 502
+
+
+async def test_the_music_api_still_refuses_yue2(tmp_path: Path) -> None:
+    """Until Y2 nothing but the probe renders it: the ACE path never takes its id."""
+    svc, _, gufo, _ = _service(tmp_path)
+    with pytest.raises(RenderValidationError):
+        await svc.render_music(prompt="p", duration_s=30.0, model=YUE2)
+    assert gufo.calls == 0

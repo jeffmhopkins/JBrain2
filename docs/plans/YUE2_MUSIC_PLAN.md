@@ -1,8 +1,8 @@
 # YuE2 on Gufo: a third, switchable music model beside ACE-Step
 
-> **Status:** Scheduled · **Last verified:** 2026-12-18 · **Waves:** Y0◻️ Y1◻️ Y2◻️ Y3◻️ Y4◻️
+> **Status:** In progress · **Last verified:** 2026-12-18 · **Waves:** Y0✅ Y1◻️ Y2◻️ Y3◻️ Y4◻️
 
-**Built so far (Y0, in progress):** the catalog entry (`yue2-3b`, opt-in and probe-only, a
+**Built (Y0, done):** the catalog entry (`yue2-3b`, opt-in and probe-only, a
 `gufo` backend with no workflow, pinned revisions) and the weight sync's nested folders, revision
 markers, recursive prune of `gufo/`, and Update keeping installed opt-in models; and the
 per-entry install: an opt-in model's own Download and Remove on its Settings row (and the debug
@@ -15,8 +15,11 @@ polls, downloads the WAV and its ABC score, and encodes the MP3; the ABC header 
 `GufoMusicMemory`, llama-swap's running list and unload with no load path) and
 `ImageRenderService.render_gufo_music`, whose backend switch frees a warm ComfyUI model before
 a song and unloads a warm YuE2 before an image, routes Stop and the floor watchdog to the song's
-own job, and stops and unloads a song before Settings' free and an opt-in Remove. Next: the
-debug probe (nothing outside it renders YuE2 until Y2).
+own job, and stops and unloads a song before Settings' free and an opt-in Remove. And the debug
+probe: `POST /api/debug/image/music-probe/start` with `model=yue2-3b`, the only caller that may
+render it, reports the real length, the score and its header, the audio's own beat
+(`audio_bpm`, the onset check), Gufo's phase timings and telemetry. Next: Y1, measuring it on
+the box (Ops → Update, then Download on YuE2's row, then the probe).
 
 The owner asked on 2026-12-18 to look into running YuE2 through
 [Gufo](https://gufo.blog/docs/0.43.0/models/yue2) "vs ace". The research reply found that YuE2
