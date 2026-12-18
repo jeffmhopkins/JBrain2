@@ -1005,7 +1005,7 @@ describe("OpsScreen engine", () => {
     );
   }
 
-  it("names the serving engine on its tile, and its page is a status, not a switch", async () => {
+  it("names the serving engine on its tile and on its page", async () => {
     resetEngineStore();
     serveEngine(
       engineState({ desired: "flash-next", effective: "flash-next", running: ["flash-next"] }),

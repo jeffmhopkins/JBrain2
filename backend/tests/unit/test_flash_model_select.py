@@ -451,6 +451,26 @@ def test_the_engine_read_lists_the_flash_models_and_refuses_an_uninstalled_one(
     assert resp.status_code == 409 and "not installed" in resp.json()["detail"]
 
 
+def test_the_engine_read_prices_every_gufo_pool_and_kv_type(owner_box: tuple[Any, Any]) -> None:
+    client, _app = owner_box
+    body = client.get("/api/settings/llm/engine").json()
+    (gufo,) = body["gufo_models"]
+    assert gufo["id"] == local_catalog.GUFO_QWEN4_ID and gufo["installed"] is False
+    assert gufo["pool_choices"] == [1048576, 1572864, 2097152]
+    assert gufo["kv_type"] == gufo["default_kv_type"] == "q8_0"
+    assert sorted(gufo["kv_types"]) == ["f16", "q8_0"]
+    choices = {(c["pool_cells"], c["kv_type"]): c["load_gb"] for c in gufo["load_choices"]}
+    assert len(choices) == 6
+    # The served shape's figure is the one load_gb reports, and f16 costs more at every size.
+    assert choices[(gufo["pool_cells"], "q8_0")] == gufo["load_gb"]
+    for cells in gufo["pool_choices"]:
+        assert choices[(cells, "f16")] > choices[(cells, "q8_0")]
+    # A fixed-type Pooled model prices each pool once, with no type.
+    fn = next(m for m in body["flash_models"] if m["id"] == FN)
+    assert fn["kv_types"] == [] and fn["kv_type"] is None
+    assert [c["kv_type"] for c in fn["load_choices"]] == [None] * len(fn["pool_choices"])
+
+
 def test_an_uninstalled_selection_routes_where_the_config_points(tmp_path: Path) -> None:
     """Qwen4 selected, then uninstalled: the config falls back to Flash-Next, so the remap, the
     Load gate and the roster must too — never route every call to a name nothing serves."""

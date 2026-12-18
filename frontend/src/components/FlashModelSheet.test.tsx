@@ -82,18 +82,18 @@ describe("Pooled engine model switcher", () => {
   it("shows the served model and changes it through the sheet and the confirm", async () => {
     const calls = stub(flashServing());
     render(<LocalEngineSection />);
-    expect(await screen.findByText("Qwen3.8 Flash-Next")).toBeInTheDocument();
-    expect(screen.getByText(/UD-IQ4_XS · 512k pool · 11 slots/)).toBeInTheDocument();
+    // The Engine row names the engine with its model and pool.
+    expect(await screen.findByText("Pooled · Qwen3.8 Flash-Next · 512k")).toBeInTheDocument();
+    expect(screen.getByText(/UD-IQ4_XS · 11 slots/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
     const sheet = await screen.findByRole("dialog");
-    const continueBtn = within(sheet).getByRole("button", { name: "Continue" });
-    // Nothing changed yet: Continue would do nothing, so it is off.
-    expect(continueBtn).toBeDisabled();
+    // Nothing changed yet: Continue would do nothing, so it is off and says so.
+    expect(within(sheet).getByRole("button", { name: "Nothing changed" })).toBeDisabled();
     fireEvent.click(within(sheet).getByRole("radio", { name: /Qwen4 35B-A3B/ }));
-    fireEvent.click(continueBtn);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
 
-    const confirm = await screen.findByRole("region", { name: "Confirm model change" });
+    const confirm = await screen.findByRole("region", { name: "Confirm engine change" });
     expect(within(confirm).getByText("Serve Qwen4 35B-A3B?")).toBeInTheDocument();
     // Each model loads on its own slot count, never Flash-Next's.
     expect(within(confirm).getByText(/loads on its 14 slots/)).toBeInTheDocument();
@@ -114,7 +114,7 @@ describe("Pooled engine model switcher", () => {
     fireEvent.click(within(fnPool).getByRole("button", { name: "1M" }));
     fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
 
-    const confirm = await screen.findByRole("region", { name: "Confirm model change" });
+    const confirm = await screen.findByRole("region", { name: "Confirm engine change" });
     expect(
       within(confirm).getByText("Resize Qwen3.8 Flash-Next's pool to 1M?"),
     ).toBeInTheDocument();
@@ -148,24 +148,26 @@ describe("Pooled engine model switcher", () => {
     const fnPool = within(sheet).getByRole("group", { name: "Qwen3.8 Flash-Next pool" });
     fireEvent.click(within(fnPool).getByRole("button", { name: "1M" }));
     fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
-    const confirm = await screen.findByRole("region", { name: "Confirm model change" });
+    const confirm = await screen.findByRole("region", { name: "Confirm engine change" });
     const resize = within(confirm).getByRole("button", { name: "Resize it" });
     fireEvent.click(resize);
     fireEvent.click(resize);
     expect(await screen.findByText("pool refused")).toBeInTheDocument();
     expect(calls.puts).toHaveLength(1);
-    expect(screen.getByRole("region", { name: "Confirm model change" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Confirm engine change" })).toBeInTheDocument();
   });
 
-  it("saves a pool change quietly while the Pooled engine is off", async () => {
+  it("saves a pool directly while the Pooled engine is off, then arms the switch", async () => {
     const calls = stub(
       engineState({ flash_model: FN.id, flash_models: [FN, Q4] }), // Standard serving
     );
     render(<LocalEngineSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Change" }));
     const sheet = await screen.findByRole("dialog");
+    // The models show once the Pooled engine is picked.
+    expect(within(sheet).queryByRole("group", { name: "Qwen3.8 Flash-Next pool" })).toBeNull();
+    fireEvent.click(within(sheet).getByRole("radio", { name: /^Pooled/ }));
     expect(within(sheet).getByText("selected")).toBeInTheDocument();
-    expect(within(sheet).queryByText("serving")).toBeNull();
     const fnPool = within(sheet).getByRole("group", { name: "Qwen3.8 Flash-Next pool" });
     fireEvent.click(within(fnPool).getByRole("button", { name: "1M" }));
     fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
@@ -173,7 +175,13 @@ describe("Pooled engine model switcher", () => {
       await screen.findByText(/applies when the Pooled engine next starts/),
     ).toBeInTheDocument();
     expect(calls.puts).toHaveLength(1);
-    expect(screen.queryByRole("region", { name: "Confirm model change" })).toBeNull();
+    const confirm = await screen.findByRole("region", { name: "Confirm engine change" });
+    expect(within(confirm).getByText("Switch to Pooled?")).toBeInTheDocument();
+    expect(confirm).toHaveTextContent("Qwen3.8 Flash-Next");
+    fireEvent.click(within(confirm).getByRole("button", { name: "Switch" }));
+    await vi.waitFor(() =>
+      expect(calls.posts).toEqual([{ engine: "flash-next", force: false, model: FN.id }]),
+    );
   });
 
   it("saves the new model's pool only when the change is confirmed", async () => {
@@ -184,7 +192,7 @@ describe("Pooled engine model switcher", () => {
     const q4Pool = within(sheet).getByRole("group", { name: "Qwen4 35B-A3B pool" });
     fireEvent.click(within(q4Pool).getByRole("button", { name: "512k" }));
     fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
-    const confirm = await screen.findByRole("region", { name: "Confirm model change" });
+    const confirm = await screen.findByRole("region", { name: "Confirm engine change" });
     fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
     expect(calls.puts).toEqual([]);
   });
@@ -216,10 +224,21 @@ describe("Pooled engine model switcher", () => {
     expect(screen.getByText("Qwen3.8 Flash-Next → Qwen4 35B-A3B")).toBeInTheDocument();
   });
 
-  it("has no Model row on a server that predates model selection", async () => {
+  it("names the engine alone on a server that predates model selection", async () => {
     stub(flashServing({ flash_models: undefined, flash_model: undefined }));
     render(<LocalEngineSection />);
     expect(await screen.findByText("Pooled serving")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+  });
+
+  it("switches to Pooled without a model on a server that predates model selection", async () => {
+    const calls = stub(engineState()); // Standard serving, no flash_models
+    render(<LocalEngineSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(within(sheet).getByRole("radio", { name: /^Pooled/ }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
+    const confirm = await screen.findByRole("region", { name: "Confirm engine change" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Switch" }));
+    await vi.waitFor(() => expect(calls.posts).toEqual([{ engine: "flash-next", force: false }]));
   });
 });
