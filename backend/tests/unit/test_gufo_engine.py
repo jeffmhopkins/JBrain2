@@ -182,6 +182,18 @@ def test_q8_0_is_the_default_and_an_unknown_saved_type_reads_as_it() -> None:
     assert local_catalog.kv_type(gufo, {gufo.id: "f16"}) == "f16"
 
 
+def test_a_load_prices_a_kv_type_that_is_not_saved() -> None:
+    # The Engine page prices both types at each pool before either is saved.
+    gufo = _gufo()
+    window = gufo.default_window
+    saved = local_catalog.load_footprint_gb(gufo, window)
+    assert local_catalog.load_footprint_gb(gufo, window, kv_type="q8_0") == saved
+    f16 = local_catalog.load_footprint_gb(gufo, window, kv_type="f16")
+    local_catalog.set_kv_type_selection({gufo.id: "f16"})
+    assert local_catalog.load_footprint_gb(gufo, window) == f16 > saved
+    assert local_catalog.load_footprint_gb(gufo, window, kv_type="q8_0") == saved
+
+
 def test_a_fixed_type_entry_keeps_its_one_rate() -> None:
     q8e = local_catalog.get("qwen4-35b-a3b-q8e")
     assert q8e is not None

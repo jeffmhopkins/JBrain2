@@ -1438,14 +1438,15 @@ def kv_gb_per_128k(model: LocalModel, saved: Mapping[str, str] | None = None) ->
     return model.kv_gb_per_128k_by_type[kv_type(model, saved)]
 
 
-def _kv_gb(model: LocalModel, window: int, slots: int) -> float:
+def _kv_gb(model: LocalModel, window: int, slots: int, kv_type: str | None = None) -> float:
     """KV cache (GiB) for `model` held at `window` tokens across `slots` parallel slots.
 
     Linear off the 128k reference. `--swa-full` (`kv_full_history`) gives the sliding-window
     layers a full-size cache instead of a ring, which roughly doubles the term — counted here
     so the load reservation, the eviction budget and the settings meter cannot drift apart.
-    The rate follows the owner's K/V type where the entry has one (`kv_gb_per_128k`)."""
-    rate = kv_gb_per_128k(model)
+    The rate follows the owner's K/V type where the entry has one (`kv_gb_per_128k`), or
+    `kv_type` when a caller prices a type that is not saved (the Engine page's choices)."""
+    rate = kv_gb_per_128k(model, None if kv_type is None else {model.id: kv_type})
     if model.kv_pool is not None:
         # One shared pool: the cells (llama.cpp) or the shared cap (Gufo) are sized once at
         # load, however many slots share them. A pooled model's "window" is its saved pool size
@@ -1534,7 +1535,11 @@ def _vision_resident_gb(model: LocalModel) -> float:
 
 
 def load_footprint_gb(
-    model: LocalModel, window: int | None = None, *, slots: int | None = None
+    model: LocalModel,
+    window: int | None = None,
+    *,
+    slots: int | None = None,
+    kv_type: str | None = None,
 ) -> float:
     """Device memory to have free before loading `model`, in GiB.
 
@@ -1558,13 +1563,16 @@ def load_footprint_gb(
     1.8x light, on the one code path whose stated job is refusing a load rather than freezing
     the host. KV is linear in the window, so any override at all moves this number.
 
+    `kv_type` prices a K/V cache type other than the saved one, for an entry that offers a
+    choice; None prices the type it is served with.
+
     Kept distinct from `footprint_gb` because the two answer different questions, but note the
     difference is now much smaller than the old code assumed — and pointed the other way."""
     served_window = model.default_window if window is None else window
     n_slots = _slots_or_default(model, slots)
     total = (
         resident_weights_gb(model, None)
-        + _kv_gb(model, served_window, n_slots)
+        + _kv_gb(model, served_window, n_slots, kv_type)
         + _runtime_overhead_gb(model)
     )
     if model.mmproj_include and model.engine != engines.GUFO:
