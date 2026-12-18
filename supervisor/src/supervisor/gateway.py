@@ -38,6 +38,9 @@ UPDATER_LABEL = "jbrain.updater"
 # Export/import one-shots share the updater's detached-container pattern but
 # carry their kind as the label value so each has its own status lookup.
 ONESHOT_LABEL = "jbrain.oneshot"
+# What a one-shot of a shared kind was started for, so a status reader can tell its
+# own run from another (an opt-in model's row from the whole-set image download).
+TARGET_LABEL = "jbrain.oneshot.target"
 # The most of a failed healthcheck's output kept: enough for a traceback's last lines.
 HEALTH_LOG_CAP = 600
 UPDATER_IMAGE = "docker:cli"
@@ -66,6 +69,23 @@ IMAGE_PROVISION_COMMAND = (
     "sh src/deploy/image-models-sync.sh"
     "; exec docker compose --profile comfyui up -d --force-recreate comfyui"
 )
+
+
+# One opt-in model installed or removed by id (YUE2_MUSIC_PLAN Y0), the per-model
+# Download and Remove in Settings. No ComfyUI recreate: an opt-in model is not
+# ComfyUI's. The ids are shape-checked at the HTTP layer and shell-quoted here, and the
+# sync ignores an id its catalog does not know and refuses to remove a recommended one.
+def image_models_target(ids: list[str] | None, *, remove: bool) -> str:
+    """The image-provision run's target label: empty for the whole set."""
+    if not ids:
+        return ""
+    return ("remove " if remove else "download ") + " ".join(ids)
+
+
+def image_models_command(ids: list[str], *, remove: bool) -> str:
+    quoted = " ".join(shlex.quote(i) for i in ids)
+    flag = "--remove " if remove else ""
+    return f"exec sh src/deploy/image-models-sync.sh {flag}{quoted}"
 
 
 # Rebuild ONE service: `docker compose build <svc>` then `up -d <svc>` — a targeted
@@ -403,6 +423,7 @@ class UpdateStatus:
     state: str  # 'none' | 'running' | 'exited'
     exit_code: int | None
     log_tail: str
+    target: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -450,7 +471,9 @@ class DockerGateway(Protocol):
 
     def start_provision(self) -> str: ...
 
-    def start_image_provision(self) -> str: ...
+    def start_image_provision(
+        self, ids: list[str] | None = None, *, remove: bool = False
+    ) -> str: ...
 
     def start_rebuild(self, service: str) -> str: ...
 
@@ -606,12 +629,19 @@ class ComposeDockerGateway:
             "jbrain-provision", {ONESHOT_LABEL: "provision"}, PROVISION_COMMAND
         )
 
-    def start_image_provision(self) -> str:
-        return self._run_oneshot(
-            "jbrain-image-provision",
-            {ONESHOT_LABEL: "image-provision"},
-            IMAGE_PROVISION_COMMAND,
+    def start_image_provision(
+        self, ids: list[str] | None = None, *, remove: bool = False
+    ) -> str:
+        # One one-shot kind for the whole set and for one model, so the Settings status
+        # poll and the one-shot guard cover both.
+        command = (
+            image_models_command(ids, remove=remove) if ids else IMAGE_PROVISION_COMMAND
         )
+        labels = {
+            ONESHOT_LABEL: "image-provision",
+            TARGET_LABEL: image_models_target(ids, remove=remove),
+        }
+        return self._run_oneshot("jbrain-image-provision", labels, command)
 
     def start_rebuild(self, service: str) -> str:
         return self._run_oneshot(
@@ -958,10 +988,12 @@ class ComposeDockerGateway:
         state = (container.attrs or {}).get("State", {})
         running = bool(state.get("Running"))
         raw: bytes = container.logs(tail=tail)
+        labels = (container.attrs or {}).get("Config", {}).get("Labels") or {}
         return UpdateStatus(
             state="running" if running else "exited",
             exit_code=None if running else state.get("ExitCode"),
             log_tail=raw.decode("utf-8", errors="replace"),
+            target=labels.get(TARGET_LABEL),
         )
 
     def _latest(self, label: str) -> Container | None:

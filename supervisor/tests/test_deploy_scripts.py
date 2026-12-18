@@ -713,7 +713,12 @@ def _sync_payload(root: Path) -> str:
 
 
 def _run_sync(
-    root: Path, full: object, selected: object, *, auto: bool = False
+    root: Path,
+    full: object,
+    selected: object,
+    *,
+    auto: bool = False,
+    remove: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     env = {
         **os.environ,
@@ -722,6 +727,7 @@ def _run_sync(
         "MANAGED": "diffusion_models text_encoders vae loras checkpoints gufo",
         "NESTED": "gufo",
         "AUTO": "1" if auto else "0",
+        "REMOVE": "1" if remove else "0",
         # Offline, so a sync that decides to download fails at once, never reaching out.
         "PIP_NO_INDEX": "1",
         "HF_HUB_OFFLINE": "1",
@@ -969,6 +975,94 @@ def test_image_models_sync_places_a_pinned_download_and_marks_each_folder(
 
     second = run()
     assert second.returncode == 0 and "all weights present" in second.stdout
+
+
+def test_image_models_sync_removes_an_opt_in_model_whole_and_nothing_else(
+    tmp_path: Path,
+) -> None:
+    _install_yue2(tmp_path)
+    (tmp_path / "vae").mkdir()
+    (tmp_path / "vae" / "flux2-vae.safetensors").write_bytes(b"w")
+
+    result = _run_sync(tmp_path, [_KLEIN, _yue2()], [_yue2()], remove=True)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (tmp_path / "gufo/YuE2-3B").exists()
+    assert (tmp_path / "vae" / "flux2-vae.safetensors").exists()
+
+
+def test_image_models_sync_never_removes_a_recommended_model(tmp_path: Path) -> None:
+    (tmp_path / "vae").mkdir()
+    weight = tmp_path / "vae" / "flux2-vae.safetensors"
+    weight.write_bytes(b"w")
+    klein = {**_KLEIN, "recommended": True}
+
+    result = _run_sync(tmp_path, [klein], [klein], remove=True)
+
+    assert result.returncode == 1 and weight.exists()
+
+
+def test_image_models_sync_never_removes_a_flat_model(tmp_path: Path) -> None:
+    """A flat ComfyUI file may be shared, so Remove takes nested models only."""
+    (tmp_path / "vae").mkdir()
+    weight = tmp_path / "vae" / "flux2-vae.safetensors"
+    weight.write_bytes(b"w")
+
+    result = _run_sync(tmp_path, [_KLEIN], [_KLEIN], remove=True)
+
+    assert result.returncode == 1 and weight.exists()
+    assert "not a nested model" in result.stdout
+
+
+@pytest.mark.parametrize("folder", ["..", ".", ""])
+def test_image_models_sync_never_removes_outside_a_model_folder(
+    tmp_path: Path, folder: str
+) -> None:
+    """A catalog slip (`gufo/..`) must not take the whole models dir with it."""
+    _install_yue2(tmp_path)
+    bad = _yue2()
+    bad["files"] = [{**bad["files"][0], "dest_subdir": f"gufo/{folder}"}]  # type: ignore[index]
+
+    result = _run_sync(tmp_path, [bad], [bad], remove=True)
+
+    assert result.returncode == 1
+    assert (tmp_path / "gufo/YuE2-3B").exists()
+
+
+def test_image_models_sync_never_removes_through_a_linked_folder(
+    tmp_path: Path,
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "YuE2-3B").mkdir(parents=True)
+    (tmp_path / "gufo").symlink_to(elsewhere)
+
+    result = _run_sync(tmp_path, [_yue2()], [_yue2()], remove=True)
+
+    assert result.returncode == 1
+    assert (elsewhere / "YuE2-3B").exists()
+
+
+def test_image_models_sync_remove_with_no_ids_stops_before_docker(
+    tmp_path: Path,
+) -> None:
+    """A bare --remove must never fall through to the whole-set sync."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    docker = bin_dir / "docker"
+    docker.write_text("#!/bin/sh\necho DOCKER-RAN\nexit 1\n")
+    docker.chmod(0o755)
+    result = subprocess.run(
+        ["sh", str(DEPLOY / "image-models-sync.sh"), "--remove"],
+        cwd=tmp_path,
+        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert "--remove needs model ids" in result.stdout
+    assert "DOCKER-RAN" not in result.stdout + result.stderr
 
 
 def test_image_models_sync_runs_after_the_engine_is_back_and_is_bounded() -> None:
