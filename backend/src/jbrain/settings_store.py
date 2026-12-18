@@ -23,7 +23,7 @@ from jbrain.agent.compact_override import CompactOverride
 from jbrain.coder import netmode
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import local_catalog
-from jbrain.llm.engine import Engine
+from jbrain.llm.engine import FLASH_NEXT, GUFO, Engine
 from jbrain.llm.engine import invalidate_cached as invalidate_engine_cache
 from jbrain.llm.engine import parse as parse_engine
 from jbrain.llm.engine_effort import ALL_LEVELS as ENGINE_EFFORT_LEVELS
@@ -172,6 +172,11 @@ LLM_LOCAL_ENGINE_EFFECTIVE_KEY = "llm_local_engine_effective"
 # re-stamps its config from this right before every load) and put back by its rollback when the
 # smoke test fails. Absent reads as Flash-Next.
 LLM_LOCAL_FLASH_MODEL_KEY = "llm_local_flash_model"
+
+# Which model the Gufo engine serves (GUFO_ENGINE_PLAN G7): a catalog id among its entries,
+# written and put back by the switch exactly as the Pooled engine's. Absent reads as its first
+# entry (Qwen4 with the Q8 engram).
+LLM_LOCAL_GUFO_MODEL_KEY = "llm_local_gufo_model"
 
 # When the effective engine last changed and, if it is not the desired one, why — written
 # with every effective write (the switch, deploy/local-engine.sh via the CLI's --reason):
@@ -1988,6 +1993,7 @@ class SqlSettingsStore:
         caches, the settings routes, the switch — then also routes by the model that engine
         serves, and the two facts can never be read apart."""
         local_catalog.set_flash_selection(await self.llm_local_flash_model(ctx))
+        local_catalog.set_gufo_selection(await self.llm_local_gufo_model(ctx))
         # The K/V types price the pool, so every reader that routes by the engine prices by
         # the same types (`local_catalog.set_kv_type_selection`).
         local_catalog.set_kv_type_selection(await self.llm_local_kv_types(ctx))
@@ -2029,6 +2035,40 @@ class SqlSettingsStore:
         local_catalog.set_flash_selection(model.id)
         invalidate_engine_cache()
         return model.id
+
+    async def llm_local_gufo_model(self, ctx: SessionContext) -> str:
+        """The catalog id the Gufo engine serves; an absent or unknown value reads as its first
+        entry."""
+        raw = await self.get(ctx, LLM_LOCAL_GUFO_MODEL_KEY, None)
+        model = local_catalog.gufo_model(raw if isinstance(raw, str) else "")
+        return model.id if model is not None else ""
+
+    async def set_llm_local_gufo_model(self, ctx: SessionContext, model_id: str) -> str:
+        model = local_catalog.gufo_model(model_id)
+        if model is None or model.id != model_id:
+            raise ValueError(f"{model_id!r} is not a Gufo-engine model")
+        await self.upsert(ctx, LLM_LOCAL_GUFO_MODEL_KEY, model.id)
+        local_catalog.set_gufo_selection(model.id)
+        invalidate_engine_cache()
+        return model.id
+
+    async def llm_local_engine_model(self, ctx: SessionContext, engine: Engine) -> str | None:
+        """The selected model of a sole-model engine (`llm_local_flash_model`,
+        `llm_local_gufo_model`); None for the standard gateway, which serves a roster."""
+        if engine == GUFO:
+            return await self.llm_local_gufo_model(ctx)
+        if engine == FLASH_NEXT:
+            return await self.llm_local_flash_model(ctx)
+        return None
+
+    async def set_llm_local_engine_model(
+        self, ctx: SessionContext, engine: Engine, model_id: str
+    ) -> str:
+        if engine == GUFO:
+            return await self.set_llm_local_gufo_model(ctx, model_id)
+        if engine == FLASH_NEXT:
+            return await self.set_llm_local_flash_model(ctx, model_id)
+        raise ValueError(f"the {engine} engine serves a roster, not one model")
 
     async def llm_local_engine_effective_meta(self, ctx: SessionContext) -> dict[str, Any]:
         """`{"since": iso | None, "reason": str | None}` for the effective engine."""

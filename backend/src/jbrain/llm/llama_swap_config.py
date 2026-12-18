@@ -108,23 +108,47 @@ def _base_of(m: Mapping[str, object]) -> local_catalog.LocalModel | None:
     return local_catalog.get(str(base_id)) if base_id else None
 
 
-def _required_files(m: Mapping[str, object]) -> list[tuple[str, str, int]]:
-    """Every (folder id, glob, external shard count) that must resolve for `m` to serve.
+def _gufo_files(m: Mapping[str, object]) -> dict[str, tuple[str, str, int]]:
+    """A Gufo entry's served files by role — `model` (shard 1, whose folder holds the rest of
+    the split set), `ngram` (an `--ngram-table`), `mtp` (`--mtp-model`), `mmproj` — each as
+    (folder id, glob, external shard count).
 
-    An entry with a `weights_from` base (GUFO_ENGINE_PLAN §2) holds, in its own folder, a link
-    to the base's first shard and its own remaining shard, which together are the complete split
-    set; its engram table is read from the base's folder."""
+    Three layouts (GUFO_ENGINE_PLAN §2, G7): a standalone entry holds every file itself; a
+    `weights_from` entry holds a link to its base's shard 1 beside its own remaining shard and
+    reads the base's engram file; an overlay (`ngram_table_include`) holds only its engram table
+    and serves every other file from the base's folder, as is."""
     model_id = str(m["id"])
     base = _base_of(m)
-    if base is None:
-        out = [(model_id, str(m["gguf_include"]), _external_shards(m))]
-        if m.get("ple_include"):
-            out.append((model_id, str(m["ple_include"]), _external_shards(m)))
-    else:
+    out: dict[str, tuple[str, str, int]] = {}
+    if base is not None and m.get("ngram_table_include"):
+        out["model"] = (base.id, base.gguf_include, 0)
+        out["ngram"] = (model_id, str(m["ngram_table_include"]), 0)
+        home = base.id
+    elif base is not None:
         # The link is named like the base's shard 1, and this entry's own shard completes it.
-        out = [(model_id, base.gguf_include, 1), (model_id, str(m["gguf_include"]), 0)]
+        out["model"] = (model_id, base.gguf_include, 1)
+        out["own"] = (model_id, str(m["gguf_include"]), 0)
         if base.ple_include:
-            out.append((base.id, base.ple_include, 0))
+            out["ngram"] = (base.id, base.ple_include, 0)
+        home = model_id
+    else:
+        out["model"] = (model_id, str(m["gguf_include"]), _external_shards(m))
+        home = model_id
+    if m.get("mtp_include"):
+        out["mtp"] = (home, str(m["mtp_include"]), 0)
+    if m.get("mmproj_include"):
+        out["mmproj"] = (home, str(m["mmproj_include"]), 0)
+    return out
+
+
+def _required_files(m: Mapping[str, object]) -> list[tuple[str, str, int]]:
+    """Every (folder id, glob, external shard count) that must resolve for `m` to serve."""
+    if m.get("engine") == engines.GUFO:
+        return list(_gufo_files(m).values())
+    model_id = str(m["id"])
+    out = [(model_id, str(m["gguf_include"]), _external_shards(m))]
+    if m.get("ple_include"):
+        out.append((model_id, str(m["ple_include"]), _external_shards(m)))
     if m.get("mmproj_include"):
         out.append((model_id, str(m["mmproj_include"]), 0))
     return out
@@ -323,6 +347,13 @@ def _flash_roster(
     return [m for m in models if served is not None and m.get("id") == served.id][:1]
 
 
+def _gufo_roster(models: Sequence[Mapping[str, object]]) -> list[Mapping[str, object]]:
+    # The same decision the remap makes (`served_gufo_model`): this process's selection when
+    # installed, else the first installed Gufo entry.
+    served = local_catalog.served_gufo_model(None, {str(m.get("id")) for m in models})
+    return [m for m in models if served is not None and m.get("id") == served.id][:1]
+
+
 def render(
     models: Sequence[Mapping[str, object]],
     root: str,
@@ -371,7 +402,7 @@ def render(
         models = _flash_roster(models, flash_model)
     if engine == engines.GUFO:
         return _render_gufo(
-            models[:1],
+            _gufo_roster(models),
             root,
             windows=windows or {},
             slots=slots or {},
@@ -746,10 +777,10 @@ def _render_gufo(
     for i, m in enumerate(models):
         port = UPSTREAM_PORT_BASE + i
         model_id = str(m["id"])
-        base = _base_of(m)
-        required = _required_files(m)
-        paths = [resolve_weight(root, f, p, external_shards=e) for f, p, e in required]
-        shard_one = f"/models/{model_id}/{paths[0]}"
+        files = {
+            role: f"/models/{folder}/{resolve_weight(root, folder, glob_, external_shards=ext)}"
+            for role, (folder, glob_, ext) in _gufo_files(m).items()
+        }
         pool = slot_roles.pool_shape(m, windows.get(model_id), slots.get(model_id))
         context = int(cast(int, m["context_window"]))
         cells, sessions = pool if pool is not None else (context, 1)
@@ -767,10 +798,9 @@ def _render_gufo(
         # images; G1's probe serves at 128 MiB, so the engine does too.
         cmd = ["gufo", "serve", "--host", "127.0.0.1", "--port", str(port)]
         cmd += ["--max-request-bytes", str(_GUFO_MAX_REQUEST_BYTES), "llm"]
-        cmd += ["--model", shard_one]
-        if base is not None and base.ple_include:
-            engram = paths[[f for f, _, _ in required].index(base.id)]
-            cmd += ["--ngram-table", f"/models/{base.id}/{engram}"]
+        cmd += ["--model", files["model"]]
+        if "ngram" in files:
+            cmd += ["--ngram-table", files["ngram"]]
         cmd += [
             "--served-model-name",
             str(m["served_model"]),
@@ -781,9 +811,15 @@ def _render_gufo(
         ]
         if native and context > native:
             cmd.append("--enable-yarn")
-        cmd += ["--shared-state-tokens", str(cells), "--kv-type", _gufo_kv_type(m, kv_types)]
-        if m.get("mmproj_include"):
-            cmd += ["--mmproj", f"/models/{model_id}/{paths[-1]}"]
+        cmd += ["--shared-state-tokens", str(cells)]
+        # Only an entry with a K/V type choice takes the flag: patch 0004 declares it for Qwen4
+        # alone, and Flash-Next's cache is F16 (Gufo's default).
+        if m.get("kv_gb_per_128k_by_type"):
+            cmd += ["--kv-type", _gufo_kv_type(m, kv_types)]
+        if "mtp" in files:
+            cmd += ["--mtp-model", files["mtp"]]
+        if "mmproj" in files:
+            cmd += ["--mmproj", files["mmproj"]]
         cache_ram = float(cast(float, m.get("cache_ram_gb") or 0.0))
         # The RAM prefix cache only. Gufo's disk tier would persist every cached prompt,
         # firewalled-domain and knowledge-base chats included, past the rule
@@ -1095,6 +1131,7 @@ def _saved_overrides() -> tuple[
                 # otherwise put Flash-Next back under a box serving Qwen4. And the K/V types,
                 # which Gufo's command carries (`--kv-type`).
                 local_catalog.set_flash_selection(await store.llm_local_flash_model(SYSTEM_CTX))
+                local_catalog.set_gufo_selection(await store.llm_local_gufo_model(SYSTEM_CTX))
                 local_catalog.set_kv_type_selection(await store.llm_local_kv_types(SYSTEM_CTX))
                 return (
                     await store.llm_local_context_windows(SYSTEM_CTX),

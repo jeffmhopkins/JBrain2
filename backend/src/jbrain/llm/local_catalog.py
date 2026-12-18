@@ -551,6 +551,25 @@ class LocalModel:
     # The GGUF's own trained-context key, where the engine (Gufo) refuses a longer context
     # without YaRN. 0 = the engine needs no such flag.
     gguf_context_length: int = 0
+    # A Gufo MTP head shipped as its own file (`--mtp-model`), downloaded with the entry and
+    # resolved by this glob in its folder (or its `weights_from` base's, when it has none of
+    # its own). Empty = the head is inside the weights, or there is none.
+    mtp_include: str = ""
+    # The file in this entry's own folder that Gufo reads the n-gram (engram) table from on
+    # every token: its page cache is the working set, so every page-cache drop keeps it while
+    # the entry serves. Empty when the table is read from elsewhere (the base's engram).
+    engram_include: str = ""
+    # An engram table this entry downloads into its own folder and serves through Gufo's
+    # `--ngram-table` in place of the table inside its `weights_from` base's shards. Set (an
+    # "overlay"), the entry downloads only this file; its `gguf_include`, `mtp_include` and
+    # `mmproj_include` are the base's and resolve in the base's folder.
+    ngram_table_include: str = ""
+
+    @property
+    def is_overlay(self) -> bool:
+        """Downloads only an engram table and serves every other file from its base's folder
+        (`ngram_table_include`)."""
+        return bool(self.ngram_table_include and self.weights_from)
 
     @property
     def quant_label(self) -> str:
@@ -1058,6 +1077,123 @@ CATALOG = CATALOG + (
     ),
 )
 
+# Qwen4 at Q8 on Gufo (GUFO_ENGINE_PLAN G7, owner 2026-12-18; §2's "Q8-weights sibling"):
+# Unsloth's UD-Q8_K_XL, the second build Gufo's lock pins. Standalone: shard 2 is its own Q8_0
+# n-gram table, read from the file, so no `--ngram-table` and no base. Gufo measured about half
+# Q4's decode on gfx1151. Its attention shape is Qwen4's, so patch 0004's q8_0 cache serves it.
+# GiB on disk: shard 1 40.53 GB + shard 2 21.76 GB + the 0.90 GB BF16 projector = 63.19 GB.
+_GUFO_QWEN4_Q8_SIZE_GB = 58.85
+# Shard 2 (the Q8_0 table, 20.27 GiB) is read from the file, so ~38.6 GiB stays resident.
+_GUFO_QWEN4_Q8_FILE_BACKED_GB = 20.27
+GUFO_QWEN4_Q8_ID = "qwen4-35b-a3b-q8-gufo"
+_GUFO_QWEN4 = CATALOG[-1]
+CATALOG = CATALOG + (
+    dataclasses.replace(
+        _GUFO_QWEN4,
+        id=GUFO_QWEN4_Q8_ID,
+        label="Qwen4 35B-A3B · Q8 · vision + reasoning (Gufo engine)",
+        served_model=GUFO_QWEN4_Q8_ID,
+        gguf_include="*UD-Q8_K_XL*.gguf",
+        quant="UD-Q8_K_XL",
+        variant="",
+        size_gb=_GUFO_QWEN4_Q8_SIZE_GB,
+        note="Qwen4 35B-A3B at Q8 (UD-Q8_K_XL) on Gufo: the same pool, sessions and q8_0 K/V as "
+        "the Q4 build, about half its decode speed and ~15 GiB more memory. ~59 GiB to "
+        "download. Images, no video.",
+        weights_from="",
+        own_size_gb=0.0,
+        file_backed_gb=_GUFO_QWEN4_Q8_FILE_BACKED_GB,
+        engram_include="*UD-Q8_K_XL*-00002-of-00002.gguf",
+    ),
+)
+
+# Qwen3.8 Flash-Next on Gufo (GUFO_ENGINE_PLAN G7, owner 2026-12-18). Gufo serves only Unsloth's
+# UD-Q4_K_XL at the revision its lock pins (`gufo:src/models/qwen38_flash_next`), not the
+# UD-IQ4_XS the Pooled engine serves, so it is a download of its own. There is no Q8 build to
+# offer: Unsloth ships no UD-Q8_K_XL, and the plain Q8_0 holds ~125 GiB beside its table, past
+# the ~108 GiB the GPU can map. The "Q8" choice is the Q8_0 engram table instead (below).
+_FLASH_NEXT_GUFO_REVISION = "d96201194f103c906994f283f504209dc8d2a10c"
+# Gufo's published figure, F16 with MTP: about 27.5 KiB a token (`gufo:docs/models/
+# qwen3.8-flash-next.md` "Long context"). F16 only: patch 0004 refuses q8_0 on this shape.
+_GUFO_FLASH_NEXT_KV_GB_PER_128K = round(27.5 * _KV_REFERENCE_TOKENS / 1024**2, 3)
+# DERIVED like Qwen4's (§3): eleven sessions' fixed state, Gated DeltaNet's recurrent state
+# included, and Gufo's deferred scratch. G7's box probe replaces it.
+_GUFO_FLASH_NEXT_RUNTIME_OVERHEAD_GB = 4.0
+# A quarter of Qwen4's: the weights leave little room, and the box probe shows what a smaller
+# cache costs in reuse.
+_GUFO_FLASH_NEXT_CACHE_RAM_GB = 4.0
+# GiB on disk: four shards (111.33 GB), the shared Q8_0 MTP head (2.79 GB) and the BF16
+# projector (0.91 GB) = 115.03 GB.
+_GUFO_FLASH_NEXT_SIZE_GB = 107.13
+# Shard 4 is the IQ4_NL engram table alone (26.82 GiB, byte-identical to the Pooled build's
+# shard 4), read from the file: ~80.3 GiB stays resident.
+_GUFO_FLASH_NEXT_FILE_BACKED_GB = 26.82
+GUFO_FLASH_NEXT_ID = "qwen3.8-flash-next-gufo"
+_FLASH_NEXT = next(m for m in CATALOG if m.id == "qwen3.8-flash-next")
+_GUFO_FLASH_NEXT = dataclasses.replace(
+    _GUFO_QWEN4,
+    id=GUFO_FLASH_NEXT_ID,
+    label="Qwen3.8 Flash-Next · vision + reasoning (Gufo engine)",
+    served_model=GUFO_FLASH_NEXT_ID,
+    sampling=_FLASH_NEXT.sampling,
+    sampling_thinking=_FLASH_NEXT.sampling_thinking,
+    hf_repo="unsloth/Qwen3.8-Flash-Next-GGUF",
+    hf_revision=_FLASH_NEXT_GUFO_REVISION,
+    gguf_include="*UD-Q4_K_XL*.gguf",
+    mtp_include="MTP/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf",
+    engram_include="*UD-Q4_K_XL*-00004-of-00004.gguf",
+    quant="UD-Q4_K_XL",
+    variant="",
+    size_gb=_GUFO_FLASH_NEXT_SIZE_GB,
+    note="Qwen3.8 Flash-Next (UD-Q4_K_XL) on Gufo, with MTP: a 262k context over a shared "
+    "pool of 256k to 512k at F16 K/V, since its weights hold ~80 GiB. No room for image or "
+    "music beside it. ~107 GiB to download. Images, no video.",
+    # Gufo's levels (low / high / xhigh, and off); Flash-Next thinks at xhigh when told nothing.
+    thinking_effort_map=dict(QWEN4_EFFORT_LEVELS),
+    template_default_effort="xhigh",
+    context_window=slot_roles.FLASH_NEXT_CTX_TRAIN,
+    native_context_window=slot_roles.FLASH_NEXT_CTX_TRAIN,
+    default_slots=slot_roles.GUFO_FLASH_NEXT_POOL.n_slots,
+    kv_pool=slot_roles.GUFO_FLASH_NEXT_POOL,
+    weights_from="",
+    own_size_gb=0.0,
+    kv_gb_per_128k=_GUFO_FLASH_NEXT_KV_GB_PER_128K,
+    kv_gb_per_128k_by_type={},
+    default_kv_type="",
+    runtime_overhead_gb=_GUFO_FLASH_NEXT_RUNTIME_OVERHEAD_GB,
+    cache_ram_gb=_GUFO_FLASH_NEXT_CACHE_RAM_GB,
+    file_backed_gb=_GUFO_FLASH_NEXT_FILE_BACKED_GB,
+    gguf_context_length=slot_roles.FLASH_NEXT_CTX_TRAIN,
+)
+# The same weights with Unsloth's Q8_0 engram table (owner, 2026-12-18), as Qwen4's q8e: the
+# table is read from the SSD, so GPU memory is unchanged. This entry downloads only the table
+# (54.4 GB) and serves everything else from the Flash-Next Gufo folder; Gufo's split reader
+# still opens that folder's shard 4 (the IQ4_NL table), which goes unread.
+_GUFO_FLASH_NEXT_Q8E_TABLE_GB = 50.67
+GUFO_FLASH_NEXT_Q8E_ID = "qwen3.8-flash-next-q8e-gufo"
+CATALOG = CATALOG + (
+    _GUFO_FLASH_NEXT,
+    dataclasses.replace(
+        _GUFO_FLASH_NEXT,
+        id=GUFO_FLASH_NEXT_Q8E_ID,
+        label="Qwen3.8 Flash-Next · Q8 engram · vision + reasoning (Gufo engine)",
+        served_model=GUFO_FLASH_NEXT_Q8E_ID,
+        # The weights, MTP head and projector globs stay the base's: an overlay serves them
+        # from the base's folder (`is_overlay`).
+        engram_include="",
+        ngram_table_include="*engram-Q8_0.gguf_file",
+        variant="Q8 engram",
+        # Every file Gufo opens, once: the base's 107.13 GiB and this table.
+        size_gb=round(_GUFO_FLASH_NEXT_SIZE_GB + _GUFO_FLASH_NEXT_Q8E_TABLE_GB, 2),
+        note="Qwen3.8 Flash-Next Q4 on Gufo with the Q8_0 engram table in place of the shipped "
+        "IQ4_NL one, read from the SSD: the same memory as the Q4 build. Installs it too, "
+        "and adds ~51 GiB of its own.",
+        weights_from=GUFO_FLASH_NEXT_ID,
+        own_size_gb=_GUFO_FLASH_NEXT_Q8E_TABLE_GB,
+        file_backed_gb=round(_GUFO_FLASH_NEXT_FILE_BACKED_GB + _GUFO_FLASH_NEXT_Q8E_TABLE_GB, 2),
+    ),
+)
+
 _BY_ID = {m.id: m for m in CATALOG}
 
 # DECOMMISSIONED model ids — entries removed from the catalog above that must be
@@ -1294,16 +1430,62 @@ def flash_models() -> tuple[LocalModel, ...]:
 SOLE_MODEL_ENGINES: frozenset[engines.Engine] = frozenset({engines.FLASH_NEXT, engines.GUFO})
 
 
-def gufo_model() -> LocalModel | None:
-    """The model the Gufo engine serves: its first installed entry, else its first entry.
-    One entry today, so no selection setting yet; G6's comparison sibling brings one, the way
-    the Pooled engine has `llm_local_flash_model`."""
+# Which model the Gufo engine serves, as this process last read it from the settings store
+# (`set_gufo_selection`), kept exactly like `_flash_selection` (GUFO_ENGINE_PLAN G7). None, or
+# an id that is not a Gufo entry, reads as the first Gufo entry (Qwen4 with the Q8 engram), the
+# one every box served before the engine had a choice.
+_gufo_selection: str | None = None
+
+
+def set_gufo_selection(model_id: object) -> None:
+    global _gufo_selection
+    _gufo_selection = model_id if isinstance(model_id, str) and model_id else None
+
+
+def gufo_model(selection: str | None = None) -> LocalModel | None:
+    """The Gufo entry `selection` names, falling back to the first one when it names none. With
+    no argument: the model the engine actually serves in this process (`served_gufo_model`)."""
+    if selection is None:
+        return served_gufo_model(_gufo_selection, _installed_ids())
     models = engine_models(engines.GUFO)
-    installed = _installed_ids()
     for m in models:
-        if m.id in installed:
+        if m.id == selection:
             return m
     return models[0] if models else None
+
+
+def served_gufo_model(selection: str | None, installed: Collection[str]) -> LocalModel | None:
+    """What the Gufo engine serves: the selected entry when it is installed, else its first
+    installed entry, else the selection as named — `served_flash_model`'s rule, so the render,
+    the remap and the switch cannot disagree."""
+    pick = _gufo_selection if selection is None else selection
+    chosen = gufo_model(pick or "")
+    if not installed or (chosen is not None and chosen.id in installed):
+        return chosen
+    for m in engine_models(engines.GUFO):
+        if m.id in installed:
+            return m
+    return chosen
+
+
+def engine_model(engine: engines.Engine, selection: str | None = None) -> LocalModel | None:
+    """`flash_model` or `gufo_model` for a sole-model engine; None for a roster engine."""
+    if engine == engines.GUFO:
+        return gufo_model(selection)
+    if engine == engines.FLASH_NEXT:
+        return flash_model(selection)
+    return None
+
+
+def served_engine_model(
+    engine: engines.Engine, selection: str | None, installed: Collection[str]
+) -> LocalModel | None:
+    """`served_flash_model` or `served_gufo_model` for a sole-model engine."""
+    if engine == engines.GUFO:
+        return served_gufo_model(selection, installed)
+    if engine == engines.FLASH_NEXT:
+        return served_flash_model(selection, installed)
+    return None
 
 
 def flash_model(selection: str | None = None) -> LocalModel | None:
@@ -1692,6 +1874,12 @@ def served_folders(model: LocalModel) -> tuple[str, ...]:
 def linked_bases(model_ids: Iterable[str]) -> set[str]:
     """The `weights_from` bases of the given entries: folders in use while those entries are."""
     return {m.weights_from for i in model_ids if (m := _BY_ID.get(i)) and m.weights_from}
+
+
+def kept_engram_glob(model: LocalModel) -> str:
+    """The file in `model`'s own folder whose page cache is Gufo's working set while it serves
+    (the n-gram table read from the SSD on every token), or "" when its own folder holds none."""
+    return model.engram_include or (model.ngram_table_include if model.is_overlay else "")
 
 
 def own_size_gb(model: LocalModel) -> float:

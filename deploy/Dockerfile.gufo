@@ -1,6 +1,6 @@
-# OPT-IN third on-box engine: Gufo serving Qwen4-35B-A3B on ROCm, behind its own llama-swap,
-# for AMD Strix Halo (gfx1151). docs/plans/GUFO_ENGINE_PLAN.md is the design; this image is its
-# §2 "Image" and wave G1.
+# OPT-IN third on-box engine: Gufo serving Qwen4-35B-A3B or Qwen3.8 Flash-Next on ROCm, behind
+# its own llama-swap, for AMD Strix Halo (gfx1151). docs/plans/GUFO_ENGINE_PLAN.md is the
+# design; this image is its §2 "Image" and wave G1, with Flash-Next added in G7.
 #
 # Gufo (MIT, github.com/gufo-org/gufo) is BUILT FROM SOURCE at a pinned commit with our patches
 # (deploy/patches/gufo: the shared K/V pool, demand-mapped pooled keys and per-image vision
@@ -29,8 +29,9 @@ FROM ${GUFO_NIX_IMAGE} AS build
 # Empty takes deploy/patches/gufo/PIN, the commit the patches are made against. Overriding it
 # without new patches fails the apply step, by design.
 ARG GUFO_COMMIT=
-# qwen4_35b_a3b ships; "*" is G1's throwaway every-extension build (deploy/gufo/package.nix).
-ARG GUFO_EXTENSIONS=qwen4_35b_a3b
+# Qwen4 and Flash-Next ship (a CMake list); "*" is G1's throwaway every-extension build
+# (deploy/gufo/package.nix).
+ARG GUFO_EXTENSIONS="qwen4_35b_a3b;qwen38_flash_next"
 # The binary cache Gufo's flake names in its nixConfig. ROCm 10.1 comes from Gufo's own nixpkgs
 # fork, and building it from source would take hours; trusting this cache and key is the price
 # (GUFO_ENGINE_PLAN.md §2). The key is copied from the flake at the pin; a key the flake no

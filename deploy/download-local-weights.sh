@@ -110,7 +110,7 @@ print(f"== huggingface_hub {huggingface_hub.__version__} ==", flush=True)
 _SHARD = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$")
 
 def _link_base_shards(mid, dest, base):
-    # A `weights_from` entry (the Gufo one) downloads only the shards that differ from its
+    # A `weights_from` entry (the Gufo Qwen4 q8e) downloads only the shards that differ from its
     # base and serves the rest from the base folder: each missing shard of a split set it
     # holds becomes a RELATIVE link, named exactly like the base file and sitting beside its
     # own shard, because the Gufo split reader looks for the set beside the path it is given
@@ -192,18 +192,27 @@ for m in manifest:
     mid = m["id"]
     dest = f"{ROOT}/{mid}"
     base = m.get("weights_from") or ""
+    gufo = m.get("engine") == "gufo"
+    if base and m.get("ngram_table_include"):
+        # An overlay (the Flash-Next Q8 engram on Gufo): only the table; every other file it
+        # serves belongs to the base and is read from the base folder as is.
+        _download(mid, m["hf_repo"], dest, [m["ngram_table_include"]], m.get("hf_revision"))
+        continue
     if not base:
         includes = [m["gguf_include"]] + [
-            m[k] for k in ("mmproj_include", "ple_include") if m.get(k)
+            m[k] for k in ("ple_include", "mtp_include") if m.get(k)
         ]
+        if m.get("mmproj_include") and not gufo:
+            includes.append(m["mmproj_include"])
         _download(mid, m["hf_repo"], dest, includes, m.get("hf_revision"))
-        continue
-    # Its own shards only; its engram table is read from the base folder.
-    _download(mid, m["hf_repo"], dest, [m["gguf_include"]], m.get("hf_revision"))
-    # The projector in its own subfolder, never beside the shards or in their parent, where
-    # Gufo would find and load it on its own (GUFO_ENGINE_PLAN §2 "Model and weights").
-    if m.get("mmproj_include"):
+    else:
+        # Its own shards only; its engram table is read from the base folder.
+        _download(mid, m["hf_repo"], dest, [m["gguf_include"]], m.get("hf_revision"))
+    # A Gufo entry keeps its projector in its own subfolder, never beside the shards or in their parent,
+    # where Gufo would find and load it on its own (GUFO_ENGINE_PLAN §2 "Model and weights").
+    if gufo and m.get("mmproj_include"):
         _download(mid, m["hf_repo"], f"{dest}/mmproj", [m["mmproj_include"]], m.get("hf_revision"))
-    _link_base_shards(mid, dest, base)
+    if base:
+        _link_base_shards(mid, dest, base)
 PY
 '

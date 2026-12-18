@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-18 — the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
+> **Status:** Living · **Last verified:** 2026-12-18 — Gufo serves four models, each with its own pool, picked in the engine sheet ("Gufo"). Prior: the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -1462,7 +1462,7 @@ standard gateway and the log says so (`FALLBACK: Flash-Next stays SELECTED …`)
 serves the standard models as usual, your selection is kept, and the next Ops → Update tries
 Flash-Next again.
 
-### Gufo — a third, switchable engine for Qwen4 (opt-in, PWA only)
+### Gufo — a third, switchable engine for Qwen4 and Flash-Next (opt-in, PWA only)
 **Gufo** is a C++/HIP inference server for Strix Halo that serves the Qwen4 35B-A3B weights,
 with our patches for the shared 2M pool, a q8_0 K/V cache and the Q8_0 engram
 (`docs/plans/GUFO_ENGINE_PLAN.md`). It runs in its own container (`gufo`, image
@@ -1483,6 +1483,15 @@ Flash-Next, every step is in the PWA.
    before the smoke test counts it as failed.
 4. **Backing out:** switch to another engine, then **Uninstall** the entry. The next Ops →
    Update removes its container, image and `gufo_cache` volume. The linked base stays.
+
+**Other Gufo models** (G7, 2026-12-18). Three more entries install the same way, each its own
+download: *Qwen4 35B-A3B · Q8* (UD-Q8_K_XL, ~59 GiB), *Qwen3.8 Flash-Next* (UD-Q4_K_XL, ~107
+GiB, Gufo's only Flash-Next quant, so not the Pooled engine's files) and *Qwen3.8 Flash-Next ·
+Q8 engram* (only the ~51 GiB Q8_0 table; it installs Flash-Next first and reads its files).
+The engine sheet then lists Gufo's installed models: pick one, set its own pool (and K/V, for
+Qwen4) and confirm; a different model on a running Gufo is a model change with the same drain,
+smoke and rollback. Flash-Next holds ~80 GiB of weights, so its pool is 256k / 384k / 512k on
+F16 K/V and nothing else fits beside it.
 
 Gufo takes no slot pins: its own sessions and RAM prompt cache (capped at 16 GiB) replace the
 slot keeper and the disk prefix store, which stand down on it (`docs/reference/PROMPT_CACHE.md`).

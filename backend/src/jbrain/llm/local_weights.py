@@ -68,11 +68,14 @@ def weights_size_gb(models_dir: str, model_id: str) -> float | None:
 
 
 def _base_engram_bytes(models_dir: str, model_id: str) -> int:
-    """The engram file an entry reads from its `weights_from` base's folder (Gufo's
-    `--ngram-table`), which is not under its own folder. Without it the measured size, less the
-    entry's file-backed share, would book ~20 GiB less resident weight than it holds."""
+    """The files an entry reads from its `weights_from` base's folder, which are not under its
+    own: the base's engram file (Gufo's `--ngram-table`), or for an overlay every weight file of
+    the base. Without them the measured size, less the entry's file-backed share, would book
+    far less resident weight than it holds."""
     model = local_catalog.get(model_id)
     base = local_catalog.get(model.weights_from) if model is not None else None
+    if model is not None and base is not None and model.is_overlay:
+        return round((weights_size_gb(models_dir, base.id) or 0.0) * _BYTES_PER_GIB)
     if base is None or not base.ple_include:
         return 0
     base_root = os.path.join(models_dir, base.id)
@@ -202,7 +205,10 @@ def drop_weights_page_cache_except_mapped(models_dir: str, model_id: str) -> flo
     patterns = local_catalog.cpu_mapped_tensor_patterns(model) if model is not None else ()
     root = os.path.join(models_dir, model_id)
     if not patterns:
-        return _drop_page_cache(root, _LLM_WEIGHT_SUFFIXES)
+        # Gufo reads its table as a file of its own (a whole shard or an engram file), so the
+        # whole file is kept rather than a tensor range.
+        engram = local_catalog.kept_engram_glob(model) if model is not None else ""
+        return _drop_page_cache(root, _LLM_WEIGHT_SUFFIXES, (engram,) if engram else ())
     if not os.path.isdir(root):
         return None
     keep = [re.compile(p) for p in patterns]
