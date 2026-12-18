@@ -287,10 +287,11 @@ async def _unload_whisper(request: Request) -> None:
     nothing, and the setting is already saved. A whisper transcription still running at that
     moment is cut off; its caller fails that one clip as it would on any gateway error."""
     settings = getattr(request.app.state, "settings", None)
-    url = getattr(settings, "whisper_url", "")
-    if settings is None or not url:
+    whisper_url = getattr(settings, "whisper_url", "")
+    if settings is None or not whisper_url:
         return
-    gateway = LocalGatewayClient(url)
+    # Unload only: the whisper gateway is exempt from the load guard's gpu_probe.
+    gateway = LocalGatewayClient(whisper_url)
 
     async def unload_if_loaded() -> None:
         # Only a loaded whisper is unloaded, so a flip with nothing to free writes no
