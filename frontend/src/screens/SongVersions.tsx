@@ -108,11 +108,11 @@ export function VersionsTab({
     if (v.track.id !== track.id) void player.urlFor(v.track.id).catch(() => {});
   }
 
-  function hear(v: Version): void {
-    const at = player.now.id ? player.now.t : 0;
+  function hear(v: Version, pairIds: string[]): void {
     if (player.now.id === v.track.id) return;
-    if (player.now.id === null) player.toggle(v.track);
-    else player.swap(v.track, at);
+    // Only a take of this pair hands over its place; anything else starts the take afresh.
+    if (player.now.id === null || !pairIds.includes(player.now.id)) player.toggle(v.track);
+    else player.swap(v.track, player.now.t);
   }
 
   async function keep(v: Version): Promise<void> {
@@ -139,7 +139,7 @@ export function VersionsTab({
                 type="button"
                 aria-pressed={pair.heard.track.id === v.track.id}
                 className={`seg${pair.heard.track.id === v.track.id ? " seg-on" : ""}`}
-                onClick={() => hear(v)}
+                onClick={() => hear(v, [pair.a.track.id, pair.b.track.id])}
               >
                 <b>{i === 0 ? "A" : "B"}</b> {v.tag} · {v.what}
               </button>
@@ -272,6 +272,9 @@ export function wavOf(audio: AudioBuffer): ArrayBuffer {
  * print, and the print dialog's Save as PDF makes the PDF. */
 async function printScore(score: string, title: string): Promise<void> {
   const lib = await abcjs();
+  // A browser that skipped afterprint last time (a cancelled dialog, an iOS home-screen app)
+  // left its sheet behind.
+  for (const old of document.querySelectorAll(".muprintsheet")) old.remove();
   const sheet = document.createElement("div");
   sheet.className = "muprintsheet";
   const head = document.createElement("h1");

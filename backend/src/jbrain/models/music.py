@@ -200,13 +200,15 @@ class GeneratedMusicRepo:
                 {"id": key, "depth": _FAMILY_DEPTH},
             )
         ).scalars()
+        # Past the cap, the asked-for version and the newest are kept: the page's own row is
+        # always there to compare against.
         rows = await session.execute(
             select(GeneratedMusic)
             .where(GeneratedMusic.id.in_(list(ids)))
-            .order_by(GeneratedMusic.created_at, GeneratedMusic.id)
+            .order_by((GeneratedMusic.id == key).desc(), GeneratedMusic.created_at.desc())
             .limit(limit)
         )
-        return list(rows.scalars().all())
+        return sorted(rows.scalars().all(), key=lambda r: (r.created_at, str(r.id)))
 
     async def list(self, session: AsyncSession, *, limit: int) -> list[GeneratedMusic]:
         """The owner's library newest-first: a chat track not yet added is left out, and a

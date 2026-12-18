@@ -142,6 +142,16 @@ describe("VersionsTab", () => {
     expect(p.swap).not.toHaveBeenCalled();
   });
 
+  it("starts a take from the top when another song was playing", async () => {
+    vi.spyOn(api, "getMusicVersions").mockResolvedValue(FAMILY.slice(0, 2));
+    const p = player({ now: { id: "elsewhere", playing: true, t: 90, duration: 200 } });
+    render(<VersionsTab track={song()} player={p} onOpen={vi.fn()} onFiled={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /v2.*New take/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^B v2/ }));
+    expect(p.toggle).toHaveBeenCalledWith(FAMILY[1]);
+    expect(p.swap).not.toHaveBeenCalled();
+  });
+
   it("says when the versions didn't load", async () => {
     vi.spyOn(api, "getMusicVersions").mockRejectedValue(new Error("x"));
     render(<VersionsTab track={song()} player={player()} onOpen={vi.fn()} onFiled={vi.fn()} />);

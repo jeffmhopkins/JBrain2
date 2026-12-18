@@ -256,6 +256,10 @@ async def test_a_songs_versions_are_walked_both_ways_under_rls(
     assert [str(r.id) for r in alone] == [str(other.id)]
     assert (from_leaf[2].window_start_s, from_leaf[2].window_end_s) == (12.0, 30.5)
     assert from_leaf[0].window_start_s is None
+    async with scoped_session(maker, owner) as session:
+        capped = await repo.family(session, str(root.id), limit=2)
+    # Past the cap the asked-for version stays, with the newest beside it.
+    assert [str(r.id) for r in capped] == [str(root.id), str(loop.id)]
     async with scoped_session(maker, NON_OWNER) as session:
         assert await repo.family(session, str(part.id), limit=100) == []
     with pytest.raises(ProgrammingError):
