@@ -1588,6 +1588,11 @@ export interface UpdateStatus {
   log_tail: string;
 }
 
+export interface ImageProvisionStatus extends UpdateStatus {
+  /** What the run was for: "" the whole set, "download <id>" or "remove <id>" one model. */
+  target?: string | null;
+}
+
 export interface ExportStatus extends UpdateStatus {
   /** Set only once the export one-shot has exited cleanly. */
   filename: string | null;
@@ -7755,9 +7760,24 @@ export const api = {
     await request("/api/settings/image/provision", { method: "POST" });
   },
 
-  async imageProvisionStatus(): Promise<UpdateStatus> {
+  /** Download one opt-in model (YuE2), which the whole-set download never fetches. The same
+   * one-shot as provisionImageModel, so imageProvisionStatus follows it. */
+  async downloadImageModel(id: string): Promise<void> {
+    await request(`/api/settings/image/models/${encodeURIComponent(id)}/download`, {
+      method: "POST",
+    });
+  },
+
+  /** Delete one opt-in model's files. YuE2 never loads in ComfyUI, so nothing is freed. */
+  async removeImageModel(id: string): Promise<void> {
+    await request(`/api/settings/image/models/${encodeURIComponent(id)}/remove`, {
+      method: "POST",
+    });
+  },
+
+  async imageProvisionStatus(): Promise<ImageProvisionStatus> {
     const response = await request("/api/settings/image/provision/status");
-    return (await response.json()) as UpdateStatus;
+    return (await response.json()) as ImageProvisionStatus;
   },
 
   /** Stop the ComfyUI service via the supervisor (frees its memory by halting it). */

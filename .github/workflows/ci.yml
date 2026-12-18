@@ -46,6 +46,7 @@ jobs:
       jlaunch: ${{ steps.f.outputs.jlaunch }}
       frontend: ${{ steps.f.outputs.frontend }}
       gufo: ${{ steps.f.outputs.gufo }}
+      comfyui: ${{ steps.f.outputs.comfyui }}
     steps:
       # paths-filter uses the compare API on pull_request events, but falls back to
       # local git on push (merge to main) — where it needs a checkout, or it exits
@@ -155,6 +156,9 @@ jobs:
               - 'deploy/patches/gufo/**'
               - 'deploy/gufo/**'
               - 'deploy/Dockerfile.gufo'
+              # test_comfyui_image.py pins the ComfyUI image's base, SDK and runtime patch.
+              - 'deploy/patches/comfyui-rocr/**'
+              - 'deploy/Dockerfile.comfyui'
               - '.github/workflows/ci.yml'
             supervisor:
               - 'supervisor/**'
@@ -223,6 +227,11 @@ jobs:
               - 'deploy/patches/gufo/**'
               - 'deploy/gufo/**'
               - 'deploy/Dockerfile.gufo'
+              - '.github/workflows/ci.yml'
+            comfyui:
+              - 'deploy/patches/comfyui-rocr/**'
+              - 'deploy/patches/gufo/PIN'
+              - 'deploy/Dockerfile.comfyui'
               - '.github/workflows/ci.yml'
 
   # NOTE: the area jobs always run so their status checks always post — the heavy
@@ -692,6 +701,38 @@ jobs:
           git clone --filter=blob:none "$repo" "$RUNNER_TEMP/gufo"
           git -C "$RUNNER_TEMP/gufo" checkout --detach "$(tr -d '[:space:]' < deploy/patches/gufo/PIN)"
           bash deploy/patches/gufo/apply-gufo-patches.sh "$RUNNER_TEMP/gufo"
+
+  # ComfyUI's ROCm runtime patch (deploy/Dockerfile.comfyui). The image itself builds only on
+  # the box (its base is 22 GB), so this is where a patch that stopped applying, or a copy that
+  # drifted from the one Gufo ships at our PIN, shows up before an owner's Update does.
+  comfyui-patch:
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10  # two blobless clones and one patch
+    # It clones untrusted upstream code: no write token in reach of it.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - if: needs.changes.outputs.comfyui == 'true' || needs.changes.outputs.full == 'true'
+        run: |
+          set -euo pipefail
+          arg() { sed -n "s/^ARG $1=//p" deploy/Dockerfile.comfyui; }
+          patch="$PWD/deploy/patches/comfyui-rocr/rocr-fixed-cwsr.patch"
+          rs="$RUNNER_TEMP/rocm-systems"
+          git init -q "$rs"
+          git -C "$rs" remote add origin "$(arg ROCM_SYSTEMS_REPO)"
+          git -C "$rs" sparse-checkout set --no-cone projects/rocr-runtime
+          git -C "$rs" fetch -q --depth 1 --filter=blob:none origin "$(arg ROCM_SYSTEMS_COMMIT)"
+          git -C "$rs" checkout -q FETCH_HEAD
+          git -C "$rs/projects/rocr-runtime" apply --check --whitespace=nowarn "$patch"
+          gufo="$RUNNER_TEMP/gufo"
+          git clone -q --filter=blob:none "$(sed -n 's/^ARG GUFO_REPO=//p' deploy/Dockerfile.gufo)" "$gufo"
+          git -C "$gufo" checkout -q --detach "$(tr -d '[:space:]' < deploy/patches/gufo/PIN)"
+          cmp "$patch" "$gufo/.devops/nix/patches/rocr-fixed-cwsr-rocm10.patch" \
+            || { echo "::error::the ComfyUI runtime patch no longer matches Gufo's at PIN"; exit 1; }
 
   # The Gufo image and its GPU-test image, built end to end exactly as the box builds them
   # (deploy/Dockerfile.gufo: patches, HIP-free tests, the Nix build and its install check, the

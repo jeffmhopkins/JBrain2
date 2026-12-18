@@ -68,7 +68,7 @@ index 0f8cc25a..45b94af4 100644
        &error);
    if (model == nullptr) {
 diff --git a/src/families/qwen/qwen4exp_engine/engine.cpp b/src/families/qwen/qwen4exp_engine/engine.cpp
-index 1c15cd80..f26e681d 100644
+index 6058b09d..ef2058ac 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.cpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.cpp
 @@ -180,12 +180,17 @@ std::shared_ptr<Model> Model::Load(
@@ -91,7 +91,7 @@ index 1c15cd80..f26e681d 100644
                        : std::make_unique<ext::qwen::qwen4exp::Stages>();
    m->prefill_chunk_ = m->source_->PreferredPrefillChunk();
 diff --git a/src/families/qwen/qwen4exp_engine/engine.hpp b/src/families/qwen/qwen4exp_engine/engine.hpp
-index e42feb88..ae5da9a4 100644
+index 534afe90..8a961522 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.hpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.hpp
 @@ -96,6 +96,10 @@ struct ModelOptions {

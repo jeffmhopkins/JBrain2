@@ -26,6 +26,7 @@ import tempfile
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
@@ -65,6 +66,7 @@ from jbrain.api import sdr as sdr_api
 from jbrain.api.debug_expiry import token_expiry
 from jbrain.api.deps import AuthRepoDep, DebugDep, SettingsDep
 from jbrain.api.llm_settings import LlmSettingsOut, LlmSettingsPut, LoadedModelsOut
+from jbrain.api.ops import gpu_sharing
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.service import PrincipalInfo
 from jbrain.coder import registry as coder_registry
@@ -74,6 +76,7 @@ from jbrain.coder import smoke as coder_smoke
 from jbrain.coder import supervisor as coder_sup
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.evals import tool_selection
+from jbrain.host_settings import check_host_settings
 from jbrain.ingest.imageprep import downscale_for_vision
 from jbrain.ingest.ocr import (
     DESCRIPTION_MAX_TOKENS,
@@ -4631,6 +4634,21 @@ async def host(request: Request, settings: SettingsDep, _p: DebugDep) -> HostMet
         p["command"] = str(p.get("command", ""))[:_CMD_MAX]
     data["processes"] = sorted(procs, key=lambda p: p["rss_bytes"], reverse=True)
     return HostMetricsOut(**data)
+
+
+@router.get("/gpu")
+async def gpu(request: Request, _p: DebugDep) -> dict[str, object]:
+    """GPU-sharing health without a shell: the kernel, GPU firmware and BIOS carve-out rows of
+    the host-settings check, KFD's per-process queue-eviction time and queue count, and free
+    memory in 2 MiB blocks. Read before and after a render beside Gufo: a process whose
+    `evicted_ms` climbs was evicted by compaction (docs/runbooks/STRIX_HALO_SETUP.md)."""
+    request.state.debug_detail = "gpu sharing"
+    rows = [
+        asdict(c)
+        for c in check_host_settings()
+        if c.key == "kernel" or c.key.startswith("gpu.") or c.key == "ttm.pages_limit"
+    ]
+    return {"settings": rows, **gpu_sharing()}
 
 
 # A cold `/disk` runs `docker system df` (which walks every volume) and a `du` of the

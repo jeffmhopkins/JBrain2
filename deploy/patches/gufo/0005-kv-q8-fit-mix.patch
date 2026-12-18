@@ -226,10 +226,10 @@ index ef34c24b..55bc9336 100644
  }
  
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
-index 0dbb7f07..f0bc53c4 100644
+index 7826c945..21d9021e 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
-@@ -760,6 +760,14 @@ std::unique_ptr<Executor> Executor::Create(const DeviceModel& model,
+@@ -759,6 +759,14 @@ std::unique_ptr<Executor> Executor::Create(const DeviceModel& model,
        return nullptr;
      }
    }
@@ -245,7 +245,7 @@ index 0dbb7f07..f0bc53c4 100644
    e->yarn_ = MakeYarnRope(c.rope_scaling, c.rotary_dim, c.rope_theta);
    // With YaRN configured, a session runs unscaled while it fits the native
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor_layers.cpp b/src/families/qwen/qwen4exp_engine/rocm/executor_layers.cpp
-index 0a7a29e7..6d4699b9 100644
+index 6d6ba795..efe2ed0a 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/executor_layers.cpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/executor_layers.cpp
 @@ -1547,7 +1547,7 @@ bool Executor::DefaultAttention(
@@ -258,10 +258,10 @@ index 0a7a29e7..6d4699b9 100644
            WeightsOf(l.attn_qkv), DenseRowsOf(l.attn_qkv),
            static_cast<const __half*>(s_.x_half), l.attn_q_norm.f32(),
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor_passes.cpp b/src/families/qwen/qwen4exp_engine/rocm/executor_passes.cpp
-index 24f11e5c..8a558882 100644
+index bc749951..abd30eb0 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/executor_passes.cpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/executor_passes.cpp
-@@ -1265,6 +1265,30 @@ constexpr std::array<char, 8> kSnapshotMagic{'Q', 'F', 'N', 'S',
+@@ -1268,6 +1268,30 @@ constexpr std::array<char, 8> kSnapshotMagic{'Q', 'F', 'N', 'S',
  /// into the other.
  constexpr std::array<char, 8> kSnapshotMagicQ8{'Q', 'F', 'N', 'S',
                                                 'N', 'Q', '8', '6'};
@@ -292,7 +292,7 @@ index 24f11e5c..8a558882 100644
  
  /// Fixed header ahead of the section bytes. It carries every geometry
  /// value the section sizes derive from, so a payload of another artifact
-@@ -1306,7 +1330,7 @@ SnapshotHeader MakeSnapshotHeader(const Config& c, const MixerHeads& heads,
+@@ -1309,7 +1333,7 @@ SnapshotHeader MakeSnapshotHeader(const Config& c, const MixerHeads& heads,
                                    KvType kv, bool has_mtp,
                                    const Session& session) {
    SnapshotHeader h{};
@@ -301,7 +301,7 @@ index 24f11e5c..8a558882 100644
    h.num_layers = c.num_layers;
    h.full_attention_interval = c.full_attention_interval;
    h.conv_elems = (c.ssm_conv_kernel - 1) * heads.SsmConvChannels();
-@@ -1391,7 +1415,7 @@ std::uint64_t Executor::WalkSnapshot(const SnapshotHeader& h,
+@@ -1394,7 +1418,7 @@ std::uint64_t Executor::WalkSnapshot(const SnapshotHeader& h,
    }
    // Bytes of a K/V row; the header's magic says its type.
    const std::uint64_t kv_row_bytes = KvRowBytes(

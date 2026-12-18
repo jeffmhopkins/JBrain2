@@ -273,6 +273,11 @@ class UpdateStatusResponse(BaseModel):
     log_tail: str
 
 
+class ImageProvisionStatusResponse(UpdateStatusResponse):
+    # "" the whole set, "download <id>" / "remove <id>" one opt-in model.
+    target: str | None = None
+
+
 class OneshotStartResponse(BaseModel):
     oneshot: str
 
@@ -532,6 +537,20 @@ class ImportStartRequest(BaseModel):
 
 class RebuildRequest(BaseModel):
     service: str
+
+
+# A catalog id's shape (`yue2-3b`, `ace-step-1.5-turbo`): the sync looks it up, so the
+# bound only keeps anything else out of the command line and the log.
+_IMAGE_MODEL_ID = r"^[a-z0-9][a-z0-9.\-]{0,63}$"
+
+
+class ImageProvisionRequest(BaseModel):
+    # Empty: the whole recommended set, then ComfyUI up (the Settings "Download image
+    # model"). Named: only these opt-in models, installed, or removed with `remove`.
+    ids: list[Annotated[str, Field(pattern=_IMAGE_MODEL_ID)]] = Field(
+        default_factory=list, max_length=8
+    )
+    remove: bool = False
 
 
 # Bounds on the perplexity job's one numeric knob. 200 chunks of 512 tokens is ~100k
@@ -1105,14 +1124,23 @@ def create_app(
         )
 
     @authed.post("/image-provision", status_code=202)
-    def start_image_provision() -> OneshotStartResponse:
+    def start_image_provision(
+        body: ImageProvisionRequest | None = None,
+    ) -> OneshotStartResponse:
         # The PWA "Download image model": the image-weight sync on demand, then
-        # ComfyUI up. The same one-shot guard as /provision, so it 409s during an
-        # update or a download.
+        # ComfyUI up; or one opt-in model's Download or Remove. The same one-shot guard
+        # as /provision, so it 409s during an update or a download.
+        req = body or ImageProvisionRequest()
+        if req.remove and not req.ids:
+            raise HTTPException(status_code=422, detail="remove needs the models' ids")
         with engine_lock:
             _refuse_while_switching()
             try:
-                return OneshotStartResponse(oneshot=gateway.start_image_provision())
+                return OneshotStartResponse(
+                    oneshot=gateway.start_image_provision(
+                        req.ids or None, remove=req.remove
+                    )
+                )
             except UpdateInProgressError:
                 raise HTTPException(
                     status_code=409, detail="another one-shot is running"
@@ -1121,10 +1149,13 @@ def create_app(
     @authed.get("/image-provision/status")
     def image_provision_status(
         tail: Annotated[int, Query(ge=1)] = 80,
-    ) -> UpdateStatusResponse:
+    ) -> ImageProvisionStatusResponse:
         status = gateway.oneshot_status("image-provision", min(tail, MAX_LOG_TAIL))
-        return UpdateStatusResponse(
-            state=status.state, exit_code=status.exit_code, log_tail=status.log_tail
+        return ImageProvisionStatusResponse(
+            state=status.state,
+            exit_code=status.exit_code,
+            log_tail=status.log_tail,
+            target=status.target,
         )
 
     @authed.post("/rebuild", status_code=202)

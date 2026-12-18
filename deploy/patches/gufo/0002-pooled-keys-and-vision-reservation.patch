@@ -33,10 +33,10 @@ image larger than the whole cap is refused as permanent, not retryable.
  16 files changed, 340 insertions(+), 21 deletions(-)
 
 diff --git a/src/families/qwen/qwen4exp_engine/engine.cpp b/src/families/qwen/qwen4exp_engine/engine.cpp
-index 1c00a983..1c15cd80 100644
+index 60f68aef..6058b09d 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.cpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.cpp
-@@ -632,11 +632,15 @@ std::size_t Model::ResidentBytes() const noexcept {
+@@ -581,11 +581,15 @@ std::size_t Model::ResidentBytes() const noexcept {
  
  std::size_t Model::SessionBytes(core::SessionMode mode,
                                  std::uint32_t context) const {
@@ -57,7 +57,7 @@ index 1c00a983..1c15cd80 100644
    // session, grammar forced tokens in an autoregressive one.
    return executor_->SessionBytes(mode, context, executor_->max_verify() - 1) +
 diff --git a/src/families/qwen/qwen4exp_engine/engine.hpp b/src/families/qwen/qwen4exp_engine/engine.hpp
-index 38c8a827..e42feb88 100644
+index e761e7bf..534afe90 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.hpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.hpp
 @@ -223,6 +223,10 @@ public:
@@ -80,7 +80,7 @@ index 38c8a827..e42feb88 100644
    /// MTP drafts may use the small head (draft_vocab.hpp).
    bool draft_subset_{false};
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
-index b9bc5969..5f88c9b4 100644
+index 62894f93..225ffcad 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
 @@ -1434,11 +1434,10 @@ std::unique_ptr<Session> Executor::CreateSession(core::SessionMode mode,

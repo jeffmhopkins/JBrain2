@@ -2,6 +2,7 @@
 image service — with the gateway faked (no network, no GPU)."""
 
 import asyncio
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -101,9 +102,8 @@ def test_disabled_lists_catalog_but_reports_off(client: tuple[TestClient, FastAP
     ids = {m["id"] for m in body["models"]}
     assert {"flux2-klein-4b", "flux2-klein-4b-edit"} <= ids
     assert all(m["enabled"] is False and m["disk_gb"] is None for m in body["models"])
-    # A probe-only model is not listed: it would read as missing on every box and keep the
-    # Download row up, which the recommended-set download could never clear.
-    assert ids.isdisjoint(catalog.probe_only_ids())
+    # An opt-in model is listed too, flagged so the screen offers its own Download.
+    assert {m["id"]: m["recommended"] for m in body["models"]}["yue2-3b"] is False
 
 
 def test_free_409_when_disabled(client: tuple[TestClient, FastAPI]) -> None:
@@ -232,6 +232,9 @@ class _FakeRender:
 
     def mark_cold(self) -> None:
         self.cold += 1
+
+    async def free_now(self) -> None:
+        self.freed = getattr(self, "freed", 0) + 1
 
     async def apply_keep_warm(self) -> None:
         self.applied += 1
@@ -391,3 +394,140 @@ def test_a_stop_that_fails_does_not_fall_back(client: tuple[TestClient, FastAPI]
     with pytest.raises(httpx.HTTPStatusError):
         test_client.post("/api/settings/image/service/stop")
     assert seen == [("POST", "/stop")]
+
+
+def _install_json_provisioner(
+    app: FastAPI, seen: list[tuple[str, object]], *, knows_targets: bool = True
+) -> None:
+    def handle(req: httpx.Request) -> httpx.Response:
+        if req.method == "GET":
+            status: dict[str, object] = {"state": "none", "exit_code": None, "log_tail": ""}
+            if knows_targets:
+                status["target"] = None
+            return httpx.Response(200, json=status)
+        seen.append((req.url.path, json.loads(req.content) if req.content else None))
+        return httpx.Response(202, json={"oneshot": "jbrain-image-provision-1"})
+
+    app.state.supervisor_client = httpx.AsyncClient(
+        base_url="http://supervisor:9000", transport=httpx.MockTransport(handle)
+    )
+
+
+def test_an_opt_in_model_downloads_and_removes_by_itself(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    """YuE2's own Download and Remove: the one-shot with its id. Nothing is freed: YuE2 never
+    loads in ComfyUI, so a warm ComfyUI model has nothing to do with its files."""
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, object]] = []
+    _install_json_provisioner(app, seen)
+    render = _FakeRender()
+    app.state.image_render = render
+
+    assert test_client.post("/api/settings/image/models/yue2-3b/download").status_code == 202
+    assert seen[-1] == ("/image-provision", {"ids": ["yue2-3b"], "remove": False})
+    assert getattr(render, "freed", 0) == 0
+
+    assert test_client.post("/api/settings/image/models/yue2-3b/remove").status_code == 202
+    assert seen[-1] == ("/image-provision", {"ids": ["yue2-3b"], "remove": True})
+    assert getattr(render, "freed", 0) == 0
+
+
+def test_an_old_supervisor_never_runs_the_whole_set_for_one_model(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    """A supervisor from before per-model runs would drop the ids and sync everything."""
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, object]] = []
+    _install_json_provisioner(app, seen, knows_targets=False)
+    resp = test_client.post("/api/settings/image/models/yue2-3b/download")
+    assert resp.status_code == 409 and "Ops → Update" in resp.json()["detail"]
+    assert seen == []
+
+
+def test_a_capability_token_cannot_change_an_opt_in_model(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    """The owner's routes stay the owner's: a debug token goes through its own twin."""
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, object]] = []
+    _install_json_provisioner(app, seen)
+    key, _ = asyncio.run(auth_service.mint_capability(app.state.auth_repo, "c", ttl_hours=1))
+    test_client.cookies.clear()
+    for action in ("download", "remove"):
+        resp = test_client.post(
+            f"/api/settings/image/models/yue2-3b/{action}",
+            headers={"Authorization": f"Bearer {key}"},
+        )
+        assert resp.status_code in (401, 403)
+    assert seen == []
+
+
+def test_the_whole_set_download_sends_no_ids(client: tuple[TestClient, FastAPI]) -> None:
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, object]] = []
+    _install_json_provisioner(app, seen)
+    app.state.image_render = _FakeRender()
+    assert test_client.post("/api/settings/image/provision").status_code == 202
+    assert seen == [("/image-provision", None)]
+
+
+@pytest.mark.parametrize(
+    ("model_id", "code"), [("nope", 404), ("flux2-klein-4b", 409), ("ace-step-1.5-turbo", 409)]
+)
+def test_only_an_opt_in_model_has_its_own_download(
+    client: tuple[TestClient, FastAPI], model_id: str, code: int
+) -> None:
+    """A recommended model comes with the whole set and comes back with every update, so it
+    is neither downloaded nor removed alone."""
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, object]] = []
+    _install_json_provisioner(app, seen)
+    for action in ("download", "remove"):
+        resp = test_client.post(f"/api/settings/image/models/{model_id}/{action}")
+        assert resp.status_code == code
+    assert seen == []
+
+
+def test_opt_in_model_routes_are_the_owners() -> None:
+    app = create_app(_settings())
+    with TestClient(app) as anon:
+        app.state.auth_repo = FakeAuthRepo()
+        for action in ("download", "remove"):
+            assert anon.post(f"/api/settings/image/models/yue2-3b/{action}").status_code == 401
+
+
+def test_the_debug_twin_downloads_removes_and_keeps_the_refusals() -> None:
+    """The console's `POST /api/debug/image/models/{id}/{action}`, over HTTP with a token."""
+    app = create_app(
+        _settings(
+            debug_access_enabled=True,
+            comfyui_url="http://comfyui:8188",
+            comfyui_models_dir="/nonexistent",
+        )
+    )
+    with TestClient(app) as test_client:
+        repo = FakeAuthRepo()
+        app.state.auth_repo = repo
+        key, _ = asyncio.run(auth_service.mint_capability(repo, "claude", ttl_hours=24))
+        seen: list[tuple[str, object]] = []
+        _install_json_provisioner(app, seen)
+        auth = {"Authorization": f"Bearer {key}"}
+        base = "/api/debug/image/models"
+
+        assert test_client.post(f"{base}/yue2-3b/remove", headers=auth).status_code == 202
+        assert seen[-1] == ("/image-provision", {"ids": ["yue2-3b"], "remove": True})
+        assert test_client.post(f"{base}/yue2-3b/download", headers=auth).status_code == 202
+        assert seen[-1] == ("/image-provision", {"ids": ["yue2-3b"], "remove": False})
+
+        assert test_client.post(f"{base}/yue2-3b/wipe", headers=auth).status_code == 422
+        assert test_client.post(f"{base}/nope/remove", headers=auth).status_code == 404
+        recommended = catalog.recommended_ids()[0]
+        assert test_client.post(f"{base}/{recommended}/remove", headers=auth).status_code == 409
+        assert test_client.post(f"{base}/yue2-3b/remove").status_code == 401
+        assert len(seen) == 2

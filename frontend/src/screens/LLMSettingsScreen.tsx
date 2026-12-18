@@ -3,6 +3,7 @@ import type {
   EngineEffortInfo,
   EngineEffortTask,
   ImageModelInfo,
+  ImageProvisionStatus,
   ImageSettings,
   JcodeModelInfo,
   LlmProviderId,
@@ -11,7 +12,6 @@ import type {
   LoadPlan,
   LocalModelInfo,
   ReasoningEffort,
-  UpdateStatus,
 } from "../api/client";
 import { ApiError, api } from "../api/client";
 import { KvPoolLine } from "../components/KvPoolSheet";
@@ -2476,7 +2476,7 @@ function OnBoxModelsCard({
             )}
             {(image.models ?? [])
               .filter((m) => imgTab === "catalog" || m.enabled)
-              .map((m) => imageRow(m))}
+              .map((m) => imageRow(m, image.enabled, onImageRefresh))}
             {!image.enabled && (
               <p className="llm-local-hint">
                 Image generation is off. Provision on the box with <code>comfyui-setup.sh</code>.
@@ -3081,14 +3081,55 @@ function lastLine(tail: string): string {
   return (lines.at(-1) ?? "").trim();
 }
 
-// Download the image model on demand (the supervisor's image-provision one-shot): the
-// catalog's weights synced, then ComfyUI started. Shown while any catalog model is missing,
-// so a box never waits on an Ops → Update for its image model. Attaches to a download
-// already running (another tab, or the debug API) instead of starting a second.
-function ImageDownloadRow({ onDone }: { onDone: () => void }) {
-  const [status, setStatus] = useState<UpdateStatus | null>(null);
+interface ProvisionAction {
+  run: () => Promise<void>;
+  idle: string;
+  busy: string;
+  retry: string;
+  note: string;
+  stopped: string;
+  danger: boolean;
+}
+
+const WHOLE_SET: ProvisionAction = {
+  run: () => api.provisionImageModel(),
+  idle: "Download image model",
+  busy: "Downloading…",
+  retry: "Retry download",
+  note: "About 16 GB, once. ComfyUI starts when it is in.",
+  stopped: "The download stopped",
+  danger: false,
+};
+
+// A provision one-shot's button and its live log line: the whole set's Download (the
+// catalog's weights synced, then ComfyUI started, shown while a recommended model is missing,
+// so a box never waits on an Ops → Update), or one opt-in model's Download or Remove. Attaches
+// to its run already going (another tab, or the debug API) instead of starting a second.
+function ImageDownloadRow({
+  onDone,
+  follows = (target) => target === "",
+  action = () => WHOLE_SET,
+}: {
+  onDone: () => void;
+  /** Whether a run (its status `target`: "" the whole set, "download <id>" or "remove <id>")
+   * is this row's: the one-shot is shared, and another row's run must never show here. */
+  follows?: (target: string) => boolean;
+  /** What the button does, given this row's own latest run (null when it has none). */
+  action?: (own: ImageProvisionStatus | null) => ProvisionAction;
+}) {
+  const [shared, setStatus] = useState<ImageProvisionStatus | null>(null);
   const [error, setError] = useState("");
+  const [armed, setArmed] = useState(false);
+  const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (armTimer.current) clearTimeout(armTimer.current);
+    },
+    [],
+  );
+  const status = shared && follows(shared.target ?? "") ? shared : null;
   const running = status?.state === "running";
+  const { run, idle, busy, retry, note, stopped, danger } = action(status);
   // The parent re-renders on its own 4 s settings poll with a fresh callback each time; a
   // ref keeps that from restarting (and so starving) this poll's interval.
   const doneRef = useRef(onDone);
@@ -3117,10 +3158,17 @@ function ImageDownloadRow({ onDone }: { onDone: () => void }) {
     return () => window.clearInterval(timer);
   }, [running]);
   const start = () => {
+    // Remove deletes gigabytes in one tap otherwise: the first tap arms it, as elsewhere.
+    if (danger && !armed) {
+      setArmed(true);
+      armTimer.current = setTimeout(() => setArmed(false), 3000);
+      return;
+    }
+    if (armTimer.current) clearTimeout(armTimer.current);
+    setArmed(false);
     setError("");
     let refused = "";
-    api
-      .provisionImageModel()
+    run()
       .catch((e: unknown) => {
         refused =
           e instanceof ApiError && e.status === 409
@@ -3132,26 +3180,33 @@ function ImageDownloadRow({ onDone }: { onDone: () => void }) {
       .then(() => api.imageProvisionStatus())
       .then((s) => {
         setStatus(s);
-        // A 409 from this same download running elsewhere just attaches to it; any other
-        // holder (an update, an LLM download, an engine switch) is said out loud.
-        if (refused && s.state !== "running") setError(refused);
+        const mine = follows(s.target ?? "");
+        // A 409 from this same run going elsewhere just attaches to it; any other holder
+        // (another model's run, an update, an LLM download, an engine switch) is said out loud.
+        if (refused && !(mine && s.state === "running")) setError(refused);
         // A download with nothing to fetch can finish before the first poll.
-        else if (!refused && s.state === "exited") doneRef.current();
+        else if (!refused && mine && s.state === "exited") doneRef.current();
       })
       .catch(() => {});
   };
   const failed = status?.state === "exited" && status.exit_code !== 0;
   return (
     <div className="llm-img-download">
-      <button type="button" className="llm-local-btn load" disabled={running} onClick={start}>
-        {running ? "Downloading…" : failed ? "Retry download" : "Download image model"}
+      <button
+        type="button"
+        className={`llm-local-btn ${danger ? `danger${armed ? " armed" : ""}` : "load"}`}
+        disabled={running}
+        aria-label={armed ? `Confirm ${idle.toLowerCase()}` : undefined}
+        onClick={start}
+      >
+        {running ? busy : armed ? "Confirm?" : failed ? retry : idle}
       </button>
       <span className="llm-img-download-note">
         {running
           ? lastLine(status.log_tail) || "Starting…"
           : failed
-            ? `The download stopped: ${lastLine(status.log_tail)}`
-            : "About 16 GB, once. ComfyUI starts when it is in."}
+            ? `${stopped}: ${lastLine(status.log_tail)}`
+            : note}
       </span>
       {error && <span className="llm-img-download-note bad">{error}</span>}
     </div>
@@ -3175,8 +3230,9 @@ function ImageServiceRow({
   onRefresh: () => void;
 }) {
   // `enabled` is "every file on disk"; disk_gb is set by the first file alone, which would
-  // hide this row halfway through a download.
-  const missing = image.enabled && image.models.some((m) => !m.enabled);
+  // hide this row halfway through a download. Only the recommended set counts: an opt-in
+  // model (YuE2) has its own Download on its row, and this one never fetches it.
+  const missing = image.enabled && image.models.some((m) => m.recommended && !m.enabled);
   const state = image.reachable ? "running" : image.enabled ? "stopped" : "off";
   return (
     <div className={`onbox-svc llm-img llm-img-${state}`}>
@@ -3206,7 +3262,35 @@ function ImageServiceRow({
   );
 }
 
-function imageRow(m: ImageModelInfo) {
+// An opt-in model's run, while it goes or after it failed, keeps its own verb (Retry
+// remove, Retry download: a cut-off download resumes). Otherwise any file on disk offers
+// Remove, so a half-done remove, or a download given up on, can still be freed.
+function optInAction(m: ImageModelInfo, own: ImageProvisionStatus | null): ProvisionAction {
+  const pending =
+    own && (own.state === "running" || (own.state === "exited" && own.exit_code !== 0));
+  const remove = pending ? (own.target ?? "").startsWith("remove ") : m.disk_gb != null;
+  return remove
+    ? {
+        run: () => api.removeImageModel(m.id),
+        idle: "Remove",
+        busy: "Removing…",
+        retry: "Retry remove",
+        note: "Frees its disk; Download brings it back.",
+        stopped: "The remove stopped",
+        danger: true,
+      }
+    : {
+        run: () => api.downloadImageModel(m.id),
+        idle: "Download",
+        busy: "Downloading…",
+        retry: "Retry download",
+        note: `About ${m.size_gb} GB.`,
+        stopped: "The download stopped",
+        danger: false,
+      };
+}
+
+function imageRow(m: ImageModelInfo, hosting: boolean, onRefresh: () => void) {
   const footprint = m.disk_gb ?? m.size_gb;
   const sizeText = `${m.disk_gb == null ? "~" : ""}${footprint} GB`;
   return (
@@ -3223,6 +3307,13 @@ function imageRow(m: ImageModelInfo) {
         {sizeText} · {m.disk_gb != null ? "provisioned" : "not provisioned"}
         {m.disk_gb != null ? ` · ~${m.vram_gb} GB resident` : ""}
       </div>
+      {hosting && !m.recommended && (
+        <ImageDownloadRow
+          onDone={onRefresh}
+          follows={(t) => t === `download ${m.id}` || t === `remove ${m.id}`}
+          action={(own) => optInAction(m, own)}
+        />
+      )}
     </div>
   );
 }

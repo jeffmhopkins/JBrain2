@@ -1396,6 +1396,35 @@ def test_host_requires_the_debug_token(debug_client: tuple[TestClient, str]) -> 
     assert client.get("/api/debug/host").status_code == 401
 
 
+def test_gpu_reads_the_sharing_health_without_a_shell(
+    debug_client: tuple[TestClient, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The watch for a render beside Gufo: the GPU host checks, KFD evictions per process and
+    # free 2 MiB blocks, read in the api from the host's /proc and /sys.
+    from jbrain.api import debug as debug_api
+    from jbrain.api import ops as ops_api
+    from jbrain.gpu_health import KfdProcess
+    from jbrain.host_settings import HostSetting
+
+    rows = [
+        HostSetting(key=k, current="x", expected="y", ok=False, impact="", remedy="")
+        for k in ("kernel", "gpu.mes_firmware", "vm.swappiness")
+    ]
+    monkeypatch.setattr(debug_api, "check_host_settings", lambda: rows)
+    monkeypatch.setattr(
+        ops_api, "kfd_processes", lambda: [KfdProcess(pid=7, evicted_ms=4500, queues=3)]
+    )
+    monkeypatch.setattr(ops_api, "huge_free_gib", lambda: 12.5)
+    client, key = debug_client
+    resp = client.get("/api/debug/gpu", headers=_auth(key))
+    assert resp.status_code == 200
+    body = resp.json()
+    assert [r["key"] for r in body["settings"]] == ["kernel", "gpu.mes_firmware"]
+    assert body["processes"] == [{"pid": 7, "evicted_ms": 4500, "queues": 3}]
+    assert body["huge_free_gib"] == 12.5
+    assert client.get("/api/debug/gpu").status_code == 401
+
+
 def test_disk_passes_the_supervisor_breakdown_through(
     debug_client: tuple[TestClient, str],
 ) -> None:

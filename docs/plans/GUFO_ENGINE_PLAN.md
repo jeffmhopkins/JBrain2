@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-18 · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4◻️ G5◻️ G6◻️
+> **Status:** In progress · **Last verified:** 2026-12-18 (ComfyUI's runtime carries Gufo's queue-residency patch; the render pause stays) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4◻️ G5◻️ G6◻️
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -235,8 +235,12 @@ need a power cycle: `image_gen/render.py` `gufo_ledger_room` (the ledger term, r
 Gufo is the engine, through `admission.ledger_room_gb`) and `gufo_render_pause`. By the
 figures above klein fit beside the 1M q8_0 pool that was loaded, so memory alone may not
 explain the hang. What was new is two ROCm processes on the GPU at once (the other engines run
-on Vulkan), and Gufo's own ROCm carries a patch because queue eviction under memory pressure
-hits every process's queues on this chip; ComfyUI's ROCm does not. So until the box's logs
+on Vulkan), and Gufo's own ROCm carries a patch because host compaction migrating a movable
+queue save area (CWSR) or runtime arena evicts all of that process's GPU queues; ComfyUI's ROCm
+did not. ComfyUI's image now carries the same patch (`deploy/Dockerfile.comfyui` rebuilds its
+`libhsa-runtime64` from the base's own rocm-systems commit with Gufo's patch). That narrows the
+exposure, but the kernel's KFD eviction races are fixed only in 6.18.68 / 7.3.8 and later, and the
+box was last recorded on 6.18.35. Ops' host settings now flag a kernel without those fixes, and `GET /api/debug/gpu` reads each GPU process's queue-eviction time, so the test render that lifts the pause can be watched. So until the box's logs
 say why, every render on this engine is refused unless the owner lends the model away for it
 (`image_gen/llm_lend.py`): the lend's hold keeps Gufo from loading back mid-render, and the
 ledger must show no Gufo row, which a reservation leaves only once the process is reaped. The
@@ -499,6 +503,15 @@ starts. Run 2 passed every check except P4's agreement, and `pool_image` did not
   the fallback. It is deliberately deferred: speed, needles and answers were fine and greedy
   prefix agreement across two engines is a coarse proxy, so G2's q8_0 default stays until the
   owner chooses, with a KL or perplexity comparison as the sharper measure.
+
+**Pin bump to `50f23c7` (2026-12-18).** `PIN` moved from `f3ed1488` to Gufo main at `50f23c7`, 17
+commits later, and the five patches were rebased onto it with no conflicts and regenerated; the
+patched tree is the same as `git rebase` of the old series gives. The one upstream change that
+meets ours is `gufo` #2151: every pass now pools the indexer blocks it completes, rather than only
+once a session passes `indexer_top_k`. P2 maps pooled-key rows from the token frontier
+(`EnsureKv`), so blocks pooled earlier stay inside the rows it backs. #2151 also bumps Qwen4's
+snapshot payload version, so the first start on the new image discards the disk cache once. The
+G1 probe is owed again on the box before this image is trusted like the last one.
 
 ### G2 — The engine, with slot work off ✅
 *Landed so far (2026-12-17):* the engine identity (`gufo` in `llm/engine.py`, kept out of
