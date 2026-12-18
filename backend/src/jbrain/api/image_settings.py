@@ -12,6 +12,7 @@ PWA's "Download image model", so a box never waits on an update for its image mo
 needs it, not on command.
 """
 
+import asyncio
 from typing import Annotated, cast
 
 import httpx
@@ -24,6 +25,7 @@ from jbrain.api.notes import ctx_for
 from jbrain.config import Settings
 from jbrain.image_gen import catalog, weights
 from jbrain.image_gen.gateway import ComfyUiGatewayClient, ComfyUiGatewayError
+from jbrain.image_gen.render import GUFO_BACKEND
 from jbrain.settings_store import (
     IMAGE_KEEP_WARM_FOREVER,
     IMAGE_KEEP_WARM_MAX,
@@ -36,6 +38,9 @@ COMFYUI_SERVICE = "comfyui"
 log = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/settings/image", dependencies=[Depends(owner_only)])
+
+# The chat's Stop answers within this, whatever ComfyUI does: a hung interrupt is a 502.
+_INTERRUPT_WAIT_S = 15.0
 
 
 def get_comfyui_gateway(request: Request) -> ComfyUiGatewayClient | None:
@@ -160,9 +165,13 @@ async def interrupt_image_render(
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
     render = getattr(request.app.state, "image_render", None)
     try:
-        await (render.interrupt() if render is not None else gateway.interrupt())
+        await asyncio.wait_for(
+            render.interrupt() if render is not None else gateway.interrupt(), _INTERRUPT_WAIT_S
+        )
     except ComfyUiGatewayError as exc:
         raise HTTPException(status_code=502, detail=f"comfyui interrupt failed: {exc}") from exc
+    except TimeoutError as exc:
+        raise HTTPException(status_code=502, detail="comfyui didn't answer the interrupt") from exc
     return {"status": "interrupted"}
 
 
@@ -319,14 +328,22 @@ async def change_opt_in_model(
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
     # A supervisor from before per-model runs ignores the ids and would run the whole-set
     # sync instead (and recreate ComfyUI); its status has no `target`, which tells it apart.
-    if "target" not in await provision_status(request, settings):
+    status = await provision_status(request, settings)
+    if "target" not in status:
         raise HTTPException(
             status_code=409,
             detail="the box's supervisor predates per-model downloads: run Ops → Update first",
         )
+    # Asked before anything is stopped: the supervisor would refuse the run anyway, and the
+    # owner's song must not die for a removal that never starts.
+    if status.get("state") == "running":
+        raise HTTPException(
+            status_code=409, detail="another image-model download or removal is running"
+        )
     render = getattr(request.app.state, "image_render", None)
-    if remove and render is not None:
-        # A song in flight or a warm YuE2 lets go of its files before they are deleted.
+    if remove and render is not None and model.backend == GUFO_BACKEND:
+        # A song in flight or a warm YuE2 lets go of its files before they are deleted. A
+        # ComfyUI model's removal stops nothing: no image render loads an opt-in model's files.
         await render.free_for_settings()
     return await start_provision(request, settings, [model.id], remove=remove)
 

@@ -81,6 +81,8 @@ class GufoMusic(Protocol):
         self, spec: GufoMusicSpec, on_progress: OnProgress | None = None
     ) -> GufoMusicResult: ...
 
+    def arm(self) -> None: ...
+
     def stop(self) -> None: ...
 
 
@@ -131,8 +133,15 @@ class GufoMusicGen:
         self._sleep = sleep
         self._stopped = False
 
+    def arm(self) -> None:
+        """Clear the last song's stop. The render core calls it under its lock before it records
+        the render as in flight, so a Stop that lands any time after that is never wiped by the
+        song's own start: `generate` keeps the flag it finds."""
+        self._stopped = False
+
     def stop(self) -> None:
-        """Mark the song in flight as stopped, before the render core unloads the process."""
+        """Mark the song in flight as stopped: its next call raises the stop, and the render
+        core's settle then unloads the process."""
         self._stopped = True
 
     def _check_stop(self) -> None:
@@ -142,7 +151,6 @@ class GufoMusicGen:
     async def generate(
         self, spec: GufoMusicSpec, on_progress: OnProgress | None = None
     ) -> GufoMusicResult:
-        self._stopped = False
         body: dict[str, Any] = {
             "model": spec.model,
             "prompt": spec.prompt,
@@ -175,7 +183,7 @@ class GufoMusicGen:
             duration_s=duration,
             score=score,
             finish=str(gufo.get("finish") or "complete"),
-            seed=int(gufo.get("seed", spec.seed)),
+            seed=_int_or(gufo.get("seed"), spec.seed),
             telemetry=dict(gufo.get("telemetry") or {}),
             phase_seconds=phases,
         )
@@ -207,7 +215,7 @@ class GufoMusicGen:
                     f"YuE2 couldn't make the song: {error.get('message') or status}."
                 )
             if on_progress is not None:
-                on_progress(int(job.get("progress") or 0), 100, None)
+                on_progress(_percent(job, gufo), 100, None)
             if now - started > self._timeout_s:
                 raise ImageGenError(
                     f"YuE2 didn't finish the song within {self._timeout_s / 60:.0f} minutes."
@@ -255,11 +263,33 @@ class GufoMusicGen:
         return data
 
 
+def _int_or(value: object, default: int) -> int:
+    try:
+        return int(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+
+
+def _percent(job: dict[str, Any], gufo: dict[str, Any]) -> int:
+    """The job's 0-100 progress, from Gufo's step counts when it reports them (exact) and its
+    top-level `progress` otherwise. A field of the wrong shape reads as no progress yet rather
+    than failing a song that is running."""
+    done, total = gufo.get("completed"), gufo.get("total")
+    if isinstance(done, int | float) and isinstance(total, int | float) and total > 0:
+        return max(0, min(100, round(100 * done / total)))
+    value = job.get("progress")
+    if isinstance(value, int | float):
+        return max(0, min(100, round(value)))
+    return 0
+
+
 # The ABC header lines the stored BPM, key and metre come from (plan §2, "Stored BPM, key,
 # metre"). Gufo's score starts with `X:`; these are the field lines that follow it.
-_Q = re.compile(r"^Q:\s*(?:(\d+)\s*/\s*(\d+)\s*=\s*)?(\d+(?:\.\d+)?)\s*$")
+_Q = re.compile(
+    r'^Q:\s*(?:"[^"]*"\s*)?(?:(\d+)\s*/\s*(\d+)\s*=\s*)?(\d+(?:\.\d+)?)\s*(?:"[^"]*"\s*)?$'
+)
 _M = re.compile(r"^M:\s*(\S+)\s*$")
-_K = re.compile(r"^K:\s*([A-Ga-g])([#b]?)\s*([A-Za-z]*)")
+_K = re.compile(r"^K:\s*([A-Ga-g])([#b]?)(\s*)([A-Za-z]*)(?![=\w])")
 _METRES = {"4/4": "4", "C": "4", "2/4": "2", "C|": "2", "3/4": "3", "6/8": "6"}
 # A mode reads as the major or minor that shares its third: Dorian, Phrygian, Aeolian and
 # Locrian have a minor third, Ionian, Lydian and Mixolydian a major one.
@@ -295,13 +325,15 @@ def _key(line: str) -> str | None:
     match = _K.match(line)
     if match is None:
         return None
-    root, accidental, mode = match.groups()
+    root, accidental, gap, mode = match.groups()
     mode = mode.lower()
-    # ABC spells a mode by any prefix of three letters or more ("Dmix", "Ddorian").
+    # ABC spells a mode by any prefix of three letters or more ("Dmix", "Ddorian"). A spaced
+    # word that is no mode is the next modifier (`K:C treble`, `K:G exp ^f`): the key is
+    # major. One run on to the root (`K:Dxyz`) is no key ABC spells.
     stem = mode if mode in _MINOR or mode in _MAJOR else mode[:3]
     if stem in _MINOR:
         return f"{root.upper()}{accidental} minor"
-    if stem in _MAJOR:
+    if stem in _MAJOR or gap:
         return f"{root.upper()}{accidental} major"
     return None
 

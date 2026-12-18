@@ -9,7 +9,13 @@ from __future__ import annotations
 import base64
 from collections.abc import Sequence
 
-from jbrain.image_gen.comfyui import EditSpec, GenSpec, MusicSpec, OnProgress
+from jbrain.image_gen.comfyui import (
+    EditSpec,
+    GenSpec,
+    ImageGenInterrupted,
+    MusicSpec,
+    OnProgress,
+)
 from jbrain.image_gen.gufo_music import GufoMusicResult, GufoMusicSpec
 
 # A known-good 1x1 truecolor PNG — real \x89PNG\r\n\x1a\n magic + IHDR/IDAT/IEND.
@@ -102,6 +108,11 @@ class FakeGufoMusic:
         self.last: GufoMusicSpec | None = None
         self.calls = 0
         self.stopped = False
+        self.arms = 0
+
+    def arm(self) -> None:
+        self.arms += 1
+        self.stopped = False
 
     def stop(self) -> None:
         self.stopped = True
@@ -111,7 +122,8 @@ class FakeGufoMusic:
     ) -> GufoMusicResult:
         self.last = spec
         self.calls += 1
-        self.stopped = False
+        if self.stopped:
+            raise ImageGenInterrupted("The song was stopped. Nothing was saved.")
         if self.fail is not None:
             raise self.fail
         if on_progress is not None:

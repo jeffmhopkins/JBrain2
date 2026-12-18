@@ -11,9 +11,10 @@ from pathlib import Path
 import pytest
 
 from jbrain.image_gen import catalog
+from jbrain.image_gen import render as render_module
 from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted, OnProgress
 from jbrain.image_gen.fake import FakeGufoMusic, FakeImageGen
-from jbrain.image_gen.gufo_music import GufoMusicResult, GufoMusicSpec
+from jbrain.image_gen.gufo_music import GufoMusicMemoryError, GufoMusicResult, GufoMusicSpec
 from jbrain.image_gen.render import (
     GEN_MODEL,
     ImageRenderService,
@@ -346,3 +347,112 @@ async def test_a_box_without_the_service_refuses_a_song(tmp_path: Path) -> None:
     )
     with pytest.raises(RenderValidationError, match="isn't set up"):
         await svc.render_gufo_music(prompt="p", allow_probe_only=True)
+
+
+class _Gated(_LoadingGufo):
+    """A song whose start waits on a gate, so a Stop can land after the core records it and
+    before the driver sends anything."""
+
+    def __init__(self, memory: _Memory) -> None:
+        super().__init__(memory)
+        self.armed = asyncio.Event()
+        self.gate = asyncio.Event()
+
+    def arm(self) -> None:
+        super().arm()
+        self.armed.set()
+
+    async def generate(
+        self, spec: GufoMusicSpec, on_progress: OnProgress | None = None
+    ) -> GufoMusicResult:
+        await self.gate.wait()
+        return await super().generate(spec, on_progress)
+
+
+async def test_a_stop_before_the_song_starts_still_stops_it(tmp_path: Path) -> None:
+    memory = _Memory()
+    gufo = _Gated(memory)
+    svc, comfy, _, _ = _service(tmp_path, gufo=gufo, memory=memory, keep_s=300.0)
+    render = asyncio.create_task(svc.render_gufo_music(prompt="p", allow_probe_only=True))
+    await gufo.armed.wait()
+    await asyncio.sleep(0)
+
+    await svc.interrupt()
+    gufo.gate.set()
+
+    with pytest.raises(ImageGenInterrupted):
+        await render
+    assert comfy.interrupts == 0 and not memory.running
+
+
+async def test_stop_only_tells_the_song_and_its_settle_unloads(tmp_path: Path) -> None:
+    """An unload from the lock-free Stop could land after the song settled warm, or on the
+    next song; only the settle, under the lock, unloads."""
+    memory = _Memory()
+    gufo = _Blocking(memory)
+    svc, _, _, _ = _service(tmp_path, gufo=gufo, memory=memory, keep_s=300.0)
+    render = asyncio.create_task(svc.render_gufo_music(prompt="p", allow_probe_only=True))
+    await gufo.started.wait()
+    await svc.interrupt()
+    assert memory.running and memory.unloads == 0
+    with pytest.raises(ImageGenInterrupted):
+        await render
+    assert memory.unloads == 1
+
+
+class _FailingMemory(_Memory):
+    def __init__(self) -> None:
+        super().__init__(running=True)
+        self.fail = True
+        self.calls = 0
+
+    async def unload_if_running(self) -> bool:
+        self.calls += 1
+        if self.fail:
+            raise GufoMusicMemoryError("YuE2's unload failed: refused")
+        return await super().unload_if_running()
+
+
+async def test_an_image_reclaims_a_yue2_a_failed_unload_left_up(tmp_path: Path) -> None:
+    memory = _FailingMemory()
+    gufo = _LoadingGufo(memory)
+    svc, _, _, _ = _service(tmp_path, gufo=gufo, memory=memory, keep_s=0.0)
+    await svc.render_gufo_music(prompt="p", allow_probe_only=True)
+    assert memory.running
+
+    memory.fail = False
+    await svc.render_generate(prompt="a fox", aspect="square", resolution="tiny")
+    assert memory.unloads == 1 and not memory.running
+
+
+async def test_a_box_that_never_sings_asks_llama_swap_once(tmp_path: Path) -> None:
+    memory = _FailingMemory()
+    memory.fail = False
+    memory.running = False
+    svc, _, _, _ = _service(tmp_path, memory=memory, keep_s=0.0)
+    for _ in range(3):
+        await svc.render_generate(prompt="a fox", aspect="square", resolution="tiny")
+    assert memory.calls == 1
+
+
+async def test_settings_free_returns_within_its_wait_when_a_render_holds_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(render_module, "SETTINGS_FREE_WAIT_S", 0.05)
+    memory = _Memory()
+    gufo = _Blocking(memory)
+    # A song that ignores its stop: the free must still return.
+    gufo.stop = lambda: None  # type: ignore[method-assign]
+    svc, _, _, _ = _service(tmp_path, gufo=gufo, memory=memory, keep_s=300.0)
+    render = asyncio.create_task(svc.render_gufo_music(prompt="p", allow_probe_only=True))
+    await gufo.started.wait()
+
+    await asyncio.wait_for(svc.free_for_settings(), 2.0)
+
+    assert not render.done()
+    gufo._stop.set()  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(ImageGenInterrupted):
+        await render
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert not memory.running

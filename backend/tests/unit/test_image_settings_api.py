@@ -403,11 +403,15 @@ def test_a_stop_that_fails_does_not_fall_back(client: tuple[TestClient, FastAPI]
 
 
 def _install_json_provisioner(
-    app: FastAPI, seen: list[tuple[str, object]], *, knows_targets: bool = True
+    app: FastAPI,
+    seen: list[tuple[str, object]],
+    *,
+    knows_targets: bool = True,
+    state: str = "none",
 ) -> None:
     def handle(req: httpx.Request) -> httpx.Response:
         if req.method == "GET":
-            status: dict[str, object] = {"state": "none", "exit_code": None, "log_tail": ""}
+            status: dict[str, object] = {"state": state, "exit_code": None, "log_tail": ""}
             if knows_targets:
                 status["target"] = None
             return httpx.Response(200, json=status)
@@ -438,6 +442,22 @@ def test_an_opt_in_model_downloads_and_removes_by_itself(
     assert test_client.post("/api/settings/image/models/yue2-3b/remove").status_code == 202
     assert seen[-1] == ("/image-provision", {"ids": ["yue2-3b"], "remove": True})
     assert render.settings_freed == 1
+
+
+def test_a_remove_while_a_run_is_going_stops_nothing(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    """The supervisor would refuse the run: asked first, so no song dies for a removal that
+    never starts."""
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, object]] = []
+    _install_json_provisioner(app, seen, state="running")
+    render = _FakeRender()
+    app.state.image_render = render
+    resp = test_client.post("/api/settings/image/models/yue2-3b/remove")
+    assert resp.status_code == 409 and "running" in resp.json()["detail"]
+    assert getattr(render, "settings_freed", 0) == 0 and seen == []
 
 
 def test_an_old_supervisor_never_runs_the_whole_set_for_one_model(
@@ -553,3 +573,21 @@ def test_stop_and_free_go_through_the_render_core(client: tuple[TestClient, Fast
 
     assert test_client.post("/api/settings/image/free").status_code == 200
     assert render.settings_freed == 1 and gw.freed is True and render.cold == 1
+
+
+def test_a_stop_that_hangs_answers_within_its_wait(
+    client: tuple[TestClient, FastAPI], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jbrain.api import image_settings
+
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=True)))
+
+    class _Hung(_FakeRender):
+        async def interrupt(self) -> None:
+            await asyncio.sleep(30)
+
+    app.state.image_render = _Hung()
+    monkeypatch.setattr(image_settings, "_INTERRUPT_WAIT_S", 0.05)
+    resp = test_client.post("/api/settings/image/interrupt")
+    assert resp.status_code == 502 and "didn't answer" in resp.json()["detail"]

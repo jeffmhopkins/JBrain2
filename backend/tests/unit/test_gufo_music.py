@@ -183,6 +183,35 @@ async def test_a_job_that_never_ends_times_out() -> None:
         await driver.generate(SPEC)
 
 
+async def test_progress_reads_the_step_counts_and_survives_odd_fields() -> None:
+    driver, _ = _driver(
+        _server(
+            [
+                _job("in_progress", "semantic", 0, completed=3, total=12),
+                {**_job("in_progress", "acoustic"), "progress": "soon"},
+                _job("completed", "decode", 100, seed=None),
+            ]
+        )
+    )
+    ticks: list[int] = []
+    result = await driver.generate(SPEC, lambda done, total, _p: ticks.append(done))
+    assert ticks == [25, 0]
+    assert result.seed == SPEC.seed
+
+
+async def test_a_stop_before_the_song_starts_sends_nothing() -> None:
+    """The core arms the driver before it records the render; a Stop after that, even one
+    landing before `generate` runs, is never wiped by the song's own start."""
+    driver, seen = _driver(_server([_job("completed", "decode", 100)]))
+    driver.arm()
+    driver.stop()
+    with pytest.raises(ImageGenInterrupted):
+        await driver.generate(SPEC)
+    assert seen == []
+    driver.arm()
+    await driver.generate(SPEC)
+
+
 async def test_a_stop_during_a_poll_is_the_stop_and_calls_nothing_after() -> None:
     """The render core stops the driver, then unloads the process: the poll that loses its
     connection reports the stop, and nothing calls upstream again, since every call through
@@ -241,6 +270,8 @@ RANGE = (40, 200)
         ("Q:1/4=20", 40),
         ("Q:1/4=400", 200),
         ('Q:"Allegro"', None),
+        ('Q:1/4=120 "Allegro"', 120),
+        ('Q:"Allegro" 1/4=120', 120),
         ("Q:1/0=60", None),
     ],
 )
@@ -278,6 +309,11 @@ def test_a_metre_the_box_doesnt_store_falls_back(line: str) -> None:
         ("K:Aaeo", "A minor"),
         ("K:none", None),
         ("K:Dxyz", None),
+        ("K:C clef=treble", "C major"),
+        ("K:D treble", "D major"),
+        ("K:G exp ^f", "G major"),
+        ("K:Am octave=1", "A minor"),
+        ("K:Bb clef=bass", "Bb major"),
     ],
 )
 def test_the_key_maps_a_mode_to_major_or_minor_by_its_third(line: str, key: str | None) -> None:
