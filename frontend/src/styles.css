@@ -30147,14 +30147,16 @@ button.task-band:active {
   flex-direction: column;
   justify-content: flex-end;
   height: calc(var(--vc-lines, 4) * var(--vc-lh));
-  overflow: hidden;
+  /* clip, not hidden: overflow past the top is never a scroll position that could show
+     the oldest lines instead. */
+  overflow: clip;
   font-size: var(--fs-secondary);
   line-height: var(--vc-lh);
   color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin-top: 2px;
-  mask-image: linear-gradient(to bottom, transparent, #000 1.2em);
+  mask-image: linear-gradient(to bottom, transparent, #000 0.6em);
 }
 
 .vc-live-lines > span {
