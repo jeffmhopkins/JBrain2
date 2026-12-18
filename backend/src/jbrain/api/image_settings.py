@@ -25,6 +25,7 @@ from jbrain.api.notes import ctx_for
 from jbrain.config import Settings
 from jbrain.image_gen import catalog, weights
 from jbrain.image_gen.gateway import ComfyUiGatewayClient, ComfyUiGatewayError
+from jbrain.image_gen.gufo_music import YUE2_BEAT_CHECKED, YUE2_MODEL
 from jbrain.image_gen.render import GUFO_BACKEND
 from jbrain.settings_store import (
     IMAGE_KEEP_WARM_FOREVER,
@@ -70,6 +71,9 @@ class ImageModelInfo(BaseModel):
     # Rendered only by the debug probe until it is measured (YuE2 before Y1): the Music
     # screen doesn't offer it.
     probe_only: bool = False
+    # YuE2 only: a stretch of a song can be re-rendered and spliced in, once Y1 has checked
+    # that its beat holds; the song page hides *Redo this part* until then.
+    redo_part: bool = False
 
 
 class ImageMemory(BaseModel):
@@ -110,6 +114,7 @@ def _model_info(settings: Settings, m: catalog.ImageModel) -> ImageModelInfo:
         vram_gb=m.vram_gb,
         note=m.note,
         probe_only=m.probe_only,
+        redo_part=m.id == YUE2_MODEL and YUE2_BEAT_CHECKED,
     )
 
 

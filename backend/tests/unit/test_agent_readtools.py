@@ -1568,6 +1568,18 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "160a54467b8f521a38c66667d6fc1fa35e7f72505aec074db0bd3c8f086e4abf",
         ),
+        # YuE2's song edits (YUE2_MUSIC_PLAN Y3): one call carries the whole change (owner,
+        # 2026-12-18: "make sure agent tool is updated to be not peacemeal").
+        "edit_music.tool": (
+            "edit_music",
+            1,
+            "46e3a2c5aef510c3188c8fc8994f7819ad6de0cf69acfcbf1f6ee7da2b94160b",
+        ),
+        "track_score.tool": (
+            "track_score",
+            1,
+            "2388cb79c098b95a2aa28bee6fa24eecc8c29c35853f45457e631549185fbdf3",
+        ),
         "generation_models.tool": (
             "generation_models",
             1,

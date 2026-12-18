@@ -183,7 +183,7 @@ function stubFetch({
 
 // The library is its own tab: open it, then find a row.
 async function libraryRow(name: RegExp | string = /^Open Derelict hull/): Promise<HTMLElement> {
-  fireEvent.click(screen.getByRole("tab", { name: /^Library/ }));
+  fireEvent.click(screen.getByRole("tab", { name: /^Songs/ }));
   return screen.findByRole("button", { name });
 }
 
@@ -238,7 +238,7 @@ describe("MusicScreen", () => {
     });
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);
     await waitFor(() =>
-      expect(screen.getByRole("tab", { name: /^Library\s*1$/ })).toBeInTheDocument(),
+      expect(screen.getByRole("tab", { name: /^Songs\s*1$/ })).toBeInTheDocument(),
     );
     fireEvent.click(screen.getByRole("button", { name: "Calm space" }));
     fireEvent.click(screen.getByRole("button", { name: "Render track" }));
@@ -249,7 +249,7 @@ describe("MusicScreen", () => {
         "1 min · 72 BPM · D minor · 4/4 · seed 555111222 · ACE-Step 1.5 turbo · rendered in 41 s",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /^Library\s*2$/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Songs\s*2$/ })).toBeInTheDocument();
     // Named once it lands, by its own request, and only if the owner hasn't named it.
     expect(await libraryRow("Open Moonlit Hull")).toBeInTheDocument();
     const named = m.mock.calls.find(([input]) => String(input).endsWith("/new/title"));
@@ -345,10 +345,10 @@ describe("MusicScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Standard" }));
     await waitFor(() => expect(screen.getByText(/rendered in/)).toBeInTheDocument());
     // The library's last row is the XL track the stub started with.
-    fireEvent.click(screen.getByRole("tab", { name: /^Library/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Songs/ }));
     const rows = await screen.findAllByRole("button", { name: /^Open Derelict hull/ });
     fireEvent.click(rows[rows.length - 1] as HTMLElement);
-    // A row opens the Playback tab.
+    // A row opens its song page under Songs.
     const pane = screen.getByRole("region", { name: /^Derelict hull/ });
     expect(within(pane).getByText(/ACE-Step 1\.5 XL turbo/)).toBeInTheDocument();
     fireEvent.click(within(pane).getByRole("button", { name: "Reuse" }));
@@ -398,7 +398,7 @@ describe("MusicScreen", () => {
     });
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);
     await screen.findByRole("button", { name: "YuE2" });
-    fireEvent.click(screen.getByRole("tab", { name: /^Library/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Songs/ }));
     fireEvent.click(await libraryRow());
     const pane = screen.getByRole("region", { name: /^Derelict hull/ });
     expect(within(pane).getByText(/YuE2 3B/)).toBeInTheDocument();
@@ -628,6 +628,8 @@ describe("MusicScreen", () => {
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);
     fireEvent.click(await libraryRow());
     expect(screen.getByText(/vocals · Japanese/)).toBeInTheDocument();
+    // The words sit on the song page's Details tab, beside the prompt.
+    fireEvent.click(screen.getByRole("tab", { name: "Details" }));
     expect(screen.getByText(/hold on/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Reuse" }));
     expect(screen.getByRole("button", { name: "Lyrics" })).toHaveAttribute("aria-pressed", "true");
@@ -774,9 +776,7 @@ describe("MusicScreen", () => {
     fireEvent.click(await libraryRow("Open Combat · driving percussion"));
     fireEvent.click(screen.getByRole("button", { name: "Delete track" }));
     fireEvent.click(await screen.findByRole("button", { name: "Tap again to delete this track" }));
-    await waitFor(() => expect(screen.getByText(/Nothing playing yet/)).toBeInTheDocument());
-
-    fireEvent.click(screen.getByRole("tab", { name: /^Library/ }));
+    // A deleted song's page closes back to the list.
     await waitFor(() =>
       expect(
         screen.queryByRole("button", { name: "Open Combat · driving percussion" }),
@@ -785,7 +785,7 @@ describe("MusicScreen", () => {
     expect(
       screen.getByRole("button", { name: "Open Starport bustle · warm keys" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /^Library\s*1$/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Songs\s*1$/ })).toBeInTheDocument();
     expect(
       m.mock.calls.some(
         ([input, init]) =>
@@ -803,7 +803,7 @@ describe("MusicScreen", () => {
       "aria-pressed",
       "true",
     );
-    fireEvent.click(screen.getByRole("tab", { name: /^Library/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Songs/ }));
     expect(await screen.findByRole("img", { name: "starred" })).toBeInTheDocument();
   });
 
@@ -904,12 +904,12 @@ describe("MusicScreen", () => {
   it("shows the empty library as one sentence with the action inline", async () => {
     stubFetch({ library: [] });
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);
-    fireEvent.click(screen.getByRole("tab", { name: /^Library/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Songs/ }));
     expect(
       await screen.findByText(/No tracks yet — your first render lands here\./),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Write a prompt" }));
-    expect(screen.getByRole("tab", { name: "Generate" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Create" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("plays a track from an object URL and revokes it on unmount", async () => {
@@ -927,11 +927,11 @@ describe("MusicScreen", () => {
     await libraryRow();
     fireEvent.click(screen.getByRole("button", { name: /^Play Derelict hull/ }));
     await waitFor(() => expect(play).toHaveBeenCalled());
-    // The Playback tab says something is playing, whatever tab is open.
+    // The Songs tab says something is playing, whatever tab is open.
     fireEvent.play(container.querySelector("audio") as HTMLAudioElement);
     await waitFor(() =>
       expect(
-        within(screen.getByRole("tab", { name: /Playback/ })).getByRole("img", { name: "playing" }),
+        within(screen.getByRole("tab", { name: /Songs/ })).getByRole("img", { name: "playing" }),
       ).toBeInTheDocument(),
     );
     expect(create).toHaveBeenCalledTimes(1);
