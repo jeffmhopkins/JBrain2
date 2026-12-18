@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setTokenRate } from "../tokenRate";
-import { usePacedText } from "./usePacedText";
+import { usePacedCount, usePacedText } from "./usePacedText";
 
 // A controllable requestAnimationFrame: callbacks queue here and only run when a
 // test pumps a frame with an explicit timestamp, so the drip is deterministic.
@@ -103,5 +103,34 @@ describe("usePacedText", () => {
     expect(result.current.length).toBeLessThan("the second draft, now being written again".length);
     frame(9000);
     expect(result.current).toBe("the second draft, now being written again");
+  });
+});
+
+describe("usePacedCount", () => {
+  it("types out a count that grows in slices instead of jumping by each slice", () => {
+    const { result, rerender } = renderHook(({ n, s }) => usePacedCount(n, s), {
+      initialProps: { n: 0, s: true },
+    });
+    rerender({ n: 30, s: true });
+    frame(0);
+    expect(result.current).toBe(0);
+    frame(100); // ~12 chars at the default rate: part of the slice, not all of it
+    expect(result.current).toBeGreaterThan(0);
+    expect(result.current).toBeLessThan(30);
+    rerender({ n: 60, s: true }); // the next slice keeps the same drip going
+    frame(200);
+    expect(result.current).toBeLessThan(60);
+    frame(3000);
+    expect(result.current).toBe(60);
+  });
+
+  it("shows the whole count when not streaming or pacing is off", () => {
+    const { result, rerender } = renderHook(({ n, s }) => usePacedCount(n, s), {
+      initialProps: { n: 40, s: false },
+    });
+    expect(result.current).toBe(40);
+    setTokenRate(0);
+    rerender({ n: 50, s: true });
+    expect(result.current).toBe(50);
   });
 });

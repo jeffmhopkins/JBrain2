@@ -125,7 +125,7 @@ describe("agentStatus", () => {
   it("names a tool call still being written, with how long it has grown", () => {
     const s = agentStatus([
       USER,
-      asst({ draftCall: { index: 0, name: "canvas", chars: 12_345, tail: "<div>" } }),
+      asst({ draftCall: { index: 0, name: "canvas", chars: 12_345, tail: "<div>", typed: 5 } }),
     ]);
     expect(s).toEqual({
       kind: "tool",

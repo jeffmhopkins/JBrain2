@@ -95,7 +95,7 @@ import type {
   WebSource,
 } from "./types";
 import { type FullBrain, MAX_LIVE_TURNS } from "./useFullBrain";
-import { usePacedText } from "./usePacedText";
+import { usePacedCount, usePacedText } from "./usePacedText";
 import { PREVIEW_BLUR_FLOOR, STEP_VIEWS, ToolView } from "./views/registry";
 
 // A tool call can finish in a blink; pin its label for at least this long so the
@@ -1686,9 +1686,16 @@ function unescapeJsonText(raw: string): string {
 // long its arguments have grown, and their last few lines. Gone once the call is whole (its
 // step joins the trace where it was called) or the turn settles.
 function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
+  // The server sends the argument in quarter-second slices, which landed as four jumps a
+  // second against the token-by-token flow of the reasoning above it (owner, 2026-12-18). So
+  // it is typed out at the reply's own pace: the slices' not-yet-typed end is held back.
+  const typed = usePacedCount(draft.typed, true);
+  let raw = draft.tail.slice(0, Math.max(0, draft.tail.length - (draft.typed - typed)));
+  // Never stop mid-escape, or a `\n` about to land flashes as a bare backslash.
+  if (/(^|[^\\])(\\\\)*\\$/.test(raw)) raw = raw.slice(0, -1);
   // The whole kept tail, not a sliding cut: the window scrolls through it, and a front that
   // moved on every chunk rewrapped every line in view.
-  const preview = unescapeJsonText(draft.tail);
+  const preview = unescapeJsonText(raw);
   // The tail is its own four-line window inside the trace, kept on its newest line, so a
   // long argument doesn't push the reasoning out of view (owner, 2026-12-15).
   const tail = useRef<HTMLSpanElement>(null);
