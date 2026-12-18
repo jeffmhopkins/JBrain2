@@ -80,6 +80,8 @@ from jbrain.storage import BlobStore
 
 # Bounded so the response never grows without limit; the screen pages nothing yet.
 _LIST_LIMIT = 200
+# A song's versions: dozens at most in use; the cap keeps a runaway chain's list bounded.
+_FAMILY_LIMIT = 100
 
 list_router = APIRouter(prefix="/music")
 router = APIRouter(prefix="/music")
@@ -122,6 +124,11 @@ class GeneratedMusicOut(_CamelModel):
     finish: str | None = None
     # Whether a score was kept (YuE2); the score view and its route are Y3's.
     has_score: bool = False
+    # The version it was made from (a re-render, a part redone, a loop), None for an original;
+    # the stretch a part-redo re-rendered, None otherwise (YUE2_MUSIC_PLAN Y6).
+    source_id: str | None = None
+    window_start_s: float | None = None
+    window_end_s: float | None = None
 
 
 # Tags and a sentence or two is what ACE-Step reads; the cap keeps a pasted page out of the
@@ -180,6 +187,9 @@ def _summary(row: GeneratedMusic) -> GeneratedMusicOut:
         lyric_check=lyric_summary(row.lyric_check),
         finish=row.finish,
         has_score=bool(row.score_abc),
+        source_id=str(row.source_id) if row.source_id else None,
+        window_start_s=row.window_start_s,
+        window_end_s=row.window_end_s,
     )
 
 
@@ -279,6 +289,20 @@ async def get_generated_music(
     if row is None:
         raise HTTPException(status_code=404, detail="track not found")
     return _checked(request, row)
+
+
+@list_router.get("/generated/{music_id}/versions")
+async def list_music_versions(
+    music_id: str, owner: OwnerDep, request: Request
+) -> list[GeneratedMusicOut]:
+    """The song's Versions tab (YUE2_MUSIC_PLAN Y6): every version linked to this one through
+    `source_id`, oldest first, each saying what it came from. Walked under the owner's RLS
+    scope, so a track they can't see is a 404 and its lineage is never read."""
+    async with scoped_session(_maker(request), ctx_for(owner)) as session:
+        rows = await _repo(request).family(session, music_id, limit=_FAMILY_LIMIT)
+    if not rows:
+        raise HTTPException(status_code=404, detail="track not found")
+    return [_checked(request, row) for row in rows]
 
 
 @list_router.get("/generated/{music_id}/score")

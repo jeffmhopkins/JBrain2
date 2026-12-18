@@ -58,6 +58,7 @@ import {
   songTabs,
   useSongCheck,
 } from "./SongTools";
+import { ExportTab, VersionsTab } from "./SongVersions";
 import { replaceCover, useCoverUrl } from "./musicCover";
 
 const ROOTS = [
@@ -649,7 +650,7 @@ export function MusicScreen({
           if (MODEL_ID[formRef.current.model] === req.model) pickModel("standard");
           // A render from a score (an edit, or a sketch rendered from Create) is YuE2's alone:
           // ACE-Step takes no score, so its retry stays a YuE2 one, for after the download.
-          const edit = Boolean(req.score || req.sourceId);
+          const edit = Boolean(req.score);
           // ACE-Step needs a length: a song YuE2 would have sized is sized from its lyrics.
           retry = edit
             ? req
@@ -709,6 +710,8 @@ export function MusicScreen({
       lyrics: t.lyrics,
       language: t.lyrics ? t.language : null,
       model: t.model === MUSIC_XL_MODEL_ID || yue2 ? t.model : null,
+      // Linked to the song it is a new take of, so it lists on that song's Versions tab.
+      sourceId: t.id,
     });
   }
 
@@ -1415,6 +1418,7 @@ export function MusicScreen({
               canDraw={gate !== "disabled"}
               busy={running}
               redoPart={redoPart}
+              onOpen={setDetail}
               onRender={(req) => {
                 setTab("generate");
                 void runRender(req);
@@ -1751,6 +1755,7 @@ function PlaybackPane({
   busy,
   onRender,
   redoPart,
+  onOpen,
 }: {
   track: GeneratedMusicOut;
   player: TrackPlayer;
@@ -1770,12 +1775,17 @@ function PlaybackPane({
   onRender: (req: GenerateMusicRequest) => void;
   /** The box can re-render one section; until then a picked section only seeks. */
   redoPart: boolean;
+  /** Open another track's page: a version picked on the Versions tab. */
+  onOpen: (t: GeneratedMusicOut) => void;
 }): ReactNode {
   const [sharing, setSharing] = useState(false);
   const { lyric, sections } = useSongCheck(track);
   const [section, setSection] = useState<Section | null>(null);
   const tabs = songTabs(track);
-  const [songTab, setSongTab] = useState<SongTab>(tabs[0] ?? "details");
+  // Opens on the song's own content (its score or words), else on Details as before.
+  const [songTab, setSongTab] = useState<SongTab>(
+    tabs.find((t) => t === "score" || t === "lyrics") ?? "details",
+  );
   const cover = useCoverUrl(track);
   // The cover works like an RPG portrait (owner, 2026-12-14): a tap opens it large, with
   // Repaint, Edit by typed words and Choose a picture, each a preview until Keep. Every paint
@@ -1882,6 +1892,18 @@ function PlaybackPane({
           busy={busy}
           onRender={onRender}
         />
+      )}
+      {songTab === "versions" && (
+        <VersionsTab
+          key={track.id}
+          track={track}
+          player={player}
+          onOpen={onOpen}
+          onFiled={onFiled}
+        />
+      )}
+      {songTab === "more" && (
+        <ExportTab key={track.id} track={track} player={player} onDownload={onDownload} />
       )}
       {songTab === "lyrics" && (
         <LyricCheckPanel

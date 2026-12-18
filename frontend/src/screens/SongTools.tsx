@@ -361,20 +361,23 @@ export function ScoreTab({
 }
 
 /** Which tabs a track's page has: Score only for a song written from one, Lyrics only for a
- * sung one. Details (the prompt, the numbers, Delete) is always last. */
+ * sung one. Versions and More (its exports) on every track, and Details (the prompt, the
+ * numbers, Delete) always last. */
 export function songTabs(track: GeneratedMusicOut): SongTab[] {
   const tabs: SongTab[] = [];
   if (track.hasScore) tabs.push("score");
   if (track.lyrics) tabs.push("lyrics");
-  tabs.push("details");
+  tabs.push("versions", "more", "details");
   return tabs;
 }
 
-export type SongTab = "score" | "lyrics" | "details";
+export type SongTab = "score" | "lyrics" | "versions" | "more" | "details";
 
 export const SONG_TAB_LABEL: Record<SongTab, string> = {
   score: "Score",
   lyrics: "Lyrics",
+  versions: "Versions",
+  more: "More",
   details: "Details",
 };
 

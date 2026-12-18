@@ -41010,3 +41010,111 @@ button.lyc-pill {
 .musketch .muscore {
   margin-top: 12px;
 }
+/* The Versions tab (YUE2_MUSIC_PLAN Y6): the A/B card over a list of takes, each indented
+   under the one it was made from. */
+.muab {
+  margin: 0 0 12px;
+  padding: 10px;
+  border: 1px solid var(--mu);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.muabswitch .seg {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.muabswitch .seg-on {
+  color: var(--text);
+  background: var(--mu-tint);
+  box-shadow: inset 0 0 0 1px var(--mu);
+}
+.muabrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+}
+.muabacts {
+  display: flex;
+  gap: 8px;
+}
+.muversionlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.muversion {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  margin: 0 0 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.muversion.mine {
+  border-color: var(--mu);
+}
+.muversion.on {
+  background: var(--mu-tint);
+  border-color: var(--mu);
+}
+.muvtag {
+  flex: none;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  color: var(--text-2);
+}
+.muvwhat {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.muvwhat small {
+  flex-basis: 100%;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+.muvab {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mu);
+}
+.muexport .muacts {
+  margin-bottom: 8px;
+}
+/* Print or PDF: only the score sheet prints, black on white. */
+.muprintsheet {
+  display: none;
+}
+@media print {
+  body.muprinting > :not(.muprintsheet) {
+    display: none !important;
+  }
+  body.muprinting > .muprintsheet {
+    display: block;
+    color: #000;
+    background: #fff;
+  }
+  .muprintsheet h1 {
+    font: 600 18pt / 1.2 serif;
+    margin: 0 0 12pt;
+  }
+}

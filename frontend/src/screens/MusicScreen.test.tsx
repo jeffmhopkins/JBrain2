@@ -355,6 +355,25 @@ describe("MusicScreen", () => {
     expect(screen.getByRole("button", { name: "XL" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("New seed links the new take to its song, and the page lists Versions and More", async () => {
+    const m = stubFetch({ library: [track({ id: "x1" })] });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(screen.getByRole("tab", { name: /^Songs/ }));
+    fireEvent.click(await libraryRow());
+    const pane = screen.getByRole("region", { name: /^Derelict hull/ });
+    expect(within(pane).getByRole("tab", { name: "Versions" })).toBeInTheDocument();
+    expect(within(pane).getByRole("tab", { name: "More" })).toBeInTheDocument();
+    expect(within(pane).getByRole("tab", { name: "Details" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    fireEvent.click(within(pane).getByRole("button", { name: /New seed/ }));
+    await waitFor(() => expect(m.mock.calls.some(([, i]) => i?.method === "POST")).toBe(true));
+    const post = m.mock.calls.find(([, init]) => init?.method === "POST");
+    const body = JSON.parse(String(post?.[1]?.body));
+    expect([body.sourceId, body.seed]).toEqual(["x1", null]);
+  });
+
   it("YuE2 is not offered while it is probe-only, nor on a box without it", async () => {
     stubFetch({ yue2: "probe" });
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);

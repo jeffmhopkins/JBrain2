@@ -806,6 +806,9 @@ class ImageRenderService:
                 language=spec.language,
                 in_library=in_library,
                 title=title,
+                # A new take of a stored song keeps its lineage for the Versions tab, ACE-Step
+                # as much as YuE2 (YUE2_MUSIC_PLAN Y6).
+                source_id=source_id,
             )
 
     async def _spliced(
@@ -903,6 +906,7 @@ class ImageRenderService:
                 finish=result.finish,
                 score_abc=result.score or None,
                 source_id=source_id,
+                window=window if source_id is not None else None,
             )
 
     def image_model(self, kind: str, model: str | None) -> ImageModel:
