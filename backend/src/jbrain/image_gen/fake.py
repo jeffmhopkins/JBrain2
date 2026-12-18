@@ -129,8 +129,8 @@ class FakeGufoMusic:
         if on_progress is not None:
             on_progress(100, 100, None)
         return GufoMusicResult(
-            audio=FAKE_MP3,
-            duration_s=self.duration_s,
+            audio=b"" if spec.plan_only else FAKE_MP3,
+            duration_s=0.0 if spec.plan_only else self.duration_s,
             score=self.score,
             finish=self.finish,
             seed=spec.seed,

@@ -36,6 +36,10 @@ YUE2_MODEL = "yue2-3b"
 YUE2_MAX_S = 360.0
 # The languages YuE2 sings; Gufo takes no language field, so it is checked here.
 YUE2_LANGUAGES: frozenset[str] = frozenset({"en", "zh"})
+# Whether YuE2's audio keeps its score's tempo, which a bar-line splice (Y3) and a loop (Y4) both
+# need. Y1's probe measures it on the box (`audio_bpm` against the score's `Q:`); until then a
+# window re-render is refused rather than cut on a grid the music may not follow.
+YUE2_BEAT_CHECKED = False
 
 # A song takes minutes. Long enough for a 6 min song planned from scratch on a slow first load,
 # short enough that a wedged job ends rather than holding the render lock forever.
@@ -63,6 +67,8 @@ class GufoMusicSpec:
     max_duration_s: float | None = None
     score: str = ""
     model: str = YUE2_MODEL
+    # Write the score and stop, in about 20 s: no audio (Gufo's `plan_only`, plan Y3's sketch).
+    plan_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -239,20 +245,22 @@ class GufoMusicGen:
         if spec.score:
             body["score"] = spec.score
             body["score_format"] = "abc"
+        if spec.plan_only:
+            body["plan_only"] = True
         job = await self._call("POST", "", json=body, expect=202)
         job_id = str(job.get("id") or "")
         if not job_id:
             raise ImageGenError("Gufo answered a song request without a job id.")
         try:
             job, phases = await self._wait(job_id, on_progress)
-            wav = await self._download(job_id, "content")
+            wav = b"" if spec.plan_only else await self._download(job_id, "content")
             score = (await self._download(job_id, "score")).decode("utf-8", errors="replace")
         finally:
             # Its files live on the service's small tmpfs; a stopped job's went with the process,
             # as did a lost one's.
             if not self._stopped and not self._lost:
                 await self._delete(job_id)
-        audio, duration = await asyncio.to_thread(wav_to_mp3, wav)
+        audio, duration = (b"", 0.0) if spec.plan_only else await asyncio.to_thread(wav_to_mp3, wav)
         gufo = job.get("gufo") or {}
         return GufoMusicResult(
             audio=audio,

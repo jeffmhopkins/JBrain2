@@ -145,6 +145,24 @@ async def test_the_request_carries_only_fields_gufo_takes() -> None:
     assert bodies == [{"model": "yue2-3b", "prompt": "p", "seed": 1, "steps": 32, "duration": 90.0}]
 
 
+async def test_a_sketch_asks_for_the_score_alone_and_fetches_no_audio() -> None:
+    bodies: list[dict[str, Any]] = []
+    inner = _server([_job("completed", "plan", 100, finish="complete", seed=3)])
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        if req.method == "POST":
+            bodies.append(json.loads(req.content))
+        return inner(req)
+
+    driver, seen = _driver(handle)
+    result = await driver.generate(
+        GufoMusicSpec(prompt="p", lyrics="", seed=1, steps=32, plan_only=True)
+    )
+    assert bodies[0]["plan_only"] is True
+    assert ("GET", f"{ROUTE}/audio_1/content") not in seen
+    assert (result.audio, result.duration_s, result.score, result.seed) == (b"", 0.0, SCORE, 3)
+
+
 async def test_a_truncated_song_still_plays_and_says_so() -> None:
     driver, _ = _driver(_server([_job("completed", finish="truncated")]))
     result = await driver.generate(SPEC)

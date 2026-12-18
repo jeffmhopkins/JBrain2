@@ -32,6 +32,7 @@ import dataclasses
 import math
 import secrets
 import time
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -54,6 +55,7 @@ from jbrain.image_gen.comfyui import (
 )
 from jbrain.image_gen.gateway import ComfyUiGatewayError, ComfyUiMemory
 from jbrain.image_gen.gufo_music import (
+    YUE2_BEAT_CHECKED,
     YUE2_LANGUAGES,
     YUE2_MAX_S,
     YUE2_MODEL,
@@ -67,6 +69,8 @@ from jbrain.llm import admission, gpu_guard, local_catalog, local_weights
 from jbrain.llm import engine as engine_mod
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
+from jbrain.music import splice
+from jbrain.music.loop import LoopError
 from jbrain.storage import BlobStore
 
 log = structlog.get_logger()
@@ -649,6 +653,7 @@ class ImageRenderService:
         score: str | None = None,
         model: str = YUE2_MODEL,
         allow_probe_only: bool = False,
+        plan_only: bool = False,
         on_progress: OnProgress | None = None,
     ) -> tuple[GufoMusicResult, GufoMusicSpec, RenderStats]:
         """One YuE2 song within the co-load budget, without the store. YuE2 takes no tempo,
@@ -695,6 +700,7 @@ class ImageRenderService:
             max_duration_s=duration_s,
             score=(score or "").strip(),
             model=entry.id,
+            plan_only=plan_only,
         )
         longest = duration_s if duration_s is not None else YUE2_MAX_S
         detail = f"up to {longest:g} s, {spec.steps} steps"
@@ -718,14 +724,40 @@ class ImageRenderService:
         on_progress: OnProgress | None = None,
         in_library: bool = True,
         title: str = "",
+        score: str | None = None,
+        source_id: uuid.UUID | None = None,
+        window: tuple[float, float] | None = None,
     ) -> GeneratedMusic:
         """Render a track and store it as one row under the caller's RLS scope. `in_library`
         False keeps a chat track out of the Music library until the owner adds it; `title` is
         the name jerv gave it (the launcher names its tracks after the render). A YuE2 model
         goes to Gufo (`_gufo_music_row`); `duration_s` is then its maximum, and None lets it
-        choose. ACE-Step always takes a length: None is the launcher's default minute."""
+        choose. ACE-Step always takes a length: None is the launcher's default minute.
+
+        `score` is an ABC score to render from (YuE2 only: ACE-Step plans none), and
+        `source_id` the track it was edited from, kept as the new row's lineage the way a loop
+        keeps its source (YUE2_MUSIC_PLAN Y3). With a `window` (start and end seconds) only
+        that stretch of the new take is kept, cut into the source on bar lines (`music.splice`)."""
         entry = catalog.get(model or "")
-        if entry is not None and entry.backend == GUFO_BACKEND:
+        gufo = entry is not None and entry.backend == GUFO_BACKEND
+        if score is not None and not gufo:
+            raise RenderValidationError("Only YuE2 renders from a score.")
+        if score is not None and not score.strip():
+            raise RenderValidationError("The score is empty.")
+        if window is not None:
+            if not gufo or source_id is None:
+                raise RenderValidationError(
+                    "Only a YuE2 re-render of a stored song takes a window."
+                )
+            if not YUE2_BEAT_CHECKED:
+                raise RenderValidationError(
+                    "Re-rendering part of a song waits until YuE2's beat is checked on the box."
+                )
+            try:
+                splice.bar_window(window[0], window[1], MUSIC_DEFAULT_BPM, 4)
+            except splice.SpliceError as exc:
+                raise RenderValidationError(str(exc)) from exc
+        if entry is not None and gufo:
             return await self._gufo_music_row(
                 ctx,
                 prompt=prompt,
@@ -739,6 +771,9 @@ class ImageRenderService:
                 on_progress=on_progress,
                 in_library=in_library,
                 title=title,
+                score=score,
+                source_id=source_id,
+                window=window,
             )
         audio, spec, stats = await self.render_music(
             prompt=prompt,
@@ -773,6 +808,34 @@ class ImageRenderService:
                 title=title,
             )
 
+    async def _spliced(
+        self,
+        ctx: SessionContext,
+        source_id: uuid.UUID,
+        take: bytes,
+        window: tuple[float, float],
+    ) -> tuple[bytes, float, int, str, str]:
+        """The source song with the new take cut in over `window`, on the source's own bar
+        grid, and the tempo, key and metre it keeps (the rest of it is still the source)."""
+        async with scoped_session(self._maker, ctx) as session:
+            source = await self._music_repo.get(session, str(source_id))
+        if source is None:
+            raise RenderValidationError("The song to re-render part of is gone.")
+        original = await self._blob_store.get(source.blob_sha256)
+        try:
+            cut = await asyncio.to_thread(
+                splice.splice,
+                original,
+                take,
+                bpm=source.bpm,
+                beats_per_bar=splice.quarters_per_bar(source.timesignature),
+                start_s=window[0],
+                end_s=window[1],
+            )
+        except (splice.SpliceError, LoopError) as exc:
+            raise RenderValidationError(str(exc)) from exc
+        return cut.audio, cut.duration_s, source.bpm, source.keyscale, source.timesignature
+
     async def _gufo_music_row(
         self,
         ctx: SessionContext,
@@ -788,6 +851,9 @@ class ImageRenderService:
         on_progress: OnProgress | None,
         in_library: bool,
         title: str,
+        score: str | None = None,
+        source_id: uuid.UUID | None = None,
+        window: tuple[float, float] | None = None,
     ) -> GeneratedMusic:
         """A YuE2 song stored as a row. The stored tempo, key and metre are what its score's
         header says the song was written in (plan §2); with no header, the caller's tempo and
@@ -802,11 +868,20 @@ class ImageRenderService:
             keyscale=keyscale,
             language=language,
             seed=seed,
+            score=score,
             model=model,
             on_progress=on_progress,
         )
         header = score_header(result.score, MUSIC_BPM_RANGE)
-        sha = await self._blob_store.put(result.audio)
+        audio, duration = result.audio, result.duration_s
+        tempo = header.bpm or bpm or MUSIC_DEFAULT_BPM
+        key = header.keyscale or keyscale or MUSIC_DEFAULT_KEY
+        metre = header.timesignature or MUSIC_DEFAULT_METRE
+        if window is not None and source_id is not None:
+            audio, duration, tempo, key, metre = await self._spliced(
+                ctx, source_id, result.audio, window
+            )
+        sha = await self._blob_store.put(audio)
         async with scoped_session(self._maker, ctx) as session:
             return await self._music_repo.insert(
                 session,
@@ -814,10 +889,10 @@ class ImageRenderService:
                 media_type=MUSIC_MEDIA_TYPE,
                 model=spec.model,
                 prompt=prompt.strip(),
-                duration_s=result.duration_s,
-                bpm=header.bpm or bpm or MUSIC_DEFAULT_BPM,
-                keyscale=header.keyscale or keyscale or MUSIC_DEFAULT_KEY,
-                timesignature=header.timesignature or MUSIC_DEFAULT_METRE,
+                duration_s=duration,
+                bpm=tempo,
+                keyscale=key,
+                timesignature=metre,
                 steps=spec.steps,
                 seed=result.seed,
                 render_seconds=stats.seconds,
@@ -827,6 +902,7 @@ class ImageRenderService:
                 title=title,
                 finish=result.finish,
                 score_abc=result.score or None,
+                source_id=source_id,
             )
 
     def image_model(self, kind: str, model: str | None) -> ImageModel:

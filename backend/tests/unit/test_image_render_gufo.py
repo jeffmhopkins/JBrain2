@@ -665,3 +665,158 @@ async def test_the_music_path_refuses_yue2_while_it_is_probe_only(
     with pytest.raises(RenderValidationError, match="isn't offered yet"):
         await svc.music(_OWNER_CTX, prompt="p", duration_s=None, model=YUE2)
     assert gufo.calls == 0 and rows.inserted is None
+
+
+async def test_a_song_renders_from_an_edited_score_linked_to_its_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import uuid
+
+    _offered(monkeypatch)
+    gufo = FakeGufoMusic()
+    svc, rows, _ = _storing(tmp_path, monkeypatch, gufo)
+    source = uuid.uuid4()
+    await svc.music(
+        _OWNER_CTX,
+        prompt="warm piano pop, no drums",
+        duration_s=None,
+        model=YUE2,
+        score="  X:1\nK:Dm\nD2 F2|\n ",
+        source_id=source,
+    )
+    assert gufo.last is not None and gufo.last.score == "X:1\nK:Dm\nD2 F2|"
+    assert rows.inserted is not None and rows.inserted["source_id"] == source
+
+
+@pytest.mark.parametrize(
+    ("args", "words"),
+    [
+        ({"score": "X:1\n"}, "Only YuE2 renders from a score"),
+        ({"model": YUE2, "score": "  "}, "The score is empty"),
+        ({"model": YUE2, "window": (30.0, 50.0)}, "of a stored song takes a window"),
+    ],
+)
+async def test_what_a_score_render_cant_take_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: dict[str, Any], words: str
+) -> None:
+    _offered(monkeypatch)
+    gufo = FakeGufoMusic()
+    svc, rows, _ = _storing(tmp_path, monkeypatch, gufo)
+    with pytest.raises(RenderValidationError, match=words):
+        await svc.music(_OWNER_CTX, prompt="p", duration_s=None, **args)
+    assert gufo.calls == 0 and rows.inserted is None
+
+
+async def test_a_window_waits_until_yue2s_beat_is_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import uuid
+
+    _offered(monkeypatch)
+    gufo = FakeGufoMusic()
+    svc, _, _ = _storing(tmp_path, monkeypatch, gufo)
+    with pytest.raises(RenderValidationError, match="beat is checked"):
+        await svc.music(
+            _OWNER_CTX,
+            prompt="p",
+            duration_s=None,
+            model=YUE2,
+            source_id=uuid.uuid4(),
+            window=(30.0, 50.0),
+        )
+    assert gufo.calls == 0
+
+
+async def test_a_window_keeps_the_source_and_cuts_the_new_take_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import uuid
+
+    from jbrain.music import splice
+
+    _offered(monkeypatch)
+    monkeypatch.setattr(render_module, "YUE2_BEAT_CHECKED", True)
+    gufo = FakeGufoMusic()
+    svc, rows, blobs = _storing(tmp_path, monkeypatch, gufo)
+    source_id = uuid.uuid4()
+    source = SimpleNamespace(
+        id=source_id, blob_sha256="src", bpm=120, keyscale="A minor", timesignature="3"
+    )
+
+    async def _get(_session: object, music_id: str) -> object:
+        return source if music_id == str(source_id) else None
+
+    async def _blob(sha: str) -> bytes:
+        return b"ORIGINAL" if sha == "src" else b""
+
+    cuts: list[dict[str, Any]] = []
+
+    def _splice(original: bytes, take: bytes, **kw: Any) -> splice.Spliced:
+        cuts.append({"original": original, "take": take, **kw})
+        return splice.Spliced(b"SPLICED", 180.0, 30.0, 50.0)
+
+    rows.get = _get  # type: ignore[attr-defined]
+    blobs.get = _blob  # type: ignore[attr-defined]
+    monkeypatch.setattr(render_module.splice, "splice", _splice)
+    await svc.music(
+        _OWNER_CTX,
+        prompt="p",
+        duration_s=None,
+        model=YUE2,
+        score="X:1\nK:Dm\nD2|",
+        source_id=source_id,
+        window=(31.0, 49.0),
+    )
+    assert cuts == [
+        {
+            "original": b"ORIGINAL",
+            "take": FAKE_MP3,
+            "bpm": 120,
+            "beats_per_bar": 3,
+            "start_s": 31.0,
+            "end_s": 49.0,
+        }
+    ]
+    row = rows.inserted
+    assert row is not None and blobs.puts == [b"SPLICED"]
+    # The rest of the song is still the source: its grid and key, at its own length.
+    assert (row["duration_s"], row["bpm"], row["keyscale"], row["timesignature"]) == (
+        180.0,
+        120,
+        "A minor",
+        "3",
+    )
+    assert row["source_id"] == source_id and row["score_abc"] == gufo.score
+
+
+async def test_a_sketch_writes_the_score_with_no_audio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jbrain.api import music_render
+
+    _offered(monkeypatch)
+    gufo = FakeGufoMusic()
+    svc, rows, blobs = _storing(tmp_path, monkeypatch, gufo)
+    request: Any = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(image_render=svc)))
+    out = await music_render._sketch(  # pyright: ignore[reportPrivateUsage]
+        music_render.SketchRequest(prompt="warm piano pop", lyrics="[Verse]\nla", seed=5),
+        request,
+        None,
+    )
+    assert gufo.last is not None and gufo.last.plan_only and gufo.last.seed == 5
+    assert (out.score, out.seed, out.bpm, out.keyscale, out.timesignature) == (
+        gufo.score,
+        5,
+        88,
+        "D minor",
+        "4",
+    )
+    # Nothing is stored: the owner renders it, or drops it.
+    assert rows.inserted is None and blobs.puts == []
+
+
+async def test_a_sketch_waits_until_yue2_is_offered(tmp_path: Path) -> None:
+    svc, _, gufo, _ = _service(tmp_path)
+    with pytest.raises(RenderValidationError, match="isn't offered yet"):
+        await svc.render_gufo_music(prompt="p", model=YUE2, plan_only=True)
+    assert gufo.calls == 0
