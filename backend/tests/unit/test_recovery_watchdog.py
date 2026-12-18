@@ -28,7 +28,7 @@ class _Host:
         self.root = root
         self.fakes = root / "fakes"
         self.fakes.mkdir()
-        for name in ("sysctl", "modprobe", "busctl"):
+        for name in ("sysctl", "modprobe", "busctl", "rm"):
             (self.fakes / name).write_text(_FAKE)
             (self.fakes / name).chmod(0o755)
         self.log = root / "calls.log"
@@ -36,8 +36,11 @@ class _Host:
         self.modules = root / "modules-load.d" / "jbrain-watchdog.conf"
         self.dropin = root / "system.conf.d" / "90-jbrain-watchdog.conf"
         self.dev = root / "dev" / "watchdog0"
-        for path in (self.sysctl, self.modules, self.dropin, self.dev):
-            path.parent.mkdir(parents=True, exist_ok=True)
+        # No other parent is made here: the script must make them, as stock Ubuntu has no
+        # system.conf.d.
+        self.dev.parent.mkdir()
+        self.env = root / "env"
+        self.env.write_text("")
 
     def run(self, **env: str) -> subprocess.CompletedProcess[str]:
         self.log.write_text("")
@@ -52,6 +55,7 @@ class _Host:
                 "RECOVERY_MODULES_FILE": str(self.modules),
                 "RECOVERY_SYSTEMD_DROPIN": str(self.dropin),
                 "RECOVERY_WATCHDOG_DEV": str(self.dev),
+                "RECOVERY_ENV_FILE": str(self.env),
                 "FAKE_LOG": str(self.log),
                 **env,
             },
@@ -70,21 +74,17 @@ def test_a_box_with_a_watchdog_gets_both_layers(tmp_path: Path) -> None:
     result = host.run()
     assert result.returncode == 0, result.stderr
     knobs = host.sysctl.read_text()
-    for line in (
-        "kernel.panic = 10",
-        "kernel.panic_on_oops = 1",
-        "kernel.softlockup_panic = 1",
-        "kernel.hardlockup_panic = 1",
-    ):
-        assert line in knobs
-    assert f"sysctl -q -p {host.sysctl}" in host.calls()
+    assert "kernel.panic = 10" in knobs and "kernel.hardlockup_panic = 1" in knobs
+    # Soft lockups and oopses stay warnings: a heavy model load can trip either and recover.
+    assert "softlockup_panic" not in knobs and "panic_on_oops" not in knobs
+    assert f"sysctl -q -e -p {host.sysctl}" in host.calls()
     # The module file is what brings the timer back after the reboot it causes.
     assert host.modules.read_text().strip() == "sp5100_tco"
     assert "modprobe sp5100_tco" in host.calls()
     dropin = host.dropin.read_text()
-    assert "[Manager]" in dropin and "RuntimeWatchdogSec=60s" in dropin
+    assert "[Manager]" in dropin and "RuntimeWatchdogSec=180s" in dropin
     assert "RebootWatchdogSec=600s" in dropin
-    assert "RuntimeWatchdogUSec t 60000000" in host.calls()
+    assert "RuntimeWatchdogUSec t 180000000" in host.calls()
     assert "reboot on kernel panic or lockup: on" in result.stdout
     assert "hardware watchdog: on" in result.stdout
 
@@ -128,3 +128,18 @@ def test_the_update_runs_it_by_path_and_never_fails_on_it() -> None:
     """By path from the pulled tree, so a change to it lands in the update that pulls it."""
     update = _UPDATE.read_text()
     assert "sh src/deploy/recovery-watchdog.sh || echo" in update
+
+
+def test_the_owner_can_take_it_back_off_from_an_update(tmp_path: Path) -> None:
+    host = _Host(tmp_path)
+    host.dev.write_text("")
+    host.run()
+    host.env.write_text("RECOVERY_WATCHDOG=off\n")
+    result = host.run()
+    assert result.returncode == 0
+    calls = host.calls()
+    assert f"rm -f {host.sysctl} {host.modules} {host.dropin}" in calls
+    assert "sysctl -q -w kernel.panic=0 kernel.hardlockup_panic=0" in calls
+    assert "RuntimeWatchdogUSec t 0" in calls
+    assert "modprobe" not in calls
+    assert "self-recovery off" in result.stdout
