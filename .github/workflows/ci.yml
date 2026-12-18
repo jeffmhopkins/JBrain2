@@ -697,20 +697,13 @@ jobs:
     # A job, not a gated step like gufo-patches: skipped, it costs no runner.
     if: needs.changes.outputs.gufo == 'true' || needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 150  # the box builds both in ~10 min on 32 threads; the runner has 4
+    timeout-minutes: 60  # the box builds both in ~10 min on 32 threads; the runner has 4
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      # The ROCm closure is several GB; the runner's preinstalled toolchains are not needed.
-      - name: Free disk
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache \
-            /usr/local/share/boost /usr/share/swift
-          sudo docker image prune -af
-          df -h /
       - name: Build the Gufo image
         run: docker build -f deploy/Dockerfile.gufo -t jbrain2-gufo:ci .
       - name: Build the GPU-test image
