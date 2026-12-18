@@ -132,7 +132,7 @@ def build_music_make_handlers(
             return str(exc)
         return await _render_and_show(kw, ctx)
 
-    async def track_score_tool(arguments: dict, ctx: ToolContext) -> str:
+    async def track_score_tool(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
         music_id = str(arguments.get("music_id") or "").strip()
         row = await _find(ctx, music_id)
         if row is None:
@@ -141,10 +141,11 @@ def build_music_make_handlers(
             )
         if not row.score_abc:
             return "That track has no score: only a YuE2 song is written from one."
-        return (
+        return ToolOutput(
             f"The ABC score of {row.title or 'this song'} ({row.bpm} BPM, {row.keyscale},"
             f" {row.timesignature} beats a bar). To change notes or chords, edit only what was"
-            f" asked and pass the whole score to edit_music.\n\n{row.score_abc}"
+            f" asked and pass the whole score to edit_music.\n\n{row.score_abc}",
+            result_brief=f"{row.bpm} BPM · {row.keyscale}",
         )
 
     async def _render_and_show(kw: dict[str, Any], ctx: ToolContext) -> str:

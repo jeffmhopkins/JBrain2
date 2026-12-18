@@ -205,6 +205,8 @@ _AUTHORS_BRIEF = {
     "find_when_at",
     "generate_image",
     "generate_music",
+    "edit_music",
+    "track_score",
     "make_loop",
     "generation_models",
     "geocode_reverse",

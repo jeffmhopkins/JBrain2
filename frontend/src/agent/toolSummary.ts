@@ -192,6 +192,8 @@ const STEP_LABELS: Record<string, string> = {
   generate_image: "Painted a picture",
   generate_music: "Composed a track",
   make_loop: "Made a seamless loop",
+  edit_music: "Edited a song",
+  track_score: "Read a song's score",
   track_lyrics: "Checked a song's lyrics",
   generation_models: "Checked the generation models",
   edit_image: "Edited a picture",
@@ -545,6 +547,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   generate_image: ["prompt"],
   generate_music: ["prompt"],
   make_loop: ["prompt"],
+  edit_music: ["section", "style"],
   make_video: ["title", "recipe"],
   check_video: ["recipe"],
   edit_image: ["prompt"],
@@ -617,6 +620,8 @@ const NO_INLINE: ReadonlySet<string> = new Set([
   "generation_models",
   // a track's id says nothing on its own; the brief carries how many lines were sung
   "track_lyrics",
+  // the same: only a track's id, and the brief carries its tempo and key
+  "track_score",
   // the console log's tail is a count, and the config read takes nothing
   "mc_server_log",
   "mc_server_config",
