@@ -38,12 +38,14 @@ from jbrain.api.deps import OwnerDep, SettingsDep
 from jbrain.api.notes import ctx_for
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import scoped_session
+from jbrain.image_gen import catalog
 from jbrain.image_gen.comfyui import (
     ImageGenError,
     ImageGenInterrupted,
     ImageGenUnsupported,
     OnProgress,
 )
+from jbrain.image_gen.gufo_music import YUE2_MODEL
 from jbrain.image_gen.llm_lend import LlmLender, app_lender
 from jbrain.image_gen.render import (
     ImageRenderService,
@@ -109,6 +111,10 @@ class GeneratedMusicOut(_CamelModel):
     cover: bool
     # The lyric check without its heard words (`lyric_summary`): None when the track has none.
     lyric_check: dict[str, Any] | None = None
+    # YuE2's: "complete", or "truncated" (the card's "ended early"); None for ACE-Step.
+    finish: str | None = None
+    # Whether a score was kept (YuE2); the score view and its route are Y3's.
+    has_score: bool = False
 
 
 # Tags and a sentence or two is what ACE-Step reads; the cap keeps a pasted page out of the
@@ -120,7 +126,8 @@ LYRICS_MAX = 4000
 
 class GenerateMusicRequest(_CamelModel):
     prompt: str = Field(max_length=PROMPT_MAX)
-    duration_s: float = 60.0
+    # YuE2's maximum, and null lets it choose its length; ACE-Step reads null as a minute.
+    duration_s: float | None = 60.0
     bpm: int | None = None
     keyscale: str | None = None
     timesignature: str | None = None
@@ -155,6 +162,8 @@ def _summary(row: GeneratedMusic) -> GeneratedMusicOut:
         in_library=row.in_library,
         cover=row.cover_sha256 is not None,
         lyric_check=lyric_summary(row.lyric_check),
+        finish=row.finish,
+        has_score=bool(row.score_abc),
     )
 
 
@@ -254,6 +263,20 @@ async def get_generated_music(
     if row is None:
         raise HTTPException(status_code=404, detail="track not found")
     return _checked(request, row)
+
+
+@list_router.get("/generated/{music_id}/score")
+async def get_music_score(music_id: str, owner: OwnerDep, request: Request) -> Response:
+    """The ABC score a YuE2 track was planned from (YUE2_MUSIC_PLAN §6), as text; 404 for a
+    track with none (every ACE-Step track)."""
+    row = await _track(request, owner, music_id)
+    if not row.score_abc:
+        raise HTTPException(status_code=404, detail="this track has no score")
+    return Response(
+        content=row.score_abc,
+        media_type="text/vnd.abc; charset=utf-8",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
 
 
 @list_router.get("/generated/{music_id}/lyrics")
@@ -477,6 +500,10 @@ async def make_music_loop(
         raise HTTPException(status_code=404, detail="track not found")
     if source.loop_bars is not None:
         raise HTTPException(status_code=400, detail="that track is already a seamless loop")
+    if source.model == YUE2_MODEL:
+        # Same guard as jerv's make_loop (YUE2_MUSIC_PLAN Y4): the bar grid is read from the
+        # score's tempo, not yet checked against the beat YuE2 actually played.
+        raise HTTPException(status_code=400, detail="a YuE2 song can't be looped yet")
     try:
         row, made = await loop_store.store_loop(
             source,
@@ -525,6 +552,11 @@ async def _render_row(
 ) -> GeneratedMusic:
     if not body.free_llm:
         return await _render_one(body, owner, request, on_progress)
+    entry = catalog.get(body.model) if body.model else None
+    if entry is not None and entry.probe_only:
+        # Refused before the lend: a render the core would refuse must not unload the
+        # language model for nothing.
+        raise RenderValidationError(f"{entry.label.split(' · ')[0]} isn't offered yet.")
     async with _lender(request).lend():
         return await _render_one(body, owner, request, on_progress)
 

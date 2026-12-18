@@ -126,6 +126,7 @@ async def test_a_track_reaches_the_core_and_shows_the_card() -> None:
         "language": "en",
         "media_type": "audio/mpeg",
         "loop_bars": None,
+        "finish": None,
     }
     # The id and seed are the model's handles for another take; no URL is ever handed over.
     assert str(MUSIC_ID) in out and "seed 418230" in out and "http" not in out
@@ -216,7 +217,7 @@ async def test_keys_are_spelled_the_way_the_core_wants(given: str, want: str) ->
         ({"prompt": "a" * 2001}, "`prompt` is too long"),
         ({"prompt": "x", "lyrics": "a" * 4001}, "`lyrics` are too long"),
         ({"prompt": "x", "language": "klingon"}, "`language` must be a code"),
-        ({"prompt": "x", "model": "huge"}, "`model` must be standard or xl"),
+        ({"prompt": "x", "model": "huge"}, "`model` must be standard, xl or yue2"),
     ],
 )
 @pytest.mark.asyncio
@@ -336,3 +337,58 @@ async def test_lyrics_of_tags_alone_keep_the_instrumental_length() -> None:
     render = _Render()
     await _tool(render)({"prompt": "x", "lyrics": "[Instrumental]"}, _ctx())
     assert render.calls[0]["duration_s"] == 60.0
+
+
+@pytest.mark.asyncio
+async def test_yue2_lets_the_model_choose_its_length_and_reports_progress_as_a_share() -> None:
+    render = _Render(row=_row(model="yue2-3b", finish="complete"))
+    said: list[str] = []
+    out = await _tool(render)(
+        {"prompt": "warm piano pop", "lyrics": "[Verse]\nhello there", "model": "YuE2"},
+        _ctx(emit_progress=lambda *a: said.append(a[3])),
+    )
+    kw = render.calls[0]
+    assert kw["model"] == "yue2-3b" and kw["duration_s"] is None and kw["language"] is None
+    assert said == ["Composing a song with YuE2, 3% done"]
+    assert isinstance(out, ToolOutput) and "ended the song early" not in out
+
+
+@pytest.mark.asyncio
+async def test_a_capped_yue2_song_still_reports_progress_as_a_share() -> None:
+    render = _Render(row=_row(model="yue2-3b", finish="complete"))
+    said: list[str] = []
+    await _tool(render)(
+        {"prompt": "warm piano pop", "model": "yue2", "seconds": 120},
+        _ctx(emit_progress=lambda *a: said.append(a[3])),
+    )
+    assert render.calls[0]["duration_s"] == 120
+    assert said == ["Composing a song with YuE2, 3% done"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("args", "words"),
+    [
+        ({"language": "ja"}, "English (en) and Chinese (zh) only"),
+        ({"seconds": 400}, "between 10 and 360"),
+        ({"seconds": 12, "lyrics": "\n".join(["one two three four five six"] * 20)}, "trim"),
+    ],
+)
+async def test_what_yue2_cant_take_is_refused_in_words(args: dict, words: str) -> None:
+    render = _Render()
+    out = await _tool(render)({"prompt": "p", "model": "yue2", **args}, _ctx())
+    assert isinstance(out, str) and words in out and render.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_yue2_song_cut_short_says_so() -> None:
+    render = _Render(row=_row(model="yue2-3b", finish="truncated"))
+    out = await _tool(render)({"prompt": "p", "model": "yue2"}, _ctx())
+    assert isinstance(out, ToolOutput) and "ended the song early" in out
+    assert out.view is not None and out.view.data["finish"] == "truncated"
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_model_names_all_three() -> None:
+    out = await _tool(_Render())({"prompt": "p", "model": "big"}, _ctx())
+    assert out == "`model` must be standard, xl or yue2."

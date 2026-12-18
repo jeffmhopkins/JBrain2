@@ -81,6 +81,7 @@ def test_a_bar_count_out_of_range_is_refused(bars: int) -> None:
     [
         ({}, {}, 4, 404, "track not found"),
         ({str(SOURCE): _track(loop_bars=8)}, {}, 4, 400, "already a seamless loop"),
+        ({str(SOURCE): _track(model="yue2-3b")}, {}, 4, 400, "can't be looped yet"),
         ({str(SOURCE): _track()}, {}, 4, 404, "audio is missing"),
         ({str(SOURCE): _track()}, {"sha-src": _wav(30.0)}, 64, 400, "holds at most"),
     ],

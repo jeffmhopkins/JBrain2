@@ -69,6 +69,12 @@ NOTES: dict[str, str] = {
         "encoder and inputs as the standard model, richer arrangements and vocals, about twice "
         "the memory."
     ),
+    "yue2-3b": (
+        "YuE2 3B (HKUST and M-A-P) on Gufo: a language model that plans the song as an ABC "
+        "score, then writes its audio tokens and decodes them. Strong sung vocals in English "
+        "and Chinese; it chooses its own length (up to 6 min), and tempo and key are hints in "
+        "the prompt. Runs at about real time. Weights CC BY-NC 4.0."
+    ),
 }
 
 # Which tool argument picks each model: imagemaketools._model and musicmaketools._MODELS
@@ -79,7 +85,11 @@ _IMAGE_ARG = {
     GEN_HD_MODEL: "hd",
     EDIT_HD_MODEL: "hd",
 }
-_MUSIC_ARG = {MUSIC_MODEL: "standard (the default)", "ace-step-1.5-xl-turbo": "xl"}
+_MUSIC_ARG = {
+    MUSIC_MODEL: "standard (the default)",
+    "ace-step-1.5-xl-turbo": "xl",
+    "yue2-3b": "yue2",
+}
 
 _RESEARCH = (
     "When you research prompting, search for the model by its exact name (for example"

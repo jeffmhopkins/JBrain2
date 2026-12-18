@@ -165,6 +165,16 @@ describe("generated_music card", () => {
     await waitFor(() => expect(name).toBe("ambient-418230-loop.flac"));
   });
 
+  it("says a YuE2 song ended early, and nothing for one that finished", () => {
+    show(card({ model: "yue2-3b", finish: "truncated" }));
+    expect(screen.getByText("ended early")).toBeInTheDocument();
+  });
+
+  it("shows no ended-early mark on a song that finished", () => {
+    show(card({ model: "yue2-3b", finish: "complete" }));
+    expect(screen.queryByText("ended early")).toBeNull();
+  });
+
   it("adds a chat track to the library, which it is not in by itself", async () => {
     const id = "0a1b2c3d-0000-4000-8000-0000000000dd";
     vi.mocked(api.getGeneratedMusic).mockResolvedValue({ inLibrary: false } as never);

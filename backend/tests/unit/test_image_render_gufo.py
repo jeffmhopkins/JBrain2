@@ -5,6 +5,7 @@ through their own backend."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,10 +15,11 @@ import pytest
 from fastapi import HTTPException
 
 from jbrain.api import debug_image
+from jbrain.db.session import SessionContext
 from jbrain.image_gen import catalog
 from jbrain.image_gen import render as render_module
 from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted, OnProgress
-from jbrain.image_gen.fake import FakeGufoMusic, FakeImageGen
+from jbrain.image_gen.fake import FAKE_MP3, FakeGufoMusic, FakeImageGen
 from jbrain.image_gen.gufo_music import GufoMusicMemoryError, GufoMusicResult, GufoMusicSpec
 from jbrain.image_gen.render import (
     GEN_MODEL,
@@ -26,6 +28,7 @@ from jbrain.image_gen.render import (
     RenderValidationError,
 )
 from jbrain.image_gen.weights import REVISION_MARKER
+from jbrain.models.music import GeneratedMusic
 from tests.unit.fakes import FakeComfyUiGateway
 
 YUE2 = "yue2-3b"
@@ -558,3 +561,107 @@ async def test_an_ace_probe_with_no_length_still_renders_30_s(tmp_path: Path) ->
     svc, _, _, _ = _service(tmp_path)
     out = await debug_image.music_probe(debug_image.MusicProbeRequest(), _request(svc), PRINCIPAL)
     assert out.model != YUE2 and out.duration_s == 30.0 and out.finish is None
+
+
+class _Scoped:
+    def __init__(self, _maker: object, _ctx: object) -> None: ...
+
+    async def __aenter__(self) -> object:
+        return object()
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+
+class _MusicRows:
+    def __init__(self) -> None:
+        self.inserted: dict[str, Any] | None = None
+
+    async def insert(self, session: object, **kw: Any) -> GeneratedMusic:
+        self.inserted = dict(kw)
+        return GeneratedMusic(**kw)
+
+
+class _Blobs:
+    def __init__(self) -> None:
+        self.puts: list[bytes] = []
+
+    async def put(self, data: bytes) -> str:
+        self.puts.append(data)
+        return "sha"
+
+
+def _storing(
+    root: Path, monkeypatch: pytest.MonkeyPatch, gufo: FakeGufoMusic
+) -> tuple[ImageRenderService, _MusicRows, _Blobs]:
+    monkeypatch.setattr(render_module, "scoped_session", _Scoped)
+    svc, _, _, _ = _service(root, gufo=gufo)
+    rows, blobs = _MusicRows(), _Blobs()
+    svc._music_repo = rows  # type: ignore[assignment]  # pyright: ignore[reportPrivateUsage]
+    svc._blob_store = blobs  # type: ignore[assignment]  # pyright: ignore[reportPrivateUsage]
+    return svc, rows, blobs
+
+
+def _offered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Y1 lifts `probe_only`; until then a stored YuE2 song is only reachable this way."""
+    yue2 = catalog.get(YUE2)
+    assert yue2 is not None
+    monkeypatch.setitem(catalog._BY_ID, YUE2, dataclasses.replace(yue2, probe_only=False))  # pyright: ignore[reportPrivateUsage]
+
+
+_OWNER_CTX = SessionContext(principal_id="owner", principal_kind="owner")
+
+
+async def test_a_stored_song_keeps_what_its_score_says_and_its_own_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _offered(monkeypatch)
+    gufo = FakeGufoMusic(finish="truncated")
+    svc, rows, blobs = _storing(tmp_path, monkeypatch, gufo)
+    await svc.music(
+        _OWNER_CTX,
+        prompt=" warm piano pop ",
+        duration_s=None,
+        bpm=120,
+        keyscale="C major",
+        lyrics="[Verse]\nla",
+        language="zh",
+        model=YUE2,
+        seed=9,
+        in_library=False,
+        title="Tea",
+    )
+    row = rows.inserted
+    assert row is not None and blobs.puts == [FAKE_MP3]
+    assert gufo.last is not None and gufo.last.max_duration_s is None
+    # The score's header wins over the request: it is what the song was written in.
+    assert (row["bpm"], row["keyscale"], row["timesignature"]) == (88, "D minor", "4")
+    assert (row["prompt"], row["model"], row["duration_s"], row["language"]) == (
+        "warm piano pop",
+        YUE2,
+        42.0,
+        "zh",
+    )
+    assert (row["finish"], row["score_abc"], row["seed"]) == ("truncated", gufo.score, 9)
+    assert (row["in_library"], row["title"]) == (False, "Tea")
+
+
+async def test_a_song_with_no_score_header_falls_back_to_the_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _offered(monkeypatch)
+    gufo = FakeGufoMusic(score="X:1\nV:1\nCDEF|\n")
+    svc, rows, _ = _storing(tmp_path, monkeypatch, gufo)
+    await svc.music(_OWNER_CTX, prompt="p", duration_s=60.0, bpm=120, model=YUE2)
+    assert rows.inserted is not None
+    assert (rows.inserted["bpm"], rows.inserted["keyscale"]) == (120, "D minor")
+
+
+async def test_the_music_path_refuses_yue2_while_it_is_probe_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gufo = FakeGufoMusic()
+    svc, rows, _ = _storing(tmp_path, monkeypatch, gufo)
+    with pytest.raises(RenderValidationError, match="isn't offered yet"):
+        await svc.music(_OWNER_CTX, prompt="p", duration_s=None, model=YUE2)
+    assert gufo.calls == 0 and rows.inserted is None

@@ -1,6 +1,6 @@
 # YuE2 on Gufo: a third, switchable music model beside ACE-Step
 
-> **Status:** In progress · **Last verified:** 2026-12-18 · **Waves:** Y0✅ Y1◻️ Y2◻️ Y3◻️ Y4◻️
+> **Status:** In progress · **Last verified:** 2026-12-18 · **Waves:** Y0✅ Y1◻️ Y2🟡 Y3◻️ Y4◻️
 
 **Built (Y0, done):** the catalog entry (`yue2-3b`, opt-in and probe-only, a
 `gufo` backend with no workflow, pinned revisions) and the weight sync's nested folders, revision
@@ -20,6 +20,16 @@ probe: `POST /api/debug/image/music-probe/start` with `model=yue2-3b`, the only 
 render it, reports the real length, the score and its header, the audio's own beat
 (`audio_bpm`, the onset check), Gufo's phase timings and telemetry. Next: Y1, measuring it on
 the box (Ops → Update, then Download on YuE2's row, then the probe).
+
+**Built ahead of Y1 (Y2, held off by `probe_only`):** migration 0326 (`finish`, `score_abc`,
+insert-only) with its RLS test; `ImageRenderService.music` storing a YuE2 song with the score
+header's tempo, key and metre; `GET /api/music/generated/{id}/score`; `generate_music`'s
+`model: yue2` (no cap unless asked, en/zh, a cap too short for the lyrics refused) and
+`make_loop` refusing it until Y4; `generation_models`' YuE2 notes; and the Music screen's
+three-way model row (owner's pick A of `docs/mocks/yue2-music-model/`) with the cards' *ended
+early*. What stays for Y2's exit: `probe_only` off and `generate_music.tool`'s description of
+when to pick `yue2`, both once Y1's numbers are in, so jerv is never told of a model it can't
+use.
 
 The owner asked on 2026-12-18 to look into running YuE2 through
 [Gufo](https://gufo.blog/docs/0.43.0/models/yue2) "vs ace". The research reply found that YuE2
@@ -192,7 +202,7 @@ The planned ABC score is YuE2's one capability ACE has nothing like, and the rea
   YuE2 track keeps its score from the first render. Both are written once at insert into the
   owner-only table, outside its column-level UPDATE grants (0306, 0307, 0313), so no grant changes, and the existing RLS integration
   test (`test_generated_music_pg.py`) covers the new columns.
-- `GET /api/music/{id}/score` returns it as `text/vnd.abc`. Playback gains a **Score** action
+- `GET /api/music/generated/{id}/score` returns it as `text/vnd.abc`. Playback gains a **Score** action
   that shows the score as editable text. Notation is **read-only and only if cheap** (owner,
   2026-12-18: "No notation at this time. Unless is easy"): a preview under the text, drawn by
   abcjs's `renderAbc` into an SVG and redrawn as the text changes, loaded lazily so it costs the

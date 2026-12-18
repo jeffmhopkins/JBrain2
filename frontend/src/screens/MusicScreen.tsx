@@ -16,6 +16,7 @@ import {
   type GeneratedMusicOut,
   MUSIC_MODEL_ID,
   MUSIC_XL_MODEL_ID,
+  MUSIC_YUE2_MODEL_ID,
   type MusicAssistMode,
   type MusicTimeSignature,
   api,
@@ -94,10 +95,30 @@ const LYRICS_HINT = "[verse]\nfirst lines here\n\n[chorus]\nthe part that repeat
 
 const SIG_LABEL: Record<string, string> = { "2": "2/4", "3": "3/4", "4": "4/4", "6": "6/8" };
 
-const MODELS = [
-  { xl: false, label: "Standard" },
-  { xl: true, label: "XL" },
+// The model row (owner's pick A of docs/mocks/yue2-music-model/: a third choice in the row).
+type ModelChoice = "standard" | "xl" | "yue2";
+const MODELS: ReadonlyArray<{ choice: ModelChoice; label: string }> = [
+  { choice: "standard", label: "Standard" },
+  { choice: "xl", label: "XL" },
+  { choice: "yue2", label: "YuE2" },
 ];
+const MODEL_ID: Record<ModelChoice, string | null> = {
+  standard: null,
+  xl: MUSIC_XL_MODEL_ID,
+  yue2: MUSIC_YUE2_MODEL_ID,
+};
+function choiceOf(model: string): ModelChoice {
+  if (model === MUSIC_XL_MODEL_ID) return "xl";
+  if (model === MUSIC_YUE2_MODEL_ID) return "yue2";
+  return "standard";
+}
+// YuE2 sings these two only (backend YUE2_LANGUAGES), and chooses its own length: its row is
+// a maximum, with auto (no cap) first, up to its 6 min.
+const YUE2_LANGUAGES: ReadonlyArray<{ code: string; label: string }> = [
+  { code: "en", label: "English" },
+  { code: "zh", label: "Chinese" },
+];
+const YUE2_DURATIONS = [60, 120, 180, 360];
 
 const VOCALS = [
   { on: false, label: "Instrumental" },
@@ -253,7 +274,7 @@ interface Form {
   vocals: boolean;
   lyrics: string;
   language: string;
-  xl: boolean;
+  model: ModelChoice;
 }
 const BLANK: Form = {
   mood: "custom",
@@ -266,7 +287,7 @@ const BLANK: Form = {
   vocals: false,
   lyrics: "",
   language: "en",
-  xl: false,
+  model: "standard",
 };
 
 type RenderState =
@@ -274,7 +295,10 @@ type RenderState =
   | {
       phase: "running";
       startedAt: number;
-      durationS: number;
+      // null: YuE2 chooses the length.
+      durationS: number | null;
+      // YuE2 reports a share done, not sampler steps, and runs at about real time.
+      yue2: boolean;
       step?: number;
       total?: number;
       // The language model was unloaded for this render.
@@ -330,6 +354,7 @@ export function titleOf(prompt: string): string {
 function modelLabel(model: string): string {
   if (model === MUSIC_MODEL_ID) return "ACE-Step 1.5 turbo";
   if (model === MUSIC_XL_MODEL_ID) return "ACE-Step 1.5 XL turbo";
+  if (model === MUSIC_YUE2_MODEL_ID) return "YuE2 3B";
   return model;
 }
 
@@ -358,6 +383,8 @@ function metaParts(t: GeneratedMusicOut, full: boolean): string[] {
     SIG_LABEL[t.timesignature] ?? t.timesignature,
     `seed ${t.seed}`,
   ];
+  // YuE2 ran out of length before its plan did (`gufo.finish`); the audio still plays.
+  if (t.finish === "truncated") parts.push("ended early");
   if (full) parts.push(modelLabel(t.model), `rendered in ${Math.round(t.renderSeconds)} s`);
   return parts;
 }
@@ -398,6 +425,10 @@ export function MusicScreen({
   syncStatus?: SyncStatus;
 }): ReactNode {
   const [form, setForm] = useState<Form>(BLANK);
+  // The form as it is now, for a render's catch: its closure holds the form from when Render
+  // was pressed, and the owner may have changed it while the render ran.
+  const formRef = useRef(form);
+  formRef.current = form;
   const [cardOpen, setCardOpen] = useState(true);
   const [render, setRender] = useState<RenderState>({ phase: "idle" });
   const [library, setLibrary] = useState<GeneratedMusicOut[] | null>(null);
@@ -406,6 +437,9 @@ export function MusicScreen({
   const [installSize, setInstallSize] = useState<number | null>(null);
   // Whether XL's weights are on the box; null until the settings answer (or an older backend).
   const [xlReady, setXlReady] = useState<boolean | null>(null);
+  // YuE2's weights on the box, or null when it isn't offered here (no catalog row, an older
+  // api, or still probe-only before it is measured on the box).
+  const [yue2Ready, setYue2Ready] = useState<boolean | null>(null);
   const [tab, setTab] = useState<Tab>("generate");
   const [framing, setFraming] = useState(false);
   const [customText, setCustomText] = useState("");
@@ -468,6 +502,8 @@ export function MusicScreen({
         if (model) setInstallSize(model.size_gb);
         const xl = s.models.find((m) => m.id === MUSIC_XL_MODEL_ID);
         setXlReady(xl ? xl.enabled : null);
+        const yue2 = s.models.find((m) => m.id === MUSIC_YUE2_MODEL_ID);
+        setYue2Ready(yue2 && !yue2.probe_only ? yue2.enabled : null);
         setGate((g) => (g === "disabled" ? g : model && !model.enabled ? "notinstalled" : "ready"));
       })
       .catch(() => {
@@ -544,11 +580,12 @@ export function MusicScreen({
       durationS: lengthOf(f),
       bpm: bpm === null ? null : Math.max(BPM_MIN, Math.min(BPM_MAX, bpm)),
       keyscale: f.keyscale || null,
+      // YuE2 ignores it: its score sets the metre.
       timesignature: f.sig,
       seed: parseIntOrNull(f.seed),
       lyrics: f.vocals ? f.lyrics.trim() : "",
       language: f.vocals ? f.language : null,
-      model: f.xl ? MUSIC_XL_MODEL_ID : null,
+      model: MODEL_ID[f.model],
     };
   }
 
@@ -557,6 +594,7 @@ export function MusicScreen({
       phase: "running",
       startedAt: Date.now(),
       durationS: req.durationS,
+      yue2: req.model === MUSIC_YUE2_MODEL_ID,
       freed: req.freeLlm === true,
     });
     try {
@@ -581,10 +619,29 @@ export function MusicScreen({
       // standard model locks the screen; a missing XL drops the form, and the retry, back to
       // Standard.
       if (err instanceof ApiError && err.status === 400 && /isn't downloaded/i.test(err.message)) {
-        if (req.model === MUSIC_XL_MODEL_ID) {
-          setXlReady(false);
-          setForm((f) => ({ ...f, xl: false }));
-          retry = { ...req, model: null };
+        if (req.model === MUSIC_XL_MODEL_ID || req.model === MUSIC_YUE2_MODEL_ID) {
+          if (req.model === MUSIC_XL_MODEL_ID) setXlReady(false);
+          else setYue2Ready(false);
+          // Only a form still on the model that failed falls back; one the owner moved on keeps
+          // their pick.
+          if (MODEL_ID[formRef.current.model] === req.model) pickModel("standard");
+          // ACE-Step needs a length: a song YuE2 would have sized is sized from its lyrics.
+          retry = {
+            ...req,
+            model: null,
+            durationS:
+              req.durationS ??
+              lengthOf({
+                ...form,
+                model: "standard",
+                durationS: AUTO_LEN,
+                vocals: Boolean(req.lyrics),
+                lyrics: req.lyrics ?? "",
+                bpm: req.bpm == null ? "" : String(req.bpm),
+                sig: req.timesignature ?? "4",
+              }) ??
+              AUTO_FALLBACK_S,
+          };
         } else setGate("notinstalled");
       }
       setRender({ phase: "error", ...failure, retry });
@@ -613,24 +670,35 @@ export function MusicScreen({
 
   function newSeed(t: GeneratedMusicOut): void {
     setTab("generate");
+    const yue2 = t.model === MUSIC_YUE2_MODEL_ID;
     void runRender({
       prompt: t.prompt,
-      durationS: t.durationS,
+      // A new take of a YuE2 song chooses its own length again.
+      durationS: yue2 ? null : t.durationS,
       bpm: t.bpm,
       keyscale: t.keyscale,
       timesignature: (SIG_LABEL[t.timesignature] ? t.timesignature : "4") as MusicTimeSignature,
       seed: null,
       lyrics: t.lyrics,
       language: t.lyrics ? t.language : null,
-      model: t.model === MUSIC_XL_MODEL_ID ? MUSIC_XL_MODEL_ID : null,
+      model: t.model === MUSIC_XL_MODEL_ID || yue2 ? t.model : null,
     });
   }
 
   function reuse(t: GeneratedMusicOut): void {
+    const model = reusedModel(t.model);
+    const wasYue2 = t.model === MUSIC_YUE2_MODEL_ID;
+    // A YuE2 song's length was its own choice: the reuse lets it choose again rather than
+    // capping it at what it chose. On ACE-Step (YuE2 gone from the box) a sung song sizes from
+    // its lyrics and an instrumental takes the fallback.
+    const durationS = !wasYue2
+      ? t.durationS
+      : model === "yue2" || t.lyrics
+        ? AUTO_LEN
+        : AUTO_FALLBACK_S;
     setForm({
       mood: "custom",
       prompt: t.prompt,
-      durationS: t.durationS,
       bpm: String(t.bpm),
       keyscale: KEYSCALES.includes(t.keyscale) ? t.keyscale : "",
       sig: (SIG_LABEL[t.timesignature] ? t.timesignature : "4") as MusicTimeSignature,
@@ -638,10 +706,11 @@ export function MusicScreen({
       vocals: Boolean(t.lyrics),
       lyrics: t.lyrics,
       language: t.language || "en",
-      xl: t.model === MUSIC_XL_MODEL_ID && xlReady !== false,
+      model,
+      durationS,
     });
     setCustomText(String(Math.round((t.durationS / 60) * 100) / 100));
-    setCustomLen(!DURATIONS.includes(t.durationS));
+    setCustomLen(!wasYue2 && !DURATIONS.includes(t.durationS));
     setCardOpen(true);
     setDetail(null);
     setTab("generate");
@@ -698,9 +767,51 @@ export function MusicScreen({
     setDetailState(null);
   }
 
+  function modelHint(choice: ModelChoice): string {
+    if (choice === "yue2") return "YuE2 sings best and writes a score; about real time";
+    if (xlReady === false) return "XL isn't downloaded yet: Ops → Update fetches it";
+    return "XL is richer, about twice the memory";
+  }
+
+  // YuE2 takes a maximum (auto, its default: no cap) and sings English or Chinese; going back to ACE-Step
+  // keeps a length it can render.
+  function pickModel(choice: ModelChoice): void {
+    const now = formRef.current;
+    // Tapping the chosen model again keeps its length and language as they are.
+    if (choice === now.model) return;
+    if (choice === "yue2") setCustomLen(false);
+    else if (now.model === "yue2" && ![AUTO_LEN, ...DURATIONS].includes(now.durationS)) {
+      // A YuE2 cap ACE-Step has no preset for stays as a custom length.
+      setCustomLen(true);
+      setCustomText(String(Math.round((now.durationS / 60) * 100) / 100));
+    }
+    setForm((f) => {
+      if (choice === "yue2") {
+        // Auto is YuE2's default: a song sized by the model, not by the form.
+        return {
+          ...f,
+          model: choice,
+          durationS: AUTO_LEN,
+          language: YUE2_LANGUAGES.some((l) => l.code === f.language) ? f.language : "en",
+        };
+      }
+      const auto = f.durationS === AUTO_LEN && !f.vocals;
+      return { ...f, model: choice, durationS: auto ? AUTO_FALLBACK_S : f.durationS };
+    });
+  }
+
+  // A reused track's model, when this box still offers it.
+  function reusedModel(model: string): ModelChoice {
+    const choice = choiceOf(model);
+    if (choice === "xl" && xlReady === false) return "standard";
+    if (choice === "yue2" && !yue2Ready) return "standard";
+    return choice;
+  }
+
   // The seconds a render of this form asks for: "auto" sized from the lyrics, or 60 s when
-  // there are none to size from.
-  function lengthOf(f: Form): number {
+  // there are none to size from. YuE2's auto is no cap at all: it chooses.
+  function lengthOf(f: Form): number | null {
+    if (f.model === "yue2") return f.durationS === AUTO_LEN ? null : f.durationS;
     if (f.durationS !== AUTO_LEN) return f.durationS;
     if (!f.vocals || !f.lyrics.trim()) return AUTO_FALLBACK_S;
     const bpm = parseIntOrNull(f.bpm) ?? BPM_DEFAULT;
@@ -710,18 +821,27 @@ export function MusicScreen({
   const locked = gate === "notinstalled" || gate === "disabled";
   const running = render.phase === "running";
   const bpmShown = parseIntOrNull(form.bpm);
+  const yue2 = form.model === "yue2";
+  const languages = yue2 ? YUE2_LANGUAGES : LANGUAGES;
+  const durations = yue2 ? YUE2_DURATIONS : DURATIONS;
   const summary = [
-    form.xl ? "XL" : "standard",
-    form.durationS === AUTO_LEN ? `auto, ${durLabel(lengthOf(form))}` : durLabel(form.durationS),
-    bpmShown === null ? "auto BPM" : `${bpmShown} BPM`,
-    form.keyscale || "auto key",
-    SIG_LABEL[form.sig],
+    { standard: "standard", xl: "XL", yue2: "YuE2" }[form.model],
+    yue2
+      ? form.durationS === AUTO_LEN
+        ? "auto length"
+        : `up to ${durLabel(form.durationS)}`
+      : form.durationS === AUTO_LEN
+        ? `auto, ${durLabel(lengthOf(form) ?? AUTO_FALLBACK_S)}`
+        : durLabel(form.durationS),
+    bpmShown === null ? "auto BPM" : `${bpmShown} BPM${yue2 ? " hint" : ""}`,
+    form.keyscale ? `${form.keyscale}${yue2 ? " hint" : ""}` : "auto key",
+    ...(yue2 ? [] : [SIG_LABEL[form.sig]]),
     form.seed.trim() ? `seed ${form.seed.trim()}` : "random seed",
   ].join(" · ");
   const tracks = library ?? [];
   // Held as its own mode, not read off the length: a minute typed on the way to 1.5 is a
   // preset's length, and the box must not vanish under the owner's thumb.
-  const custom = customLen && form.durationS !== AUTO_LEN;
+  const custom = customLen && !yue2 && form.durationS !== AUTO_LEN;
   const shown =
     detail ??
     tracks.find((t) => t.id === player.now.id) ??
@@ -883,7 +1003,9 @@ export function MusicScreen({
                           vocals: v.on,
                           // "auto" sizes from lyrics, so an instrumental falls back to a fixed length.
                           durationS:
-                            !v.on && f.durationS === AUTO_LEN ? AUTO_FALLBACK_S : f.durationS,
+                            f.model !== "yue2" && !v.on && f.durationS === AUTO_LEN
+                              ? AUTO_FALLBACK_S
+                              : f.durationS,
                         }))
                       }
                     >
@@ -921,13 +1043,13 @@ export function MusicScreen({
                       value={form.language}
                       onChange={(e) => setForm((f) => ({ ...f, language: e.target.value }))}
                     >
-                      {LANGUAGES.map((l) => (
+                      {languages.map((l) => (
                         <option key={l.code} value={l.code}>
                           {l.label}
                         </option>
                       ))}
                       {/* A reused track can carry any code the model reads, not just the short list. */}
-                      {!LANGUAGES.some((l) => l.code === form.language) && (
+                      {!languages.some((l) => l.code === form.language) && (
                         <option value={form.language}>{form.language}</option>
                       )}
                     </select>
@@ -961,38 +1083,56 @@ export function MusicScreen({
                     <div className="murow">
                       <div className="murow-head">
                         <span className="murow-label">model</span>
-                        <span className="murow-hint">
-                          {xlReady === false
-                            ? "XL isn't downloaded yet: Ops → Update fetches it"
-                            : "XL is richer, about twice the memory"}
-                        </span>
+                        <span className="murow-hint">{modelHint(form.model)}</span>
                       </div>
                       <div className="mumseg">
-                        {MODELS.map((m) => (
-                          <button
-                            key={m.label}
-                            type="button"
-                            className={form.xl === m.xl ? "on" : ""}
-                            aria-pressed={form.xl === m.xl}
-                            disabled={m.xl && xlReady === false}
-                            onClick={() => setForm((f) => ({ ...f, xl: m.xl }))}
-                          >
-                            {m.label}
-                          </button>
-                        ))}
+                        {MODELS.filter((m) => m.choice !== "yue2" || yue2Ready !== null).map(
+                          (m) => (
+                            <button
+                              key={m.label}
+                              type="button"
+                              className={form.model === m.choice ? "on" : ""}
+                              aria-pressed={form.model === m.choice}
+                              disabled={
+                                (m.choice === "xl" && xlReady === false) ||
+                                (m.choice === "yue2" && yue2Ready === false)
+                              }
+                              onClick={() => pickModel(m.choice)}
+                            >
+                              {m.label}
+                            </button>
+                          ),
+                        )}
                       </div>
+                      {/* Its own line, so XL's hint above still says what XL is. */}
+                      {yue2Ready === false && (
+                        <p className="munote">YuE2 isn't downloaded: Download it in Settings</p>
+                      )}
                     </div>
                     <div className="murow">
                       <div className="murow-head">
                         <span className="murow-label">length</span>
                         <span className="murow-hint">
-                          {form.durationS === AUTO_LEN
-                            ? `auto: ${durLabel(lengthOf(form))} for these lyrics`
-                            : "the model writes to this length"}
+                          {yue2
+                            ? "YuE2 chooses the length; this is the most it may run"
+                            : form.durationS === AUTO_LEN
+                              ? `auto: ${durLabel(lengthOf(form) ?? AUTO_FALLBACK_S)} for these lyrics`
+                              : "the model writes to this length"}
                         </span>
                       </div>
                       <div className="mumseg">
-                        {DURATIONS.map((d) => (
+                        {yue2 ? (
+                          <button
+                            type="button"
+                            className={form.durationS === AUTO_LEN ? "on" : ""}
+                            aria-pressed={form.durationS === AUTO_LEN}
+                            title="YuE2 chooses the length"
+                            onClick={() => edit({ durationS: AUTO_LEN })}
+                          >
+                            auto
+                          </button>
+                        ) : null}
+                        {durations.map((d) => (
                           <button
                             key={d}
                             type="button"
@@ -1006,7 +1146,7 @@ export function MusicScreen({
                             {durLabel(d)}
                           </button>
                         ))}
-                        {form.vocals ? (
+                        {form.vocals && !yue2 ? (
                           <button
                             type="button"
                             className={form.durationS === AUTO_LEN ? "on" : ""}
@@ -1020,24 +1160,26 @@ export function MusicScreen({
                             auto
                           </button>
                         ) : null}
-                        <button
-                          type="button"
-                          className={custom ? "on" : ""}
-                          aria-pressed={custom}
-                          onClick={() => {
-                            if (custom) return;
-                            // The owner's last custom length, else six minutes.
-                            const last = Number.parseFloat(customText);
-                            const minutes = Number.isFinite(last)
-                              ? clampMinutes(last)
-                              : CUSTOM_FIRST_S / 60;
-                            setCustomLen(true);
-                            setCustomText(String(minutes));
-                            edit({ durationS: Math.round(minutes * 60) });
-                          }}
-                        >
-                          custom
-                        </button>
+                        {yue2 ? null : (
+                          <button
+                            type="button"
+                            className={custom ? "on" : ""}
+                            aria-pressed={custom}
+                            onClick={() => {
+                              if (custom) return;
+                              // The owner's last custom length, else six minutes.
+                              const last = Number.parseFloat(customText);
+                              const minutes = Number.isFinite(last)
+                                ? clampMinutes(last)
+                                : CUSTOM_FIRST_S / 60;
+                              setCustomLen(true);
+                              setCustomText(String(minutes));
+                              edit({ durationS: Math.round(minutes * 60) });
+                            }}
+                          >
+                            custom
+                          </button>
+                        )}
                       </div>
                       {custom && (
                         <div className="mucustom">
@@ -1092,7 +1234,9 @@ export function MusicScreen({
                           tempo
                         </label>
                         <span className="murow-hint">
-                          {BPM_MIN}–{BPM_MAX} · blank = {BPM_DEFAULT}
+                          {yue2
+                            ? "a hint, written into the prompt"
+                            : `${BPM_MIN}–${BPM_MAX} · blank = ${BPM_DEFAULT}`}
                         </span>
                       </div>
                       <div className="mustepper">
@@ -1122,7 +1266,7 @@ export function MusicScreen({
                       <div>
                         <div className="murow-head">
                           <label className="murow-label" htmlFor="muKey">
-                            key
+                            {yue2 ? "key (a hint)" : "key"}
                           </label>
                         </div>
                         <select
@@ -1154,7 +1298,13 @@ export function MusicScreen({
                         />
                       </div>
                     </div>
-                    <div className="murow">
+                    {yue2 ? (
+                      <p className="munote">
+                        No time signature for YuE2: its score sets it. It renders at about real
+                        time, so a 3 min song takes about 3 min.
+                      </p>
+                    ) : null}
+                    <div className="murow" hidden={yue2}>
                       <div className="murow-head">
                         <span className="murow-label">time signature</span>
                       </div>
@@ -1345,19 +1495,23 @@ function TrackActions({
             <button type="button" className="muact" onClick={() => onReuse(track)}>
               <SlidersIcon size={15} /> Reuse
             </button>
-            <button
-              type="button"
-              className={`muact${picking ? " on" : ""}`}
-              aria-expanded={picking}
-              onClick={() => setPicking((v) => !v)}
-            >
-              <RepeatIcon size={15} /> Loop
-            </button>
+            {/* Not a YuE2 song yet: its bar grid comes from the score's tempo, unchecked
+                against the beat it played (YUE2_MUSIC_PLAN Y4). */}
+            {track.model !== MUSIC_YUE2_MODEL_ID && (
+              <button
+                type="button"
+                className={`muact${picking ? " on" : ""}`}
+                aria-expanded={picking}
+                onClick={() => setPicking((v) => !v)}
+              >
+                <RepeatIcon size={15} /> Loop
+              </button>
+            )}
           </>
         )}
         {extra}
       </div>
-      {picking && track.loopBars == null && (
+      {picking && track.loopBars == null && track.model !== MUSIC_YUE2_MODEL_ID && (
         <div className="muloop">
           <span className="munote">seamless loop of</span>
           <div className="mumseg">
@@ -1433,7 +1587,9 @@ function RenderCard({
           </span>
           {state.total ? (
             <span className="murend-step">
-              step {state.step} of {state.total}
+              {state.yue2
+                ? `${Math.round(((state.step ?? 0) / state.total) * 100)}% done`
+                : `step ${state.step} of ${state.total}`}
             </span>
           ) : null}
           <span className="murend-el" aria-label="elapsed">
@@ -1441,7 +1597,11 @@ function RenderCard({
           </span>
         </div>
         <p className="munote">
-          {durLabel(state.durationS)} of audio · usually under a minute, longer tracks take a few ·
+          {state.yue2
+            ? state.durationS === null
+              ? "a song of YuE2's own length · about real time ·"
+              : `a song of up to ${durLabel(state.durationS)} · about real time ·`
+            : `${durLabel(state.durationS ?? AUTO_FALLBACK_S)} of audio · usually under a minute, longer tracks take a few ·`}
           {state.freed
             ? " the language model reloads on its own when this ends"
             : " the language model stays loaded"}
@@ -1462,9 +1622,12 @@ function RenderCard({
           <fieldset className="mulend">
             <legend>Unload the language model?</legend>
             <p>
-              The language model unloads for this render, about {durLabel(state.retry.durationS)} of
-              audio. Until it ends, jerv and chat can't answer and background jobs wait. It reloads
-              on its own when the render finishes, fails or is stopped.
+              The language model unloads for this render
+              {state.retry.durationS === null
+                ? ", a song of up to 6 min."
+                : `, about ${durLabel(state.retry.durationS)} of audio.`}{" "}
+              Until it ends, jerv and chat can't answer and background jobs wait. It reloads on its
+              own when the render finishes, fails or is stopped.
             </p>
             <div className="muacts">
               <button

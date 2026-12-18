@@ -67,6 +67,9 @@ class ImageModelInfo(BaseModel):
     # Resident unified-memory footprint estimate (the RAM-budget reservation).
     vram_gb: float
     note: str
+    # Rendered only by the debug probe until it is measured (YuE2 before Y1): the Music
+    # screen doesn't offer it.
+    probe_only: bool = False
 
 
 class ImageMemory(BaseModel):
@@ -106,6 +109,7 @@ def _model_info(settings: Settings, m: catalog.ImageModel) -> ImageModelInfo:
         disk_gb=disk,
         vram_gb=m.vram_gb,
         note=m.note,
+        probe_only=m.probe_only,
     )
 
 

@@ -947,6 +947,9 @@ services:
   # sets WHISPER_URL so the api starts using it. Until then the entrypoint runs TTS only
   # (no whisper config -> no llama-swap), so a stock box serves read-aloud, not a dead STT
   # port. Internal only — neither port is published.
+  # Parakeet (docs/plans/PARAKEET_STT_PLAN.md) is the default STT: an English CPU model baked
+  # into the image (~650 MB) and served by tts_server.py on :8801 at /v1/audio/transcriptions;
+  # Settings → Speech-to-text picks it or whisper, and whisper is the per-call fallback.
   tts-stt:
     logging: *logbound
     image: jbrain2-tts-stt:local

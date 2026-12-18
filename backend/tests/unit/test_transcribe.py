@@ -8,7 +8,15 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from jbrain.transcribe import Transcript, WhisperCppClient, Word, parse_transcript
+from jbrain.transcribe import (
+    SttRoute,
+    Transcript,
+    WhisperCppClient,
+    Word,
+    install_stt_route,
+    parse_transcript,
+    tts_stt_parakeet_url,
+)
 
 WAV = b"RIFF....fake-audio-bytes"
 
@@ -201,3 +209,183 @@ async def test_http_error_propagates() -> None:
 
     with pytest.raises(httpx.HTTPStatusError):
         await make_client(handler).transcribe(WAV, filename="a.wav", media_type="audio/wav")
+
+
+# --- The Settings engine switch: Parakeet first, whisper behind it -------------------------
+
+PARAKEET_BODY = {
+    "task": "transcribe",
+    "language": "en",
+    "duration": 1.2,
+    "text": "Hello world.",
+    "segments": [
+        {
+            "id": 0,
+            "start": 0.0,
+            "end": 1.2,
+            "text": "Hello world.",
+            "avg_logprob": -0.05,
+            "words": [
+                {"word": " Hello", "start": 0.08, "end": 0.48, "probability": 0.99},
+                {"word": " world.", "start": 0.48, "end": 1.04, "probability": 0.7},
+            ],
+        }
+    ],
+}
+
+
+def _route(engine: str, url: str = "http://tts:8801/v1") -> SttRoute:
+    async def load() -> object:
+        return engine
+
+    return SttRoute(load, url)
+
+
+def _routed(handler: Handler, route: SttRoute | None) -> WhisperCppClient:
+    return WhisperCppClient(
+        "http://gw/v1", "whisper", transport=httpx.MockTransport(handler), route=route
+    )
+
+
+@pytest.mark.asyncio
+async def test_parakeet_route_posts_to_tts_stt_without_whisper_fields() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        return httpx.Response(200, json=PARAKEET_BODY)
+
+    result = await _routed(handler, _route("parakeet")).transcribe(
+        WAV, filename="a.wav", media_type="audio/wav", audio_ctx=300, language="en"
+    )
+
+    assert [str(r.url) for r in seen] == ["http://tts:8801/v1/audio/transcriptions"]
+    body = seen[0].content
+    assert b'name="audio_ctx"' not in body and b'name="language"' not in body
+    assert result.text == "Hello world."
+    assert result.words == (
+        Word(text="Hello", start_ms=80, end_ms=480, confidence=0.99),
+        Word(text="world.", start_ms=480, end_ms=1040, confidence=0.7),
+    )
+
+
+@pytest.mark.asyncio
+async def test_whisper_route_goes_straight_to_the_gateway() -> None:
+    seen: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(str(req.url))
+        return httpx.Response(200, json=VERBOSE)
+
+    await _routed(handler, _route("whisper")).transcribe(
+        WAV, filename="a.wav", media_type="audio/wav"
+    )
+
+    assert seen == ["http://gw/v1/audio/transcriptions"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure",
+    [
+        lambda req: httpx.Response(503, text="stt unavailable"),
+        lambda req: (_ for _ in ()).throw(httpx.ConnectError("refused", request=req)),
+    ],
+    ids=["503", "unreachable"],
+)
+async def test_parakeet_failure_falls_back_to_whisper_on_the_same_call(
+    failure: Handler,
+) -> None:
+    seen: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.url.host)
+        if req.url.host == "tts":
+            return failure(req)
+        assert b'name="audio_ctx"' in req.content  # whisper still gets its window trim
+        return httpx.Response(200, json=VERBOSE)
+
+    result = await _routed(handler, _route("parakeet")).transcribe(
+        WAV, filename="a.wav", media_type="audio/wav", audio_ctx=300
+    )
+
+    assert seen == ["tts", "gw"]
+    assert result.text == "Hello world."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("route", "language"),
+    [
+        (None, None),  # no route installed: a box without tts-stt
+        (_route("parakeet", url=""), None),  # TTS server not configured
+        (_route("parakeet"), "es"),  # Parakeet v2 is English only
+    ],
+    ids=["no-route", "no-url", "non-english"],
+)
+async def test_whisper_serves_when_parakeet_cannot(
+    route: SttRoute | None, language: str | None
+) -> None:
+    seen: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.url.host)
+        return httpx.Response(200, json=VERBOSE)
+
+    await _routed(handler, route).transcribe(
+        WAV, filename="a.wav", media_type="audio/wav", language=language
+    )
+
+    assert seen == ["gw"]
+
+
+@pytest.mark.asyncio
+async def test_installed_route_is_used_when_the_client_has_none() -> None:
+    seen: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.url.host)
+        return httpx.Response(200, json=PARAKEET_BODY)
+
+    install_stt_route(_route("parakeet"))
+    try:
+        await _routed(handler, None).transcribe(WAV, filename="a.wav", media_type="audio/wav")
+    finally:
+        install_stt_route(None)
+
+    assert seen == ["tts"]
+
+
+@pytest.mark.asyncio
+async def test_route_caches_for_its_ttl_and_keeps_the_last_value_on_a_failed_read() -> None:
+    now = [0.0]
+    answers: list[object] = ["whisper", RuntimeError("db down"), "parakeet"]
+
+    async def load() -> object:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    route = SttRoute(load, "http://tts/v1", ttl_s=5.0, clock=lambda: now[0])
+    assert await route.engine() == "whisper"
+    now[0] = 4.0
+    assert await route.engine() == "whisper" and len(answers) == 2  # cached, no read
+    now[0] = 6.0
+    assert await route.engine() == "whisper"  # the read failed: last known value stands
+    route.invalidate()
+    assert await route.engine() == "parakeet"
+
+
+@pytest.mark.asyncio
+async def test_route_reads_anything_but_whisper_as_parakeet() -> None:
+    async def load() -> object:
+        return "garbage"
+
+    assert await SttRoute(load, "u").engine() == "parakeet"
+
+
+def test_parakeet_url_is_the_tts_server_plus_v1() -> None:
+    assert tts_stt_parakeet_url("http://tts-stt:8801") == "http://tts-stt:8801/v1"
+    assert tts_stt_parakeet_url("http://tts-stt:8801/") == "http://tts-stt:8801/v1"
+    assert tts_stt_parakeet_url("") == ""
