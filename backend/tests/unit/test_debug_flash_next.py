@@ -978,9 +978,11 @@ def test_gufo_probe_g1_names_its_stage(box: tuple[TestClient, str, Any]) -> None
     assert resp.status_code == 202, resp.text
     # A g0 run sends no stage, so it still reaches a supervisor older than the field.
     client.post("/api/debug/llm/gufo-probe", json={}, headers=_auth(key))
+    client.post("/api/debug/llm/gufo-probe", json={"stage": "p4"}, headers=_auth(key))
     assert state.supervisor_client.gufo_posts == [
         {"keep_scratch": False, "stage": "g1"},
         {"keep_scratch": False},
+        {"keep_scratch": False, "stage": "p4"},
     ]
 
 

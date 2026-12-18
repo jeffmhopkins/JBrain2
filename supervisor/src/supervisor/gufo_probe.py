@@ -687,10 +687,58 @@ def _greedy_one(base: str, messages: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def greedy_report(base: str, image: bool) -> dict[str, Any]:
+# Short, varied prompts for P4's agreement check. Three prompts measured q8_0 against
+# F16 too coarsely on the box (one early near-tie, such as dropping a "Here are…"
+# preamble, scores a whole answer 0), so the share is averaged over these as well.
+_AGREE_PROMPTS = (
+    "Explain in three sentences why the sky is blue.",
+    "List five uses for a paperclip, one per line.",
+    "Write a Python function that returns the n-th Fibonacci number iteratively.",
+    "What is the difference between a list and a tuple in Python?",
+    "Summarize the causes of the First World War in one paragraph.",
+    "Translate 'Where is the train station?' into French, Spanish and German.",
+    "Write a haiku about autumn rain.",
+    "Explain what a hash table is to a ten-year-old.",
+    "Give a SQL query that returns the ten most recent orders per customer.",
+    "What are the main differences between TCP and UDP?",
+    "Write a short email asking a colleague to move a meeting to Thursday.",
+    "Describe how photosynthesis works, step by step.",
+    "Write a bash one-liner that counts the lines in every .py file under a folder.",
+    "Why do cats purr? Answer briefly.",
+    "Compare the climates of Norway and Spain in four sentences.",
+    "Write a JavaScript function that debounces another function.",
+    "What is the Pythagorean theorem? Give an example with numbers.",
+    "Suggest a three-day itinerary for a first visit to Rome.",
+    "Explain recursion with a simple example.",
+    "What does the HTTP status code 429 mean, and how should a client respond?",
+    "Write a limerick about a forgetful robot.",
+    "List the planets of the solar system in order from the sun.",
+    "Explain the difference between weather and climate.",
+    "Write a Rust function that reverses a string.",
+    "What are three good habits for writing maintainable code?",
+    "Describe the water cycle in five short steps.",
+    "Explain what a mutex is and when you would use one.",
+    "Give a recipe for a simple tomato pasta sauce.",
+    "What is inflation, and what usually causes it?",
+    "Write a regular expression that matches a US ZIP code, and explain it.",
+    "Explain the rules of tic-tac-toe.",
+    "What are the pros and cons of working from home? Two of each.",
+    "Write a Python class for a bank account with deposit and withdraw methods.",
+    "Explain why the moon has phases.",
+    "Name four famous paintings and their painters.",
+    "How does a bicycle stay upright when it is moving?",
+    "Write a short motivational message for someone starting a new job.",
+    "Explain big-O notation with two examples.",
+    "What is the capital of Australia, and why is it not Sydney?",
+    "Write a Go function that sums a slice of integers.",
+)
+
+
+def greedy_report(base: str, image: bool, many: bool = False) -> dict[str, Any]:
     """Greedy answers, in a fixed order both builds see alike: a long prompt, a short
     one in between, then the long document again with a new question, which resumes
-    from the cached document (a restore on both builds, never restored against cold)."""
+    from the cached document (a restore on both builds, never restored against cold).
+    `many` adds the short agreement prompts after them."""
     doc = _document()
     out: dict[str, Any] = {}
     out["long"] = _greedy_one(base, _user(doc + "\n\n" + _LONG_QUESTION))
@@ -698,6 +746,9 @@ def greedy_report(base: str, image: bool) -> dict[str, Any]:
     out["restore"] = _greedy_one(base, _user(doc + "\n\n" + _RESTORE_QUESTION))
     if image:
         out["image"] = _greedy_one(base, _image_message())
+    if many:
+        for i, prompt in enumerate(_AGREE_PROMPTS):
+            out[f"p{i:02d}"] = _greedy_one(base, _user(prompt))
     return out
 
 
@@ -907,13 +958,20 @@ def main(argv: list[str]) -> int:
             return 1
     if len(argv) == 2 and argv[0] == "serve":
         return serve_report(argv[1].rstrip("/"))
-    if len(argv) in (3, 4) and argv[0] == "greedy" and argv[3:] in ([], ["--image"]):
+    flags = set(argv[3:])
+    if (
+        len(argv) >= 3
+        and argv[0] == "greedy"
+        and flags <= {"--image", "--many"}
+        and len(flags) == len(argv) - 3
+    ):
         base, tag = argv[1].rstrip("/"), argv[2]
         if wait_ready(base, timeout_s=600) is None:
             emit(f"greedy_{tag}", {"error": "not ready"})
             return 3
         ok = _section(
-            f"greedy_{tag}", lambda: greedy_report(base, argv[3:] == ["--image"])
+            f"greedy_{tag}",
+            lambda: greedy_report(base, "--image" in flags, "--many" in flags),
         )
         return 0 if ok else 4
     if len(argv) == 4 and argv[0] == "compare":
@@ -943,7 +1001,7 @@ def main(argv: list[str]) -> int:
         return 0 if got.get("ok") else 1
     print(
         "usage: gufo_probe header <shard1> <engram> | ready <url> | serve <url>"
-        " | greedy <url> <tag> [--image] | compare <a> <b> <name>"
+        " | greedy <url> <tag> [--image] [--many] | compare <a> <b> <name>"
         " | full <url> <tag> <targets> | poolimage <url> | verdict <folder>",
         file=sys.stderr,
     )

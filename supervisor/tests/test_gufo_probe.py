@@ -149,6 +149,9 @@ def test_the_hold_runs_only_a_known_stage() -> None:
     assert "gufo-probe-inner.sh 0 g1 ||" in gw._gufo_probe_command(
         "jbrain", False, "", "g1"
     )
+    assert "gufo-probe-inner.sh 0 p4 ||" in gw._gufo_probe_command(
+        "jbrain", False, "", "p4"
+    )
     with pytest.raises(ValueError):
         gw._gufo_probe_command("jbrain", False, "", "g1; rm -rf /")
 
@@ -906,3 +909,35 @@ def test_stage_g1_fails_when_another_extension_breaks(tmp_path: Path) -> None:
     assert rc == 1, out
     assert 'RESULT all_extensions {"rc":1}' in out
     assert "FAILED: the every-extension build" in out
+
+
+def test_stage_p4_reruns_only_the_q8_agreement_and_speed(tmp_path: Path) -> None:
+    _install_q8e(tmp_path)
+    _install_plain(tmp_path)
+
+    rc, calls, out = _run_inner(tmp_path, "0", "p4")
+
+    assert rc == 0, out
+    serves = [c for c in calls if "--name jbrain-gufo-probe-serve" in c]
+    assert not any(" gufo-probe gufo serve" in c for c in serves)  # no stock
+    assert not any("--sessions 14" in c or "--cache-disk" in c for c in serves)
+    assert not any(
+        "--name jbrain-gufo-probe-gputests gufo-gputests" in c for c in calls
+    )
+    assert not any(c.startswith("build -f") for c in calls)
+    assert not any("build gufo-gputests" in c for c in calls)
+    assert any(c.startswith("compose --profile gufo build gufo") for c in calls)
+    assert not any("poolimage" in c for c in calls)
+    # The agreement runs over the many short prompts on both engines and both caches.
+    greedy = [c for c in calls if "gufo-probe-client greedy" in c]
+    assert len(greedy) == 4 and all(c.endswith("--many") for c in greedy[2:])
+    assert all("--many" in c for c in greedy)
+    assert any("gufo-probe-client verdict" in c for c in calls)
+    assert 'RESULT g1 {"rc":0}' in out
+
+
+def test_greedy_takes_the_many_prompts_only_when_asked() -> None:
+    assert gufo_probe.main(["greedy", "http://x", "t", "--bogus"]) == 64
+    assert gufo_probe.main(["greedy", "http://x", "t", "--many", "--many"]) == 64
+    assert len(gufo_probe._AGREE_PROMPTS) >= 30
+    assert len(set(gufo_probe._AGREE_PROMPTS)) == len(gufo_probe._AGREE_PROMPTS)

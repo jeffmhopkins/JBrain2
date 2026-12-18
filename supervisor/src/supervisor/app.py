@@ -557,13 +557,13 @@ class PerplexityRequest(BaseModel):
 class GufoProbeRequest(BaseModel):
     """GUFO_ENGINE_PLAN G0 and G1. The job is fixed (deploy/gufo-probe-inner.sh); a
     caller says only whether to keep the ~12 GB of scratch weights it fetched, for a
-    rerun, and which stage to run: g0 (stock Gufo) or g1 (our patched build, G1's exit
-    checks)."""
+    rerun, and which stage to run: g0 (stock Gufo), g1 (our patched build, G1's exit
+    checks) or p4 (only G1's q8_0 agreement and speed checks, for a rerun)."""
 
     model_config = ConfigDict(extra="forbid")
 
     keep_scratch: bool = False
-    stage: Literal["g0", "g1"] = "g0"
+    stage: Literal["g0", "g1", "p4"] = "g0"
 
 
 # /models/<catalog id>/[<quant dir>/]<file>.gguf — every segment starts alphanumeric, so

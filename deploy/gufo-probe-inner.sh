@@ -10,14 +10,15 @@
 #
 # Every finding is a `[gufo-probe] RESULT <name> <json>` line; the debug route parses them.
 # Stage g1 (G1's on-box exit) shares the scratch set-up below and then runs
-# deploy/gufo-probe-g1.sh against our patched image instead of the stock measurements.
+# deploy/gufo-probe-g1.sh against our patched image instead of the stock measurements;
+# stage p4 runs only that script's q8_0 agreement and speed checks.
 #
-#   sh src/deploy/gufo-probe-inner.sh <keep scratch: 0|1> [stage: g0|g1]
+#   sh src/deploy/gufo-probe-inner.sh <keep scratch: 0|1> [stage: g0|g1|p4]
 set -u
 
 KEEP="${1:-0}"
 STAGE="${2:-g0}"
-case "$STAGE" in g0|g1) ;; *) echo "[gufo-probe] unknown stage" >&2; exit 64 ;; esac
+case "$STAGE" in g0|g1|p4) ;; *) echo "[gufo-probe] unknown stage" >&2; exit 64 ;; esac
 log() { echo "[gufo-probe] $*"; }
 result() { echo "[gufo-probe] RESULT $1 $2"; }
 
@@ -139,7 +140,7 @@ if [ -z "$native" ] || [ "$native" -lt "$CONTEXT" ]; then
 fi
 log "native context ${native:-unknown}; serving $CONTEXT ${YARN:-without YaRN}"
 
-if [ "$STAGE" = g1 ]; then
+if [ "$STAGE" != g0 ]; then
   . "$(dirname "$0")/gufo-probe-g1.sh"
   exit "$g1_rc"
 fi
