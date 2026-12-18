@@ -229,15 +229,21 @@ class _FakeRender:
     def __init__(self) -> None:
         self.applied = 0
         self.cold = 0
+        self.gufo_cold = 0
+        self.frees_in_time = True
 
-    def mark_cold(self) -> None:
-        self.cold += 1
+    def mark_cold(self, backend: str = "comfyui") -> None:
+        if backend == "comfyui":
+            self.cold += 1
+        else:
+            self.gufo_cold += 1
 
     async def free_now(self) -> None:
         self.freed = getattr(self, "freed", 0) + 1
 
-    async def free_for_settings(self) -> None:
+    async def free_for_settings(self) -> bool:
         self.settings_freed = getattr(self, "settings_freed", 0) + 1
+        return self.frees_in_time
 
     async def interrupt(self) -> None:
         self.interrupted = getattr(self, "interrupted", 0) + 1
@@ -591,3 +597,30 @@ def test_a_stop_that_hangs_answers_within_its_wait(
     monkeypatch.setattr(image_settings, "_INTERRUPT_WAIT_S", 0.05)
     resp = test_client.post("/api/settings/image/interrupt")
     assert resp.status_code == 502 and "didn't answer" in resp.json()["detail"]
+
+
+def test_a_remove_waits_for_a_song_that_hasnt_let_go(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    """Its files must not go while YuE2 may still read them: no run, and the owner retries."""
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, object]] = []
+    _install_json_provisioner(app, seen)
+    render = _FakeRender()
+    render.frees_in_time = False
+    app.state.image_render = render
+    resp = test_client.post("/api/settings/image/models/yue2-3b/remove")
+    assert resp.status_code == 409 and "still stopping" in resp.json()["detail"]
+    assert seen == []
+
+
+def test_a_provision_run_forgets_a_warm_yue2_too(client: tuple[TestClient, FastAPI]) -> None:
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, object]] = []
+    _install_json_provisioner(app, seen)
+    render = _FakeRender()
+    app.state.image_render = render
+    assert test_client.post("/api/settings/image/models/yue2-3b/download").status_code == 202
+    assert render.gufo_cold == 1

@@ -43,6 +43,8 @@ DEFAULT_POLL_S = 2.0
 # One call's bound. The first request of a cold song waits while llama-swap starts Gufo and its
 # weights load (its health-check budget is 600 s); a WAV is tens of MB over the music network.
 _CALL_TIMEOUT = httpx.Timeout(900.0, connect=10.0)
+# A finished job's DELETE only frees tmpfs; it never holds the render lock for long.
+_DELETE_TIMEOUT = httpx.Timeout(30.0, connect=5.0)
 
 # The job phases Gufo reports, in order: what the progress bar and the probe's timings read.
 PHASES = ("plan", "semantic", "acoustic", "decode")
@@ -132,6 +134,12 @@ class GufoMusicGen:
         self._monotonic = monotonic
         self._sleep = sleep
         self._stopped = False
+        # The upstream call in flight, which a Stop cancels: a cold start's first call or a
+        # long download would otherwise hold a Stop for minutes.
+        self._inflight: asyncio.Future[httpx.Response] | None = None
+        # Set when the service stopped answering: no DELETE then, since any call through
+        # llama-swap would start the process back up only to drop one job's files.
+        self._lost = False
 
     def arm(self) -> None:
         """Clear the last song's stop. The render core calls it under its lock before it records
@@ -140,9 +148,30 @@ class GufoMusicGen:
         self._stopped = False
 
     def stop(self) -> None:
-        """Mark the song in flight as stopped: its next call raises the stop, and the render
-        core's settle then unloads the process."""
+        """Mark the song in flight as stopped and cancel its call in flight: the song raises
+        the stop at once, and the render core's settle then unloads the process."""
         self._stopped = True
+        if self._inflight is not None and not self._inflight.done():
+            self._inflight.cancel()
+
+    async def _send(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        """One upstream call that a Stop can cancel. A cancel from a Stop is the stop; one
+        from outside (the request's own task) stays a cancel."""
+        self._check_stop()
+        call = asyncio.ensure_future(self._client.request(method, url, **kwargs))
+        self._inflight = call
+        try:
+            return await call
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if self._stopped and call.cancelled() and not (task and task.cancelling()):
+                raise ImageGenInterrupted("The song was stopped. Nothing was saved.") from None
+            raise
+        except httpx.HTTPError:
+            self._lost = True
+            raise
+        finally:
+            self._inflight = None
 
     def _check_stop(self) -> None:
         if self._stopped:
@@ -151,6 +180,7 @@ class GufoMusicGen:
     async def generate(
         self, spec: GufoMusicSpec, on_progress: OnProgress | None = None
     ) -> GufoMusicResult:
+        self._lost = False
         body: dict[str, Any] = {
             "model": spec.model,
             "prompt": spec.prompt,
@@ -173,8 +203,9 @@ class GufoMusicGen:
             wav = await self._download(job_id, "content")
             score = (await self._download(job_id, "score")).decode("utf-8", errors="replace")
         finally:
-            # Its files live on the service's small tmpfs; a stopped job's went with the process.
-            if not self._stopped:
+            # Its files live on the service's small tmpfs; a stopped job's went with the process,
+            # as did a lost one's.
+            if not self._stopped and not self._lost:
                 await self._delete(job_id)
         audio, duration = await asyncio.to_thread(wav_to_mp3, wav)
         gufo = job.get("gufo") or {}
@@ -225,17 +256,18 @@ class GufoMusicGen:
     async def _download(self, job_id: str, what: str) -> bytes:
         self._check_stop()
         try:
-            resp = await self._client.get(f"{self._base}/{job_id}/{what}", timeout=_CALL_TIMEOUT)
+            resp = await self._send("GET", f"{self._base}/{job_id}/{what}", timeout=_CALL_TIMEOUT)
         except httpx.HTTPError as exc:
             self._check_stop()
             raise ImageGenError(f"Couldn't fetch the song's {what} from Gufo: {exc}") from exc
         if resp.status_code != 200:
+            self._lost = self._lost or resp.status_code >= 500
             raise ImageGenError(f"Gufo wouldn't give the song's {what}: {_error_text(resp)}")
         return resp.content
 
     async def _delete(self, job_id: str) -> None:
         try:
-            await self._client.delete(f"{self._base}/{job_id}", timeout=_CALL_TIMEOUT)
+            await self._client.delete(f"{self._base}/{job_id}", timeout=_DELETE_TIMEOUT)
         except httpx.HTTPError:
             log.info("gufo_music.delete_failed", job=job_id, exc_info=True)
 
@@ -244,15 +276,14 @@ class GufoMusicGen:
     ) -> dict[str, Any]:
         self._check_stop()
         try:
-            resp = await self._client.request(
-                method, f"{self._base}{path}", json=json, timeout=_CALL_TIMEOUT
-            )
+            resp = await self._send(method, f"{self._base}{path}", json=json, timeout=_CALL_TIMEOUT)
         except httpx.HTTPError as exc:
             # An unload ends the process mid-poll: that is the stop, not a fault.
             self._check_stop()
             raise ImageGenError(f"Couldn't reach YuE2's service: {exc}") from exc
         if resp.status_code != expect:
             self._check_stop()
+            self._lost = self._lost or resp.status_code >= 500
             raise ImageGenError(f"YuE2 refused the song: {_error_text(resp)}")
         try:
             data = resp.json()
@@ -295,6 +326,7 @@ _METRES = {"4/4": "4", "C": "4", "2/4": "2", "C|": "2", "3/4": "3", "6/8": "6"}
 # Locrian have a minor third, Ionian, Lydian and Mixolydian a major one.
 _MINOR = {"m", "min", "minor", "dor", "phr", "aeo", "loc"}
 _MAJOR = {"", "maj", "major", "ion", "lyd", "mix"}
+_ENHARMONIC = {"Cb": "B", "Fb": "E", "E#": "F", "B#": "C"}
 
 
 @dataclass(frozen=True)
@@ -332,10 +364,14 @@ def _key(line: str) -> str | None:
     # major. One run on to the root (`K:Dxyz`) is no key ABC spells.
     stem = mode if mode in _MINOR or mode in _MAJOR else mode[:3]
     if stem in _MINOR:
-        return f"{root.upper()}{accidental} minor"
-    if stem in _MAJOR or gap:
-        return f"{root.upper()}{accidental} major"
-    return None
+        quality = "minor"
+    elif stem in _MAJOR or gap:
+        quality = "major"
+    else:
+        return None
+    # The stored keys spell no Cb, Fb, E# or B#: their enharmonic is the same key.
+    name = f"{root.upper()}{accidental}"
+    return f"{_ENHARMONIC.get(name, name)} {quality}"
 
 
 def score_header(score: str, bpm_range: tuple[int, int]) -> ScoreHeader:
@@ -371,12 +407,16 @@ class GufoMusicMemory:
         self._timeout = timeout
 
     async def running(self) -> bool | None:
-        """Whether llama-swap holds YuE2 in any state (a stopping process still holds memory),
-        or None when the service can't be read, as on a box without it."""
+        """Whether llama-swap holds YuE2 in any state (a stopping process still holds memory).
+        False when nothing answers at all (no such host, the connection refused): the service
+        is off, as on a box that never downloaded YuE2, so nothing of it is loaded. None when
+        it is there but can't be read (slow, an error), which is no proof YuE2 is gone."""
         try:
             resp = await self._client.get(f"{self._root}/running", timeout=5.0)
             resp.raise_for_status()
             states = parse_running_states(resp.json())
+        except httpx.ConnectError:
+            return False
         except (httpx.HTTPError, ValueError):
             return None
         return YUE2_MODEL in states
@@ -392,8 +432,12 @@ class GufoMusicMemory:
 
     async def unload_if_running(self) -> bool:
         """Unload YuE2 when llama-swap holds it; a call for a process that isn't there is never
-        made. True when an unload was sent."""
-        if not await self.running():
+        made. True when an unload was sent; an unreadable service is the error, so the caller
+        keeps YuE2 on its list to try again."""
+        running = await self.running()
+        if running is None:
+            raise GufoMusicMemoryError("YuE2's service couldn't be read to unload it.")
+        if not running:
             return False
         await self.unload()
         return True

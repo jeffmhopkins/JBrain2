@@ -279,6 +279,8 @@ async def start_provision(
     render = getattr(request.app.state, "image_render", None)
     if render is not None:
         render.mark_cold()
+        # The same run rebuilds or removes the gufo-music service, and YuE2 with it.
+        render.mark_cold(GUFO_BACKEND)
     return cast(dict[str, object], resp.json())
 
 
@@ -341,10 +343,18 @@ async def change_opt_in_model(
             status_code=409, detail="another image-model download or removal is running"
         )
     render = getattr(request.app.state, "image_render", None)
-    if remove and render is not None and model.backend == GUFO_BACKEND:
-        # A song in flight or a warm YuE2 lets go of its files before they are deleted. A
-        # ComfyUI model's removal stops nothing: no image render loads an opt-in model's files.
-        await render.free_for_settings()
+    # A song in flight or a warm YuE2 lets go of its files before they are deleted. A ComfyUI
+    # model's removal stops nothing: no image render loads an opt-in model's files.
+    if (
+        remove
+        and render is not None
+        and model.backend == GUFO_BACKEND
+        and not await render.free_for_settings()
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="a song is still stopping: try the removal again in a moment",
+        )
     return await start_provision(request, settings, [model.id], remove=remove)
 
 

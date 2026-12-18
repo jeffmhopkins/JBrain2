@@ -4,6 +4,7 @@ functional music test; Y1 re-records them on the box."""
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 from collections.abc import Callable
@@ -212,6 +213,56 @@ async def test_a_stop_before_the_song_starts_sends_nothing() -> None:
     await driver.generate(SPEC)
 
 
+async def test_a_stop_cancels_the_call_in_flight() -> None:
+    """A cold start's first call can wait minutes on llama-swap: Stop ends it at once."""
+    entered = asyncio.Event()
+
+    async def hang(req: httpx.Request) -> httpx.Response:
+        entered.set()
+        await asyncio.Event().wait()
+        raise AssertionError("unreachable")
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(hang))
+    driver = GufoMusicGen(BASE, client)
+    song = asyncio.create_task(driver.generate(SPEC))
+    await entered.wait()
+    driver.stop()
+    with pytest.raises(ImageGenInterrupted):
+        await asyncio.wait_for(song, 1.0)
+
+
+async def test_an_outside_cancel_stays_a_cancel() -> None:
+    entered = asyncio.Event()
+
+    async def hang(req: httpx.Request) -> httpx.Response:
+        entered.set()
+        await asyncio.Event().wait()
+        raise AssertionError("unreachable")
+
+    driver = GufoMusicGen(BASE, httpx.AsyncClient(transport=httpx.MockTransport(hang)))
+    song = asyncio.create_task(driver.generate(SPEC))
+    await entered.wait()
+    song.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await song
+
+
+async def test_a_lost_service_gets_no_delete() -> None:
+    """A DELETE through llama-swap would start YuE2 again only to drop one job's files."""
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        if req.method == "POST":
+            return httpx.Response(202, json=_job("queued"))
+        if req.method == "GET":
+            raise httpx.ReadError("process died")
+        raise AssertionError(f"unexpected {req.method}")
+
+    driver, seen = _driver(handle)
+    with pytest.raises(ImageGenError, match="Couldn't reach"):
+        await driver.generate(SPEC)
+    assert [m for m, _ in seen] == ["POST", "GET"]
+
+
 async def test_a_stop_during_a_poll_is_the_stop_and_calls_nothing_after() -> None:
     """The render core stops the driver, then unloads the process: the poll that loses its
     connection reports the stop, and nothing calls upstream again, since every call through
@@ -314,6 +365,8 @@ def test_a_metre_the_box_doesnt_store_falls_back(line: str) -> None:
         ("K:G exp ^f", "G major"),
         ("K:Am octave=1", "A minor"),
         ("K:Bb clef=bass", "Bb major"),
+        ("K:Cb", "B major"),
+        ("K:E#m", "F minor"),
     ],
 )
 def test_the_key_maps_a_mode_to_major_or_minor_by_its_third(line: str, key: str | None) -> None:
@@ -358,12 +411,24 @@ async def test_a_yue2_that_isnt_running_gets_no_unload_call() -> None:
     assert seen == ["GET /running"]
 
 
-async def test_a_service_that_cant_be_read_is_unknown_and_not_unloaded() -> None:
+async def test_a_service_that_cant_be_read_is_unknown_and_an_error_to_unload() -> None:
+    """A slow or failing llama-swap is no proof YuE2 is gone: the core keeps it listed."""
     client, seen = _swap(None)
     memory = GufoMusicMemory(BASE, client)
     assert await memory.running() is None
-    assert await memory.unload_if_running() is False
+    with pytest.raises(GufoMusicMemoryError, match="couldn't be read"):
+        await memory.unload_if_running()
     assert seen == ["GET /running", "GET /running"]
+
+
+async def test_a_service_that_isnt_there_holds_nothing() -> None:
+    """The service is off until YuE2 is downloaded; its name doesn't even resolve then."""
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("Name or service not known")
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(refuse))
+    assert await GufoMusicMemory(BASE, client).unload_if_running() is False
 
 
 async def test_a_refused_unload_is_its_own_error() -> None:

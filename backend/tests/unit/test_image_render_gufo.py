@@ -439,6 +439,7 @@ async def test_settings_free_returns_within_its_wait_when_a_render_holds_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(render_module, "SETTINGS_FREE_WAIT_S", 0.05)
+    monkeypatch.setattr(render_module, "_SETTINGS_FREE_FLOOR_S", 0.05)
     memory = _Memory()
     gufo = _Blocking(memory)
     # A song that ignores its stop: the free must still return.
@@ -456,3 +457,37 @@ async def test_settings_free_returns_within_its_wait_when_a_render_holds_on(
     for _ in range(20):
         await asyncio.sleep(0)
     assert not memory.running
+
+
+class _Restarting(_Blocking):
+    """A poll in flight as the watchdog unloads: llama-swap answers it by starting YuE2 again."""
+
+    def stop(self) -> None:
+        super().stop()
+        self.restart = True
+
+    async def generate(
+        self, spec: GufoMusicSpec, on_progress: OnProgress | None = None
+    ) -> GufoMusicResult:
+        self.restart = False
+        try:
+            return await super().generate(spec, on_progress)
+        finally:
+            if self.restart:
+                self.memory.running = True
+
+
+async def test_a_yue2_restarted_after_the_floor_stop_is_unloaded_by_the_settle(
+    tmp_path: Path,
+) -> None:
+    memory = _Memory()
+    gufo = _Restarting(memory)
+    yue2 = catalog.get(YUE2)
+    assert yue2 is not None
+    room = _FLOOR_GB + yue2.coload_gb + yue2.coload_gb_per_min * 6 + 1
+    svc, _, _, _ = _service(
+        tmp_path, gufo=gufo, memory=memory, read_memory=_free(room, room, _FLOOR_GB - 1)
+    )
+    with pytest.raises(NoRoomError):
+        await svc.render_gufo_music(prompt="p", allow_probe_only=True)
+    assert not memory.running and memory.unloads == 2

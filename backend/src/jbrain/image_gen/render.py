@@ -195,6 +195,7 @@ GUFO_BACKEND = "gufo"
 # How long a Settings action waits for a render it interrupted to let go of the lock before it
 # returns anyway: it must not hang behind a six-minute song.
 SETTINGS_FREE_WAIT_S = 30.0
+_SETTINGS_FREE_FLOOR_S = 2.0
 
 
 class GufoMemory(Protocol):
@@ -897,6 +898,10 @@ class ImageRenderService:
             # A cancelled or failed request must not leave its prompt running in ComfyUI under
             # the next render's admission reading (the watchdog sends its own interrupt).
             await self._interrupt_quietly(model)
+        if model.backend == GUFO_BACKEND:
+            # The watchdog's unload may have been answered by a poll still in flight, which
+            # llama-swap serves by starting YuE2 again: check once more, whatever it cleared.
+            self._gufo_maybe_loaded = True
         await self._release(stats)
 
     async def free_now(self) -> None:
@@ -970,11 +975,12 @@ class ImageRenderService:
             return
         await self._comfyui_gateway.interrupt()
 
-    async def free_for_settings(self) -> None:
+    async def free_for_settings(self) -> bool:
         """A Settings action that changes what the box holds (free memory, a model's removal):
         stop any render, then free every backend, the whole of it bounded by
         `SETTINGS_FREE_WAIT_S` so the request that asked never hangs. A free still waiting on a
-        render then is left to finish on its own, and its outcome is logged."""
+        render then is left to finish on its own, and its outcome is logged. True when the free
+        finished within the wait."""
         deadline = asyncio.get_running_loop().time() + SETTINGS_FREE_WAIT_S
         try:
             await asyncio.wait_for(self.interrupt(), SETTINGS_FREE_WAIT_S)
@@ -983,11 +989,14 @@ class ImageRenderService:
         task = asyncio.ensure_future(self.free_now())
         self._background.add(task)
         task.add_done_callback(self._settings_free_done)
-        remaining = max(0.0, deadline - asyncio.get_running_loop().time())
+        # A floor, so an interrupt that used the whole wait still lets an idle core free.
+        remaining = max(_SETTINGS_FREE_FLOOR_S, deadline - asyncio.get_running_loop().time())
         try:
             await asyncio.wait_for(asyncio.shield(task), remaining)
         except TimeoutError:
             log.warning("image_gen.settings_free_timed_out", wait_s=SETTINGS_FREE_WAIT_S)
+            return False
+        return True
 
     def _settings_free_done(self, task: asyncio.Task[None]) -> None:
         self._background.discard(task)
