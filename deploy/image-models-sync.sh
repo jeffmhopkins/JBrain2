@@ -216,7 +216,7 @@ if free_gb < need_gb:
     sys.exit(1)
 
 subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "-U", "huggingface_hub[cli]"])
-stage = "/models/.cache/hf_stage"
+stage = os.path.join(root, ".cache", "hf_stage")
 pinned = {}
 # A folder is marked as soon as its last wanted file is in, so a failure in a later folder never
 # costs a finished one a full download again.
