@@ -457,6 +457,50 @@ describe("MusicScreen", () => {
     expect(screen.queryByLabelText("Music model not installed")).toBeNull();
   });
 
+  it("a YuE2 render that finds it gone falls back to Standard, sized from the lyrics", async () => {
+    let calls = 0;
+    const m = stubFetch({
+      yue2: "ready",
+      generate: () => {
+        calls += 1;
+        return calls === 1
+          ? jsonResponse({ detail: "The music model (YuE2 3B) isn't downloaded on this box." }, 400)
+          : jsonResponse(track({ id: "ok", seed: 999 }));
+      },
+    });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.change(promptField(), { target: { value: "warm piano pop" } });
+    fireEvent.click(await screen.findByRole("button", { name: "YuE2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Lyrics" }));
+    fireEvent.change(screen.getByLabelText("lyrics"), {
+      target: { value: Array(12).fill("a line of words to sing here").join("\n") },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "YuE2" })).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Standard" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(
+      within(await screen.findByRole("alert")).getByRole("button", { name: /Try again/ }),
+    );
+    await waitFor(() => expect(jobBodies(m)).toHaveLength(2));
+    const retry = jobBodies(m)[1] as { model?: string | null; durationS?: number | null };
+    expect(retry.model).toBeNull();
+    expect(typeof retry.durationS).toBe("number");
+    expect(retry.durationS).toBeGreaterThan(0);
+  });
+
+  it("a YuE2 cap ACE-Step has no preset for comes back as a custom length", async () => {
+    stubFetch({ yue2: "ready" });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(await screen.findByRole("button", { name: "YuE2" }));
+    fireEvent.click(screen.getByRole("button", { name: "6 min" }));
+    fireEvent.click(screen.getByRole("button", { name: "Standard" }));
+    expect(screen.getByRole("button", { name: "custom" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("custom length in minutes")).toHaveValue(6);
+  });
+
   it("switching back to Instrumental sends no lyrics", async () => {
     const m = stubFetch({});
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);

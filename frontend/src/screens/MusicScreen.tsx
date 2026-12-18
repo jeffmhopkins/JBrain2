@@ -425,6 +425,10 @@ export function MusicScreen({
   syncStatus?: SyncStatus;
 }): ReactNode {
   const [form, setForm] = useState<Form>(BLANK);
+  // The form as it is now, for a render's catch: its closure holds the form from when Render
+  // was pressed, and the owner may have changed it while the render ran.
+  const formRef = useRef(form);
+  formRef.current = form;
   const [cardOpen, setCardOpen] = useState(true);
   const [render, setRender] = useState<RenderState>({ phase: "idle" });
   const [library, setLibrary] = useState<GeneratedMusicOut[] | null>(null);
@@ -618,7 +622,9 @@ export function MusicScreen({
         if (req.model === MUSIC_XL_MODEL_ID || req.model === MUSIC_YUE2_MODEL_ID) {
           if (req.model === MUSIC_XL_MODEL_ID) setXlReady(false);
           else setYue2Ready(false);
-          pickModel("standard");
+          // Only a form still on the model that failed falls back; one the owner moved on keeps
+          // their pick.
+          if (MODEL_ID[formRef.current.model] === req.model) pickModel("standard");
           // ACE-Step needs a length: a song YuE2 would have sized is sized from its lyrics.
           retry = {
             ...req,
@@ -680,6 +686,16 @@ export function MusicScreen({
   }
 
   function reuse(t: GeneratedMusicOut): void {
+    const model = reusedModel(t.model);
+    const wasYue2 = t.model === MUSIC_YUE2_MODEL_ID;
+    // A YuE2 song's length was its own choice: the reuse lets it choose again rather than
+    // capping it at what it chose. On ACE-Step (YuE2 gone from the box) a sung song sizes from
+    // its lyrics and an instrumental takes the fallback.
+    const durationS = !wasYue2
+      ? t.durationS
+      : model === "yue2" || t.lyrics
+        ? AUTO_LEN
+        : AUTO_FALLBACK_S;
     setForm({
       mood: "custom",
       prompt: t.prompt,
@@ -690,13 +706,11 @@ export function MusicScreen({
       vocals: Boolean(t.lyrics),
       lyrics: t.lyrics,
       language: t.language || "en",
-      model: reusedModel(t.model),
-      // A YuE2 song's length was its own choice: the reuse lets it choose again rather than
-      // capping it at what it chose.
-      durationS: t.model === MUSIC_YUE2_MODEL_ID ? AUTO_LEN : t.durationS,
+      model,
+      durationS,
     });
     setCustomText(String(Math.round((t.durationS / 60) * 100) / 100));
-    setCustomLen(t.model !== MUSIC_YUE2_MODEL_ID && !DURATIONS.includes(t.durationS));
+    setCustomLen(!wasYue2 && !DURATIONS.includes(t.durationS));
     setCardOpen(true);
     setDetail(null);
     setTab("generate");
@@ -762,11 +776,14 @@ export function MusicScreen({
   // YuE2 takes a maximum (auto, its default: no cap) and sings English or Chinese; going back to ACE-Step
   // keeps a length it can render.
   function pickModel(choice: ModelChoice): void {
+    const now = formRef.current;
+    // Tapping the chosen model again keeps its length and language as they are.
+    if (choice === now.model) return;
     if (choice === "yue2") setCustomLen(false);
-    else if (form.model === "yue2" && ![AUTO_LEN, ...DURATIONS].includes(form.durationS)) {
+    else if (now.model === "yue2" && ![AUTO_LEN, ...DURATIONS].includes(now.durationS)) {
       // A YuE2 cap ACE-Step has no preset for stays as a custom length.
       setCustomLen(true);
-      setCustomText(String(Math.round((form.durationS / 60) * 100) / 100));
+      setCustomText(String(Math.round((now.durationS / 60) * 100) / 100));
     }
     setForm((f) => {
       if (choice === "yue2") {
@@ -811,7 +828,7 @@ export function MusicScreen({
     { standard: "standard", xl: "XL", yue2: "YuE2" }[form.model],
     yue2
       ? form.durationS === AUTO_LEN
-        ? "up to auto"
+        ? "auto length"
         : `up to ${durLabel(form.durationS)}`
       : form.durationS === AUTO_LEN
         ? `auto, ${durLabel(lengthOf(form) ?? AUTO_FALLBACK_S)}`
