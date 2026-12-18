@@ -114,9 +114,13 @@ function useDrip(
     last.current = null;
   }, [pacing]);
 
+  // Clear the handle too: StrictMode's dev remount re-runs the drip effect, which would
+  // otherwise see a stale handle, take the loop as running, and never start it.
   useEffect(
     () => () => {
       if (raf.current !== null) cancelAnimationFrame(raf.current);
+      raf.current = null;
+      last.current = null;
     },
     [],
   );
