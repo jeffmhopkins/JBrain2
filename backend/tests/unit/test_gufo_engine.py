@@ -258,11 +258,13 @@ def test_the_render_carries_the_owner_kv_type_and_pool_size(tmp_path: Path) -> N
 def test_yarn_is_on_only_above_the_gguf_context(tmp_path: Path) -> None:
     _lay_down(tmp_path)
     entry = _manifest()[0]
-    assert "--enable-yarn" in llama_swap_config.render([entry], str(tmp_path), engine=engines.GUFO)
-    entry["gguf_context_length"] = slot_roles.QWEN4_CTX_TRAIN
+    # The pinned GGUF is natively 1M (measured on the box): Gufo refuses --enable-yarn there.
+    assert entry["gguf_context_length"] == slot_roles.QWEN4_CTX_TRAIN
     assert "--enable-yarn" not in llama_swap_config.render(
         [entry], str(tmp_path), engine=engines.GUFO
     )
+    entry["gguf_context_length"] = 262_144
+    assert "--enable-yarn" in llama_swap_config.render([entry], str(tmp_path), engine=engines.GUFO)
 
 
 def test_operator_flags_are_gufo_flags_only(tmp_path: Path) -> None:
