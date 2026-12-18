@@ -473,7 +473,7 @@ pool change while it serves (`docs/reference/DESIGN.md`, "Ops Engine page"). Las
 `engines.SELECTABLE` (2026-12-18): a switch onto it now needs only its container and installed
 weights, and once installed it gets a reasoning-levels card like the Pooled engine; `STRIX_HALO_SETUP.md`
 gained the engine and `PROMPT_CACHE.md` the note that its layers stand down on Gufo. The code
-of this wave is complete; what remains is the exit below, run on the box. The first switch on the box (2026-12-18) rolled back cleanly and showed the GGUF we pin is natively 1M (`qwen4exp.context_length` 1048576, not the 262,144 Gufo's source names), so Gufo refused `--enable-yarn`; the launch line no longer passes it, and §2's "expected `--enable-yarn`" is superseded. It also now passes `--max-request-bytes` 128 MiB, as G1's probe does, since Gufo's default body cap is below a 1M-token prompt. One deliberate narrowing: the **Exit met on the box (2026-12-18, at `748c44f`), from the debug console:** the switch to Gufo loaded `qwen4-35b-a3b-q8e-gufo` (q8_0 K/V, 2M pool) in 19 s and passed the text, tool-call and image smoke; two real Jerv turns answered and every request to Gufo returned 200; `GET /llm/slot-pin-leaks` stayed at zero; a `fail_smoke` switch from Gufo to the Pooled engine rolled back to Gufo; and the switch back to the Pooled engine passed its smoke.
+of this wave is complete, and its exit was run on the box (below). The first switch on the box (2026-12-18) rolled back cleanly and showed the GGUF we pin is natively 1M (`qwen4exp.context_length` 1048576, not the 262,144 Gufo's source names), so Gufo refused `--enable-yarn`; the launch line no longer passes it, and §2's "expected `--enable-yarn`" is superseded. It also now passes `--max-request-bytes` 128 MiB, as G1's probe does, since Gufo's default body cap is below a 1M-token prompt. One deliberate narrowing: the
 Gufo engine has one entry, so it has no selected-model setting yet (`local_catalog.gufo_model`
 serves its first installed entry); G6's comparison sibling adds one.
 
@@ -501,6 +501,8 @@ the three-engine PWA selector from its new mock; `STRIX_HALO_SETUP.md` gains the
 engine, `SERVICES.md` a gufo service row, and `PROMPT_CACHE.md` the note that the slot and keeper cache layers do not apply on gufo. The PR gets the security-only review agent too, since it adds a service with `/dev/kfd` and unlimited memlock. **Exit**, from the PWA and the debug console: Ops → Engine switches to Gufo and back;
 a forced smoke failure rolls back; while Gufo serves, the debug count of pinned or slot-action
 requests stays at zero.
+
+**Exit met on the box (2026-12-18, at `748c44f`), from the debug console (the PWA's Ops → Engine sheet sends the same switch route; it was not tapped that night):** the switch to Gufo loaded `qwen4-35b-a3b-q8e-gufo` (q8_0 K/V, 2M pool) in 19 s and passed the text, tool-call and image smoke; two real Jerv turns answered and every request to Gufo returned 200; `GET /llm/slot-pin-leaks` stayed at zero; a `fail_smoke` switch from Gufo to the Pooled engine rolled back to Gufo; and the switch back to the Pooled engine passed its smoke.
 
 ### G3 — Requests, errors and meters ◻️
 The request-field shaping, the error mapping, per-call prefill progress from the stream, the
