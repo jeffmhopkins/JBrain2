@@ -165,3 +165,27 @@ async def test_an_unknown_sketch_is_a_404_and_a_full_table_a_429(
             music_render.SketchRequest(prompt="p"), OWNER, request
         )
     assert busy.value.status_code == 429
+
+
+async def test_where_a_longer_song_starts_reaches_the_render(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(music_render, "start_lyric_check", lambda *_a: None)
+    request, render = _request(_Repo({str(SOURCE): _track(model="yue2-3b", duration_s=120.0)}))
+    body = _body(score="X:1\n", source_id=str(SOURCE), extend_from_s=96)
+    await music_render._render_one(body, OWNER, request, None)
+    assert (render.kw["extend_from"], render.kw["window"]) == (96.0, None)
+
+
+@pytest.mark.parametrize(
+    ("kw", "words"),
+    [
+        ({"extend_from_s": 10}, "Only a stored song"),
+        ({"source_id": str(SOURCE), "extend_from_s": 30}, "past the song's end"),
+    ],
+)
+async def test_a_longer_song_from_nowhere_is_refused(kw: dict[str, Any], words: str) -> None:
+    request, render = _request(_Repo({str(SOURCE): _track(model="yue2-3b")}))
+    with pytest.raises(RenderValidationError, match=words):
+        await music_render._render_one(_body(**kw), OWNER, request, None)
+    assert render.kw == {}

@@ -4550,6 +4550,9 @@ export interface GenerateMusicRequest {
   sourceId?: string | null;
   windowStartS?: number | null;
   windowEndS?: number | null;
+  /** YuE2 Y6, make it longer: keep the source up to this second (a bar line), and the new
+   *  take, a longer score, from there on. */
+  extendFromS?: number | null;
 }
 
 /** A YuE2 score with no audio (`POST /api/music/sketches`): the plan a render would sing,
@@ -4595,6 +4598,16 @@ export interface MusicEditPlan {
    *  with `mixMusicStems`, not a render. Absent from an older api. */
   remove?: string[];
   keep?: string[];
+  /** A longer song (Y6): the second its new bars are cut on at; the rest is the exact take. */
+  extendFromS: number | null;
+}
+
+/** The song page's key, tempo and longer (`POST /api/music/generated/{id}/reshape`): a key
+ *  as a name ("E minor") or semitones ("+2"), quarter-note BPM, and bars to add at the end. */
+export interface MusicReshape {
+  key?: string | null;
+  tempo?: number | null;
+  longer?: number | null;
 }
 
 // No `bin_hz`: the width of a bin is `rate / N` off the band table's capture ladder,
@@ -10354,6 +10367,16 @@ export const api = {
       jsonInit("POST", { gains }),
     );
     return (await response.json()) as GeneratedMusicOut;
+  },
+
+  /** A YuE2 song's key, tempo or length changed in its score in code, with no model: the
+   *  plan to show, applied like the ask bar's. */
+  async reshapeMusic(id: string, change: MusicReshape): Promise<MusicEditPlan> {
+    const response = await request(
+      `/api/music/generated/${encodeURIComponent(id)}/reshape`,
+      jsonInit("POST", change),
+    );
+    return (await response.json()) as MusicEditPlan;
   },
 
   /** Cut a seamless loop of whole bars from a stored track, stored as its own FLAC row (the

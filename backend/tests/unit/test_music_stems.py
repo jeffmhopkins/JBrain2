@@ -546,6 +546,7 @@ async def test_remove_the_drums_from_chat_keeps_the_take() -> None:
     ("args", "words"),
     [
         ({"remove": ["drums"], "style": "x"}, "without `style`"),
+        ({"remove": ["drums"], "key": "+2", "longer": 8}, "without `key`, `longer`"),
         ({"remove": ["kazoo"]}, "No stem 'kazoo'"),
         ({"style": "x"}, "YuE2 isn't offered"),
         ({"keep": list(stems.STEMS)}, "the song as it is"),

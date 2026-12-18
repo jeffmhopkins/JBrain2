@@ -7,7 +7,15 @@ import {
   type MusicEditPlan,
   api,
 } from "../api/client";
-import { AskBar, ScoreTab, type Section, SketchPanel, sectionLabel, sectionsOf } from "./SongTools";
+import {
+  AskBar,
+  ScoreTab,
+  type Section,
+  SketchPanel,
+  movedKey,
+  sectionLabel,
+  sectionsOf,
+} from "./SongTools";
 
 vi.mock("abcjs", () => ({ default: { renderAbc: vi.fn() } }));
 
@@ -62,6 +70,7 @@ function plan(over: Partial<MusicEditPlan> = {}): MusicEditPlan {
     windowStartS: null,
     windowEndS: null,
     section: null,
+    extendFromS: null,
     ...over,
   };
 }
@@ -216,6 +225,83 @@ describe("ScoreTab", () => {
     fireEvent.change(text, { target: { value: "X:1" } });
     fireEvent.click(screen.getByRole("button", { name: "Undo all" }));
     expect(text).toHaveValue(SCORE);
+  });
+});
+
+describe("Reshape", () => {
+  async function opened(onRender = vi.fn()): Promise<void> {
+    vi.spyOn(api, "getMusicScore").mockResolvedValue(SCORE);
+    render(
+      <ScoreTab track={song()} section={null} sections={[]} busy={false} onRender={onRender} />,
+    );
+    await screen.findByRole("textbox", { name: "ABC text" });
+  }
+
+  it("plans a key and a tempo in code and renders the whole song from that score", async () => {
+    const shaped = `${SCORE.replace("K:Am", "K:Bm")}`;
+    const reshape = vi
+      .spyOn(api, "reshapeMusic")
+      .mockResolvedValue(plan({ steps: ["Move it up 2 semitones"], score: shaped }));
+    const onRender = vi.fn();
+    await opened(onRender);
+    const plan_ = screen.getByRole("button", { name: "Plan" });
+    expect(plan_).toBeDisabled();
+    fireEvent.change(screen.getByRole("combobox", { name: "Key" }), { target: { value: "2" } });
+    fireEvent.change(screen.getByRole("spinbutton", { name: "BPM" }), {
+      target: { value: "104" },
+    });
+    // Longer keeps the take, so it can't come with a key or tempo change.
+    expect(screen.getByRole("combobox", { name: "Longer" })).toBeDisabled();
+    fireEvent.click(plan_);
+    expect(await screen.findByText("Move it up 2 semitones")).toBeInTheDocument();
+    expect(reshape).toHaveBeenCalledWith("s1", { key: "+2", tempo: 104, longer: null });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(onRender).toHaveBeenCalledWith(
+      expect.objectContaining({ score: shaped, extendFromS: null, windowStartS: null }),
+    );
+  });
+
+  it("makes it longer from the old end and says the take is kept", async () => {
+    vi.spyOn(api, "reshapeMusic").mockResolvedValue(
+      plan({ steps: ["Add 8 bars at the end"], extendFromS: 118 }),
+    );
+    const onRender = vi.fn();
+    await opened(onRender);
+    fireEvent.change(screen.getByRole("combobox", { name: "Longer" }), { target: { value: "8" } });
+    expect(screen.getByRole("combobox", { name: "Key" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    expect(await screen.findByText(/Up to 1:58 stays the take you have/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(onRender).toHaveBeenCalledWith(expect.objectContaining({ extendFromS: 118 }));
+  });
+
+  it("drops a plan once the controls change under it", async () => {
+    vi.spyOn(api, "reshapeMusic").mockResolvedValue(plan({ steps: ["Move it up 2 semitones"] }));
+    await opened();
+    fireEvent.change(screen.getByRole("combobox", { name: "Key" }), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    expect(await screen.findByText("Move it up 2 semitones")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("combobox", { name: "Key" }), { target: { value: "3" } });
+    expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
+  });
+
+  it("shows why a change can't be made yet, with nothing to apply", async () => {
+    vi.spyOn(api, "reshapeMusic").mockResolvedValue(
+      plan({ refusal: "Making a song longer waits until YuE2's beat is checked on the box." }),
+    );
+    await opened();
+    fireEvent.change(screen.getByRole("combobox", { name: "Longer" }), { target: { value: "4" } });
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    expect(await screen.findByText(/beat is checked/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
+  });
+
+  it("names the key each move lands on", () => {
+    expect(movedKey("A minor", 2)).toBe("B minor");
+    expect(movedKey("A minor", 4)).toBe("C# minor");
+    expect(movedKey("Bb major", -1)).toBe("A major");
+    expect(movedKey("C major", 1)).toBe("Db major");
+    expect(movedKey("odd", 1)).toBeNull();
   });
 });
 
