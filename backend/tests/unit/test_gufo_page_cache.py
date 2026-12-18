@@ -137,3 +137,26 @@ async def test_a_gufo_load_waits_on_ready_long_enough_for_a_cold_start(
             llama_swap_config.GUFO_HEALTH_CHECK_TIMEOUT_S + 60.0,
         )
     ]
+
+
+def test_unloading_the_base_keeps_the_engram_while_gufo_is_up(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _record(monkeypatch)
+    gw = _gw(tmp_path)
+    gw._seen_resident.add(_gufo().served_model)
+    base = local_catalog.get(BASE)
+    assert base is not None
+    gw._drop_mapped_residue(base.served_model)
+    assert calls == [("drop_base_page_cache_keeping_engram", BASE)]
+
+
+def test_a_gufo_cold_start_is_not_swept_as_abandoned() -> None:
+    # The ledger's STARTING backstop must outlast the load's own wait, or a slow first start
+    # loses its charge while it is still taking memory.
+    from datetime import timedelta
+
+    from jbrain.llm.admission import TTL, Phase
+
+    wait = timedelta(seconds=llama_swap_config.GUFO_HEALTH_CHECK_TIMEOUT_S + 60.0)
+    assert TTL[Phase.STARTING] > wait

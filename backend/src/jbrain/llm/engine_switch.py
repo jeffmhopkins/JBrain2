@@ -306,6 +306,8 @@ class EngineSwitcher:
             self._lock.release()
             raise
         if status["stage"] == DONE:
+            if fail_smoke:
+                status["notes"].append("fail_smoke had no effect: the engine was already up")
             self._lock.release()
             return dict(status)
         self._task = asyncio.create_task(self._run(deps, status, previous, up))
@@ -616,9 +618,9 @@ class EngineSwitcher:
             # may have just re-stamped with the old value.
             model = local_catalog.flash_model(status["flash_model"])
         if model is None:
-            status["notes"].append(f"no installed tool-capable {target} model — smoke test skipped")
+            self._smoke_skipped(status, f"no installed tool-capable {target} model")
         elif deps.gateway is None:
-            status["notes"].append("no gateway client — smoke test skipped")
+            self._smoke_skipped(status, "no gateway client")
         else:
             status["model"] = model.served_model
             try:
@@ -671,7 +673,7 @@ class EngineSwitcher:
 
         await self._stage(deps, status, LOADING)
         if new is None or deps.gateway is None:
-            status["notes"].append("no gateway client — smoke test skipped")
+            self._smoke_skipped(status, "no gateway client")
             await deps.store.set_llm_local_engine(deps.ctx, target)
             return DONE, None
         status["model"] = new.served_model
@@ -728,6 +730,12 @@ class EngineSwitcher:
             log.warning("engine_switch.flash_model_restore_failed", exc_info=True)
         status["notes"].append(f"model selection put back to {previous}")
         self._effective_written_at = self._clock()
+
+    def _smoke_skipped(self, status: dict[str, Any], why: str) -> None:
+        status["notes"].append(f"{why} — smoke test skipped")
+        if self._fail_smoke:
+            # Said out loud: a console run meant to prove the rollback must not read as a pass.
+            status["notes"].append("fail_smoke had no effect: no smoke test ran")
 
     async def _smoke(
         self, gateway: SwitchGateway, model: local_catalog.LocalModel, status: dict[str, Any]

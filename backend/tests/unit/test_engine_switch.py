@@ -576,6 +576,17 @@ async def test_an_injected_smoke_fault_rolls_back_after_the_probes_pass() -> Non
 
 
 @pytest.mark.asyncio
+async def test_a_smoke_fault_with_nothing_to_smoke_says_so() -> None:
+    # A console run meant to prove the rollback must not read as a plain pass.
+    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    store = FakeSettingsStore()
+    sw = EngineSwitcher(_FAST)
+    status = await _run(sw, _deps(sup, None, store), engines.FLASH_NEXT, fail_smoke=True)
+    assert status["stage"] == "done"
+    assert "fail_smoke had no effect: no smoke test ran" in status["notes"]
+
+
+@pytest.mark.asyncio
 async def test_a_failed_load_rolls_back() -> None:
     sup = _Sup({"local-llm": "running", "flash-next": "exited"})
     gw = FakeLocalGateway(running={"gpt-oss-120b"}, fail_load=True)

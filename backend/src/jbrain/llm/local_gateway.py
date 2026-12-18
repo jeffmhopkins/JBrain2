@@ -591,11 +591,22 @@ class LocalGatewayClient:
         if model is None or not self._models_dir or not local_weights.serves_file_backed(model.id):
             return
         self._seen_resident.discard(served_model)
-        # Every folder it served from: a Gufo entry's engram sits in its base's folder, and no
-        # other engine is ever up beside it to still be reading that.
+        # Every folder it served from: a Gufo entry's engram sits in its base's folder. A folder
+        # another model still up serves from keeps that model's engram.
+        others = {
+            m.id
+            for served in self._seen_resident | self._loading
+            if served != served_model and (m := local_catalog.get_by_served(served)) is not None
+        }
+        in_use = local_catalog.linked_bases(others)
         freed = 0.0
         for folder in local_catalog.served_folders(model):
-            freed += local_weights.drop_weights_page_cache(self._models_dir, folder) or 0.0
+            drop = (
+                local_weights.drop_base_page_cache_keeping_engram
+                if folder in in_use
+                else local_weights.drop_weights_page_cache
+            )
+            freed += drop(self._models_dir, folder) or 0.0
         log.info("local_gateway.mapped_cache_dropped_after_unload", model=model.id, freed_gb=freed)
 
     async def _narrate_reload_casualties(self, before: set[str], loading: str) -> None:
