@@ -980,10 +980,10 @@ _GUFO_QWEN4_RUNTIME_OVERHEAD_GB = 4.0
 # Gufo's RAM prefix cache. Checkpoints are copies on this box (its GTT leaves Gufo's page
 # lending off), so the cache is booked at its full size. G4 makes it an owner setting.
 _GUFO_QWEN4_CACHE_RAM_GB = 16.0
-# The Unsloth GGUF's `qwen4exp.context_length`, from Gufo's own source (`rope_scaling.cpp`
-# calls 262,144 the shipped native context); G0 reads it off shard 1. A 1M context above it
-# needs `--enable-yarn`.
-_QWEN4_GGUF_CONTEXT_LENGTH = 262_144
+# The Unsloth GGUF's `qwen4exp.context_length`. Gufo's source calls 262,144 the shipped native
+# context, but the box's first Gufo load (2026-12-18) refused `--enable-yarn` with "context
+# 1048576 is within the native 1048576 tokens": the GGUF we pin carries 1M, so no YaRN.
+_QWEN4_GGUF_CONTEXT_LENGTH = slot_roles.QWEN4_CTX_TRAIN
 # GiB on disk of every file Gufo opens, each counted once wherever it lives: shard 1 (24.72
 # GB, through the link to q8e's copy), shard 2 (11.52 GB, the IQ4_NL table Gufo's split reader
 # needs present), the BF16 projector (0.90 GB) and q8e's Q8_0 engram (21.76 GB) = 58.90 GB.
