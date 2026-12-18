@@ -48,8 +48,8 @@ catalog() {
 }
 
 # No ids (Ops → Update) keeps what the box has: the recommended set, plus every opt-in entry
-# already installed (YuE2 from Settings), which the download container finds on disk. Named ids
-# (Settings' Download) fetch exactly those.
+# already installed, which the download container finds on disk. Named ids fetch exactly those
+# (the only way to install an opt-in model such as YuE2; its PWA route is YUE2_MUSIC_PLAN Y0).
 full="$(catalog -m jbrain.image_gen.catalog)"
 [ -n "$full" ] || { say "empty catalog manifest — aborting"; exit 1; }
 if [ "$#" -eq 0 ]; then
