@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-17 · **Waves:** G0✅ G1🟡 G2◐ G3◻️ G4◻️ G5◻️ G6◻️
+> **Status:** In progress · **Last verified:** 2026-12-18 · **Waves:** G0✅ G1🟡 G2◐ G3◻️ G4◻️ G5◻️ G6◻️
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -465,8 +465,12 @@ checks: every page-cache drop site resolves an entry's folders through
 rest of the base is dropped) and its unload drops both folders; a Gufo load waits on `/ready`
 for as long as llama-swap does; the debug switch takes `fail_smoke`; and `GET
 /llm/slot-pin-leaks` counts, from box events written where each request leaves for the engine,
-any `id_slot` or slot action that reached a non-pinning engine. Still to come: the remaining
-two-engine readers, the PWA selector and the docs it names. One deliberate narrowing: the
+any `id_slot` or slot action that reached a non-pinning engine. Then the PWA's three-engine
+selector (mock C): the engine read lists `gufo_models` and prices every pool and K/V type of
+each model (`load_choices`), and Ops → Engine's Sheet arms a switch to Gufo or a confirmed K/V or
+pool change while it serves (`docs/reference/DESIGN.md`, "Ops Engine page"). Still to come: the
+remaining two-engine readers, Gufo in `engines.SELECTABLE` (until then the switch is the 409
+the selector shows), and the docs it names. One deliberate narrowing: the
 Gufo engine has one entry, so it has no selected-model setting yet (`local_catalog.gufo_model`
 serves its first installed entry); G6's comparison sibling adds one.
 
