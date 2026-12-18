@@ -10,12 +10,14 @@
 #     several pooled-key blocks, resume from a cache restore and include an image;
 #   - a second start reuses the weight-digest cache;
 #   - P4: q8_0 greedy agreement with F16 on the same prompts, beside llama.cpp's own q8_0-vs-F16
-#     agreement measured here; prefill and decode at 32k against F16;
+#     agreement measured here, then the same for the other q8 types (patch 0005: q8_fit, q8_mix,
+#     q8_mix_fit); prefill and decode at 32k against F16, per type;
 #   - the 2M x 14 x 1M load with the projector and the Q8 engram, its pool, and needles at
 #     128k, 512k and 1M; an image against a pool full of idle cached conversations;
 #   - last, the throwaway every-extension build.
 # Every check reports a RESULT line; a failed one does not stop the later ones. Stage p4
-# runs only the P4 agreement and speed checks, for a rerun of them alone.
+# runs only the GPU tests (which cover every K/V type's kernels) and the P4 agreement and
+# speed checks, for a rerun of them alone.
 
 g1_rc=0
 PATCHED_IMAGE=jbrain2-gufo:local
@@ -32,6 +34,8 @@ LLAMA_BINARY=/opt/llama.cpp/bin/llama-server
 # Small serves for the token checks: two sessions, a 128k window, a pool that holds both.
 SMALL="--sessions 2 --context 131072"
 SMALL_POOL="--shared-state-tokens 262144"
+# The q8 types past q8_0 (patch 0005), each measured against F16 as q8_0 is.
+Q8_VARIANTS="q8_fit q8_mix q8_mix_fit"
 
 g1_fail() { g1_rc=1; log "FAILED: $*"; }
 
@@ -127,9 +131,7 @@ build_rc=0
 quiet timeout "$(budget)" docker compose --profile gufo build gufo || build_rc=$?
 engine_s=$(( $(date +%s) - started ))
 tests_rc=0
-if [ "$STAGE" = g1 ]; then
-  quiet timeout "$(budget)" docker compose --profile gufo-probe build gufo-gputests || tests_rc=$?
-fi
+quiet timeout "$(budget)" docker compose --profile gufo-probe build gufo-gputests || tests_rc=$?
 result build "{\"engine_rc\":$build_rc,\"engine_s\":$engine_s,\"gputests_rc\":$tests_rc,\"total_s\":$(( $(date +%s) - started ))}"
 if [ "$build_rc" -ne 0 ]; then
   g1_fail "the patched image did not build"
@@ -146,8 +148,9 @@ log "patched source: $source_line"
 # --- Gufo's GPU tests ------------------------------------------------------------------------
 
 if [ "$STAGE" = p4 ]; then
-  log "stage p4: GPU tests, stock, restart, full loads, pool image and every-extension build skipped"
-elif [ "$tests_rc" -eq 0 ]; then
+  log "stage p4: stock, restart, full loads, pool image and every-extension build skipped"
+fi
+if [ "$tests_rc" -eq 0 ]; then
   log "Gufo's qwen4exp GPU tests"
   rm -f "$SCRATCH/.gt-rc"
   { timeout "$(budget)" docker compose --profile gufo-probe run --rm --no-deps -T \
@@ -297,6 +300,37 @@ done
 # P4's judged exit: q8_0 agrees with F16 at least as well as llama.cpp's q8_0 does, and is
 # within 10% of F16 at 32k. The pool's 15% check needs G0's F16 rate and is read by hand.
 client verdict "/models/$SCRATCH_NAME" || g1_fail "P4's agreement or speed"
+
+# The other q8 types against the same F16 answers, after the judged checks so that a type
+# that hangs cannot cost q8_0 its verdict. Reported beside q8_0, never judged and never the
+# stage's failure: which one serves is the owner's K/V type setting.
+for kv in $Q8_VARIANTS; do
+  if serve_up gufo-probe-patched --model "$STOCK_MODEL" --ngram-table "$SHARD2_TABLE" \
+      --mmproj "$MMPROJ_PATH" --served-model-name probe $SMALL $SMALL_POOL --kv-type "$kv" \
+      --speculative mtp; then
+    greedy "patched-$kv" --image --many
+  else
+    log "the patched image did not serve with $kv"
+  fi
+  stop_serve
+  client compare "/models/$SCRATCH_NAME/greedy-patched-f16.log" \
+    "/models/$SCRATCH_NAME/greedy-patched-$kv.log" "agree_gufo_$kv" || true
+done
+for kv in $Q8_VARIANTS; do
+  if [ "$(left)" -lt 2400 ]; then
+    result "bench_$kv" '{"error":"out of time"}'
+    continue
+  fi
+  out=$(timeout "$(budget)" docker compose --profile gufo-probe run --rm --no-deps -T --name "$RUN" gufo-probe-patched gufo bench \
+    -m "$STOCK_MODEL" --ngram-table "$Q8_ENGRAM" --kv-type "$kv" -p 2048 -n 128 -d 32768 -r 2 2>&1)
+  echo "$out" | quote
+  pp=$(echo "$out" | awk -F'|' '/pp2048 @ d32768/ {gsub(/ /,"",$(NF-1)); split($(NF-1),a,"±"); print a[1]}')
+  tg=$(echo "$out" | awk -F'|' '/tg128 @ d32768/ {gsub(/ /,"",$(NF-1)); split($(NF-1),a,"±"); print a[1]}')
+  docker rm -f "$RUN" >/dev/null 2>&1 || true
+  result "bench_$kv" "{\"pp_32k\":${pp:-null},\"tg_32k\":${tg:-null}}" | tee -a "$SCRATCH/bench.log"
+done
+# The verdict again, now with the types above under `variants`; q8_0 was judged already.
+client verdict "/models/$SCRATCH_NAME" || true
 
 if [ "$STAGE" = g1 ]; then
   # --- 2M x 14 x 1M with the projector and the Q8 engram, then needles ------------------------

@@ -1716,14 +1716,17 @@ function mockCompaction(): CompactionView {
 const BRAIN_VOICES = ["kokoro-af_heart", "kokoro-am_michael", "kokoro-bf_emma"];
 
 // Gufo's loaded GB at each pool and K/V type (the backend's pricing, docs/mocks/engine-three/).
-const GUFO_MOCK_PRICES: [number, string, number][] = [
-  [1048576, "q8_0", 40.3],
-  [1048576, "f16", 50.6],
-  [1572864, "q8_0", 46.5],
-  [1572864, "f16", 61.9],
-  [2097152, "q8_0", 52.7],
-  [2097152, "f16", 73.3],
-];
+const GUFO_MOCK_Q8_TYPES = ["q8_0", "q8_fit", "q8_mix", "q8_mix_fit"];
+const GUFO_MOCK_PRICES: [number, string, number][] = (
+  [
+    [1048576, 40.3, 50.6],
+    [1572864, 46.5, 61.9],
+    [2097152, 52.7, 73.3],
+  ] as const
+).flatMap(([cells, q8, f16]): [number, string, number][] => [
+  ...GUFO_MOCK_Q8_TYPES.map((t): [number, string, number] => [cells, t, q8]),
+  [cells, "f16", f16],
+]);
 
 // The on-box engine (GET/POST /api/settings/llm/engine): Standard serving, all three installed.
 const ENGINE_STATE: EngineState = {
@@ -1787,7 +1790,7 @@ const ENGINE_STATE: EngineState = {
       load_gb: 52.7,
       supports_vision: true,
       kv_type: "q8_0",
-      kv_types: ["f16", "q8_0"],
+      kv_types: ["f16", ...GUFO_MOCK_Q8_TYPES],
       default_kv_type: "q8_0",
       load_choices: GUFO_MOCK_PRICES.map(([pool_cells, kv_type, load_gb]) => ({
         pool_cells,

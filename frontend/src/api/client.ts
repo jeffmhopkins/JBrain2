@@ -2106,8 +2106,8 @@ export interface FlashModel {
   /** Device memory a load books at that pool, GiB (estimated until it has served). */
   load_gb: number;
   supports_vision: boolean;
-  /** The K/V cache type it serves with, the types it offers and its default (Gufo's q8_0 or
-   * f16); null and empty where the type is fixed. Absent from an older server. */
+  /** The K/V cache type it serves with, the types it offers and its default (Gufo's q8_0,
+   * f16 and the q8 types on trial); null and empty where the type is fixed. Absent from an older server. */
   kv_type?: string | null | undefined;
   kv_types?: string[] | undefined;
   default_kv_type?: string | null | undefined;
@@ -7594,7 +7594,7 @@ export const api = {
     return (await response.json()) as LlmSettings;
   },
 
-  /** Set (or clear to the default, with null) a model's K/V cache type (Gufo: q8_0 or f16).
+  /** Set (or clear to the default, with null) a model's K/V cache type (Gufo: q8_0, f16, q8_fit…).
    * Returns the full snapshot; a resident model unloads so its next request reloads with it. */
   async setLocalKvType(id: string, kvType: string | null): Promise<LlmSettings> {
     const response = await request(

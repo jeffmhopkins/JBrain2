@@ -34,7 +34,7 @@ import secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -53,7 +53,8 @@ from jbrain.image_gen.comfyui import (
     OnProgress,
 )
 from jbrain.image_gen.gateway import ComfyUiGatewayError, ComfyUiMemory
-from jbrain.llm import gpu_guard, local_weights
+from jbrain.llm import admission, gpu_guard, local_catalog, local_weights
+from jbrain.llm import engine as engine_mod
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
 from jbrain.storage import BlobStore
@@ -367,6 +368,8 @@ class ImageRenderService:
         watch_interval: float = _WATCH_INTERVAL_S,
         idle_unload_s: float = IDLE_UNLOAD_S,
         keep_warm_loader: Callable[[], Awaitable[float]] | None = None,
+        ledger_room: Callable[[], Awaitable[float | None]] | None = None,
+        render_pause: Callable[[], Awaitable[str | None]] | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._imagegen = imagegen
@@ -383,6 +386,10 @@ class ImageRenderService:
         # The owner's live setting, read after each render so a change applies to the next one
         # without a restart; `idle_unload_s` is the fallback when unset or unreadable.
         self._keep_warm_loader = keep_warm_loader
+        # Room the reservation ledger leaves, or None when it has no say (see `gufo_ledger_room`).
+        self._ledger_room = ledger_room
+        # Why renders are refused outright right now, or None (see `gufo_render_pause`).
+        self._render_pause = render_pause
         self._sleep = sleep
         # ComfyUI runs one prompt at a time, and two renders admitted against the same free
         # memory would each think they had all of it.
@@ -863,7 +870,9 @@ class ImageRenderService:
         weights are still warm. Short of that, a stale page-cache copy of the weights is dropped
         and the reading taken again. The SAME model warm is never unloaded here: unloading frees at
         most its weights, which a cold render then needs back, so it could only lose the warm
-        model and still be refused. (A different warm model was already freed in `_budgeted`.)"""
+        model and still be refused. (A different warm model was already freed in `_budgeted`.)
+        Where the engine maps its pool on demand, it must also clear what the ledger leaves."""
+        await self._check_pause()
         free = _free_gb(self._read_memory)
         if free is not None and free - self._floor_gb < self._need_gb(model, extra_gb):
             await self._drop_cache()
@@ -873,8 +882,17 @@ class ImageRenderService:
             raise NoRoomError("Can't read the box's free memory, so the render didn't start.")
         room = round(free - self._floor_gb, 1)
         need = self._need_gb(model, extra_gb)
+        what = "this track" if model.kind == "music" else "an image"
+        promised = await self._ledger_room_gb()
+        if promised is not None and promised < need and promised < room:
+            raise NoRoomError(
+                f"Not enough memory to render beside the loaded language model: once its pool "
+                f"fills it leaves {max(promised, 0.0):.1f} GB above the {self._floor_gb:.0f} GB "
+                f"floor, and {what} needs about {math.ceil(need)} GB. That memory looks free "
+                "now only because the model hasn't used it yet. The language model was not "
+                "touched."
+            )
         if room < need:
-            what = "this track" if model.kind == "music" else "an image"
             # Only a track's need depends on what was asked, so only it can say what would fit.
             shorter = (
                 " A shorter track needs less." if model.kind == "music" and extra_gb > 0 else ""
@@ -886,6 +904,28 @@ class ImageRenderService:
                 "touched."
             )
         return RenderStats(model=model.id, free_before_gb=free, min_free_gb=free)
+
+    async def _check_pause(self) -> None:
+        if self._render_pause is None:
+            return
+        try:
+            reason = await self._render_pause()
+        except Exception:  # noqa: BLE001 — an unreadable pause must not let the render through
+            log.warning("image_gen.render_pause_unreadable", exc_info=True)
+            reason = "Can't tell whether the language model is loaded, so the render didn't start."
+        if reason is not None:
+            raise NoRoomError(reason)
+
+    async def _ledger_room_gb(self) -> float | None:
+        if self._ledger_room is None:
+            return None
+        try:
+            return await self._ledger_room()
+        except Exception:  # noqa: BLE001 — an unreadable ledger must not let the render through
+            log.warning("image_gen.ledger_room_unreadable", exc_info=True)
+            raise NoRoomError(
+                "Can't read what the language model has been promised, so the render didn't start."
+            ) from None
 
     async def _await_freed(self, model: ImageModel, extra_gb: float = 0.0) -> None:
         """ComfyUI's /free only flags its worker to unload, so the weights leave a moment after
@@ -979,3 +1019,76 @@ class ImageRenderService:
                 steps=steps,
                 seed=seed,
             )
+
+
+class _EngineReader(Protocol):
+    async def get(self) -> str: ...
+
+
+class _LedgerReader(Protocol):
+    async def pools(self) -> tuple[admission.Pool, admission.Pool]: ...
+
+    async def live(self) -> list[admission.Reservation]: ...
+
+
+def gufo_ledger_room(
+    engine: _EngineReader, ledger: Callable[[], _LedgerReader | None]
+) -> Callable[[], Awaitable[float | None]]:
+    """The room the reservation ledger leaves, read only while Gufo serves. Gufo backs its
+    shared pool page by page as conversations grow, so memory it has been promised reads as
+    free; a render that takes it leaves the engine's next page with nowhere to come from
+    (GUFO_ENGINE_PLAN §3, "ComfyUI beside a demand-mapped pool"). The other engines allocate
+    their caches at load, so free memory already counts them and the ledger has no say."""
+
+    async def room() -> float | None:
+        if await engine.get() != engine_mod.GUFO:
+            return None
+        reader = ledger()
+        if reader is None:
+            return None
+        host, device = await reader.pools()
+        return admission.ledger_room_gb(await reader.live(), host=host, device=device)
+
+    return room
+
+
+GUFO_RENDER_PAUSED = (
+    "On-box renders are paused while the Gufo engine serves: a render beside it hung the whole "
+    "box on 2026-12-18 and the cause isn't confirmed yet. Unload the language model for this "
+    "render (the Images and Music screens offer it when a render is refused), or switch to the "
+    "Pooled engine in Ops → Engine. The language model was not touched."
+)
+GUFO_STILL_LOADED = (
+    "The language model hasn't finished unloading, and on the Gufo engine a render waits until "
+    "it has. Nothing was rendered; try again in a minute."
+)
+
+
+def gufo_render_pause(
+    engine: _EngineReader,
+    ledger: Callable[[], _LedgerReader | None],
+    lent: Callable[[], bool],
+) -> Callable[[], Awaitable[str | None]]:
+    """Refuse every render on the Gufo engine that is not itself lent the model. Gufo and
+    ComfyUI both drive the GPU through ROCm, a pairing the box never ran before Gufo (the other
+    engines use Vulkan), and the first render beside it hung the box hard enough to need a power
+    cycle. Until its logs say why, a render runs only inside its own lend (`llm_lend`): another
+    render's lend gives the model back when it ends, under whatever render is still running,
+    and a merely idle model has no hold to keep it from loading. The ledger confirms the
+    unload, since a row leaves only once the process is reaped."""
+
+    async def reason() -> str | None:
+        if await engine.get() != engine_mod.GUFO:
+            return None
+        if not lent():
+            return GUFO_RENDER_PAUSED
+        reader = ledger()
+        if reader is None:
+            return GUFO_STILL_LOADED
+        for row in await reader.live():
+            entry = local_catalog.get_by_served(row.served_model)
+            if entry is not None and entry.engine == engine_mod.GUFO:
+                return GUFO_STILL_LOADED
+        return None
+
+    return reason

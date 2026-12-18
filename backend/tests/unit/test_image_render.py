@@ -25,11 +25,18 @@ from jbrain.image_gen.render import (
     EDIT_MODEL,
     GEN_HD_MODEL,
     GEN_MODEL,
+    GUFO_RENDER_PAUSED,
+    GUFO_STILL_LOADED,
     ImageRenderService,
     ModelNotInstalledError,
     NoRoomError,
     RenderValidationError,
+    gufo_ledger_room,
+    gufo_render_pause,
 )
+from jbrain.llm import engine as engine_mod
+from jbrain.llm import local_catalog
+from jbrain.llm.admission import Phase, Pool, Reservation
 from jbrain.models.images import GeneratedImage
 from tests.unit.fakes import FakeComfyUiGateway
 
@@ -120,6 +127,8 @@ def _service(
     read_memory: Callable[[], tuple[float, float] | None] | None = None,
     idle_unload_s: float = 0.0,
     keep_warm_loader: Callable[[], Awaitable[float]] | None = None,
+    ledger_room: Callable[[], Awaitable[float | None]] | None = None,
+    render_pause: Callable[[], Awaitable[str | None]] | None = None,
     sleep: Callable[[float], Awaitable[None]] = _tick,
 ) -> tuple[ImageRenderService, _FakeRepo, MemBlobStore, FakeComfyUiGateway]:
     repo, blobs, gateway = _FakeRepo(), MemBlobStore(), FakeComfyUiGateway()
@@ -134,6 +143,8 @@ def _service(
         floor_gb=_FLOOR_GB,
         idle_unload_s=idle_unload_s,
         keep_warm_loader=keep_warm_loader,
+        ledger_room=ledger_room,
+        render_pause=render_pause,
         sleep=sleep,
     )
     return svc, repo, blobs, gateway
@@ -253,6 +264,189 @@ async def test_an_unreadable_memory_reading_refuses(tmp_path: Path, drops: list[
     with pytest.raises(NoRoomError, match="Can't read"):
         await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
     assert fake.last_gen is None
+
+
+def _room(gb: float | None) -> Callable[[], Awaitable[float | None]]:
+    async def read() -> float | None:
+        return gb
+
+    return read
+
+
+async def test_memory_the_ledger_promised_away_refuses_a_render_that_looks_like_it_fits(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """Gufo backs its pool as conversations grow, so promised memory reads as free: the render
+    must clear the ledger's room too, or it takes pages the engine is about to need."""
+    fake = FakeImageGen()
+    roomy = _FLOOR_GB + _COLOAD_GB + 20
+    svc, _, _, gateway = _service(
+        fake, _provision(tmp_path), read_memory=_free(roomy), ledger_room=_room(3.0)
+    )
+    with pytest.raises(NoRoomError) as exc:
+        await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    message = str(exc.value)
+    assert "once its pool fills it leaves 3.0 GB above the 6 GB floor" in message
+    assert "The language model was not touched" in message
+    assert fake.last_gen is None and gateway.frees == []
+
+
+async def test_a_ledger_with_room_lets_the_render_run(tmp_path: Path, drops: list[str]) -> None:
+    fake = FakeImageGen()
+    roomy = _FLOOR_GB + _COLOAD_GB + 5
+    svc, _, _, _ = _service(
+        fake, _provision(tmp_path), read_memory=_free(roomy), ledger_room=_room(_COLOAD_GB + 1)
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert fake.last_gen is not None
+
+
+async def test_a_ledger_with_no_say_leaves_the_measurement_to_decide(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    fake = FakeImageGen()
+    roomy = _FLOOR_GB + _COLOAD_GB + 5
+    svc, _, _, _ = _service(
+        fake, _provision(tmp_path), read_memory=_free(roomy), ledger_room=_room(None)
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert fake.last_gen is not None
+
+
+async def test_an_unreadable_ledger_refuses(tmp_path: Path, drops: list[str]) -> None:
+    async def broken() -> float | None:
+        raise RuntimeError("db down")
+
+    fake = FakeImageGen()
+    roomy = _FLOOR_GB + _COLOAD_GB + 5
+    svc, _, _, _ = _service(
+        fake, _provision(tmp_path), read_memory=_free(roomy), ledger_room=broken
+    )
+    with pytest.raises(NoRoomError, match="promised"):
+        await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert fake.last_gen is None
+
+
+class _Engine:
+    def __init__(self, value: str) -> None:
+        self.value = value
+
+    async def get(self) -> str:
+        return self.value
+
+
+class _Ledger:
+    def __init__(self, served: str = "gufo") -> None:
+        self.reads = 0
+        self.served = served
+
+    async def pools(self) -> tuple[Pool, Pool]:
+        self.reads += 1
+        return (
+            Pool(total_gb=120.0, reserve_gb=_FLOOR_GB, measured_free_gb=90.0),
+            Pool(total_gb=108.0, reserve_gb=_FLOOR_GB, measured_free_gb=80.0),
+        )
+
+    async def live(self) -> list[Reservation]:
+        self.reads += 1
+        return [
+            Reservation(
+                instance_id="g-1",
+                served_model=self.served,
+                phase=Phase.RESIDENT,
+                host_gb=56.0,
+                device_gb=40.0,
+            )
+        ]
+
+
+async def test_gufo_ledger_room_reads_the_ledger_only_on_gufo() -> None:
+    ledger = _Ledger()
+    engine = _Engine(engine_mod.GUFO)
+    room = gufo_ledger_room(engine, lambda: ledger)
+    # Host 120 - 6 - 56 = 58, device 108 - 6 - 40 = 62: the tighter layer binds.
+    assert await room() == pytest.approx(58.0)
+    engine.value = engine_mod.FLASH_NEXT
+    assert await room() is None
+    assert ledger.reads == 2  # one pools() and one live(), both on Gufo
+
+
+async def test_gufo_ledger_room_has_no_say_without_a_ledger() -> None:
+    room = gufo_ledger_room(_Engine(engine_mod.GUFO), lambda: None)
+    assert await room() is None
+
+
+async def test_a_pause_refuses_before_anything_is_read_or_loaded(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    async def paused() -> str | None:
+        return GUFO_RENDER_PAUSED
+
+    fake = FakeImageGen()
+    roomy = _FLOOR_GB + _COLOAD_GB + 20
+    svc, _, _, gateway = _service(
+        fake, _provision(tmp_path), read_memory=_free(roomy), render_pause=paused
+    )
+    with pytest.raises(NoRoomError, match="paused while the Gufo engine serves"):
+        await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert fake.last_gen is None and gateway.frees == [] and drops == []
+
+
+async def test_an_unreadable_pause_refuses(tmp_path: Path, drops: list[str]) -> None:
+    async def broken() -> str | None:
+        raise RuntimeError("settings down")
+
+    fake = FakeImageGen()
+    svc, _, _, _ = _service(fake, _provision(tmp_path), render_pause=broken)
+    with pytest.raises(NoRoomError, match="Can't tell whether the language model is loaded"):
+        await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert fake.last_gen is None
+
+
+async def test_no_pause_lets_the_render_run(tmp_path: Path, drops: list[str]) -> None:
+    async def clear() -> str | None:
+        return None
+
+    fake = FakeImageGen()
+    roomy = _FLOOR_GB + _COLOAD_GB + 5
+    svc, _, _, _ = _service(
+        fake, _provision(tmp_path), read_memory=_free(roomy), render_pause=clear
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert fake.last_gen is not None
+
+
+_GUFO = local_catalog.GUFO_QWEN4_ID
+
+
+async def test_gufo_pause_holds_every_render_that_is_not_lent() -> None:
+    """Even with Gufo idle-unloaded: without a lend's hold, a chat could load it mid-render."""
+    ledger = _Ledger(served="whisper")
+    pause = gufo_render_pause(_Engine(engine_mod.GUFO), lambda: ledger, lambda: False)
+    assert await pause() == GUFO_RENDER_PAUSED
+
+
+async def test_gufo_pause_lifts_inside_a_lend_once_the_model_has_left() -> None:
+    ledger = _Ledger(served="whisper")
+    pause = gufo_render_pause(_Engine(engine_mod.GUFO), lambda: ledger, lambda: True)
+    assert await pause() is None
+
+
+async def test_gufo_pause_holds_a_lend_whose_unload_did_not_land() -> None:
+    """A failed unload leaves the row DRAINING and charged: the model may still be running."""
+    ledger = _Ledger(served=_GUFO)
+    pause = gufo_render_pause(_Engine(engine_mod.GUFO), lambda: ledger, lambda: True)
+    assert await pause() == GUFO_STILL_LOADED
+    no_ledger = gufo_render_pause(_Engine(engine_mod.GUFO), lambda: None, lambda: True)
+    assert await no_ledger() == GUFO_STILL_LOADED
+
+
+async def test_gufo_pause_never_touches_the_other_engines() -> None:
+    ledger = _Ledger(served=_GUFO)
+    for other in (engine_mod.STANDARD, engine_mod.FLASH_NEXT):
+        pause = gufo_render_pause(_Engine(other), lambda: ledger, lambda: False)
+        assert await pause() is None
+    assert ledger.reads == 0
 
 
 class _SlowGen(FakeImageGen):
