@@ -422,7 +422,7 @@ with the disk cache on, the only path where Gufo hashes weights: the second reus
 digests, judged by their files being left in place; load times are reported), `equal_stock_patched`, `agree_gufo_q8` and
 `agree_llama_q8` (llama.cpp's own q8_0 vs F16 on the plain model's shard 1, from the flash-next
 image as a locked-down service on the probe network; it runs no image, so P4's verdict compares
-the prompts both ran: the four fixed ones plus 40 short varied ones (`_AGREE_PROMPTS`), since on the four alone one early near-tie scores a whole answer 0; stage `p4` reruns only this and the speed check. Without the plain model or that image the verdict fails, since G1's
+the prompts both ran: the three fixed text prompts (llama.cpp runs no image) plus 40 short varied ones (`_AGREE_PROMPTS`), since on the three alone one early near-tie scores a whole answer 0; stage `p4` reruns only this and the speed check. Without the plain model or that image the verdict fails, since G1's
 exit needs llama.cpp's number), `bench_f16` and `bench_q8_0` at 32k, `p4_verdict` (the agreement and 10%
 speed checks, judged), `full_q8_0` and `full_f16` (14 sessions at 1M over a 2M pool with the Q8
 engram and projector, the logged pool, needles at 128k, 512k and 1M on q8_0, each judged found),

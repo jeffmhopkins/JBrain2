@@ -1,4 +1,4 @@
-# GUFO_ENGINE_PLAN G1's on-box exit, sourced by deploy/gufo-probe-inner.sh (stage g1) once the
+# GUFO_ENGINE_PLAN G1's on-box exit, sourced by deploy/gufo-probe-inner.sh (stages g1 and p4) once the
 # scratch set (shard 1 linked, shard 2, the BF16 projector) is in place. POSIX sh, docker:cli.
 #
 # It builds our patched image (deploy/Dockerfile.gufo) and its GPU-test image from this box's
@@ -14,7 +14,8 @@
 #   - the 2M x 14 x 1M load with the projector and the Q8 engram, its pool, and needles at
 #     128k, 512k and 1M; an image against a pool full of idle cached conversations;
 #   - last, the throwaway every-extension build.
-# Every check reports a RESULT line; a failed one does not stop the later ones.
+# Every check reports a RESULT line; a failed one does not stop the later ones. Stage p4
+# runs only the P4 agreement and speed checks, for a rerun of them alone.
 
 g1_rc=0
 PATCHED_IMAGE=jbrain2-gufo:local
@@ -126,7 +127,9 @@ build_rc=0
 quiet timeout "$(budget)" docker compose --profile gufo build gufo || build_rc=$?
 engine_s=$(( $(date +%s) - started ))
 tests_rc=0
-quiet timeout "$(budget)" docker compose --profile gufo-probe build gufo-gputests || tests_rc=$?
+if [ "$STAGE" = g1 ]; then
+  quiet timeout "$(budget)" docker compose --profile gufo-probe build gufo-gputests || tests_rc=$?
+fi
 result build "{\"engine_rc\":$build_rc,\"engine_s\":$engine_s,\"gputests_rc\":$tests_rc,\"total_s\":$(( $(date +%s) - started ))}"
 if [ "$build_rc" -ne 0 ]; then
   g1_fail "the patched image did not build"
@@ -143,7 +146,7 @@ log "patched source: $source_line"
 # --- Gufo's GPU tests ------------------------------------------------------------------------
 
 if [ "$STAGE" = p4 ]; then
-  log "stage p4: GPU tests, stock, restart, full loads and builds skipped"
+  log "stage p4: GPU tests, stock, restart, full loads, pool image and every-extension build skipped"
 elif [ "$tests_rc" -eq 0 ]; then
   log "Gufo's qwen4exp GPU tests"
   rm -f "$SCRATCH/.gt-rc"

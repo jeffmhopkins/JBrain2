@@ -925,6 +925,8 @@ def test_stage_p4_reruns_only_the_q8_agreement_and_speed(tmp_path: Path) -> None
         "--name jbrain-gufo-probe-gputests gufo-gputests" in c for c in calls
     )
     assert not any(c.startswith("build -f") for c in calls)
+    assert not any("build gufo-gputests" in c for c in calls)
+    assert any(c.startswith("compose --profile gufo build gufo") for c in calls)
     assert not any("poolimage" in c for c in calls)
     # The agreement runs over the many short prompts on both engines and both caches.
     greedy = [c for c in calls if "gufo-probe-client greedy" in c]

@@ -10,7 +10,8 @@
 #
 # Every finding is a `[gufo-probe] RESULT <name> <json>` line; the debug route parses them.
 # Stage g1 (G1's on-box exit) shares the scratch set-up below and then runs
-# deploy/gufo-probe-g1.sh against our patched image instead of the stock measurements.
+# deploy/gufo-probe-g1.sh against our patched image instead of the stock measurements;
+# stage p4 runs only that script's q8_0 agreement and speed checks.
 #
 #   sh src/deploy/gufo-probe-inner.sh <keep scratch: 0|1> [stage: g0|g1|p4]
 set -u

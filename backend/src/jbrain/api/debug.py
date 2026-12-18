@@ -5705,6 +5705,7 @@ async def start_gufo_probe(
     the stock one token for token, q8_0 against F16 (beside llama.cpp's own q8_0), the
     loaded ROCm runtime, the 2M x 14 x 1M load and needles to 1M, an image against a full
     pool, and the every-extension build. Its first build takes far longer than g0.
+    `stage: "p4"` reruns only the q8_0 agreement and 32k speed checks.
 
     It needs `qwen4-35b-a3b-q8e` installed; g0 took 17 minutes on the box (it ends itself
     by 5.5 h, before the one-shot reaper); local calls fail while it runs. Poll
