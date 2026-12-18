@@ -4,8 +4,10 @@ test_settings_pg."""
 
 import asyncio
 from collections.abc import Iterator
+from typing import cast
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from jbrain import transcribe
@@ -356,7 +358,7 @@ def test_picking_parakeet_unloads_whisper_and_survives_a_dead_gateway(
             unloaded.append((self.url, model))
 
     monkeypatch.setattr(settings_api, "LocalGatewayClient", FakeGateway)
-    app_settings = c.app.state.settings
+    app_settings = cast(FastAPI, c.app).state.settings
     monkeypatch.setattr(app_settings, "whisper_url", "http://tts-stt:8080/v1")
 
     assert c.put("/api/settings", json={"stt_engine": "whisper"}).status_code == 200
