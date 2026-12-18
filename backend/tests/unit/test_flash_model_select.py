@@ -458,13 +458,15 @@ def test_the_engine_read_prices_every_gufo_pool_and_kv_type(owner_box: tuple[Any
     assert gufo["id"] == local_catalog.GUFO_QWEN4_ID and gufo["installed"] is False
     assert gufo["pool_choices"] == [1048576, 1572864, 2097152]
     assert gufo["kv_type"] == gufo["default_kv_type"] == "q8_0"
-    assert sorted(gufo["kv_types"]) == ["f16", "q8_0"]
+    assert sorted(gufo["kv_types"]) == ["f16", "q8_0", "q8_fit", "q8_mix", "q8_mix_fit"]
     choices = {(c["pool_cells"], c["kv_type"]): c["load_gb"] for c in gufo["load_choices"]}
-    assert len(choices) == 6
+    assert len(choices) == 15
     # The served shape's figure is the one load_gb reports, and f16 costs more at every size.
     assert choices[(gufo["pool_cells"], "q8_0")] == gufo["load_gb"]
     for cells in gufo["pool_choices"]:
         assert choices[(cells, "f16")] > choices[(cells, "q8_0")]
+        for kv in local_catalog.GUFO_KV_Q8_VARIANTS:
+            assert choices[(cells, kv)] == choices[(cells, "q8_0")]
     # A fixed-type Pooled model prices each pool once, with no type.
     fn = next(m for m in body["flash_models"] if m["id"] == FN)
     assert fn["kv_types"] == [] and fn["kv_type"] is None

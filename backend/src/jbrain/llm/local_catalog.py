@@ -970,9 +970,16 @@ CATALOG = CATALOG + (
 # values): 11.7 + 0.7 = 12.4 KiB. So 2M costs ~45 GiB at F16 and ~25 at q8_0.
 GUFO_KV_F16 = "f16"
 GUFO_KV_Q8_0 = "q8_0"
+# q8_0's row with less rounding noise (patch 0005, `gufo:…/qwen4exp_engine/kv_type.hpp`):
+# "fit" picks each block's scale by its error, "mix" spreads a block's large values before
+# rounding. The bytes are q8_0's, so they price as it does. Owner-selectable so the box can
+# compare them against F16 (`gufo-probe-g1.sh` P4) before one becomes the default.
+GUFO_KV_Q8_VARIANTS = ("q8_fit", "q8_mix", "q8_mix_fit")
+_GUFO_QWEN4_Q8_KV_GB_PER_128K = round(12.4 * _KV_REFERENCE_TOKENS / 1024**2, 3)
 _GUFO_QWEN4_KV_GB_PER_128K: dict[str, float] = {
     GUFO_KV_F16: round(22.7 * _KV_REFERENCE_TOKENS / 1024**2, 3),
-    GUFO_KV_Q8_0: round(12.4 * _KV_REFERENCE_TOKENS / 1024**2, 3),
+    GUFO_KV_Q8_0: _GUFO_QWEN4_Q8_KV_GB_PER_128K,
+    **dict.fromkeys(GUFO_KV_Q8_VARIANTS, _GUFO_QWEN4_Q8_KV_GB_PER_128K),
 }
 # DERIVED (§3 "What it costs after G1"): fourteen sessions' fixed state at ~0.2 GiB once P2
 # stops reserving vision rows and pooled keys per session, plus Gufo's deferred scratch.

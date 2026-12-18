@@ -239,9 +239,18 @@ function GufoSettings({
   const types = [...(m.kv_types ?? [])].sort(
     (a, b) => Number(b === m.default_kv_type) - Number(a === m.default_kv_type),
   );
-  const others = types
-    .filter((t) => t !== kv)
-    .map((t) => `${t} would be ${gbText(loadGb(m, pool, t))} at ${poolLabel(pool)}.`);
+  // Only what a switch would change: several types share one size (the q8 ones differ in
+  // how they round, not in bytes), so they are named together and the chosen size is left out.
+  const bySize = new Map<string, string[]>();
+  for (const t of types) {
+    const size = gbText(loadGb(m, pool, t));
+    if (size !== gbText(gb)) bySize.set(size, [...(bySize.get(size) ?? []), t]);
+  }
+  const others = [...bySize].map(
+    ([size, names]) => `${names.join(", ")} would be ${size} at ${poolLabel(pool)}.`,
+  );
+  if (types.some((t) => t.startsWith("q8_") && t !== "q8_0"))
+    others.push("q8_fit, q8_mix and q8_mix_fit are q8_0's size with finer rounding, on trial.");
   return (
     <div className="eng-more">
       {m.pool_choices.length > 1 && (

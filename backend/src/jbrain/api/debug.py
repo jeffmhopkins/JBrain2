@@ -4865,9 +4865,10 @@ async def set_kv_type(
     settings: SettingsDep,
     _p: DebugDep,
 ) -> LlmSettingsOut:
-    """Set one model's K/V cache type (Gufo's `--kv-type`: q8_0, the default, or f16), the PWA
-    control mirrored here. null clears it back to the default. A costed setting, not an extra
-    arg: the pool's price follows it, and a resident model is unloaded to take it."""
+    """Set one model's K/V cache type (Gufo's `--kv-type`: q8_0, the default, f16, or a q8
+    type on trial), the PWA control mirrored here. null clears it back to the default. A costed
+    setting, not an extra arg: the pool's price follows it, and a resident model is unloaded
+    to take it."""
     request.state.debug_detail = f"{model_id}: {body.kv_type}"
     return await llm_settings.set_local_kv_type_value(
         model_id, body.kv_type, settings, _store(request), _OWNER_CTX, _gateway(request)
@@ -5664,8 +5665,8 @@ class GufoProbeIn(BaseModel):
     # kept for a rerun.
     keep_scratch: bool = False
     # g0 measures stock Gufo; g1 builds our patched image from the box's checkout and runs
-    # G1's exit checks against it (GUFO_ENGINE_PLAN G1); p4 reruns only G1's q8_0 agreement
-    # and 32k speed checks against that image.
+    # G1's exit checks against it (GUFO_ENGINE_PLAN G1); p4 reruns only G1's GPU tests and
+    # its K/V type agreement and 32k speed checks (q8_0 and the other q8 types) against it.
     stage: Literal["g0", "g1", "p4"] = "g0"
 
 
@@ -5705,7 +5706,8 @@ async def start_gufo_probe(
     the stock one token for token, q8_0 against F16 (beside llama.cpp's own q8_0), the
     loaded ROCm runtime, the 2M x 14 x 1M load and needles to 1M, an image against a full
     pool, and the every-extension build. Its first build takes far longer than g0.
-    `stage: "p4"` reruns only the q8_0 agreement and 32k speed checks.
+    `stage: "p4"` reruns only the GPU tests and the agreement and 32k speed checks of q8_0
+    and the other q8 types (q8_fit, q8_mix, q8_mix_fit), each against F16.
 
     It needs `qwen4-35b-a3b-q8e` installed; g0 took 17 minutes on the box (it ends itself
     by 5.5 h, before the one-shot reaper); local calls fail while it runs. Poll

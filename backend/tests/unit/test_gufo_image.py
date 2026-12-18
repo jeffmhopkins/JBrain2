@@ -35,11 +35,12 @@ def test_the_patches_name_a_full_commit() -> None:
 
 def test_patches_are_numbered_and_carry_their_plan_names() -> None:
     names = sorted(p.name for p in _PATCHES.glob("*.patch"))
-    assert names[:4] == [
+    assert names[:5] == [
         "0001-shared-state-cap.patch",
         "0002-pooled-keys-and-vision-reservation.patch",
         "0003-ngram-table.patch",
         "0004-kv-q8.patch",
+        "0005-kv-q8-fit-mix.patch",
     ]
     assert all(re.fullmatch(r"\d{4}-[a-z0-9-]+\.patch", n) for n in names), names
 
