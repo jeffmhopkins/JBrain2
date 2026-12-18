@@ -1055,8 +1055,8 @@ def gufo_ledger_room(
 GUFO_RENDER_PAUSED = (
     "On-box renders are paused while the Gufo engine serves: a render beside it hung the whole "
     "box on 2026-12-18 and the cause isn't confirmed yet. Unload the language model for this "
-    "render (the Images and Music screens offer it when a render is refused), or switch to the Pooled engine in Ops → Engine. The "
-    "language model was not touched."
+    "render (the Images and Music screens offer it when a render is refused), or switch to the "
+    "Pooled engine in Ops → Engine. The language model was not touched."
 )
 GUFO_STILL_LOADED = (
     "The language model hasn't finished unloading, and on the Gufo engine a render waits until "
