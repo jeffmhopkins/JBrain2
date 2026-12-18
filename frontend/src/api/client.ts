@@ -2041,7 +2041,7 @@ export interface PublicUrlSetting {
 
 // ----- The on-box engine switch (GET/POST /api/settings/llm/engine) -----
 
-/** The two on-box LLM engines — exactly one runs at a time. */
+/** The three on-box LLM engines — exactly one runs at a time. */
 export type EngineId = "standard" | "flash-next" | "gufo";
 
 /** Where a switch is. Walks draining → stopping → starting → loading → smoke, then ends at
@@ -2284,7 +2284,7 @@ export interface LocalModelInfo {
   /** The catalog's own floor, so the drawer can mark it "(default)" and persist null for it
    * instead of a redundant override row. */
   image_min_tokens_default: number | null;
-  /** Which on-box engine serves this model ("standard" | "flash-next"). Absent from an
+  /** Which on-box engine serves this model ("standard" | "flash-next" | "gufo"). Absent from an
    * older server — read as standard. */
   engine?: string | undefined;
   /** Whether Stage/Load can work RIGHT NOW, and if not the sentence saying why — the same

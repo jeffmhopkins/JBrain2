@@ -1,6 +1,6 @@
 # GUI gate: three-engine selector (Gufo engine G2)
 
-> **Status:** Plan · **Last verified:** 2026-12-18 — Three rival mocks for picking among the Standard, Pooled and Gufo engines on **Ops → Engine**, with Gufo's pool and K/V cache type (q8_0 default, f16). Waiting on the owner's pick; the chosen one becomes the binding spec and this README records the round.
+> **Status:** Plan · **Last verified:** 2026-12-18 — **Decided 2026-12-18: C, one Engine row and a Sheet** (`c-engine-sheet.html`) is the binding spec; A and B are kept as the rivals. Three mocks for picking among the Standard, Pooled and Gufo engines on **Ops → Engine**, with Gufo's pool and K/V cache type (q8_0 default, f16).
 
 Behavior source: `../../plans/GUFO_ENGINE_PLAN.md` (G2, the PWA row of §4). They grow the
 binding Model-row mock (`../flash-model/a-model-row-sheet.html`) and reuse the retired engine

@@ -7340,6 +7340,15 @@ export const mockFetch: typeof fetch = async (input, init) => {
     if (model) model.image_min_tokens = floor ?? model.image_min_tokens_default;
     return json(LLM_SETTINGS);
   }
+  const kvMatch = path.match(/^\/api\/settings\/llm\/local-models\/(.+)\/kv-type$/);
+  if (kvMatch && method === "PUT") {
+    const id = decodeURIComponent(kvMatch[1] ?? "");
+    const model = LLM_SETTINGS.local_models.find((m) => m.id === id);
+    const { kv_type: kv } = JSON.parse(String(init?.body ?? "{}")) as { kv_type?: string | null };
+    // Mirror the backend: null clears back to the entry's default, the first type offered.
+    if (model?.kv_types?.length) model.kv_type = kv ?? model.kv_types[0] ?? null;
+    return json(LLM_SETTINGS);
+  }
   const windowMatch = path.match(/^\/api\/settings\/llm\/local-models\/(.+)\/context-window$/);
   if (windowMatch && method === "PUT") {
     const id = decodeURIComponent(windowMatch[1] ?? "");
