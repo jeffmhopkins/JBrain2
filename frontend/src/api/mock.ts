@@ -1722,10 +1722,11 @@ const ENGINE_STATE: EngineState = {
   services: {
     standard: { service: "local-llm", state: "running" },
     "flash-next": { service: "flash-next", state: "exited" },
+    gufo: { service: "gufo", state: "missing" },
   },
   running: ["standard"],
   consistent: true,
-  installed: { standard: true, "flash-next": true },
+  installed: { standard: true, "flash-next": true, gufo: false },
   oneshot: null,
   perplexity_running: false,
   switching: false,
@@ -7337,6 +7338,15 @@ export const mockFetch: typeof fetch = async (input, init) => {
     };
     // Mirror the backend: null clears back to the catalog floor rather than storing a row.
     if (model) model.image_min_tokens = floor ?? model.image_min_tokens_default;
+    return json(LLM_SETTINGS);
+  }
+  const kvMatch = path.match(/^\/api\/settings\/llm\/local-models\/(.+)\/kv-type$/);
+  if (kvMatch && method === "PUT") {
+    const id = decodeURIComponent(kvMatch[1] ?? "");
+    const model = LLM_SETTINGS.local_models.find((m) => m.id === id);
+    const { kv_type: kv } = JSON.parse(String(init?.body ?? "{}")) as { kv_type?: string | null };
+    // Mirror the backend: null clears back to the entry's default, the first type offered.
+    if (model?.kv_types?.length) model.kv_type = kv ?? model.kv_types[0] ?? null;
     return json(LLM_SETTINGS);
   }
   const windowMatch = path.match(/^\/api\/settings\/llm\/local-models\/(.+)\/context-window$/);

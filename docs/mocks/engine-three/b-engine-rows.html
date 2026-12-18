@@ -1,0 +1,484 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Three engines · B — engine rows</title>
+<meta name="claude:search" content="A clickable phone mock of an engine settings page listing three language engines as stacked rows that expand to show settings and a switch button. A scenario panel drives a switch, a rollback, a nightly guard and a K/V cache type change.">
+<style>
+  :root{
+    --bg:#0E0F11; --surface:#17181B; --surface-2:#1E2024; --border:#26282C;
+    --text:#E6E7E9; --text-2:#9A9DA3; --text-3:#5C5F66;
+    --steel:#7FA7C9; --green:#8FBC9A; --amber:#C9A36A; --rose:#CF8A8F; --violet:#A493C9;
+    --steel-tint:rgba(127,167,201,.13); --green-tint:rgba(143,188,154,.13);
+    --amber-tint:rgba(201,163,106,.13); --rose-tint:rgba(207,138,143,.13);
+    --ok-text:var(--green); --warn-text:var(--amber); --danger-text:var(--rose); --steel-text:var(--steel);
+    --r-input:12px; --r-card:16px;
+    --fs-micro:12px; --fs-secondary:14px; --fs-body:16px; --fs-title:18px; --fs-screen:22px;
+    --font-mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  [data-theme="light"]{ color-scheme:light; --bg:#F7F7F5; --surface:#FFFFFF; --surface-2:#F0F0EE; --border:#E2E2DF; --text:#1A1B1E; --text-2:#5C5F66; --text-3:#9A9DA3;
+    --ok-text:color-mix(in srgb,var(--green) 50%,#1A1B1E); --warn-text:color-mix(in srgb,var(--amber) 50%,#1A1B1E);
+    --danger-text:color-mix(in srgb,var(--rose) 50%,#1A1B1E); --steel-text:color-mix(in srgb,var(--steel) 50%,#1A1B1E); }
+  [data-theme="dark"]{ color-scheme:dark; }
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+  body{background:#000;color:var(--text);display:flex;flex-direction:column;align-items:center;gap:12px;padding:18px 0 40px;min-height:100vh;line-height:1.4;}
+  [data-theme="light"] body{background:#DADAD6;}
+  button{font:inherit;color:inherit;}
+  svg{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none;}
+  :focus-visible{outline:2px solid var(--steel);outline-offset:2px;}
+
+  /* reviewer chrome */
+  .caption{max-width:390px;padding:0 16px;color:var(--text-2);font-size:13px;line-height:1.55;}
+  .caption b{color:var(--text);font-weight:500;}
+  .caption .tag{display:inline-block;background:var(--steel-tint);color:var(--steel-text);font-size:11px;padding:2px 8px;border-radius:999px;margin-bottom:6px;}
+  .toggle{display:inline-flex;background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:3px;margin-left:8px;vertical-align:middle;}
+  .toggle button{appearance:none;border:none;background:none;color:var(--text-2);font-size:11px;padding:4px 11px;border-radius:999px;cursor:pointer;}
+  .toggle button[aria-pressed="true"]{background:var(--steel-tint);color:var(--steel-text);font-weight:600;}
+  .sim{max-width:390px;width:100%;padding:10px 12px;background:var(--surface);border:1px dashed var(--border);border-radius:14px;display:flex;flex-direction:column;gap:8px;}
+  .sim .srow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+  .sim .sl{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);width:58px;flex:none;}
+  .sim button{appearance:none;border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);font-size:11.5px;padding:5px 10px;border-radius:999px;cursor:pointer;}
+  .sim button[aria-pressed="true"]{background:var(--steel-tint);border-color:transparent;color:var(--steel-text);font-weight:600;}
+  .sim button.warn[aria-pressed="true"]{background:var(--amber-tint);color:var(--warn-text);}
+
+  /* phone */
+  .phone{width:390px;height:820px;background:var(--bg);border:1px solid #2a2c30;border-radius:34px;overflow:hidden;position:relative;display:flex;flex-direction:column;}
+  [data-theme="light"] .phone{border-color:#C9C9C4;}
+  @media (max-width:430px){ body{padding-top:12px;} .phone{width:100%;height:100dvh;border-radius:0;border-left:0;border-right:0;} }
+  .bar{height:56px;display:flex;align-items:center;gap:6px;padding:0 10px 0 4px;border-bottom:1px solid var(--border);flex:none;padding-top:env(safe-area-inset-top);}
+  .bar .back{appearance:none;background:none;border:none;color:var(--text-2);width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;}
+  .bar .ttl{font-size:var(--fs-screen);font-weight:500;}
+  .gb{display:flex;align-items:center;gap:9px;padding:0 6px 0 14px;min-height:44px;font-size:13px;border-bottom:1px solid var(--border);flex:none;}
+  .gb .d{width:8px;height:8px;border-radius:999px;background:currentColor;flex:none;}
+  .gb .gt{flex:1;color:var(--text);padding:7px 0;} .gb .gt span{color:var(--text-2);}
+  .gb.amber{background:var(--amber-tint);color:var(--amber);} .gb.rose{background:var(--rose-tint);color:var(--rose);}
+  .body{flex:1;overflow-y:auto;padding:12px 14px 28px;display:flex;flex-direction:column;gap:12px;}
+  .sect{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);margin:4px 2px -4px;}
+
+  /* atoms */
+  .dot{width:8px;height:8px;border-radius:999px;display:inline-block;flex:none;}
+  .dot.ok{background:var(--green);} .dot.warn{background:var(--amber);} .dot.err{background:var(--rose);} .dot.off{background:var(--text-3);}
+  .dot.hollow{background:none;border:1.5px solid var(--text-3);}
+  .live{animation:pulse 1.4s ease-in-out infinite;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.3;}}
+  .chip{display:inline-flex;align-items:center;gap:5px;font-size:12px;padding:2px 9px;border-radius:999px;white-space:nowrap;background:var(--surface-2);color:var(--text-2);flex:none;}
+  .chip.ok{background:var(--green-tint);color:var(--ok-text);} .chip.warn{background:var(--amber-tint);color:var(--warn-text);}
+  .chip.off{background:none;border:1px dashed var(--border);color:var(--text-2);}
+  .btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid transparent;font-size:14px;font-weight:500;cursor:pointer;}
+  .btn.primary{background:var(--steel-tint);color:var(--steel-text);}
+  .btn.secondary{background:var(--surface-2);border-color:var(--border);color:var(--text);}
+  .btn.danger{background:var(--rose-tint);color:var(--danger-text);}
+  .btn.ghost{background:none;color:var(--text-2);}
+  .btn:disabled{background:var(--surface-2);border-color:var(--border);color:var(--text-3);cursor:not-allowed;}
+  .btn.wide{width:100%;}
+  .link{appearance:none;background:none;border:none;color:var(--steel-text);font-size:inherit;cursor:pointer;padding:0;font-weight:500;min-height:44px;display:inline-flex;align-items:center;}
+  .notice{border-radius:12px;padding:11px 12px;font-size:13px;line-height:1.45;color:var(--text);}
+  .notice span.s{color:var(--text-2);}
+  .notice.ok{background:var(--green-tint);} .notice.err{background:var(--rose-tint);} .notice.off{background:var(--surface-2);border:1px solid var(--border);}
+  .notice .acts{display:flex;gap:8px;margin-top:9px;flex-wrap:wrap;}
+
+  /* ---- variant B: engine rows ---- */
+  .elist{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);overflow:hidden;}
+  .erow{border-top:1px solid var(--border);}
+  .erow:first-child{border-top:none;}
+  .erow.lit{background:var(--steel-tint);box-shadow:inset 3px 0 0 var(--steel);}
+  .erow.moving{background:var(--amber-tint);box-shadow:inset 3px 0 0 var(--amber);}
+  .ehead{appearance:none;width:100%;background:none;border:none;text-align:left;cursor:pointer;padding:13px 14px 12px 16px;display:flex;flex-direction:column;gap:3px;min-height:64px;}
+  .ehead[aria-disabled="true"]{cursor:default;}
+  .etop{display:flex;align-items:center;gap:8px;}
+  .ename{font-size:var(--fs-title);font-weight:500;}
+  .etop .chip{margin-left:auto;}
+  .ecaret{color:var(--text-3);transition:transform .15s ease-out;display:flex;}
+  .ehead[aria-expanded="true"] .ecaret{transform:rotate(90deg);}
+  .emodel{font-size:var(--fs-secondary);color:var(--text);}
+  .emeta{font-size:var(--fs-micro);color:var(--text-2);font-variant-numeric:tabular-nums;}
+  .emeta b{color:var(--text);font-weight:600;}
+  .ewhy{font-size:var(--fs-micro);color:var(--steel-text);}
+  .epanel{padding:0 14px 14px 16px;display:flex;flex-direction:column;gap:12px;}
+  .flabel{font-size:var(--fs-micro);color:var(--text-2);margin-bottom:6px;display:flex;justify-content:space-between;}
+  .opts{display:flex;gap:6px;}
+  .opts button{flex:1;appearance:none;border:1px solid var(--border);background:var(--surface);color:var(--text-2);border-radius:12px;min-height:48px;padding:4px 6px;cursor:pointer;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;}
+  .opts button b{font-size:var(--fs-secondary);font-weight:600;color:var(--text);}
+  .opts button small{font-size:11.5px;font-variant-numeric:tabular-nums;}
+  .opts button[aria-pressed="true"]{border-color:var(--steel);background:var(--steel-tint);color:var(--steel-text);}
+  .opts button.draft{border-style:dashed;border-color:var(--amber);background:var(--amber-tint);}
+  .opts button:disabled{cursor:not-allowed;color:var(--text-3);}
+  .fit{font-size:var(--fs-micro);color:var(--text-2);font-variant-numeric:tabular-nums;}
+  .meter{height:6px;border-radius:999px;background:var(--surface-2);overflow:hidden;margin-top:5px;}
+  .meter i{display:block;height:100%;background:var(--green);}
+  .meter i.warn{background:var(--amber);}
+  .savednote{font-size:var(--fs-micro);color:var(--ok-text);}
+  .confirm{border:1px solid var(--border);background:var(--surface);border-radius:12px;padding:12px;}
+  .confirm .ct{font-size:15px;font-weight:500;margin-bottom:5px;}
+  .confirm p{font-size:13px;color:var(--text-2);line-height:1.5;}
+  .confirm p b{color:var(--text);font-weight:500;}
+  .confirm .guard{color:var(--warn-text);margin-top:8px;}
+  .confirm .ack{display:flex;align-items:center;gap:10px;min-height:44px;font-size:13px;color:var(--text);cursor:pointer;margin-top:4px;}
+  .confirm .ack input{width:18px;height:18px;accent-color:var(--rose);}
+  .confirm .acts{display:flex;gap:8px;margin-top:10px;}
+  .confirm .acts .btn{flex:1;}
+  .prog{border:1px solid var(--border);background:var(--surface);border-radius:12px;padding:11px 12px;}
+  .prog .ph{display:flex;align-items:center;gap:8px;font-size:14px;}
+  .prog .ph b{font-weight:500;}
+  .prog .ph .el{margin-left:auto;font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums;}
+  .steps{list-style:none;display:flex;flex-direction:column;gap:2px;margin-top:8px;}
+  .steps li{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-3);min-height:24px;}
+  .steps li .si{width:16px;display:flex;justify-content:center;}
+  .steps li .sd{margin-left:auto;font-size:11.5px;font-variant-numeric:tabular-nums;}
+  .steps li.done{color:var(--text-2);} .steps li.done .si{color:var(--ok-text);}
+  .steps li.run{color:var(--text);} .steps li.fail{color:var(--danger-text);}
+  .steps li.rbh{color:var(--warn-text);font-size:11px;letter-spacing:.06em;text-transform:uppercase;margin-top:6px;}
+  .log{background:var(--bg);border:1px solid var(--border);border-radius:var(--r-input);padding:8px 10px;font-family:var(--font-mono);font-size:11px;
+    color:var(--text-2);white-space:pre-wrap;line-height:1.55;margin-top:8px;max-height:120px;overflow:auto;}
+  .log .e{color:var(--danger-text);} .log .w{color:var(--warn-text);} .log .k{color:var(--ok-text);}
+
+  /* readouts */
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);overflow:hidden;}
+  .vrow{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border-top:1px solid var(--border);}
+  .vrow:first-child{border-top:none;}
+  .vk{width:78px;flex:none;font-size:var(--fs-secondary);color:var(--text-2);}
+  .vmid{flex:1;min-width:0;font-size:var(--fs-secondary);font-variant-numeric:tabular-nums;}
+  .vmid small{display:block;color:var(--text-2);font-size:12px;margin-top:2px;}
+  .checks{display:flex;gap:6px;flex-wrap:wrap;margin-top:5px;}
+  .chk{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--surface-2);color:var(--text-2);}
+  .chk.ok{background:var(--green-tint);color:var(--ok-text);} .chk.err{background:var(--rose-tint);color:var(--danger-text);}
+  #toast{position:absolute;left:50%;bottom:22px;transform:translateX(-50%) translateY(16px);background:var(--surface-2);border:1px solid var(--border);
+    border-radius:999px;padding:10px 16px;font-size:12.5px;color:var(--text);opacity:0;pointer-events:none;transition:.18s ease-out;max-width:88%;z-index:30;text-align:center;}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+  @media (prefers-reduced-motion: reduce){ *,*::before,*::after{animation:none !important;transition:none !important;} }
+</style>
+</head>
+<body>
+  <div class="caption">
+    <span class="tag">Three engines · B — engine rows</span>
+    <span class="toggle" role="group" aria-label="theme"><button id="c-dark" aria-pressed="true" onclick="sim('theme','dark')">dark</button><button id="c-light" aria-pressed="false" onclick="sim('theme','light')">light</button></span><br/>
+    The Engine page lists the three engines as <b>stacked rows</b>. Each row says what it serves, what it would <b>weigh loaded</b> at its current pool and K/V, and a <b>Serving / Installed / Not installed</b> chip; Gufo adds one line of why it exists. The serving row is <b>lit</b>. Tapping a row <b>expands it in place</b> to its settings (Gufo: pool and a <b>q8_0 | f16</b> K/V choice, each with its GB) and a <b>Switch to {engine}</b> button that arms the usual inline confirm, then runs Drain → Stop → Start → Load → Smoke inside that row. Trade-off: everything about an engine lives in one place and the cost of each choice is visible before you commit, but the page gets long when a row is open, and settings and the switch share one panel, so a careless tap path is two taps from a minutes-long pause. Timings are compressed about 12×.
+  </div>
+  <div class="sim" id="sim" aria-label="Mock scenario controls"></div>
+
+  <div class="phone">
+    <div class="bar"><button class="back" aria-label="Back" onclick="toast('Back to Ops')"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button><span class="ttl">Engine</span></div>
+    <div id="banner"></div>
+    <div class="body" id="screen"></div>
+    <div id="toast" role="status"></div>
+  </div>
+
+<script>
+// GB from the backend's own pricing; Gufo's depends on pool and K/V.
+const GUFO_GB={'1M':{q8_0:40.3,f16:50.6},'1.5M':{q8_0:46.5,f16:61.9},'2M':{q8_0:52.7,f16:73.3}};
+const POOLS=['1M','1.5M','2M'];
+const USABLE=108, FLOOR=6, TOTAL=128;
+const ENG={
+  standard:{name:'Standard',model:'gpt-oss-120b',more:'+ Qwen3.8-27B and 2 more',tps:38.2,gb:()=>63.4,meta:()=>'llama-server · loads per call through the gateway'},
+  pooled:{name:'Pooled',model:'Qwen4 35B-A3B Q4 + Q8 engram',tps:31.0,gb:()=>62.3,meta:()=>'2M-token pool · 14 slots · images, video'},
+  gufo:{name:'Gufo',model:'Qwen4 35B-A3B Q4 + Q8 engram',tps:62.4,gb:(c)=>GUFO_GB[(c||S.gufo).pool][(c||S.gufo).kv],
+    meta:(c)=>`${(c||S.gufo).pool} shared pool · 14 sessions · K/V ${(c||S.gufo).kv}`,why:'about 3.5× the prefill and 2× the decode of Pooled · images, no video'},
+};
+const ORDER=['standard','pooled','gufo'];
+const FAIL_REASON='smoke · image check — the reply never named the object in the test image (empty content after 1,024 tokens)';
+const GUARD_TEXT='the nightly window (02:00–05:00) is running — ingest and wiki jobs are using the engine';
+
+const S={
+  theme:(window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)?'light':'dark',
+  serving:'pooled', since:'06:02', open:null, gufoInstalled:true, guard:false, failNext:false,
+  gufo:{pool:'1.5M',kv:'q8_0'}, unloaded:false,
+  armed:null, acked:false, savedNote:null,
+  phase:'idle', from:null, to:null, stages:[], si:0, rolledBack:false, willFail:false, result:null,
+  clock:9*3600+41*60+5,
+  lastSmoke:{eng:'pooled',ok:true,at:'06:03',checks:[['text','1.1 s','ok'],['tool call','2.0 s','ok'],['image','3.4 s','ok']]},
+  log:[['06:01:40','engine  switch → pooled requested (owner)'],['06:03:02','engine  pooled up · smoke passed','k']],
+};
+
+const pad=n=>String(n).padStart(2,'0');
+const hhmm=s=>`${pad(Math.floor(s/3600)%24)}:${pad(Math.floor(s/60)%60)}`;
+const hhmmss=s=>`${hhmm(s)}:${pad(Math.floor(s)%60)}`;
+const dur=s=>{s=Math.max(0,Math.round(s));return `${Math.floor(s/60)}:${pad(s%60)}`;};
+function log(m,c){S.log.push([hhmmss(S.clock),m,c||'']);if(S.log.length>40)S.log.shift();}
+const I={
+  caret:'<svg width="16" height="16" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
+  check:'<svg width="14" height="14" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  x:'<svg width="14" height="14" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  undo:'<svg width="14" height="14" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
+};
+const switching=()=>S.phase==='switching';
+const cur=()=>S.stages[S.si];
+function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2600);}
+
+// ---- switch state machine: Drain → Stop → Start → Load → Smoke, rollback appended on a failed smoke ----
+function plan(from,to){
+  return[
+    {k:'drain',label:'Drain',d:'2 calls in flight finish · new local calls wait',ms:1500,real:9},
+    {k:'stop',label:`Stop ${ENG[from].name}`,d:`${ENG[from].gb().toFixed(1)} GB freed`,ms:1100,real:8},
+    {k:'start',label:`Start ${ENG[to].name}`,d:'container up',ms:1100,real:6},
+    {k:'load',label:`Load ${ENG[to].model.split(' +')[0]}`,d:`${ENG[to].gb().toFixed(1)} GB in GTT`,ms:2600,real:48},
+    {k:'smoke',label:'Smoke',d:'text · tool call · image',ms:2200,real:19},
+  ].map(s=>({...s,status:'pending',p:0,at:null}));
+}
+function rollbackPlan(failed,back){
+  return[
+    {k:'stop',label:`Stop ${ENG[failed].name}`,d:'',ms:900,real:6,rb:true},
+    {k:'start',label:`Start ${ENG[back].name}`,d:'',ms:900,real:6,rb:true},
+    {k:'load',label:`Load ${ENG[back].model.split(' +')[0]}`,d:`${ENG[back].gb().toFixed(1)} GB in GTT`,ms:2000,real:44,rb:true},
+    {k:'smoke',label:'Smoke',d:'text · tool call · image',ms:1500,real:18,rb:true},
+  ].map(s=>({...s,status:'pending',p:0,at:null}));
+}
+let timer=null;
+function startSwitch(to,force){
+  if(switching())return;
+  if(S.serving===to)return;
+  S.armed=null;S.acked=false;S.result=null;S.savedNote=null;
+  S.phase='switching';S.from=S.serving;S.to=to;S.rolledBack=false;S.willFail=S.failNext;
+  S.stages=plan(S.from,to);S.si=0;S.stages[0].status='run';S.stages[0].at=hhmmss(S.clock);S.open=to;
+  log(`engine  switch → ${to} requested (owner${force?', force — guard overridden':''})`,force?'w':'');
+  log('engine  drain: local admission closed · 2 in flight');
+  clearInterval(timer);timer=setInterval(tick,150);render();
+}
+function cancelSwitch(){
+  if(!switching()||cur().k!=='drain')return;
+  clearInterval(timer);S.phase='idle';S.stages=[];
+  S.result={kind:'canceled',back:S.from};
+  log(`engine  switch canceled during drain — ${S.from} still serving`);render();
+}
+function tick(){
+  const st=cur();st.p=Math.min(1,st.p+150/st.ms);S.clock+=st.real*150/st.ms;
+  if(st.k==='smoke'&&S.willFail&&!st.rb&&st.p>=.7){
+    st.status='fail';S.rolledBack=true;
+    log(`smoke   ${S.to}: ${FAIL_REASON}`,'e');log(`engine  rolling back → ${S.from}`,'w');
+    S.stages=S.stages.concat(rollbackPlan(S.to,S.from));S.si++;S.stages[S.si].status='run';S.stages[S.si].at=hhmmss(S.clock);
+    render();return;
+  }
+  if(st.p>=1){
+    st.status='done';log(`engine  ${st.label.toLowerCase()}${st.d?' — '+st.d:''}`,st.k==='smoke'?'k':'');
+    S.si++;
+    if(S.si>=S.stages.length){finish();return;}
+    S.stages[S.si].status='run';S.stages[S.si].at=hhmmss(S.clock);
+  }
+  render();
+}
+function elapsed(){return S.stages.reduce((a,s)=>a+s.real*s.p,0);}
+function finish(){
+  clearInterval(timer);const now=hhmm(S.clock);
+  if(S.rolledBack){
+    S.result={kind:'rollback',to:S.to,back:S.from,reason:FAIL_REASON,at:now};
+    S.lastSmoke={eng:S.to,ok:false,at:now,checks:[['text','1.2 s','ok'],['tool call','2.1 s','ok'],['image','failed','err']]};
+    S.open=S.from;log(`engine  rolled back · ${S.from} serving again`,'w');
+  }else{
+    S.serving=S.to;S.since=now;S.unloaded=false;
+    S.result={kind:'ok',to:S.to,at:now,took:elapsed()};
+    S.lastSmoke={eng:S.to,ok:true,at:now,checks:[['text','0.6 s','ok'],['tool call','1.1 s','ok'],['image','1.9 s','ok']]};
+    log(`engine  ${S.to} serving · persisted as desired + effective`,'k');
+  }
+  S.phase='idle';render();
+}
+
+// ---- settings changes on Gufo ----
+function pickGufo(field,val){
+  if(switching())return;
+  if(S.gufo[field]===val&&!(S.armed&&S.armed.kind==='gufo'))return;
+  const next={...S.gufo,[field]:val};
+  if(S.serving==='gufo'){
+    // A serving model is never changed from a tap: the change arms a confirm that says it unloads now.
+    if(next.pool===S.gufo.pool&&next.kv===S.gufo.kv){S.armed=null;}
+    else S.armed={kind:'gufo',field,next};
+    S.acked=false;S.savedNote=null;
+  }else{
+    S.gufo=next;S.savedNote=`Saved — Gufo uses ${next.pool} · ${next.kv} when it next starts.`;
+    if(S.armed&&S.armed.kind==='switch')S.acked=false;
+  }
+  render();
+}
+function applyGufo(force){
+  const a=S.armed;if(!a||a.kind!=='gufo')return;
+  const before=ENG.gufo.gb();S.gufo=a.next;S.armed=null;S.acked=false;S.unloaded=true;
+  S.savedNote=`Gufo unloaded at ${hhmm(S.clock)} — it reloads with ${S.gufo.pool} · ${S.gufo.kv} (${ENG.gufo.gb().toFixed(1)} GB, was ${before.toFixed(1)}) on its next call.`;
+  log(`engine  gufo ${a.field==='kv'?'K/V → '+S.gufo.kv:'pool → '+S.gufo.pool} · unloaded, reloads on next call${force?' (force — guard overridden)':''}`,force?'w':'');
+  render();
+}
+function armSwitch(to){if(switching())return;S.armed={kind:'switch',to};S.acked=false;S.savedNote=null;render();}
+function disarm(){S.armed=null;S.acked=false;render();}
+function toggleRow(e){
+  if(switching()&&e!==S.to&&e!==S.from){S.open=S.open===e?null:e;render();return;}
+  if(e==='gufo'&&!S.gufoInstalled)return;
+  S.open=S.open===e?null:e;
+  if(S.armed&&!(S.armed.kind==='switch'&&S.armed.to===e)&&!(S.armed.kind==='gufo'&&e==='gufo'))S.armed=null;
+  S.savedNote=null;render();
+}
+
+// ---- row rendering ----
+function chip(e){
+  if(e==='gufo'&&!S.gufoInstalled)return'<span class="chip off">Not installed</span>';
+  if(switching()){
+    if(e===S.to)return`<span class="chip warn"><span class="dot warn live"></span>${S.rolledBack?'Stopping':'Starting'}</span>`;
+    if(e===S.from)return`<span class="chip warn"><span class="dot warn live"></span>${S.rolledBack?'Coming back':'Stopping'}</span>`;
+    return'<span class="chip">Installed</span>';
+  }
+  if(e===S.serving)return'<span class="chip ok"><span class="dot ok"></span>Serving</span>';
+  return'<span class="chip">Installed</span>';
+}
+function rowMeta(e){
+  const gb=ENG[e].gb();
+  let lead=`<b>${gb.toFixed(1)} GB</b> loaded`;
+  if(e===S.serving&&!switching()){
+    lead=e==='gufo'&&S.unloaded?`unloaded · <b>${gb.toFixed(1)} GB</b> on its next call`:`<b>${gb.toFixed(1)} GB</b> loaded · ${ENG[e].tps} tok/s · since ${S.since}`;
+  }else if(!(e==='gufo'&&!S.gufoInstalled)) lead=`<b>${gb.toFixed(1)} GB</b> when loaded`;
+  else lead='needs about 12 GB on disk · reuses Pooled’s Qwen4 q8e files';
+  return`${lead}<br/>${ENG[e].meta()}`;
+}
+function fitLine(gb){
+  const pct=gb/USABLE*100;
+  return`<div><div class="fit">${gb.toFixed(1)} of ~${USABLE} GB usable GTT · host keeps its ${FLOOR} GB floor${gb>USABLE-FLOOR?' — <span style="color:var(--danger-text)">too big</span>':''}</div>
+    <div class="meter"><i class="${pct>75?'warn':''}" style="width:${Math.min(100,pct)}%"></i></div></div>`;
+}
+function gufoSettings(){
+  const a=S.armed&&S.armed.kind==='gufo'?S.armed.next:null;
+  const view=a||S.gufo;const dis=switching()?'disabled':'';
+  const poolBtn=p=>{const on=S.gufo.pool===p,draft=a&&a.pool===p&&!on;
+    return`<button aria-pressed="${on}" class="${draft?'draft':''}" ${dis} onclick="pickGufo('pool','${p}')"><b>${p}</b><small>${GUFO_GB[p][view.kv].toFixed(1)} GB</small></button>`;};
+  const kvBtn=k=>{const on=S.gufo.kv===k,draft=a&&a.kv===k&&!on;
+    return`<button aria-pressed="${on}" class="${draft?'draft':''}" ${dis} onclick="pickGufo('kv','${k}')"><b>${k}</b><small>${GUFO_GB[view.pool][k].toFixed(1)} GB${k==='q8_0'?' · default':''}</small></button>`;};
+  return`<div><div class="flabel"><span>Pool · shared by 14 sessions</span><span>at K/V ${view.kv}</span></div><div class="opts" role="group" aria-label="Gufo pool">${POOLS.map(poolBtn).join('')}</div></div>
+    <div><div class="flabel"><span>K/V cache</span><span>at ${view.pool} pool</span></div><div class="opts" role="group" aria-label="Gufo K/V cache type">${kvBtn('q8_0')}${kvBtn('f16')}</div></div>
+    ${fitLine(ENG.gufo.gb(view))}`;
+}
+function otherSettings(e){
+  if(e==='pooled')return`<div class="fit">Serves <b style="color:var(--text);font-weight:500">${ENG.pooled.model}</b> on a 2M pool. <button class="link" onclick="toast('Opens the shared model Sheet — flash-model mock A')">Change model</button></div>${fitLine(62.3)}`;
+  return`<div class="fit">gpt-oss-120b, Qwen3.8-27B, Qwen3-Coder-30B-A3B, Gemma 4 12B — each loads per call. <button class="link" onclick="toast('Opens LLM settings → On-box models')">Models</button></div>${fitLine(63.4)}`;
+}
+function guardBlock(){
+  if(!S.guard)return'';
+  return`<p class="guard">Not now: ${GUARD_TEXT}. This stops every local model for minutes. Going ahead overrides that.</p>
+    <label class="ack"><input type="checkbox" ${S.acked?'checked':''} onchange="S.acked=this.checked;render()"/>I understand — nightly jobs may fail</label>`;
+}
+function goBtn(label,fn){
+  // One button: with a guard it turns rose and stays disabled until the tick — never swapped under the finger.
+  if(!S.guard)return`<button class="btn primary" onclick="${fn}(false)">${label}</button>`;
+  return`<button class="btn danger" ${S.acked?'':'disabled'} onclick="${fn}(true)">${label} anyway</button>`;
+}
+function switchConfirm(to){
+  const from=S.serving,gb=ENG[to].gb();
+  const what=to==='gufo'?`${ENG.gufo.model} — <b>${S.gufo.kv}</b> K/V, <b>${S.gufo.pool}</b> pool, ${gb.toFixed(1)} GB`:to==='pooled'?`${ENG.pooled.model} — 2M pool, ${gb.toFixed(1)} GB`:`gpt-oss-120b (${gb.toFixed(1)} GB)`;
+  window._go=f=>startSwitch(to,f);
+  return`<div class="confirm" role="group" aria-label="Confirm engine switch"><div class="ct">Switch to ${ENG[to].name}?</div>
+    <p>Local AI pauses for <b>about two minutes</b> — calls in flight finish first (up to a minute), ${ENG[from].name} stops, ${ENG[to].name} loads ${what} and is smoke-tested (text · tool call · image). If a check fails it rolls back to ${ENG[from].name} on its own.</p>
+    ${guardBlock()}
+    <div class="acts"><button class="btn secondary" onclick="disarm()">Cancel</button>${goBtn(S.guard?'Switch':`Switch to ${ENG[to].name}`,'_go')}</div></div>`;
+}
+function gufoConfirm(){
+  const a=S.armed,n=a.next,before=ENG.gufo.gb(),after=ENG.gufo.gb(n);
+  const title=a.field==='kv'?`Change Gufo’s K/V to ${n.kv}?`:`Resize Gufo’s pool to ${n.pool}?`;
+  window._go=f=>applyGufo(f);
+  return`<div class="confirm" role="group" aria-label="Confirm Gufo setting"><div class="ct">${title}</div>
+    <p>Gufo is serving, so it <b>unloads now</b> — calls in flight finish first — and reloads with ${n.pool} · ${n.kv} on its next call: <b>${after.toFixed(1)} GB</b>, ${after>before?'up':'down'} from ${before.toFixed(1)}. Nothing else stops; the first call after waits for the load (about 50 s).</p>
+    ${guardBlock()}
+    <div class="acts"><button class="btn secondary" onclick="disarm()">Cancel</button>${goBtn(a.field==='kv'?'Change it':'Resize it','_go')}</div></div>`;
+}
+function stepIcon(s){return s.status==='done'?I.check:s.status==='fail'?I.x:s.status==='run'?'<span class="dot warn live"></span>':'<span class="dot hollow"></span>';}
+function progress(){
+  const st=cur();let rows='';
+  S.stages.forEach((s,i)=>{
+    if(s.rb&&!S.stages[i-1].rb)rows+=`<li class="rbh">${I.undo} Rolling back to ${ENG[S.from].name}</li>`;
+    rows+=`<li class="${s.status}"><span class="si">${stepIcon(s)}</span>${s.label}<span class="sd">${s.at||''}</span></li>`;
+  });
+  const lines=S.log.slice(-3).map(([t,m,c])=>`<span class="${c}">${t} ${m}</span>`).join('\n');
+  return`<div class="prog" aria-live="polite"><div class="ph"><span class="dot warn live"></span><b>${st.rb?'Rolling back':'Switching'} · ${st.label}</b><span class="el">${dur(elapsed())}</span></div>
+    <div class="fit" style="margin:2px 0 0 16px">${st.status==='run'&&st.k==='drain'?'2 in flight · new local calls wait · up to a minute':st.d||''}</div>
+    <ol class="steps">${rows}</ol><pre class="log">${lines}</pre>
+    ${st.k==='drain'?'<button class="btn ghost wide" style="margin-top:6px" onclick="cancelSwitch()">Cancel — nothing has stopped yet</button>':''}</div>`;
+}
+function panel(e){
+  if(switching()&&e===S.to)return progress()+(e==='gufo'?gufoSettings():'');
+  const parts=[];
+  if(e==='gufo')parts.push(gufoSettings());else parts.push(otherSettings(e));
+  if(S.savedNote&&e==='gufo')parts.push(`<div class="savednote">${S.savedNote}</div>`);
+  if(S.armed&&S.armed.kind==='gufo'&&e==='gufo')parts.push(gufoConfirm());
+  if(e!==S.serving&&!switching()){
+    if(S.armed&&S.armed.kind==='switch'&&S.armed.to===e)parts.push(switchConfirm(e));
+    else parts.push(`<button class="btn primary wide" onclick="armSwitch('${e}')">Switch to ${ENG[e].name}</button>`);
+  }
+  return parts.join('');
+}
+function row(e){
+  const notInst=e==='gufo'&&!S.gufoInstalled;
+  const lit=!switching()&&S.serving===e;
+  const moving=switching()&&(e===S.to||e===S.from);
+  const open=S.open===e&&!notInst;
+  const cls=['erow',lit?'lit':'',moving?'moving':''].join(' ');
+  return`<div class="${cls}" id="row-${e}">
+    <button class="ehead" ${notInst?'aria-disabled="true"':`aria-expanded="${open}"`} onclick="toggleRow('${e}')">
+      <span class="etop"><span class="ename">${ENG[e].name}</span>${chip(e)}${notInst?'':`<span class="ecaret">${I.caret}</span>`}</span>
+      <span class="emodel" style="${notInst?'color:var(--text-2)':''}">${ENG[e].model}${ENG[e].more?` <span style="color:var(--text-2)">${ENG[e].more}</span>`:''}</span>
+      <span class="emeta">${rowMeta(e)}</span>
+      ${ENG[e].why?`<span class="ewhy">${ENG[e].why}</span>`:''}
+    </button>
+    ${notInst?`<div class="epanel"><div class="fit">Gufo isn’t installed, so it can’t be chosen. <button class="link" onclick="toast('Opens LLM settings → On-box models, Gufo highlighted')">Install in On-box models</button></div></div>`:''}
+    ${open?`<div class="epanel">${panel(e)}</div>`:''}
+  </div>`;
+}
+function resultNotice(){
+  const r=S.result;if(!r||switching())return'';
+  if(r.kind==='ok')return`<div class="notice ok">${ENG[r.to].name} is serving <span class="s">— smoke test passed, switched in ${dur(r.took)} at ${r.at}.</span></div>`;
+  if(r.kind==='canceled')return`<div class="notice off">Switch canceled — ${ENG[r.back].name} still serving. <span class="s">Nothing had stopped.</span></div>`;
+  return`<div class="notice err">Switch to ${ENG[r.to].name} <b>rolled back</b> at ${r.at} — ${ENG[r.back].name} is serving again.
+    <span class="s" style="display:block;margin-top:4px">Reason: ${r.reason}.</span>
+    <div class="acts"><button class="btn secondary" onclick="S.result=null;S.open='${r.to}';armSwitch('${r.to}')">Try again</button><button class="btn ghost" onclick="toast('Copied engine log · ${S.log.length} lines')">Copy log</button></div></div>`;
+}
+function readouts(){
+  const g=switching()?(['drain','stop'].includes(cur().k)&&!cur().rb?ENG[S.from].gb():cur().k==='load'?ENG[cur().rb?S.from:S.to].gb()*cur().p:cur().k==='smoke'?ENG[cur().rb?S.from:S.to].gb():0.1)
+    :(S.serving==='gufo'&&S.unloaded?0.4:ENG[S.serving].gb());
+  const sm=S.lastSmoke;
+  return`<div class="sect">Readings</div><div class="card">
+    <div class="vrow"><span class="vk">Memory</span><div class="vmid">${g.toFixed(1)} GB GTT used / ${USABLE}<small>host free ${(TOTAL-g-14.2).toFixed(1)} GB · floor ${FLOOR} GB</small><div class="meter"><i style="width:${g/USABLE*100}%"></i></div></div></div>
+    <div class="vrow"><span class="vk">Decode</span><div class="vmid">${switching()||(S.serving==='gufo'&&S.unloaded)?'—':ENG[S.serving].tps.toFixed(1)+' tok/s'}<small>${switching()?'no engine serving right now':S.unloaded&&S.serving==='gufo'?'unloaded — next call reloads':'last local turn · short context'}</small></div></div>
+    <div class="vrow"><span class="vk">Last smoke</span><div class="vmid">${sm.ok?'passed':'failed'} <span style="color:var(--text-2)">· ${ENG[sm.eng].name} · ${sm.at}</span><div class="checks">${sm.checks.map(([n,v,c])=>`<span class="chk ${c}">${n} · ${v}</span>`).join('')}</div></div></div>
+    <div class="vrow" style="flex-direction:column;gap:0"><span class="vk">Engine log</span><pre class="log">${S.log.slice(-4).map(([t,m,c])=>`<span class="${c}">${t} ${m}</span>`).join('\n')}</pre></div>
+  </div>`;
+}
+function banner(){
+  const b=document.getElementById('banner');
+  if(switching()){const st=cur();b.innerHTML=`<div class="gb amber" role="status"><span class="d live"></span><span class="gt"><b>${S.rolledBack?'Rolling back':'Switching engine'}</b> <span>· ${st.label.toLowerCase()} · local AI paused</span></span></div>`;return;}
+  if(S.result&&S.result.kind==='rollback'){b.innerHTML=`<div class="gb rose" role="status"><span class="d"></span><span class="gt"><b>${ENG[S.result.to].name} failed its smoke test</b> <span>· rolled back to ${ENG[S.result.back].name}</span></span></div>`;return;}
+  b.innerHTML='';
+}
+function screen(){
+  return`${resultNotice()}<div class="sect">Engines · one serves at a time</div>
+    <div class="elist" role="list">${ORDER.map(row).join('')}</div>${readouts()}`;
+}
+
+// ---- scenario panel ----
+function reset(){clearInterval(timer);Object.assign(S,{phase:'idle',stages:[],armed:null,acked:false,result:null,savedNote:null,unloaded:false,open:null,failNext:false});}
+function sim(k,v){
+  if(k==='theme'){S.theme=v;render();return;}
+  if(k==='guard'){S.guard=!S.guard;S.acked=false;render();return;}
+  reset();
+  if(k!=='idleGufo'&&k!=='kv'&&k!=='pool')S.gufo={pool:'1.5M',kv:'q8_0'};
+  if(k==='idlePooled'){S.serving='pooled';S.since='06:02';S.gufoInstalled=true;S.open='pooled';}
+  else if(k==='idleGufo'){S.serving='gufo';S.since='08:14';S.gufoInstalled=true;S.gufo={pool:'1.5M',kv:'q8_0'};S.open='gufo';
+    S.lastSmoke={eng:'gufo',ok:true,at:'08:15',checks:[['text','0.6 s','ok'],['tool call','1.1 s','ok'],['image','1.9 s','ok']]};}
+  else if(k==='run'||k==='fail'){S.serving='pooled';S.gufoInstalled=true;S.guard=false;S.failNext=k==='fail';S.open='gufo';startSwitch('gufo',false);return;}
+  else if(k==='noGufo'){S.serving='pooled';S.gufoInstalled=false;}
+  else if(k==='kv'){S.serving='gufo';S.since='08:14';S.gufoInstalled=true;S.gufo={pool:'1.5M',kv:'q8_0'};S.open='gufo';S.armed={kind:'gufo',field:'kv',next:{pool:'1.5M',kv:'f16'}};}
+  else if(k==='pool'){S.serving='gufo';S.since='08:14';S.gufoInstalled=true;S.gufo={pool:'1.5M',kv:'q8_0'};S.open='gufo';S.armed={kind:'gufo',field:'pool',next:{pool:'2M',kv:'q8_0'}};}
+  S.scn=k;render();
+}
+function renderSim(){
+  const b=(k,label,on,cls)=>`<button class="${cls||''}" aria-pressed="${!!on}" onclick="sim('${k}')">${label}</button>`;
+  document.getElementById('sim').innerHTML=`
+    <div class="srow"><span class="sl">Idle</span>${b('idlePooled','On Pooled',S.scn==='idlePooled')}${b('idleGufo','On Gufo',S.scn==='idleGufo')}${b('noGufo','Gufo not installed',S.scn==='noGufo')}</div>
+    <div class="srow"><span class="sl">Switch</span>${b('run','Pooled → Gufo',S.scn==='run')}${b('fail','Smoke fails → rollback',S.scn==='fail','warn')}</div>
+    <div class="srow"><span class="sl">Gufo</span>${b('kv','K/V q8_0 → f16',S.scn==='kv')}${b('pool','Pool 1.5M → 2M',S.scn==='pool')}</div>
+    <div class="srow"><span class="sl">Guard</span>${b('guard','Nightly window',S.guard,'warn')}</div>`;
+  document.getElementById('c-dark').setAttribute('aria-pressed',String(S.theme==='dark'));
+  document.getElementById('c-light').setAttribute('aria-pressed',String(S.theme==='light'));
+}
+function render(){
+  document.documentElement.dataset.theme=S.theme;
+  renderSim();banner();
+  const scr=document.getElementById('screen');const y=scr.scrollTop;scr.innerHTML=screen();scr.scrollTop=y;
+}
+S.scn='idlePooled';S.open='pooled';render();
+</script>
+</body>
+</html>

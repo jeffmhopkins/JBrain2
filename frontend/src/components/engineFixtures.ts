@@ -9,10 +9,11 @@ export function engineState(over: Partial<EngineState> = {}): EngineState {
     services: {
       standard: { service: "local-llm", state: "running" },
       "flash-next": { service: "flash-next", state: "exited" },
+      gufo: { service: "gufo", state: "missing" },
     },
     running: ["standard"],
     consistent: true,
-    installed: { standard: true, "flash-next": true },
+    installed: { standard: true, "flash-next": true, gufo: false },
     oneshot: null,
     perplexity_running: false,
     switching: false,

@@ -127,6 +127,7 @@ const LEVEL_RANK: Record<Level, number> = { off: 0, ok: 0, warn: 1, bad: 2 };
 const OPT_IN_SERVICES = new Set([
   "local-llm",
   "flash-next",
+  "gufo",
   "comfyui",
   "jcode",
   "sdr",
@@ -170,7 +171,7 @@ const SERVICE_GROUPS: { label: string; services: string[] }[] = [
   // Everything that runs a model on the box, opt-in ones included — they show as off.
   {
     label: "Models",
-    services: ["flash-next", "local-llm", "embed", "tts-stt", "rapidocr", "comfyui"],
+    services: ["flash-next", "gufo", "local-llm", "embed", "tts-stt", "rapidocr", "comfyui"],
   },
   // What the assistant reaches for mid-answer.
   {
@@ -207,6 +208,7 @@ const SERVICE_WHAT: Record<string, string> = {
   proxy: "front door",
   cloudflared: "remote-access tunnel",
   "flash-next": "chat engine",
+  gufo: "Gufo engine",
   "local-llm": "Standard engine",
   embed: "search embeddings",
   "tts-stt": "speech in and out",
@@ -1172,7 +1174,7 @@ type MemItem = { service: string; rss_bytes: number; command: string };
 
 const MEM_GROUPS: { services: string[]; cls: string }[] = [
   {
-    services: ["flash-next", "local-llm", "embed", "comfyui", "tts-stt", "rapidocr"],
+    services: ["flash-next", "gufo", "local-llm", "embed", "comfyui", "tts-stt", "rapidocr"],
     cls: "ai",
   },
   { services: ["jcode"], cls: "code" },
