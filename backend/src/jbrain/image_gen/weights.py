@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import os
 
-from jbrain.image_gen.catalog import ImageModel
+from jbrain.image_gen.catalog import ImageFile, ImageModel
 
 # Weights are GiB-scale; report in GiB to match the catalog's size_gb units.
 _BYTES_PER_GIB = 1024**3
@@ -37,13 +37,31 @@ def weights_size_gb(models_dir: str, model: ImageModel) -> float | None:
     return round(total / _BYTES_PER_GIB, 1) if found else None
 
 
+# The sync's per-folder record of the repo revision a pinned folder holds
+# (deploy/image-models-sync.sh writes it only once the folder is whole).
+REVISION_MARKER = ".revision"
+
+
+def _pin_current(models_dir: str, f: ImageFile) -> bool:
+    if f.revision is None:
+        return True
+    try:
+        with open(os.path.join(models_dir, f.dest_subdir, REVISION_MARKER)) as fh:
+            return fh.read().strip() == f"{f.hf_repo}@{f.revision}"
+    except OSError:
+        return False
+
+
 def is_provisioned(models_dir: str, model: ImageModel) -> bool:
     """Whether EVERY weight file `model` needs is on this box — the installed gate. Read from
     the disk rather than a list in `.env`, so a model the update's sync downloaded is usable
-    without a restart, and one it pruned stops being offered at once."""
+    without a restart, and one it pruned stops being offered at once. A pinned file counts only
+    under its folder's current revision marker, so a folder mid-way through a revision change
+    (old and new files mixed) is not rendered from."""
     if not models_dir:
         return False
     return all(
         os.path.isfile(os.path.join(models_dir, f.dest_subdir, os.path.basename(f.repo_path)))
+        and _pin_current(models_dir, f)
         for f in model.files
     )
