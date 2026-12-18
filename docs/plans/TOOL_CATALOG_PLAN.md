@@ -1,6 +1,6 @@
 # Tool Catalog — a scalable tool surface for a growing tool count
 
-> **Status:** In progress (W1, T0 and T1 shipped) · **Last verified:** 2026-12-17 ·
+> **Status:** In progress (W1, T0 and T1 shipped) · **Last verified:** 2026-12-18 ·
 > **Waves:** W0a◻️ W0b◻️ W1✅ W2◻️ W3◻️ · restart (§11): T0✅ T1✅ T2◻️ T3◻️ T4◻️
 > **Restarted 2026-12-17 (§11).** jerv now holds 66 tools, 172.7k characters of description and
 > schema (~43k tokens) on every step, against 44 and 111k in August. T0 shipped the measuring
@@ -369,12 +369,13 @@ that reference on demand, which is T3's `tool_guide`.
 T0's 131. 54 tools offered (was 65), 147.0k tool characters (was 171.0k), 50.4k mean prompt
 tokens (was 56.8k, −11%). No call failed or was cut off. Up: `bar_graph_in_hand` 0 → 1 (the
 first `canvas` pick), `research_writeup` 1 → 2, `game_loop` 1 → 4. Down: `comic_pages` 2 → 1
-and `song` 3 → 1, every miss a `generation_models` first call. Rerun ×10 each: `song` 7/10
-(T0 was 3/5), `comic_pages` 1/10 with the other nine all `generation_models`. That first call
-is what jerv's prompt asks for before it prompts a model, so the fixture now accepts it for
+and `song` 3 → 1, all but one miss (a `run_python` in `comic_pages`) a `generation_models` first
+call. Rerun ×10 each: `song` 7/10
+(T0 was 3/5), `comic_pages` 1/10 with the other nine all `generation_models`. jerv's prompt asks
+for that call before it researches how to prompt a model, so the fixture now accepts it for
 both cases, as the T0 notes proposed; with it accepted neither case is worse than T0, and the
-same run scores 140 / 155. The
-dated-series chart (`dated_trend_in_hand`) still goes to `run_python` 5/5: the `canvas` wording
+same run scores 140 / 155.
+The dated-series chart (`dated_trend_in_hand`) still goes to `run_python` 5/5: the `canvas` wording
 moved the bar chart once, not the line chart, so it is T2's to probe with a summary.
 
 ### T0 baseline (recorded 2026-12-17)
