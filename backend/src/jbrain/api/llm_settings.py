@@ -858,9 +858,12 @@ async def _engine_efforts_info(
     out: dict[str, EngineEffortOut] = {}
     for engine in engines.ENGINES:
         levels = engine_effort.levels_for(engine)
-        # An engine that cannot be switched to yet gets no card: its levels would set nothing
-        # the owner can see run.
-        if not levels or (engine not in engines.SELECTABLE and engine != active):
+        # An engine that cannot be switched to, or whose model is not installed, gets no card
+        # unless it serves: its levels would set nothing the owner can see run.
+        installed = any(
+            m.id in (settings.local_models or []) for m in local_catalog.engine_models(engine)
+        )
+        if not levels or (engine != active and (engine not in engines.SELECTABLE or not installed)):
             continue
         tiers = [
             EngineEffortTierOut(

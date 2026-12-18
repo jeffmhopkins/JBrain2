@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-17
+> **Status:** Living · **Last verified:** 2026-12-18 — Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -1393,10 +1393,9 @@ standard gateway, never beside it — both up at once would not fit in 128 GB
    container **created but stopped**. The standard gateway keeps serving. The update log
    says which engine it brought back (`[update] local engine: standard`).
 3. **Switching** is one owner action: `POST /api/settings/llm/engine {"engine": "flash-next"}`
-   (wave F3a). Since 2026-10-10 the PWA no longer switches engines — the owner settled on
-   Flash-Next, and **Ops → Engine** is a status page whose only actions go back to the chosen
-   engine (*Retry now*, *Start*); switching away is the debug console's `POST /llm/engine`.
-   It runs in the background for a few minutes — poll `GET /api/settings/llm/engine` — and
+   (wave F3a). Since 2026-12-18 the PWA switches engines again: **Ops → Engine** →
+   **Change** opens the engine sheet (Standard, Pooled or Gufo), and the debug console's
+   `POST /llm/engine` does the same. It runs in the background for a few minutes — poll `GET /api/settings/llm/engine` — and
    walks *draining* (local calls pause, in-flight ones get up to 60 s to finish) → *stopping*
    → *starting* → *loading* → *smoke* (a text reply, a tool call, an image read) → *done*. Any
    failure stops Flash-Next and puts Standard back (*rolled_back*, with the reason); the
@@ -1462,6 +1461,33 @@ selected but its weights or image are missing, or it fails to start, the box fal
 standard gateway and the log says so (`FALLBACK: Flash-Next stays SELECTED …`): the api then
 serves the standard models as usual, your selection is kept, and the next Ops → Update tries
 Flash-Next again.
+
+### Gufo — a third, switchable engine for Qwen4 (opt-in, PWA only)
+**Gufo** is a C++/HIP inference server for Strix Halo that serves the Qwen4 35B-A3B weights,
+with our patches for the shared 2M pool, a q8_0 K/V cache and the Q8_0 engram
+(`docs/plans/GUFO_ENGINE_PLAN.md`). It runs in its own container (`gufo`, image
+`jbrain2-gufo:local`) as an alternative to the other two engines, never beside either. Like
+Flash-Next, every step is in the PWA.
+
+1. **Install the weights.** Settings → LLM → **On-box models** → *Qwen4 35B-A3B · Q8 engram ·
+   vision + reasoning (Gufo engine)* → **Install**. It downloads only its own second shard and
+   projector and links the first shard and the engram from the Pooled engine's
+   `qwen4-35b-a3b-q8e`, which it installs first when it is missing and keeps installed while
+   the Gufo entry is.
+2. **Ops → Update.** The update builds the Gufo image only when the entry is installed and
+   leaves its container created but stopped.
+3. **Switching.** Ops → Engine → **Change** opens the engine sheet; pick Gufo, its pool and its
+   K/V cache (q8_0 by default, f16 costs more memory), then confirm. The switch walks the
+   same stages as the others (draining, stopping, starting, loading, smoke) and rolls back to
+   the previous engine on any failure. A cold Gufo load waits up to 30 minutes on its `/ready`
+   before the smoke test counts it as failed.
+4. **Backing out:** switch to another engine, then **Uninstall** the entry. The next Ops →
+   Update removes its container, image and `gufo_cache` volume. The linked base stays.
+
+Gufo takes no slot pins: its own sessions and RAM prompt cache (capped at 16 GiB) replace the
+slot keeper and the disk prefix store, which stand down on it (`docs/reference/PROMPT_CACHE.md`).
+Its disk prompt cache stays off for now. The engine sheet prices each pool size and K/V type
+before you confirm, so a choice that will not fit is visible ahead of the switch.
 
 ## Phase 8 — Confirm it's really local
 - Add a note with a photo → it should OCR locally; watch `jbrain logs local-llm`.

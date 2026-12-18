@@ -32,10 +32,10 @@ GUFO: Engine = "gufo"
 ENGINES: tuple[Engine, ...] = (STANDARD, FLASH_NEXT, GUFO)
 DEFAULT_ENGINE: Engine = STANDARD
 
-# The engines a switch may start. Gufo stays out until the rest of its wave lands (its compose
-# service, the slot-work gates and the weights sync, GUFO_ENGINE_PLAN G2): until then a switch
-# onto it could only drain the box, fail its smoke test and roll back.
-SELECTABLE: frozenset[Engine] = frozenset({STANDARD, FLASH_NEXT})
+# The engines a switch may start. A new engine stays out until its compose service, slot gates
+# and weights sync have landed: before then a switch onto it could only drain the box, fail its
+# smoke test and roll back. Gufo joined once GUFO_ENGINE_PLAN G2 landed.
+SELECTABLE: frozenset[Engine] = frozenset(ENGINES)
 
 # Compose service per engine. Each carries the `local-llm` network alias so a client never
 # needs to know which is up; the service NAME is what start/stop/logs address.
