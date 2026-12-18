@@ -85,8 +85,39 @@ RUN set -eux; \
     mkdir -p /out/nix/store /out/opt; \
     cp -a $(nix-store -qR /gufo) /out/nix/store/; \
     ln -s "$(readlink -f /gufo)" /out/opt/gufo; \
+    # G1's on-box exit compares the library the running process maps against this one.
+    printf '%s\n' "${rocr}" > /out/opt/gufo-rocr.txt; \
     git -C /src/gufo log -1 --format='%H %s' > /out/opt/gufo-source.txt; \
     git -C /src/gufo rev-parse HEAD~1 >> /out/opt/gufo-source.txt
+
+# Gufo's own qwen4exp tests, GPU kernels included, against our patches: G1's on-box exit runs
+# them (`--target gputests`, compose service `gufo-gputests`), because the q8_0 kernels and the
+# pooled-key changes are HIP code the HIP-free tests above cannot reach. Upstream's checked
+# configuration (assertions on) with those tests bundled, packed by upstream's own relocatable
+# packer so the image needs no Nix store. Never built by an update.
+FROM build AS gputests-build
+RUN set -eux; \
+    nix build --impure -L -f /jbrain/nix/gputests.nix --argstr src /src/gufo --out-link /checked; \
+    py="$(nix eval --impure --raw --expr \
+        "(builtins.getFlake \"git+file:///src/gufo\").inputs.nixpkgs.legacyPackages.x86_64-linux.python3.outPath")"; \
+    nix build --impure --no-link --expr \
+        "(builtins.getFlake \"git+file:///src/gufo\").inputs.nixpkgs.legacyPackages.x86_64-linux.python3"; \
+    # The packer puts the relocated libraries in `runtime/` beside its output, and the test
+    # launchers find them by relative path, so the two stay together.
+    "$py/bin/python3" /src/gufo/tools/ci/linux_artifact.py pack --package /checked \
+        --revision "$(git -C /src/gufo rev-parse HEAD)" --output /out/bundle/checked; \
+    cp /src/gufo/tools/ci/ctest_bundle.py /out/bundle/ctest_bundle.py
+
+FROM ${GUFO_RUNTIME_IMAGE} AS gputests
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates python3; \
+    rm -rf /var/lib/apt/lists/*; \
+    useradd --uid 10001 --create-home --home-dir /home/gufo --shell /usr/sbin/nologin gufo
+COPY --from=gputests-build /out/bundle /opt/gufo-bundle
+USER gufo
+CMD ["python3", "/opt/gufo-bundle/ctest_bundle.py", "run", "--bundle", \
+     "/opt/gufo-bundle/checked", "--label", "qwen4exp", "--output", "/tmp/gufo-gputests"]
 
 FROM ${GUFO_RUNTIME_IMAGE}
 RUN set -eux; \

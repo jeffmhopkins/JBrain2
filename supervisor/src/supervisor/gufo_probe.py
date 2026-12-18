@@ -17,13 +17,16 @@ Stdlib only: the image has no reason to carry an HTTP client for a one-shot."""
 
 from __future__ import annotations
 
+import base64
 import json
+import os
 import struct
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+import zlib
 from collections.abc import Callable
 from typing import IO, Any, cast
 
@@ -175,18 +178,26 @@ def post(
 
 
 def wait_ready(base: str, timeout_s: float = READY_TIMEOUT_S) -> float | None:
-    """Seconds until `/ready` answered 200, or None. `/health` only says the process is
-    alive, which is why the gateway will read `/ready` on this engine."""
+    """Seconds until the server answered ready, or None (see `_ready`)."""
     start = time.monotonic()
     while time.monotonic() - start < timeout_s:
         try:
-            status, _ = get(base, "/ready", timeout=10)
-            if status == 200:
+            if _ready(base):
                 return time.monotonic() - start
         except OSError:
             pass
         time.sleep(5)
     return None
+
+
+def _ready(base: str) -> bool:
+    """`/ready`, since Gufo's `/health` only says the process is alive (which is why
+    the gateway will read `/ready` on this engine). llama.cpp, measured beside Gufo in
+    G1, has no `/ready`: its `/health` answers 200 only once the model is loaded."""
+    status = get(base, "/ready", timeout=5)[0]
+    if status == 404:
+        status = get(base, "/health", timeout=5)[0]
+    return status == 200
 
 
 def chat(messages: list[dict[str, Any]], **fields: Any) -> dict[str, Any]:
@@ -585,6 +596,302 @@ def serve_report(base: str) -> int:
     return 4 if failed else 0
 
 
+# --- G1: the patched build against the stock one, and q8_0 against F16 ----------------
+
+_FACTS = (
+    "The lighthouse keeper on the north cape is named Orrin Vale.",
+    "The evening ferry across the bay is called the Saltwren.",
+    "The harbor bell was cast in the year 1887.",
+)
+_LONG_QUESTION = (
+    "Above are three facts: one about a lighthouse keeper, one about a ferry and one "
+    "about a "
+    "bell. List them, one line each."
+)
+_RESTORE_QUESTION = (
+    "In the text above, what is the evening ferry called? Answer in one line."
+)
+_IMAGE_QUESTION = (
+    "The image is split into four quadrants. Name the colour of each: top-left, "
+    "top-right, "
+    "bottom-left, bottom-right."
+)
+_GREEDY = {
+    "temperature": 0,
+    "seed": 1,
+    "max_tokens": 128,
+    "chat_template_kwargs": {"enable_thinking": False},
+}
+
+
+def _document(n_sentences: int = 1400) -> str:
+    """About 20k tokens: past several pooled-key blocks, with three facts spread through
+    it, so the answer depends on attention across the whole window."""
+    sentences = filler(n_sentences, seed=777)
+    for i, fact in enumerate(_FACTS):
+        sentences.insert((i + 1) * n_sentences // 4, fact)
+    return " ".join(sentences)
+
+
+def quadrant_png(size: int = 64) -> bytes:
+    """A PNG of four solid quadrants (red, green, blue, yellow), stdlib only."""
+    colours = ((220, 30, 30), (30, 160, 60), (30, 60, 220), (230, 200, 30))
+    rows = bytearray()
+    half = size // 2
+    for y in range(size):
+        rows.append(0)
+        for x in range(size):
+            rows.extend(colours[(y >= half) * 2 + (x >= half)])
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    header = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(bytes(rows)))
+        + chunk(b"IEND", b"")
+    )
+
+
+def _image_message() -> list[dict[str, Any]]:
+    url = "data:image/png;base64," + base64.b64encode(quadrant_png()).decode()
+    return [
+        {
+            "role": "user",
+            "content": [
+                {"type": "image_url", "image_url": {"url": url}},
+                {"type": "text", "text": _IMAGE_QUESTION},
+            ],
+        }
+    ]
+
+
+def _greedy_one(base: str, messages: list[dict[str, Any]]) -> dict[str, Any]:
+    status, body = post(
+        base, "/v1/chat/completions", chat(messages, **_GREEDY), timeout=LONG_TIMEOUT_S
+    )
+    text = _content(body)
+    tokens: list[Any] = []
+    if status == 200 and text:
+        got, toks = post(base, "/tokenize", {"content": text})
+        if got == 200 and isinstance(toks, dict):
+            tokens = list(cast(list[Any], toks.get("tokens", [])))
+    return {
+        "status": status,
+        "text": text,
+        "tokens": tokens,
+        "error": None if status == 200 else body,
+    }
+
+
+def greedy_report(base: str, image: bool) -> dict[str, Any]:
+    """Greedy answers, in a fixed order both builds see alike: a long prompt, a short
+    one in between, then the long document again with a new question, which resumes
+    from the cached document (a restore on both builds, never restored against cold)."""
+    doc = _document()
+    out: dict[str, Any] = {}
+    out["long"] = _greedy_one(base, _user(doc + "\n\n" + _LONG_QUESTION))
+    out["code"] = _greedy_one(base, _user(_CODE_PROMPT))
+    out["restore"] = _greedy_one(base, _user(doc + "\n\n" + _RESTORE_QUESTION))
+    if image:
+        out["image"] = _greedy_one(base, _image_message())
+    return out
+
+
+def _last_result(path: str, prefix: str) -> dict[str, Any] | None:
+    found: dict[str, Any] | None = None
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            at = line.find(f"{TAG} RESULT {prefix}")
+            if at < 0:
+                continue
+            _, _, rest = line[at:].partition(f"RESULT {prefix}")
+            _, _, payload = rest.partition(" ")
+            try:
+                value = json.loads(payload)
+            except ValueError:
+                continue
+            if isinstance(value, dict):
+                found = cast(dict[str, Any], value)
+    return found
+
+
+def _answers(run: dict[str, Any] | None) -> dict[str, dict[str, Any]] | None:
+    """The per-prompt answers of a greedy run, or None for a run that errored before
+    answering (its result is `{"error": …}`, not prompts)."""
+    if not run or "error" in run:
+        return None
+    if not all(isinstance(v, dict) for v in run.values()):
+        return None
+    return cast(dict[str, dict[str, Any]], run)
+
+
+def compare_report(path_a: str, path_b: str) -> dict[str, Any]:
+    """Token agreement of two greedy runs, prompt by prompt: identical text, the tokens
+    they share before the first difference, and that share of the longer answer."""
+    a = _answers(_last_result(path_a, "greedy_"))
+    b = _answers(_last_result(path_b, "greedy_"))
+    if a is None or b is None:
+        missing = [p for p, v in ((path_a, a), (path_b, b)) if v is None]
+        return {"error": f"no greedy answers in {', '.join(missing)}"}
+    prompts: dict[str, Any] = {}
+    for name in sorted(set(a) & set(b)):
+        ra, rb = a[name], b[name]
+        if ra.get("status") != 200 or rb.get("status") != 200:
+            prompts[name] = {
+                "error": "a request failed",
+                "status": [ra.get("status"), rb.get("status")],
+            }
+            continue
+        ta, tb = list(ra.get("tokens") or []), list(rb.get("tokens") or [])
+        shared = 0
+        for x, y in zip(ta, tb, strict=False):
+            if x != y:
+                break
+            shared += 1
+        longest = max(len(ta), len(tb), 1)
+        prompts[name] = {
+            "identical": ra.get("text") == rb.get("text"),
+            "shared_tokens": shared,
+            "of": longest,
+            "share": round(shared / longest, 4),
+        }
+    scored = [p for p in prompts.values() if "share" in p]
+    return {
+        "prompts": prompts,
+        "identical": sum(1 for p in scored if p["identical"]),
+        "of": len(prompts),
+        "mean_share": round(sum(p["share"] for p in scored) / len(scored), 4)
+        if scored
+        else None,
+    }
+
+
+def verdict_report(folder: str) -> dict[str, Any]:
+    """P4's judged exit (GUFO_ENGINE_PLAN G1) from this run's own results: q8_0 agrees
+    with F16 at least as well as llama.cpp's q8_0 does with its F16, over the prompts
+    both measured, and q8_0's prefill and decode at 32k are within 10% of F16's. Reads
+    the run's `greedy-<tag>.log` files and `bench.log` in `folder`."""
+
+    def log(name: str) -> str:
+        return os.path.join(folder, name)
+
+    out: dict[str, Any] = {}
+    ok = True
+    gufo = _compare_files(log("greedy-patched-f16.log"), log("greedy-patched-q8.log"))
+    llama = _compare_files(log("greedy-llama-f16.log"), log("greedy-llama-q8_0.log"))
+    if "error" in gufo or "error" in llama:
+        out["agreement"] = {"error": gufo.get("error") or llama.get("error")}
+        ok = False
+    else:
+        common = sorted(set(gufo["prompts"]) & set(llama["prompts"]))
+
+        def share(rep: dict[str, Any]) -> float | None:
+            got = [rep["prompts"][n].get("share") for n in common]
+            vals = [g for g in got if isinstance(g, float | int)]
+            if not common or len(vals) != len(common):
+                return None
+            return round(sum(vals) / len(vals), 4)
+
+        g, ll = share(gufo), share(llama)
+        agree = g is not None and ll is not None and g >= ll
+        out["agreement"] = {
+            "prompts": common,
+            "gufo_q8": g,
+            "llama_q8": ll,
+            "ok": agree,
+        }
+        ok = ok and agree
+    speed: dict[str, Any] = {}
+    try:
+        f16 = _last_result(log("bench.log"), "bench_f16")
+        q8 = _last_result(log("bench.log"), "bench_q8_0")
+    except OSError:
+        f16 = q8 = None
+    for key in ("pp_32k", "tg_32k"):
+        a = (f16 or {}).get(key)
+        b = (q8 or {}).get(key)
+        if isinstance(a, float | int) and isinstance(b, float | int) and a > 0:
+            speed[key] = {"f16": a, "q8_0": b, "ratio": round(b / a, 4)}
+        else:
+            speed[key] = {"error": "not measured"}
+    speed_ok = all("ratio" in v and v["ratio"] >= 0.9 for v in speed.values())
+    out["speed"] = {**speed, "ok": speed_ok}
+    out["ok"] = ok and speed_ok
+    return out
+
+
+def _compare_files(path_a: str, path_b: str) -> dict[str, Any]:
+    try:
+        return compare_report(path_a, path_b)
+    except OSError as exc:
+        return {"error": str(exc)}
+
+
+def full_report(base: str, tag: str, targets: list[int]) -> int:
+    """The 2M x 14 x 1M load: that it serves a request, its pool, then needles."""
+    ready_s = wait_ready(base)
+    if ready_s is None:
+        emit(f"full_{tag}", {"loaded": False})
+        return 3
+    failed = 0
+    got: dict[str, Any] = {}
+
+    def smoke() -> object:
+        got["decode"] = _one_decode(base, _OURS)
+        return {"loaded": True, "decode": got["decode"], "metrics": _metrics(base)}
+
+    ok = _section(f"full_{tag}", smoke)
+    failed += not ok or got["decode"].get("status") != 200
+    limit = _long_limit(base)
+    for target in targets:
+        n = min(target, limit)
+
+        def needle(n: int = n) -> object:
+            got["needle"] = long_report(base, n, 0.4)
+            return got["needle"]
+
+        got.pop("needle", None)
+        ok = _section(f"needle_{tag}_{target // 1024}k", needle)
+        # A needle that answers but is not found is a failed check, not a pass.
+        failed += not ok or not got["needle"].get("found")
+    return 4 if failed else 0
+
+
+def pool_image_report(
+    base: str, conversations: int = 4, tokens: int = 66_000
+) -> dict[str, Any]:
+    """An image against a pool already full of idle cached conversations: P2 charges
+    images to the pool, and a short pool must reclaim idle state before it refuses.
+    Four of 66k overrun the 262,144-token pool the serve is given (`gufo-probe-g1.sh`),
+    so the last fill already had to reclaim and the image finds no free room: it can
+    only be served by reclaiming idle state. The pool's metrics are kept from before
+    and after the image, to read the reclaim."""
+    filled: list[int] = []
+    for i in range(conversations):
+        text = f"Conversation {i}. " + build_haystack(base, tokens, 0.5)
+        status, _ = post(
+            base,
+            "/v1/chat/completions",
+            chat(_user(text + "\n\nReply with one word."), max_tokens=4, temperature=0),
+            timeout=LONG_TIMEOUT_S,
+        )
+        filled.append(status)
+    before = _metrics(base)
+    image = _greedy_one(base, _image_message())
+    return {
+        "filled": filled,
+        "image_status": image["status"],
+        "image_text": image["text"][:200],
+        "error": image["error"],
+        "metrics_before": before,
+        "metrics": _metrics(base),
+    }
+
+
 def main(argv: list[str]) -> int:
     if len(argv) == 3 and argv[0] == "header":
         try:
@@ -595,13 +902,49 @@ def main(argv: list[str]) -> int:
         return 0
     if len(argv) == 2 and argv[0] == "ready":
         try:
-            return 0 if get(argv[1].rstrip("/"), "/ready", timeout=5)[0] == 200 else 1
+            return 0 if _ready(argv[1].rstrip("/")) else 1
         except OSError:
             return 1
     if len(argv) == 2 and argv[0] == "serve":
         return serve_report(argv[1].rstrip("/"))
+    if len(argv) in (3, 4) and argv[0] == "greedy" and argv[3:] in ([], ["--image"]):
+        base, tag = argv[1].rstrip("/"), argv[2]
+        if wait_ready(base, timeout_s=600) is None:
+            emit(f"greedy_{tag}", {"error": "not ready"})
+            return 3
+        ok = _section(
+            f"greedy_{tag}", lambda: greedy_report(base, argv[3:] == ["--image"])
+        )
+        return 0 if ok else 4
+    if len(argv) == 4 and argv[0] == "compare":
+        got = _compare_files(argv[1], argv[2])
+        emit(argv[3], got)
+        same = "error" not in got and got["of"] > 0 and got["identical"] == got["of"]
+        return 0 if same else 1
+    if len(argv) == 4 and argv[0] == "full":
+        targets = [int(t) for t in argv[3].split(",") if t.strip()]
+        return full_report(argv[1].rstrip("/"), argv[2], targets)
+    if len(argv) == 2 and argv[0] == "poolimage":
+        base = argv[1].rstrip("/")
+        pool: dict[str, Any] = {}
+
+        def run() -> object:
+            pool.update(pool_image_report(base))
+            return pool
+
+        ok = _section("pool_image", run)
+        served = pool.get("image_status") == 200 and all(
+            s == 200 for s in pool.get("filled", [None])
+        )
+        return 0 if ok and served else 4
+    if len(argv) == 2 and argv[0] == "verdict":
+        got = verdict_report(argv[1].rstrip("/"))
+        emit("p4_verdict", got)
+        return 0 if got.get("ok") else 1
     print(
-        "usage: gufo_probe header <shard1> <engram> | ready <url> | serve <url>",
+        "usage: gufo_probe header <shard1> <engram> | ready <url> | serve <url>"
+        " | greedy <url> <tag> [--image] | compare <a> <b> <name>"
+        " | full <url> <tag> <targets> | poolimage <url> | verdict <folder>",
         file=sys.stderr,
     )
     return 64

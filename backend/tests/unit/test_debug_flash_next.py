@@ -930,7 +930,14 @@ def test_gufo_probe_unloads_then_starts_the_fixed_job(box: tuple[TestClient, str
 
 
 @pytest.mark.parametrize(
-    "body", [{"args": ["--sessions", "99"]}, {"image": "x"}, {"keep_scratch": "maybe"}]
+    "body",
+    [
+        {"args": ["--sessions", "99"]},
+        {"image": "x"},
+        {"keep_scratch": "maybe"},
+        {"stage": "g2"},
+        {"stage": "g1; rm -rf /"},
+    ],
 )
 def test_gufo_probe_takes_no_free_form_input(box: tuple[TestClient, str, Any], body: dict) -> None:
     client, key, state = box
@@ -951,7 +958,21 @@ def test_gufo_probe_checks_for_a_oneshot_before_unloading(
     assert state.supervisor_client.gufo_posts == []
 
 
-@pytest.mark.parametrize(("answer", "words"), [(404, "Ops → Update"), (409, "one-shot")])
+def test_gufo_probe_g1_names_its_stage(box: tuple[TestClient, str, Any]) -> None:
+    client, key, state = box
+    resp = client.post("/api/debug/llm/gufo-probe", json={"stage": "g1"}, headers=_auth(key))
+    assert resp.status_code == 202, resp.text
+    # A g0 run sends no stage, so it still reaches a supervisor older than the field.
+    client.post("/api/debug/llm/gufo-probe", json={}, headers=_auth(key))
+    assert state.supervisor_client.gufo_posts == [
+        {"keep_scratch": False, "stage": "g1"},
+        {"keep_scratch": False},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("answer", "words"), [(404, "Ops → Update"), (409, "one-shot"), (422, "Ops → Update")]
+)
 def test_gufo_probe_maps_supervisor_refusals(
     box: tuple[TestClient, str, Any], answer: int, words: str
 ) -> None:

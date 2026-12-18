@@ -9,11 +9,15 @@
 # are fetched at the pinned revision and removed afterwards unless $1 is 1.
 #
 # Every finding is a `[gufo-probe] RESULT <name> <json>` line; the debug route parses them.
+# Stage g1 (G1's on-box exit) shares the scratch set-up below and then runs
+# deploy/gufo-probe-g1.sh against our patched image instead of the stock measurements.
 #
-#   sh src/deploy/gufo-probe-inner.sh <keep scratch: 0|1>
+#   sh src/deploy/gufo-probe-inner.sh <keep scratch: 0|1> [stage: g0|g1]
 set -u
 
 KEEP="${1:-0}"
+STAGE="${2:-g0}"
+case "$STAGE" in g0|g1) ;; *) echo "[gufo-probe] unknown stage" >&2; exit 64 ;; esac
 log() { echo "[gufo-probe] $*"; }
 result() { echo "[gufo-probe] RESULT $1 $2"; }
 
@@ -38,6 +42,10 @@ SERVE=jbrain-gufo-probe-serve
 RUN=jbrain-gufo-probe-run
 DL=jbrain-gufo-probe-download
 CLIENT=jbrain-gufo-probe-client
+LLAMA=jbrain-gufo-probe-llama
+GPUTESTS=jbrain-gufo-probe-gputests
+# G1's weight-digest cache, so a second start of the patched image can skip the full hash.
+CACHE_VOLUME="${COMPOSE_PROJECT_NAME:-jbrain}_gufo_probe_cache"
 URL="http://$SERVE:8080"
 CONTEXT=1048576
 # A 1M-token prompt is about 4-5 MB of text; Gufo's default body cap is far smaller.
@@ -68,7 +76,8 @@ gpu_mem() {
 }
 
 cleanup() {
-  docker rm -f "$SERVE" "$RUN" "$DL" "$CLIENT" >/dev/null 2>&1 || true
+  docker rm -f "$SERVE" "$RUN" "$DL" "$CLIENT" "$LLAMA" "$GPUTESTS" >/dev/null 2>&1 || true
+  docker volume rm "$CACHE_VOLUME" >/dev/null 2>&1 || true
   if [ "$KEEP" = 1 ]; then
     log "keeping $SCRATCH for a rerun"
   else
@@ -77,7 +86,7 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
-docker rm -f "$SERVE" "$RUN" "$DL" "$CLIENT" >/dev/null 2>&1 || true
+docker rm -f "$SERVE" "$RUN" "$DL" "$CLIENT" "$LLAMA" "$GPUTESTS" >/dev/null 2>&1 || true
 
 if [ ! -f "$MODELS/$Q8E/$QUANT/$S1" ]; then
   log "$Q8E is not installed; install it from the PWA first"
@@ -129,6 +138,11 @@ if [ -z "$native" ] || [ "$native" -lt "$CONTEXT" ]; then
   YARN="--enable-yarn"
 fi
 log "native context ${native:-unknown}; serving $CONTEXT ${YARN:-without YaRN}"
+
+if [ "$STAGE" = g1 ]; then
+  . "$(dirname "$0")/gufo-probe-g1.sh"
+  exit "$g1_rc"
+fi
 
 log "gufo diagnose"
 { gufo gufo diagnose --json || log "diagnose exited $?"; } 2>&1 | quote

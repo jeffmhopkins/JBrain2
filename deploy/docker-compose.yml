@@ -787,6 +787,88 @@ services:
       - ./local-models:/models:ro
     networks: [gufo_probe]
 
+  # G1's on-box exit (the probe's stage g1): OUR patched image (`gufo`'s, built from this
+  # checkout) served by the same one-shot beside the stock one above, with the same lockdown,
+  # its own uid 10001, and a probe-only weight-digest cache volume (removed after the run) so
+  # a second start shows the full hash skipped.
+  gufo-probe-patched:
+    logging: *logbound
+    profiles: [gufo-probe]
+    image: jbrain2-gufo:local
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    security_opt:
+      - seccomp=unconfined
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g
+      - /home/gufo:size=256m,uid=10001,gid=10001,mode=0700
+    group_add:
+      - "${VIDEO_GID:-video}"
+      - "${RENDER_GID:-render}"
+    ulimits:
+      memlock: -1
+    volumes:
+      - ./local-models:/models:ro
+      - gufo_probe_cache:/home/gufo/.cache
+    networks: [gufo_probe]
+
+  # Gufo's own qwen4exp GPU tests built against our patches (deploy/Dockerfile.gufo
+  # `--target gputests`), run once by G1's probe. No weights, no network peers.
+  gufo-gputests:
+    logging: *logbound
+    profiles: [gufo-probe]
+    image: jbrain2-gufo-gputests:local
+    build:
+      context: ./src
+      dockerfile: deploy/Dockerfile.gufo
+      target: gputests
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    security_opt:
+      - seccomp=unconfined
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:size=4g
+      - /home/gufo:size=256m,uid=10001,gid=10001,mode=0700
+    group_add:
+      - "${VIDEO_GID:-video}"
+      - "${RENDER_GID:-render}"
+    ulimits:
+      memlock: -1
+    network_mode: none
+
+  # llama.cpp from the flash-next image, run once by G1's probe so llama.cpp's own q8_0-vs-F16
+  # agreement can be set beside Gufo's. Only on the probe's internal network (not `internal`,
+  # which has a route out), locked down like the services above, the weights read-only and no
+  # `.kvslots`. Never built here: the probe skips it when the flash-next image is absent.
+  gufo-probe-llama:
+    logging: *logbound
+    profiles: [gufo-probe]
+    image: jbrain2-flash-next:local
+    pull_policy: never
+    devices:
+      - /dev/dri:/dev/dri
+    security_opt:
+      - seccomp=unconfined
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g
+    group_add:
+      - "${VIDEO_GID:-video}"
+      - "${RENDER_GID:-render}"
+    volumes:
+      - ./local-models:/models:ro
+    networks: [gufo_probe]
+
   # The probe's HTTP side (supervisor/src/supervisor/gufo_probe.py), from the supervisor's own
   # image so the probe pulls nothing more: header reads of the weights, then the request
   # checks against the server above.
@@ -1673,8 +1755,8 @@ networks:
   # `jcode` network is left as an orphan on boxes that had it; nothing joins it.
   jcode_fenced:
     internal: true
-  # EGRESS-FREE by declaration: only the Gufo probe's server and its client join it
-  # (GUFO_ENGINE_PLAN G0).
+  # EGRESS-FREE by declaration: only the Gufo probe's servers (stock, patched, and G1's
+  # llama.cpp) and its client join it (GUFO_ENGINE_PLAN G0, G1).
   gufo_probe:
     internal: true
   # Isolates the job launcher: only `jlaunch` + `api` join it, so a job's arbitrary code
@@ -1744,6 +1826,8 @@ volumes:
   blobs:
   # Gufo's weight-digest cache (the gufo service). Rebuilt on demand, so not backed up.
   gufo_cache:
+  # G1's probe-only digest cache (gufo-probe-patched); the probe removes it when it ends.
+  gufo_probe_cache:
   # videorender's frame and project scratch. Holds nothing between jobs (server.py wipes it
   # at boot and after every job), so it is not backed up.
   videorender_scratch:
