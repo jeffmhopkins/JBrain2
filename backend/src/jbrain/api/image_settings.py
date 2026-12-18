@@ -114,9 +114,7 @@ async def _snapshot(settings: Settings, gateway: ComfyUiGatewayClient | None) ->
     return ImageSettingsOut(
         enabled=_enabled(settings),
         reachable=bool(status and status.reachable),
-        # A probe-only model is not offered until measured: listed, it would read as missing
-        # and keep the recommended set's Download row up on every box.
-        models=[_model_info(settings, m) for m in catalog.CATALOG if not m.probe_only],
+        models=[_model_info(settings, m) for m in catalog.CATALOG],
         memory=memory,
     )
 
@@ -236,12 +234,22 @@ async def set_keep_warm(request: Request, principal: OwnerDep, body: KeepWarmIn)
     return KeepWarmOut(seconds=body.seconds)
 
 
-async def start_provision(request: Request, settings: Settings) -> dict[str, object]:
-    """Start the image-provision one-shot. 409 when image hosting is off (there is no
-    service to provision) or another one-shot (an update, an LLM download) is running."""
+async def start_provision(
+    request: Request,
+    settings: Settings,
+    ids: list[str] | None = None,
+    *,
+    remove: bool = False,
+) -> dict[str, object]:
+    """Start the image-provision one-shot: the recommended set and ComfyUI up, or, with `ids`,
+    just those opt-in models installed (or removed). 409 when image hosting is off (there is
+    no service to provision) or another one-shot (an update, an LLM download) is running."""
     if not _enabled(settings):
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
-    resp = await _supervisor(request).post("/image-provision", headers=_sup_headers(settings))
+    body = {"ids": ids, "remove": remove} if ids else None
+    resp = await _supervisor(request).post(
+        "/image-provision", json=body, headers=_sup_headers(settings)
+    )
     if resp.status_code == 409:
         # The supervisor says which: an update or download, an engine switch, a cleanup.
         try:
@@ -276,6 +284,46 @@ async def provision_image_model(request: Request, settings: SettingsDep) -> dict
 async def image_provision_status(request: Request, settings: SettingsDep) -> dict[str, object]:
     """The download's state (none / running / exited) and its log tail."""
     return await provision_status(request, settings)
+
+
+def opt_in_model(model_id: str) -> catalog.ImageModel:
+    """The catalog's opt-in model by id, or the refusal: 404 unknown, 409 a recommended one,
+    which the whole-set Download installs and Update keeps (removed, it would come back)."""
+    model = catalog.get(model_id)
+    if model is None:
+        raise HTTPException(status_code=404, detail=f"no image model {model_id!r}")
+    if model.recommended:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{model.label} is part of the standard set: use Download image model",
+        )
+    return model
+
+
+async def change_opt_in_model(
+    request: Request, settings: Settings, model_id: str, *, remove: bool
+) -> dict[str, object]:
+    """Download or remove one opt-in model through the image-provision one-shot. Its status
+    names the run (`target`), so the model's row follows only its own."""
+    model = opt_in_model(model_id)
+    return await start_provision(request, settings, [model.id], remove=remove)
+
+
+@router.post("/models/{model_id}/download", status_code=202)
+async def download_image_model(
+    model_id: str, request: Request, settings: SettingsDep
+) -> dict[str, object]:
+    """Download one opt-in model (YuE2), which the recommended-set Download and Update never
+    fetch unasked. Poll `GET /provision/status`."""
+    return await change_opt_in_model(request, settings, model_id, remove=False)
+
+
+@router.post("/models/{model_id}/remove", status_code=202)
+async def remove_image_model(
+    model_id: str, request: Request, settings: SettingsDep
+) -> dict[str, object]:
+    """Delete one opt-in model's files. Poll `GET /provision/status`."""
+    return await change_opt_in_model(request, settings, model_id, remove=True)
 
 
 @router.post("/service/start", status_code=202)

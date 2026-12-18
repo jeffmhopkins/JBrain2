@@ -18,6 +18,7 @@ import pytest
 from supervisor.gateway import (
     _ONESHOT_MAX_RUNTIME_S,
     ONESHOT_LABEL,
+    TARGET_LABEL,
     ComposeDockerGateway,
     UpdateInProgressError,
 )
@@ -113,3 +114,23 @@ def test_unparseable_name_is_never_reaped() -> None:
         gw.start_provision()
     assert not stuck.removed
     assert client.containers.run_kwargs == []
+
+
+def test_an_image_provision_run_carries_its_target_to_its_status() -> None:
+    """An opt-in model's Settings row tells its own run from the whole-set download by
+    this label, so a failed whole-set run never offers that row a Retry remove."""
+    gw, client = _gateway([])
+    gw.start_image_provision(["yue2-3b"], remove=True)
+    labels = client.containers.run_kwargs[0]["labels"]
+    assert labels == {ONESHOT_LABEL: "image-provision", TARGET_LABEL: "remove yue2-3b"}
+
+    started = client.containers._items[0]
+    started.attrs = {
+        "State": {"Running": False, "ExitCode": 1},
+        "Config": {"Labels": labels},
+        "Created": "2026-12-18T00:00:00Z",
+    }
+    started.logs = lambda tail: b"[image-models] removed"  # type: ignore[attr-defined]
+    status = gw.oneshot_status("image-provision", 10)
+    assert (status.state, status.exit_code) == ("exited", 1)
+    assert status.target == "remove yue2-3b"

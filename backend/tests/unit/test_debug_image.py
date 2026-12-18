@@ -6,6 +6,7 @@ nothing, and reports what the render cost."""
 from __future__ import annotations
 
 import base64
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -219,6 +220,32 @@ async def test_provision_from_a_token_proxies_the_oneshot() -> None:
     assert out == {"oneshot": "jbrain-image-provision-1"}
     await debug_image.image_provision_state(request, SETTINGS, PRINCIPAL)  # type: ignore[arg-type]
     assert seen == ["/image-provision", "/image-provision/status"]
+
+
+async def test_an_opt_in_model_downloads_from_a_token() -> None:
+    """Y1 runs on the box through the debug API, so YuE2 installs from a token too."""
+    seen: list[tuple[str, object]] = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        seen.append((req.url.path, json.loads(req.content)))
+        return httpx.Response(202, json={"oneshot": "jbrain-image-provision-1"})
+
+    supervisor = httpx.AsyncClient(
+        base_url="http://supervisor:9000", transport=httpx.MockTransport(handle)
+    )
+    request: Any = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(supervisor_client=supervisor, image_render=None)),
+        state=SimpleNamespace(),
+    )
+    out = await debug_image.image_model_change(
+        "yue2-3b",
+        "download",
+        request,
+        SETTINGS,  # type: ignore[arg-type]
+        PRINCIPAL,
+    )
+    assert out == {"oneshot": "jbrain-image-provision-1"}
+    assert seen == [("/image-provision", {"ids": ["yue2-3b"], "remove": False})]
 
 
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 32).decode()

@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from jbrain.api.deps import DebugDep, SettingsDep
 from jbrain.api.image_settings import (
     COMFYUI_SERVICE,
+    change_opt_in_model,
     provision_status,
     start_provision,
     toggle_service,
@@ -143,6 +144,20 @@ async def image_provision(
     token. Poll `GET /provision/status`; the first download is ~16 GB."""
     request.state.debug_detail = "image provision"
     return await start_provision(request, settings)
+
+
+@router.post("/models/{model_id}/{action}", status_code=202)
+async def image_model_change(
+    model_id: str,
+    action: Literal["download", "remove"],
+    request: Request,
+    settings: SettingsDep,
+    _p: DebugDep,
+) -> dict[str, object]:
+    """Download or remove one opt-in model (YuE2) from a token, as Settings does. Poll
+    `GET /provision/status`."""
+    request.state.debug_detail = f"image model {action} {model_id}"
+    return await change_opt_in_model(request, settings, model_id, remove=action == "remove")
 
 
 @router.get("/provision/status")

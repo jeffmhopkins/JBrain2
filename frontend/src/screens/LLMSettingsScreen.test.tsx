@@ -1645,6 +1645,88 @@ describe("LLMSettingsScreen", () => {
     expect(within(section).getByText("running")).toBeInTheDocument();
   });
 
+  it("downloads and removes an opt-in model on its own row, never through the whole set", async () => {
+    // YuE2 is opt-in: the recommended Download row stays away while it is missing, and its
+    // own row offers Download, then Remove once its files are in.
+    const s = initialSettings();
+    s.local_hosting_enabled = true;
+    s.host_memory = { total_gb: 128, used_gb: 0 };
+    const klein = {
+      id: "flux2-klein-4b",
+      label: "FLUX.2 [klein] 4B · generate",
+      kind: "generate",
+      enabled: true,
+      recommended: true,
+      size_gb: 16,
+      disk_gb: 16.2,
+      vram_gb: 17,
+      note: "",
+    };
+    const yue2 = (installed: boolean) => ({
+      id: "yue2-3b",
+      label: "YuE2 3B · music",
+      kind: "music",
+      enabled: installed,
+      recommended: false,
+      size_gb: 7.3,
+      disk_gb: installed ? 7.3 : null,
+      vram_gb: 11,
+      note: "",
+    });
+    let img = { enabled: true, reachable: true, models: [klein, yue2(false)], memory: null };
+    const calls: string[] = [];
+    // The last run was a failed whole-set download: the shared one-shot's status, which
+    // must not show on YuE2's row as its own failure.
+    let provision = {
+      state: "exited",
+      exit_code: 1 as number | null,
+      log_tail: "[image-models] hf: 503\n",
+      target: "",
+    };
+    const resp = (o: unknown, status = 200) =>
+      new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input, init) => {
+        const path = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (path === "/api/ops/llm-usage") return resp(USAGE);
+        if (path === "/api/settings/llm") return resp(s);
+        if (path === "/api/settings/image" && method === "GET") return resp(img);
+        if (path === "/api/settings/image/keep-warm") return resp({ seconds: 300 });
+        if (path === "/api/settings/image/provision/status") return resp(provision);
+        const action = /^\/api\/settings\/image\/models\/yue2-3b\/(download|remove)$/.exec(path);
+        if (action && method === "POST") {
+          const verb = action[1] ?? "";
+          calls.push(verb);
+          provision = {
+            state: "exited",
+            exit_code: 0,
+            log_tail: "[image-models] done\n",
+            target: `${verb} yue2-3b`,
+          };
+          img = { ...img, models: [klein, yue2(verb === "download")] };
+          return resp({ oneshot: "jbrain-image-provision-1" }, 202);
+        }
+        throw new Error(`Unexpected fetch: ${path}`);
+      }),
+    );
+    render(<LLMSettingsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Image models/i }));
+    const tabs = await screen.findByRole("tablist", { name: "Image models" });
+    fireEvent.click(within(tabs).getByRole("tab", { name: /Catalog/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Download" }));
+    await waitFor(() => expect(calls).toEqual(["download"]));
+    expect(screen.queryByRole("button", { name: "Download image model" })).toBeNull();
+    expect(screen.queryByText(/The remove stopped|The download stopped/)).toBeNull();
+    // Remove deletes gigabytes, so it takes a second tap to confirm.
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    expect(calls).toEqual(["download"]);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm remove" }));
+    await waitFor(() => expect(calls).toEqual(["download", "remove"]));
+    expect(await screen.findByRole("button", { name: "Download" })).toBeInTheDocument();
+  });
+
   it("follows a running image download through the parent's re-renders to its failure", async () => {
     // The parent polls its settings every 4 s with a fresh callback; the download's own 5 s
     // poll must survive that, or a failure never shows and Retry is never offered. A model

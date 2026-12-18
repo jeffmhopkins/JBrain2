@@ -7,6 +7,7 @@
 #
 #   sh image-models-sync.sh [catalog ids...]   # no ids = the recommended set plus every
 #                                              # other entry already installed
+#   sh image-models-sync.sh --remove ids...    # delete opt-in models (never a recommended one)
 #
 # PRUNE FIRST, then download. Retiring a model (Qwen-Image's ~106 GB, 2026-12-13) is what frees
 # the disk the new one needs, and the prune is safe on its own: a file the catalog no longer
@@ -47,9 +48,15 @@ catalog() {
   return "$rc"
 }
 
+remove=0
+if [ "${1:-}" = "--remove" ]; then
+  shift
+  remove=1
+  [ "$#" -gt 0 ] || { say "--remove needs model ids"; exit 1; }
+fi
 # No ids (Ops → Update) keeps what the box has: the recommended set, plus every opt-in entry
 # already installed, which the download container finds on disk. Named ids fetch exactly those
-# (the only way to install an opt-in model such as YuE2; its PWA route is YUE2_MUSIC_PLAN Y0).
+# (the only way to install an opt-in model such as YuE2: its own Download in Settings).
 full="$(catalog -m jbrain.image_gen.catalog)"
 [ -n "$full" ] || { say "empty catalog manifest — aborting"; exit 1; }
 if [ "$#" -eq 0 ]; then
@@ -77,7 +84,7 @@ TTY_FLAG=""
 # shellcheck disable=SC2086  # TTY_FLAG is an intentional optional word.
 docker run --rm --pull never $TTY_FLAG --name "$CONTAINER" \
   -e SELECTED="$selected" -e FULL="$full" -e MANAGED="$MANAGED_SUBDIRS" \
-  -e NESTED="$NESTED_SUBDIR" -e AUTO="$auto" \
+  -e NESTED="$NESTED_SUBDIR" -e AUTO="$auto" -e REMOVE="$remove" \
   -v "$MODELS_DIR:/models" python:3.11-slim sh -c '
 set -eu
 # The bound lives HERE, on python, not around the caller: sh is PID 1 in this container and
@@ -142,6 +149,28 @@ if not keep or not all(
 ):
     print("[image-models] catalog manifest looks wrong; not pruning or downloading", flush=True)
     sys.exit(1)
+
+if os.environ.get("REMOVE") == "1":
+    # The Remove in Settings: an opt-in model, its own folders, whole. A recommended model would only
+    # come back with the next update, and a flat ComfyUI file may be shared, so neither is
+    # removed here.
+    folders = set()
+    for m in selected:
+        if m.get("recommended"):
+            print("[image-models] refusing to remove recommended model", m["id"], flush=True)
+            sys.exit(1)
+        for f in m["files"]:
+            parts = f["dest_subdir"].split("/")
+            if parts[0] != nested or len(parts) < 2:
+                print("[image-models] refusing to remove", m["id"], "(not a nested model)", flush=True)
+                sys.exit(1)
+            folders.add(os.path.join(root, parts[0], parts[1]))
+    for folder in sorted(folders):
+        if os.path.isdir(folder) and not os.path.islink(folder):
+            print("[image-models] removing", os.path.relpath(folder, root), flush=True)
+            shutil.rmtree(folder)
+    print("[image-models] removed", flush=True)
+    sys.exit(0)
 
 freed = 0
 for subdir in os.environ["MANAGED"].split():
