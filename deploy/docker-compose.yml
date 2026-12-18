@@ -808,6 +808,33 @@ services:
       - ./comfyui-models:/models:ro
     networks: [music]
 
+  # The stems sidecar (YUE2_MUSIC_PLAN §6b, Y5): Demucs `htdemucs` on the CPU splits a song
+  # into vocals, drums, bass and other for the song page's Stems tab and edit_music's
+  # `remove`. Stock stack (no profile), so the plain `up -d` an update runs brings it up with
+  # no terminal step; the weights are baked into the image. On the CPU, never the GPU: a
+  # second ROCm process beside the render models is the pairing the plan calls its real risk.
+  # The model lazy-loads on the first split and idle-unloads; a 3 min song peaked at 2.0 GB
+  # measured, so mem_limit caps a burst with room. It is handed the owner's audio, so it sits
+  # with the api on `music`, which has no gateway, and publishes no port.
+  stems:
+    logging: *logbound
+    image: jbrain2-stems:local
+    build:
+      context: ./src
+      dockerfile: deploy/Dockerfile.stems
+    restart: unless-stopped
+    mem_limit: ${STEMS_MEM_LIMIT:-4g}
+    environment:
+      STEMS_IDLE_TTL_SECONDS: ${STEMS_IDLE_TTL_SECONDS:-300}
+      STEMS_THREADS: ${STEMS_THREADS:-8}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    networks: [music]
+
   # GUFO_ENGINE_PLAN G0: stock Gufo (an MIT ROCm engine for Strix Halo) measured on this box
   # by the supervisor's `gufo-probe` one-shot, never started by `up` (its own profile, no
   # restart). The upstream runtime is PINNED BY DIGEST (v0.43.0), so a tag can never move
@@ -1841,8 +1868,9 @@ networks:
   # no other member, a page has nowhere to send them.
   video:
     internal: true
-  # EGRESS-FREE by declaration: only `gufo-music` + `api` join it. YuE2 has no reason to reach
-  # anything, and the general `internal` network is not egress-free.
+  # EGRESS-FREE by declaration: only `gufo-music`, `stems` + `api` join it. Neither has a
+  # reason to reach anything (both are handed the owner's songs), and the general `internal`
+  # network is not egress-free.
   music:
     internal: true
   # EGRESS-FREE by declaration, same as `render` and `radio`: only `endpoint` + `api`

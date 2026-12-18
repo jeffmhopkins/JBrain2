@@ -141,10 +141,13 @@ export function AskBar({
   track,
   busy,
   onRender,
+  onStems,
 }: {
   track: GeneratedMusicOut;
   busy: boolean;
   onRender: (req: GenerateMusicRequest) => void;
+  /** A stems edit ("remove the drums"): a mix of the exact take, not a render. */
+  onStems?: (plan: MusicEditPlan) => void;
 }): ReactNode {
   const [text, setText] = useState("");
   const [asking, setAsking] = useState(false);
@@ -167,6 +170,12 @@ export function AskBar({
   }
 
   function apply(p: MusicEditPlan): void {
+    if (p.remove?.length || p.keep?.length) {
+      onStems?.(p);
+      setPlan(null);
+      setText("");
+      return;
+    }
     const window: [number, number] | null =
       p.windowStartS !== null && p.windowEndS !== null ? [p.windowStartS, p.windowEndS] : null;
     onRender(editRequest(track, { prompt: p.prompt, score: p.score, lyrics: p.lyrics, window }));
@@ -212,6 +221,11 @@ export function AskBar({
                   <li key={step}>{step}</li>
                 ))}
               </ol>
+              {(plan.remove?.length || plan.keep?.length) && (
+                <p className="munote">
+                  The exact take, split into stems and mixed again; nothing is rendered.
+                </p>
+              )}
               {plan.windowStartS !== null && plan.windowEndS !== null && (
                 <p className="munote">
                   Only {clock(plan.windowStartS)}–{clock(plan.windowEndS)} is rendered again; the
@@ -361,20 +375,23 @@ export function ScoreTab({
 }
 
 /** Which tabs a track's page has: Score only for a song written from one, Lyrics only for a
- * sung one. Details (the prompt, the numbers, Delete) is always last. */
+ * sung one, Stems for any track but a loop. Details (the prompt, the numbers, Delete) is always
+ * last. */
 export function songTabs(track: GeneratedMusicOut): SongTab[] {
   const tabs: SongTab[] = [];
   if (track.hasScore) tabs.push("score");
   if (track.lyrics) tabs.push("lyrics");
+  if (track.loopBars == null) tabs.push("stems");
   tabs.push("details");
   return tabs;
 }
 
-export type SongTab = "score" | "lyrics" | "details";
+export type SongTab = "score" | "lyrics" | "stems" | "details";
 
 export const SONG_TAB_LABEL: Record<SongTab, string> = {
   score: "Score",
   lyrics: "Lyrics",
+  stems: "Stems",
   details: "Details",
 };
 

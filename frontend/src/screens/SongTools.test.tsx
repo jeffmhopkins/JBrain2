@@ -132,6 +132,23 @@ describe("AskBar", () => {
     );
   });
 
+  it("hands a stems edit to the Stems tab instead of rendering", async () => {
+    vi.spyOn(api, "askMusicEdit").mockResolvedValue(
+      plan({ steps: ["Take the drums out of this take."], remove: ["drums"] }),
+    );
+    const onRender = vi.fn();
+    const onStems = vi.fn();
+    render(<AskBar track={song()} busy={false} onRender={onRender} onStems={onStems} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Change something" }), {
+      target: { value: "remove the drums" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    expect(await screen.findByText(/nothing is rendered/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(onStems).toHaveBeenCalledWith(expect.objectContaining({ remove: ["drums"] }));
+    expect(onRender).not.toHaveBeenCalled();
+  });
+
   it("carries a section's window and says only it is redone", async () => {
     vi.spyOn(api, "askMusicEdit").mockResolvedValue(
       plan({ windowStartS: 30, windowEndS: 50, section: "Chorus 2" }),

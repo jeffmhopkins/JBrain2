@@ -1,6 +1,6 @@
 # YuE2 on Gufo: a third, switchable music model beside ACE-Step
 
-> **Status:** In progress · **Last verified:** 2026-12-18 · **Waves:** Y0✅ Y1◻️ Y2🟡 Y3🟡 Y4◻️ Y5◻️ Y6◻️
+> **Status:** In progress · **Last verified:** 2026-12-18 · **Waves:** Y0✅ Y1◻️ Y2🟡 Y3🟡 Y4◻️ Y5🟡 Y6◻️
 
 **Built (Y0, done):** the catalog entry (`yue2-3b`, opt-in and probe-only, a
 `gufo` backend with no workflow, pinned revisions) and the weight sync's nested folders, revision
@@ -244,7 +244,8 @@ The planned ABC score is YuE2's one capability ACE has nothing like, and the rea
 
 ## 6b. Stems and a mixer (Y5)
 
-Planned 2026-12-18; the Stems tab's layout waits on the owner's pick of `docs/mocks/yue2-stems/`.
+Planned and built 2026-12-18. The Stems tab is built on mock A of `docs/mocks/yue2-stems/`, the
+recommended one, while the owner picks.
 "Remove the drums" from Y3 renders a new take. Y5 keeps the take: the finished audio is split once
 into four stems and mixed back without, or under, the ones the owner turns down.
 
@@ -268,24 +269,37 @@ into four stems and mixed back without, or under, the ones the owner turns down.
   on an older CPU; on the box's 16 Zen 5 cores, capped at 8 threads so the language model's
   host work keeps its share, *about a minute or two for a 3 min song*. The split is a job like
   a render's (`music/jobs.py`), so the page can be left. The sidecar sits on an `internal: true`
-  network shared only with `api`, since it is handed the owner's audio.
-- **Stored stems:** a new owner-only table `generated_music_stems` (`music_id`, `stem`,
-  `blob_sha256`, `media_type`), insert-only, with its RLS isolation test; the four stems as MP3
-  blobs through the `BlobStore`. A song is split once; its stems are read back after that.
+  network shared only with `api`, since it is handed the owner's audio. **Measured** in a 4-core
+  container: a 3 min stereo song split in 82 s with a 2.0 GB peak; on the box's 8 threads it
+  should take well under a minute. Y1 records the box's own figure. The api sends its own decode
+  of the track as a 24-bit FLAC, and the sidecar answers with four FLACs at the same rate and
+  length.
+- **Stored stems:** a `stems` jsonb column on `generated_music` (migration 0327, joining the
+  column-level UPDATE grant like the lyric check, under the table's owner-only RLS, with its
+  integration test). It maps each stem to two blobs: a 24-bit FLAC that a mix subtracts, and an
+  MP3 that the tab plays. A song is split once, and its stems are read back after that.
 - **The mix:** `music/stems.py` mixes the original take and its stems, numpy work off the event
   loop: `out = original − Σ (1 − gain_i) × stem_i`. With every gain at 1 that is the original,
   sample for sample, and dropping the drums subtracts only the drums, so whatever the four stems
   missed stays in. Vocals only and karaoke are presets (vocals alone; vocals at 0). Gains run
-  0-150%. The result is a new `generated_music` row with `source_id` set to the original, as a
+  0-150% in the API, and 0-100% on the tab, which plays the live mix through each stem's own
+  volume. The result is a new `generated_music` row with `source_id` set to the original, as a
   loop is, titled "<title> (no drums)" or "(karaoke)", with the same model, seed, BPM, key, metre
   and score, so Y6's Versions tab lists it like any other version.
-- **The page:** the Stems tab (from the picked mock) offers Split the first time, then plays the
-  mix live while the song plays: the four stems through Web Audio gain nodes, kept in step with
-  the main player, and nothing rendered until Save.
+- **The page:** the Stems tab (`StemsTab.tsx`, on every track but a loop) offers Split the first
+  time, then plays the mix live while the song plays. The four stem MP3s play on their own audio
+  elements, kept within 80 ms of the main player, which goes silent while the mix differs from
+  the take. Decoding the stems into Web Audio buffers would cost about 250 MB on a phone for a
+  3 min song. A preview can drift a few milliseconds and still sound right as a sum of stems;
+  the subtraction Save does on the box can't, which is why it is done there. Nothing is rendered
+  until Save. The ask bar's stems plan switches to the tab, splits the song if it has no stems,
+  and saves the mix.
 - **jerv and the ask bar:** `edit_music` gains `remove: [drums | bass | vocals | other]`, and
   `keep: [...]` for "just the vocals". It works on ACE-Step and YuE2 tracks alike, splits first
-  if the track has no stems, and is not offered with `score`, `style`, `lyrics` or a window in
-  the same call (a mix keeps the take; the others make a new one). `edit.prompt`, `EditPlan`,
+  if the track has no stems, and is refused with `score`, `style`, `lyrics` or a window in the
+  same call (a mix keeps the take; the others make a new one). `edit_music` is offered wherever
+  the stems sidecar is, before YuE2 is: there it takes only `remove` and `keep`, and says so,
+  until Y1 lifts `probe_only`. `edit.prompt`, `EditPlan`,
   `EditPlanOut` and `MusicEditPlan` learn `remove` and `keep`, so "remove the drums" on the ask
   bar now plans the stems mix instead of a new take with "no drums" in the style, unless the
   owner asks for a new take.
@@ -377,7 +391,7 @@ picked clear of the intro and the ending, as for ACE. If the beat doesn't hold, 
 dropped, and Y5 follows Y3.
 **Exit:** a YuE2 loop plays seamlessly at the repeat on the box.
 
-### Y5 — stems: take one instrument out of the exact take, and a mixer ◻️
+### Y5 — stems: take one instrument out of the exact take, and a mixer 🟡
 
 Added 2026-12-18 at the owner's pick ("Both: prompt edit and stems"). A re-render from the score
 with "no drums" in the style (Y3) is a new take; to keep the take the owner liked, the finished
@@ -390,6 +404,9 @@ argument (`edit_music`'s `remove`, never a tool of its own) and the song page's 
 mute and level, a vocals-only and a karaoke version (the owner's pick of all eight, 2026-12-18).
 **Exit:** "remove the drums" on a stored track gives a new track with the rest of that same
 take, from the PWA and from chat.
+**Built** (2026-12-18, §6b): the `stems` sidecar, migration 0327, the split, stem and mix routes,
+`edit_music`'s `remove` and `keep`, the ask bar's stems plan, and the Stems tab on mock A. The
+exit waits on Ops → Update building the sidecar on the box, and on the owner's pick of the tab.
 
 ### Y6 — the song's versions and reshaping ◻️
 

@@ -17,6 +17,7 @@ from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.types import UserMessage
 from jbrain.music import splice
 from jbrain.music.assist import _EFFORT, _ROLE, _TASK, AssistError, Conversant
+from jbrain.music.stems import STEMS
 
 EDIT_PROMPT: Final = load_prompt(Path(__file__).parent / "edit.prompt")
 # A whole edited score comes back in the answer, so the budget is a score's, not a caption's.
@@ -35,6 +36,9 @@ class EditPlan:
     occurrence: int | None = None
     start: float | None = None
     end: float | None = None
+    # Stems of the exact take to take out, or the only ones to keep (Y5): a mix, not a render.
+    remove: tuple[str, ...] = ()
+    keep: tuple[str, ...] = ()
     refusal: str | None = None
 
 
@@ -67,19 +71,34 @@ def parse_plan(text: str) -> EditPlan:
         lo = hi = None
     if (lo is None) != (hi is None):
         lo = hi = None
+    remove, keep = _stems(raw.get("remove")), _stems(raw.get("keep"))
+    if remove and keep:
+        keep = ()
+    if remove or keep:
+        # A mix of the take as it is: whatever else the model filled would be a new take.
+        return EditPlan(steps=steps, remove=remove, keep=keep, refusal=refusal)
     plan = EditPlan(
         steps=steps,
         occurrence=occurrence if text_fields["section"] else None,
         start=lo,
         end=hi,
         refusal=refusal,
-        **text_fields,
+        style=text_fields["style"],
+        lyrics=text_fields["lyrics"],
+        score=text_fields["score"],
+        section=text_fields["section"],
     )
     if not plan.refusal and not any(
         (plan.style, plan.lyrics, plan.score, plan.section, plan.start is not None)
     ):
         raise AssistError("The model planned no change; say it another way.")
     return plan
+
+
+def _stems(value: object) -> tuple[str, ...]:
+    items = value if isinstance(value, list) else [value] if isinstance(value, str) else []
+    named = [str(s).strip().lower() for s in items]
+    return tuple(dict.fromkeys(s for s in named if s in STEMS))
 
 
 def _int(value: object) -> int | None:

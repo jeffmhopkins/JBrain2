@@ -292,6 +292,11 @@ class Settings(BaseSettings):
     # VLM-only OCR (the cross-check is skipped and the `ocr` tools report unavailable). The
     # base URL is pinned here, never model-supplied.
     rapidocr_url: str = "http://rapidocr:8000"
+    # The `stems` sidecar (deploy/stems): Demucs on the CPU, splitting a song into vocals, drums,
+    # bass and other for the song page's Stems tab and edit_music's `remove`
+    # (docs/plans/YUE2_MUSIC_PLAN.md §6b). Stock stack, so this points at the running service;
+    # empty turns stems off.
+    stems_url: str = "http://stems:8000"
     # The `htmlrender` sidecar (deploy/htmlrender): HTML + CSS in, PNG out — the box's
     # general-purpose "render something visual to an image" service, first used by the
     # canvas tools and intended for any later tool wanting a flowchart/table/report card.

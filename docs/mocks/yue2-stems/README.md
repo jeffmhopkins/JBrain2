@@ -1,6 +1,6 @@
 # GUI gate: the song page's Stems tab (YuE2 Y5)
 
-> **Status:** Plan · **Last verified:** 2026-12-18 — awaiting the owner's pick. Three layouts for the Stems tab of the song page (`../music-reimagined/`, A with B's ask bar), built in `../../plans/YUE2_MUSIC_PLAN.md` §6b and wave Y5. The owner picks one before the tab is built.
+> **Status:** Plan · **Last verified:** 2026-12-18 — awaiting the owner's pick; the tab is built on A, the recommended one, meanwhile. Three layouts for the Stems tab of the song page (`../music-reimagined/`, A with B's ask bar), built in `../../plans/YUE2_MUSIC_PLAN.md` §6b and wave Y5. The owner picks one before the tab is built.
 
 Every mock splits the take once into vocals, drums, bass and other, plays the mix live while the song plays, and renders nothing until Save, which stores the mix as a new version of the same take (a `generated_music` row linked by `source_id`). The ask bar's "remove the drums" ends at the same save. The mocks use the app's own `tokens.css` and `styles.css`, with `../music-reimagined/frame.css` and `stems.css`.
 

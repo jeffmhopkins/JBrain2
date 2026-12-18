@@ -10,7 +10,7 @@ params:
   properties:
     music_id:
       type: string
-      description: "The YuE2 song to change: a music_id from generate_music or edit_music in this chat (its first 8 characters are enough)."
+      description: "The song to change: a music_id from generate_music or edit_music in this chat (its first 8 characters are enough)."
     style:
       type: string
       description: "The whole new style tags, when the sound changes: instruments, voice, mood, production (e.g. the song's own tags plus \"no drums\" or \"acoustic guitar instead of piano\"). Leave out to keep the song's own."
@@ -32,18 +32,36 @@ params:
     end:
       type: number
       description: "Where that stretch ends, in seconds (with `start`)."
+    remove:
+      type: array
+      items: {type: string}
+      description: "Take these instruments out of the exact take, keeping every other note as it was played: any of drums, bass, vocals, other (\"other\" is everything else: guitars, keys, pads). Works on any song, YuE2 or ACE-Step. Not with style, score, lyrics or a part of the song."
+    keep:
+      type: array
+      items: {type: string}
+      description: "Keep only these instruments of the exact take: [vocals] for the voice alone. The opposite of `remove`; give one or the other."
   required: [music_id]
 examples:
   - {music_id: "0a1b2c3d", style: "indie pop, warm, piano, female breathy vocal, intimate, no drums"}
   - {music_id: "0a1b2c3d", section: "chorus", occurrence: 2, style: "indie pop, warm, piano, female breathy vocal, intimate, slower, sparse"}
   - {music_id: "0a1b2c3d", start: 30, end: 50, score: "X:1\nT:Stay\nM:4/4\nL:1/8\nQ:1/4=88\nK:Dm\n..."}
+  - {music_id: "0a1b2c3d", remove: [drums]}
+  - {music_id: "0a1b2c3d", remove: [vocals]}
 ---
-Change a YuE2 song and keep the rest of it: the one tool for every change the owner asks of a
-song YuE2 made. A YuE2 song is written from an ABC score (melody, chords, words) and played in
-a style (instruments, voice, sound). This renders a new version from that score with the same
-seed, changing only what you pass: `style` for the sound ("remove the drums", "make it
-acoustic"), `score` for notes and chords, `lyrics` for words. Pass every change the owner asked
-for in one call; never split one request into several edits.
+Change a song and keep the rest of it: the one tool for every change the owner asks of a song.
+
+`remove` (or `keep`) takes instruments out of the exact take the owner has, on any song: the
+song is split into vocals, drums, bass and other (about a minute the first time), and the
+named ones are taken out. "Remove the drums", "karaoke version" (remove vocals) and "just the
+vocals" (keep vocals) are this, and nothing else changes. Use it whenever the owner wants this
+take without something, rather than a new take.
+
+The rest of this tool is for YuE2 songs. A YuE2 song is written from an ABC score (melody,
+chords, words) and played in a style (instruments, voice, sound). This renders a new version
+from that score with the same seed, changing only what you pass: `style` for the sound ("make
+it acoustic", or "no drums" when the owner wants a new take without them), `score` for notes
+and chords, `lyrics` for words. Pass every change the owner asked for in one call; never split
+one request into several edits.
 
 With `section` (or `start` and `end`), only that stretch is rendered again and cut into the
 song on its bar lines, so everything outside it is the exact take the owner already has.
@@ -52,4 +70,4 @@ original, not identical, because every note is played anew.
 
 The result is a new track linked to the one it came from; the original stays. It takes about
 real time for the song's length. Only YuE2 songs have a score; for an ACE-Step track (standard
-or xl), make a new one with generate_music.
+or xl), `remove` and `keep` work, and any other change is a new song from generate_music.
