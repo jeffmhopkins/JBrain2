@@ -647,8 +647,8 @@ export function MusicScreen({
           // Only a form still on the model that failed falls back; one the owner moved on keeps
           // their pick.
           if (MODEL_ID[formRef.current.model] === req.model) pickModel("standard");
-          // An edit of a YuE2 song renders from its score, which ACE-Step can't: its retry
-          // stays a YuE2 one, for after the download.
+          // A render from a score (an edit, or a sketch rendered from Create) is YuE2's alone:
+          // ACE-Step takes no score, so its retry stays a YuE2 one, for after the download.
           const edit = Boolean(req.score || req.sourceId);
           // ACE-Step needs a length: a song YuE2 would have sized is sized from its lyrics.
           retry = edit

@@ -404,9 +404,10 @@ export function SketchPanel({
   // A sketch sings the words it was written for: new style or lyrics make it stale.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a change of either is the trigger
   useEffect(() => {
+    stop.current?.abort();
     setScore("");
     setSeed(null);
-    setPhase((p) => (p === "done" ? "idle" : p));
+    setPhase("idle");
   }, [request.prompt, request.lyrics]);
 
   async function sketch(): Promise<void> {

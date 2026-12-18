@@ -1001,20 +1001,21 @@ async def ask_music_edit(
     except LlmError:
         raise HTTPException(503, "The model isn't answering; try again in a moment.") from None
     window: tuple[float, float] | None = None
-    if plan.section:
+    refusal = plan.refusal
+    wants_part = bool(plan.section) or (plan.start is not None and plan.end is not None)
+    # Said now, not after Apply: the render would refuse a window until Y1 checks the beat.
+    if wants_part and refusal is None and not YUE2_BEAT_CHECKED:
+        refusal = (
+            "Redoing just part of a song waits until YuE2's beat is checked on the box."
+            " Ask for the change across the whole song instead."
+        )
+    elif plan.section:
         try:
             window = splice.section_window(row.lyric_check, plan.section, plan.occurrence or 1)
         except splice.SpliceError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from None
     elif plan.start is not None and plan.end is not None:
         window = (plan.start, plan.end)
-    refusal = plan.refusal
-    # Said now, not after Apply: the render would refuse this window until Y1 checks the beat.
-    if window is not None and refusal is None and not YUE2_BEAT_CHECKED:
-        refusal = (
-            "Redoing just part of a song waits until YuE2's beat is checked on the box."
-            " Ask for the change across the whole song instead."
-        )
     return EditPlanOut(
         steps=plan.steps,
         refusal=refusal,

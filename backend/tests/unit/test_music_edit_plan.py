@@ -150,7 +150,11 @@ async def test_a_window_is_refused_in_the_plan_until_the_beat_is_checked() -> No
         ({str(SOURCE): _song()}, _Llm("nope", "still nope"), 502),
     ],
 )
-async def test_what_the_ask_bar_cant_plan_says_so(rows: dict, llm: object, status: int) -> None:
+async def test_what_the_ask_bar_cant_plan_says_so(
+    rows: dict, llm: object, status: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A missing section is a 400 once windows are allowed; before, the plan refuses any window.
+    monkeypatch.setattr(music_render, "YUE2_BEAT_CHECKED", True)
     with pytest.raises(HTTPException) as exc:
         await music_render.ask_music_edit(
             str(SOURCE), music_render.AskEditIn(text="x"), OWNER, _request(rows, llm)

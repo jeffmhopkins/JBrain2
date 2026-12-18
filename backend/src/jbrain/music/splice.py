@@ -85,10 +85,9 @@ def splice(
     # A window that reaches the original's end keeps the new take to that end, with no
     # closing seam; one that ends inside the song needs the take past it for the seam, or
     # the join would land mid-bar wherever the take stopped.
-    want = round(hi_s * rate)
-    if want < len(first) and len(second) < want + half:
+    hi = min(round(hi_s * rate), len(first))
+    if len(second) < (hi + half if hi < len(first) else hi):
         raise SpliceError("The new take ended before the window did; render the part again.")
-    hi = min(want, len(first), len(second))
     if hi - lo <= 4 * half:
         raise SpliceError("The window is past the end of the song, or the new take is shorter.")
     out = first.copy()

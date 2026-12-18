@@ -81,6 +81,14 @@ def test_a_take_ending_inside_the_window_is_refused_not_seamed_mid_bar() -> None
         )
 
 
+def test_a_short_take_for_a_window_to_the_end_is_refused() -> None:
+    # The window runs to the song's end, but the take stops at 15 s: no seam mid-bar there.
+    with pytest.raises(splice.SpliceError, match="ended before the window"):
+        splice.splice(
+            _tone(440, 20), _tone(660, 15), bpm=120, beats_per_bar=4, start_s=12.0, end_s=20.0
+        )
+
+
 def test_a_window_reaching_the_end_needs_no_closing_seam() -> None:
     cut = splice.splice(
         _tone(440, 10), _tone(660, 10), bpm=120, beats_per_bar=4, start_s=8.0, end_s=10.0
