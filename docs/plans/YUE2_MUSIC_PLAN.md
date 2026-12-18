@@ -2,6 +2,11 @@
 
 > **Status:** Scheduled · **Last verified:** 2026-12-18 · **Waves:** Y0◻️ Y1◻️ Y2◻️ Y3◻️ Y4◻️
 
+**Built so far (Y0, in progress):** the catalog entry (`yue2-3b`, opt-in and probe-only, a
+`gufo` backend with no workflow, pinned revisions) and the weight sync's nested folders, revision
+markers, recursive prune of `gufo/`, and Update keeping installed opt-in models. Next: the
+service, the driver and the render core.
+
 The owner asked on 2026-12-18 to look into running YuE2 through
 [Gufo](https://gufo.blog/docs/0.43.0/models/yue2) "vs ace". The research reply found that YuE2
 scores higher than ACE-Step 1.5 on sung songs. It is also about half as fast, sings only

@@ -24,7 +24,9 @@ def _report(installed: set[str]) -> str:
 
 
 def test_every_catalog_model_has_prompting_notes() -> None:
-    assert set(NOTES) == {m.id for m in catalog.CATALOG if not m.launcher_only}
+    assert set(NOTES) == {
+        m.id for m in catalog.CATALOG if not m.launcher_only and not m.probe_only
+    }
 
 
 def test_a_launcher_only_model_is_never_named_to_jerv() -> None:
@@ -32,10 +34,17 @@ def test_a_launcher_only_model_is_never_named_to_jerv() -> None:
     assert "nsfw" not in text.lower()
 
 
+def test_a_probe_only_model_is_never_named_to_jerv() -> None:
+    """YuE2 renders only through the debug probe until the box has measured it."""
+    text = _report({m.id for m in catalog.CATALOG})
+    for model_id in catalog.probe_only_ids():
+        assert model_id not in text
+
+
 def test_report_names_each_model_with_its_rendered_settings() -> None:
     text = _report({m.id for m in catalog.CATALOG})
     for m in catalog.CATALOG:
-        if not m.launcher_only:
+        if not m.launcher_only and not m.probe_only:
             assert f"{m.label} (id {m.id}; installed)" in text
     # From the workflow templates, not hand-kept: klein's guider and ACE's sampler and planner.
     assert "4 steps, CFG 1, euler sampler" in text

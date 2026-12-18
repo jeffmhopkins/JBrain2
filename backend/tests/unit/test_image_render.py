@@ -206,6 +206,14 @@ async def test_a_model_without_its_weights_is_not_installed(tmp_path: Path) -> N
     assert fake.last_gen is None and gateway.frees == []
 
 
+def test_an_opt_in_model_without_its_weights_points_at_settings(tmp_path: Path) -> None:
+    """Update never fetches an opt-in model, so its message names Settings' Download."""
+    svc, _, _, _ = _service(FakeImageGen(), str(tmp_path))
+    with pytest.raises(ModelNotInstalledError, match="Download it in Settings") as err:
+        svc._require("yue2-3b")
+    assert "Ops → Update" not in str(err.value)
+
+
 async def test_the_render_never_unloads_the_llm(tmp_path: Path, drops: list[str]) -> None:
     """The owner's rule: the service has no handle on the LLM gateway at all, so a render
     can only fit beside the model or be refused."""
