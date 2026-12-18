@@ -63,9 +63,8 @@ PROVISION_COMMAND = "exec sh src/deploy/local-models-sync.sh"
 # retired, download what it names), then bring the profile-gated service up. The PWA's
 # "Download image model": without it the weights arrived only with an update, and the
 # first update after a catalog change ran the OLD updater script, so not at all
-# (CLAUDE.md #10). No `pull`: the ComfyUI image is a floating tag, and moving it is a
-# deliberate act with no smoke test or rollback (update-inner.sh); `up` fetches it only
-# when the box has none.
+# (CLAUDE.md #10). No build: the ComfyUI image (Dockerfile.comfyui, its ROCm runtime
+# patched) is rebuilt by the update; `up` builds it only when the box has none.
 IMAGE_PROVISION_COMMAND = (
     "sh src/deploy/image-models-sync.sh"
     "; exec docker compose --profile comfyui up -d --force-recreate comfyui"

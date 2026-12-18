@@ -3229,6 +3229,25 @@ def test_engine_services_take_the_quiesced_path_before_any_plain_up(
         assert reset < branch, "the pulled local-engine.sh is the one sourced"
 
 
+def test_rebuild_refuses_comfyui(tmp_path: Path) -> None:
+    # Its image compiles a ROCm runtime with every core, and `up -d` would start it
+    # even if the owner switched it off: only the quiesced update builds it.
+    proc, calls = _run_oneservice(tmp_path, "rebuild-inner.sh", "comfyui")
+    assert proc.returncode != 0
+    assert "Ops → Update" in proc.stdout
+    assert not any("compose build" in c or "compose up" in c for c in calls), calls
+
+
+def test_refresh_refuses_comfyui_before_any_build() -> None:
+    lines = (DEPLOY / "refresh-inner.sh").read_text().splitlines()
+    refuse = next(i for i, ln in enumerate(lines) if ln.strip() == "comfyui)")
+    leave = next(
+        i for i, ln in enumerate(lines) if i > refuse and ln.strip() == "exit 1"
+    )
+    build = next(i for i, ln in enumerate(lines) if "docker compose build" in ln)
+    assert refuse < leave < build
+
+
 # deploy/ensure-build-tools.sh runs in the llama.cpp builder stages on kyuz0's Fedora
 # base. These fake a Fedora toolbox on a sealed PATH: a `dnf` that logs its calls and,
 # on a reinstall, refuses the WHOLE transaction when it names a package whose installed

@@ -61,6 +61,12 @@ echo "[refresh] source now at $(git -C src rev-parse HEAD)"
 # §4d, a freeze) — after a llama.cpp compile on a serving box. local_engine_rebuild builds it
 # with no engine running, recreates it stopped, and brings back only the engine that was up.
 case "$SERVICE" in
+  # ComfyUI's image compiles its ROCm runtime with every core, and `up -d` would start it even
+  # if the owner switched it off: only the update builds it, quiesced, and keeps it off.
+  comfyui)
+    echo "[refresh] comfyui is built by Ops → Update (a quiesced build that keeps its on/off state)"
+    exit 1
+    ;;
   local-llm|flash-next|gufo)
     . src/deploy/local-engine.sh
     echo "[refresh] $SERVICE is an on-box engine: quiesced build, one engine back after"
