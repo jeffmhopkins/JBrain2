@@ -255,6 +255,16 @@ describe("Reshape", () => {
     expect(onRender).toHaveBeenCalledWith(expect.objectContaining({ extendFromS: 118 }));
   });
 
+  it("drops a plan once the controls change under it", async () => {
+    vi.spyOn(api, "reshapeMusic").mockResolvedValue(plan({ steps: ["Move it up 2 semitones"] }));
+    await opened();
+    fireEvent.change(screen.getByRole("combobox", { name: "Key" }), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    expect(await screen.findByText("Move it up 2 semitones")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("combobox", { name: "Key" }), { target: { value: "3" } });
+    expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
+  });
+
   it("shows why a change can't be made yet, with nothing to apply", async () => {
     vi.spyOn(api, "reshapeMusic").mockResolvedValue(
       plan({ refusal: "Making a song longer waits until YuE2's beat is checked on the box." }),

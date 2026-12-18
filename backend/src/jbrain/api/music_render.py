@@ -1077,22 +1077,36 @@ async def ask_music_edit(
     steps, score = plan.steps, plan.score or row.score_abc
     extend_from: float | None = None
     if plan.reshapes and refusal is None:
+        other = plan.style or plan.lyrics or (plan.score and plan.longer is None)
         if wants_part:
             refusal = (
                 "A key, tempo or longer song changes the whole song, so it can't be just one"
                 " part of it: ask for one or the other."
             )
-        else:
-            shaped = _reshaped(
-                row, score=plan.score, key=plan.key, tempo=plan.tempo, longer=plan.longer
+        elif plan.longer is not None and (plan.style or plan.lyrics):
+            refusal = (
+                "Making it longer keeps the song as it is, so the new bars can't change its"
+                " sound or words: ask for those first, then make that version longer."
             )
-            # The code's steps say what the score now does. The model's are kept only when
-            # the edit also changes something the code didn't (the style, the words, notes).
-            other = plan.style or plan.lyrics or (plan.score and plan.longer is None)
-            steps = [*plan.steps, *shaped.steps] if other else shaped.steps
-            score, extend_from = shaped.score, shaped.extend_from_s
-            if extend_from is not None and not YUE2_BEAT_CHECKED:
-                refusal = _LONGER_WAITS
+        else:
+            try:
+                shaped = edit_plan.reshape_song(
+                    row, score=plan.score, key=plan.key, tempo=plan.tempo, longer=plan.longer
+                )
+            except abc_reshape.NothingToChange as exc:
+                # "Acoustic, at 90 BPM" on a song at 90: the style change still stands.
+                shaped = None
+                if not other:
+                    refusal = str(exc)
+            except (abc_reshape.ReshapeError, splice.SpliceError) as exc:
+                shaped, refusal = None, str(exc)
+            if shaped is not None:
+                # The code's steps say what the score now does; the model's are kept only when
+                # the edit also changes something the code didn't (the style, words, notes).
+                steps = [*plan.steps, *shaped.steps] if other else shaped.steps
+                score, extend_from = shaped.score, shaped.extend_from_s
+                if extend_from is not None and not YUE2_BEAT_CHECKED:
+                    refusal = _LONGER_WAITS
     # Said now, not after Apply: the render would refuse a window until Y1 checks the beat.
     if wants_part and refusal is None and not YUE2_BEAT_CHECKED:
         refusal = (

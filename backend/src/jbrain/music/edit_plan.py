@@ -79,7 +79,7 @@ def parse_plan(text: str) -> EditPlan:
     if (lo is None) != (hi is None):
         lo = hi = None
     key = str(raw.get("key") or "").strip() or None
-    tempo, longer = _int(raw.get("tempo")), _int(raw.get("longer"))
+    tempo, longer = _positive(raw.get("tempo")), _positive(raw.get("longer"))
     plan = EditPlan(
         steps=steps,
         occurrence=occurrence if text_fields["section"] else None,
@@ -105,6 +105,15 @@ def _int(value: object) -> int | None:
         return max(1, round(float(str(value)))) if value is not None else None
     except (ValueError, OverflowError):
         return None
+
+
+def _positive(value: object) -> int | None:
+    """A tempo or bar count, or None: a model writes 0 for "no change" as often as null."""
+    try:
+        number = round(float(str(value))) if value is not None else 0
+    except (ValueError, OverflowError):
+        return None
+    return number if number > 0 else None
 
 
 def reshape_song(

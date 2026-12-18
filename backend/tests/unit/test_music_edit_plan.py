@@ -192,6 +192,9 @@ async def test_a_reshape_with_another_change_keeps_the_models_steps_too() -> Non
     assert (out.prompt, out.score) == ("acoustic", "X:1\nQ:1/4=100\nK:Dm\nD2 F2|\n")
 
 
+LONG = "X:1\nQ:1/4=120\nM:4/4\nK:Dm\nD8|F8|A8|\n"
+
+
 @pytest.mark.parametrize(("beat", "words"), [(False, "beat is checked"), (True, None)])
 async def test_a_longer_song_is_planned_from_the_old_end(
     monkeypatch: pytest.MonkeyPatch, beat: bool, words: str | None
@@ -200,9 +203,10 @@ async def test_a_longer_song_is_planned_from_the_old_end(
     llm = _Llm(json.dumps({"steps": ["Add 4 bars"], "longer": 4}))
     out = await music_render.ask_music_edit(
         str(SOURCE), music_render.AskEditIn(text="make it longer"), OWNER,
-        _request({str(SOURCE): _song()}, llm),
+        _request({str(SOURCE): _track(model="yue2-3b", score_abc=LONG)}, llm),
     )  # fmt: skip
-    assert out.extend_from_s == 2.0
+    # Three 2 s bars: the take carries on from the start of the last one.
+    assert out.extend_from_s == 4.0
     assert (out.refusal is None) if words is None else (words in (out.refusal or ""))
 
 
@@ -245,3 +249,31 @@ async def test_what_the_song_page_cant_reshape_says_so(rows: dict, body: dict, s
             str(SOURCE), music_render.ReshapeIn(**body), OWNER, _request(rows, None)
         )
     assert exc.value.status_code == status
+
+
+@pytest.mark.parametrize(
+    ("answer", "refusal", "score"),
+    [
+        # The tempo the song already has, beside a style change: the style still stands.
+        ({"steps": ["Acoustic"], "style": "acoustic", "tempo": 88}, None, SCORE),
+        # Alone, it is said as the plan's refusal, not a failed request.
+        ({"steps": ["Same"], "tempo": 88}, "nothing to change", SCORE),
+        ({"steps": ["Major"], "key": "F major"}, "keeps it minor", SCORE),
+        ({"steps": ["Longer, louder"], "longer": 4, "style": "loud"}, "sound or words", SCORE),
+    ],
+)
+async def test_a_reshape_the_song_cant_take_is_a_refusal_in_the_plan(
+    answer: dict, refusal: str | None, score: str
+) -> None:
+    out = await music_render.ask_music_edit(
+        str(SOURCE), music_render.AskEditIn(text="x"), OWNER,
+        _request({str(SOURCE): _song()}, _Llm(json.dumps(answer))),
+    )  # fmt: skip
+    assert (refusal is None) == (out.refusal is None)
+    assert refusal is None or refusal in (out.refusal or "")
+    assert out.score == score
+
+
+def test_a_model_writing_zero_means_no_change() -> None:
+    plan = edit_plan.parse_plan('{"steps": ["x"], "style": "s", "tempo": 0, "longer": "0"}')
+    assert (plan.tempo, plan.longer, plan.reshapes) == (None, None, False)

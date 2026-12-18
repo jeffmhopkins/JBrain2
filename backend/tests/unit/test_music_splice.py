@@ -165,8 +165,7 @@ def test_a_section_that_isnt_there_says_so(
 
 
 def test_a_longer_song_keeps_the_start_and_carries_on_with_the_take() -> None:
-    out = splice.extend(_tone(440, 10), _tone(660, 16), bpm=120, beats_per_bar=4, from_s=8.4)
-    # The new part starts on the bar line at or before the asked second: 8 s at 2 s a bar.
+    out = splice.extend(_tone(440, 10), _tone(660, 16), bpm=120, from_s=8.0)
     assert (out.start_s, out.end_s) == (8.0, pytest.approx(16.0, abs=0.01))
     audio, _ = sf.read(io.BytesIO(out.audio), dtype="float32", always_2d=True)
     assert abs(out.duration_s - 16.0) < 0.1
@@ -187,13 +186,11 @@ def test_a_longer_song_that_cant_be_cut_says_why(
     original_s: float, take_s: float, from_s: float, words: str
 ) -> None:
     with pytest.raises(splice.SpliceError, match=words):
-        splice.extend(
-            _tone(440, original_s), _tone(660, take_s), bpm=120, beats_per_bar=4, from_s=from_s
-        )
+        splice.extend(_tone(440, original_s), _tone(660, take_s), bpm=120, from_s=from_s)
 
 
 def test_a_longer_song_from_takes_at_different_rates_is_refused() -> None:
     other = io.BytesIO()
     sf.write(other, np.zeros((RATE * 12, 2), dtype=np.float32), 48000, format="WAV")
     with pytest.raises(splice.SpliceError, match="sample rate"):
-        splice.extend(_tone(440, 10), other.getvalue(), bpm=120, beats_per_bar=4, from_s=4.0)
+        splice.extend(_tone(440, 10), other.getvalue(), bpm=120, from_s=4.0)

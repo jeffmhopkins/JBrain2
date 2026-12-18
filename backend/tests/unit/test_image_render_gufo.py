@@ -694,7 +694,7 @@ async def test_a_song_renders_from_an_edited_score_linked_to_its_source(
         ({"score": "X:1\n"}, "Only YuE2 renders from a score"),
         ({"model": YUE2, "score": "  "}, "The score is empty"),
         ({"model": YUE2, "window": (30.0, 50.0)}, "of a stored song takes a window"),
-        ({"model": YUE2, "extend_from": 30.0}, "stored can be made longer"),
+        ({"model": YUE2, "extend_from": 30.0}, "Only a stored YuE2 song"),
         (
             {"model": YUE2, "window": (1.0, 5.0), "extend_from": 30.0},
             "not both",
@@ -809,6 +809,7 @@ async def test_a_longer_song_waits_until_yue2s_beat_is_checked(
             duration_s=None,
             model=YUE2,
             source_id=uuid.uuid4(),
+            score="X:1\nK:C\nC|",
             extend_from=40.0,
         )
     assert gufo.calls == 0
@@ -859,7 +860,6 @@ async def test_a_longer_song_keeps_the_source_up_to_its_old_end(
             "original": b"ORIGINAL",
             "take": FAKE_MP3,
             "bpm": 90,
-            "beats_per_bar": 3,
             "from_s": 160.0,
         }
     ]

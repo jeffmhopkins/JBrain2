@@ -750,8 +750,10 @@ class ImageRenderService:
         if window is not None and extend_from is not None:
             raise RenderValidationError("Re-render a window or make the song longer, not both.")
         if extend_from is not None:
-            if not gufo or source_id is None:
-                raise RenderValidationError("Only a YuE2 song that is stored can be made longer.")
+            if not gufo or source_id is None or score is None:
+                raise RenderValidationError(
+                    "Only a stored YuE2 song, rendered from its longer score, can be made longer."
+                )
             if not YUE2_BEAT_CHECKED:
                 raise RenderValidationError(
                     "Making a song longer waits until YuE2's beat is checked on the box."
@@ -855,7 +857,6 @@ class ImageRenderService:
                     original,
                     take,
                     bpm=source.bpm,
-                    beats_per_bar=beats,
                     from_s=extend_from if extend_from is not None else 0.0,
                 )
         except (splice.SpliceError, LoopError) as exc:

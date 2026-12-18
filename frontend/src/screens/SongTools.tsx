@@ -481,7 +481,10 @@ function Reshape({
           <select
             value={shift}
             disabled={longer > 0}
-            onChange={(e) => setShift(Number(e.target.value))}
+            onChange={(e) => {
+              setShift(Number(e.target.value));
+              setPlan(null);
+            }}
           >
             <option value={0}>{track.keyscale} (as is)</option>
             {SHIFTS.map((n) => (
@@ -500,7 +503,10 @@ function Reshape({
             max={200}
             value={tempo}
             disabled={longer > 0}
-            onChange={(e) => setTempo(e.target.value)}
+            onChange={(e) => {
+              setTempo(e.target.value);
+              setPlan(null);
+            }}
           />
         </label>
         <label>
@@ -508,7 +514,10 @@ function Reshape({
           <select
             value={longer}
             disabled={shift !== 0 || newTempo !== null}
-            onChange={(e) => setLonger(Number(e.target.value))}
+            onChange={(e) => {
+              setLonger(Number(e.target.value));
+              setPlan(null);
+            }}
           >
             <option value={0}>No</option>
             {LONGER_BARS.map((n) => (

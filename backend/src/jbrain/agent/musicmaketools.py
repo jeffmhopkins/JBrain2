@@ -601,6 +601,11 @@ def _edit(arguments: dict, source: GeneratedMusic) -> dict[str, Any]:
                 "`key`, `tempo` and `longer` change the whole song: leave out `section`,"
                 " `start` and `end`."
             )
+        if longer is not None and (arguments.get("style") or arguments.get("lyrics")):
+            raise _Invalid(
+                "`longer` keeps the song as it is up to its end, so the new bars must sound and"
+                " sing like it: leave out `style` and `lyrics`, or change those first."
+            )
         try:
             shaped = edit_plan.reshape_song(
                 source, score=asked or None, key=key, tempo=tempo, longer=longer

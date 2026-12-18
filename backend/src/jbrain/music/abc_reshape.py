@@ -43,6 +43,9 @@ _ACC_VALUE = {"__": -2, "_": -1, "=": 0, "^": 1, "^^": 2}
 # A semitone move is kept within an octave each way: further is a different song to sing.
 MAX_SEMITONES = 12
 MAX_LONGER_BARS = 32
+# The seam's half-width at its widest (`splice._MAX_SEAM_S` / 2) and a margin: the bar a longer
+# song carries on from must end this far inside the old audio.
+_SEAM_ROOM_S = 0.2
 
 _FIELD_LINE = re.compile(r"^([A-Za-z]):(?![|:])")
 _KEY_VALUE = re.compile(r"^(\s*)([A-Ga-g])([#b]?)(\s*)([A-Za-z]*)(.*)$", re.DOTALL)
@@ -59,6 +62,10 @@ _SHIFT = re.compile(r"^\s*([+-])\s*(\d+)\s*$")
 
 class ReshapeError(Exception):
     """A reshape this score can't take, in words the owner can act on."""
+
+
+class NothingToChange(ReshapeError):
+    """The reshape asked for is the song as it already is (its key, its tempo)."""
 
 
 @dataclass(frozen=True)
@@ -430,9 +437,6 @@ def retempo(score: str, bpm: int, default_bpm: float) -> str:
     start = _body_start(lines)
     old = score_bpm(score)
     ratio = bpm / (old or default_bpm)
-    if old is None:
-        lines.insert(start - 1, f"Q:1/4={bpm}")
-        start += 1
 
     def scaled(text: str, exact: bool) -> str:
         def one(match: re.Match[str]) -> str:
@@ -463,6 +467,9 @@ def retempo(score: str, bpm: int, default_bpm: float) -> str:
             lines[i] = _INLINE_FIELD.sub(
                 lambda m: f"[Q:{scaled(m[2], False)}]" if m[1] == "Q" else m[0], raw
             )
+    if old is None:
+        # Added after the rewrite, so the new line is never scaled as a later tempo change.
+        lines.insert(start - 1, f"Q:1/4={bpm}")
     return "\n".join(lines)
 
 
@@ -506,7 +513,8 @@ def _voices(lines: list[str], start: int) -> list[_Voice]:
             if token.kind == "field" and token.text[1] == "V":
                 current = token.text[3:-1].split()[0] if token.text[3:-1].split() else ""
                 continue
-            voice(current).last_line = at
+            if token.kind != "comment":
+                voice(current).last_line = at
             counters[current].feed(token)
     for name in order:
         voices[name].bars = counters[name].finish()
@@ -627,7 +635,7 @@ def reshape(
     tempo: int | None,
     longer: int | None,
     bpm: float,
-    quarters_per_bar: int,
+    quarters_per_bar: float,
     duration_s: float,
     max_s: float,
     bpm_range: tuple[int, int],
@@ -666,17 +674,26 @@ def reshape(
             steps.append(f"Play it at {tempo} BPM instead of {round(was)}")
     extend_from = None
     if longer is not None:
-        bar_s = quarters_per_bar * 60.0 / bpm
+        # The bar is the score's own, unrounded: the stored BPM is rounded and clamped, and
+        # the seam lands wherever this says a bar line is.
+        bar_s = (
+            (score_quarters_per_bar(score) or quarters_per_bar) * 60.0 / (score_bpm(score) or bpm)
+        )
         end_bars = bars_played(score)
-        heard = math.floor(duration_s / bar_s + 1e-6)
-        start_bar = min(end_bars, heard)
+        # The new take starts a bar before the old end, so the old ending (its cadence and
+        # its fade) gives way to the take carrying on, and the seam has room inside the audio.
+        heard = math.floor((duration_s - _SEAM_ROOM_S) / bar_s + 1e-6)
+        start_bar = min(end_bars - 1, heard)
         if start_bar < 1:
-            raise ReshapeError("The song is shorter than a bar, so there is nothing to extend.")
+            raise ReshapeError("The song is too short to carry on from: it needs two bars.")
         if written is None:
             score = lengthen(score, longer)
             what = "the closing bars again as an instrumental tag"
         else:
+            _same_start(score, written)
             added = bars_played(written) - end_bars
+            if added > MAX_LONGER_BARS:
+                raise ReshapeError(f"Add between 1 and {MAX_LONGER_BARS} bars.")
             if added < 1:
                 raise ReshapeError(
                     "The longer score has no more bars than the song: add the new bars at its"
@@ -689,13 +706,60 @@ def reshape(
                 f"{longer} more bars would run past YuE2's longest song ({max_s:g} s):"
                 f" there is room for {room}."
             )
-        extend_from = round(start_bar * bar_s, 3)
+        extend_from = start_bar * bar_s
         steps.append(f"Add {longer} bar{'s' if longer != 1 else ''} at the end: {what}")
     if not steps:
-        raise ReshapeError("That's the song as it is already: nothing to change.")
+        raise NothingToChange("That's the song as it is already: nothing to change.")
     return Reshaped(score=score, steps=steps, extend_from_s=extend_from)
+
+
+_MODE_NAMES = {"dor": "dorian", "phr": "phrygian", "lyd": "lydian", "mix": "mixolydian",
+               "loc": "locrian"}  # fmt: skip
+
+
+def _same_start(score: str, written: str) -> None:
+    """A longer score someone wrote must be the song up to its old end: the same header (the
+    seam is placed on the old score's bar grid) and every old bar as it was."""
+    old_lines, new_lines = score.split("\n"), written.split("\n")
+    if _header(old_lines) != _header(new_lines):
+        raise ReshapeError(
+            "The longer score changes the song's tempo, metre, note length or key: keep the"
+            " header as it is and add bars only at the end."
+        )
+    old = {v.name: v.bars for v in _voices(old_lines, _body_start(old_lines))}
+    new = {v.name: v.bars for v in _voices(new_lines, _body_start(new_lines))}
+    for name, bars in old.items():
+        if new.get(name, [])[: len(bars)] != bars:
+            raise ReshapeError(
+                "The longer score changes bars the song already has: keep every bar before"
+                " the new ones exactly as it is."
+            )
+
+
+def _header(lines: list[str]) -> list[str]:
+    return [
+        line.strip()
+        for line in lines[: _body_start(lines)]
+        if line.strip()[:2] in ("Q:", "M:", "L:", "K:")
+    ]
+
+
+def score_quarters_per_bar(score: str) -> float | None:
+    """Quarter notes in a bar of the header's `M:` (6/8 is three, C| is four), or None."""
+    for raw in score.split("\n")[: _body_start(score.split("\n"))]:
+        line = raw.strip()
+        if line.startswith("M:"):
+            value = line[2:].strip()
+            if value in ("C", "C|"):
+                return 4.0
+            match = re.fullmatch(r"(\d+)\s*/\s*(\d+)", value)
+            if match and int(match[2]):
+                return int(match[1]) * 4 / int(match[2])
+            return None
+    return None
 
 
 def _name(key: _Key) -> str:
     accidental = {1: "#", -1: "b"}.get(key.acc, "")
-    return f"{_LETTERS[key.letter]}{accidental} {'minor' if key.minor else 'major'}"
+    mode = _MODE_NAMES.get(key.mode) or ("minor" if key.minor else "major")
+    return f"{_LETTERS[key.letter]}{accidental} {mode}"

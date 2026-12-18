@@ -100,10 +100,8 @@ def splice(
     return Spliced(buf.getvalue(), round(len(out) / rate, 2), lo / rate, hi / rate)
 
 
-def extend(
-    original: bytes, take: bytes, *, bpm: float, beats_per_bar: int, from_s: float
-) -> Spliced:
-    """The original up to `from_s` (on a bar line), then the new take to its own end, as MP3:
+def extend(original: bytes, take: bytes, *, bpm: float, from_s: float) -> Spliced:
+    """The original up to `from_s` (a bar line), then the new take to its own end, as MP3:
     a longer song whose start is still the exact take (YUE2_MUSIC_PLAN Y6, "make it longer").
     The take is the whole extended score, so it is past the original's end only from here on."""
     first, rate = decode(original)
@@ -114,11 +112,11 @@ def extend(
     first, second = first[:, :channels], second[:, :channels]
     if not math.isfinite(from_s) or from_s <= 0:
         raise SpliceError("A longer song keeps its start, so the new part must start after 0 s.")
-    bar = beats_per_bar * 60.0 / bpm
-    lo_s = math.floor(from_s / bar + 1e-6) * bar
+    # `from_s` is already a bar line of the score's own grid (`abc_reshape.reshape`), which is
+    # finer than the stored, rounded BPM: re-flooring it here would land a bar early.
     beat_s = 60.0 / bpm
     half = max(1, round(min(_MAX_SEAM_S, max(_MIN_SEAM_S, beat_s * _SEAM_BEATS)) * rate / 2))
-    lo = round(lo_s * rate)
+    lo = round(from_s * rate)
     if lo <= half or lo + half > len(first):
         raise SpliceError("The new bars would start past the end of the song as it is.")
     if len(second) <= lo + 4 * half:

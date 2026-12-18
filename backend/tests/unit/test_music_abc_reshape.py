@@ -158,6 +158,24 @@ def test_every_shape_of_tempo_line_is_set(q: str, new: str) -> None:
     assert f"{new}\n" in r.retempo(f"X:1\n{q}\nK:C\nC|\n", 110, 120)
 
 
+def test_a_tempo_line_of_words_alone_gains_a_number_set_once() -> None:
+    out = r.retempo('X:1\nQ:"Allegro"\nK:C\nC|\n', 120, 100)
+    assert out == 'X:1\nQ:"Allegro"\nQ:1/4=120\nK:C\nC|\n'
+
+
+def test_a_mode_is_named_in_the_steps() -> None:
+    out = r.reshape(
+        "X:1\nK:Ddor\nD|\n", key="+2", tempo=None, longer=None, bpm=90,
+        quarters_per_bar=4, duration_s=10, max_s=360, bpm_range=(40, 200),
+    )  # fmt: skip
+    assert out.steps == ["Move it up 2 semitones, from D dorian to E dorian"]
+
+
+def test_a_comment_after_the_final_bar_line_doesnt_hide_it() -> None:
+    out = r.lengthen("X:1\nK:C\nC8|]\n% fin\n", 1)
+    assert out == "X:1\nK:C\nC8|\n% fin\nC8 |]\n"
+
+
 def test_a_score_with_no_tempo_line_gains_one() -> None:
     assert r.retempo("X:1\nK:C\nC|\n", 96, 120) == "X:1\nQ:1/4=96\nK:C\nC|\n"
 
@@ -203,16 +221,37 @@ def test_a_key_and_a_tempo_come_in_one_edit_with_their_steps() -> None:
     ]
 
 
-def test_longer_starts_its_new_bars_on_the_old_end() -> None:
+BAR = 4 * 60 / 88
+
+
+def test_longer_carries_on_from_the_old_last_bar() -> None:
+    # The take replaces the old ending's last bar, so its cadence gives way to the new bars.
     out = _shape(longer=4)
-    bar = 4 * 60 / 88
-    assert out.extend_from_s == pytest.approx(3 * bar, abs=0.001)
+    assert out.extend_from_s == pytest.approx(2 * BAR, abs=1e-9)
     assert r.bars_played(out.score) == 7
 
 
+@pytest.mark.parametrize("duration", [3 * BAR, 3 * BAR + 0.02, 3 * BAR + 5.0])
+def test_a_take_ending_on_its_last_bar_line_still_leaves_room_for_the_seam(
+    duration: float,
+) -> None:
+    out = _shape(longer=2, duration_s=duration)
+    assert out.extend_from_s is not None and out.extend_from_s + 0.2 <= duration
+
+
 def test_a_take_that_stopped_early_is_extended_from_its_last_whole_bar() -> None:
-    out = _shape(longer=2, duration_s=2.5 * 4 * 60 / 88)
-    assert out.extend_from_s == pytest.approx(2 * 4 * 60 / 88, abs=0.001)
+    out = _shape(longer=2, duration_s=1.9 * BAR)
+    assert out.extend_from_s == pytest.approx(BAR, abs=1e-9)
+
+
+def test_the_bar_is_the_scores_own_not_the_stored_rounded_tempo() -> None:
+    # Q:3/8=50 is 66.67 quarters a minute, stored as 67; M:6/8 is three quarters a bar.
+    score = "X:1\nM:6/8\nQ:3/8=50\nK:C\nC6|D6|E6|F6|\n"
+    out = r.reshape(
+        score, key=None, tempo=None, longer=1, bpm=67, quarters_per_bar=3,
+        duration_s=20.0, max_s=360.0, bpm_range=(40, 200),
+    )  # fmt: skip
+    assert out.extend_from_s == pytest.approx(3 * 3 * 60 / (50 * 1.5), abs=1e-9)
 
 
 def test_new_bars_written_into_the_score_are_used_as_they_are() -> None:
@@ -227,7 +266,12 @@ def test_new_bars_written_into_the_score_are_used_as_they_are() -> None:
         ({"longer": 4, "key": "+2"}, "can't change the key or tempo"),
         ({"longer": 2, "written": SONG}, "no more bars than the song"),
         ({"longer": 8, "max_s": 20.0}, "room for 4"),
-        ({"longer": 2, "duration_s": 1.0}, "shorter than a bar"),
+        ({"longer": 2, "duration_s": 1.0}, "needs two bars"),
+        ({"longer": 1, "written": SONG.replace("Q:1/4=88", "Q:1/4=60")}, "keep the header"),
+        (
+            {"longer": 1, "written": SONG.replace("A2 d2|", "A2 e2|") + "V:1\nd8|]\n"},
+            "changes bars the song already has",
+        ),
         ({"tempo": 300}, "between 40 and 200"),
         ({"key": "D minor"}, "nothing to change"),
         ({"tempo": 88}, "nothing to change"),

@@ -15,6 +15,7 @@ from jbrain.models.music import GeneratedMusic
 from tests.unit.test_make_loop_tool import SOURCE, _ctx, _Repo, _track, scoped  # noqa: F401
 
 SCORE = "X:1\nQ:1/4=88\nK:Dm\nD2 F2|\n"
+LONG = "X:1\nQ:1/4=120\nM:4/4\nK:Dm\nD8|F8|A8|\n"
 CHECK = {
     "lines": [
         {"section": "Verse 1", "start_ms": 5000, "end_ms": 14000},
@@ -141,7 +142,8 @@ async def test_notes_words_and_a_window_go_in_one_call(scoped: list) -> None:  #
         ({str(SOURCE): _song()}, {"key": "F major"}, "keeps it minor"),
         ({str(SOURCE): _song()}, {"tempo": 92.5}, "whole number"),
         ({str(SOURCE): _song()}, {"longer": 4, "tempo": 90}, "can't change the key or tempo"),
-        ({str(SOURCE): _song()}, {"longer": 4}, "beat is checked"),
+        ({str(SOURCE): _song(score_abc=LONG)}, {"longer": 4}, "beat is checked"),
+        ({str(SOURCE): _song(score_abc=LONG)}, {"longer": 4, "style": "x"}, "leave out `style`"),
         ({str(SOURCE): _song(timesignature="free")}, {"longer": 4}, "no bar grid"),
     ],
 )
@@ -191,9 +193,9 @@ async def test_a_longer_song_renders_the_longer_score_and_keeps_the_old_start(
 
     monkeypatch.setattr(musicmaketools, "YUE2_BEAT_CHECKED", True)
     render = _Render()
-    edit = _handlers(render, _PrefixRepo({str(SOURCE): _song()}))["edit_music"]
+    edit = _handlers(render, _PrefixRepo({str(SOURCE): _song(score_abc=LONG)}))["edit_music"]
     await edit({"music_id": str(SOURCE), "longer": 2.0}, _ctx())
     kw = render.calls[0]
-    # One bar of score at the stored 120 BPM in 4: the new bars start at 2 s.
-    assert kw["score"] == "X:1\nQ:1/4=88\nK:Dm\nD2 F2|\nD2 F2 | D2 F2 |]\n"
-    assert (kw["extend_from"], kw["window"]) == (2.0, None)
+    # Three 2 s bars: the take carries on from the start of the last one.
+    assert kw["score"] == LONG + "F8 | A8 |]\n"
+    assert (kw["extend_from"], kw["window"]) == (4.0, None)
