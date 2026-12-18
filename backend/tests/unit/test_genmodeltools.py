@@ -24,7 +24,8 @@ def _report(installed: set[str]) -> str:
 
 
 def test_every_catalog_model_has_prompting_notes() -> None:
-    assert set(NOTES) == {m.id for m in catalog.CATALOG if not m.launcher_only and not m.probe_only}
+    # A probe-only model (YuE2) has its notes ready for the day it is offered.
+    assert set(NOTES) == {m.id for m in catalog.CATALOG if not m.launcher_only}
 
 
 def test_a_launcher_only_model_is_never_named_to_jerv() -> None:

@@ -35,6 +35,7 @@ from jbrain.image_gen.comfyui import (
     ImageGenUnsupported,
     OnProgress,
 )
+from jbrain.image_gen.gufo_music import YUE2_LANGUAGES, YUE2_MAX_S, YUE2_MODEL
 from jbrain.image_gen.render import (
     MUSIC_BPM_RANGE,
     MUSIC_DEFAULT_BPM,
@@ -68,8 +69,9 @@ _LYRICS_MAX_CHARS = 4000
 _DEFAULT_SECONDS = 60.0
 # The launcher's shortest "auto" length for a song.
 _SONG_MIN_S = 30.0
-# The tool's plain words for the two catalog sizes; the ids stay the render core's.
-_MODELS = {"standard": MUSIC_MODEL, "xl": "ace-step-1.5-xl-turbo"}
+# The tool's plain words for the music models; the ids stay the render core's. YuE2 is Gufo's
+# (docs/plans/YUE2_MUSIC_PLAN.md), refused by the core while it is probe-only.
+_MODELS = {"standard": MUSIC_MODEL, "xl": "ace-step-1.5-xl-turbo", "yue2": YUE2_MODEL}
 # "6" is compound 6/8 everywhere a person reads it (the launcher, the card).
 _METRE_LABELS = {"2": "2/4", "3": "3/4", "4": "4/4", "6": "6/8"}
 # Game music wants long loops, minutes not seconds (owner, 2026-12-14: "don't cut it all
@@ -100,9 +102,13 @@ def build_music_make_handlers(
             bpm = _bpm(arguments)
             seed = _seed(arguments)
             lyrics = _lyrics(arguments)
-            seconds = _sung_seconds(arguments, lyrics, bpm)
-            language = _language(arguments)
             model = _model(arguments)
+            if model == YUE2_MODEL:
+                seconds: float | None = _yue2_seconds(arguments, lyrics, bpm)
+                language = _yue2_language(arguments)
+            else:
+                seconds = _sung_seconds(arguments, lyrics, bpm)
+                language = _language(arguments)
         except _Invalid as exc:
             return str(exc)
         try:
@@ -117,7 +123,11 @@ def build_music_make_handlers(
                 lyrics=lyrics,
                 language=language,
                 model=model,
-                on_progress=_progress(ctx, seconds),
+                on_progress=(
+                    _song_progress(ctx)
+                    if model == YUE2_MODEL or seconds is None
+                    else _progress(ctx, seconds)
+                ),
                 in_library=False,
                 title=clean_title(str(arguments.get("title") or "")),
             )
@@ -162,6 +172,11 @@ def build_music_make_handlers(
                 return (
                     f"No track {source_id}. Use a music_id a generate_music or make_loop result"
                     " gave in this chat, or pass a prompt to make a new one."
+                )
+            if source.model == YUE2_MODEL:
+                return (
+                    "make_loop can't loop a YuE2 song yet: its beat isn't checked against its"
+                    " score. Use a standard or xl track, or a new prompt."
                 )
             if source.loop_bars is not None:
                 return (
@@ -393,6 +408,8 @@ _loop_seconds = looper.least_render_seconds
 
 
 def _loop_render(arguments: dict, bars: int | None) -> _LoopRender:
+    # The model first: a yue2 loop is refused whatever else is wrong with the ask.
+    model = _loop_model(arguments)
     prompt = _prompt(arguments)
     bpm = _bpm(arguments)
     metre = _metre(arguments)
@@ -430,7 +447,7 @@ def _loop_render(arguments: dict, bars: int | None) -> _LoopRender:
         bpm=bpm,
         metre=metre,
         seed=_seed(arguments),
-        model=_model(arguments),
+        model=model,
         bars=fits,
     )
 
@@ -471,8 +488,47 @@ def _model(arguments: dict) -> str | None:
     if not value:
         return None
     if value not in _MODELS:
-        raise _Invalid("`model` must be standard or xl.")
+        raise _Invalid("`model` must be standard, xl or yue2.")
     return _MODELS[value]
+
+
+def _loop_model(arguments: dict) -> str | None:
+    model = _model(arguments)
+    if model == YUE2_MODEL:
+        raise _Invalid("make_loop can't use yue2 yet: use standard or xl.")
+    return model
+
+
+def _yue2_language(arguments: dict) -> str | None:
+    value = str(arguments.get("language") or "").strip().lower()
+    if value and value not in YUE2_LANGUAGES:
+        raise _Invalid(
+            "YuE2 sings English (en) and Chinese (zh) only. For another language use standard"
+            " or xl."
+        )
+    return value or None
+
+
+def _yue2_seconds(arguments: dict, lyrics: str | None, bpm: int | None) -> float | None:
+    """YuE2's cap, or None to let it choose its length (plan §5, "Lyric fit"). A cap too short
+    for the lyrics is refused with ACE's sentence, since the song would end before its words."""
+    seconds = _number(arguments, "seconds")
+    if seconds is None:
+        return None
+    if not MUSIC_MIN_S <= seconds <= YUE2_MAX_S:
+        raise _Invalid(f"YuE2's `seconds` must be between {MUSIC_MIN_S:g} and {YUE2_MAX_S:g}.")
+    if not lyrics or lyric_fit.counts(lyrics)[0] == 0:
+        return seconds
+    tempo = bpm or MUSIC_DEFAULT_BPM
+    found = lyric_fit.fit(lyrics, seconds, tempo, MUSIC_DEFAULT_METRE)
+    if found.fits:
+        return seconds
+    keep = lyric_fit.lines_that_fit(lyrics, seconds, tempo, MUSIC_DEFAULT_METRE)
+    raise _Invalid(
+        f"These {found.sung_lines} sung lines need about {math.ceil(found.needed_s):g} seconds "
+        f"at {tempo} BPM, and {seconds:g} seconds holds about {keep}. Leave `seconds` out and"
+        f" YuE2 sizes the song to the words, or trim the lyrics to {keep} lines."
+    )
 
 
 def _number(arguments: dict, name: str) -> float | None:
@@ -606,6 +662,18 @@ def _progress(ctx: ToolContext, seconds: float) -> OnProgress | None:
     return on_progress
 
 
+def _song_progress(ctx: ToolContext) -> OnProgress | None:
+    """YuE2 reports a share done, not sampler steps, and its length is its own until it ends."""
+    emit = ctx.emit_progress
+    if emit is None:
+        return None
+
+    def on_progress(done: int, total: int, _preview: bytes | None) -> None:
+        emit(done, total, None, f"Composing a song with YuE2, {done}% done")
+
+    return on_progress
+
+
 def music_view(row: GeneratedMusic) -> ViewPayload:
     """The `generated_music` card: the row's musical frame only. No URL (invariant #9): the
     card builds the audio fetch from `music_id`."""
@@ -627,6 +695,7 @@ def music_view(row: GeneratedMusic) -> ViewPayload:
             "language": row.language,
             "media_type": row.media_type,
             "loop_bars": row.loop_bars,
+            "finish": row.finish,
         },
     )
 
@@ -643,6 +712,11 @@ def _shown(row: GeneratedMusic, *, checking: bool = False, check: dict | None = 
         " generate_music again with the same seed and a changed prompt, or a new seed for a"
         " different take."
     )
+    if row.finish == "truncated":
+        summary += (
+            " YuE2 ended the song early (its length ran out before its plan did); it plays as"
+            " it is. Say so, and offer a take with shorter lyrics or no `seconds` cap."
+        )
     if checking:
         summary += (
             " The box is listening to the track to check it sang every lyric line (about a"

@@ -2641,6 +2641,9 @@ export interface ImageModelInfo {
   /** Resident unified-memory footprint estimate — the RAM-budget reservation. */
   vram_gb: number;
   note: string;
+  /** Rendered only by the debug probe until it is measured (YuE2 before Y1); the Music screen
+   * doesn't offer it. Absent from an older api. */
+  probe_only?: boolean;
 }
 
 /** The ComfyUI image service's state — its catalog models, reachability, and the
@@ -4364,6 +4367,8 @@ export interface ImageAssistRequest {
 export const MUSIC_MODEL_ID = "ace-step-1.5-turbo";
 /** The larger music model, a per-render switch in the Music form (owner, 2026-12-13). */
 export const MUSIC_XL_MODEL_ID = "ace-step-1.5-xl-turbo";
+/** YuE2 on Gufo (docs/plans/YUE2_MUSIC_PLAN.md): songs with a score, English and Chinese. */
+export const MUSIC_YUE2_MODEL_ID = "yue2-3b";
 
 /** Time signature as the API spells it: the beats per bar ("6" is 6/8). */
 export type MusicTimeSignature = "2" | "3" | "4" | "6";
@@ -4422,6 +4427,11 @@ export interface GeneratedMusicOut {
   /** The lyric check's summary, without its heard words (`getMusicLyrics` has those); null
    *  for a track never checked. */
   lyricCheck?: LyricCheck | null;
+  /** YuE2's "complete", or "truncated" (shown as ended early); null for ACE-Step. Absent from an
+   * older api. */
+  finish?: string | null;
+  /** Whether a score was kept (YuE2). */
+  hasScore?: boolean;
 }
 
 /** One lyric line and what became of it in the render (music/lyric_check.py). Times are ms
@@ -4503,7 +4513,8 @@ export interface MusicAssistRequest {
  * `seed` lets the server pick (90 BPM, D minor, random). Blank `lyrics` is an instrumental. */
 export interface GenerateMusicRequest {
   prompt: string;
-  durationS: number;
+  /** YuE2's maximum, and null lets it choose; ACE-Step reads null as a minute. */
+  durationS: number | null;
   bpm?: number | null;
   keyscale?: string | null;
   timesignature?: MusicTimeSignature;

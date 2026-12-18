@@ -69,6 +69,10 @@ class GeneratedMusic(Base):
     # What a sung track was heard to sing (migration 0313, music/lyric_check.py); None until
     # a check runs.
     lyric_check: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    # YuE2's (migration 0326), insert-only and NULL for ACE-Step: Gufo's `complete` or
+    # `truncated`, and the ABC score the song was planned from.
+    finish: Mapped[str | None] = mapped_column(Text, nullable=True)
+    score_abc: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -96,6 +100,8 @@ class GeneratedMusicRepo:
         source_id: uuid.UUID | None = None,
         in_library: bool = True,
         title: str = "",
+        finish: str | None = None,
+        score_abc: str | None = None,
     ) -> GeneratedMusic:
         row = GeneratedMusic(
             blob_sha256=blob_sha256,
@@ -115,6 +121,8 @@ class GeneratedMusicRepo:
             source_id=source_id,
             in_library=in_library,
             title=title,
+            finish=finish,
+            score_abc=score_abc,
         )
         session.add(row)
         await session.flush()

@@ -61,6 +61,7 @@ from jbrain.image_gen.gufo_music import (
     GufoMusicMemoryError,
     GufoMusicResult,
     GufoMusicSpec,
+    score_header,
 )
 from jbrain.llm import admission, gpu_guard, local_catalog, local_weights
 from jbrain.llm import engine as engine_mod
@@ -97,6 +98,8 @@ MUSIC_BPM_RANGE = (40, 200)
 MUSIC_DEFAULT_BPM = 90
 MUSIC_DEFAULT_KEY = "D minor"
 MUSIC_DEFAULT_METRE = "4"
+# The launcher's length when a caller leaves it to the model, which ACE-Step can't.
+MUSIC_DEFAULT_S = 60.0
 # The text encoder's own vocabularies (ComfyUI's TextEncodeAceStepAudio1.5 combos); a value
 # outside them would be rejected by ComfyUI after the model had loaded.
 MUSIC_KEYS: frozenset[str] = frozenset(
@@ -704,7 +707,7 @@ class ImageRenderService:
         ctx: SessionContext,
         *,
         prompt: str,
-        duration_s: float,
+        duration_s: float | None,
         bpm: int | None = None,
         keyscale: str | None = None,
         timesignature: str | None = None,
@@ -718,10 +721,28 @@ class ImageRenderService:
     ) -> GeneratedMusic:
         """Render a track and store it as one row under the caller's RLS scope. `in_library`
         False keeps a chat track out of the Music library until the owner adds it; `title` is
-        the name jerv gave it (the launcher names its tracks after the render)."""
+        the name jerv gave it (the launcher names its tracks after the render). A YuE2 model
+        goes to Gufo (`_gufo_music_row`); `duration_s` is then its maximum, and None lets it
+        choose. ACE-Step always takes a length: None is the launcher's default minute."""
+        entry = catalog.get(model or "")
+        if entry is not None and entry.backend == GUFO_BACKEND:
+            return await self._gufo_music_row(
+                ctx,
+                prompt=prompt,
+                duration_s=duration_s,
+                bpm=bpm,
+                keyscale=keyscale,
+                seed=seed,
+                lyrics=lyrics,
+                language=language,
+                model=entry.id,
+                on_progress=on_progress,
+                in_library=in_library,
+                title=title,
+            )
         audio, spec, stats = await self.render_music(
             prompt=prompt,
-            duration_s=duration_s,
+            duration_s=MUSIC_DEFAULT_S if duration_s is None else duration_s,
             bpm=bpm,
             keyscale=keyscale,
             timesignature=timesignature,
@@ -750,6 +771,62 @@ class ImageRenderService:
                 language=spec.language,
                 in_library=in_library,
                 title=title,
+            )
+
+    async def _gufo_music_row(
+        self,
+        ctx: SessionContext,
+        *,
+        prompt: str,
+        duration_s: float | None,
+        bpm: int | None,
+        keyscale: str | None,
+        seed: object,
+        lyrics: str | None,
+        language: str | None,
+        model: str,
+        on_progress: OnProgress | None,
+        in_library: bool,
+        title: str,
+    ) -> GeneratedMusic:
+        """A YuE2 song stored as a row. The stored tempo, key and metre are what its score's
+        header says the song was written in (plan §2); with no header, the caller's tempo and
+        key and the default metre (the caller never names one for YuE2). The loop cutter (Y4)
+        reads its bar grid from them. The prompt is stored as the caller wrote it, so a Reuse
+        folds the tempo and key in again rather than twice."""
+        result, spec, stats = await self.render_gufo_music(
+            prompt=prompt,
+            lyrics=lyrics,
+            duration_s=duration_s,
+            bpm=bpm,
+            keyscale=keyscale,
+            language=language,
+            seed=seed,
+            model=model,
+            on_progress=on_progress,
+        )
+        header = score_header(result.score, MUSIC_BPM_RANGE)
+        sha = await self._blob_store.put(result.audio)
+        async with scoped_session(self._maker, ctx) as session:
+            return await self._music_repo.insert(
+                session,
+                blob_sha256=sha,
+                media_type=MUSIC_MEDIA_TYPE,
+                model=spec.model,
+                prompt=prompt.strip(),
+                duration_s=result.duration_s,
+                bpm=header.bpm or bpm or MUSIC_DEFAULT_BPM,
+                keyscale=header.keyscale or keyscale or MUSIC_DEFAULT_KEY,
+                timesignature=header.timesignature or MUSIC_DEFAULT_METRE,
+                steps=spec.steps,
+                seed=result.seed,
+                render_seconds=stats.seconds,
+                lyrics=spec.lyrics,
+                language=language or "en",
+                in_library=in_library,
+                title=title,
+                finish=result.finish,
+                score_abc=result.score or None,
             )
 
     def image_model(self, kind: str, model: str | None) -> ImageModel:
