@@ -380,6 +380,39 @@ describe("FullBrainSurface", () => {
     expect(document.querySelector(".plan-card")).not.toBeInTheDocument();
   });
 
+  it("names a turn whose only output was a plan instead of leaving its bubble empty", async () => {
+    vi.spyOn(api, "getPlan").mockRejectedValue(new Error("offline"));
+    const turns = planTurn("approved");
+    const answer = turns[1];
+    if (answer) answer.content = "";
+    render(
+      <Harness
+        d={deps({
+          listSessions: vi.fn(async () => [session({ plan_status: "approved" })]),
+          getTranscript: vi.fn(async () => turns),
+        })}
+      />,
+    );
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    const line = await screen.findByText("Wrote a plan", { selector: ".fb-answer-pending" });
+    expect(line.closest(".bubble.ai")).not.toBeNull();
+  });
+
+  it("leaves a plan turn that answered in prose as it is", async () => {
+    vi.spyOn(api, "getPlan").mockRejectedValue(new Error("offline"));
+    render(
+      <Harness
+        d={deps({
+          listSessions: vi.fn(async () => [session({ plan_status: "approved" })]),
+          getTranscript: vi.fn(async () => planTurn("approved")),
+        })}
+      />,
+    );
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    expect(await screen.findByText("Here's the plan.")).toBeInTheDocument();
+    expect(screen.queryByText("Wrote a plan")).toBeNull();
+  });
+
   it("drops the draft plan_card once the plan is approved: the composer pill carries it", async () => {
     const getPlan = vi.spyOn(api, "getPlan");
     render(
