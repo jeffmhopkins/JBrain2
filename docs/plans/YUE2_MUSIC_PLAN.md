@@ -180,7 +180,9 @@ The planned ABC score is YuE2's one capability ACE has nothing like, and the rea
   rest of the PWA nothing. Editing stays in the text; there is no click-to-edit on the notes.
   It goes in only if abcjs's licence checks out as MIT at the pinned version and the preview
   lands in about a day; otherwise Y3 ships text alone. The new frontend dependency goes through
-  `package.json`, and `scripts/dev-setup.sh` is checked in the same PR (CLAUDE.md #8).
+  `package.json`, and abcjs joins `scripts/dev-setup.sh`'s "npm deps of note" line in the same
+  PR (CLAUDE.md #8). A mock of the Score view (text, plus the preview if it goes in) comes first
+  (`docs/reference/DESIGN.md`), and the owner picks.
 - **Edit and render again:** the owner edits the score, and the API renders it with `score`
   set, the same prompt, lyrics and seed, and `gufo.planning` at `full` or `melody` (Gufo refuses
   a score with planning `off`). The result is a new row whose `source_id` points at the original, the
@@ -259,7 +261,7 @@ same song with ACE, from the PWA alone.
 
 ### Y3 — the score ◻️
 
-The score route, Playback's Score action (with the read-only notation preview if cheap, §6), edit and
+The score route, Playback's Score action from the owner's picked mock (with the read-only notation preview if cheap, §6), edit and
 render again, `track_score`, and `generate_music`'s `score_of`. `plan_only` only if Y1 says it
 pays.
 **Exit:** an edited score renders a new track linked to its source, from the PWA and from chat.
