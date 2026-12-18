@@ -1743,7 +1743,8 @@ async def set_local_kv_type(
     """Set (or clear, with null) one model's K/V cache type, on an entry that offers a choice
     (Gufo's q8_0, f16 or a q8 type on trial). 409 when hosting is off, 404 for an unprovisioned
     id, 422 for an entry with a fixed type or a type it does not offer. The pool's price
-    follows it, so a resident model is unloaded (or the change undone) exactly as a pool resize is."""
+    follows it, so a resident model is unloaded (or the change undone) exactly as a pool
+    resize is."""
     return await set_local_kv_type_value(
         model_id, body.kv_type, settings, store, ctx_for(principal), gateway
     )
