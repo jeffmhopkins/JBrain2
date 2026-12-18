@@ -193,6 +193,39 @@ async def test_a_model_s_name_lands_only_on_an_untitled_track(maker: async_sessi
     assert kept is not None and kept.title == "Mine"
 
 
+async def test_a_yue2_track_keeps_its_finish_and_score_insert_only(
+    maker: async_sessionmaker,
+) -> None:
+    """Migration 0326: both written at insert and read back by the owner alone; neither joins
+    the column-level UPDATE grant, so the render record stays as it was rendered."""
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    score = "X:1\nQ:1/4=88\nK:Dm\nD2 F2|\n"
+    async with scoped_session(maker, owner) as session:
+        row = await repo.insert(
+            session, **_row(model="yue2-3b"), finish="truncated", score_abc=score
+        )
+        ace = await repo.insert(session, **_row())
+        music_id = str(row.id)
+    async with scoped_session(maker, owner) as session:
+        got = await repo.get(session, music_id)
+        plain = await repo.get(session, str(ace.id))
+    assert got is not None and (got.finish, got.score_abc) == ("truncated", score)
+    assert plain is not None and (plain.finish, plain.score_abc) == (None, None)
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.get(session, music_id) is None
+    for column in ("finish", "score_abc"):
+        with pytest.raises(ProgrammingError):
+            async with scoped_session(maker, owner) as session:
+                await session.execute(
+                    text(
+                        f"UPDATE app.generated_music SET {column} = 'x' "
+                        "WHERE id = cast(:id AS uuid)"
+                    ),
+                    {"id": music_id},
+                )
+
+
 async def test_only_the_library_columns_take_an_update(maker: async_sessionmaker) -> None:
     """Migration 0306's column-level grant: name, star, tags and library membership change;
     the render record (here the seed) still refuses, and a non-owner's update reaches nothing."""
@@ -645,3 +678,34 @@ def test_a_painted_preview_is_kept_only_on_keep(
     assert kept.json()["cover"] is True
     served = client.get(f"/api/music/generated/{music_id}/cover")
     assert served.status_code == 200 and served.content[:4] == b"\x89PNG"
+
+
+async def _insert_song(url: str) -> str:
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        m = async_sessionmaker(engine, expire_on_commit=False)
+        async with scoped_session(m, await _owner_ctx(m)) as s:
+            row = await GeneratedMusicRepo().insert(
+                s, **_row(model="yue2-3b"), finish="truncated", score_abc="X:1\nK:Dm\nD2|\n"
+            )
+            return str(row.id)
+    finally:
+        await engine.dispose()
+
+
+def test_a_yue2_tracks_score_is_served_and_its_finish_listed(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    """YUE2_MUSIC_PLAN Y2/Y3: the card reads `finish`; the score route is the owner's only."""
+    client, _app, _fake, url = app_client
+    song = _run(_insert_song(url))
+    got = client.get(f"/api/music/generated/{song}").json()
+    assert (got["finish"], got["hasScore"]) == ("truncated", True)
+    score = client.get(f"/api/music/generated/{song}/score")
+    assert score.status_code == 200 and score.text == "X:1\nK:Dm\nD2|\n"
+    assert score.headers["content-type"].startswith("text/vnd.abc")
+    ace = client.post("/api/music/generate", json={"prompt": "ambient", "durationS": 30}).json()
+    assert (ace["finish"], ace["hasScore"]) == (None, False)
+    assert client.get(f"/api/music/generated/{ace['id']}/score").status_code == 404
+    client.cookies.clear()
+    assert client.get(f"/api/music/generated/{song}/score").status_code == 401
