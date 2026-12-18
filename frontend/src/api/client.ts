@@ -4435,6 +4435,23 @@ export interface GeneratedMusicOut {
   finish?: string | null;
   /** Whether a score was kept (YuE2). */
   hasScore?: boolean;
+  /** Whether the take is split into stems (YUE2_MUSIC_PLAN §6b): the Stems tab mixes them. */
+  stems?: boolean;
+}
+
+/** The four stems a take splits into (music/stems.py `STEMS`). */
+export const MUSIC_STEMS = ["vocals", "drums", "bass", "other"] as const;
+export type MusicStem = (typeof MUSIC_STEMS)[number];
+
+/** A split in the background (`POST /api/music/generated/{id}/stems`). */
+export interface StemJobOut {
+  id: string;
+  state: string;
+  /** How much of the split is done, 0-100. */
+  done: number;
+  errorStatus: number | null;
+  error: string | null;
+  track: GeneratedMusicOut | null;
 }
 
 /** One lyric line and what became of it in the render (music/lyric_check.py). Times are ms
@@ -4578,6 +4595,10 @@ export interface MusicEditPlan {
   windowStartS: number | null;
   windowEndS: number | null;
   section: string | null;
+  /** A stems edit: the stems to take out of the exact take, or the only ones to keep. Applied
+   *  with `mixMusicStems`, not a render. Absent from an older api. */
+  remove?: string[];
+  keep?: string[];
   /** A longer song (Y6): the second its new bars are cut on at; the rest is the exact take. */
   extendFromS: number | null;
 }
@@ -10305,6 +10326,49 @@ export const api = {
       jsonInit("POST", { text }),
     );
     return (await response.json()) as MusicEditPlan;
+  },
+
+  /** Split a track into its four stems as a polled job (about a minute on the box's CPU); a
+   * track already split comes back at once. `onDone` hears the share done, 0-100. */
+  async splitMusicStems(
+    id: string,
+    opts: { onDone?: (done: number) => void; signal?: AbortSignal } = {},
+  ): Promise<GeneratedMusicOut> {
+    const started = await request(
+      `/api/music/generated/${encodeURIComponent(id)}/stems`,
+      jsonInit("POST", {}),
+    );
+    let job = (await started.json()) as StemJobOut;
+    while (job.state === "running") {
+      opts.onDone?.(job.done);
+      await new Promise((resolve) => setTimeout(resolve, MUSIC_POLL_MS));
+      if (opts.signal?.aborted) throw new ApiError(499, "stopped waiting for the split");
+      const res = await request(`/api/music/stem-jobs/${encodeURIComponent(job.id)}`);
+      job = (await res.json()) as StemJobOut;
+    }
+    if (job.state === "failed" || !job.track) {
+      throw new ApiError(job.errorStatus ?? 502, job.error ?? "the split failed on the box");
+    }
+    return job.track;
+  },
+
+  /** One stem as an MP3, for the Stems tab's live mix. */
+  async fetchMusicStem(id: string, stem: MusicStem): Promise<Blob> {
+    const response = await request(`/api/music/generated/${encodeURIComponent(id)}/stems/${stem}`);
+    return response.blob();
+  },
+
+  /** Keep a mix of a split track as a new version of the same take. A stem left out of
+   * `gains` keeps its own level; 0 is off, 1 as played, up to 1.5. */
+  async mixMusicStems(
+    id: string,
+    gains: Partial<Record<MusicStem, number>>,
+  ): Promise<GeneratedMusicOut> {
+    const response = await request(
+      `/api/music/generated/${encodeURIComponent(id)}/mix`,
+      jsonInit("POST", { gains }),
+    );
+    return (await response.json()) as GeneratedMusicOut;
   },
 
   /** A YuE2 song's key, tempo or length changed in its score in code, with no model: the

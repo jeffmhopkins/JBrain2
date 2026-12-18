@@ -73,6 +73,9 @@ class GeneratedMusic(Base):
     # `truncated`, and the ABC score the song was planned from.
     finish: Mapped[str | None] = mapped_column(Text, nullable=True)
     score_abc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Each stem's blobs once the track is split (migration 0327, music/stems.py):
+    # {"vocals": {"flac": sha, "mp3": sha}, ...}; None until then.
+    stems: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -250,6 +253,25 @@ class GeneratedMusicRepo:
             update(GeneratedMusic)
             .where(GeneratedMusic.id == key)
             .values(lyric_check=result)
+            .execution_options(synchronize_session=False)
+        )
+        row = await self.get(session, music_id)
+        if row is not None:
+            await session.refresh(row)
+        return row
+
+    async def set_stems(
+        self, session: AsyncSession, music_id: str, stems: dict[str, Any]
+    ) -> GeneratedMusic | None:
+        """Store a track's stems once it is split."""
+        try:
+            key = uuid.UUID(music_id)
+        except (ValueError, AttributeError):
+            return None
+        await session.execute(
+            update(GeneratedMusic)
+            .where(GeneratedMusic.id == key)
+            .values(stems=stems)
             .execution_options(synchronize_session=False)
         )
         row = await self.get(session, music_id)

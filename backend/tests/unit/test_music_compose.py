@@ -29,7 +29,7 @@ def test_only_the_api_shares_the_music_network_and_it_has_no_gateway() -> None:
         for name, spec in compose["services"].items()
         if "music" in (spec.get("networks") or [])
     }
-    assert members == {"gufo-music", "api"}
+    assert members == {"gufo-music", "stems", "api"}
     assert _service()["networks"] == ["music"]
 
 
@@ -106,3 +106,30 @@ def test_the_config_names_the_catalogs_model_and_folder() -> None:
     assert f"--model /models/{catalog.YUE2_DIR}" in " ".join(
         config["models"][model_id]["cmd"].split()
     )
+
+
+def test_the_stems_sidecar_is_stock_locked_down_and_on_the_fenced_network() -> None:
+    """YUE2_MUSIC_PLAN §6b: up on every deploy with no profile (no terminal step), on the CPU
+    with no device, and handed the owner's songs only over `music`."""
+    svc = _compose()["services"]["stems"]
+    assert "profiles" not in svc and "devices" not in svc and "ports" not in svc
+    assert svc["networks"] == ["music"]
+    assert svc["cap_drop"] == ["ALL"] and svc["read_only"] is True
+    assert "no-new-privileges:true" in svc["security_opt"]
+    assert svc["build"]["dockerfile"] == "deploy/Dockerfile.stems"
+    for conf in ("egress/squid.conf", "coder-egress/squid.conf"):
+        denied = " ".join(
+            line
+            for line in (_DEPLOY / conf).read_text().splitlines()
+            if line.startswith("acl compose_services")
+        )
+        assert "stems" in denied.split(), conf
+
+
+def test_the_stems_weights_are_pinned_and_the_api_finds_the_service() -> None:
+    from jbrain.config import Settings
+
+    dockerfile = (_DEPLOY / "Dockerfile.stems").read_text()
+    assert re.search(r"ADD --checksum=sha256:8726e21a[0-9a-f]{56}", dockerfile)
+    assert "955717e8-8726e21a.th" in dockerfile
+    assert Settings.model_fields["stems_url"].default == "http://stems:8000"

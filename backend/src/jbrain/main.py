@@ -316,6 +316,7 @@ from jbrain.models.music import GeneratedMusicRepo
 from jbrain.models.telemetry import DeployHistoryRepo
 from jbrain.models.video import GeneratedVideoRepo, VideoAssetsRepo, VideoDraftRepo
 from jbrain.music.lyric_checker import LyricChecker
+from jbrain.music.stems import StemsClient
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.owner_tunnel.devices import SqlOwnerDeviceRepo
@@ -1180,6 +1181,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # app.state so the ingest cross-validation, the jerv `ocr` tool, and the jcode `ocr`
         # bridge all reach the one pinned instance. Empty url ⇒ degrade to VLM-only OCR.
         app.state.rapidocr = RapidOcrClient(settings.rapidocr_url)
+        # The stems sidecar (YUE2_MUSIC_PLAN §6b): the song page's Stems tab and edit_music's
+        # `remove` split a take through it.
+        app.state.stems = StemsClient(settings.stems_url)
         # The HTML -> PNG renderer (docs/plans/AGENT_CANVAS_PLAN.md §3b): shared on
         # app.state so the canvas `html` op — and any later tool wanting a flowchart,
         # table, or report card — reaches the one pinned, egress-free instance rather
@@ -1480,6 +1484,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.generated_music_repo,
                 maker,
                 lyric_checker=app.state.lyric_checker,
+                stems_client=app.state.stems,
             )
             # Which models those four run on, so jerv's prompt research names the real ones.
             image_handlers |= build_generation_model_handlers(app.state.image_render)

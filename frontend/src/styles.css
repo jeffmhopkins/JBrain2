@@ -41042,3 +41042,142 @@ button.lyc-pill {
 .musketch .muscore {
   margin-top: 12px;
 }
+/* The song page's Stems tab (YUE2_MUSIC_PLAN §6b, mock A of docs/mocks/yue2-stems/). */
+.mustemsplit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  margin: 0 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.mustemsplit .munote {
+  margin: 0;
+}
+.mustembar {
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--border);
+  accent-color: var(--mu);
+  overflow: hidden;
+}
+.mustembar::-webkit-progress-bar {
+  background: var(--border);
+}
+.mustembar::-webkit-progress-value {
+  background: var(--mu);
+}
+.mustembar::-moz-progress-bar {
+  background: var(--mu);
+}
+.mustempresets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.mustempresets button {
+  padding: 7px 0;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+}
+.mustempresets button.on {
+  border-color: var(--mu);
+  background: var(--mu-tint);
+  color: var(--text);
+  font-weight: 600;
+}
+.mustempresets button:disabled:not(.on) {
+  opacity: 0.6;
+}
+.mustemrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--border);
+}
+.mustemdot {
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  flex: none;
+}
+.mustem-vocals {
+  background: var(--green);
+}
+.mustem-drums {
+  background: var(--amber);
+}
+.mustem-bass {
+  background: var(--steel);
+}
+.mustem-other {
+  background: var(--text-3);
+}
+.mustemname {
+  width: 52px;
+  flex: none;
+  font-size: 13.5px;
+}
+.mustemrow.off .mustemname {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.mustemmute,
+.mustemsolo {
+  width: 32px;
+  height: 30px;
+  flex: none;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+.mustemmute.on {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--bg);
+}
+.mustemsolo.on {
+  background: var(--steel);
+  border-color: var(--steel);
+  color: var(--bg);
+}
+.mustemlevel {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--mu);
+}
+.mustempct {
+  width: 36px;
+  flex: none;
+  text-align: right;
+  font-size: 12px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.mustemacts {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+.mustemacts .mubtn small {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.8;
+}

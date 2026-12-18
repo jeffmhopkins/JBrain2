@@ -1,0 +1,50 @@
+/* Stems mocks (YUE2_MUSIC_PLAN Y5), on top of ../music-reimagined/frame.css. */
+.st-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 12px; }
+.st-presets button { padding: 7px 0; border-radius: 16px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font: inherit; font-size: 12px; }
+.st-presets button.on { border-color: var(--green); background: var(--green-tint); color: var(--green); font-weight: 600; }
+.st-strip { display: flex; align-items: center; gap: 8px; padding: 9px 2px; border-bottom: 1px solid var(--border); }
+.st-dot { width: 10px; height: 10px; border-radius: 5px; flex: none; }
+.st-v { background: var(--green); } .st-d { background: var(--amber); } .st-b { background: var(--steel); } .st-o { background: var(--text-3); }
+.st-name { width: 52px; font-size: 13.5px; flex: none; }
+.st-m, .st-s { width: 30px; height: 28px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface); color: var(--text-3); font: inherit; font-size: 12px; font-weight: 600; flex: none; }
+.st-m.on { background: var(--amber); border-color: var(--amber); color: var(--bg); }
+.st-s.on { background: var(--steel); border-color: var(--steel); color: var(--bg); }
+.st-slider { flex: 1; height: 4px; border-radius: 2px; background: var(--border); position: relative; margin: 0 6px; }
+.st-slider i { position: absolute; inset: 0 auto 0 0; background: var(--green); border-radius: 2px; }
+.st-slider b { position: absolute; top: -7px; width: 18px; height: 18px; margin-left: -9px; border-radius: 9px; background: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+.st-strip.muted .st-name { color: var(--text-3); text-decoration: line-through; }
+.st-strip.muted .st-slider b { background: var(--text-3); }
+.st-pct { width: 34px; text-align: right; font-size: 12px; color: var(--text-2); flex: none; font-variant-numeric: tabular-nums; }
+.st-split { border: 1px solid var(--border); border-radius: 14px; padding: 14px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.st-split b { font-size: 15px; }
+.st-split span { font-size: 13px; color: var(--text-2); line-height: 1.45; }
+.st-split .st-small { font-size: 12px; color: var(--text-3); }
+.st-bar { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.st-bar i { display: block; height: 100%; background: var(--green); }
+.st-made { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+.st-made span { padding: 5px 10px; border-radius: 14px; background: var(--steel-tint); color: var(--steel); font-size: 12px; }
+.st-lanes { position: relative; margin-bottom: 12px; }
+.st-lane .rm-lwave { transform-origin: center; }
+.st-lane.sel .rm-lwave { outline: 2px solid var(--amber); outline-offset: 2px; }
+.st-head { position: absolute; top: -4px; bottom: 2px; width: 2px; background: var(--text); border-radius: 1px; }
+.st-sheet { border: 1px solid var(--amber); border-radius: 14px; padding: 12px; margin-bottom: 12px; }
+.st-sheet > b { font-size: 14px; display: block; margin-bottom: 4px; }
+.st-sheet .rm-ctxacts { margin-top: 10px; }
+.st-sheet .mubtn { margin-top: 12px; }
+.st-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.st-card { border: 1px solid var(--border); border-radius: 14px; padding: 11px; background: var(--surface); }
+.st-card b { display: block; font-size: 14px; }
+.st-card span { display: block; font-size: 11.5px; color: var(--text-3); margin: 2px 0 10px; min-height: 28px; }
+.st-card.done { border-color: var(--green); }
+.st-cardacts { display: flex; gap: 6px; }
+.st-cardacts button { flex: 1; padding: 6px 0; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; font-size: 12px; }
+.st-cardacts .st-make { background: var(--green); border-color: var(--green); color: var(--bg); font-weight: 600; }
+.st-cardacts .st-made1 { color: var(--green); border-color: var(--green); }
+.st-custom { width: 100%; text-align: left; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 14px; margin-bottom: 8px; }
+.st-custom small { display: block; font-size: 11.5px; color: var(--text-3); }
+.phone .muscreen { display: block !important; }
+.phone .muscreen, .phone .muscreen-body { height: auto !important; max-height: none !important; overflow: visible !important; }
+.rm-two .mubtn, .rm-two .rm-ghost { display: block; }
+.st-m, .st-s { padding: 0; line-height: 26px; display: inline-flex; align-items: center; justify-content: center; }
+.st-cardacts button { padding: 6px 0; line-height: 1.2; }
+.phone .subscreen { transform: none !important; animation: none !important; }
