@@ -117,10 +117,17 @@ export function SectionBands({
 }
 
 /** A YuE2 render request from a stored song: its words, seed and language, rendered from
- * `score` with `prompt`, over `window` when one is given. */
+ * `score` with `prompt`, over `window` when one is given, or kept up to `extendFrom` and
+ * carried on from there by the longer score (Y6). */
 export function editRequest(
   track: GeneratedMusicOut,
-  change: { prompt: string; score: string; lyrics?: string; window?: [number, number] | null },
+  change: {
+    prompt: string;
+    score: string;
+    lyrics?: string;
+    window?: [number, number] | null;
+    extendFrom?: number | null;
+  },
 ): GenerateMusicRequest {
   return {
     prompt: change.prompt,
@@ -133,7 +140,71 @@ export function editRequest(
     sourceId: track.id,
     windowStartS: change.window ? change.window[0] : null,
     windowEndS: change.window ? change.window[1] : null,
+    extendFromS: change.extendFrom ?? null,
   };
+}
+
+/** A plan's request: the ask bar's and the Reshape panel's are applied the same way. */
+function planRequest(track: GeneratedMusicOut, p: MusicEditPlan): GenerateMusicRequest {
+  const window: [number, number] | null =
+    p.windowStartS !== null && p.windowEndS !== null ? [p.windowStartS, p.windowEndS] : null;
+  return editRequest(track, {
+    prompt: p.prompt,
+    score: p.score,
+    lyrics: p.lyrics,
+    window,
+    extendFrom: p.extendFromS,
+  });
+}
+
+/** A plan read before anything renders: its steps (or why it can't be done), what of the
+ * take it keeps, and Apply. */
+function PlanCard({
+  plan,
+  busy,
+  onApply,
+  onDismiss,
+}: {
+  plan: MusicEditPlan;
+  busy: boolean;
+  onApply: () => void;
+  onDismiss: () => void;
+}): ReactNode {
+  return (
+    <section className="muplan" aria-label="The plan">
+      {plan.refusal ? (
+        <p className="munote">{plan.refusal}</p>
+      ) : (
+        <>
+          <ol>
+            {plan.steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+          {plan.windowStartS !== null && plan.windowEndS !== null && (
+            <p className="munote">
+              Only {clock(plan.windowStartS)}–{clock(plan.windowEndS)} is rendered again; the rest
+              stays the take you have.
+            </p>
+          )}
+          {plan.extendFromS !== null && (
+            <p className="munote">
+              Up to {clock(plan.extendFromS)} stays the take you have; the new bars are cut on after
+              it.
+            </p>
+          )}
+          <div className="muplanacts">
+            <button type="button" className="muact" onClick={onDismiss}>
+              Not this
+            </button>
+            <button type="button" className="mubtn" disabled={busy} onClick={onApply}>
+              Apply
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  );
 }
 
 /** The ask bar: say what to change, read the plan, apply it. Nothing renders until Apply. */
@@ -167,9 +238,7 @@ export function AskBar({
   }
 
   function apply(p: MusicEditPlan): void {
-    const window: [number, number] | null =
-      p.windowStartS !== null && p.windowEndS !== null ? [p.windowStartS, p.windowEndS] : null;
-    onRender(editRequest(track, { prompt: p.prompt, score: p.score, lyrics: p.lyrics, window }));
+    onRender(planRequest(track, p));
     setPlan(null);
     setText("");
   }
@@ -202,33 +271,12 @@ export function AskBar({
         </p>
       )}
       {plan && (
-        <section className="muplan" aria-label="The plan">
-          {plan.refusal ? (
-            <p className="munote">{plan.refusal}</p>
-          ) : (
-            <>
-              <ol>
-                {plan.steps.map((step) => (
-                  <li key={step}>{step}</li>
-                ))}
-              </ol>
-              {plan.windowStartS !== null && plan.windowEndS !== null && (
-                <p className="munote">
-                  Only {clock(plan.windowStartS)}–{clock(plan.windowEndS)} is rendered again; the
-                  rest stays the take you have.
-                </p>
-              )}
-              <div className="muplanacts">
-                <button type="button" className="muact" onClick={() => setPlan(null)}>
-                  Not this
-                </button>
-                <button type="button" className="mubtn" disabled={busy} onClick={() => apply(plan)}>
-                  Apply
-                </button>
-              </div>
-            </>
-          )}
-        </section>
+        <PlanCard
+          plan={plan}
+          busy={busy}
+          onApply={() => apply(plan)}
+          onDismiss={() => setPlan(null)}
+        />
       )}
     </div>
   );
@@ -356,7 +404,159 @@ export function ScoreTab({
           ? "A new take cut in on bar lines; the rest stays as it is."
           : "Same seed, a new version linked to this one: close, but every note is played anew."}
       </p>
+      <Reshape track={track} busy={busy} onRender={onRender} />
     </div>
+  );
+}
+
+const SHARP_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B"];
+const FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+const PITCH: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const SHIFTS = [-6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6];
+const LONGER_BARS = [4, 8, 16];
+
+/** The key `semitones` from a stored key ("D minor"), for the picker's labels only: the
+ * server spells the score's own key in code. Minor keys read in sharps (C# minor), major in
+ * flats (Db major), the way each is usually written. */
+export function movedKey(keyscale: string, semitones: number): string | null {
+  const m = /^([A-G])([#b]?) (major|minor)$/.exec(keyscale);
+  if (!m) return null;
+  const pitch = (PITCH[m[1] ?? "C"] ?? 0) + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0);
+  const names = m[3] === "minor" ? SHARP_NAMES : FLAT_NAMES;
+  return `${names[(((pitch + semitones) % 12) + 12) % 12]} ${m[3]}`;
+}
+
+function shiftLabel(keyscale: string, n: number): string {
+  const way = `${n > 0 ? "Up" : "Down"} ${Math.abs(n)}`;
+  const to = movedKey(keyscale, n);
+  return to ? `${way} · ${to}` : way;
+}
+
+/** Key, tempo and length (Y6): changed in the score in code, shown as a plan, rendered on
+ * Apply. A key or tempo renders the whole song again; longer keeps the take and adds bars. */
+function Reshape({
+  track,
+  busy,
+  onRender,
+}: {
+  track: GeneratedMusicOut;
+  busy: boolean;
+  onRender: (req: GenerateMusicRequest) => void;
+}): ReactNode {
+  const [shift, setShift] = useState(0);
+  const [tempo, setTempo] = useState(String(track.bpm));
+  const [longer, setLonger] = useState(0);
+  const [plan, setPlan] = useState<MusicEditPlan | null>(null);
+  const [planning, setPlanning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const bpm = Number.parseInt(tempo, 10);
+  const newTempo = Number.isFinite(bpm) && bpm !== track.bpm ? bpm : null;
+  const changed = shift !== 0 || newTempo !== null || longer > 0;
+
+  async function planIt(): Promise<void> {
+    setPlanning(true);
+    setError(null);
+    setPlan(null);
+    try {
+      setPlan(
+        await api.reshapeMusic(track.id, {
+          key: shift ? `${shift > 0 ? "+" : ""}${shift}` : null,
+          tempo: newTempo,
+          longer: longer || null,
+        }),
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "That change couldn't be planned.");
+    } finally {
+      setPlanning(false);
+    }
+  }
+
+  return (
+    <section className="mureshape" aria-label="Key, tempo and length">
+      <span className="musheet-label">Key, tempo and length</span>
+      <div className="mureshaperow">
+        <label>
+          Key
+          <select
+            value={shift}
+            disabled={longer > 0}
+            onChange={(e) => {
+              setShift(Number(e.target.value));
+              setPlan(null);
+            }}
+          >
+            <option value={0}>{track.keyscale} (as is)</option>
+            {SHIFTS.map((n) => (
+              <option key={n} value={n}>
+                {shiftLabel(track.keyscale, n)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          BPM
+          <input
+            type="number"
+            inputMode="numeric"
+            min={40}
+            max={200}
+            value={tempo}
+            disabled={longer > 0}
+            onChange={(e) => {
+              setTempo(e.target.value);
+              setPlan(null);
+            }}
+          />
+        </label>
+        <label>
+          Longer
+          <select
+            value={longer}
+            disabled={shift !== 0 || newTempo !== null}
+            onChange={(e) => {
+              setLonger(Number(e.target.value));
+              setPlan(null);
+            }}
+          >
+            <option value={0}>No</option>
+            {LONGER_BARS.map((n) => (
+              <option key={n} value={n}>
+                +{n} bars
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <button
+        type="button"
+        className="mubtn"
+        disabled={!changed || planning}
+        onClick={() => void planIt()}
+      >
+        {planning ? "Planning…" : "Plan"}
+      </button>
+      {error && (
+        <p className="munote muerr" role="alert">
+          {error}
+        </p>
+      )}
+      {plan && (
+        <PlanCard
+          plan={plan}
+          busy={busy}
+          onApply={() => {
+            onRender(planRequest(track, plan));
+            setPlan(null);
+          }}
+          onDismiss={() => setPlan(null)}
+        />
+      )}
+      <p className="munote">
+        A new key or tempo plays the whole song again; longer keeps the take you have and adds bars
+        after it.
+      </p>
+    </section>
   );
 }
 

@@ -15,6 +15,7 @@ from jbrain.models.music import GeneratedMusic
 from tests.unit.test_make_loop_tool import SOURCE, _ctx, _Repo, _track, scoped  # noqa: F401
 
 SCORE = "X:1\nQ:1/4=88\nK:Dm\nD2 F2|\n"
+LONG = "X:1\nQ:1/4=120\nM:4/4\nK:Dm\nD8|F8|A8|\n"
 CHECK = {
     "lines": [
         {"section": "Verse 1", "start_ms": 5000, "end_ms": 14000},
@@ -137,6 +138,13 @@ async def test_notes_words_and_a_window_go_in_one_call(scoped: list) -> None:  #
         ({str(SOURCE): _song()}, {"section": "chorus", "start": 3, "end": 9}, "not both"),
         ({str(SOURCE): _song()}, {"section": "bridge"}, "Its sections"),
         ({str(SOURCE): _song()}, {"score": "x" * 20001}, "too long"),
+        ({str(SOURCE): _song()}, {"key": "+2", "section": "chorus"}, "change the whole song"),
+        ({str(SOURCE): _song()}, {"key": "F major"}, "keeps it minor"),
+        ({str(SOURCE): _song()}, {"tempo": 92.5}, "whole number"),
+        ({str(SOURCE): _song()}, {"longer": 4, "tempo": 90}, "can't change the key or tempo"),
+        ({str(SOURCE): _song(score_abc=LONG)}, {"longer": 4}, "beat is checked"),
+        ({str(SOURCE): _song(score_abc=LONG)}, {"longer": 4, "style": "x"}, "leave out `style`"),
+        ({str(SOURCE): _song(timesignature="free")}, {"longer": 4}, "no bar grid"),
     ],
 )
 async def test_what_edit_music_cant_take_is_refused(
@@ -160,3 +168,34 @@ async def test_track_score_reads_the_score_with_its_header(scoped: list) -> None
     out = await read({"music_id": str(SOURCE)[:8]}, _ctx())
     assert SCORE in out and "edit_music" in out
     assert "no score" in await read({"music_id": "1234abcd"}, _ctx())
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("offered")
+async def test_a_key_and_tempo_are_done_to_the_score_and_the_whole_song_renders(
+    scoped: list,  # noqa: F811
+) -> None:
+    render = _Render()
+    edit = _handlers(render, _PrefixRepo({str(SOURCE): _song()}))["edit_music"]
+    await edit({"music_id": str(SOURCE), "key": "E minor", "tempo": 96}, _ctx())
+    kw = render.calls[0]
+    assert kw["score"] == "X:1\nQ:1/4=96\nK:Em\nE2 G2|\n"
+    assert (kw["window"], kw["extend_from"], kw["source_id"]) == (None, None, SOURCE)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("offered")
+async def test_a_longer_song_renders_the_longer_score_and_keeps_the_old_start(
+    scoped: list,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.agent import musicmaketools
+
+    monkeypatch.setattr(musicmaketools, "YUE2_BEAT_CHECKED", True)
+    render = _Render()
+    edit = _handlers(render, _PrefixRepo({str(SOURCE): _song(score_abc=LONG)}))["edit_music"]
+    await edit({"music_id": str(SOURCE), "longer": 2.0}, _ctx())
+    kw = render.calls[0]
+    # Three 2 s bars: the take carries on from the start of the last one.
+    assert kw["score"] == LONG + "F8 | A8 |]\n"
+    assert (kw["extend_from"], kw["window"]) == (4.0, None)
