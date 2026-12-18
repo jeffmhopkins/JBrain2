@@ -432,6 +432,15 @@ export function HomeScreen({
     markDraftSeen(draftKey);
     setPlanSheet(true);
   }, [draftKey]);
+  // Approving the draft closes the pop-up: the owner has signed off, and the work it starts
+  // shows in the chat, not in a sheet over it (owner, 2026-12-18). Keyed on the state leaving
+  // `not_approved`, so it covers Approve, Approve in background and Save & approve alike.
+  const wasDraft = useRef(false);
+  useEffect(() => {
+    const draft = planSt.state === "not_approved";
+    if (wasDraft.current && !draft) setPlanSheet(false);
+    wasDraft.current = draft;
+  }, [planSt.state]);
 
   // The Research tab reads "Teacher" while a Teacher chat is open — still the
   // research slot, just renamed; every other tab keeps the mode's own label.

@@ -350,7 +350,7 @@ describe("FullBrainSurface", () => {
       tools: [
         {
           id: "c1",
-          name: "write_plan",
+          name: "plan",
           ok: true,
           sources: [],
           view: {
@@ -378,6 +378,67 @@ describe("FullBrainSurface", () => {
     expect(await screen.findByText("Here's the plan.")).toBeInTheDocument();
     // The draft is approved in the plan pop-up instead (owner, 2026-12-15).
     expect(document.querySelector(".plan-card")).not.toBeInTheDocument();
+  });
+
+  it("names a turn whose only output was a plan instead of leaving its bubble empty", async () => {
+    vi.spyOn(api, "getPlan").mockRejectedValue(new Error("offline"));
+    const turns = planTurn("approved");
+    const answer = turns[1];
+    if (answer) answer.content = "";
+    render(
+      <Harness
+        d={deps({
+          listSessions: vi.fn(async () => [session({ plan_status: "approved" })]),
+          getTranscript: vi.fn(async () => turns),
+        })}
+      />,
+    );
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    const line = await screen.findByText("Wrote a plan", { selector: ".fb-answer-pending" });
+    expect(line.closest(".bubble.ai")).not.toBeNull();
+  });
+
+  it("doesn't call a task tick or a plan step a written plan", async () => {
+    vi.spyOn(api, "getPlan").mockRejectedValue(new Error("offline"));
+    const tick = planTurn("in_work");
+    const tickAnswer = tick[1];
+    if (tickAnswer) {
+      tickAnswer.content = "";
+      const call = tickAnswer.tools[0];
+      if (call) call.name = "update_task";
+    }
+    const step = planTurn("in_work");
+    const stepAnswer = step[1];
+    if (stepAnswer) {
+      stepAnswer.content = "";
+      stepAnswer.continuation = { step: 2, of: 3 };
+    }
+    render(
+      <Harness
+        d={deps({
+          listSessions: vi.fn(async () => [session({ plan_status: "in_work" })]),
+          getTranscript: vi.fn(async () => [...tick, ...step]),
+        })}
+      />,
+    );
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    expect(await screen.findByText(/Continuing plan/)).toBeInTheDocument();
+    expect(screen.queryByText("Wrote a plan")).toBeNull();
+  });
+
+  it("leaves a plan turn that answered in prose as it is", async () => {
+    vi.spyOn(api, "getPlan").mockRejectedValue(new Error("offline"));
+    render(
+      <Harness
+        d={deps({
+          listSessions: vi.fn(async () => [session({ plan_status: "approved" })]),
+          getTranscript: vi.fn(async () => planTurn("approved")),
+        })}
+      />,
+    );
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    expect(await screen.findByText("Here's the plan.")).toBeInTheDocument();
+    expect(screen.queryByText("Wrote a plan")).toBeNull();
   });
 
   it("drops the draft plan_card once the plan is approved: the composer pill carries it", async () => {

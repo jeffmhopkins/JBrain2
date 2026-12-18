@@ -789,4 +789,60 @@ describe("HomeScreen plan approval", () => {
     // Remembered, so a reload or a return to the chat doesn't pop the same draft again.
     expect(localStorage.getItem("jbrain.planDraftsSeen")).toContain("s1:2026-12-15T21:00:00Z");
   });
+
+  it("closes the plan pop-up once the owner approves the draft", async () => {
+    localStorage.clear();
+    const draft = {
+      plan_id: "p1",
+      session_id: "s1",
+      title: "Trip",
+      tasks: [{ id: "t1", title: "Book the flights", status: "todo" as const }],
+      body: "# Trip\n- [ ] Book the flights",
+      status: "not_approved",
+      updated_at: "2026-12-15T22:00:00Z",
+      results: [],
+      continuation_due_at: null,
+      awaiting_owner: false,
+      continuations_used: 0,
+      max_continuations: 20,
+    };
+    vi.mocked(api.getActivePlan).mockResolvedValue(draft);
+    const approved = { ...draft, status: "in_work", updated_at: "2026-12-15T22:01:00Z" };
+    const approvePlan = vi.spyOn(api, "approvePlan").mockImplementation(async () => {
+      vi.mocked(api.getActivePlan).mockResolvedValue(approved);
+      return approved;
+    });
+    const deps = fbDeps();
+    deps.listSessions = vi.fn(async () => [
+      {
+        id: "s1",
+        title: "Recap",
+        status: "active",
+        agent: "jerv",
+        domain_scopes: [],
+        subject_ids: [],
+        created_at: "2026-06-12T00:00:00Z",
+        last_active_at: "2026-06-12T00:00:00Z",
+        turn_count: 3,
+        plan_status: "not_approved",
+      },
+    ]);
+    render(
+      <HomeScreen
+        notes={fakeController()}
+        actions={fakeActions()}
+        onOpenNote={vi.fn()}
+        onOpenSearch={vi.fn()}
+        onOpenLauncher={vi.fn()}
+        onOpenRadio={vi.fn()}
+        onOpenVitals={vi.fn()}
+        fbDeps={deps}
+        compose={{ text: "", mode: "research" }}
+        onComposeConsumed={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(approvePlan).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
 });

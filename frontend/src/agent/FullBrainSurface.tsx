@@ -1454,6 +1454,27 @@ function Bubble({
   // the bubble showed only a rule over that chip until the first token.
   const answerPending =
     message.streaming && runs.length === 0 && !(message.plan && message.plan.length > 0);
+  // A settled turn whose only output was a plan: the plan itself lives in the pop-up, never
+  // inline, so the bubble said nothing above its foot. A quiet line names what the turn did
+  // instead of leaving an empty frame (owner, 2026-12-18).
+  // Only a `plan` call that saved one counts: `plan` with no tasks or template reads the plan
+  // back, `update_task` ticks a task, and a plan step's own turn writes nothing new, yet each
+  // returns the same `plan_card` view.
+  const planWrites = new Set(
+    message.tools
+      .filter(
+        (t) =>
+          t.name === "plan" &&
+          t.ok !== false &&
+          (t.args === undefined || t.args.tasks != null || t.args.template != null),
+      )
+      .map((t) => t.id),
+  );
+  const wrotePlan =
+    !message.streaming &&
+    runs.length === 0 &&
+    !message.continuation &&
+    message.views.some((v) => v.view === "plan_card" && planWrites.has(v.tool_call_id ?? ""));
   const activityLine =
     message.reasoning || draft || message.tools.length > 0 || settledAnswer || streamingAudio ? (
       <ActivityLine
@@ -1617,7 +1638,13 @@ function Bubble({
               Thinking…
             </p>,
           ]
-        : [],
+        : wrotePlan
+          ? [
+              <p className="fb-answer-pending" key="wrote-plan">
+                Wrote a plan
+              </p>,
+            ]
+          : [],
     });
   } else if (last.media && hasFoot) groups.push({ media: false, nodes: [] });
   return (
