@@ -2042,7 +2042,7 @@ export interface PublicUrlSetting {
 // ----- The on-box engine switch (GET/POST /api/settings/llm/engine) -----
 
 /** The two on-box LLM engines — exactly one runs at a time. */
-export type EngineId = "standard" | "flash-next";
+export type EngineId = "standard" | "flash-next" | "gufo";
 
 /** Where a switch is. Walks draining → stopping → starting → loading → smoke, then ends at
  * `done`, `rolled_back` (the previous engine was put back) or `failed` (it could not be). */
@@ -2236,6 +2236,10 @@ export interface LocalModelInfo {
    * serves another model's files too (Gufo's), the progress bar's denominator. Absent from an
    * older api. */
   own_size_gb?: number;
+  /** The K/V cache type it serves with (Gufo's `--kv-type`), and the types the owner may pick;
+   * null and empty for a model whose type is fixed. Absent from an older api. */
+  kv_type?: string | null;
+  kv_types?: string[];
   note: string;
   /** The model's catalog default context window — the gateway's `-c` absent an
    * override (the picker's "no override" value). */
@@ -7576,6 +7580,16 @@ export const api = {
     const response = await request(
       `/api/settings/llm/local-models/${encodeURIComponent(id)}/context-window`,
       jsonInit("PUT", { context_window: window }),
+    );
+    return (await response.json()) as LlmSettings;
+  },
+
+  /** Set (or clear to the default, with null) a model's K/V cache type (Gufo: q8_0 or f16).
+   * Returns the full snapshot; a resident model unloads so its next request reloads with it. */
+  async setLocalKvType(id: string, kvType: string | null): Promise<LlmSettings> {
+    const response = await request(
+      `/api/settings/llm/local-models/${encodeURIComponent(id)}/kv-type`,
+      jsonInit("PUT", { kv_type: kvType }),
     );
     return (await response.json()) as LlmSettings;
   },

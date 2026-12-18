@@ -333,3 +333,23 @@ describe("api GrowBot", () => {
     ).rejects.toThrow("The box has no readable certificate — it won't flash a robot.");
   });
 });
+
+describe("api.setLocalKvType", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("PUTs the K/V type, null clearing it to the default", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await api.setLocalKvType("qwen4-35b-a3b-q8e-gufo", "f16");
+    await api.setLocalKvType("qwen4-35b-a3b-q8e-gufo", null);
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([url]) => url)).toEqual([
+      "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/kv-type",
+      "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/kv-type",
+    ]);
+    expect(calls.map(([, init]) => [init.method, init.body])).toEqual([
+      ["PUT", JSON.stringify({ kv_type: "f16" })],
+      ["PUT", JSON.stringify({ kv_type: null })],
+    ]);
+  });
+});

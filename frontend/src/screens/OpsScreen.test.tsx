@@ -654,6 +654,7 @@ describe("OpsScreen", () => {
         services: {
           standard: { service: "local-llm", state: "exited" },
           "flash-next": { service: "flash-next", state: "running" },
+          gufo: { service: "gufo", state: "missing" },
         },
       }),
     );
@@ -682,6 +683,18 @@ describe("OpsScreen", () => {
     expect(card.querySelectorAll(".ops-sdot-off")).toHaveLength(2);
   });
 
+  it("lists Gufo among the models as an engine switched off, not down", async () => {
+    serveContainers([container("api"), container("flash-next"), container("gufo", "exited")]);
+    render(<OpsScreen />);
+    await openTile("Services");
+    const models = await screen.findByRole("button", { name: /^Models/ });
+    expect(models).toHaveTextContent("1 off");
+    fireEvent.click(models);
+    const card = models.closest("section") as HTMLElement;
+    expect(within(card).getByText(/Gufo engine/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /down/ })).toBeNull();
+  });
+
   it("treats the chosen engine stopping as a failure even though it is opt-in", async () => {
     setEngineState(
       engineState({
@@ -691,6 +704,7 @@ describe("OpsScreen", () => {
         services: {
           standard: { service: "local-llm", state: "exited" },
           "flash-next": { service: "flash-next", state: "exited" },
+          gufo: { service: "gufo", state: "missing" },
         },
       }),
     );

@@ -43,6 +43,7 @@ const flashServing = (over: Partial<EngineState> = {}) =>
     services: {
       standard: { service: "local-llm", state: "exited" },
       "flash-next": { service: "flash-next", state: "running" },
+      gufo: { service: "gufo", state: "missing" },
     },
     flash_model: FN.id,
     flash_models: [FN, Q4],

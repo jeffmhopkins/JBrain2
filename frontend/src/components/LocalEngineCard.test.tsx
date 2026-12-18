@@ -374,6 +374,7 @@ describe("LocalEngineSection", () => {
       services: {
         standard: { service: "local-llm", state: "exited" },
         "flash-next": { service: "flash-next", state: "exited" },
+        gufo: { service: "gufo", state: "missing" },
       },
       switch: switchStatus({
         stage: "failed",
@@ -397,7 +398,7 @@ describe("LocalEngineSection", () => {
   });
 
   it("offers no Start when the chosen engine cannot start", async () => {
-    stubEngine(noEngine({ installed: { standard: true, "flash-next": false } }));
+    stubEngine(noEngine({ installed: { standard: true, "flash-next": false, gufo: false } }));
     render(<LocalEngineSection />);
     const alert = await screen.findByRole("alert");
     expect(within(alert).queryByRole("button")).toBeNull();
