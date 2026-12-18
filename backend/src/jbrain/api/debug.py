@@ -5664,8 +5664,9 @@ class GufoProbeIn(BaseModel):
     # kept for a rerun.
     keep_scratch: bool = False
     # g0 measures stock Gufo; g1 builds our patched image from the box's checkout and runs
-    # G1's exit checks against it (GUFO_ENGINE_PLAN G1).
-    stage: Literal["g0", "g1"] = "g0"
+    # G1's exit checks against it (GUFO_ENGINE_PLAN G1); p4 reruns only G1's q8_0 agreement
+    # and 32k speed checks against that image.
+    stage: Literal["g0", "g1", "p4"] = "g0"
 
 
 def parse_gufo_probe(log: str) -> dict[str, object]:

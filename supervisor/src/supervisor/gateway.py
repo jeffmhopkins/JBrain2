@@ -261,7 +261,7 @@ GUFO_PROBE_CONTAINERS = (
     "jbrain-gufo-probe-llama",
     "jbrain-gufo-probe-gputests",
 )
-GUFO_PROBE_STAGES = ("g0", "g1")
+GUFO_PROBE_STAGES = ("g0", "g1", "p4")
 
 
 def _gufo_probe_command(
