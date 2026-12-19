@@ -68,8 +68,9 @@ class ExecutedTurn:
     # `last_context_used`; a ReAct context grows monotonically, so the last step is the fullest),
     # `context_window` the model's window it ran against. Both 0 when the turn emitted no usage.
     # A scheduled task persists these via `record_context` so the meter restores on reopen; a
-    # plan continuation files only `context_slots`, its brief not being the chat's prompt. The
-    # live path already streams the UsageEvents to a reattached client.
+    # plan continuation files them as the chat's headline only when it ran inside the chat, and
+    # otherwise only `context_slots`, its brief not being the chat's prompt. The live path
+    # already streams the UsageEvents to a reattached client.
     context_used: int = 0
     context_window: int = 0
     # Each slot the turn engaged → its fill (`SlotUsageTally`), persisted beside the headline.
@@ -210,6 +211,9 @@ class LoopTurnExecutor:
             # The URL provenance set to start from instead of scanning `conversation` (a plan
             # continuation's conversation is model-written plan text); None scans it.
             seen_sites=seen_sites,
+            # Each round as the model was sent it: a plan step inside its chat is recorded
+            # from these (`continuation.InChatSteps`), so the chat's next turn replays it exactly.
+            on_round=acc.record_round,
         ):
             acc.feed(event)
             # Track the latest UsageEvent — the fullest the context got this turn — so the

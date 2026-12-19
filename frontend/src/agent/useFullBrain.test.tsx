@@ -12,7 +12,13 @@ import type {
   RunAnnouncement,
   TranscriptTurn,
 } from "./types";
-import { type FullBrainDeps, chatHeadline, modeForAgent, useFullBrain } from "./useFullBrain";
+import {
+  type FullBrainDeps,
+  chatHeadline,
+  modeForAgent,
+  stepGrowth,
+  useFullBrain,
+} from "./useFullBrain";
 
 function session(over: Partial<AgentSession> = {}): AgentSession {
   return {
@@ -1291,12 +1297,96 @@ describe("useFullBrain — the meter's per-slot fill", () => {
   });
 });
 
+describe("useFullBrain — a plan step's growth on the meter", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("adds each step run's growth to the chat's own fill until the chat's own turn", async () => {
+    const step = (run: string, used: number[]) =>
+      async function* (): AsyncGenerator<ChatEvent> {
+        yield { type: "run", run_id: run };
+        for (const input of used) {
+          yield {
+            type: "usage",
+            input_tokens: input,
+            output_tokens: 0,
+            context_window: 1_048_576,
+            slot: "scheduled",
+          };
+        }
+        yield { type: "done", stop_reason: "end_turn" };
+      };
+    const streams = [
+      step("r1", [60_000, 64_000]),
+      step("r2", [60_000, 63_000]),
+      async function* (): AsyncGenerator<ChatEvent> {
+        yield { type: "run", run_id: "r3" };
+        yield {
+          type: "usage",
+          input_tokens: 240_000,
+          output_tokens: 0,
+          context_window: 1_048_576,
+          slot: "interactive",
+        };
+        yield { type: "done", stop_reason: "end_turn" };
+      },
+    ];
+    let i = 0;
+    const chat = () => (streams[i++] as () => AsyncGenerator<ChatEvent>)();
+    const stored = session({
+      id: "A",
+      context_tokens: 226_000,
+      context_window: 1_048_576,
+      context_slots: { interactive: { used: 226_000, window: 1_048_576 } },
+    });
+    const d = deps({ chat, listSessions: vi.fn(async () => [stored]) });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("step one");
+    });
+    await waitFor(() => expect(result.current.usage?.used).toBe(230_000));
+    // A second step's growth adds to the first's instead of replacing it.
+    await act(async () => {
+      await result.current.send("step two");
+    });
+    await waitFor(() => expect(result.current.usage?.used).toBe(233_000));
+    // The chat's own turn reads its real prompt, which holds the steps' work.
+    await act(async () => {
+      await result.current.send("and now");
+    });
+    await waitFor(() => expect(result.current.usage?.used).toBe(240_000));
+  });
+});
+
 describe("chatHeadline", () => {
   const own = { used: 226_000, window: 1_000_000 };
 
   it("shows the chat's own slot while a plan step streams on the scheduled slot", () => {
     const step = { used: 70_000, base: 68_000, window: 1_000_000, slot: "scheduled" };
     expect(chatHeadline(step, own, null)?.used).toBe(226_000);
+  });
+
+  it("adds what the plan steps have grown the chat by on top of its own slot", () => {
+    const step = { used: 70_000, base: 68_000, window: 1_000_000, slot: "scheduled" };
+    expect(chatHeadline(step, own, null, 5_000)).toEqual({
+      used: 231_000,
+      base: 226_000,
+      window: 1_000_000,
+      slot: "interactive",
+    });
+    // A live turn of the chat's own reads its real prompt, which already holds the steps'.
+    const live = { used: 240_000, base: 236_000, window: 1_000_000, slot: "interactive" };
+    expect(chatHeadline(live, own, null, 5_000)).toBe(live);
+  });
+
+  it("sums each step run's growth once, keeping the most each was seen to add", () => {
+    expect(stepGrowth(undefined, 226_000)).toBe(0);
+    expect(stepGrowth({ own: 226_000, runs: { r1: 2_000, r2: 3_000 } }, 226_000)).toBe(5_000);
+  });
+
+  it("adds none once the chat's own fill has moved past the one the growth was counted over", () => {
+    // The chat's own turn ran on another device: its stored fill already holds the steps' work.
+    expect(stepGrowth({ own: 226_000, runs: { r1: 5_000 } }, 240_000)).toBe(0);
   });
 
   it("keeps a live figure from the chat's own slot, with its carried base", () => {

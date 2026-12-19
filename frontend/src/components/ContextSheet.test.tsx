@@ -396,6 +396,34 @@ describe("ContextSheet", () => {
     expect(await screen.findByText(/Keep chats on disk is off/)).toBeInTheDocument();
   });
 
+  it("reads the chat's own prompt on an engine that places no slot for it", async () => {
+    // Gufo: its slot map is empty, so the slot view read "0 of the pool, in 0 slots".
+    const pool = VIEW.pool as NonNullable<SessionContextView["pool"]>;
+    const floating: SessionContextView = {
+      ...VIEW,
+      pool: {
+        ...pool,
+        pins_slots: false,
+        slots: pool.slots.map((s) => ({ ...s, mine: false, holds: null })),
+      },
+    };
+    render(
+      <ContextSheet
+        sessionId="s"
+        usage={{ used: 112_000, base: 112_000, window: 1_048_576, slot: "interactive" }}
+        onClose={vi.fn()}
+        load={async () => floating}
+      />,
+    );
+    const tile = (await screen.findByText("This chat")).parentElement as HTMLElement;
+    expect(tile).toHaveTextContent("11%");
+    expect(tile).toHaveTextContent("109k of its 1M window");
+    expect(screen.queryByText("Warm and ready")).toBeNull();
+    expect(screen.queryByText("Release order")).toBeNull();
+    expect(screen.queryByText("Release idle conversations after")).toBeNull();
+    expect(document.querySelector(".ctxs-legend")).toHaveTextContent("In use");
+  });
+
   it("falls back to the chat's own recorded fill when there is no pool to read", async () => {
     const usage = { ...USAGE, slots: { scheduled: { used: 412_000, window: 1_048_576 } } };
     render(
@@ -601,6 +629,27 @@ describe("compaction card", () => {
     const live = await screen.findByRole("region", { name: "Compaction" });
     expect(live).toHaveTextContent("391k / 1M");
     expect(live).toHaveTextContent("Time to compact");
+  });
+
+  it("reads the meter's figure for the chat's slot, so a plan step's growth shows in both", async () => {
+    // Plan steps grew the chat from 226k to 230k (`chatHeadline`); its slot record is still 226k.
+    render(
+      <ContextSheet
+        sessionId="c8"
+        usage={{
+          used: 235_520,
+          base: 231_424,
+          window: 1_048_576,
+          slot: "interactive",
+          slots: { interactive: { used: 231_424, window: 1_048_576 } },
+        }}
+        onClose={vi.fn()}
+        load={async () => at(231_424)}
+        onCompactRequest={vi.fn()}
+      />,
+    );
+    const card = await screen.findByRole("region", { name: "Compaction" });
+    expect(card).toHaveTextContent("230k / 1M");
   });
 
   it("lets the owner move both levels, and picking the default stores 0", async () => {

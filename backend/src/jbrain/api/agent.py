@@ -14,7 +14,6 @@ never copied note bodies.
 """
 
 import asyncio
-import base64
 import contextlib
 import json
 import time
@@ -31,7 +30,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from jbrain import model_calls
-from jbrain.agent import history_replay, jcontroltools, jstreamtools
+from jbrain.agent import chat_replay, history_replay, jcontroltools, jstreamtools
 from jbrain.agent.agents import (
     CITES_COMPUTATIONS,
     MINECRAFT_DAVE_AGENT,
@@ -77,7 +76,7 @@ from jbrain.agent.loop import AgentLoop, guardrails_for_effort
 from jbrain.agent.media_results import MediaResults
 from jbrain.agent.memory import MemoryService
 from jbrain.agent.minecrafttools import chat_intro as minecraft_chat_intro
-from jbrain.agent.plantools import plan_feed_text, plan_sanction
+from jbrain.agent.plantools import PLAN_RECORD_MAX_CHARS, plan_feed_text, plan_sanction
 from jbrain.agent.prefstools import with_standing_instructions
 from jbrain.agent.readtools import (
     canvas_hidden_tools,
@@ -198,12 +197,6 @@ _THINK_FLUSH_S = 0.7
 # effectively a global cap; `live_turns` counts only parent /chat turns (children run inside
 # a parent, headless Task runs never register here).
 _MAX_CONCURRENT_TURNS = 4
-# A turn whose last prompt came within this of the window replays cut, not whole (`_wire_record`):
-# the follow-up's own messages and the answer must still fit.
-FULL_HEADROOM_TOKENS = 32_768
-# The per-turn replay record's ceiling. It holds thinking, arguments and the turn's own blocks (the
-# results stay in `tools`); a turn past this replays from its prose.
-MAX_WIRE_CHARS = 2_000_000
 
 
 class ChatMessageIn(BaseModel):
@@ -761,12 +754,6 @@ PLAN_STATE_UNKNOWN_BLOCK = (
     " working it.)"
 )
 
-# The plan block's size, and a block longer than this is sent but not recorded: every recorded
-# copy replays in each later turn. `_plan_blocks` fits the block under it by sending only the
-# newest notes (`plantools.plan_feed_text`): the whole notes ran to ~14k characters in the
-# Replicant video chat, so every turn went unrecorded and each answer to a question re-read the
-# chat from the turn before it (24.8k tokens, measured on the box 2026-12-17).
-PLAN_RECORD_MAX_CHARS = 8_000
 
 # Sent in place of the plan when the chat's plan is a draft again, because earlier turns replay
 # the operating plan they were given.
@@ -1075,56 +1062,16 @@ async def _wire_record(
     context_window: int | None,
     exact: bool = True,
 ) -> dict[str, Any] | None:
-    """The turn as the model was sent it, for the exact replay — kept only for the persona
-    whose history replays it (jerv), and only within `MAX_WIRE_CHARS`. A turn that ended at
-    the slot's ceiling (overflowed, or within `FULL_HEADROOM_TOKENS` of the window) is marked
-    `full`: replayed whole it would overflow every follow-up, so the replay cuts it instead.
-    The pictures its results showed the model go to the blob store, which the wire names by
-    digest, so the next turn shows them again; only on the `exact` (local) route, the one
-    that replays them: a cloud turn's pictures are neither kept nor named."""
-    if agent != "jerv":
-        return None
-    wire = acc.wire(turn_input)
-    if wire is None:
-        return None
-    if not exact:
-        wire.pop("images", None)
-    near_full = (
-        context_used is not None
-        and context_window is not None
-        and context_used >= context_window - FULL_HEADROOM_TOKENS
+    return await chat_replay.wire_record(
+        get_blob_store(request),
+        acc,
+        turn_input,
+        agent=agent,
+        stop_reason=stop_reason,
+        context_used=context_used,
+        context_window=context_window,
+        exact=exact,
     )
-    if stop_reason == "context_overflow" or near_full:
-        wire["full"] = True
-    if len(json.dumps(wire)) > MAX_WIRE_CHARS:
-        return None
-    blobs = get_blob_store(request)
-    for data in acc.tool_image_blobs().values() if "images" in wire else ():
-        try:
-            await blobs.put(data)
-        except Exception:  # noqa: BLE001 - the replay shows a result whose picture is gone without it
-            log.warning("agent.tool_image_unstored", exc_info=True)
-    return wire
-
-
-async def _tool_images(
-    request: Request, digests: set[str], *, can_see_images: bool
-) -> dict[str, str]:
-    """The stored tool pictures an exact replay shows again, base64 by digest. None for a route that
-    cannot see: it was never shown them. One that cannot be read is left out, and its result
-    replays without its pictures."""
-    if not can_see_images or not digests:
-        return {}
-    blobs = get_blob_store(request)
-    out: dict[str, str] = {}
-    for sha in sorted(digests):
-        try:
-            data = await blobs.get(sha)
-        except Exception:  # noqa: BLE001 - a missing picture costs one re-read, not the turn
-            log.warning("agent.tool_image_unread", sha=sha, exc_info=True)
-            continue
-        out[sha] = base64.b64encode(data).decode()
-    return out
 
 
 async def _disk_conversation_key(
@@ -1202,43 +1149,21 @@ async def _replayed_history(
     override: CompactOverride | None = None,
     can_see_images: bool = False,
 ) -> tuple[list[history_replay.Entry], bool] | None:
-    """The transcript-built history, with the replay boundary moved (and stored) first so
-    every render after this one agrees on it, and whether this render moved it. None when
-    anything can't be read: the turn then runs on the client's text history rather than
-    failing. `exact` (a local route) replays each recorded turn exactly as it was sent
-    (`history_replay.build`) and compacts against `context_window`, the turn's slot cap;
-    `pending_chars` is the owner's new message, which the stored rows do not hold yet;
-    `compact_now` is the owner's Compact now; `override` the owner's own levels;
-    `can_see_images` whether the turn model is shown the pictures earlier results returned."""
-    try:
-        turns = await get_agent_transcript(request).load(ctx, session_id, with_wire=True)
-        sessions = get_agent_sessions(request)
-        floor = await sessions.replay_floor(ctx, session_id)
-        moved = history_replay.advance_floor(
-            turns,
-            floor,
-            exact=exact,
-            context_window=context_window,
-            pending_chars=pending_chars,
-            compact_now=compact_now,
-            override=override,
-        )
-        if moved != floor:
-            await sessions.advance_replay_floor(ctx, session_id, moved)
-            log.info("agent.replay_floor_advanced", session=session_id, floor=moved)
-        images = (
-            await _tool_images(
-                request,
-                history_replay.image_digests(turns, moved),
-                can_see_images=can_see_images,
-            )
-            if exact
-            else {}
-        )
-        return history_replay.build(turns, moved, exact=exact, images=images), moved != floor
-    except Exception:  # noqa: BLE001 - the owner's turn must never fail on its history
-        log.warning("agent.history_replay_unread", session=session_id, exc_info=True)
-        return None
+    """`chat_replay.replayed_history` for this request: None falls back to the client's text
+    history. `pending_chars` is the owner's new message."""
+    return await chat_replay.replayed_history(
+        get_agent_transcript(request),
+        get_agent_sessions(request),
+        get_blob_store(request),
+        ctx,
+        session_id,
+        exact=exact,
+        context_window=context_window,
+        pending_chars=pending_chars,
+        compact_now=compact_now,
+        override=override,
+        can_see_images=can_see_images,
+    )
 
 
 async def _coder_chat(

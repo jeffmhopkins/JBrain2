@@ -78,6 +78,9 @@ class _FakeAcc:
     def tool_steps(self) -> list[dict]:
         return []
 
+    def record_round(self, _round: object) -> None:
+        return None
+
 
 async def _effort(_key: str) -> str:
     return "medium"
@@ -131,6 +134,24 @@ async def test_a_turn_offers_watch_video_exactly_when_chat_would(
     assert _FakeLoop.sees_video is video and _FakeLoop.sees_images is True
     # A picture-only model that watches a span as pictures is offered the tool too.
     assert _FakeLoop.watches_stills is (watches and not video)
+
+
+async def test_a_turns_rounds_reach_its_accumulator(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A plan step inside its chat is recorded from its rounds, so the chat's next turn replays it.
+    monkeypatch.setattr(runner_mod, "AgentLoop", _FakeLoop)
+    executor = LoopTurnExecutor(router=_router(), registry=object())  # type: ignore[arg-type]
+    acc = _FakeAcc()
+    await executor.run_turn(
+        profile=agent_for("jerv"),
+        read_ctx=OWNER,
+        read_scopes=(),
+        conversation=[],
+        timezone=None,
+        recorder=object(),
+        agent_session_id="sess-1",
+        acc=acc,  # type: ignore[arg-type]
+    )
+    assert _FakeLoop.seen_kwargs.get("on_round") == acc.record_round
 
 
 @pytest.mark.asyncio

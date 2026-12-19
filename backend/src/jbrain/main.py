@@ -22,7 +22,11 @@ from jbrain.agent.brainevents import (
 )
 from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
-from jbrain.agent.continuation import PlanContinuationRunner, run_plan_continuation_loop
+from jbrain.agent.continuation import (
+    InChatSteps,
+    PlanContinuationRunner,
+    run_plan_continuation_loop,
+)
 from jbrain.agent.croptools import build_crop_handlers
 from jbrain.agent.drawtools import build_canvas_handlers
 from jbrain.agent.externaltools import build_external_handlers
@@ -2209,6 +2213,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             sessions=app.state.agent_sessions,
             # Yield the box to jmolt's night: no background plan step while the night hold is set.
             settings_store=app.state.settings_store,
+            # On Gufo a step runs inside its chat, so the owner's next message stays cached.
+            in_chat=InChatSteps(
+                maker=maker,
+                router=app.state.llm_router,
+                sessions=app.state.agent_sessions,
+                transcript=app.state.agent_transcript,
+                blobs=app.state.blob_store,
+                settings_store=app.state.settings_store,
+            ),
         )
         plan_continuation_task = asyncio.create_task(
             run_plan_continuation_loop(app.state.plan_continuation_runner)
