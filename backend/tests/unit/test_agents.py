@@ -103,6 +103,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "news",
             "science_search",
             "current_time",
+            "wait",
             "current_location",
             "weather",
             "analyze_image",
