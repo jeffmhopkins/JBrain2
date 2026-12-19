@@ -663,7 +663,7 @@ async def test_wait_helpers_times_out_with_the_running_ones_listed(
 
     monkeypatch.setattr(spawn_mod, "AgentLoop", _GatedLoop)
     svc = SpawnService(
-        router=_FakeRouter(),  # type: ignore[arg-type]
+        router=_FakeRouter("local", "gufo"),  # type: ignore[arg-type]
         registry=object(),  # type: ignore[arg-type]
         sessions=_FakeSessions(),  # type: ignore[arg-type]
         runlog=_FakeRunLog(),  # type: ignore[arg-type]
@@ -705,7 +705,7 @@ async def test_stop_helper_ends_one_with_its_partial_work_and_leaves_the_rest(
     monkeypatch.setattr(spawn_mod, "AgentLoop", _Stuck)
     transcript = _FakeTranscript()
     svc = SpawnService(
-        router=_FakeRouter(),  # type: ignore[arg-type]
+        router=_FakeRouter("local", "gufo"),  # type: ignore[arg-type]
         registry=object(),  # type: ignore[arg-type]
         sessions=_FakeSessions(),  # type: ignore[arg-type]
         runlog=_FakeRunLog(),  # type: ignore[arg-type]
@@ -742,7 +742,7 @@ async def test_a_helper_stopped_while_queued_still_hands_back_a_result(
 
     monkeypatch.setattr(spawn_mod, "AgentLoop", _Gated)
     svc = SpawnService(
-        router=_FakeRouter(),  # type: ignore[arg-type]
+        router=_FakeRouter("local", "gufo"),  # type: ignore[arg-type]
         registry=object(),  # type: ignore[arg-type]
         sessions=_FakeSessions(),  # type: ignore[arg-type]
         runlog=_FakeRunLog(),  # type: ignore[arg-type]
@@ -770,7 +770,7 @@ async def test_message_helper_queues_direction_and_shows_it_in_the_lane(
 
     monkeypatch.setattr(spawn_mod, "AgentLoop", _Gated)
     svc = SpawnService(
-        router=_FakeRouter(),  # type: ignore[arg-type]
+        router=_FakeRouter("local", "gufo"),  # type: ignore[arg-type]
         registry=object(),  # type: ignore[arg-type]
         sessions=_FakeSessions(),  # type: ignore[arg-type]
         runlog=_FakeRunLog(),  # type: ignore[arg-type]
