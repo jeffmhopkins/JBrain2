@@ -172,13 +172,19 @@ def test_watch_video_is_for_a_clip_model_or_one_that_opts_in_to_pictures() -> No
 async def test_the_watch_gate_keys_on_the_model_not_the_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(local_catalog, "_VIDEO_REFUSED", {})
     gufo, _ = _router(FakeLlmClient(), video_spec=("local", local_catalog.GUFO_QWEN4_ID))
     assert await gufo.watches_video("video.summarize")
     assert await gufo.supports_video("video.summarize")
     # Once its engine has refused a clip it still watches, as pictures.
-    monkeypatch.setattr(local_catalog, "_VIDEO_REFUSED", {local_catalog.GUFO_QWEN4_ID})
+    local_catalog.refuse_video(local_catalog.GUFO_QWEN4_ID)
     assert await gufo.watches_video("video.summarize")
     assert not await gufo.supports_video("video.summarize")
+    # The refusal lapses: an engine rebuilt from Ops is asked again without a restart.
+    lapsed = local_catalog.VIDEO_REFUSAL_SECONDS + 1
+    now = local_catalog.time.monotonic()
+    monkeypatch.setattr(local_catalog.time, "monotonic", lambda: now + lapsed)
+    assert await gufo.supports_video("video.summarize")
     assert await _router(FakeLlmClient())[0].watches_video("video.summarize")
     standard, _ = _router(FakeLlmClient(), video_spec=("local", "qwen3.8-27b"))
     assert not await standard.watches_video("video.summarize")

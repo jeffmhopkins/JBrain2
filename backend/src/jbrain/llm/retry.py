@@ -34,9 +34,20 @@ _NOT_FOUND_CHARS = 200
 
 
 # What Gufo answers a content part it does not know, as it stood before our video patch
-# (deploy/patches/gufo/0008-video-frames.patch), whose own wording names `input_video`. Matched
-# whole, so only that older engine reads as refusing video.
+# (deploy/patches/gufo/0008-video-frames.patch), whose own wording names `input_video`. It
+# must be the error's whole message: an error that only quotes request text cannot match.
 _GUFO_NO_VIDEO = "message content parts must use text or image_url"
+
+
+def _says(body_text: str) -> str:
+    """The `error.message` of an OpenAI-shaped error body, or "" for any other body."""
+    try:
+        body = json.loads(body_text)
+    except ValueError:
+        return ""
+    error = body.get("error") if isinstance(body, dict) else None
+    message = error.get("message") if isinstance(error, dict) else None
+    return message if isinstance(message, str) else ""
 
 
 def _looks_like_context_overflow(body_text: str) -> bool:
@@ -98,7 +109,7 @@ def _terminal_4xx(
         _rejected(provider, status_code, url, payload, said)
     if provider == "local" and _looks_like_context_overflow(body_text):
         return LlmContextOverflowError(f"{provider}: context window exceeded")
-    if provider == "local" and status_code == 400 and _GUFO_NO_VIDEO in body_text:
+    if provider == "local" and status_code == 400 and _says(body_text) == _GUFO_NO_VIDEO:
         return LlmVideoRefusedError(f"{provider}: the engine takes no video part")
     if provider == "local" and status_code == 404:
         # llama-swap's and llama-server's 404s name what they could not find (a model, a

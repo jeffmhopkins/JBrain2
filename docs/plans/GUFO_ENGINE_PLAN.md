@@ -776,9 +776,9 @@ GTT is within 15% of its booking (else the overhead and cache figures move to th
     the previous image), Gufo refuses the part with its old wording. The adapter then sends
     the same call once more with the first frame of each pair as a picture after the same
     time text (one picture per pair, so the call stays inside its charge), and records the
-    refusal for that served model (`local_catalog.refuse_video`, in memory, until the next
-    restart). From then on `supports_video` is false for it and the entries' `watches_stills`
-    applies: `watch_video` sends the span as the clip's pictures (`HTML_VIDEO_PLAN.md` §5).
+    refusal for that served model (`local_catalog.refuse_video`, in memory, for 15 minutes
+    at a time, so an engine rebuilt from Ops is asked again without a restart). While it
+    stands `supports_video` is false for it and the entries' `watches_stills` applies: `watch_video` sends the span as the clip's pictures (`HTML_VIDEO_PLAN.md` §5).
   - *Checked.* The parser's Rust and C++ tests, and Gufo's HIP-free `mem`, `qwen4exp` and
     runner tests, pass on the patched tree; `chat_request_test` now runs in the image build
     (`deploy/gufo/tests.nix`). *Not checked:* the encoder's HIP (`encoder.hip`,

@@ -48,6 +48,16 @@ def test_an_unknown_size_runs_to_the_end_of_its_parent() -> None:
     assert jpeg_frames(clip) == [JPEG + b"1", JPEG + b"1"]
 
 
+def test_refuses_more_frames_than_one_video_part_holds() -> None:
+    from jbrain.llm import mkv_frames
+
+    full = [_cluster(_block(JPEG)) for _ in range(mkv_frames.MAX_FRAMES)]
+    segment = b"\x18\x53\x80\x67\x01\xff\xff\xff\xff\xff\xff\xff"
+    assert len(jpeg_frames(segment + b"".join(full))) == mkv_frames.MAX_FRAMES
+    with pytest.raises(LlmVideoUnsupportedError, match="too many frames"):
+        jpeg_frames(segment + b"".join([*full, _cluster(_block(JPEG))]))
+
+
 @pytest.mark.parametrize(
     "clip",
     [

@@ -23,13 +23,13 @@ holds at most 256 frames. A TP peer is not sent a frame pair.
  src/families/qwen/vision/prompt.cpp           |  41 +++++--
  src/families/qwen/vision/prompt.hpp           |   4 +
  .../chat_request/include/gufo/chat_request.h  |   3 +
- src/protocol/chat_request/src/content.rs      |  63 ++++++++++-
+ src/protocol/chat_request/src/content.rs      |  64 ++++++++++-
  src/protocol/chat_request/src/draft.rs        |   6 +
  src/protocol/chat_request/src/host.rs         |   1 +
  src/protocol/chat_request/src/tests.rs        | 107 ++++++++++++++++++
- src/serving/text/chat_request.cpp             |   3 +
+ src/serving/text/chat_request.cpp             |   5 +
  tests/serving/text/chat_request_test.cpp      |  20 ++++
- 14 files changed, 278 insertions(+), 22 deletions(-)
+ 14 files changed, 281 insertions(+), 22 deletions(-)
 
 diff --git a/src/ext/text.hpp b/src/ext/text.hpp
 index a87ffef5..0d1c5cd1 100644
@@ -301,7 +301,7 @@ index bf86bcd2..e5541df2 100644
  
  typedef struct GufoChatEvent {
 diff --git a/src/protocol/chat_request/src/content.rs b/src/protocol/chat_request/src/content.rs
-index 28de8948..f7351ade 100644
+index 28de8948..6a99e380 100644
 --- a/src/protocol/chat_request/src/content.rs
 +++ b/src/protocol/chat_request/src/content.rs
 @@ -78,7 +78,11 @@ pub fn parts<'a>(
@@ -326,7 +326,7 @@ index 28de8948..f7351ade 100644
          }
          let Some(part_text) = sent.and_then(|value| value.get("text")).and_then(Value::as_str)
          else {
-@@ -105,6 +109,59 @@ pub fn parts<'a>(
+@@ -105,6 +109,60 @@ pub fn parts<'a>(
      Ok(())
  }
  
@@ -353,8 +353,9 @@ index 28de8948..f7351ade 100644
 +    let fps = match part.and_then(|part| part.get("fps")) {
 +        None | Some(Value::Null) => 1.0,
 +        Some(value) => match gufo_json::access::number(value) {
-+            Some(fps) if fps.is_finite() && fps > 0.0 => fps,
-+            _ => return invalid("input_video.fps must be a positive number"),
++            // Bounded so a frame's time stays a short number in the prompt.
++            Some(fps) if (0.001..=1000.0).contains(&fps) => fps,
++            _ => return invalid("input_video.fps must be between 0.001 and 1000"),
 +        },
 +    };
 +    for (pair, urls) in frames.chunks(2).enumerate() {
@@ -386,7 +387,7 @@ index 28de8948..f7351ade 100644
  /// How the Responses rewrite reads each part of a content array.
  #[derive(Debug, Clone, Copy, PartialEq, Eq)]
  pub enum Rewrite {
-@@ -175,7 +232,7 @@ pub fn anthropic_image(block: &Value, message: &mut Message, host: &mut impl Hos
+@@ -175,7 +233,7 @@ pub fn anthropic_image(block: &Value, message: &mut Message, host: &mut impl Hos
          _ => return invalid("image blocks require a base64 or url source"),
      };
      let offset = message.content.len();
@@ -432,7 +433,7 @@ index 3b228a2f..2567655a 100644
  
  /// `GufoChatHostField`: a C++ helper and the value it reads.
 diff --git a/src/protocol/chat_request/src/tests.rs b/src/protocol/chat_request/src/tests.rs
-index 27ea836f..2b110dcf 100644
+index 27ea836f..a0fb8a91 100644
 --- a/src/protocol/chat_request/src/tests.rs
 +++ b/src/protocol/chat_request/src/tests.rs
 @@ -521,3 +521,110 @@ fn responses_later_thoughts_join_their_turn() {
@@ -521,7 +522,7 @@ index 27ea836f..2b110dcf 100644
 +        ),
 +        (
 +            r#"{"model":"m","messages":[{"role":"user","content":[{"type":"input_video","input_video":{"frames":["a"],"fps":0}}]}]}"#.to_owned(),
-+            "input_video.fps must be a positive number",
++            "input_video.fps must be between 0.001 and 1000",
 +        ),
 +        (too_many, "input_video holds more than 256 frames"),
 +        (
@@ -547,14 +548,16 @@ index 27ea836f..2b110dcf 100644
 +    );
 +}
 diff --git a/src/serving/text/chat_request.cpp b/src/serving/text/chat_request.cpp
-index 870b3d3f..6983b690 100644
+index 870b3d3f..57adda12 100644
 --- a/src/serving/text/chat_request.cpp
 +++ b/src/serving/text/chat_request.cpp
-@@ -452,6 +452,9 @@ struct Decoder {
+@@ -452,6 +452,11 @@ struct Decoder {
                   ? tokenization::ChatMessage::ImageDetail::kLow
                   : tokenization::ChatMessage::ImageDetail::kAuto});
          return;
 +      case GUFO_CHAT_OP_IMAGE_SECOND:
++        if (Message().images.empty() || Message().images.back().second)
++          throw std::logic_error("a later frame without its image");
 +        Message().images.back().second = images.at(event.index);
 +        return;
        case GUFO_CHAT_OP_CALL: {

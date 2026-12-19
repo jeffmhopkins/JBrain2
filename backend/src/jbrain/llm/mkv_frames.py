@@ -16,6 +16,8 @@ _SIMPLE_BLOCK = 0xA3
 _BLOCK = 0xA1
 _PARENTS = frozenset({_SEGMENT, _CLUSTER, _BLOCK_GROUP})
 _JPEG_START = b"\xff\xd8"
+# What one of Gufo's video parts holds (its `MAX_VIDEO_FRAMES`); no clip we cut comes near.
+MAX_FRAMES = 256
 
 
 def _bad(why: str) -> LlmVideoUnsupportedError:
@@ -75,6 +77,8 @@ def _walk(data: bytes, at: int, end: int, frames: list[bytes]) -> None:
             frame = data[body:stop]
             if not frame.startswith(_JPEG_START):
                 raise _bad("a frame is not a JPEG")
+            if len(frames) == MAX_FRAMES:
+                raise _bad("too many frames")
             frames.append(frame)
         at = stop
 

@@ -548,18 +548,21 @@ class OpenAiCompatClient:
 
         A model whose engine takes a video as its frames (`local_catalog.video_as_frames`) is
         sent each clip that way. An engine image older than that (it refuses the part before
-        it streams anything) is sent the same request once more with the frames as pictures,
-        and is not offered a clip again."""
+        it streams anything) is sent the same request once more with the frames as pictures.
+        While that refusal stands (`local_catalog.video_refused`) it gets the pictures first:
+        a clip already in the turn rides every later round."""
         served = str(payload.get("model", model))
         sent = payload
         if self.provider == local_catalog.LOCAL_PROVIDER and local_catalog.video_as_frames(served):
             sent = _rewrite_videos(payload, _clip_as_frames)
+            if local_catalog.video_refused(served):
+                sent = _rewrite_videos(sent, _frames_as_pictures)
         try:
             async with contextlib.aclosing(self._stream_once(sent, model)) as parts:
                 async for part in parts:
                     yield part
         except LlmVideoRefusedError:
-            if sent is payload:
+            if sent is payload or local_catalog.video_refused(served):
                 raise
             local_catalog.refuse_video(served)
             log.warning("llm.video_refused", provider=self.provider, model=served)

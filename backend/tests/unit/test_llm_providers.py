@@ -579,7 +579,7 @@ _FRAME_URLS = ["data:image/jpeg;base64," + s for s in ("/9hmMA==", "/9hmMQ==", "
 def no_video_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     from jbrain.llm import local_catalog
 
-    monkeypatch.setattr(local_catalog, "_VIDEO_REFUSED", set())
+    monkeypatch.setattr(local_catalog, "_VIDEO_REFUSED", {})
 
 
 async def test_gufo_is_sent_a_clip_as_its_frames(no_video_refused: None) -> None:
@@ -644,6 +644,10 @@ async def test_a_gufo_image_without_the_patch_gets_the_frames_as_pictures(
     ]
     assert not local_catalog.supports_video(gufo)
     assert local_catalog.watches_video(gufo)
+    # While the refusal stands, a clip still in the turn goes as pictures the first time.
+    await client.complete(model=gufo, system="s", user_text="u", videos=[clip])
+    assert len(seen) == 3
+    assert json.loads(seen[2].content) == json.loads(seen[1].content)
     # The Q8 build is another served model: one refusal says nothing about its engine image.
     assert local_catalog.supports_video(local_catalog.GUFO_QWEN4_Q8_ID)
 
@@ -675,6 +679,28 @@ async def test_the_patched_engines_own_refusals_are_not_read_as_no_video(
 
     def handle(request: httpx.Request) -> httpx.Response:
         said = "the frames of a video must all be the same size"
+        return httpx.Response(400, json={"error": {"message": said}})
+
+    client = OpenAiCompatClient(
+        "http://gw/v1", "", provider="local", transport=httpx.MockTransport(handle)
+    )
+    gufo = local_catalog.GUFO_QWEN4_ID
+    clip = LlmVideo("video/x-matroska", _mjpeg_clip(*_FRAMES), seconds=3.0)
+    with pytest.raises(LlmBadResponseError) as raised:
+        await client.complete(model=gufo, system="s", user_text="u", videos=[clip])
+    assert not isinstance(raised.value, LlmVideoRefusedError)
+    assert local_catalog.supports_video(gufo)
+
+
+async def test_an_error_that_only_quotes_the_old_wording_is_not_a_refusal(
+    no_video_refused: None,
+) -> None:
+    from jbrain.llm import local_catalog
+    from jbrain.llm.errors import LlmBadResponseError, LlmVideoRefusedError
+    from jbrain.llm.types import LlmVideo
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        said = 'JSON parse error near "message content parts must use text or image_url"'
         return httpx.Response(400, json={"error": {"message": said}})
 
     client = OpenAiCompatClient(

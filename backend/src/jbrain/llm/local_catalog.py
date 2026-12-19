@@ -21,8 +21,10 @@ operator enables local hosting and selects it.
 import dataclasses
 import json
 import sys
+import time
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
+from typing import Final
 
 from jbrain.llm import engine as engines
 from jbrain.llm import slot_roles
@@ -1121,7 +1123,7 @@ CATALOG = CATALOG + (
         size_gb=_GUFO_QWEN4_Q8_SIZE_GB,
         note="Qwen4 35B-A3B at Q8 (UD-Q8_K_XL) on Gufo: the same pool, sessions and q8_0 K/V as "
         "the Q4 build, about half its decode speed and ~15 GiB more memory. ~59 GiB to "
-        "download. Images, no video.",
+        "download. Images and video.",
         weights_from="",
         own_size_gb=0.0,
         file_backed_gb=_GUFO_QWEN4_Q8_FILE_BACKED_GB,
@@ -1169,7 +1171,7 @@ _GUFO_FLASH_NEXT = dataclasses.replace(
     size_gb=_GUFO_FLASH_NEXT_SIZE_GB,
     note="Qwen3.8 Flash-Next (UD-Q4_K_XL) on Gufo, with MTP: a 262k context over a shared "
     "pool of 256k to 512k at F16 K/V, since its weights hold ~80 GiB. No room for image or "
-    "music beside it. ~107 GiB to download. Images, no video.",
+    "music beside it. ~107 GiB to download. Images and video.",
     # Flash-Next's own template levels: Gufo passes the level through to the template.
     thinking_effort_map=dict(QWEN38_EFFORT_LEVELS),
     template_default_effort=QWEN38_TEMPLATE_DEFAULT_EFFORT,
@@ -1290,23 +1292,32 @@ def supports_vision(served_model: str) -> bool:
     return model.supports_vision if model else False
 
 
-# Served models whose running engine refused a video part: an engine image older than the
-# catalog (an update whose engine build failed keeps the previous image). Process-wide and
-# never cleared, because the image only changes in an update, which restarts this process.
-_VIDEO_REFUSED: set[str] = set()
+# Served models whose running engine refused a video part, and when (monotonic): an engine
+# image older than the catalog (an update whose engine build failed keeps the previous
+# image). A refusal lapses, because an engine rebuild from Ops replaces the image without
+# restarting this process; asking an old image again costs one refused request.
+_VIDEO_REFUSED: dict[str, float] = {}
+VIDEO_REFUSAL_SECONDS: Final = 900.0
 
 
 def refuse_video(served_model: str) -> None:
-    """Record that `served_model`'s engine refused a video part, so nothing sends it another."""
-    _VIDEO_REFUSED.add(served_model)
+    """Record that `served_model`'s engine refused a video part, so nothing sends it another
+    for `VIDEO_REFUSAL_SECONDS`."""
+    _VIDEO_REFUSED[served_model] = time.monotonic()
+
+
+def video_refused(served_model: str) -> bool:
+    """Whether `served_model`'s engine refused a video part recently enough to still count."""
+    at = _VIDEO_REFUSED.get(served_model)
+    return at is not None and time.monotonic() - at < VIDEO_REFUSAL_SECONDS
 
 
 def supports_video(served_model: str) -> bool:
     """Whether a `local:<served_model>` takes a native `input_video` part. False off the
     catalog, like `supports_vision`: an unconfirmed engine gets stills, never a clip. False
-    too once its engine has refused one (`refuse_video`)."""
+    too while its engine's refusal of one stands (`refuse_video`)."""
     model = _BY_SERVED.get(served_model)
-    return bool(model and model.supports_video and served_model not in _VIDEO_REFUSED)
+    return bool(model and model.supports_video and not video_refused(served_model))
 
 
 def video_as_frames(served_model: str) -> bool:
