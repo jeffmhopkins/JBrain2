@@ -10,7 +10,7 @@ import os
 import runpy
 import sys
 from collections.abc import Iterator
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
@@ -111,6 +111,8 @@ def test_the_entry_is_its_own_gufo_shape_not_a_copy_of_the_llama_cpp_one() -> No
     assert gufo.supports_video is False and gufo.supports_vision is True
     assert gufo.mmproj_include == "mmproj-BF16.gguf"
     assert gufo.is_speculative and not gufo.is_mtp_speculative
+    off = replace(gufo, extra_server_args=("--speculative", "off"))
+    assert not off.is_speculative
     assert gufo.kv_types == (
         local_catalog.GUFO_KV_F16,
         local_catalog.GUFO_KV_Q8_0,
@@ -298,11 +300,11 @@ def test_operator_flags_are_gufo_flags_only(tmp_path: Path) -> None:
         _manifest(),
         str(tmp_path),
         engine=engines.GUFO,
-        extra_args={gufo.id: ["--speculative", "none", "--max-pending", "64"]},
+        extra_args={gufo.id: ["--speculative", "off", "--max-pending", "64"]},
         rejected=rejected,
     )
     assert rejected == {}
-    assert text.count("--speculative") == 1 and "--speculative none" in text
+    assert text.count("--speculative") == 1 and "--speculative off" in text
     assert "--max-pending 64" in text
     text = llama_swap_config.render(
         _manifest(),
@@ -316,8 +318,13 @@ def test_operator_flags_are_gufo_flags_only(tmp_path: Path) -> None:
 
 def test_the_gufo_allowlist_bounds_its_values() -> None:
     assert launch_flags.validate(["--speculative", "mtp"], gufo=True) == ["--speculative", "mtp"]
+    assert launch_flags.validate(["--speculative", "off"], gufo=True) == ["--speculative", "off"]
     for bad in (
         ["--speculative", "dflash2"],
+        # Gufo's off word is `off`; `none` would make it refuse to start.
+        ["--speculative", "none"],
+        # Deprecated and ignored by Gufo: each model's gate sets the draft length.
+        ["--draft-tokens", "3"],
         ["--max-pending", "0"],
         ["--cache-ram-bytes", "1"],
         ["--kv-type", "f16"],

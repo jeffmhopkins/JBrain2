@@ -256,7 +256,10 @@ class LaunchFlagError(ValueError):
 # Gufo's flags an operator may set (GUFO_ENGINE_PLAN §4 "Operator flags"), a separate list
 # because none of llama-server's means anything to it and Gufo refuses an unknown flag the same
 # way. Each is a serving knob that costs no memory the budget does not book:
-#   --speculative       mtp (the model's own head) or none; DFlash2 needs its drafter file (G5)
+#   --speculative       mtp (the model's own head) or off (Gufo's word: it refuses `none`);
+#                       DFlash2 needs its drafter file (G5). There is no draft-depth flag:
+#                       Gufo ignores --draft-tokens; its confidence gate ends each chain,
+#                       up to the model's ceiling of 7
 #   --reasoning-budget  the server-wide thinking-token cap
 #   --max-pending       queued requests before Gufo answers 429
 #   --stall-timeout-ms  how long a request may make no progress before it is failed
@@ -266,7 +269,7 @@ GUFO_EXTRA_ARG_FLAGS: frozenset[str] = frozenset(
     {"--speculative", "--reasoning-budget", "--max-pending", "--stall-timeout-ms"}
 )
 _GUFO_EXTRA_ARG_VALUE: dict[str, re.Pattern[str]] = {
-    "--speculative": re.compile(r"^(mtp|none)$"),
+    "--speculative": re.compile(r"^(mtp|off)$"),
     "--reasoning-budget": _INT,
     "--max-pending": _INT,
     "--stall-timeout-ms": _INT,
