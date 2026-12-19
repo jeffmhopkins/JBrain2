@@ -189,6 +189,7 @@ from jbrain.api import (
 )
 from jbrain.api import brave_settings as brave_settings_api
 from jbrain.api import client_ip as client_ip_api
+from jbrain.api import dictate as dictate_api
 from jbrain.api import drills as drills_api
 from jbrain.api import (
     endpoint as endpoint_api,
@@ -2618,6 +2619,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(minecraft_api.router, prefix="/api")
     app.include_router(engine_api.router, prefix="/api")
     app.include_router(jpanel_api.router, prefix="/api")
+    app.include_router(dictate_api.router, prefix="/api")
     app.include_router(panel_ws_api.router, prefix="/api")
     app.include_router(family.router, prefix="/api")
     app.include_router(feed.router, prefix="/api")

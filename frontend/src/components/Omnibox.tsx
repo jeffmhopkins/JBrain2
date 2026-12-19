@@ -18,9 +18,12 @@ import { type CompactOverride, compactLevels } from "../agent/compaction";
 import type { AppointmentRef } from "../agent/types";
 import type { ContextUsage } from "../agent/useFullBrain";
 import { api } from "../api/client";
+import { placePhrase } from "../dictation";
 import { MODES, type Mode, ROWS, type SegState, tapSegment } from "../notes/modes";
 import type { SendInput } from "../notes/useNotes";
+import { useDictation } from "../useDictation";
 import { ContextSheet, fmtCells } from "./ContextSheet";
+import { DictatePill, DictationStrip, useHoldToDictate } from "./DictationStrip";
 import {
   BotIcon,
   ClipIcon,
@@ -28,6 +31,7 @@ import {
   FinancialIcon,
   ImageIcon,
   MedicalIcon,
+  MicIcon,
   PlusIcon,
   SearchIcon,
   SendIcon,
@@ -203,6 +207,72 @@ export function Omnibox({
   const pressOrigin = useRef<{ x: number; y: number } | null>(null);
   const longFired = useRef(false);
 
+  // HOLD-TO-DICTATE (docs/mocks/hold-to-dictate/). Phrases land at the caret, which the
+  // textarea keeps while unfocused, so dictating hands-free appends and tapping into a word
+  // first replaces it. `textRef` because several phrases can land in one drain, before a render.
+  const textRef = useRef(text);
+  textRef.current = text;
+  const caretAfter = useRef<number | null>(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const sendRef = useRef<() => void>(() => {});
+  // A spoken "send" while a turn still streams waits for it to end (a turn can't start mid-turn).
+  const [queued, setQueued] = useState(false);
+  // What a spoken "clear" took, for its Undo.
+  const [cleared, setCleared] = useState<string | null>(null);
+  const dictation = useDictation({
+    onText: (phrase) => {
+      const el = inputRef.current;
+      const cur = textRef.current;
+      const placed = placePhrase(
+        cur,
+        el?.selectionStart ?? cur.length,
+        el?.selectionEnd ?? cur.length,
+        phrase,
+      );
+      textRef.current = placed.text;
+      caretAfter.current = placed.caret;
+      setText(placed.text);
+    },
+    onCommand: (command) => {
+      if (command === "send") {
+        if (busyRef.current) setQueued(true);
+        else sendRef.current();
+      } else if (command === "clear" && textRef.current !== "") {
+        setCleared(textRef.current);
+        textRef.current = "";
+        setText("");
+        setQueued(false);
+      }
+    },
+  });
+  const hold = useHoldToDictate(dictation);
+
+  // Put the caret back after the phrase just placed: setting a textarea's value moves it to
+  // the end, which would make the next phrase skip past the words after it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs after each text change
+  useLayoutEffect(() => {
+    const at = caretAfter.current;
+    if (at === null) return;
+    caretAfter.current = null;
+    inputRef.current?.setSelectionRange(at, at);
+  }, [text]);
+
+  // The queued send goes the moment the turn ends (or was stopped by Send now).
+  useEffect(() => {
+    if (queued && !busy) {
+      setQueued(false);
+      sendRef.current();
+    }
+  }, [queued, busy]);
+
+  // Undo stays offered for ten seconds after a spoken "clear".
+  useEffect(() => {
+    if (cleared === null) return;
+    const t = setTimeout(() => setCleared(null), 10_000);
+    return () => clearTimeout(t);
+  }, [cleared]);
+
   // A handoff (e.g. the calendar's "reschedule") seeds the composer once, then
   // clears so a re-render can't re-seed; the owner reviews and sends themselves.
   //
@@ -272,6 +342,8 @@ export function Omnibox({
     setText("");
     setFiles([]);
   }
+
+  sendRef.current = send;
 
   function stageFiles(list: FileList | null) {
     if (list) setFiles((prev) => [...prev, ...Array.from(list)]);
@@ -363,12 +435,18 @@ export function Omnibox({
 
   // A send is worth making when there are answers to carry, even with nothing typed.
   const carrying = (carry?.answered ?? 0) > 0;
+  const nothingToSend = text.trim() === "" && !(conversing && (files.length > 0 || carrying));
   const boxStyle = { "--mode": meta.color, "--mode-tint": meta.tint } as CSSProperties;
   const ModeIcon = MODE_ICON[seg.mode];
 
   return (
     <div className="dock">
-      <div className="omnibox" style={boxStyle}>
+      <div
+        className={`omnibox${dictation.state === "listening" ? " dictating" : ""}${
+          dictation.state === "paused" ? " dictating-paused" : ""
+        }`}
+        style={boxStyle}
+      >
         {modeRow && (
           <div
             className="seg-row"
@@ -467,9 +545,30 @@ export function Omnibox({
             </output>
           )}
 
+          {queued && (
+            <DictatePill
+              text="Queued · sends when jerv finishes"
+              action={onStop ? "Send now" : undefined}
+              onAction={onStop}
+              onDismiss={() => setQueued(false)}
+            />
+          )}
+          {cleared !== null && (
+            <DictatePill
+              text="Cleared"
+              action="Undo"
+              onAction={() => {
+                const back = cleared;
+                setCleared(null);
+                setText((cur) => (cur === "" ? back : `${back} ${cur}`));
+              }}
+            />
+          )}
+          <DictationStrip dictation={dictation} />
+
           <textarea
             ref={inputRef}
-            className="composer-input"
+            className={`composer-input${queued ? " composer-queued" : ""}`}
             placeholder={placeholder ?? meta.placeholder}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -573,26 +672,40 @@ export function Omnibox({
                   <ClipIcon size={24} />
                 </button>
               )}
-              {busy && onStop ? (
+              {busy && onStop && (
                 // While a turn streams the send button becomes Stop — one tap aborts
                 // the run (the partial answer above stays put, settled as "Stopped").
+                // Held, it starts dictating instead, so the next turn can be spoken
+                // while this one is still being written.
                 <button
                   type="button"
-                  className="icon-btn stop-btn"
+                  className={`icon-btn stop-btn${hold.holding ? " holding" : ""}`}
                   aria-label="Stop generating"
-                  onClick={onStop}
+                  {...(dictation.state === "off" ? hold.props(onStop) : { onClick: onStop })}
                 >
                   <StopIcon size={24} />
                 </button>
-              ) : (
+              )}
+              {dictation.state !== "off" ? (
                 <button
                   type="button"
-                  className="icon-btn send-btn"
+                  className={`icon-btn mic-btn${dictation.state === "paused" ? " paused" : ""}`}
+                  aria-label={dictation.state === "paused" ? "Resume listening" : "Stop listening"}
+                  onClick={dictation.state === "paused" ? dictation.resume : dictation.stop}
+                >
+                  <MicIcon size={22} />
+                </button>
+              ) : busy && onStop ? null : (
+                // Held half a second, send latches dictation on, so it stays live on an
+                // empty box wherever the browser can dictate (aria-disabled says it has
+                // nothing to send); a tap still only sends.
+                <button
+                  type="button"
+                  className={`icon-btn send-btn${hold.holding ? " holding" : ""}`}
                   aria-label="Send"
-                  onClick={send}
-                  disabled={
-                    busy || (text.trim() === "" && !(conversing && (files.length > 0 || carrying)))
-                  }
+                  aria-disabled={nothingToSend || undefined}
+                  disabled={busy || (nothingToSend && !dictation.supported)}
+                  {...hold.props(send)}
                 >
                   <SendIcon size={24} />
                 </button>

@@ -10970,6 +10970,17 @@ export const api = {
     return (await response.json()) as JpanelMessage;
   },
 
+  // Hold-to-dictate: one phrase the composer heard, as raw 16 kHz mono s16, and the words the
+  // box's own speech-to-text made of it (`dictation.ts` says why the box and not the browser).
+  async dictate(pcm: ArrayBuffer): Promise<string> {
+    const response = await request("/api/dictate", {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: pcm,
+    });
+    return ((await response.json()) as { text: string }).text;
+  },
+
   // NAME A PANEL, WITH NO CABLE. A panel's name lives on the box — `/flash` writes
   // `panel <name>` onto the device key it mints — so a unit enrolled without one announces
   // itself to its sibling as "the other one" until somebody re-flashes it over USB. This is
