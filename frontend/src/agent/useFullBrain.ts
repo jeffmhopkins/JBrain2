@@ -898,6 +898,9 @@ export function useFullBrain(
       .catch(() => {});
   }, [listSessions]);
 
+  // Reads of the active chat's stored transcript overlap (open, a settled helper's re-reads):
+  // only the newest one applies, so an early empty answer can't land over a later full one.
+  const transcriptReadSeq = useRef(0);
   // Replay the active session's stored transcript on open/switch (keyed on id, so
   // a live turn's own setMessages never triggers a reload). A failure just leaves
   // the conversation empty.
@@ -921,9 +924,11 @@ export function useFullBrain(
       const { [activeId]: _old, ...rest } = prev;
       return rest;
     });
+    const seq = ++transcriptReadSeq.current;
     getTranscript(activeId)
       .then((turns) => {
-        if (!stale) setSessionMessages(activeId, () => turns.map(fromTurn));
+        if (!stale && seq === transcriptReadSeq.current)
+          setSessionMessages(activeId, () => turns.map(fromTurn));
       })
       .catch(() => {});
     return () => {
@@ -945,8 +950,12 @@ export function useFullBrain(
   const reloadTranscript = useCallback(() => {
     if (!enabled || activeId === null) return;
     if (turnsRef.current.has(activeId)) return;
+    const seq = ++transcriptReadSeq.current;
     getTranscript(activeId)
-      .then((turns) => setSessionMessages(activeId, () => turns.map(fromTurn)))
+      .then((turns) => {
+        if (seq === transcriptReadSeq.current)
+          setSessionMessages(activeId, () => turns.map(fromTurn));
+      })
       .catch(() => {});
   }, [enabled, activeId, getTranscript, setSessionMessages]);
 
