@@ -190,15 +190,15 @@ describe("CoderSessionScreen", () => {
     // One chat UI with jerv's: no Coder-only view to switch to.
     expect(screen.queryByRole("button", { name: "Detail" })).toBeNull();
     expect(screen.getByText("in progress")).toBeInTheDocument();
-    // The plan line over the composer keeps it in reach once the card scrolls away.
-    const line = screen.getByRole("button", { name: /^Plan: Add a test.*, 1 of 3 done$/ });
-    expect(line).toHaveTextContent("Add a test");
-    expect(line).toHaveTextContent("1/3");
-    fireEvent.click(line);
+    // The plan pill in the composer keeps it in reach once the card scrolls away, as jerv's.
+    const pill = screen.getByRole("button", { name: "Plan: 1 of 3 done" });
+    expect(pill.closest(".composer-foot")).not.toBeNull();
+    expect(pill).toHaveTextContent("plan · 1/3");
+    fireEvent.click(pill);
     expect(await screen.findByRole("dialog", { name: "Plan" })).toBeInTheDocument();
     expect(screen.getAllByText("Run the suite")).toHaveLength(2);
-    // The plan is read-only: nothing to approve.
-    expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
+    // A Build turn's checklist is progress, not a proposal: nothing to build.
+    expect(screen.queryByRole("button", { name: "Build this plan" })).toBeNull();
     // An agent-written link names the host it really goes to.
     expect(screen.getByText("evil.example.net")).toBeInTheDocument();
 
@@ -351,7 +351,8 @@ describe("CoderSessionScreen", () => {
     );
     await screen.findByText("Tell the coder what to change.");
     expect(container.querySelector(".omnibox")).not.toBeNull();
-    expect(container.querySelector(".seg-row")).toBeNull();
+    // The home modes are doors out of this screen: the box's only tabs are Build | Plan.
+    expect(screen.queryByRole("tab", { name: /Entry|Research|Brain/ })).toBeNull();
     fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "add a test" } });
     fireEvent.click(screen.getByLabelText("Send"));
     await waitFor(() => expect(chat).toHaveBeenCalled());
@@ -369,14 +370,26 @@ describe("CoderSessionScreen", () => {
     const modes = screen.getByRole("group", { name: "Agent mode" });
     const build = within(modes).getByRole("button", { name: "Build" });
     expect(build).toHaveAttribute("aria-pressed", "true");
+    // The tabs head the composer, the way the home box's mode row does.
+    expect(modes.closest(".omnibox")).not.toBeNull();
     fireEvent.click(within(modes).getByRole("button", { name: "Plan" }));
-    expect(screen.getByText("Reads and proposes; changes nothing.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Composer")).toHaveAttribute(
+      "placeholder",
+      "Ask the coder for a plan. Reads and proposes; changes nothing.",
+    );
     expect(localStorage.getItem("jbrain.coder.mode.s1")).toBe("plan");
     fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "fix the bug" } });
     fireEvent.click(screen.getByLabelText("Send"));
     await waitFor(() => expect(chat).toHaveBeenCalledTimes(1));
     expect(chat.mock.calls[0]?.[0]).toMatchObject({ message: "fix the bug", coder_mode: "plan" });
-    fireEvent.click(await screen.findByRole("button", { name: "Build this plan" }));
+    // The answered plan goes into the composer as a pill awaiting approval; its sheet holds
+    // the plan and the Build button.
+    const pill = await screen.findByRole("button", { name: "Plan: awaiting approval" });
+    expect(pill.closest(".composer-foot")).not.toBeNull();
+    fireEvent.click(pill);
+    const sheet = await screen.findByRole("dialog", { name: "Plan" });
+    expect(within(sheet).getByText(/Add the test/)).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Build this plan" }));
     await waitFor(() => expect(chat).toHaveBeenCalledTimes(2));
     expect(chat.mock.calls[1]?.[0]).toMatchObject({
       message: "The plan is approved. Go ahead and build it.",
@@ -406,7 +419,7 @@ describe("CoderSessionScreen", () => {
     await screen.findByText("Done.");
     expect(chat.mock.calls[0]?.[0]).toMatchObject({ coder_mode: "build" });
     fireEvent.click(within(modes).getByRole("button", { name: "Plan" }));
-    expect(screen.queryByRole("button", { name: "Build this plan" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Plan: awaiting approval" })).toBeNull();
   });
 
   it("attaches files: uploaded into this chat, their ids riding the turn", async () => {
