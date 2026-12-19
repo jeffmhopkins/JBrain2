@@ -4340,8 +4340,8 @@ a thin step bar (steel, green when done, rose when failed). A tap opens **that
 helper's own chat** (owner 2026-12-19: "the clicking of them brings to that entire chat
 view"): while it works nothing of it is stored yet, so its chat is drawn live from the
 parent's fan (`helperChat.ts`: its thinking with each search and fetch where it ran, then
-its answer) in the same bubble a jerv turn uses, and once the parent's turn is gone its
-stored transcript shows. **Back returns to the parent chat** (a home-surface back layer
+its answer) in the same bubble a jerv turn uses, with the composer off (its own loop owns
+the session), and once it settles its stored transcript is read in. **Back returns to the parent chat** (a home-surface back layer
 above the chat; any other way of opening a chat drops it), and every session row a turn
 links to, the roster card's included, opens the same way. With no chat to open, a tap
 shows the accordion with **Show as lanes** under it. One polite live region counts the

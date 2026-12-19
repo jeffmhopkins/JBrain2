@@ -2,8 +2,9 @@
 // clicking of them brings to that entire chat view"). A helper that is still working has
 // nothing stored yet (its turn is persisted when it settles, backend agent/spawn.py
 // `_persist_child`), and it is not a live run the chat can reattach to: its work streams
-// only through the parent's `subagent_*` events. So while the parent's buffer holds the
-// helper, its chat is drawn from that fan child, live, in the same bubble a jerv turn uses.
+// only through the parent's `subagent_*` events. So while it works, its chat is drawn from
+// that fan child, live, in the same bubble a jerv turn uses; once it settles, its stored
+// transcript is read in (useFullBrain).
 
 import type { SubagentChild, ToolActivity, TranscriptMessage } from "./transcript";
 

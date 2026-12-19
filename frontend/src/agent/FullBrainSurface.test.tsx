@@ -853,10 +853,31 @@ describe("FullBrainSurface", () => {
         ok: true,
       };
       yield { type: "text_delta", text: "Working my own part." };
+      await settle;
+      yield {
+        type: "subagent_done",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        ok: true,
+        stop_reason: "end_turn",
+        summary: "Bolt, 9.58.",
+        tree_spent: 10,
+        tree_budget: 100,
+      };
       await gate;
       yield { type: "done", stop_reason: "end_turn" };
     }
-    const getTranscript = vi.fn(async () => []);
+    let finish = () => {};
+    const settle = new Promise<void>((r) => {
+      finish = r;
+    });
+    // The helper's turn is stored only once it settles (backend `_persist_child`).
+    const getTranscript = vi.fn(
+      async (id: string): Promise<TranscriptTurn[]> =>
+        id === "k1"
+          ? [{ role: "assistant", content: "Stored: Bolt, 9.58, Berlin 2009.", tools: [] }]
+          : [],
+    );
     const d = deps({
       chat: answer,
       getTranscript,
@@ -875,6 +896,12 @@ describe("FullBrainSurface", () => {
     await waitFor(() => expect(container.querySelector(".fb-hl")).toBeNull());
     expect(await screen.findByText(/Verify with World Athletics/)).toBeInTheDocument();
     expect(screen.queryByText("Working my own part.")).not.toBeInTheDocument();
+    // Its loop owns the session while it works: nothing to send into.
+    expect(screen.queryByText(/Stored:/)).not.toBeInTheDocument();
+
+    // Once it settles, its stored turn replaces the live view.
+    await act(async () => finish());
+    expect(await screen.findByText(/Stored: Bolt, 9\.58, Berlin 2009\./)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "back" }));
     expect(await screen.findByText("Working my own part.")).toBeInTheDocument();

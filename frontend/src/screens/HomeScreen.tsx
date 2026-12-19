@@ -271,7 +271,9 @@ export function HomeScreen({
   const panelOpen = fb.panel !== "none";
   // A helper's chat opened from its lane sits above the chat it came from, so back climbs
   // to that parent before anything beneath (owner 2026-12-19).
-  const childOpen = fb.parentChat !== null;
+  // Only while a conversation tab is showing: a capture screen keeps the chat state but
+  // shows none of it, so back there must not switch chats unseen.
+  const childOpen = convMode !== null && fb.parentChat !== null;
   const homeDepth =
     (panelOpen ? 1 : 0) + (proposalOpen ? 1 : 0) + (childOpen ? 1 : 0) + (entryOpen ? 1 : 0);
   useRegisterHomeBack(homeDepth, () => {

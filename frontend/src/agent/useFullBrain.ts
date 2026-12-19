@@ -703,12 +703,16 @@ export function useFullBrain(
     setChatTrail((t) => (t.length ? [] : t));
   }, [activeId]);
   const parentChat = chatTrail.at(-1) ?? null;
-  // A helper still held in its parent's buffer draws its chat from that fan child (live,
-  // see helperChat.ts); once the parent's buffer is gone, its stored transcript shows.
-  const liveHelper =
+  const busy = activeId !== null && liveTurnIds.includes(activeId);
+  // A helper still WORKING draws its chat from the parent's fan child (live, see
+  // helperChat.ts): nothing of it is stored until it settles. Once it settles, its own
+  // stored transcript is read and shown, so it carries the brief and all it stored.
+  const fanChild =
     activeId !== null && parentChat !== null
       ? findHelper(messagesBySession[parentChat], activeId)
       : null;
+  const liveHelper = fanChild?.status === "running" && !busy ? fanChild : null;
+  const helperRunning = liveHelper !== null;
   const helperMessages = useMemo(
     () => (liveHelper ? helperTranscript(liveHelper) : null),
     [liveHelper],
@@ -717,7 +721,6 @@ export function useFullBrain(
     helperMessages ??
     (activeId !== null ? messagesBySession[activeId] : undefined) ??
     EMPTY_MESSAGES;
-  const busy = activeId !== null && liveTurnIds.includes(activeId);
   const usage = (activeId !== null ? usageBySession[activeId] : undefined) ?? null;
   // Each live turn's session + what it's doing, recomputed as its buffer streams (so the
   // glyph flips thinking → rendering when an image tool starts).
@@ -940,6 +943,14 @@ export function useFullBrain(
       .then((turns) => setSessionMessages(activeId, () => turns.map(fromTurn)))
       .catch(() => {});
   }, [enabled, activeId, getTranscript, setSessionMessages]);
+
+  // The helper on screen just settled: its turn is stored now (it was empty when opened),
+  // so read it in place of the live view.
+  const helperWasRunning = useRef(false);
+  useEffect(() => {
+    if (helperWasRunning.current && !helperRunning) reloadTranscript();
+    helperWasRunning.current = helperRunning;
+  }, [helperRunning, reloadTranscript]);
 
   // Reconcile the active chat on RESUME from the background. A PWA that was backgrounded
   // mid-plan doesn't remount and its `activeId` doesn't change, so the id-keyed reload above
@@ -1839,7 +1850,8 @@ export function useFullBrain(
     messages,
     busy,
     activeTurns,
-    canSend: !busy && active !== null && liveTurnIds.length < MAX_LIVE_TURNS,
+    // A helper still working is not a chat to send into: its own loop owns the session.
+    canSend: !busy && !helperRunning && active !== null && liveTurnIds.length < MAX_LIVE_TURNS,
     usage: displayUsage,
     stop,
     supportsVision,
