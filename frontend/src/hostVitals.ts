@@ -86,6 +86,9 @@ export interface VitalsSample {
   /** Decode speed in tokens/sec of each model writing that second, read off the engine's
    *  slots and kept in the same ring; absent from an older box. */
   decode?: Record<string, number> | null;
+  /** The whole box's decode speed that second, every writing slot of every model summed: the
+   *  top bar's tokens/sec. Absent from an older box, which leaves the browser's own `tps`. */
+  output?: number | null;
 }
 
 const history: VitalsSample[] = [];
@@ -146,6 +149,8 @@ interface BoxSample {
   prefill?: number | null;
   /** Each writing model's decode speed that second; absent from a box that does not keep it. */
   decode?: Record<string, number> | null;
+  /** The box-wide decode speed that second; absent from a box that does not keep it. */
+  output?: number | null;
 }
 
 /** The samples in a frame, or an empty list for anything that isn't one. A box that
@@ -166,6 +171,9 @@ function frameSamples(raw: unknown): BoxSample[] {
     }
     if (entry !== null && typeof entry === "object" && "decode" in entry) {
       sample.decode = speeds((entry as { decode?: unknown }).decode);
+    }
+    if (entry !== null && typeof entry === "object" && "output" in entry) {
+      sample.output = rate((entry as { output?: unknown }).output);
     }
     return [sample];
   });
@@ -289,6 +297,7 @@ function remember(
       tps: currentTokenRate(),
       prefill: sample.prefill !== undefined ? sample.prefill : prefill,
       decode: sample.decode ?? null,
+      ...(sample.output !== undefined ? { output: sample.output } : {}),
     });
   }
 }
@@ -322,6 +331,7 @@ export function seedVitalsHistory(
     gpu: number | null;
     prefill?: number | null;
     decode?: Record<string, number> | null;
+    output?: number | null;
   }[],
 ): void {
   const now = Date.now();
@@ -336,6 +346,7 @@ export function seedVitalsHistory(
       gpu: s.gpu,
       prefill: s.prefill ?? null,
       decode: s.decode ?? null,
+      ...(s.output !== undefined ? { output: s.output } : {}),
     }))
     .filter((s) => s.at <= now);
   if (usable.length === 0) return;
@@ -356,6 +367,7 @@ export function seedVitalsHistory(
         tps: null,
         prefill: seed.prefill,
         decode: seed.decode,
+        ...(seed.output !== undefined ? { output: seed.output } : {}),
       });
     }
   }

@@ -1961,6 +1961,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     decode=getattr(
                         getattr(app.state, "prefill_meter", None), "decode_reading", None
                     ),
+                    output=getattr(
+                        getattr(app.state, "prefill_meter", None), "output_reading", None
+                    ),
                 )
             )
             if settings.vitals_sampler_enabled
