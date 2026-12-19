@@ -780,3 +780,52 @@
   font-size: var(--fs-secondary);
   color: var(--text);
 }
+/* Jerv's desktop opened from the chat (coder/JervDesktopSheet.tsx): over the whole app, the
+   same Desktop pane the Coder session's tab shows. */
+.jerv-desktop-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+.jerv-desktop-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.jerv-desktop-title {
+  color: var(--text);
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.jerv-take-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  margin-top: 8px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--steel);
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  cursor: pointer;
+}
+.jerv-take-control svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}

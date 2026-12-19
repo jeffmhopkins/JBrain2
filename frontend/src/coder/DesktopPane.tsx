@@ -2,7 +2,9 @@
 // frame with an opaque origin (coder-vnc.html), because the viewer parses a stream the
 // sandbox writes and must not run with the owner's origin. Each connect mints a one-time
 // ticket the frame redeems; the frame says only "connected" and "closed", checked against
-// a fixed shape, and this pane words them itself. View-only until Take control.
+// a fixed shape, and this pane words them itself. View-only until Take control, unless the
+// owner opened it from the chat's Take control (`startInControl`), where watching first is a
+// second tap for nothing.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
@@ -28,10 +30,13 @@ function closedNote(code: number): string {
 export function DesktopPane({
   sid,
   onNotRunning,
+  startInControl = false,
 }: {
   sid: string;
   /** The api says the session is no longer running its desktop: re-read the row. */
   onNotRunning: () => void;
+  /** Hand the owner control the moment the viewer connects. */
+  startInControl?: boolean;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [src, setSrc] = useState<string | null>(null);
@@ -63,6 +68,13 @@ export function DesktopPane({
     };
   }, [sid, attempt]);
 
+  const sendControl = useCallback((next: boolean) => {
+    setControl(next);
+    // The frame's origin is opaque, so "*" is the only target there is; the command is a
+    // boolean and the frame checks it came from this window.
+    frame.current?.contentWindow?.postMessage({ control: next }, "*");
+  }, []);
+
   const onMessage = useCallback(
     (e: MessageEvent) => {
       if (frame.current === null || e.source !== frame.current.contentWindow) return;
@@ -70,13 +82,14 @@ export function DesktopPane({
       if (event === null) return;
       if (event.kind === "connected") {
         setStatus({ kind: "live" });
+        if (startInControl) sendControl(true);
         return;
       }
       setStatus({ kind: "closed", note: closedNote(event.code) });
       setSrc(null);
       if (event.code === CLOSE_NOT_RUNNING) onNotRunning();
     },
-    [onNotRunning],
+    [onNotRunning, startInControl, sendControl],
   );
   useEffect(() => {
     if (src === null || status.kind !== "connecting") return;
@@ -92,11 +105,7 @@ export function DesktopPane({
   }, [onMessage]);
 
   function toggleControl() {
-    const next = !control;
-    setControl(next);
-    // The frame's origin is opaque, so "*" is the only target there is; the command is a
-    // boolean and the frame checks it came from this window.
-    frame.current?.contentWindow?.postMessage({ control: next }, "*");
+    sendControl(!control);
   }
 
   return (

@@ -2,14 +2,15 @@
 
 docs/plans/JERV_DESKTOP_PLAN.md. The owner names one Coder desktop session for Jerv
 (Settings key `jerv_desktop_sid`, set by `coder/routes.py` or the debug console) and signs
-in to sites there through the session's Desktop tab, so a password never passes through Jerv. Jerv
-looks (a screenshot), opens a URL, and clicks, drags, scrolls, presses keys and types on the
-screen's 0-1000 scale (the local model's native grounding base), each act answered with a
-fresh screenshot. Naming the session is the owner's whole allowance: nothing here waits on
-a card (owner, 2026-12-19, "No approvals beyond initial allowance"). Jerv also starts its
-desktop itself (owner, 2026-12-19: "I should be able to just start it from jerv"): `start`
-makes a desktop session in Web mode with no repo and names it when there is none, or starts
-the named one again on its disk; `stop` frees its memory.
+in to sites there through the chat's Take control (or the session's Desktop tab), so a
+password never passes through Jerv. Jerv looks (a screenshot), opens a URL, and clicks,
+drags, scrolls, presses keys and types on the screen's 0-1000 scale (the local model's
+native grounding base), each act answered with a fresh screenshot. Naming the session is the
+owner's whole allowance: nothing here waits on a card (owner, 2026-12-19, "No approvals
+beyond initial allowance"). Jerv also starts its desktop itself (owner, 2026-12-19: "I
+should be able to just start it from jerv"): `start` makes a desktop session in Web mode
+with no repo and names it when there is none, or starts the named one again on its disk;
+`stop` frees its memory.
 
 The calls go through `coder.desktop`: the session's gateway and relay run the in-sandbox
 desktop MCP server, whose validation every argument meets. A screenshot is sandbox-written,
@@ -448,8 +449,8 @@ def build_desktop_handlers(
             " the owner switches it to Web"
         )
         return ToolOutput(
-            f"Your desktop is running (Chromium, {reach}). The owner watches it in that Coder"
-            " session's Desktop tab and signs in to sites there.",
+            f"Your desktop is running (Chromium, {reach}). The owner signs in to sites there"
+            " by tapping Take control under your reply.",
             result_brief="running",
         )
 
