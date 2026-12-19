@@ -241,8 +241,8 @@ async def test_a_render_that_fits_runs_and_puts_the_box_back(
 async def test_a_render_that_does_not_fit_is_refused_with_the_numbers(
     tmp_path: Path, drops: list[str]
 ) -> None:
-    """Too little room: nothing is loaded, nothing is unloaded, and the refusal says how much
-    there was and how much it needed. A stale page-cache copy is dropped and re-read first."""
+    """Too little room: nothing is loaded, and the refusal says how much there was and how much
+    it needed. A stale page-cache copy is dropped, then ComfyUI freed, and re-read first."""
     fake = FakeImageGen()
     svc, _, _, gateway = _service(fake, _provision(tmp_path), read_memory=_free(20.0))
     with pytest.raises(NoRoomError) as exc:
@@ -253,8 +253,20 @@ async def test_a_render_that_does_not_fit_is_refused_with_the_numbers(
         f"about {_COLOAD_GB:.0f} GB" in message and "The language model was not touched" in message
     )
     assert fake.last_gen is None
-    # The one relief attempt drops only a stale page-cache copy; nothing is unloaded.
-    assert gateway.frees == [] and len(drops) == 1
+    # Relief: the stale page-cache copy, then whatever ComfyUI held. Never the language model.
+    assert gateway.frees == [(True, True)] and len(drops) == 2
+
+
+async def test_memory_comfyui_holds_untracked_is_freed_before_a_refusal(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """ComfyUI held 8 GB beside Gufo with no warm model on record, and a picture was refused
+    (2026-12-19): freeing it is what makes the room."""
+    fake = FakeImageGen()
+    roomy = _FLOOR_GB + _COLOAD_GB + 2
+    svc, _, _, gateway = _service(fake, _provision(tmp_path), read_memory=_free(27.7, 27.7, roomy))
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert gateway.frees[0] == (True, True) and fake.last_gen is not None
 
 
 async def test_relief_that_makes_room_lets_the_render_run(tmp_path: Path, drops: list[str]) -> None:
@@ -999,7 +1011,11 @@ async def test_a_refusal_applies_a_keep_warm_change_that_landed_meanwhile(
         return setting[0]
 
     svc, _, _, gateway = _service(
-        FakeImageGen(), _provision(tmp_path), read_memory=reads, keep_warm_loader=load
+        FakeImageGen(),
+        _provision(tmp_path),
+        read_memory=reads,
+        keep_warm_loader=load,
+        sleep=_never_wakes,
     )
     await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
     assert gateway.frees == []

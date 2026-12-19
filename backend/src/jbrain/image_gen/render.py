@@ -1254,14 +1254,27 @@ class ImageRenderService:
         """Refuse unless free memory clears the floor by what this render still has to add:
         the full `coload_gb` from cold, or only the part beyond the weights when the same
         weights are still warm. Short of that, a stale page-cache copy of the weights is dropped
-        and the reading taken again. The SAME model warm is never unloaded here: unloading frees at
-        most its weights, which a cold render then needs back, so it could only lose the warm
-        model and still be refused. (A different warm model was already freed in `_budgeted`.)
+        and the reading taken again, and if still short, whatever ComfyUI and YuE2 hold is freed
+        and read once more. The SAME model warm is never unloaded here: unloading frees at most
+        its weights, which a cold render then needs back, so it could only lose the warm model
+        and still be refused. (A different warm model was already freed in `_budgeted`.)
         Where the engine maps its pool on demand, it must also clear what the ledger leaves."""
         await self._check_pause()
         free = _free_gb(self._read_memory)
         if free is not None and free - self._floor_gb < self._need_gb(model, extra_gb):
             await self._drop_cache()
+            free = _free_gb(self._read_memory)
+        if (
+            free is not None
+            and free - self._floor_gb < self._need_gb(model, extra_gb)
+            and not self._warm_for(model)
+        ):
+            # ComfyUI (or a YuE2) can hold memory nothing here tracks: weights from a render
+            # this process never saw end well (a restart, a cut-off load), or its own caches.
+            # It was 8 GB beside Gufo when a picture was refused (2026-12-19). Free it and read
+            # again before refusing; it is never the language model.
+            await _to_completion(self._release(None))
+            await self._await_freed(model, extra_gb)
             free = _free_gb(self._read_memory)
         if free is None:
             # With no reading there is no way to keep the promise this module makes.
@@ -1324,8 +1337,11 @@ class ImageRenderService:
                 return
             await self._sleep(_FREED_POLL_S)
 
+    def _warm_for(self, model: ImageModel) -> bool:
+        return self._warm is not None and self._warm.base_files() == model.base_files()
+
     def _need_gb(self, model: ImageModel, extra_gb: float = 0.0) -> float:
-        warm = self._warm is not None and self._warm.base_files() == model.base_files()
+        warm = self._warm_for(model)
         base = max(model.coload_gb - model.vram_gb, _WARM_MIN_GB) if warm else model.coload_gb
         return base + extra_gb
 
