@@ -23,13 +23,14 @@ slot role, the executor's engine effort — and differs where a hostile caller m
   per session (`CoderRegistry.streams`), so a turn's close aborts its upstream from the api
   side, and `GET /coder/llm/inflight` tells an update (from inside the api container:
   loopback only) how many are still streaming.
-- **The prompt is sized exactly** (llama-server `/apply-template` then `/tokenize`, 2 s, under
-  the lock once the model is resident), never by the characters/3.7 guess a CJK or emoji
-  prompt beats; a failed count is `busy`. The pool guard places with `wait_s=0` and a call it
-  cannot pin is `busy`, never sent unpinned to land on jerv's slot by prefix. The exception
-  is an engine that pins no slots (Gufo): every call there floats and shares the engine's one
-  prefix cache with jerv's, so the sandbox could time a guessed prefix, an open risk recorded
-  in GUFO_ENGINE_PLAN G3.
+- **The prompt is sized exactly** (llama-server `/apply-template` then `/tokenize`, Gufo's own
+  `/v1/chat/completions/input_tokens`, 2 s, under the lock once the model is resident), never
+  by the characters/3.7 guess a CJK or emoji prompt beats; a failed count is `busy`, unless
+  the engine refuses it outright (4xx/501), which no retry clears and so is a plain error.
+  The pool guard places with `wait_s=0` and a call it cannot pin is `busy`, never sent
+  unpinned to land on jerv's slot by prefix. The exception is an engine that pins no slots
+  (Gufo): every call there floats and shares the engine's one prefix cache with jerv's, so
+  the sandbox could time a guessed prefix, an open risk recorded in GUFO_ENGINE_PLAN G3.
 - **A session's images** (C6b's screenshots, the images the owner attaches) are
   re-encoded before any admission: each PNG goes to the supervisor's `coder.reencode`,
   which decodes it in a throwaway gVisor container and answers a PNG of its own, and only
@@ -87,6 +88,7 @@ from jbrain.coder.request_check import (
     read_capped,
     recorded_tools,
 )
+from jbrain.llm import engine as engines
 from jbrain.llm import gpu_guard, local_catalog, pin_audit
 from jbrain.llm.code_proxy import apply_level, apply_replay, engine_efforts, engine_level
 from jbrain.llm.drain import LocalAdmissionClosedError
@@ -422,12 +424,26 @@ def _without_images(payload: dict[str, Any]) -> tuple[dict[str, Any], int]:
 
 
 async def exact_prompt_tokens(gateway_url: str, model: str, payload: dict[str, Any]) -> int:
-    """llama-server's own count: the chat template applied, then tokenized as a completion
-    is. Runs through llama-swap's `/upstream/<model>/` passthrough, which would load a cold
-    model — so it is called only once `ensure_room` has the model resident, under the lock."""
+    """The engine's own count of the prompt. Runs through llama-swap's `/upstream/<model>/`
+    passthrough, which would load a cold model — so it is called only once `ensure_room` has
+    the model resident, under the lock.
+
+    llama-server: the chat template applied, then tokenized as a completion is. Gufo refuses
+    that `/tokenize` (it takes `add_special` only at false, 400 otherwise), so every Coder
+    call there sat held as `busy` forever; it counts a chat request itself instead, the count
+    its own `usage.prompt_tokens` will report."""
     root = gateway_url.rstrip("/").removesuffix("/v1")
     body = {k: v for k, v in payload.items() if k not in ("stream", "stream_options")}
     async with httpx.AsyncClient(timeout=TOKENIZE_TIMEOUT_S) as client:
+        if local_catalog.engine_of(model) == engines.GUFO:
+            resp = await client.post(
+                f"{root}/upstream/{model}/v1/chat/completions/input_tokens", json=body
+            )
+            resp.raise_for_status()
+            count = resp.json()["input_tokens"]
+            if not isinstance(count, int) or isinstance(count, bool):
+                raise ValueError("input_tokens returned no count")
+            return count
         resp = await client.post(f"{root}/upstream/{model}/apply-template", json=body)
         resp.raise_for_status()
         prompt = resp.json()["prompt"]
@@ -667,6 +683,15 @@ class CoderCompletion(Response):
                     prompt_tokens = await tokenizer(model, counted)
                 else:
                     prompt_tokens = await exact_prompt_tokens(gateway_url, model, counted)
+        except httpx.HTTPStatusError as exc:
+            # The engine refusing the count (4xx, or 501 for a route it lacks) refuses every
+            # retry the same way: held as `busy`, the turn would wait forever.
+            code = exc.response.status_code
+            if 400 <= code < 500 or code == 501:
+                raise Refused(
+                    502, f"the model server would not count the prompt (HTTP {code})", code="count"
+                ) from None
+            raise Busy(f"could not count the prompt: HTTP {code}") from None
         except Exception as exc:  # noqa: BLE001 — never sized by the guess
             raise Busy(f"could not count the prompt: {type(exc).__name__}") from None
         prompt_tokens += images * local_catalog.VISION_MAX_IMAGE_TOKENS

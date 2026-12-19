@@ -25,6 +25,7 @@ from fastapi.testclient import TestClient
 from jbrain.coder import llm_route, request_check
 from jbrain.coder.registry import CoderRegistry, CoderSession, SmokeHooks
 from jbrain.coder.request_check import canonical
+from jbrain.llm import engine as engines
 from jbrain.llm import gpu_guard, local_catalog
 from jbrain.llm.code_proxy import apply_replay
 from jbrain.llm.drain import LocalAdmissionClosedError
@@ -591,6 +592,72 @@ async def test_exact_prompt_tokens_refuses_a_malformed_answer(
     )
     with pytest.raises(ValueError):
         await llm_route.exact_prompt_tokens("http://llm:8080", MODEL, {})
+
+
+async def test_exact_prompt_tokens_on_gufo_asks_its_own_chat_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Gufo 400s llama-server's `/tokenize` with `add_special: true`, so the template-then-
+    # tokenize count held every Coder call there as `busy` for good.
+    seen: list[tuple[str, dict[str, Any]]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"object": "response.input_tokens", "input_tokens": 7})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        llm_route.httpx,
+        "AsyncClient",
+        lambda **k: real(transport=httpx.MockTransport(handler), **k),
+    )
+    monkeypatch.setattr(llm_route.local_catalog, "engine_of", lambda m: engines.GUFO)
+    payload = {"model": MODEL, "messages": [], "stream": True, "stream_options": {}}
+    assert await llm_route.exact_prompt_tokens("http://llm:8080/v1", MODEL, payload) == 7
+    assert seen == [
+        (f"/upstream/{MODEL}/v1/chat/completions/input_tokens", {"model": MODEL, "messages": []})
+    ]
+
+
+@pytest.mark.parametrize("count", [None, "7", True])
+async def test_exact_prompt_tokens_on_gufo_refuses_a_malformed_count(
+    monkeypatch: pytest.MonkeyPatch, count: object
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"input_tokens": count})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        llm_route.httpx,
+        "AsyncClient",
+        lambda **k: real(transport=httpx.MockTransport(handler), **k),
+    )
+    monkeypatch.setattr(llm_route.local_catalog, "engine_of", lambda m: engines.GUFO)
+    with pytest.raises(ValueError):
+        await llm_route.exact_prompt_tokens("http://llm:8080", MODEL, {})
+
+
+def _status_error(code: int) -> httpx.HTTPStatusError:
+    request = httpx.Request("POST", "http://llm/tokenize")
+    return httpx.HTTPStatusError(
+        "refused", request=request, response=httpx.Response(code, request=request)
+    )
+
+
+@pytest.mark.parametrize("code", [400, 404, 501])
+def test_an_engine_refusing_the_count_is_a_plain_error_not_a_hold(code: int) -> None:
+    app, session, up = _app(tokens=_status_error(code))
+    r = _client(app).post(URL, json=_body(), headers=AUTH)
+    assert r.status_code == 502 and "x-coder-hold" not in r.headers
+    assert r.json()["error"]["code"] == "count"
+    assert up.sent == [] and session.stats.busy == 0
+
+
+def test_an_engine_failing_the_count_on_its_side_is_still_held() -> None:
+    app, session, up = _app(tokens=_status_error(503))
+    r = _client(app).post(URL, json=_body(), headers=AUTH)
+    assert r.status_code == 503 and r.headers["x-coder-hold"] == "busy"
+    assert up.sent == [] and session.stats.busy == 1
 
 
 def test_the_default_tokenizer_is_used_when_none_is_injected(
