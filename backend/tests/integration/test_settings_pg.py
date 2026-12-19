@@ -417,7 +417,8 @@ async def test_llm_task_overrides_round_trip_and_sanitizes(
     )
     overrides = await store.llm_task_overrides(OWNER)
     assert overrides["agent.turn"] == {"spec": "local:test-model", "reasoning_effort": "high"}
-    assert overrides["note.extract"] == {"spec": "anthropic:claude-sonnet-4-6"}
+    # A pick of a removed cloud provider is dropped on read, so the router never sees it.
+    assert "note.extract" not in overrides
     assert "bad.effort" not in overrides and "junk" not in overrides
 
 

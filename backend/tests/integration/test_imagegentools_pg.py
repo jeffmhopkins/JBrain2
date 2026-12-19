@@ -119,9 +119,10 @@ def _ctx(owner: SessionContext, session_id: str | None = None) -> ToolContext:
 
 def _router(answer: str = "an analysis of the image") -> LlmRouter:
     """A real router over a canned FakeLlmClient — analyze_image's `agent.vision` call
-    routes to the default (xai) client and gets back `answer`. `llm` is exposed on the
-    router (`._clients['xai']`) so a test can assert the vision call carried the image."""
-    return LlmRouter({"local": FakeLlmClient(responses=[answer])}, resolve_tasks({}))
+    routes to the box default (the multimodal `test-model`) and gets back `answer`. The
+    client is exposed on the router (`._clients['local']`) so a test can assert the vision
+    call carried the image."""
+    return LlmRouter({"local": FakeLlmClient(responses=[answer])}, resolve_tasks({}, "test-model"))
 
 
 class _FakeRapidOcr:
