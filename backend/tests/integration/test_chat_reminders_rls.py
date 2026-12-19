@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from jbrain.agent.remindertools import ReminderRepo
+from jbrain.agent.remindertools import Reminder, ReminderRepo
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.db.session import SessionContext
 from tests.conftest import docker_available
@@ -60,10 +60,11 @@ async def test_reminder_domain_firewall(
     assert await repo.pending(read_context(pid, ("finance",)), session_id) == []
     assert await repo.pending(UNSCOPED, session_id) == []
     general = read_context(pid, ("general",))
-    assert await repo.due_turns(general, now=NOW) == []
-    assert await repo.claim_notify(general, now=NOW) == []
+    # Other tests' general reminders share the database; none of this health chat's shows.
+    assert session_id not in {r.session_id for r in await repo.due_turns(general, now=NOW)}
+    assert session_id not in {r.session_id for r in await repo.claim_notify(general, now=NOW)}
     # The full owner context the firing loop runs under reaches every domain.
-    assert len(await repo.due_turns(owner, now=NOW)) == 1
+    assert [r.session_id for r in await repo.due_turns(owner, now=NOW)].count(session_id) == 1
 
 
 async def test_scoped_principal_cannot_stamp_out_of_scope_domain(
@@ -129,24 +130,28 @@ async def test_jerv_chat_reminder_lifecycle(
     assert soon.created_at is not None
     assert [r.message for r in await repo.pending(ctx, session_id)] == ["soon", "later"]
 
+    # The owner-wide claims see other tests' reminders in the shared database: count this chat's.
+    def mine(rows: list[Reminder]) -> list[str]:
+        return [r.id for r in rows if r.session_id == session_id]
+
     # Announced once, and only what is due.
-    assert [r.id for r in await repo.claim_notify(owner, now=NOW)] == [soon.id]
-    assert await repo.claim_notify(owner, now=NOW) == []
+    assert mine(await repo.claim_notify(owner, now=NOW)) == [soon.id]
+    assert mine(await repo.claim_notify(owner, now=NOW)) == []
     # Notified but not yet run: still pending, still cancelable, and due for its turn.
-    assert [r.id for r in await repo.due_turns(owner, now=NOW)] == [soon.id]
+    assert mine(await repo.due_turns(owner, now=NOW)) == [soon.id]
     assert await repo.claim_turn(owner, soon.id, now=NOW)
     assert not await repo.claim_turn(owner, soon.id, now=NOW)
-    assert await repo.due_turns(owner, now=NOW) == []
+    assert mine(await repo.due_turns(owner, now=NOW)) == []
     assert not await repo.cancel(ctx, session_id, soon.id)
     assert await repo.turns_since(ctx, session_id, NOW - timedelta(days=1)) == 1
     assert await repo.turns_since(ctx, session_id, NOW + timedelta(seconds=1)) == 0
     # A turn that could not start is handed back and claimable again.
     await repo.release_turn(owner, soon.id)
-    assert [r.id for r in await repo.due_turns(owner, now=NOW)] == [soon.id]
+    assert mine(await repo.due_turns(owner, now=NOW)) == [soon.id]
     assert await repo.claim_turn(owner, soon.id, now=NOW)
 
     assert await repo.cancel(ctx, session_id, later.id)
     assert not await repo.cancel(ctx, session_id, later.id)
     assert await repo.pending(ctx, session_id) == []
     # A canceled reminder never announces.
-    assert await repo.claim_notify(owner, now=NOW + timedelta(hours=2)) == []
+    assert mine(await repo.claim_notify(owner, now=NOW + timedelta(hours=2))) == []
