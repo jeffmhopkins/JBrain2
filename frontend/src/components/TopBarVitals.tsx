@@ -2,8 +2,13 @@
 //
 // Binding mock: docs/mocks/topbar-vitals/e-instrument.html (option E, chosen at the
 // GUI gate over D "typographic" and F "stateful block"). GPU busy is a row of
-// hairline columns that ticks left once a second; while an agent turn streams, a
-// steel trace of tokens/sec is drawn over the same time axis. The shape carries
+// hairline columns that ticks left once a second; while the box writes, a steel trace of
+// tokens/sec is drawn over the same time axis. That rate is the WHOLE BOX's (owner,
+// 2026-12-19): every writing slot of every on-box model, summed by the box itself, so two
+// research helpers, a background job and the chat all count. Only where the box keeps no such
+// reading (an older box) or isn't writing at all (a cloud model's turn on an idle box) does it
+// fall back to this browser's own measure off the chat stream (agent/tokenMeter.ts). The two
+// are never added: a local chat's stream is already inside the box's figure. The shape carries
 // "the box woke up" or "the stream stalled" a beat before the digits do. While the box is
 // reading a prompt (prefill, which streams nothing), a violet trace of the box's measured
 // prefill speed takes the same place, so the long silence before a first word has a shape too.
@@ -64,11 +69,15 @@ interface VitalsProps {
 
 export function TopBarVitals({ syncStatus, onOpen }: VitalsProps) {
   const { percent: gpu, state: gauge } = useGpuBusy();
-  const tps = useTokenRate();
-  const [gpuHistory, tpsHistory, prefillHistory] = useVitalsHistory();
+  const streamed = useTokenRate();
+  const [gpuHistory, tpsHistory, prefillHistory, outputHistory] = useVitalsHistory();
   // The newest second of the prefill channel IS the current reading: it is the box-wide
   // meter's, carried on every frame, so the readout and the trace cannot disagree.
   const prefill = prefillHistory[prefillHistory.length - 1] ?? null;
+
+  // Like prefill, the box's figure is dropped on a stalled stream rather than frozen on.
+  const output = gauge !== "unknown" ? (outputHistory[outputHistory.length - 1] ?? null) : null;
+  const tps = output !== null ? Math.round(output) : streamed;
 
   const hasGpu = gpu !== null;
   const live = tps !== null;
@@ -243,7 +252,12 @@ const EMPTY = new Array<number | null>(SAMPLES).fill(null);
  *  app — instead of draining: a growing run of blanks reads as "the box went idle" when
  *  it means "we stopped being told". The readout ("—") and the sync word carry the
  *  staleness, and the CSS dims the drawing off those states. */
-function useVitalsHistory(): [(number | null)[], (number | null)[], (number | null)[]] {
+function useVitalsHistory(): [
+  (number | null)[],
+  (number | null)[],
+  (number | null)[],
+  (number | null)[],
+] {
   // The ring is module state React cannot observe, so a 1 Hz tick forces the re-read
   // that advances the axis; renders from the live hooks land new frames sooner.
   const [, tick] = useReducer((n: number) => n + 1, 0);
@@ -254,10 +268,12 @@ function useVitalsHistory(): [(number | null)[], (number | null)[], (number | nu
 
   const samples = latestVitals(SAMPLES);
   const newest = samples[samples.length - 1];
-  if (newest === undefined) return [EMPTY, EMPTY, EMPTY];
+  if (newest === undefined) return [EMPTY, EMPTY, EMPTY, EMPTY];
   return [
     perSecond(samples, SAMPLES, (s) => s.gpu, newest.at),
-    perSecond(samples, SAMPLES, (s) => s.tps, newest.at),
+    // The box's output where it measured one, else this browser's stream rate that second.
+    perSecond(samples, SAMPLES, (s) => s.output ?? s.tps, newest.at),
     perSecond(samples, SAMPLES, (s) => s.prefill ?? null, newest.at),
+    perSecond(samples, SAMPLES, (s) => s.output ?? null, newest.at),
   ];
 }

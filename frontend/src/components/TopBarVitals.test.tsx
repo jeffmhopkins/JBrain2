@@ -13,7 +13,13 @@ const gpu = vi.hoisted(() => ({
 }));
 const rate = vi.hoisted(() => ({ value: null as number | null }));
 const ring = vi.hoisted(() => ({
-  samples: [] as { at: number; gpu: number | null; tps: number | null; prefill?: number | null }[],
+  samples: [] as {
+    at: number;
+    gpu: number | null;
+    tps: number | null;
+    prefill?: number | null;
+    output?: number | null;
+  }[],
 }));
 
 vi.mock("../hostVitals", async (importOriginal) => ({
@@ -313,5 +319,52 @@ describe("TopBarVitals", () => {
     ticks(1);
     expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "live");
     expect(container.querySelector(".vitals-tps")).toHaveTextContent("31t/s");
+  });
+
+  it("reads out the whole box's output speed, not just this chat's stream", () => {
+    // Two research helpers on one model read as one helper's speed (owner, 2026-12-19).
+    gpu.value = { percent: 98, state: "reading" };
+    rate.value = 6;
+    const { container } = render(<TopBarVitals syncStatus="synced" />);
+    ring.samples.push({ at: Date.now(), gpu: 98, tps: 6, output: 41.6 });
+    ticks(1);
+    expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "live");
+    expect(container.querySelector(".vitals-tps")).toHaveTextContent("42t/s");
+    expect(container.querySelector(".vitals")).toHaveAttribute(
+      "title",
+      expect.stringContaining("42 tokens/sec"),
+    );
+  });
+
+  it("shows the box writing while this browser streams nothing", () => {
+    gpu.value = { percent: 90, state: "reading" };
+    const { container } = render(<TopBarVitals syncStatus="synced" />);
+    ring.samples.push({ at: Date.now() - 1000, gpu: 90, tps: null, output: 20 });
+    ring.samples.push({ at: Date.now(), gpu: 90, tps: null, output: 30 });
+    ticks(1);
+    expect(container.querySelector(".vitals-tps")).toHaveTextContent("30t/s");
+    const path = container.querySelector(".vitals-trace:not(.prefill)")?.getAttribute("d") ?? "";
+    expect(path.match(/[ML]/g)).toHaveLength(2);
+  });
+
+  it("falls back to this chat's stream where the box is not writing", () => {
+    // A cloud model's turn: nothing on the box decodes, but words are arriving.
+    gpu.value = { percent: 5, state: "reading" };
+    rate.value = 55;
+    const { container } = render(<TopBarVitals syncStatus="synced" />);
+    ring.samples.push({ at: Date.now(), gpu: 5, tps: 55, output: null });
+    ticks(1);
+    expect(container.querySelector(".vitals-tps")).toHaveTextContent("55t/s");
+  });
+
+  it("drops the box's output readout when the stream stalls rather than freezing on it", () => {
+    gpu.value = { percent: 90, state: "reading" };
+    const { container, rerender } = render(<TopBarVitals syncStatus="synced" />);
+    ring.samples.push({ at: Date.now(), gpu: 90, tps: null, output: 30 });
+    ticks(1);
+    expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "live");
+    gpu.value = { percent: null, state: "unknown" };
+    rerender(<TopBarVitals syncStatus="synced" />);
+    expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "idle");
   });
 });

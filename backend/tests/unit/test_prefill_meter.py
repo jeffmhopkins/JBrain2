@@ -224,6 +224,26 @@ async def test_writing_slots_are_timed_off_the_engines_count_per_model() -> None
     assert meter.decode_now() == {"qwen": pytest.approx(30.0)}  # (20 + 40) / 2 streams
 
 
+async def test_the_box_wide_output_sums_every_writing_slot_of_every_model() -> None:
+    # Two helpers on one model read as one helper's speed in the top bar (owner, 2026-12-19):
+    # the box is writing at both streams' speed together, plus anything on another model.
+    box = _Box()
+    box.states = {"qwen": "ready", "oss": "ready"}
+    box.slots = {
+        "qwen": [_slot(0, 1, 0, decoded=10), _slot(1, 2, 0, decoded=10)],
+        "oss": [_slot(3, 5, 0, decoded=10)],
+    }
+    meter = box.meter()
+    await box.tick(meter)
+    assert meter.output_now() is None  # baselines only: nothing has been timed yet
+    box.slots = {
+        "qwen": [_slot(0, 1, 0, decoded=30), _slot(1, 2, 0, decoded=50)],
+        "oss": [_slot(3, 5, 0, decoded=15)],
+    }
+    await box.tick(meter)
+    assert meter.output_now() == pytest.approx(20.0 + 40.0 + 5.0)
+
+
 async def test_a_new_answer_in_the_same_slot_is_timed_afresh_and_an_idle_one_drops_out() -> None:
     box = _Box()
     meter = box.meter()
@@ -249,3 +269,14 @@ async def test_the_decode_reading_goes_stale_with_the_sampler() -> None:
     assert meter.decode_reading() == {"qwen": 25.0}
     box.now += 60.0
     assert meter.decode_reading() is None
+
+
+async def test_the_output_reading_goes_stale_with_the_sampler() -> None:
+    box = _Box()
+    meter = box.meter()
+    assert meter.output_reading() is None
+    meter._output = 65.0  # noqa: SLF001 - a sampler that has since stopped
+    meter._value_at = box.now  # noqa: SLF001
+    assert meter.output_reading() == 65.0
+    box.now += 60.0
+    assert meter.output_reading() is None
