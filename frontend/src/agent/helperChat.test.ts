@@ -63,6 +63,21 @@ describe("helperTranscript", () => {
     expect(m?.thinking).toBe(false);
   });
 
+  it("keeps what it asked and what jerv told it, with their words", () => {
+    const [m] = helperTranscript(
+      child({
+        liveTrace: [
+          { kind: "tool", name: "ask_jerv", arg: "Indoor too?", ok: true },
+          { kind: "tool", name: "message_helper", arg: "Outdoor only.", ok: true },
+        ],
+      }),
+    );
+    expect(m?.tools.map((t) => [t.name, t.args])).toEqual([
+      ["ask_jerv", { question: "Indoor too?" }],
+      ["message_helper", { text: "Outdoor only." }],
+    ]);
+  });
+
   it("thinks until an answer arrives, and settles on the summary", () => {
     expect(helperTranscript(child())[0]?.thinking).toBe(true);
     const [done] = helperTranscript(

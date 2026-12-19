@@ -73,6 +73,12 @@ NEVER_DEFAULT: frozenset[str] = frozenset(
     {
         "spawn_subagent",
         "wait_subagents",
+        "check_helpers",
+        "stop_helper",
+        "message_helper",
+        "ask_jerv",
+        "report_progress",
+        "tell_helper",
         "prefs_read",
         "prefs_write",
         "resolve_entity",

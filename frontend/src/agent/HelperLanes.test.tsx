@@ -34,6 +34,20 @@ describe("laneLine", () => {
     expect(laneLine(c)).toBe("Searching · gufo pricing");
   });
 
+  it("shows what the crew said: a question, a finding, jerv's direction", () => {
+    const said = (name: string, arg: string) =>
+      laneLine(
+        child({
+          childId: "a",
+          liveTrace: [{ kind: "tool", name, arg, ok: true }],
+        } as Partial<SubagentChild> & { childId: string }),
+      );
+    expect(said("ask_jerv", "Indoor too?")).toBe("Asked jerv · Indoor too?");
+    expect(said("report_progress", "9.58 s")).toBe("Shared · 9.58 s");
+    expect(said("tell_helper", "skip it")).toBe("Told a helper · skip it");
+    expect(said("message_helper", "Outdoor only.")).toBe("jerv says · Outdoor only.");
+  });
+
   it("prefers streamed answer text, keeping only its tail", () => {
     const c = child({ childId: "a", liveText: `${"x".repeat(300)} end` });
     const line = laneLine(c);

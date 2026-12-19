@@ -756,7 +756,17 @@ async def _artifact_label_blocks(
 # Tools whose holder never gets reflexion's buffer-then-retry: a retry re-produces the whole
 # turn, so each would run again (see the guard in the /chat turn).
 _NO_REPLAY_TOOLS = frozenset(
-    {SPAWN_TOOL, "wait_subagents", "plan", "update_task", "save_report", "news_briefing"}
+    {
+        SPAWN_TOOL,
+        "wait_subagents",
+        "check_helpers",
+        "stop_helper",
+        "message_helper",
+        "plan",
+        "update_task",
+        "save_report",
+        "news_briefing",
+    }
 )
 
 
@@ -2084,6 +2094,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             run_id=run_id,
             # Each round as the model was sent it, for the exact replay on later turns.
             on_round=acc.record_round,
+            on_crew=lambda crew: setattr(live, "crew", crew),
             # Earlier turns' stored results, so the URL provenance gate still knows the sites
             # a compacted turn found (its replay carries only a stub).
             seen_seed=[t for e in replayed or () for t in e.provenance],
@@ -2455,6 +2466,18 @@ async def cancel_chat_run(request: Request, run_id: str) -> None:
     live = request.app.state.live_turns.get(run_id)
     if live is not None:
         live.cancel()
+
+
+@router.post("/chat/runs/{run_id}/helpers/{child_id}/stop", status_code=204)
+async def stop_chat_helper(request: Request, run_id: str, child_id: str) -> None:
+    """Stop one helper of the owner's in-flight turn, from that helper's own chat: it hands
+    jerv what it had, marked stopped, and the turn and the other helpers keep going.
+    Idempotent: an unknown run or helper, or one already finished, is a no-op. Keyed like
+    the turn's own cancel (a server-minted run id, owner-only)."""
+    live = request.app.state.live_turns.get(run_id)
+    crew = getattr(live, "crew", None) if live is not None else None
+    if crew is not None and child_id in crew.helpers:
+        crew.stop(child_id, "the owner stopped it")
 
 
 class DeferredResultOut(BaseModel):

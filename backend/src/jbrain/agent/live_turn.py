@@ -81,6 +81,10 @@ class _LiveTurn:
         # runner, C3). Coder turns have their own budget and never count toward jerv's
         # concurrent-turn cap (`counts_toward_agent_cap`).
         self.kind = "agent"
+        # The turn's helpers, once its loop made a crew: the helper chat's Stop reaches one
+        # helper through it (`POST /chat/runs/{id}/helpers/{child}/stop`). Untyped here, as
+        # the accumulator is, to keep this module free of the agent loop's imports.
+        self.crew: Any = None
 
     @property
     def frame_index(self) -> int:

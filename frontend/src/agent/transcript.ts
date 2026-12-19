@@ -628,6 +628,18 @@ export function applyEvent(
         ],
       }));
       break;
+    case "subagent_note":
+      // jerv's direction lands in the helper's work where it arrived, as a step of its own
+      // (`message_helper`), so its lane and its chat show what it was told.
+      if (event.kind !== "message") break;
+      next.tools = withFanChild(next.tools, event.tool_call_id, event.child_id, (c) => ({
+        ...c,
+        liveTrace: [
+          ...(c.liveTrace ?? []),
+          { kind: "tool", name: "message_helper", arg: event.text, ok: true },
+        ],
+      }));
+      break;
     case "subagent_done":
       next.tools = withFanChild(
         next.tools,

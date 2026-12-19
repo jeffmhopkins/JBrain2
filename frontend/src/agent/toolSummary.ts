@@ -123,6 +123,12 @@ const STEP_LABELS: Record<string, string> = {
   remove_research_report: "Removed a research report",
   spawn_subagent: "Spawned sub-agents",
   wait_subagents: "Read the helpers' results",
+  check_helpers: "Checked on the helpers",
+  stop_helper: "Stopped a helper",
+  message_helper: "Messaged a helper",
+  ask_jerv: "Asked jerv",
+  report_progress: "Reported progress",
+  tell_helper: "Told another helper",
   queued: "Queued a job",
   // Gmail
   gmail_search: "Searched Gmail",
@@ -452,6 +458,12 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   desktop: ["url", "do", "keys"],
   news: ["query", "category"],
   news_search: ["query"],
+  // A helper's crew talk: who it went to, then what was said.
+  stop_helper: ["id", "reason"],
+  message_helper: ["id", "text"],
+  ask_jerv: ["question"],
+  report_progress: ["note"],
+  tell_helper: ["to", "text"],
   news_feed: ["category"],
   radio: ["action", "frequency_mhz"],
   sdr_listen: ["frequency_mhz"],
@@ -681,6 +693,7 @@ const NO_INLINE: ReadonlySet<string> = new Set([
   "moltbook_vote",
   "spawn_subagent",
   "wait_subagents",
+  "check_helpers",
   "decompose_research",
   // Minecraft reads with no argument, or only a number (days, a limit, a goal number)
   "mc_server_status",

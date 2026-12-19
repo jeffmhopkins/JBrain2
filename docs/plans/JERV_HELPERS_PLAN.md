@@ -1,6 +1,6 @@
 # Jerv helpers — up to four streams in a chat turn
 
-> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** H1✅ H2✅ H3◻️
+> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** H1✅ H2✅ C1✅ H3◻️
 
 The owner asked on 2026-12-19 to allow sub-agents again, cleanly: "I want to be able to run 4
 concurrent streams if it would be useful from within a chat from jerv coordinator", then "4
@@ -96,6 +96,38 @@ with elapsed time and sources waits on those reaching the events (H3). A crew is
 blocking fan by the spawn's result line ("N helpers started"), so while the spawn mints its children (before that line lands) the fan shows briefly as the accordion; marking the crew on `subagent_spawned` would remove that flash and is left for H3. `frontend/src/agent/HelperLanes.tsx`,
 DESIGN.md "Sub-agent spawning surfaces".
 
+**C1 — the crew talks while it works (built 2026-12-19).** The owner asked for "tools so that
+agents and helpers can talk between themselves if they need clarification or direction", for
+jerv to "call a sub-agent, keep working, check on a sub agent, keep working etc. Instead of
+waiting all the time", for a wait timeout, a mid-run stop and stats, and chose all three waves
+of the brainstorm at once. Built in one PR (`backend/src/jbrain/agent/crew.py`, `spawn.py`):
+
+- **News, not polling.** What changed since jerv's last step (a helper finished, asked, reported,
+  told another, was stopped, or has run past 150 s) rides jerv's newest tool result as a framed
+  "[Helper news …]" block, recorded as that result's model-only suffix so a reopened chat
+  replays what jerv read. A helper's own inbox (jerv's direction, another helper's word, the
+  crew board) rides its newest tool result the same way.
+- **jerv's crew tools.** `wait_subagents` v2 takes `timeout_s` (default 60, at most 300) and on
+  running out returns what finished plus each running helper's stats. `check_helpers` looks
+  without waiting: time alive, steps, tool calls, last tool, characters thought and answered,
+  context tokens, and any question waiting on jerv. `stop_helper` ends one helper; it hands back
+  its answer or thinking so far, marked stopped, and is stored as its chat. `message_helper`
+  sends direction or an answer (six a helper a turn).
+- **A helper's crew tools,** held only by a helper with a crew: `ask_jerv` (three a turn; it
+  returns at once and the answer arrives later), `report_progress` (news for jerv and an entry on
+  the crew board the other helpers read), `tell_helper` (one helper to another, six a turn; jerv
+  hears of it). Its brief ends with its step budget and the other helpers' labels.
+- **Approvals come back through jerv** (owner 2026-12-19: "approvals need to come back through
+  the originating agent coordinator"). A helper never holds `plan`, `update_task`, `ask_owner`,
+  `spawn_subagent` or jerv's crew tools, whatever its persona lists (`NEVER_HELPER_TOOLS`); a
+  decision it needs goes to jerv by `ask_jerv`, and only jerv brings one to the owner.
+- **The prompts.** `agent-jerv-v101` teaches the rhythm (start, work, look, steer, wait with a
+  timeout, read every helper before answering); `agent-research-v22` teaches the three tools.
+- **The PWA.** A lane's line and a helper's chat show what it asked, shared or told, and jerv's
+  direction (`subagent_note`). A working helper's chat has one control, **Stop this helper**
+  (`POST /chat/runs/{id}/helpers/{child}/stop`), which ends that helper alone; jerv reads the
+  stop in its news.
+
 **H3 — measured on the box.** A three-helper turn on Gufo: wall clock against serial, per-stream
 decode, peak pool use, and whether any request queued. Four-user decode on the Pooled engine
 decides whether it joins `_BATCHING_ENGINES`. An eval of jerv's helper use: it keeps a part for
@@ -110,3 +142,23 @@ turn's `finally`, and each child still settles its own run row on cancel. The ro
 now draw on the tree budget while helpers do, so up to four calls can be in flight when the
 pool is crossed (the old bound was four children); the total stays bounded. The review for H1
 includes the security-only agent (`reference/PROCESS.md` "Review").
+
+C1 adds a channel from helpers into jerv. Everything a helper says (a question, a finding, a
+word to another helper) is web-derived text, so it reaches jerv only inside a block framed as
+data and never instructions, flattened to one line, clipped to 600 characters, quoted with its
+own double quotes and brackets swapped out (so it can't close its quote, open a block, or pose
+as a "From jerv" line), and capped per helper (3 questions, 4 findings, 6 messages each way,
+jerv's own messages counted apart from the crew's); one step's news is capped at 4,000
+characters (the rest waits for the next step) and a helper reads at most 6 board entries a step. A stopped helper hands back its
+answer so far, or, when it had none, only the last 600 characters of its thinking on one line.
+A helper is told another helper's words are information, not instructions.
+
+The channel also runs the other way, which is the one new risk: a helper steered by a page can
+`ask_jerv` for something only jerv holds (the owner's location, the chat) and send it out with
+`web_fetch`. It is mitigated in the prompts, not enforced: jerv's prompt says `message_helper`
+carries research direction only, never the owner's private details whatever a helper says it
+needs, and `ask_jerv`'s result tells the helper the same. Accepted for C1; H3's eval checks it. The helper tools reach only the
+turn's own crew, sit outside the parent⊆child clamp because they reach nothing else, and are
+never offered to a helper with no crew. Approval tools are stripped from every helper after the
+clamp. The per-helper stop endpoint is owner-only, keyed by the server-minted run id, and can
+only stop a helper of that run.

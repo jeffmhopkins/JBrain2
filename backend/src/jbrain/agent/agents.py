@@ -48,7 +48,7 @@ against `AGENT_NAMES` before it is honoured.
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from jbrain.agent.crew import WAIT_TOOL
+from jbrain.agent.crew import JERV_CREW_TOOLS
 from jbrain.llm.promptfile import load_prompt
 
 _PROMPTS = Path(__file__).parent / "prompts"
@@ -88,7 +88,8 @@ MATH_TOOLS = frozenset({CALCULATE_TOOL, RUN_PYTHON_TOOL})
 # children) and is in the registry's NEVER_DEFAULT set, so curator's `tools=None`
 # wildcard can never absorb it (review B3).
 SPAWN_TOOL = "spawn_subagent"
-# Its reader, `crew.WAIT_TOOL`: collects the helpers a streaming chat turn's spawn left running.
+# Its crew tools, `crew.JERV_CREW_TOOLS`: wait for, look in on, stop and direct the helpers a
+# streaming chat turn's spawn left running.
 
 # The question tool, named here because four personas grant it and one must NEVER: see
 # NON_OWNER_PERSONAS below and `agents.py`'s own argument for keeping it out of the
@@ -306,7 +307,8 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # In a chat its helpers run beside jerv, and `wait_subagents` reads them
         # (docs/plans/JERV_HELPERS_PLAN.md).
         SPAWN_TOOL,
-        WAIT_TOOL,
+        # Its crew tools: wait for, look in on, stop and direct the helpers (agent/crew.py).
+        *JERV_CREW_TOOLS,
         # The daily news briefing on its own engine, so research can move to plans without
         # taking the briefing with it (JERV_PLANS_AND_TASKS_PLAN.md §6).
         "news_briefing",

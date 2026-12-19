@@ -53,6 +53,18 @@ describe("api.chat run id", () => {
     expect(events.some((e) => e.type === "run")).toBe(false);
   });
 
+  it("stopChatHelper POSTs that helper's stop on the live run", async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.stopChatHelper("run-9", "k1");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/chat/runs/run-9/helpers/k1/stop",
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+
   it("cancelChatRun POSTs the run's cancel endpoint", async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);

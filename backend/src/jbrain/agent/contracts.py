@@ -556,6 +556,21 @@ class SubagentDeltaEvent(BaseModel):
     text: str = ""
 
 
+class SubagentNoteEvent(BaseModel):
+    """A word between jerv and a helper running beside it (owner 2026-12-19, "Jerv and its
+    helpers working together"): the helper asked jerv (`question`), reported an interim
+    finding (`progress`), messaged another helper (`told`, naming it in `to`), or jerv sent it
+    direction (`message`). Tagged by `child_id` so the helper's lane and chat show it.
+    Ephemeral, like the other `subagent_*` events."""
+
+    type: Literal["subagent_note"] = "subagent_note"
+    tool_call_id: str = ""
+    child_id: str
+    kind: Literal["question", "progress", "told", "message"]
+    text: str
+    to: str = ""
+
+
 class SubagentToolEvent(BaseModel):
     """A tool step a running child took (Wave S3 follow-up): forwarded — tagged by
     `child_id` — onto the parent turn's stream so the fan's child frame shows its work
@@ -687,6 +702,7 @@ ChatEvent = Annotated[
     | SubagentUsageEvent
     | SubagentDeltaEvent
     | SubagentToolEvent
+    | SubagentNoteEvent
     | SubagentDoneEvent
     | DoneEvent
     | VerdictEvent

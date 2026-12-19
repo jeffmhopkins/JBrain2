@@ -62,6 +62,7 @@ function deps(over: Partial<FullBrainDeps> = {}): FullBrainDeps {
       context_window: 262144,
     })),
     cancelChatRun: vi.fn(async () => {}),
+    stopChatHelper: vi.fn(async () => {}),
     ...over,
   };
 }
