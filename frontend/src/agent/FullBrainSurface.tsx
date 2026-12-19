@@ -526,7 +526,9 @@ export function AgentTranscript({
                 onPlanChanged={fb.reloadSessions}
                 chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
                 onStop={fb.stop}
-                onOpenSession={fb.requestOpen}
+                // Every session a turn links to (a helper's lane, the roster card's rows) is
+                // a child of this chat, so it opens with this chat to return to.
+                onOpenSession={fb.openChild}
                 // The positional key doubles as the read-aloud turn key (append-only,
                 // so it stays put for the turn's lifetime).
                 audio={

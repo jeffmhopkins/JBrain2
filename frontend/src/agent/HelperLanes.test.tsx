@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HelperLanes, isCrewFan, laneLine } from "./HelperLanes";
 import type { SubagentFan as Fan, SubagentChild, ToolActivity } from "./transcript";
 
@@ -94,6 +94,14 @@ describe("HelperLanes", () => {
     expect(screen.getByText(/3 agents/)).toBeInTheDocument();
     fireEvent.click(screen.getByText("Show as lanes"));
     expect(screen.getByRole("region", { name: "Helpers" })).toBeInTheDocument();
+  });
+
+  it("opens the helper's own chat on a tap when there is one", () => {
+    const onOpen = vi.fn();
+    render(<HelperLanes fan={fan(kids)} running onOpen={onOpen} />);
+    fireEvent.click(screen.getByRole("button", { name: /Security, done\. Open its chat/ }));
+    expect(onOpen).toHaveBeenCalledWith("b");
+    expect(screen.queryByText("Show as lanes")).not.toBeInTheDocument();
   });
 
   it("renders nothing for an empty crew", () => {

@@ -117,6 +117,9 @@ function Harness({
       <button type="button" onClick={() => fb.setPanel("artifacts")}>
         open-artifacts
       </button>
+      <button type="button" onClick={() => fb.backToParent()}>
+        back
+      </button>
     </>
   );
 }
@@ -808,6 +811,108 @@ describe("FullBrainSurface", () => {
     await act(async () => release());
     await waitFor(() => expect(container.querySelector(".tv-syn")).not.toBeNull());
     expect(container.querySelector(".fb-hl")).toBeNull();
+  });
+
+  it("opens a helper's own chat from its lane, live, and back returns to the parent", async () => {
+    // A lane opens that helper's whole chat (owner 2026-12-19). It is still working, so
+    // nothing is stored: its chat is drawn from the parent's live fan, and back climbs home.
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "tool_call", id: "sp1", name: "spawn_subagent", arguments: { tasks: [] } };
+      yield {
+        type: "subagent_spawned",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        persona: "research",
+        label: "100m world record",
+        depth: 1,
+      };
+      yield {
+        type: "tool_result",
+        tool_call_id: "sp1",
+        ok: true,
+        summary: "started",
+        result_brief: "1 helper started",
+      };
+      yield {
+        type: "subagent_delta",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        channel: "reasoning",
+        text: "Verify with World Athletics.",
+      };
+      yield {
+        type: "subagent_tool",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        name: "web_search",
+        arg: "World Athletics 100 m record",
+        ok: true,
+      };
+      yield { type: "text_delta", text: "Working my own part." };
+      await settle;
+      yield {
+        type: "subagent_done",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        ok: true,
+        stop_reason: "end_turn",
+        summary: "Bolt, 9.58.",
+        tree_spent: 10,
+        tree_budget: 100,
+      };
+      await gate;
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    let finish = () => {};
+    const settle = new Promise<void>((r) => {
+      finish = r;
+    });
+    // The helper's turn is stored only once it settles (backend `_persist_child`), and is
+    // written just after it reports done: the first reads after settling still find nothing.
+    let k1Reads = 0;
+    const getTranscript = vi.fn(async (id: string): Promise<TranscriptTurn[]> => {
+      if (id !== "k1") return [];
+      k1Reads += 1;
+      return k1Reads < 3
+        ? []
+        : [{ role: "assistant", content: "Stored: Bolt, 9.58, Berlin 2009.", tools: [] }];
+    });
+    const d = deps({
+      chat: answer,
+      getTranscript,
+      listSessions: vi.fn(async () => [
+        session(),
+        session({ id: "k1", title: "100m world record", parent_session_id: "s1" }),
+      ]),
+    });
+    const { container } = render(<Harness d={d} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "go" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    const lane = await screen.findByRole("button", { name: /100m world record.*Open its chat/ });
+    fireEvent.click(lane);
+    await waitFor(() => expect(container.querySelector(".fb-hl")).toBeNull());
+    expect(await screen.findByText(/Verify with World Athletics/)).toBeInTheDocument();
+    expect(screen.queryByText("Working my own part.")).not.toBeInTheDocument();
+    // Its loop owns the session while it works: nothing to send into.
+    expect(screen.queryByText(/Stored:/)).not.toBeInTheDocument();
+
+    // Once it settles its summary holds until the stored turn is readable, then that shows.
+    await act(async () => finish());
+    expect(await screen.findByText("Bolt, 9.58.")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Stored: Bolt, 9\.58, Berlin 2009\./, undefined, { timeout: 4000 }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "back" }));
+    expect(await screen.findByText("Working my own part.")).toBeInTheDocument();
+    expect(container.querySelector(".fb-hl")).not.toBeNull();
+    await act(async () => release());
   });
 
   it("keeps a Coder task call's subagents in the chat once the turn ends", async () => {
