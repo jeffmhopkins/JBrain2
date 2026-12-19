@@ -566,9 +566,11 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
                     if unused == (model, level):
                         state.growbot_prefix_unused = None
                         _quietly(prefix.consumed, state.kv_prefix, model, system, level)
-                    async for chunk in model_calls.relayed(upstream, model_calls.Tap(call)):
-                        _quietly(collector.feed, chunk)
-                        yield chunk
+                    relayed = model_calls.relayed(upstream, model_calls.Tap(call))
+                    async with contextlib.aclosing(relayed) as chunks:
+                        async for chunk in chunks:
+                            _quietly(collector.feed, chunk)
+                            yield chunk
         except SlotCapError as exc:
             failed(f"slot cap: {exc}")
             yield error_bytes(context_length_exceeded(exc), stream=stream)

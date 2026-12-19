@@ -785,7 +785,22 @@ def _relayed(chunks: list[bytes]) -> tuple[bytes, _Upstream, dict[str, Any]]:
 def _delta(**delta: Any) -> bytes:
     import json
 
-    return b"data: " + json.dumps({"choices": [{"delta": delta}]}).encode() + b"\n\n"
+    event = {"id": "c-1", "model": "qwen", "created": 7, "choices": [{"delta": delta}]}
+    return b"data: " + json.dumps(event).encode() + b"\n\n"
+
+
+def _ends_cleanly(sent: bytes) -> bool:
+    """Every event of `sent` is whole JSON, and the last two are a `length` finish carrying the
+    stream's own id and model, then `[DONE]`."""
+    import json
+
+    events = [e for e in sent.decode().split("\n\n") if e.strip()]
+    datas = ["\n".join(ln[5:].strip() for ln in e.split("\n")) for e in events]
+    assert datas[-1] == "[DONE]"
+    parsed = [json.loads(d) for d in datas[:-1]]
+    stop = parsed[-1]
+    assert stop["choices"][0]["finish_reason"] == "length"
+    return (stop["id"], stop["model"], stop["object"]) == ("c-1", "qwen", "chat.completion.chunk")
 
 
 def test_a_relayed_stream_caught_in_a_loop_is_ended_as_cut_short() -> None:
@@ -794,13 +809,13 @@ def test_a_relayed_stream_caught_in_a_loop_is_ended_as_cut_short() -> None:
     loop = [_delta(content="Let me move caption 2 top-right. Wait, the star is there. ")] * 2_000
     sent, upstream, _ = _relayed(loop)
     assert upstream.read < 500
-    assert sent.endswith(model_calls.LOOP_STOP_SSE)
+    assert _ends_cleanly(sent)
 
 
 def test_a_relayed_tool_argument_caught_in_a_loop_is_ended_too() -> None:
     call = {"index": 0, "function": {"arguments": '<div class=\\"wave\\"></div>'}}
     sent, upstream, _ = _relayed([_delta(tool_calls=[call])] * 2_000)
-    assert upstream.read < 500 and sent.endswith(model_calls.LOOP_STOP_SSE)
+    assert upstream.read < 500 and _ends_cleanly(sent)
 
 
 def test_a_relayed_answer_passes_through_verbatim_and_metered() -> None:
@@ -819,3 +834,12 @@ def test_a_relayed_whole_json_body_is_read_when_it_ends() -> None:
     )
     sent, _, outcome = _relayed([body[:30], body[30:]])
     assert sent == body and (outcome["input_tokens"], outcome["output_tokens"]) == (10, 2)
+
+
+def test_a_loop_cut_mid_line_never_glues_the_stop_onto_half_an_event() -> None:
+    """Review of #2435: a chunk that ends partway into an event must not have the stop chunk
+    joined to it, which makes one event of invalid JSON an OpenAI client raises on."""
+    looped = b"".join([_delta(content="Let me move caption 2 top-right. Wait, the star. ")] * 400)
+    half = _delta(content="the next one")[:17]
+    sent, _, _ = _relayed([looped + half] + [_delta(content="never sent")] * 5)
+    assert _ends_cleanly(sent)

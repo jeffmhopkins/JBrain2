@@ -550,6 +550,30 @@ class Tap:
 
         self._text_watch = repetition.RepetitionWatch()
         self._args_watch = repetition.RepetitionWatch(near=False)
+        # The last event's identity, so a stop chunk reads as the same stream's.
+        self._meta: dict[str, Any] = {}
+
+    @property
+    def written_chars(self) -> int:
+        """Characters of answer, thinking and tool arguments seen so far."""
+        return self._chars
+
+    def stop_chunk(self) -> bytes:
+        """The event a stream cut on a loop ends with: a `length` finish (the OpenAI reason a
+        client already reads as "cut short, the answer is incomplete") carrying the stream's own
+        id, model and created, so a strictly typed client takes it, then the stream's end."""
+        event = {
+            "object": "chat.completion.chunk",
+            **self._meta,
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "length"}],
+        }
+        return b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"
+
+    def cut_at_line(self, chunk: bytes) -> bytes:
+        """`chunk` up to its last complete line. A loop is seen only on a complete line, so
+        what `feed` holds back is this chunk's own unfinished tail; dropping it keeps a stop
+        chunk from being glued onto half an event (or half a character)."""
+        return chunk[: len(chunk) - len(self._pending)] if self._pending else chunk
 
     @property
     def looping(self) -> bool:
@@ -595,6 +619,9 @@ class Tap:
     def _event(self, event: Any) -> None:
         if not isinstance(event, dict):
             return
+        for key in ("id", "model", "created"):
+            if key in event:
+                self._meta[key] = event[key]
         for choice in event.get("choices") or ():
             part = choice.get("delta") or choice.get("message") or {}
             for key in ("content", "reasoning_content"):
@@ -634,27 +661,24 @@ class Tap:
             )
 
 
-# What a relayed stream cut on a loop ends with: a `length` finish (the OpenAI reason a client
-# already reads as "cut short, the answer is incomplete") and the stream's end, so the client
-# stops waiting instead of seeing a dropped connection.
-LOOP_STOP_SSE = (
-    b'\ndata: {"choices":[{"index":0,"delta":{},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n'
-)
-
-
 async def relayed(upstream: httpx.Response, tap: Tap) -> AsyncGenerator[bytes]:
     """A proxied gateway response's bytes, as they arrive, through `tap`: the one reader every
     relay forwards through (jcode, the Coder, GrowBot, external sessions), so each is metered
-    and loop-watched the same way. On a loop the stream ends with `LOOP_STOP_SSE`; the caller
-    leaving its `client.stream` block then drops the request, which frees the slot."""
+    and loop-watched the same way. On a loop the stream ends, at a line boundary, on
+    `Tap.stop_chunk`; the caller leaving its `client.stream` block then drops the request,
+    which frees the slot."""
     try:
         async for chunk in upstream.aiter_raw():
             tap.feed(chunk)
-            yield chunk
-            if tap.looping:
-                log.warning("model_calls.relay_stopped", stop="repetition")
-                yield LOOP_STOP_SSE
-                break
+            if not tap.looping:
+                yield chunk
+                continue
+            log.warning("model_calls.relay_stopped", stop="repetition")
+            head = tap.cut_at_line(chunk)
+            # The stop chunk opens its own event: a blank line ends whatever event came before.
+            gap = b"" if not head or head.endswith(b"\n\n") else b"\n"
+            yield head + gap + tap.stop_chunk()
+            break
     finally:
         # Also when the reader stops early (a client gone, a body over its cap): a whole-JSON
         # body is read here.
