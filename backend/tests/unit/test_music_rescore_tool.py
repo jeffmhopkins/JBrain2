@@ -65,6 +65,7 @@ def _song(**over: Any) -> GeneratedMusic:
     return _track(**fields)
 
 
+@pytest.mark.usefixtures("yue2_probe_only")
 def test_the_edit_tools_wait_until_yue2_is_offered() -> None:
     handlers = _handlers(_Render(), _PrefixRepo({}))
     assert "edit_music" not in handlers and "track_score" not in handlers

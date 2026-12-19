@@ -103,7 +103,10 @@ _RESEARCH = (
 @cache
 def _sampler(workflow: str) -> dict[str, Any]:
     """The settings the driver renders with, read from its own template: CFG, sampler and
-    scheduler from whichever nodes carry them, and the music planner's sampling."""
+    scheduler from whichever nodes carry them, and the music planner's sampling. A model with no
+    ComfyUI template (YuE2 on Gufo) has none to report beyond its steps."""
+    if not workflow:
+        return {}
     raw = (resources.files("jbrain.image_gen") / "workflows" / workflow).read_text("utf-8")
     found: dict[str, Any] = {}
     for node in json.loads(raw).values():

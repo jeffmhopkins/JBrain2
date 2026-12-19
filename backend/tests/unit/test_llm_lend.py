@@ -387,6 +387,7 @@ async def test_only_the_code_a_lend_wraps_counts_as_lent() -> None:
     assert llm_lend.lent_here() is False
 
 
+@pytest.mark.usefixtures("yue2_probe_only")
 async def test_a_probe_only_model_is_refused_before_the_language_model_is_lent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
