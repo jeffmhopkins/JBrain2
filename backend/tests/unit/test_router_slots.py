@@ -11,7 +11,7 @@ from typing import Any, cast
 import httpx
 import pytest
 
-from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, ToolCall, prefill
+from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, ToolCall, prefill, repetition
 from jbrain.llm import engine as engines
 from jbrain.llm.errors import LlmStreamTruncatedError
 from jbrain.llm.kv_pool_guard import DEFAULT_WAIT_S, INTERACTIVE_WAIT_S, KvPoolGuard
@@ -595,6 +595,11 @@ async def test_a_slot_filling_turn_books_only_the_base_ahead() -> None:
     assert 16_384 <= seen[0] < 17_000
 
 
+def _adapter_watched(parts: AsyncIterator[StreamPart]) -> AsyncIterator[StreamPart]:
+    """A fake's stream behind the watch every real adapter puts on its one reader."""
+    return repetition.watched(parts, prompt_chars=40, provider="local", model=FLASH)
+
+
 class _LoopingClient(FakeLlmClient):
     """Thinks a little, then repeats one sentence until it is stopped."""
 
@@ -603,8 +608,11 @@ class _LoopingClient(FakeLlmClient):
         self.closed = False
         self.sent = 0
 
-    async def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
+    def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
         self.stream_calls.append(kwargs)
+        return _adapter_watched(self._raw())
+
+    async def _raw(self) -> AsyncIterator[StreamPart]:
         try:
             yield ReasoningChunk(text="Plan the four pages first. ")
             while self.sent < 100_000:
@@ -621,7 +629,7 @@ async def test_a_slot_filling_stream_caught_in_a_loop_is_stopped() -> None:
         p
         async for p in _router(fake, guard=_guard()).converse_stream(
             "agent.turn",
-            system="s",
+            system="x" * 4_000,
             messages=[UserMessage("hi")],
             max_tokens=16_384,
             fill_slot=True,
@@ -631,9 +639,12 @@ async def test_a_slot_filling_stream_caught_in_a_loop_is_stopped() -> None:
     assert isinstance(final, LlmTurn) and final.stop_reason == "repetition"
     assert final.reasoning.startswith("Plan the four pages first.")
     assert fake.closed and fake.sent < 500
+    # The adapter could only guess the prompt; the router bills its own placed estimate.
+    assert final.usage.input_tokens > 500
 
 
-async def test_a_stream_within_the_base_budget_is_not_watched() -> None:
+async def test_a_stream_within_the_base_budget_is_watched_too() -> None:
+    # Owner, 2026-12-19: every call is watched for a loop, not only one past the base budget.
     fake = _LoopingClient()
     parts = [
         p
@@ -641,7 +652,8 @@ async def test_a_stream_within_the_base_budget_is_not_watched() -> None:
             "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384
         )
     ]
-    assert isinstance(parts[-1], LlmTurn) and parts[-1].stop_reason == "max_tokens"
+    assert isinstance(parts[-1], LlmTurn) and parts[-1].stop_reason == "repetition"
+    assert fake.closed and fake.sent < 500
 
 
 async def test_without_the_guard_a_slot_filling_turn_keeps_the_base_budget() -> None:
@@ -688,8 +700,11 @@ class _LoopingArgsClient(FakeLlmClient):
         self.closed = False
         self.sent = 0
 
-    async def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
+    def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
         self.stream_calls.append(kwargs)
+        return _adapter_watched(self._raw())
+
+    async def _raw(self) -> AsyncIterator[StreamPart]:
         try:
             yield ToolCallChunk(index=0, name="canvas", text='{"html": "')
             while self.sent < 100_000:
@@ -757,8 +772,11 @@ async def test_a_templated_tool_argument_is_not_taken_for_a_loop() -> None:
     call = ToolCall(id="c1", name="note_write", arguments={"content": body})
 
     class _Templated(FakeLlmClient):
-        async def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
+        def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
             self.stream_calls.append(kwargs)
+            return _adapter_watched(self._raw())
+
+        async def _raw(self) -> AsyncIterator[StreamPart]:
             for at in range(0, len(args), 40):
                 yield ToolCallChunk(index=0, name="note_write", text=args[at : at + 40])
             yield LlmTurn("", (call,), "tool_use", LlmUsage(10, 10))

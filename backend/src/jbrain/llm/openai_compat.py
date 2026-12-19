@@ -16,7 +16,7 @@ from typing import Any, cast
 import httpx
 import structlog
 
-from jbrain.llm import live, local_catalog, mkv_frames, pin_audit, slot_roles
+from jbrain.llm import live, local_catalog, mkv_frames, pin_audit, repetition, slot_roles
 from jbrain.llm.errors import (
     LlmBadResponseError,
     LlmStreamInterruptedError,
@@ -542,9 +542,21 @@ class OpenAiCompatClient:
             async for part in parts:
                 yield part
 
-    async def _stream_turn(self, payload: dict[str, Any], model: str) -> AsyncGenerator[StreamPart]:
+    def _stream_turn(self, payload: dict[str, Any], model: str) -> AsyncGenerator[StreamPart]:
         """The parts of one streamed request, ending in its turn: the one reader of this
-        adapter's SSE, whichever entry point asked.
+        adapter's SSE, whichever entry point asked, and so the one place every call is watched
+        for a loop (`repetition.watched`)."""
+        return repetition.watched(
+            self._engine_parts(payload, model),
+            prompt_chars=repetition.prompt_chars(payload),
+            provider=self.provider,
+            model=model,
+        )
+
+    async def _engine_parts(
+        self, payload: dict[str, Any], model: str
+    ) -> AsyncGenerator[StreamPart]:
+        """`_stream_turn`'s parts as the engine sent them.
 
         A model whose engine takes a video as its frames (`local_catalog.video_as_frames`) is
         sent each clip that way. An engine image older than that (it refuses the part before

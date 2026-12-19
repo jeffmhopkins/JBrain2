@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import structlog
 
-from jbrain.llm import live
+from jbrain.llm import live, repetition
 from jbrain.llm.errors import (
     LlmBadResponseError,
     LlmStreamInterruptedError,
@@ -297,9 +297,19 @@ class AnthropicClient:
             async for part in parts:
                 yield part
 
-    async def _stream_turn(self, payload: dict[str, Any], model: str) -> AsyncGenerator[StreamPart]:
+    def _stream_turn(self, payload: dict[str, Any], model: str) -> AsyncGenerator[StreamPart]:
         """The parts of one streamed request, ending in its turn: the one reader of this
-        adapter's SSE, whichever entry point asked."""
+        adapter's SSE, whichever entry point asked, and so the one place every call is watched
+        for a loop (`repetition.watched`)."""
+        return repetition.watched(
+            self._api_parts(payload, model),
+            prompt_chars=repetition.prompt_chars(payload),
+            provider=self.provider,
+            model=model,
+        )
+
+    async def _api_parts(self, payload: dict[str, Any], model: str) -> AsyncGenerator[StreamPart]:
+        """`_stream_turn`'s parts as the API sent them."""
         events = stream_sse(
             f"{self._base_url}/v1/messages",
             headers={"x-api-key": self._api_key, "anthropic-version": API_VERSION},

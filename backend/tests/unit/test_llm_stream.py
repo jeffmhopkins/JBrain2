@@ -694,3 +694,63 @@ async def test_a_dropped_whole_answer_is_asked_again() -> None:
     )
     turn = await client.converse(model="m", system="s", messages=[UserMessage(text="u")])
     assert turn.text == '{"a": 1}' and asks["n"] == 2
+
+
+# --- the loop watch, on every call -------------------------------------------
+
+_LOOP = "Let me move caption 2 top-right. Wait, the star is there. "
+
+
+def _openai_loop() -> bytes:
+    delta = json.dumps({"choices": [{"delta": {"content": _LOOP}, "finish_reason": None}]})
+    return sse(*[f"data: {delta}"] * 400, 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}')
+
+
+def _anthropic_loop() -> bytes:
+    delta = json.dumps(
+        {
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "text_delta", "text": _LOOP},
+        }
+    )
+    return sse(
+        'data: {"type":"message_start","message":{"usage":{"input_tokens":12}}}',
+        'data: {"type":"content_block_start","index":0,"content_block":{"type":"text"}}',
+        *[f"data: {delta}"] * 400,
+        'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{}}',
+        'data: {"type":"message_stop"}',
+    )
+
+
+def _loop_clients() -> list[OpenAiCompatClient | AnthropicClient]:
+    return [
+        OpenAiCompatClient(
+            "https://api.x.ai/v1", "k", provider="xai", transport=stream_transport(_openai_loop())
+        ),
+        AnthropicClient("k", transport=stream_transport(_anthropic_loop())),
+    ]
+
+
+async def test_a_whole_answer_call_caught_in_a_loop_is_stopped_on_both_adapters() -> None:
+    """Owner, 2026-12-19: every call is watched, not only a streamed chat step. A whole-answer
+    `converse` (RPG, music, one-shots) reads the same stream, so it is cut on a loop too."""
+    for client in _loop_clients():
+        turn = await client.converse(model="m", system="s" * 400, messages=[UserMessage("hi")])
+        assert turn.stop_reason == "repetition", client.provider
+        assert turn.text.startswith(_LOOP) and len(turn.text) < 200 * len(_LOOP)
+        # No usage arrives on a dropped stream: ~4 characters a token, prompt included.
+        assert turn.usage.input_tokens >= 100 and turn.usage.output_tokens > 1_000
+
+
+async def test_a_streamed_call_caught_in_a_loop_ends_on_a_repetition_turn() -> None:
+    for client in _loop_clients():
+        parts = await collect(client, model="m", system="s", messages=[UserMessage("hi")])
+        assert isinstance(parts[-1], LlmTurn) and parts[-1].stop_reason == "repetition"
+        assert sum(isinstance(p, TextChunk) for p in parts) < 200
+
+
+async def test_a_one_shot_caught_in_a_loop_is_stopped_too() -> None:
+    for client in _loop_clients():
+        result = await client.complete(model="m", system="s", user_text="hi")
+        assert result.text.startswith(_LOOP) and len(result.text) < 200 * len(_LOOP)

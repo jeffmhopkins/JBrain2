@@ -1,9 +1,12 @@
-"""Spot a streamed generation stuck repeating itself.
+"""Spot a streamed generation stuck repeating itself, on every model call.
 
-The owner's chat on a pooled local model runs past the base budget (`fill_slot`, to its
-slot's room), so a model caught in a loop would otherwise generate until the slot is full,
-with the stuck-turn watchdog never firing because tokens keep arriving. This watch is the only
-thing besides the owner's Stop that ends one. Two signs of a loop are watched.
+`watched` wraps each adapter's one stream reader, so every call through the LLM adapter is
+watched from its first token, whichever entry point asked (`complete`, `converse`,
+`converse_stream`): one check in one place, not a per-caller opt-in that a new caller forgets
+(owner, 2026-12-19). The owner's chat on a pooled local model runs past the base budget
+(`fill_slot`, to its slot's room), so a model caught in a loop would otherwise generate until
+the slot is full, with the stuck-turn watchdog never firing because tokens keep arriving; a
+background call has no one to press Stop at all. Two signs of a loop are watched.
 
 An exact loop: the tail of the stream equals itself shifted by one period. Output that IS one
 block repeated is stopped whatever the intent: a blank base64 image, a table of identical empty
@@ -21,17 +24,32 @@ a task list whose items share their "Status:" lines) repeats those on purpose. N
 until half the window has streamed, so a short answer is never cut on a few sentences.
 
 Repetitive output whose lines differ (an SVG's shapes at changing coordinates, numbered cases,
-real data) passes both. The trade is accepted; only the owner's chat is watched, and the owner can
-ask again. Tool-call arguments stream as parts and get their own exact-loop watch (escaped JSON
-defeats the near check's structure skip): a call whose arguments became one block repeated is
-stopped before it runs (2026-12-15, a 30k-token argument
-that decoded unseen until the owner pressed Stop).
+real data) passes both. The trade is accepted: a call stopped as `repetition` is retried or
+failed by its caller like any other cut. Tool-call arguments stream as parts and get their own
+exact-loop watch (escaped JSON defeats the near check's structure skip): a call whose arguments
+became one block repeated is stopped before it runs (2026-12-15, a 30k-token argument that
+decoded unseen until the owner pressed Stop).
 """
 
 from __future__ import annotations
 
+import contextlib
 import re
-from typing import Final
+from collections.abc import AsyncGenerator, AsyncIterator
+from typing import Any, Final
+
+import structlog
+
+from jbrain.llm.types import (
+    LlmTurn,
+    LlmUsage,
+    ReasoningChunk,
+    StreamPart,
+    TextChunk,
+    ToolCallChunk,
+)
+
+log = structlog.get_logger()
 
 # How much of the stream's tail must be periodic. Long enough that real prose or markup never
 # matches by chance; short enough to stop a loop within a few hundred tokens.
@@ -131,3 +149,66 @@ def _near_repeat(tail: str) -> bool:
     if len(keys) < NEAR_MIN_SENTENCES:
         return False
     return len(set(keys)) <= NEAR_MAX_DISTINCT * len(keys)
+
+
+async def watched(
+    parts: AsyncIterator[StreamPart], *, prompt_chars: int, provider: str, model: str
+) -> AsyncGenerator[StreamPart]:
+    """`parts` as they stream, until a loop is seen: then the upstream is closed, which drops
+    the request and frees its slot at once, and the stream ends on a `repetition` turn holding
+    what was said. Its partial tool call is never run.
+
+    No usage arrives on a dropped stream, so the turn carries ~4 characters a token for the
+    prompt and for what was written (thinking and tool arguments included, since they took the
+    time); the router puts its own prompt estimate over the first where it has one."""
+    text_watch = RepetitionWatch()
+    args_watch = RepetitionWatch(near=False)
+    said: list[str] = []
+    thought: list[str] = []
+    argued = 0
+    async with contextlib.aclosing(parts):  # type: ignore[type-var]
+        async for part in parts:
+            yield part
+            if isinstance(part, TextChunk):
+                said.append(part.text)
+                looping = text_watch.feed(part.text)
+            elif isinstance(part, ReasoningChunk):
+                thought.append(part.text)
+                looping = text_watch.feed(part.text)
+            elif isinstance(part, ToolCallChunk):
+                argued += len(part.text)
+                looping = args_watch.feed(part.text)
+            else:
+                continue
+            if not looping:
+                continue
+            log.warning("llm.stream_stopped", provider=provider, model=model, stop="repetition")
+            text, reasoning = "".join(said), "".join(thought)
+            yield LlmTurn(
+                text=text,
+                tool_calls=(),
+                stop_reason="repetition",
+                usage=LlmUsage(prompt_chars // 4, (len(text) + len(reasoning) + argued) // 4),
+                reasoning=reasoning,
+                model=model,
+            )
+            return
+
+
+def prompt_chars(payload: dict[str, Any]) -> int:
+    """The characters of a request's text (system and messages, not image or video bytes): the
+    prompt estimate a dropped stream is billed by."""
+
+    def count(value: Any, key: str = "") -> int:
+        if isinstance(value, str):
+            return 0 if key in _BINARY_KEYS else len(value)
+        if isinstance(value, dict):
+            return sum(count(v, k) for k, v in value.items())
+        if isinstance(value, list):
+            return sum(count(v) for v in value)
+        return 0
+
+    return count(payload.get("system", "")) + count(payload.get("messages", []))
+
+
+_BINARY_KEYS: Final = frozenset({"url", "data", "image_url", "input_video"})
