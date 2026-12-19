@@ -1112,6 +1112,194 @@ button.chip-ask {
   color: var(--mode);
 }
 
+/* ===== Hold-to-dictate (docs/mocks/hold-to-dictate/) =====
+   Send and Stop take a hold as well as a tap, so neither may select text or raise the
+   long-press menu; the ring fills while held and closes when listening latches on. */
+.send-btn,
+.stop-btn {
+  position: relative;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.send-btn[aria-disabled="true"] {
+  opacity: 0.4;
+}
+
+.send-btn.holding::after,
+.stop-btn.holding::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--steel);
+  animation: dictate-hold 500ms linear forwards;
+}
+
+@keyframes dictate-hold {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.mic-btn {
+  position: relative;
+  isolation: isolate;
+  color: var(--bg);
+}
+
+.mic-btn::before {
+  content: "";
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--steel);
+  box-shadow: 0 0 0 4px var(--steel-tint);
+  z-index: -1;
+}
+
+.mic-btn.paused::before {
+  background: var(--amber);
+  box-shadow: 0 0 0 4px var(--amber-tint);
+}
+
+.omnibox.dictating {
+  border-color: var(--steel);
+  box-shadow: 0 0 0 3px var(--steel-tint);
+}
+
+.omnibox.dictating-paused {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 3px var(--amber-tint);
+}
+
+.dictate-strip {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  padding: calc(8px * var(--font-scale)) 2px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+
+.dictate-strip q {
+  color: var(--steel-text);
+}
+
+.dictate-sp {
+  flex: 1;
+  min-width: 0;
+}
+
+.dictate-hint {
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+
+.dictate-hint q {
+  color: var(--steel-text);
+}
+
+.dictate-paused .dictate-sp {
+  color: var(--warn-text);
+}
+
+.dictate-error .dictate-sp,
+.dictate-hint.dictate-error-t {
+  color: var(--danger-text);
+}
+
+.dictate-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+  flex: none;
+}
+
+.dictate-level {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+  flex: none;
+}
+
+.dictate-level i {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--steel);
+  transition: height 80ms linear;
+}
+
+.dictate-link {
+  background: none;
+  border: none;
+  padding: 4px 6px;
+  min-height: 32px;
+  color: var(--steel-text);
+  font: inherit;
+  font-weight: 500;
+}
+
+/* The trailing quiet of a spoken send or clear, draining: speak or tap Cancel before it
+   empties and nothing happens. */
+.dictate-countdown {
+  display: block;
+  height: 3px;
+  margin: 0 2px;
+  border-radius: 2px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.dictate-countdown i {
+  display: block;
+  height: 100%;
+  background: var(--steel);
+  animation: dictate-drain linear forwards;
+}
+
+@keyframes dictate-drain {
+  from {
+    width: 100%;
+  }
+  to {
+    width: 0;
+  }
+}
+
+.dictate-pill {
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--font-scale));
+  margin-top: calc(8px * var(--font-scale));
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--steel);
+  border-radius: var(--r-input);
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  font-size: var(--fs-secondary);
+}
+
+/* A queued turn's words, dimmed: they are already on their way. */
+.composer-input.composer-queued {
+  color: var(--text-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dictate-level i {
+    transition: none;
+  }
+}
+
 /* The live context-usage meter in the composer foot: a thin two-tone fill bar + a
    terse "used/window · %%". The solid segment is the carried-forward floor; the
    dimmer segment over it is the turn's transient tool I/O. It spans the foot's

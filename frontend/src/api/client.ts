@@ -4062,6 +4062,12 @@ function getTransport(): Promise<typeof fetch> {
   return transportPromise;
 }
 
+function abortAfter(ms: number): AbortSignal {
+  const ctl = new AbortController();
+  setTimeout(() => ctl.abort(), ms);
+  return ctl.signal;
+}
+
 async function request(path: string, init?: RequestInit): Promise<Response> {
   const transport = await getTransport();
   const response = await transport(path, { credentials: "same-origin", ...init });
@@ -10980,6 +10986,21 @@ export const api = {
       },
     );
     return (await response.json()) as JpanelMessage;
+  },
+
+  // Hold-to-dictate: one phrase the composer heard, as raw 16 kHz mono s16, and the words the
+  // box's own speech-to-text made of it (`dictation.ts` says why the box and not the browser).
+  async dictate(pcm: ArrayBuffer): Promise<string> {
+    const response = await request("/api/dictate", {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: pcm,
+      // Phrases are delivered in order, so one hung request would hold every later phrase
+      // and command behind it; past the box's own 20 s limit it is given up as unheard.
+      // A controller, not `AbortSignal.timeout`, which Safari before 16 lacks.
+      signal: abortAfter(25_000),
+    });
+    return ((await response.json()) as { text: string }).text;
   },
 
   // NAME A PANEL, WITH NO CABLE. A panel's name lives on the box — `/flash` writes

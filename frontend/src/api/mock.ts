@@ -8970,6 +8970,11 @@ export const mockFetch: typeof fetch = async (input, init) => {
       night_colors: ["Red", "Amber", "Grey"],
     });
   }
+  // --- hold-to-dictate: every phrase is "heard" as the same sentence, so the composer's
+  // listening flow can be walked with a fake microphone.
+  if (path === "/api/dictate" && method === "POST") {
+    return json({ text: "Which ferns will deer leave alone?" });
+  }
   // --- jpanel. `unplayed` is served by the box rather than counted off `messages`,
   // so it survives a truncating `limit`; the fixture keeps that honest by summing the
   // thread's own unplayed inbound rows.
