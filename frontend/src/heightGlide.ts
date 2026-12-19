@@ -17,16 +17,23 @@ const EASE = "cubic-bezier(0.25, 0.7, 0.3, 1)";
 export function useHeightGlide(ref: RefObject<HTMLElement | null>, key: unknown): void {
   const painted = useRef(0);
   const glide = useRef<Animation | null>(null);
+  const watched = useRef<{ el: HTMLElement; ro: ResizeObserver } | null>(null);
+  // Every commit, not once: the box can mount after the hook's host (a turn whose panel appears
+  // with its first reasoning), and a watcher armed only on the host's mount never saw it.
   useLayoutEffect(() => {
     const el = ref.current;
+    if (watched.current?.el === el) return;
+    watched.current?.ro.disconnect();
+    watched.current = null;
     if (!el || typeof ResizeObserver === "undefined") return;
     painted.current = el.getBoundingClientRect().height;
     const ro = new ResizeObserver(() => {
       painted.current = el.getBoundingClientRect().height;
     });
     ro.observe(el);
-    return () => ro.disconnect();
-  }, [ref]);
+    watched.current = { el, ro };
+  });
+  useLayoutEffect(() => () => watched.current?.ro.disconnect(), []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` is the trigger; the DOM is read
   useLayoutEffect(() => {
     const el = ref.current;
@@ -39,8 +46,8 @@ export function useHeightGlide(ref: RefObject<HTMLElement | null>, key: unknown)
     glide.current = null;
     const to = el.getBoundingClientRect().height;
     if (Math.abs(to - from) < 1) return;
-    // A grid body folds its one row to 0fr as it closes, which would blank its content at
-    // once; held at 1fr, what was showing stays as the box glides shut over it.
+    // A grid body folds its one row to 0fr as it closes, which would squash its content to
+    // nothing at once; held at 1fr, what was showing stays as the box glides shut over it.
     const a = el.animate(
       [
         { height: `${from}px`, gridTemplateRows: "1fr" },

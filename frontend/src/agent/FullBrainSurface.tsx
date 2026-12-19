@@ -23,7 +23,7 @@ import {
 import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/client";
 import { FadeIn } from "../components/FadeIn";
 import { FileIcon, ImageIcon } from "../components/icons";
-import { FootFollower, useFootFollow, useStickToFoot } from "../footFollow";
+import { FootFollower, lineHeight, useFootFollow, useStickToFoot } from "../footFollow";
 import { useHeightGlide } from "../heightGlide";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
@@ -239,11 +239,16 @@ interface Props {
 const OWN_FOLLOW = ".fb-sa-sum, .fb-sa-trace, .fb-drp-report, .fb-thinking-trace";
 
 // The answer streaming at the chat's end, which the chat follows by the pixel (footFollow.ts).
+// Its line of runway sits at the chat's own end (`--fb-live-lh`, styles.css), not under the
+// answer: the answer is followed by its turn's foot strip and panel, and the follow's unwritten
+// part of a line hid the bottom of the card behind the status line (owner, 2026-12-19).
 function liveAnswer(el: HTMLElement): HTMLElement | null {
   const live = [...el.querySelectorAll<HTMLElement>(".md[data-stream-live]")].filter(
     (md) => !md.closest(OWN_FOLLOW),
   );
-  return live[live.length - 1] ?? null;
+  const md = live[live.length - 1] ?? null;
+  el.style.setProperty("--fb-live-lh", md ? `${lineHeight(md)}px` : "0px");
+  return md;
 }
 
 /** The transcript itself — the scrolling column of turns plus the live status line
@@ -1895,6 +1900,12 @@ function ActivityLine({
   // chat above moves by the pixel, not by the whole difference (heightGlide.ts).
   const bodyRef = useRef<HTMLDivElement | null>(null);
   useHeightGlide(bodyRef, open);
+  // The view last shown stays laid out under a closed panel (clipped to nothing there), so
+  // closing glides shut over what was showing rather than an emptied box.
+  const lastView = useRef<FootSection>(open);
+  if (open !== "none") lastView.current = open;
+  const viewClass = (v: FootSection) =>
+    `fb-act-view${open === v ? " show" : open === "none" && lastView.current === v ? " was" : ""}`;
 
   const signal = (s: FootSignal) => {
     const target = nextAutoSection(autoRef.current, s);
@@ -2130,7 +2141,7 @@ function ActivityLine({
         <div className={`fb-act-body${open !== "none" ? " open" : ""}`} ref={bodyRef}>
           <div className="fb-act-inner">
             {hasReasoning && (
-              <div className={`fb-act-view${open === "think" ? " show" : ""}`}>
+              <div className={viewClass("think")}>
                 <div
                   className="fb-thinking-trace"
                   ref={traceRef}
@@ -2155,7 +2166,7 @@ function ActivityLine({
               </div>
             )}
             {tools.length > 0 && (
-              <div className={`fb-act-view${open === "work" ? " show" : ""}`}>
+              <div className={viewClass("work")}>
                 <div className="fb-steps" ref={stepsRef}>
                   {stepItems.map((item) =>
                     item.kind === "step" ? (

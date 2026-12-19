@@ -48,7 +48,7 @@ export function lineFill(el: HTMLElement): number {
   return Math.max(0, Math.min(1, (last.right - left) / Math.max(1, width)));
 }
 
-function lineHeight(el: HTMLElement): number {
+export function lineHeight(el: HTMLElement): number {
   let host: HTMLElement = el;
   while (host.getBoundingClientRect().width === 0 && host.parentElement) host = host.parentElement;
   const s = getComputedStyle(host);

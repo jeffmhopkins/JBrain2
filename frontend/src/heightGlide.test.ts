@@ -68,4 +68,18 @@ describe("useHeightGlide", () => {
     rerender({ k: "b" });
     expect(b.glides).toHaveLength(0);
   });
+
+  it("watches a box that mounts after its host", () => {
+    const b = box();
+    const late: { current: HTMLElement | null } = { current: null };
+    const { rerender } = renderHook(({ k }) => useHeightGlide(late, k), {
+      initialProps: { k: "none" },
+    });
+    late.current = b.ref.current;
+    b.setHeight(200);
+    rerender({ k: "think" }); // mounts open: nothing to glide from yet
+    b.setHeight(0);
+    rerender({ k: "none" });
+    expect(b.glides.at(-1)?.frames[0]).toEqual({ height: "200px", gridTemplateRows: "1fr" });
+  });
 });
