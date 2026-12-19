@@ -35,6 +35,10 @@ MAX_AHEAD: Final = timedelta(days=30)
 MAX_PENDING_PER_CHAT: Final = 20
 MAX_MESSAGE_CHARS: Final = 300
 MAX_PROMPT_CHARS: Final = 2000
+# Reminder turns one chat may run in a day. The depth below bounds a chain only within turns
+# the reminder runner starts, and a plan step or a resumed job starts again from 0, so this is
+# the bound that holds however the chain is passed along.
+MAX_TURNS_PER_DAY: Final = 24
 # A reminder set by the owner's own turn is depth 0; one its turn sets is 1, and so on. Three
 # hops covers "try again in ten minutes" a few times without letting it run all night.
 MAX_DEPTH: Final = 3
@@ -202,6 +206,29 @@ class ReminderRepo:
             )
         return [_info(r) for r in rows]
 
+    async def turns_since(self, ctx: SessionContext, session_id: str, since: datetime) -> int:
+        """How many reminder turns this chat has started since `since`."""
+        async with scoped_session(self._maker, ctx) as session:
+            count = await session.scalar(
+                select(func.count())
+                .select_from(ChatReminder)
+                .where(
+                    ChatReminder.session_id == uuid.UUID(session_id),
+                    ChatReminder.fired_at >= since,
+                )
+            )
+        return int(count or 0)
+
+    async def release_turn(self, ctx: SessionContext, reminder_id: str) -> None:
+        """Hand a claimed turn back, for a turn that could not start: the next tick tries it
+        again instead of the reminder being lost."""
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                update(ChatReminder)
+                .where(ChatReminder.id == uuid.UUID(reminder_id))
+                .values(fired_at=None)
+            )
+
     async def claim_turn(self, ctx: SessionContext, reminder_id: str, *, now: datetime) -> bool:
         """Stamp one reminder's turn as started; False when another tick, or a cancel, won."""
         async with scoped_session(self._maker, ctx) as session:
@@ -258,6 +285,8 @@ def _when_from(arguments: dict, zone: ZoneInfo, now: datetime) -> datetime | str
     if minutes is not None and at:
         return "Give in_minutes or at, not both."
     if minutes is not None:
+        if isinstance(minutes, bool):
+            return f"in_minutes must be a number, not {minutes!r}."
         try:
             value = float(minutes)
         except (TypeError, ValueError):
@@ -371,8 +400,15 @@ def build_reminder_handlers(repo: ReminderRepo) -> dict[str, ToolHandler]:
         depth = 0 if parent is None else parent + 1
         if depth > MAX_DEPTH:
             return (
-                f"This turn was started by a reminder that was itself the {MAX_DEPTH}th in a"
-                " row, so it can't set another. Tell the owner where things stand instead."
+                f"This turn is already {MAX_DEPTH + 1} reminders down a chain, so it can't set"
+                " another. Tell the owner where things stand instead."
+            )
+        if await repo.turns_since(scoped, session_id, now - timedelta(days=1)) >= (
+            MAX_TURNS_PER_DAY
+        ):
+            return (
+                f"This chat has run {MAX_TURNS_PER_DAY} reminder turns in the last day, so it"
+                " can't set another until tomorrow. Tell the owner where things stand."
             )
         if len(await repo.pending(scoped, session_id)) >= MAX_PENDING_PER_CHAT:
             return (

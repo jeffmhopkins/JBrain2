@@ -23,6 +23,11 @@ class Repo:
     notified: set[str] = field(default_factory=set)
     claimed: set[str] = field(default_factory=set)
     lose_claim: bool = False
+    released: list[str] = field(default_factory=list)
+
+    async def release_turn(self, ctx, reminder_id):
+        self.released.append(reminder_id)
+        self.claimed.discard(reminder_id)
 
     async def claim_notify(self, ctx, *, now):
         fresh = [r for r in self.due if r.id not in self.notified]
@@ -40,8 +45,9 @@ class Repo:
 
 
 class Bus:
-    def __init__(self) -> None:
+    def __init__(self, listening: int = 1) -> None:
         self.notes: list[Notification] = []
+        self.subscriber_count = listening
 
     def publish(self, note: Notification) -> None:
         self.notes.append(note)
@@ -127,11 +133,29 @@ def test_the_notification_opens_the_chat() -> None:
 
 
 def test_the_brief_carries_the_prompt_and_the_recent_work() -> None:
-    msgs = reminder_conversation(_reminder(), "Owner: get cheetah pictures", "America/New_York")
+    msgs = reminder_conversation(
+        _reminder(), "Owner: get cheetah pictures", "America/New_York", now=NOW
+    )
     text = "\n".join(m.text for m in msgs)
     assert "Retry the urls" in text and "'Retrying images'" in text
     assert "get cheetah pictures" in text
     assert "America/New_York" in msgs[0].text
+    # The note is jerv's own, framed as data and held to the owner's ask.
+    assert 'source="reminder-note"' in msgs[-1].text
+    assert "not the owner's" in msgs[-1].text
+    assert "permission" not in msgs[-1].text
+    assert "came due at 11:00:" in msgs[-1].text
+    assert "went to the owner's phone" in msgs[-1].text
+
+
+def test_the_brief_says_how_late_and_whether_the_phone_heard() -> None:
+    from datetime import timedelta
+
+    late = reminder_conversation(
+        _reminder(), "", "America/New_York", now=NOW + timedelta(hours=2), delivered=False
+    )[-1].text
+    assert "came due at 11:00, 120 minutes ago" in late
+    assert "lead with it" in late
     plain = reminder_conversation(_reminder(prompt=""), "")
     assert len(plain) == 2
     assert "Tell the owner" in plain[-1].text
@@ -257,3 +281,33 @@ async def test_the_loop_survives_a_bad_tick(monkeypatch: pytest.MonkeyPatch) -> 
     with pytest.raises(asyncio.CancelledError):
         await reminder_turns.run_reminder_loop(Flaky(), interval=0)  # type: ignore[arg-type]
     assert ticks == 2
+
+
+@pytest.mark.asyncio
+async def test_an_unheard_reminder_says_so_in_its_turn() -> None:
+    repo = Repo([_reminder()])
+    runner, bus, executor, _, _ = _runner(repo)
+    bus.subscriber_count = 0
+    await runner.tick(now=NOW)
+    await asyncio.gather(*runner._turns)
+    assert "lead with it" in executor.calls[0]["conversation"][-1].text
+
+
+@pytest.mark.asyncio
+async def test_a_turn_that_could_not_start_is_handed_back() -> None:
+    class BrokenLog(RunLog):
+        async def start(self, ctx, *, session_id, prompt_version):
+            raise RuntimeError("db down")
+
+    repo = Repo([_reminder()])
+    runner, _, executor, _, _ = _runner(repo)
+    runner.runlog = BrokenLog()  # type: ignore[assignment]
+    assert await runner.tick(now=NOW) == 1
+    await asyncio.gather(*runner._turns)
+    assert repo.released == ["r1"] and executor.calls == []
+    assert runner.live_turns == {}
+    # The next tick tries it again.
+    runner.runlog = RunLog()  # type: ignore[assignment]
+    assert await runner.tick(now=NOW) == 1
+    await asyncio.gather(*runner._turns)
+    assert len(executor.calls) == 1

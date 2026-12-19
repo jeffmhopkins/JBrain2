@@ -138,6 +138,12 @@ async def test_jerv_chat_reminder_lifecycle(
     assert not await repo.claim_turn(owner, soon.id, now=NOW)
     assert await repo.due_turns(owner, now=NOW) == []
     assert not await repo.cancel(ctx, session_id, soon.id)
+    assert await repo.turns_since(ctx, session_id, NOW - timedelta(days=1)) == 1
+    assert await repo.turns_since(ctx, session_id, NOW + timedelta(seconds=1)) == 0
+    # A turn that could not start is handed back and claimable again.
+    await repo.release_turn(owner, soon.id)
+    assert [r.id for r in await repo.due_turns(owner, now=NOW)] == [soon.id]
+    assert await repo.claim_turn(owner, soon.id, now=NOW)
 
     assert await repo.cancel(ctx, session_id, later.id)
     assert not await repo.cancel(ctx, session_id, later.id)

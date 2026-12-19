@@ -11,6 +11,7 @@ from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.remindertools import (
     MAX_DEPTH,
     MAX_PENDING_PER_CHAT,
+    MAX_TURNS_PER_DAY,
     Reminder,
     _parse_at,
     _until,
@@ -29,6 +30,7 @@ class FakeRepo:
     def __init__(self) -> None:
         self.rows: list[Reminder] = []
         self.visible = True
+        self.turns_today = 0
 
     async def session_context(self, ctx: SessionContext, session_id: str):
         return (ctx, "general") if self.visible else None
@@ -46,6 +48,9 @@ class FakeRepo:
         )
         self.rows.append(row)
         return row
+
+    async def turns_since(self, ctx, session_id, since) -> int:
+        return self.turns_today
 
     async def pending(self, ctx, session_id) -> list[Reminder]:
         return [r for r in self.rows if r.fired_at is None and r.canceled_at is None]
@@ -89,6 +94,7 @@ def test_an_unreadable_time_is_none(raw: str) -> None:
         ({}, "Say when"),
         ({"in_minutes": 5, "at": "17:00"}, "not both"),
         ({"in_minutes": "soon"}, "must be a number"),
+        ({"in_minutes": True}, "must be a number"),
         ({"in_minutes": 0}, "more than zero"),
         ({"in_minutes": 60 * 24 * 31}, "30 days"),
         ({"at": "2026-12-19T10:00"}, "already passed"),
@@ -194,3 +200,14 @@ async def test_a_reminder_turn_can_chain_only_so_far() -> None:
         assert len(repo.rows) == 1
     finally:
         reminder_depth.reset(token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen")
+async def test_a_chat_that_ran_a_day_of_reminder_turns_sets_no_more() -> None:
+    """The bound that holds when a chain is passed through a plan step or a resumed job."""
+    repo = FakeRepo()
+    repo.turns_today = MAX_TURNS_PER_DAY
+    tool = build_reminder_handlers(repo)["reminder"]  # type: ignore[arg-type]
+    assert "last day" in await tool({"message": "x", "in_minutes": 5}, _ctx())
+    assert repo.rows == []
