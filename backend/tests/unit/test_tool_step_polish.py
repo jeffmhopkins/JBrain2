@@ -207,6 +207,7 @@ _AUTHORS_BRIEF = {
     "generate_music",
     "edit_music",
     "track_score",
+    "song_versions",
     "make_loop",
     "generation_models",
     "geocode_reverse",

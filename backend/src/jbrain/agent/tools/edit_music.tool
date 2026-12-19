@@ -1,6 +1,6 @@
 ---
 name: edit_music
-version: 4
+version: 5
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -40,6 +40,10 @@ params:
       type: array
       items: {type: string}
       description: "Keep only these instruments of the exact take: [vocals] for the voice alone. The opposite of `remove`; give one or the other."
+    levels:
+      type: object
+      additionalProperties: {type: number}
+      description: "Turn stems of the exact take up or down rather than off, in percent (0 to 150, 100 as played): {\"drums\": 50} for \"drums at half\", {\"vocals\": 130} to bring the voice up. With `remove` or `keep` it sets the stems left playing. Not with style, score, lyrics or a part of the song."
     key:
       type: string
       description: "Move the song to another key: a key name that keeps it major or minor (\"E minor\", \"Bb\"), or semitones (\"+2\" up a tone, \"-3\"). The score is transposed for you: don't pass a transposed `score`."
@@ -56,6 +60,7 @@ examples:
   - {music_id: "0a1b2c3d", start: 30, end: 50, score: "X:1\nT:Stay\nM:4/4\nL:1/8\nQ:1/4=88\nK:Dm\n..."}
   - {music_id: "0a1b2c3d", remove: [drums]}
   - {music_id: "0a1b2c3d", remove: [vocals]}
+  - {music_id: "Saturday Morning", levels: {drums: 50, bass: 80}}
   - {music_id: "0a1b2c3d", key: "+2", tempo: 96}
   - {music_id: "0a1b2c3d", longer: 8}
 ---
@@ -65,7 +70,8 @@ Change a song and keep the rest of it: the one tool for every change the owner a
 song is split into vocals, drums, bass and other (about a minute the first time), and the
 named ones are taken out. "Remove the drums", "karaoke version" (remove vocals) and "just the
 vocals" (keep vocals) are this, and nothing else changes. Use it whenever the owner wants this
-take without something, rather than a new take.
+take without something, rather than a new take. `levels` is the same split mixed with stems
+turned down or up instead of off ("drums at 50%", "vocals louder").
 
 The rest of this tool is for YuE2 songs. A YuE2 song is written from an ABC score (melody,
 chords, words) and played in a style (instruments, voice, sound). This renders a new version
@@ -82,4 +88,4 @@ the take: the song up to its old end is kept as it is and the new bars are cut o
 
 The result is a new track linked to the one it came from; the original stays. It takes about
 real time for the song's length. Only YuE2 songs have a score; for an ACE-Step track (standard
-or xl), `remove` and `keep` work, and any other change is a new song from generate_music.
+or xl), `remove`, `keep` and `levels` work, and any other change is a new song from generate_music.
