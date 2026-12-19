@@ -278,11 +278,11 @@ _YUE2_FILES = (
     ),
 )
 _YUE2_SIZE_GB = 7.3
-# ESTIMATES until YUE2_MUSIC_PLAN Y1 measures them: 7.26 GB of BF16 weights plus Gufo's 2.5 GiB
-# of 12-bit decode copies; M-A-P measured an 11.2 GiB peak on an RTX 4090 with full planning and
-# 14.1 GiB at the full 24,576-token context. The budget adds the load's page-cache copy.
-_YUE2_RESIDENT_GB = 11.0
-_YUE2_COLOAD_GB = 16.0
+# Measured on the box (YUE2_MUSIC_PLAN Y1, 2026-12-19): about 9.1 GB stays resident once
+# loaded, but a cold load beside a resident klein peaked at 22.4 GB of free memory, so admission
+# asks for that; the length adds little (a 2 min render peaked 0.7 GB above a 30 s one warm).
+_YUE2_RESIDENT_GB = 10.0
+_YUE2_COLOAD_GB = 23.0
 _YUE2_COLOAD_GB_PER_MIN = 0.5
 # The acoustic solver's steps, Gufo's default.
 _YUE2_STEPS = 32
@@ -430,7 +430,6 @@ CATALOG: tuple[ImageModel, ...] = (
         "editable ABC score; it chooses its own length, up to 6 min, at about real time. "
         "Weights CC BY-NC 4.0 (personal use).",
         backend="gufo",
-        probe_only=True,
     ),
 )
 

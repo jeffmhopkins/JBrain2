@@ -518,6 +518,7 @@ def _edit(repo: _StemRepo, blobs: _Blobs, client: Any) -> Any:
     return handlers
 
 
+@pytest.mark.usefixtures("yue2_probe_only")
 def test_edit_music_is_offered_for_stems_before_yue2_is() -> None:
     repo, blobs = _PrefixRepo({}), _Blobs({})
     handlers = _edit(repo, blobs, _Splitter())
@@ -541,6 +542,7 @@ async def test_remove_the_drums_from_chat_keeps_the_take() -> None:
     assert out.view is not None and out.view.data["music_id"] != str(SOURCE)
 
 
+@pytest.mark.usefixtures("yue2_probe_only")
 @pytest.mark.usefixtures("scoped")
 @pytest.mark.parametrize(
     ("args", "words"),

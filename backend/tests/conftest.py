@@ -186,3 +186,16 @@ def _no_stt_route() -> "Iterator[None]":
     install_stt_route(None)
     yield
     install_stt_route(None)
+
+
+@pytest.fixture
+def yue2_probe_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """YuE2 as it stood before YUE2_MUSIC_PLAN Y1 measured it: probe-only. The gate stays for
+    the next model measured the same way, and these tests keep it covered."""
+    import dataclasses
+
+    from jbrain.image_gen import catalog
+
+    yue2 = catalog.get("yue2-3b")
+    assert yue2 is not None
+    monkeypatch.setitem(catalog._BY_ID, "yue2-3b", dataclasses.replace(yue2, probe_only=True))  # pyright: ignore[reportPrivateUsage]

@@ -150,6 +150,7 @@ async def test_a_song_folds_tempo_and_key_into_the_prompt(tmp_path: Path) -> Non
     assert result.duration_s == 42.0 and stats.model == YUE2
 
 
+@pytest.mark.usefixtures("yue2_probe_only")
 async def test_a_probe_only_model_renders_only_for_the_probe(tmp_path: Path) -> None:
     """The Music screen, the tool and `/api/music` never pass `allow_probe_only`."""
     svc, _, gufo, _ = _service(tmp_path)
@@ -662,7 +663,8 @@ async def test_a_song_with_no_score_header_falls_back_to_the_request(
     assert (rows.inserted["bpm"], rows.inserted["keyscale"]) == (120, "D minor")
 
 
-async def test_the_music_path_refuses_yue2_while_it_is_probe_only(
+@pytest.mark.usefixtures("yue2_probe_only")
+async def test_the_music_path_refuses_a_probe_only_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     gufo = FakeGufoMusic()
@@ -907,6 +909,7 @@ async def test_a_sketch_writes_the_score_with_no_audio(
     assert rows.inserted is None and blobs.puts == []
 
 
+@pytest.mark.usefixtures("yue2_probe_only")
 async def test_a_sketch_waits_until_yue2_is_offered(tmp_path: Path) -> None:
     svc, _, gufo, _ = _service(tmp_path)
     with pytest.raises(RenderValidationError, match="isn't offered yet"):

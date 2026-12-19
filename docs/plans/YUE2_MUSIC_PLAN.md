@@ -1,6 +1,6 @@
 # YuE2 on Gufo: a third, switchable music model beside ACE-Step
 
-> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** Y0✅ Y1◻️ Y2🟡 Y3🟡 Y4◻️ Y5🟡 Y6🟡
+> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** Y0✅ Y1✅ Y2🟡 Y3🟡 Y4◻️ Y5🟡 Y6🟡
 
 **Built (Y0, done):** the catalog entry (`yue2-3b`, opt-in and probe-only, a
 `gufo` backend with no workflow, pinned revisions) and the weight sync's nested folders, revision
@@ -155,7 +155,7 @@ measured an 11.2 GiB peak on an RTX 4090 with full planning, and 14.1 GiB at the
 context. The catalog starts at `vram_gb=11`, `coload_gb=16` (adding the transient page-cache
 copy) and `coload_gb_per_min=0.5`, so a 6 min song asks about 19 GB. That is close to ACE
 standard's measured 14 GB plus 1 GB a minute, and far below the room ACE XL already gets beside
-the language model. Y1 replaces these figures with the debug probe's `peak_gb`, as
+the language model. Y1 has since replaced these figures with the debug probe's `peak_gb` (`vram_gb` 10, `coload_gb` 23, the per-minute term kept; see Y1's results), as
 `MUSIC_GEN_PLAN.md` did for ACE.
 
 **Two ROCm processes.** This is the real risk. On 2026-12-18 the first render beside the Gufo
@@ -361,7 +361,7 @@ llama-swap golden file.
 **Exit:** CI green, and on the box YuE2 installs from Settings' Download, which builds the image
 and starts the service, and is removed by Remove, with no terminal step.
 
-### Y1 — measured on the box ◻️
+### Y1 — measured on the box ✅
 
 Run through the debug API with an owner token, on the Pooled engine with the language model
 loaded: an instrumental at 30 s and 2 min caps, and sung songs with no cap. For each, record the
@@ -373,6 +373,38 @@ a YuE2 one, with the box's hang reboot (#2384) as the backstop.
 **Exit:** the catalog's `vram_gb`, `coload_gb` and `coload_gb_per_min` set from the
 measurements, the pairing judged safe or the §4 fallback built, and results written into this
 plan. If the pairing can't be made safe, the plan parks here.
+
+**Results (2026-12-19, the box at `6399841`, Qwen4 Q8e on the Pooled engine, ComfyUI up).**
+Eight probes through `POST /image/music-probe/start`, plus two klein renders between them:
+
+| Render | Length | Render time | Peak GB | Score `Q:` → audio beat |
+|---|---|---|---|---|
+| Instrumental, first load, nothing else resident | 30 s cap | 36.9 s | 9.1 | 90 → 85.6 (171.2 halved) |
+| Same, warm | 30 s cap | 30.7 s | 0.8 | 90 → 85.6 |
+| Synthwave, warm | 2 min cap | 101 s | 1.6 | 120 → 122.1 |
+| Sung pop, no cap | 64.6 s, complete | 51.9 s | 1.7 | 110 → 109.9 |
+| Sung folk ballad, no cap | 81.9 s, complete | 60.0 s | 1.9 | 75 → 75.2 |
+| Lo-fi, cold load with klein resident | 60 s cap | 65.6 s | 22.4 | 86 → 57.4 (two thirds) |
+| Orchestral, cold load with klein resident | 30 s cap | 71.1 s | 21.5 | 100 → 200.5 (doubled) |
+
+- **Memory.** About 9.1 GB stays resident once loaded, and it is all given back when the
+  image model takes over: free memory rose from 50.5 to 63.0 GB before the next klein render.
+  A cold load next to a resident klein peaked at 22.4 GB, well above the 16 GB first guessed.
+  So the catalog now reads `vram_gb` 10 and `coload_gb` 23. `coload_gb_per_min` stays 0.5,
+  since length adds little.
+- **Speed.** Renders run faster than real time once warm, at 0.8× to 1.4× real time. The
+  planner's phase takes 8 to 44 s.
+- **Pairing.** klein rendered straight after YuE2 twice (52.5 s, then 22.9 s), and YuE2 straight
+  after klein twice, with no hang. `GET /gpu` showed every sharing fix in place, and both ROCm
+  processes evicting and restoring their queues. Judged safe.
+- **Beat.** Sung songs keep the score's tempo to within 0.3%. Instrumentals are mixed: the onset
+  check reads pads and lo-fi swing loosely, with one 5% gap and one two-thirds reading. Worse
+  for splicing, YuE2's scores change metre mid-song (the ballad's score switches between `M:4/4`
+  and `M:2/4` bars). A bar grid from one stored metre would drift off the real bar lines after
+  the first change. **`YUE2_BEAT_CHECKED` stays False** until the splice reads bar lines from
+  the score's own bar sequence (each bar's length from the `M:` in force). That follow-up gates
+  *Redo this part* and *make it longer*.
+- **Outcome.** `probe_only` is off: YuE2 is offered on the Music screen and to jerv. Y2's and Y3's exits wait only on the owner rendering a song from the PWA and from chat.
 
 ### Y2 — switchable everywhere 🟡
 
