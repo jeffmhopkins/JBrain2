@@ -592,6 +592,14 @@ class LocalModel:
         return "--spec-type" in self.extra_server_args
 
     @property
+    def splits_thinking(self) -> bool:
+        """Whether the engine hands this model's thinking back on its own channel, so what is
+        left in `content` is text meant for the owner. llama.cpp does it for a `<think>`-tag
+        model only when told to (`--reasoning-format deepseek`); Gufo parses Qwen's tags itself
+        and takes no such flag, so its entries carry no `reasoning_format` and still split."""
+        return self.reasoning_format == "deepseek" or self.engine == engines.GUFO
+
+    @property
     def kv_types(self) -> tuple[str, ...]:
         """The K/V cache types the owner may pick for this entry; empty when fixed."""
         return tuple(self.kv_gb_per_128k_by_type)
@@ -1279,13 +1287,13 @@ def tool_round_text_is_analysis(served_model: str) -> bool:
     """Whether a tool-call round's `content` from this model is leaked thinking rather
     than something it meant the owner to read. True for a harmony reasoner (gpt-oss), which
     has no user-facing preamble and sometimes puts a tool round's analysis on the content
-    channel. False for a `<think>`-tag model served with `--reasoning-format deepseek`
-    (the Qwen family): llama.cpp already splits its thinking onto `reasoning_content`, so
-    what is left in `content` is narration the owner should keep seeing — treating it as
-    analysis is what made Qwen's answer text vanish into the trace mid-turn. A served name
-    outside the catalog keeps the harmony assumption (the prior behavior)."""
+    channel. False for a model whose engine splits its thinking onto `reasoning_content`
+    (`LocalModel.splits_thinking`: the Qwen family, on llama.cpp or Gufo), so what is left in
+    `content` is narration the owner should keep seeing — treating it as analysis is what made
+    Qwen's answer text vanish into the trace mid-turn, again on Gufo (owner, 2026-12-19). A
+    served name outside the catalog keeps the harmony assumption (the prior behavior)."""
     model = _BY_SERVED.get(served_model)
-    return model is None or model.reasoning_format != "deepseek"
+    return model is None or not model.splits_thinking
 
 
 def replays_reasoning(provider: str, served_model: str) -> bool:
