@@ -39,6 +39,7 @@ import { INLINE_KINDS, InlineProposal } from "./InlineProposal";
 import { MUSIC_TOOL_NAMES, MusicComposeStatus } from "./MusicComposeStatus";
 import { ProposalTree } from "./ProposalTree";
 import { QuestionBlock } from "./QuestionBlock";
+import { ReminderStrip } from "./ReminderStrip";
 import type { ReportReadAloud } from "./ReportPlayer";
 import { SessionsPanel } from "./SessionsPanel";
 import { SubagentFan } from "./SubagentFan";
@@ -594,6 +595,13 @@ export function FullBrainSurface({
   // a swipe away on the omnibox — right for Sessions, left for Artifacts.
   return (
     <div className="fb-shell">
+      {fb.active ? (
+        <ReminderStrip
+          key={fb.active.id}
+          sessionId={fb.active.id}
+          refreshKey={`${fb.messages.length}:${fb.busy ? 1 : 0}`}
+        />
+      ) : null}
       <AgentTranscript
         fb={fb}
         onOpenNote={onOpenNote}

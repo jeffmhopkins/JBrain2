@@ -88,6 +88,17 @@ export interface ArtifactLabel {
   source_for: string;
 }
 
+/** One of a chat's reminders whose turn has not run (agent/remindertools.py), for the strip
+ * pinned under the chat's title. `notified`: the phone has pinged and jerv's turn waits for the
+ * chat to be free. */
+export interface ChatReminder {
+  id: string;
+  message: string;
+  fire_at: string;
+  created_at: string | null;
+  notified: boolean;
+}
+
 /** One of a chat's pad files (agent/padtools.py): text the agent keeps and edits in place.
  * `version` is its newest kept version; a versions list carries one row per version. */
 export interface PadFile {
@@ -9454,6 +9465,24 @@ export const api = {
   ): Promise<ArtifactLabel> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/artifact-labels`;
     return (await (await request(path, jsonInit("PUT", change))).json()) as ArtifactLabel;
+  },
+
+  /** This chat's pending reminders, soonest first. */
+  async listReminders(sessionId: string): Promise<ChatReminder[]> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/reminders`;
+    return (await (await request(path)).json()) as ChatReminder[];
+  },
+
+  /** Push a pending reminder `minutes` later (from now, when it is already due). */
+  async snoozeReminder(sessionId: string, id: string, minutes = 5): Promise<ChatReminder> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/reminders/${encodeURIComponent(id)}/snooze`;
+    return (await (await request(path, jsonInit("POST", { minutes }))).json()) as ChatReminder;
+  },
+
+  /** Take back a reminder before its turn runs. */
+  async cancelReminder(sessionId: string, id: string): Promise<void> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/reminders/${encodeURIComponent(id)}`;
+    await request(path, { method: "DELETE" });
   },
 
   /** The chat's pad files, by name. */

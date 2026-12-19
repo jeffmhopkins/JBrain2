@@ -11,6 +11,7 @@ import type {
   CastNotice,
   CastSendIn,
   CastTv,
+  ChatReminder,
   CompactionView,
   ContainerStatus,
   DeviceSummary,
@@ -97,6 +98,8 @@ const PRINCIPAL: Principal = {
 
 // Per-chat artifact labels (name, note, Final / Source), keyed by session then artifact key.
 const mockArtifactLabels: Record<string, Record<string, ArtifactLabel>> = {};
+// Per-chat pending reminders, seeded relative to the first read so the strip has a countdown.
+const mockReminders: Record<string, ChatReminder[]> = {};
 const mockUpdate = { state: "none" as "none" | "running" | "exited", ticks: 0 };
 const mockRebuild = { state: "none" as "none" | "running" | "exited", ticks: 0 };
 const mockExport = { state: "none" as "none" | "running" | "exited", ticks: 0 };
@@ -6889,6 +6892,56 @@ export const mockFetch: typeof fetch = async (input, init) => {
       if (next.name || next.note || next.role) shelf[change.key] = next;
       else delete shelf[change.key];
       return json(next);
+    }
+  }
+  const remindersPath = path.match(
+    /^\/api\/sessions\/([^/]+)\/reminders(?:\/([^/]+))?(\/snooze)?$/,
+  );
+  if (remindersPath) {
+    const sid = decodeURIComponent(remindersPath[1] ?? "");
+    const rid = remindersPath[2] ? decodeURIComponent(remindersPath[2]) : null;
+    if (!mockReminders[sid]) {
+      const at = (min: number) => new Date(Date.now() + min * 60_000).toISOString();
+      mockReminders[sid] =
+        sid === RENDERS_SESSION.id
+          ? [
+              {
+                id: "mock-rem-oven",
+                message: "Check the oven",
+                fire_at: at(2),
+                created_at: at(-1),
+                notified: false,
+              },
+              {
+                id: "mock-rem-laundry",
+                message: "Move the laundry to the dryer",
+                fire_at: at(39),
+                created_at: at(-1),
+                notified: false,
+              },
+            ]
+          : [];
+    }
+    const list = mockReminders[sid];
+    if (!rid && method === "GET") return json(list);
+    const i = list.findIndex((r) => r.id === rid);
+    if (i < 0) return json({ detail: "no such reminder" }, 404);
+    if (method === "DELETE") {
+      list.splice(i, 1);
+      return new Response(null, { status: 204 });
+    }
+    if (remindersPath[3] && method === "POST") {
+      const { minutes = 5 } = JSON.parse(String(init?.body ?? "{}")) as { minutes?: number };
+      const cur = list[i] as ChatReminder;
+      const from = Math.max(Date.parse(cur.fire_at), Date.now());
+      const moved = {
+        ...cur,
+        fire_at: new Date(from + minutes * 60_000).toISOString(),
+        notified: false,
+      };
+      list[i] = moved;
+      list.sort((a, b) => Date.parse(a.fire_at) - Date.parse(b.fire_at));
+      return json(moved);
     }
   }
   const transcriptPath = path.match(/^\/api\/sessions\/([^/]+)\/transcript$/);
