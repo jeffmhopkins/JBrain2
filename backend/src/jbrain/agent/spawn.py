@@ -288,9 +288,11 @@ class SpawnService:
             )
         tree.admit(len(plans))
 
-        if ctx.crew is not None:
-            return await self._start_helpers(ctx, ctx.crew, tree, plans)
         max_parallel = await self._effective_max_parallel(args.get("max_parallel"))
+        # A helper beside jerv is a second stream on the device; on an engine that cannot
+        # decode two at once it only slows both, so there the fan blocks as it always did.
+        if ctx.crew is not None and await self._streams_together():
+            return await self._start_helpers(ctx, ctx.crew, tree, plans)
         results = await self._execute_fan(ctx, tree, plans, max_parallel=max_parallel)
         # The text observation is what the parent synthesizes from; the view is the
         # UI's structured render of the same fan result (the registered
@@ -310,7 +312,8 @@ class SpawnService:
         `wait_subagents`. Each child's events carry this spawn call's id, since they keep
         arriving while later calls run."""
         if crew.semaphore is None:
-            crew.semaphore = asyncio.Semaphore(await self._effective_max_parallel(None))
+            crew.semaphore = asyncio.Semaphore(MAX_PARALLEL)
+            crew.describe = _observation
         sem = crew.semaphore
         spawn_call = crew.call_id
         sink = ctx.emit_event
@@ -328,8 +331,28 @@ class SpawnService:
         settled: list[_ChildResult] = []
 
         async def _run(plan: _ChildPlan, child: AgentSessionInfo) -> _ChildResult:
-            with _about_child(plan, child):
-                res = await self._run_child(child_ctx, owner_ctx, tree, sem, plan, child)
+            try:
+                with _about_child(plan, child):
+                    res = await self._run_child(child_ctx, owner_ctx, tree, sem, plan, child)
+            except Exception as exc:  # noqa: BLE001 — a helper failing outside its run degrades
+                # `_run_child` degrades a failed run itself; this catches what fails around it
+                # (a router read, the run row), which would otherwise surface when jerv waits
+                # and take the results already read in that wait down with it.
+                log.warning("subagent.helper_failed", label=plan.label, error=repr(exc))
+                res = _ChildResult(
+                    plan.label, plan.persona, f"ERROR: {exc}", ok=False, session_id=child.id
+                )
+                _emit(
+                    child_ctx,
+                    SubagentDoneEvent(
+                        child_id=child.id,
+                        ok=False,
+                        stop_reason="error",
+                        summary=res.summary,
+                        tree_spent=tree.spent,
+                        tree_budget=tree.children_budget(),
+                    ),
+                )
             settled.append(res)
             _stamped(ToolViewEvent(tool_call_id="", view=_synthesis_view(settled)))
             return res
@@ -364,9 +387,10 @@ class SpawnService:
         if not results:
             return "No unread helper results." + tail
         n = len(results)
+        # No view: the spawn call already carries the roster card, kept current as each
+        # helper settles, so a second card here would show the same helpers twice.
         return ToolOutput(
             _observation(results) + tail,
-            view=_synthesis_view(results),
             result_brief=f"{n} helper{'' if n == 1 else 's'} read",
         )
 
@@ -445,6 +469,12 @@ class SpawnService:
             *(_run_and_collect(i, plan, child) for i, (plan, child) in enumerate(minted))
         )
 
+    async def _streams_together(self) -> bool:
+        """Whether the route decodes several requests at once: a cloud route, or a local
+        engine that batches."""
+        provider, _model = await self._router.effective_spec(_CHILD_TASK)
+        return provider != "local" or await self._router.active_engine() in _BATCHING_ENGINES
+
     async def _effective_max_parallel(self, requested: object) -> int:
         """How many children may run at once: the model's request clamped to MAX_PARALLEL, or
         1 on a local route whose engine does not batch. On the old single-GPU engine two
@@ -453,11 +483,7 @@ class SpawnService:
         together against ~117 for one (GUFO_ENGINE_PLAN G0). The Pooled engine has never
         measured multi-user decode on Qwen4, so it stays serial until it does."""
         n = requested if isinstance(requested, int) and requested >= 1 else MAX_PARALLEL
-        n = min(n, MAX_PARALLEL)
-        provider, _model = await self._router.effective_spec(_CHILD_TASK)
-        if provider != "local":
-            return n
-        return n if await self._router.active_engine() in _BATCHING_ENGINES else 1
+        return min(n, MAX_PARALLEL) if await self._streams_together() else 1
 
     async def _run_child(
         self,

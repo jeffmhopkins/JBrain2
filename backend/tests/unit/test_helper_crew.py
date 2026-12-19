@@ -20,7 +20,7 @@ from jbrain.agent.crew import HelperCrew
 from jbrain.agent.loop import AgentLoop, AgentResult, ToolContext, _Live, _with_live
 from jbrain.agent.spawn import SpawnService
 from jbrain.agent.tree import TreeState
-from jbrain.llm import LlmTurn, LlmUsage, TextChunk, ToolCall, UserMessage
+from jbrain.llm import LlmTurn, LlmUsage, TextChunk, ToolCall, ToolResultMessage, UserMessage
 from tests.unit.test_agent_loop import OWNER, make_tool, registry_with, stream_router_with
 from tests.unit.test_spawn import (
     _FakeLoop,
@@ -161,7 +161,8 @@ async def test_wait_returns_summaries_once_then_says_nothing_new(service: SpawnS
     await service.spawn_fan(ctx, _TWO)
     first = await service.wait_helpers(ctx, {})
     assert "summary for sess-1" in first and "summary for sess-2" in first
-    assert getattr(first, "view", None) is not None
+    # The spawn call carries the roster card; the wait adds no second one.
+    assert getattr(first, "view", None) is None
     again = await service.wait_helpers(ctx, {})
     assert again.startswith("No unread helper results")
 
@@ -201,9 +202,9 @@ async def test_one_semaphore_caps_helpers_across_every_fan_of_the_turn(
     assert peak == 3
 
 
-async def test_a_serial_engine_runs_the_crew_one_at_a_time(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_a_serial_engine_blocks_the_fan_instead(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A helper beside jerv is a second stream on the device, so an engine that cannot decode
+    two at once runs the fan as it always did: blocking, one child at a time."""
     monkeypatch.setattr(spawn_mod, "AgentLoop", _FakeLoop)
     svc = SpawnService(
         router=_FakeRouter("local", "standard"),  # type: ignore[arg-type]
@@ -212,9 +213,58 @@ async def test_a_serial_engine_runs_the_crew_one_at_a_time(
         runlog=_FakeRunLog(),  # type: ignore[arg-type]
     )
     crew = HelperCrew()
-    await svc.spawn_fan(_crew_ctx(crew, []), _TWO)
-    assert crew.semaphore is not None and crew.semaphore._value == 1  # noqa: SLF001
+    out = await svc.spawn_fan(_crew_ctx(crew, []), _TWO)
+    assert out.startswith("Sub-agent results")
+    assert crew.helpers == {}
+
+
+async def test_gufo_runs_the_crew_beside_jerv(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _FakeLoop)
+    svc = SpawnService(
+        router=_FakeRouter("local", "gufo"),  # type: ignore[arg-type]
+        registry=object(),  # type: ignore[arg-type]
+        sessions=_FakeSessions(),  # type: ignore[arg-type]
+        runlog=_FakeRunLog(),  # type: ignore[arg-type]
+    )
+    crew = HelperCrew()
+    out = await svc.spawn_fan(_crew_ctx(crew, []), _TWO)
+    assert "Started 2 helpers" in out
     await crew.collect()
+
+
+async def test_a_helper_that_fails_around_its_run_degrades(
+    service: SpawnService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _broken(*_a: Any, **_k: Any) -> Any:
+        raise RuntimeError("router down")
+
+    monkeypatch.setattr(service, "_run_child", _broken)
+    crew = HelperCrew(call_id="spawn-1")
+    captured: list = []
+    ctx = _crew_ctx(crew, captured)
+    await service.spawn_fan(ctx, _TWO)
+    out = await service.wait_helpers(ctx, {})
+    assert "[FAILED]" in out and "router down" in out
+    assert any(isinstance(e, SubagentDoneEvent) and not e.ok for e in captured)
+
+
+async def test_collect_skips_a_helper_that_raised() -> None:
+    async def _boom() -> str:
+        raise RuntimeError("x")
+
+    crew = HelperCrew()
+    crew.start("bad", "Bad", _boom())
+    crew.start("ok", "Ok", _value("r"))
+    assert await crew.collect() == [("ok", "r")]
+
+
+def test_only_jerv_holds_the_helper_tools() -> None:
+    from jbrain.agent.agents import AGENTS
+    from jbrain.agent.toolregistry import NEVER_DEFAULT
+
+    assert {"spawn_subagent", "wait_subagents"} <= NEVER_DEFAULT
+    holders = {name for name, a in AGENTS.items() if a.tools and "wait_subagents" in a.tools}
+    assert holders == {"jerv"}
 
 
 # --- the loop: crew lifecycle, the join, live events ---------------------------------
@@ -265,17 +315,54 @@ async def test_a_root_chat_turn_gets_a_crew_and_others_do_not() -> None:
         LlmTurn("", (ToolCall("c1", "fan", {}),), "tool_use", LlmUsage(1, 1)),
         LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
     ]
-    for tree in (TreeState(), None):
+    cases: list[dict[str, Any]] = [
+        {"tree": TreeState()},
+        {"tree": None},
+        {"tree": TreeState(), "depth": 1},
+        {"tree": TreeState(), "buffer_retry": True},
+    ]
+    for kw in cases:
         router, _ = stream_router_with(list(turns))
         loop = AgentLoop(router, registry_with(make_tool("fan", _fan_tool(seen=seen))))
         _ = [
             e
             async for e in loop.run_stream(
-                session=OWNER, scopes=(), conversation=[UserMessage(text="go")], tree=tree
+                session=OWNER, scopes=(), conversation=[UserMessage(text="go")], **kw
             )
         ]
     assert isinstance(seen[0], HelperCrew)
-    assert seen[1] is None
+    assert seen[1:] == [None, None, None]
+
+
+async def test_stop_while_the_answer_waits_on_helpers_cancels_them() -> None:
+    gate = asyncio.Event()
+    seen: list = []
+    turns = [
+        LlmTurn("", (ToolCall("c1", "fan", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("Partial.", (), "end_turn", LlmUsage(1, 1)),
+        LlmTurn("never", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, fake = stream_router_with(turns)
+    loop = AgentLoop(router, registry_with(make_tool("fan", _fan_tool(gate=gate, seen=seen))))
+
+    async def _drive() -> None:
+        async for _e in loop.run_stream(
+            session=OWNER, scopes=(), conversation=[UserMessage(text="go")], tree=TreeState()
+        ):
+            pass
+
+    task = asyncio.ensure_future(_drive())
+    for _ in range(50):
+        await asyncio.sleep(0)
+        if len(fake.stream_calls) >= 2:
+            break
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    crew = seen[0]
+    assert crew.helpers["h1"].task.cancelled()
+    assert len(fake.stream_calls) == 2
 
 
 async def test_an_answer_with_unread_helpers_waits_for_them_and_writes_again() -> None:
@@ -286,18 +373,31 @@ async def test_an_answer_with_unread_helpers_waits_for_them_and_writes_again() -
     ]
     router, fake = stream_router_with(turns)
     loop = AgentLoop(router, registry_with(make_tool("fan", _fan_tool())))
+    rounds: list = []
     events = [
         e
         async for e in loop.run_stream(
-            session=OWNER, scopes=(), conversation=[UserMessage(text="go")], tree=TreeState()
+            session=OWNER,
+            scopes=(),
+            conversation=[UserMessage(text="go")],
+            tree=TreeState(),
+            on_round=rounds.append,
         )
     ]
     done = [e for e in events if isinstance(e, SubagentDoneEvent)]
     assert done and done[0].tool_call_id == "c1"
     assert [e for e in events if isinstance(e, DoneEvent)][-1].stop_reason == "end_turn"
     assert len(fake.stream_calls) == 3
-    last_prompt = str(fake.stream_calls[2]["messages"])
-    assert "HELPER FINDINGS" in last_prompt and "Partial answer." in last_prompt
+    sent = fake.stream_calls[2]["messages"]
+    # The findings come back as a tool result, never in the owner's voice.
+    assert not any(isinstance(m, UserMessage) and "HELPER FINDINGS" in m.text for m in sent)
+    results = [m for m in sent if isinstance(m, ToolResultMessage)]
+    assert any("HELPER FINDINGS" in r.content for m in results for r in m.results)
+    assert "Partial answer." in str(sent)
+    # The wait is a recorded round, so a reopened chat replays the whole answer.
+    assert [r.calls[0].name for r in rounds if r.calls][-1] == "wait_subagents"
+    assert any(r.text == "Partial answer." for r in rounds)
+    assert any(e.type == "tool_call" and e.name == "wait_subagents" for e in events)
 
 
 async def test_helpers_already_read_do_not_hold_the_answer() -> None:

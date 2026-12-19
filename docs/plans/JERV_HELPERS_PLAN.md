@@ -45,7 +45,8 @@ reads real helper sizes and brings a lower cap to the owner only if the pool is 
 |---|---|
 | Streams | jerv plus three helpers (`tree.MAX_PARALLEL` 3, one semaphore across every fan of the turn); twelve helpers a turn (`MAX_TOTAL_AGENTS_PER_TREE`). |
 | Lifetime | One turn. The turn cannot end with a helper unread, and Stop or any other end cancels every helper. Anything longer is a plan. |
-| Where parallel | Gufo and cloud routes. Other local engines run the crew one at a time. |
+| Where parallel | Gufo and cloud routes. On any other local engine a helper beside jerv would be a second stream the engine cannot batch, so there `spawn_subagent` blocks as it always did. |
+| Plan steps | A plan continuation hop is a streaming root turn too, so it gets a crew; its helpers end with the hop, under the same caps. |
 | What helpers hold | Unchanged: web-only `research` leaves, no memory, no location, no domain data, the parent⊆child clamp and the shared tree budget. |
 | When jerv uses them | Three or more independent parts, or when the owner asks for helpers. Never for one or two lookups. |
 
@@ -67,15 +68,21 @@ reads real helper sizes and brings a lower cap to the owner only if the pool is 
 - **Live events while jerv writes.** A model round started while helpers run merges the turn's
   live queue into its stream (`loop._with_live`), so helper rows move as jerv writes, not only
   when jerv next calls a tool.
-- **The join.** A round that answers with helpers unread waits for them, appends the round and
-  a data-framed note with their summaries, and runs one more round. It is a safety net: the
-  prompt (`agent-jerv-v99`) has jerv call `wait_subagents` before answering. The joined round is
-  not a recorded round, so a reopened chat replays the answer, not the note.
+- **The join.** A round that answers with helpers unread becomes a `wait_subagents` call the
+  loop makes for it: the summaries arrive as a tool result (data, never the owner's voice,
+  framed exactly as the tool frames them, failures tagged), the round is recorded like any tool
+  round so a reopened chat replays the whole answer, and jerv gets one more round. It needs a
+  step and budget left, and it is a safety net: the prompt (`agent-jerv-v99`) has jerv call
+  `wait_subagents` before answering.
+- **Closing.** `run_stream` closes any merged model stream, then the crew, in its `finally`;
+  `/chat` and the task runner hold the stream in `aclosing`, so a consumer error ends the
+  helpers at once rather than when the generator is collected. A helper that fails outside its
+  own run degrades to a failed summary instead of failing the wait.
 
 ## 5. Waves
 
 **H1 — the backend (built 2026-12-19).** The crew, non-blocking `spawn_subagent` v8,
-`wait_subagents` v1, the live merge, the join, Gufo-only local parallelism, `agent-jerv-v99`.
+`wait_subagents` v1, the live merge, the join, Gufo-only helpers beside jerv, `agent-jerv-v99`.
 The PWA's existing fan accordion already shows each helper row from the `subagent_*` events.
 
 **H2 — the PWA crew.** The chosen mock: three compact lanes above jerv's own stream while
@@ -93,5 +100,7 @@ itself, never redoes a helper's part, and calls `wait_subagents` before answerin
 Nothing a helper can reach changes: the persona allowlist, the parent⊆child clamp, depth 1, the
 tree's agent and token caps, `no_memory` and no location all hold, and summaries are still data.
 New is lifetime: a helper now runs while jerv runs other tools, so the crew is closed in the
-turn's `finally`, and each child still settles its own run row on cancel. The review for H1
+turn's `finally`, and each child still settles its own run row on cancel. The root's own calls
+now draw on the tree budget while helpers do, so up to four calls can be in flight when the
+pool is crossed (the old bound was four children); the total stays bounded. The review for H1
 includes the security-only agent (`reference/PROCESS.md` "Review").

@@ -91,7 +91,8 @@ class TreeState:
 
     **Concurrency note (the reserve is best-effort, the total is hard).** Loops charge
     after each model call and check exhaustion after charging, so a fan running up to
-    `max_parallel` children can have that many calls already in flight when the
+    `max_parallel` children (plus the root itself, when the helpers run beside it in a chat
+    turn) can have that many calls already in flight when the
     children's pool is crossed — `spent` overshoots `tree_budget - root_reserve` by at
     most that bounded batch, eroding (not breaching) the reserve. What is HARD: total
     tree spend is bounded (each loop stops at the first post-call check past its

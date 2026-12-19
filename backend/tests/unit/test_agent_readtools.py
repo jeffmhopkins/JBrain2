@@ -1772,7 +1772,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "spawn_subagent.tool": (
             "spawn_subagent",
             8,
-            "cb6c5f7afc0ddd840e8a86865b355be6f8703d2fc08f4e54a918d5eb403427b7",
+            "41b3834dca4c8dd4d1aec5bfbb3d675e9411ea2b8be7610e46a0a03b14b101c6",
         ),
         "wait_subagents.tool": (
             "wait_subagents",

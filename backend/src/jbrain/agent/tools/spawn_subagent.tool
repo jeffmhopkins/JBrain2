@@ -42,7 +42,9 @@ params:
         required: [persona, brief, label]
     max_parallel:
       type: integer
-      description: How many children may run at once (default 3, capped at 3).
+      description: >-
+        How many children may run at once when the fan blocks (default 3, capped at 3).
+        Ignored in a chat, where every helper of the turn shares one cap of 3.
   required: [tasks]
 examples:
   - tasks:

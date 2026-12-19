@@ -2097,7 +2097,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             #     (which either streams or times out itself) can never false-trip it.
             _loop_time = asyncio.get_running_loop().time
             async with asyncio.timeout(_MAX_TURN_WALL_CLOCK_S):
-                async with asyncio.timeout(_TURN_IDLE_S) as _idle:
+                # Closed explicitly, so a consumer error still ends the turn's helpers at once.
+                async with asyncio.timeout(_TURN_IDLE_S) as _idle, contextlib.aclosing(stream):
                     async for event in stream:
                         # A frame can land in the same tick the watchdog fires; rescheduling an
                         # expiring timeout raises RuntimeError and threw away a whole turn.

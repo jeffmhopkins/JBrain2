@@ -48,6 +48,7 @@ against `AGENT_NAMES` before it is honoured.
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from jbrain.agent.crew import WAIT_TOOL
 from jbrain.llm.promptfile import load_prompt
 
 _PROMPTS = Path(__file__).parent / "prompts"
@@ -87,8 +88,7 @@ MATH_TOOLS = frozenset({CALCULATE_TOOL, RUN_PYTHON_TOOL})
 # children) and is in the registry's NEVER_DEFAULT set, so curator's `tools=None`
 # wildcard can never absorb it (review B3).
 SPAWN_TOOL = "spawn_subagent"
-# Its reader: collects the helpers a streaming chat turn's spawn left running.
-WAIT_TOOL = "wait_subagents"
+# Its reader, `crew.WAIT_TOOL`: collects the helpers a streaming chat turn's spawn left running.
 
 # The question tool, named here because four personas grant it and one must NEVER: see
 # NON_OWNER_PERSONAS below and `agents.py`'s own argument for keeping it out of the

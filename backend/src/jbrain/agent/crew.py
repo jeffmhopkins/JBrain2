@@ -10,10 +10,15 @@ just within one. It imports nothing from the loop or the spawn service (both use
 """
 
 import asyncio
-import contextlib
-from collections.abc import Awaitable, Collection
+from collections.abc import AsyncGenerator, Awaitable, Callable, Collection
 from dataclasses import dataclass, field
 from typing import Any
+
+WAIT_TOOL = "wait_subagents"
+
+
+def _plain(results: list[Any]) -> str:
+    return "Helper results:\n\n" + "\n\n".join(str(r) for r in results)
 
 
 @dataclass
@@ -33,6 +38,11 @@ class HelperCrew:
     # The call the loop is dispatching. A helper keeps emitting after its spawn call returned,
     # so it stamps its events with the spawn call's id rather than whichever call is running.
     call_id: str = ""
+    # How the spawn service words results for the model, so the loop's own wait (an answer
+    # written with helpers unread) frames them exactly as `wait_subagents` does.
+    describe: Callable[[list[Any]], str] = _plain
+    # Model rounds merged with the helpers' events, closed when the turn ends mid-round.
+    streams: list[AsyncGenerator[Any, None]] = field(default_factory=list)
 
     def start(self, child_id: str, label: str, work: Awaitable[Any]) -> None:
         self.helpers[child_id] = _Helper(label, asyncio.ensure_future(work))
@@ -67,7 +77,7 @@ class HelperCrew:
         out: list[tuple[str, Any]] = []
         for cid in wanted:
             h = self.helpers[cid]
-            if h.task.done() and not h.task.cancelled():
+            if h.task.done() and not h.task.cancelled() and h.task.exception() is None:
                 h.collected = True
                 out.append((cid, h.task.result()))
         return out
@@ -77,6 +87,6 @@ class HelperCrew:
         pending = [h.task for h in self.helpers.values() if not h.task.done()]
         for t in pending:
             t.cancel()
-        for t in pending:
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await t
+        # gather, not a suppressed await per task: a cancel aimed at the turn itself while it
+        # closes must still reach the turn.
+        await asyncio.gather(*pending, return_exceptions=True)
