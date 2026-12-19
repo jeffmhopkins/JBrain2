@@ -708,7 +708,9 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
     (`ToolContext.agent_tools`), not the persona name — curator and jerv hold no graph
     write and see exactly what they saw before.
 - **`jerv`** — a sandboxed general-purpose web chatbot: the internet tools
-  (`web_search`, `news`, `science_search`, `web_fetch`), the dataless `current_time` and `wait`, `reminder`, and
+  (`web_search`, `news`, `science_search`, `web_fetch`), the dataless `current_time` and `wait`, `reminder` (its pending reminders also
+  show in a strip pinned under the chat's title, where the owner can push one 5 minutes later,
+  which pings the phone again, or cancel it: DESIGN.md "Chat reminders strip"), and
   the owner-approved `current_location`, and **no knowledge-base tools** — it runs with empty read
   scopes and writes no episodic memory, so it calls no knowledge
   tool and reads no note, entity, list, or appointment. Every turn is also given the

@@ -40,7 +40,8 @@ export function countdown(iso: string, now: number): string {
     const m = min % 60;
     return m ? `${h} h ${m} min` : `${h} h`;
   }
-  return `${Math.round(min / (24 * 60))} days`;
+  const days = Math.round(min / (24 * 60));
+  return days === 1 ? "1 day" : `${days} days`;
 }
 
 /** How far along a reminder is, 0 to 1, from when it was set to when it goes off. */
@@ -56,7 +57,7 @@ export function ReminderStrip({ sessionId, refreshKey }: Props): ReactNode {
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   // The host keys the strip on its chat, so a reply landing after it unmounts is dropped.
   const live = useRef(true);
   useEffect(() => {
@@ -69,7 +70,10 @@ export function ReminderStrip({ sessionId, refreshKey }: Props): ReactNode {
   const load = useCallback(async () => {
     try {
       const got = await api.listReminders(sessionId);
-      if (live.current) setItems(got);
+      if (live.current) {
+        setNow(Date.now());
+        setItems(got);
+      }
     } catch {
       // A failed read keeps what the strip showed; the next turn or tick reads again.
     }
@@ -97,23 +101,26 @@ export function ReminderStrip({ sessionId, refreshKey }: Props): ReactNode {
 
   const soonest = items[0];
   const soonestAt = soonest ? Date.parse(soonest.fire_at) : null;
+  // Flips when the soonest comes due while the strip is open, so the poll below starts then too.
+  const soonestDue = soonestAt !== null && now >= soonestAt;
   useEffect(() => {
     if (soonestAt === null) return;
-    const wait = Math.max(soonestAt - Date.now(), 0) + AFTER_DUE_MS;
-    const id =
-      soonestAt <= Date.now()
-        ? window.setInterval(() => void load(), DUE_POLL_MS)
-        : window.setTimeout(() => void load(), Math.min(wait, 2 ** 31 - 1));
+    // Once due: a first read soon after (the server stamps it within a tick), then a steady poll.
+    const first = window.setTimeout(
+      () => void load(),
+      soonestDue ? AFTER_DUE_MS : Math.min(soonestAt - Date.now() + AFTER_DUE_MS, 2 ** 31 - 1),
+    );
+    const poll = soonestDue ? window.setInterval(() => void load(), DUE_POLL_MS) : undefined;
     return () => {
-      window.clearTimeout(id);
-      window.clearInterval(id);
+      window.clearTimeout(first);
+      window.clearInterval(poll);
     };
-  }, [soonestAt, load]);
+  }, [soonestAt, soonestDue, load]);
 
   if (!soonest) return null;
 
   const act = async (r: ChatReminder, kind: "snooze" | "cancel") => {
-    setBusy(r.id);
+    setBusy((b) => new Set(b).add(r.id));
     setError(null);
     try {
       if (kind === "snooze") await api.snoozeReminder(sessionId, r.id, 5);
@@ -123,7 +130,11 @@ export function ReminderStrip({ sessionId, refreshKey }: Props): ReactNode {
         kind === "snooze" ? "Couldn't move that reminder." : "Couldn't cancel that reminder.",
       );
     } finally {
-      setBusy(null);
+      setBusy((b) => {
+        const next = new Set(b);
+        next.delete(r.id);
+        return next;
+      });
       await load();
     }
   };
@@ -176,7 +187,7 @@ export function ReminderStrip({ sessionId, refreshKey }: Props): ReactNode {
               <button
                 type="button"
                 className="rem-snooze"
-                disabled={busy === r.id}
+                disabled={busy.has(r.id)}
                 onClick={() => void act(r, "snooze")}
                 aria-label={`Snooze ${r.message} five minutes`}
               >
@@ -185,7 +196,7 @@ export function ReminderStrip({ sessionId, refreshKey }: Props): ReactNode {
               <button
                 type="button"
                 className="rem-cancel"
-                disabled={busy === r.id}
+                disabled={busy.has(r.id)}
                 onClick={() => void act(r, "cancel")}
                 aria-label={`Cancel ${r.message}`}
               >

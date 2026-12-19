@@ -195,3 +195,21 @@ async def test_snooze_moves_a_pending_reminder_and_rearms_its_ping(
 
     assert await repo.cancel(health, session_id, due.id)
     assert await repo.snooze(health, session_id, due.id, minutes=5, now=NOW) is None
+
+
+async def test_one_chats_reminder_cannot_be_moved_or_canceled_through_another(
+    repo: ReminderRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    mine = await _session(sessions, owner, ("general",))
+    other = await _session(sessions, owner, ("general",))
+    general = read_context(pid, ("general",))
+    made = await repo.create(
+        general, mine, domain_code="general", message="m", fire_at=NOW + timedelta(hours=1)
+    )
+    assert await repo.snooze(general, other, made.id, minutes=5, now=NOW) is None
+    assert not await repo.cancel(general, other, made.id)
+    assert [r.fire_at for r in await repo.pending(general, mine)] == [made.fire_at]

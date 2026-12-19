@@ -294,6 +294,22 @@ async def test_an_unheard_reminder_says_so_in_its_turn() -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_snoozed_reminder_a_phone_then_hears_is_not_called_unheard() -> None:
+    repo = Repo([_reminder()])
+    runner, bus, executor, _, _ = _runner(repo)
+    bus.subscriber_count = 0
+    repo.lose_claim = True
+    await runner.tick(now=NOW)
+    # The owner snoozed it from the strip: it is announced again, and a phone listens now.
+    repo.notified.clear()
+    bus.subscriber_count = 1
+    repo.lose_claim = False
+    await runner.tick(now=NOW)
+    await asyncio.gather(*runner._turns)
+    assert "lead with it" not in executor.calls[0]["conversation"][-1].text
+
+
+@pytest.mark.asyncio
 async def test_a_turn_that_could_not_start_is_handed_back() -> None:
     class BrokenLog(RunLog):
         async def start(self, ctx, *, session_id, prompt_version):

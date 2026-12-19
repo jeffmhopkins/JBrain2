@@ -34,6 +34,7 @@ describe("the reminder strip", () => {
     expect(countdown(at(2 * 3600), NOW)).toBe("2 h");
     expect(countdown(at(2 * 3600 + 5 * 60), NOW)).toBe("2 h 5 min");
     expect(countdown(at(3 * 86400), NOW)).toBe("3 days");
+    expect(countdown(at(30 * 3600), NOW)).toBe("1 day");
   });
 
   it("measures how far along a reminder is from when it was set", () => {
@@ -102,5 +103,11 @@ describe("the reminder strip", () => {
     });
     expect(list.mock.calls.length).toBeGreaterThan(before + 1);
     expect(screen.getByText("Going off")).toBeInTheDocument();
+    // Still due and its turn not started: the strip keeps asking until it lets go.
+    const due = list.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000);
+    });
+    expect(list.mock.calls.length).toBeGreaterThanOrEqual(due + 2);
   });
 });

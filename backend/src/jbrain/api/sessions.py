@@ -375,7 +375,7 @@ class ReminderOut(BaseModel):
     id: str
     message: str
     fire_at: datetime
-    # When it was set (or last snoozed from), so the strip's bar can show how far along it is.
+    # When it was set, so the strip's bar can show how far along it is.
     created_at: datetime | None
     # The phone has pinged and jerv's turn waits for the chat to be free.
     notified: bool
