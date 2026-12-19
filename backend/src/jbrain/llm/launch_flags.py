@@ -259,7 +259,8 @@ class LaunchFlagError(ValueError):
 #   --speculative       mtp (the model's own head) or off (Gufo's word: it refuses `none`);
 #                       DFlash2 needs its drafter file (G5). Gufo ignores --draft-tokens.
 #   --mtp-draft-max     the MTP chain's ceiling, 1-7 (our patch 0007; default 7). The length
-#                       controller still picks each chain within it; a lower one uses fewer logit rows.
+#                       controller still picks each chain within it; a lower one uses
+#                       fewer logit rows.
 #   --mtp-gate, --mtp-alone-gate, --mtp-sampled-gate, --mtp-batch-drop
 #                       0007's confidence gates, each a probability: a chain ends after its
 #                       first draft below its gate (defaults 0.85 / 0.75 / 0.95 / 0.6)
