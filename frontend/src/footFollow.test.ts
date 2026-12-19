@@ -1,0 +1,87 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { FootFollower, followTarget } from "./footFollow";
+
+let frames: FrameRequestCallback[] = [];
+let clock = 0;
+function step(ms = 16) {
+  clock += ms;
+  const due = frames;
+  frames = [];
+  for (const f of due) f(clock);
+}
+
+/** A box jsdom can't lay out: its heights are stood in, and its scrollTop is clamped. */
+function box(height: number, client = 300): HTMLElement {
+  const el = document.createElement("div");
+  let top = 0;
+  Object.defineProperty(el, "scrollHeight", { get: () => height, configurable: true });
+  Object.defineProperty(el, "clientHeight", { value: client, configurable: true });
+  Object.defineProperty(el, "scrollTop", {
+    get: () => top,
+    set: (v: number) => {
+      top = Math.max(0, Math.min(v, height - client));
+    },
+    configurable: true,
+  });
+  return el;
+}
+
+beforeEach(() => {
+  frames = [];
+  clock = 0;
+  vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => {
+    frames.push(f);
+    return frames.length;
+  });
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("following by the pixel", () => {
+  it("rises with how far the newest line is written, so a wrap adds nothing", () => {
+    const lh = 24;
+    // A full line just before the wrap and an empty one just after land on the same spot.
+    expect(followTarget(1000, 1, lh)).toBe(1000);
+    expect(followTarget(1000 + lh, 0, lh)).toBe(1000);
+    expect(followTarget(1000, 0.5, lh)).toBe(988);
+    expect(followTarget(10, 0, lh)).toBe(0);
+  });
+
+  it("lands on the foot at once when nothing is streaming", () => {
+    const el = box(1000);
+    new FootFollower(el, () => null).request();
+    expect(el.scrollTop).toBe(700);
+    expect(frames).toHaveLength(0);
+  });
+
+  it("eases toward streaming text over frames instead of jumping, and stops on arrival", () => {
+    const el = box(1000);
+    const text = document.createElement("p");
+    el.append(text);
+    const seen: number[] = [];
+    const f = new FootFollower(
+      el,
+      () => text,
+      (top) => seen.push(top),
+    );
+    f.request();
+    step();
+    // Moved, but nowhere near a whole jump in one frame.
+    expect(el.scrollTop).toBeGreaterThan(0);
+    expect(el.scrollTop).toBeLessThan(700);
+    for (let i = 0; i < 200 && frames.length; i++) step();
+    expect(frames).toHaveLength(0);
+    // jsdom lays nothing out, so the line reads full: the target is the foot.
+    expect(el.scrollTop).toBe(700);
+    expect(seen[seen.length - 1]).toBe(700);
+  });
+
+  it("jumps when motion is reduced", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const el = box(1000);
+    const text = document.createElement("p");
+    new FootFollower(el, () => text).request();
+    expect(el.scrollTop).toBe(700);
+  });
+});

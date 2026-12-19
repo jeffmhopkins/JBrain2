@@ -21,6 +21,7 @@ import {
 } from "react";
 import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/client";
 import { FileIcon, ImageIcon } from "../components/icons";
+import { FootFollower, useFootFollow } from "../footFollow";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
 import { useStreamFade } from "../streamFade";
@@ -231,11 +232,10 @@ interface Props {
   modelLoad?: ModelLoad | null | undefined;
 }
 
-// Our own snap is the baseline the next scroll is measured from, so a reader's move up
-// reads as one even when the browser coalesced the snap's own scroll event away.
-function snapToFoot(el: HTMLElement, lastTop: { current: number }): void {
-  el.scrollTop = el.scrollHeight;
-  lastTop.current = el.scrollTop;
+// The answer streaming at the chat's end, which the chat follows by the pixel (footFollow.ts).
+function liveAnswer(el: HTMLElement): HTMLElement | null {
+  const live = el.querySelectorAll<HTMLElement>(".md[data-stream-live]");
+  return live[live.length - 1] ?? null;
 }
 
 /** The transcript itself — the scrolling column of turns plus the live status line
@@ -267,6 +267,24 @@ export function AgentTranscript({
   // sub-pixel rounding and the programmatic snap below (which lands ~0 here).
   const stickRef = useRef(true);
   const lastTopRef = useRef(0);
+  // Our own scroll is the baseline the next one is measured from, so a reader's move up reads
+  // as one even when the browser coalesced the follow's own scroll event away.
+  const follower = useRef<FootFollower | null>(null);
+  const followFoot = useCallback((el: HTMLElement, now = false) => {
+    if (follower.current?.box !== el) {
+      follower.current?.cancel();
+      follower.current = new FootFollower(
+        el,
+        () => liveAnswer(el),
+        (top) => {
+          lastTopRef.current = top;
+        },
+      );
+    }
+    if (now) follower.current.snap();
+    else follower.current.request();
+  }, []);
+  const followedSession = useRef<string | undefined>(undefined);
   function onChatScroll(): void {
     const el = chatRef.current;
     if (!el) return;
@@ -298,7 +316,11 @@ export function AgentTranscript({
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run per transcript change; the effect reads the DOM.
   useLayoutEffect(() => {
     const el = chatRef.current;
-    if (el && stickRef.current) snapToFoot(el, lastTopRef);
+    if (!el || !stickRef.current) return;
+    // A chat just opened lands on its newest turn at once; a growing one is followed.
+    const opened = followedSession.current !== fb.active?.id;
+    followedSession.current = fb.active?.id;
+    followFoot(el, opened);
   }, [fb.messages]);
 
   // The status line below the chat (AgentStatusLine) appears, swaps, and hides on
@@ -323,45 +345,42 @@ export function AgentTranscript({
   // whole left the view behind while its reveal ran on (owner, 2026-12-13). Any change
   // inside the box re-snaps, once per frame, while the reader is at the foot.
   const chatMutations = useRef<MutationObserver | null>(null);
-  const attachChat = useCallback((el: HTMLElement | null) => {
-    chatRef.current = el;
-    chatResizeRo.current?.disconnect();
-    chatResizeRo.current = null;
-    chatMutations.current?.disconnect();
-    chatMutations.current = null;
-    // Each turn is observed too, not just the box: a Thought or Worked body opens by
-    // transitioning its height, an image swaps its placeholder for the picture, and a
-    // retried render re-lays its card. None of that is a DOM mutation past the first
-    // frame, so the view stopped short of the trace's foot (owner, 2026-12-15).
-    let ro: ResizeObserver | null = null;
-    if (el && typeof ResizeObserver !== "undefined") {
-      ro = new ResizeObserver(() => {
-        if (stickRef.current) snapToFoot(el, lastTopRef);
-      });
-      ro.observe(el);
-      for (const child of el.children) ro.observe(child);
-      chatResizeRo.current = ro;
-    }
-    if (el && typeof MutationObserver !== "undefined") {
-      let queued = false;
-      const mo = new MutationObserver((records) => {
-        for (const r of records) {
-          if (r.target !== el) continue;
-          for (const n of r.addedNodes) if (n instanceof Element) ro?.observe(n);
-          // An observer holds what it watches: a swapped-out turn would stay in memory.
-          for (const n of r.removedNodes) if (n instanceof Element) ro?.unobserve(n);
-        }
-        if (queued || !stickRef.current) return;
-        queued = true;
-        requestAnimationFrame(() => {
-          queued = false;
-          if (stickRef.current) snapToFoot(el, lastTopRef);
+  const attachChat = useCallback(
+    (el: HTMLElement | null) => {
+      chatRef.current = el;
+      chatResizeRo.current?.disconnect();
+      chatResizeRo.current = null;
+      chatMutations.current?.disconnect();
+      chatMutations.current = null;
+      // Each turn is observed too, not just the box: a Thought or Worked body opens by
+      // transitioning its height, an image swaps its placeholder for the picture, and a
+      // retried render re-lays its card. None of that is a DOM mutation past the first
+      // frame, so the view stopped short of the trace's foot (owner, 2026-12-15).
+      let ro: ResizeObserver | null = null;
+      if (el && typeof ResizeObserver !== "undefined") {
+        ro = new ResizeObserver(() => {
+          if (stickRef.current) followFoot(el);
         });
-      });
-      mo.observe(el, { childList: true, subtree: true, characterData: true });
-      chatMutations.current = mo;
-    }
-  }, []);
+        ro.observe(el);
+        for (const child of el.children) ro.observe(child);
+        chatResizeRo.current = ro;
+      }
+      if (el && typeof MutationObserver !== "undefined") {
+        const mo = new MutationObserver((records) => {
+          for (const r of records) {
+            if (r.target !== el) continue;
+            for (const n of r.addedNodes) if (n instanceof Element) ro?.observe(n);
+            // An observer holds what it watches: a swapped-out turn would stay in memory.
+            for (const n of r.removedNodes) if (n instanceof Element) ro?.unobserve(n);
+          }
+          if (stickRef.current) followFoot(el);
+        });
+        mo.observe(el, { childList: true, subtree: true, characterData: true });
+        chatMutations.current = mo;
+      }
+    },
+    [followFoot],
+  );
 
   // Keep a text selection penned inside the single bubble it started in. On mobile
   // Chrome the long-press text toolbar's "Select all" expands the selection to the
@@ -1698,11 +1717,9 @@ function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
   // The kept tail's front is trimmed as it grows, so the fade counts the argument's characters,
   // as shown: escapes undone are fewer characters than the raw count.
   useStreamFade(tail, true, preview, { total: draft.typed - draft.tail.length + preview.length });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-pin on every new chunk (the effect reads the DOM, not `preview`).
-  useLayoutEffect(() => {
-    const el = tail.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [preview]);
+  // Eased to its newest line on every slice rather than snapped (footFollow.ts).
+  const noText = useRef<HTMLElement | null>(null);
+  useFootFollow(tail, noText, true, preview);
   return (
     <>
       <span className="fb-think-tool live">
@@ -1945,16 +1962,19 @@ function ActivityLine({
     if (added && streaming && !thinking && answerLength > 0) signal("tool");
   }, [tools.length]);
 
-  // Follow the newest line while it streams, so a long trace stays readable without
-  // the owner chasing the scrollbar (only while live and open). `reasoning` and the
-  // tool count are the intentional triggers — a new reasoning slice OR an interleaved
-  // tool re-runs the scroll-to-bottom, even though the body reads the ref's height.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reasoning, tool count and draft growth drive the re-scroll
-  useEffect(() => {
-    if ((thinking || drafting) && open === "think" && traceRef.current) {
-      traceRef.current.scrollTop = traceRef.current.scrollHeight;
-    }
-  }, [reasoning, tools.length, draft?.chars, thinking, drafting, open]);
+  // Follow the newest line while it streams, so a long trace stays readable without the owner
+  // chasing the scrollbar (only while live and open), by the pixel of the reasoning as it is
+  // written (footFollow.ts); a draft being written is eased to instead, its own window below.
+  // The reasoning, tool count and draft growth are the triggers.
+  const traceLive = useRef<HTMLElement | null>(null);
+  traceLive.current = drafting ? null : flowRef.current;
+  const followTrace = (thinking || drafting) && open === "think";
+  useFootFollow(
+    traceRef,
+    traceLive,
+    followTrace,
+    `${reasoning.length}:${tools.length}:${draft?.chars}`,
+  );
 
   // The Worked list is capped and scrolls like the trace, so a long run of calls never
   // pushes the answer off screen; while live it follows the newest step.
@@ -2069,7 +2089,11 @@ function ActivityLine({
           <div className="fb-act-inner">
             {hasReasoning && (
               <div className={`fb-act-view${open === "think" ? " show" : ""}`}>
-                <div className="fb-thinking-trace" ref={traceRef}>
+                <div
+                  className="fb-thinking-trace"
+                  ref={traceRef}
+                  data-stream-runway={followTrace && !drafting ? "" : undefined}
+                >
                   {/* Its own fade, apart from the draft's: the draft's text is trimmed. */}
                   <div className="fb-trace-flow" ref={flowRef}>
                     {thinkingTrace(reasoning, tools).map((it, i) =>

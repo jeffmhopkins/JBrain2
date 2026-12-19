@@ -1,6 +1,6 @@
 # GUI gate: following fast streaming text by the pixel
 
-> **Status:** Plan · **Last verified:** 2026-12-19 — Three mocks for how the chat view follows a streaming reply, so a wrapped line no longer jumps the view a whole line at a time (owner 2026-12-19: "at like 80+tok/s vertical line pushes is choppy... Maybe we need slower fade in and scroll by pixel vs by whole line?"). Awaiting the owner's pick.
+> **Status:** Plan · **Last verified:** 2026-12-19 — **Decided 2026-12-19: C, by the pixel** (`c-by-pixel.html`), with the fade at 400 ms, is the binding spec, built as `frontend/src/footFollow.ts` (DESIGN.md "Motion"); A and B are kept as the rivals. Three mocks for how the chat view follows a streaming reply, so a wrapped line no longer jumps the view a whole line at a time (owner 2026-12-19: "at like 80+tok/s vertical line pushes is choppy... Maybe we need slower fade in and scroll by pixel vs by whole line?").
 
 Today `AgentTranscript` snaps the conversation to its foot (`snapToFoot`, `scrollTop =
 scrollHeight`) on every delta, and the thinking trace and other live boxes do the same, so each
