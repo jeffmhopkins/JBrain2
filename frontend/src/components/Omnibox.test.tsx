@@ -327,16 +327,47 @@ describe("Omnibox", () => {
         contextUsage={{ used: 8192, base: 4096, window: 32768 }}
       />,
     );
-    // 8192 / 32768 = 25%; the bar fills to match and the label reads compactly.
+    // 8192 / 32768 = 25%; the bar fills to match and the label reads compactly, in binary k.
     const meter = screen.getByRole("button", {
       name: /Context used: 8192 of 32768 tokens \(25%\) — 4096 carried, 4096 this turn/,
     });
-    expect(meter).toHaveTextContent("8.2k/33k · 25%");
+    expect(meter).toHaveTextContent("8k/32k · 25%");
     // No chat to read: a plain readout that promises no sheet.
     expect(meter).not.toHaveAttribute("aria-haspopup");
     // Two-tone: the peak reaches 25%, the solid carried floor (4096) to 13%.
     expect(meter.querySelector(".ctx-fill-peak")).toHaveStyle({ width: "25%" });
     expect(meter.querySelector(".ctx-fill-base")).toHaveStyle({ width: "13%" });
+  });
+
+  it("reads a power-of-two window in binary k, as the Context sheet does", () => {
+    render(
+      <Omnibox
+        seg={{ row: "main", mode: "fullbrain" }}
+        onSegChange={vi.fn()}
+        onSend={vi.fn()}
+        onConversation={vi.fn()}
+        onOpenLauncher={vi.fn()}
+        contextUsage={{ used: 112_000, base: 112_000, window: 1_048_576 }}
+      />,
+    );
+    // 112,000 is 109k in the sheet's binary k; decimal read it as 112k beside the sheet's 109k.
+    expect(screen.getByRole("button", { name: /Context used/ })).toHaveTextContent("109k/1M · 11%");
+  });
+
+  it("keeps a cloud window in decimal k, though it is a multiple of 1024", () => {
+    render(
+      <Omnibox
+        seg={{ row: "main", mode: "fullbrain" }}
+        onSegChange={vi.fn()}
+        onSend={vi.fn()}
+        onConversation={vi.fn()}
+        onOpenLauncher={vi.fn()}
+        contextUsage={{ used: 64_000, base: 64_000, window: 128_000 }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /Context used/ })).toHaveTextContent(
+      "64k/128k · 50%",
+    );
   });
 
   it("opens the Context sheet when the meter is tapped", async () => {

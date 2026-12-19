@@ -77,6 +77,9 @@ class ContextPoolOut(BaseModel):
     idle_timeout_s: float | None = None
     # The server's wall clock when read: `last_used` is on it, and the phone's may drift.
     now: float = 0.0
+    # False on an engine whose sessions float (Gufo): no slot is placed for a chat, so none
+    # reads as this chat's, none is kept warm and none is released on idle.
+    pins_slots: bool = True
 
 
 class ContextModelOut(BaseModel):
@@ -279,6 +282,7 @@ async def pool_view(
         slots=rows,
         idle_timeout_s=None if store is None else store.idle_timeout_s,
         now=time.time(),
+        pins_slots=local_catalog.pins_slots(served_model),
     )
 
 

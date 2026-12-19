@@ -20,7 +20,7 @@ import type { ContextUsage } from "../agent/useFullBrain";
 import { api } from "../api/client";
 import { MODES, type Mode, ROWS, type SegState, tapSegment } from "../notes/modes";
 import type { SendInput } from "../notes/useNotes";
-import { ContextSheet } from "./ContextSheet";
+import { ContextSheet, fmtCells } from "./ContextSheet";
 import {
   BotIcon,
   ClipIcon,
@@ -674,6 +674,11 @@ function ContextMeter({
   }, [open, loadLevels]);
   const level = fillLevel(usage.used, usage.window, override);
   const transient = Math.max(usage.used - usage.base, 0);
+  // A local window is a power of two, and the Context sheet (its levels too) reads it in binary
+  // k: in decimal the meter said 112k where the sheet said 109k for the same prompt. A cloud
+  // window (128,000, a multiple of 1024 too) keeps decimal.
+  const w = usage.window;
+  const fmt = w >= 1024 && (w & (w - 1)) === 0 ? fmtCells : fmtTokens;
   return (
     <button
       type="button"
@@ -691,7 +696,7 @@ function ContextMeter({
         <span className="ctx-fill ctx-fill-base" style={{ width: `${basePct}%` }} />
       </span>
       <span className="ctx-text">
-        {fmtTokens(usage.used)}/{fmtTokens(usage.window)} · {pct}%
+        {fmt(usage.used)}/{fmt(usage.window)} · {pct}%
       </span>
     </button>
   );

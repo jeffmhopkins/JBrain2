@@ -7,6 +7,7 @@ import pytest
 from jbrain.agent import context_view, slot_usage
 from jbrain.agent.contracts import SubagentUsageEvent, UsageEvent
 from jbrain.agent.session import AgentSessionInfo
+from jbrain.llm import engine as engines
 from jbrain.llm import kv_conversation, local_catalog
 from jbrain.llm.slot_roles import QWEN4_POOL
 
@@ -181,6 +182,17 @@ async def test_pool_view_counts_a_claimed_or_tended_conversation_as_busy() -> No
 async def test_pool_view_without_a_store_has_no_timeout() -> None:
     out = await context_view.pool_view("sess-1", SERVED, QWEN4_POOL, _slots({}), None)
     assert out.idle_timeout_s is None and all(r.title is None for r in out.slots)
+    assert out.pins_slots
+
+
+async def test_pool_view_says_when_the_engine_places_no_slot_for_a_chat() -> None:
+    # Gufo's sessions float: the sheet must not read its empty slot map as "0 of this chat".
+    gufo = local_catalog.engine_models(engines.GUFO)[0]
+    assert gufo.kv_pool is not None
+    out = await context_view.pool_view(
+        "sess-1", gufo.served_model, gufo.kv_pool, _slots({0: 4096}), None
+    )
+    assert not out.pins_slots
 
 
 def _info(sid: str, title: str, turns: int) -> AgentSessionInfo:
