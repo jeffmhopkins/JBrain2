@@ -106,7 +106,9 @@ class HelperStats:
         self.last_tool, self.last_arg = name, arg
 
     def line(self) -> str:
-        last = f"; last {self.last_tool} {self.last_arg}".rstrip() if self.last_tool else ""
+        # Its query or url is page-derived: one line, short.
+        arg = clip(self.last_arg, 120)
+        last = f"; last {self.last_tool} {arg}".rstrip() if self.last_tool else ""
         return (
             f"{self.alive_s():.0f}s alive, {self.steps} steps, {self.tool_calls} tool calls, "
             f"{self.reasoning_chars} chars thought, {self.answer_chars} chars answered, "
@@ -239,7 +241,7 @@ class HelperCrew:
             h = self.helpers.get(cid)
             if h is None or h.task.done():
                 continue
-            ask = f'; waiting on your answer to: "{h.open_question}"' if h.open_question else ""
+            ask = f"; waiting on your answer to: {h.open_question}" if h.open_question else ""
             lines.append(f"- {cid} ({h.label}): running, {h.stats.line()}{ask}")
         return "\n".join(lines)
 
@@ -288,6 +290,8 @@ class HelperCrew:
         out, h.inbox = h.inbox, []
         fresh = [(w, t) for w, t in self.board[h.board_seen :] if w != h.label]
         h.board_seen = len(self.board)
+        if len(fresh) > BOARD_PER_STEP:
+            out.append(f"({len(fresh) - BOARD_PER_STEP} earlier crew findings left out.)")
         out.extend(
             f"Crew board, from {who} (quoted): {what}" for who, what in fresh[-BOARD_PER_STEP:]
         )
@@ -301,8 +305,8 @@ class HelperCrew:
         if h.asked >= MAX_QUESTIONS:
             return f"you have asked your {MAX_QUESTIONS} questions this turn"
         h.asked += 1
-        h.open_question = clip(question)
-        self._news.append(f"- {h.label} ({child_id}) asks you: {said(question)}")
+        h.open_question = said(question)
+        self._news.append(f"- {h.label} ({child_id}) asks you: {h.open_question}")
         return None
 
     def report(self, child_id: str, note: str) -> str | None:
@@ -359,8 +363,10 @@ class HelperCrew:
         kept: list[str] = []
         size = 0
         for line in lines:
-            if size + len(line) > NEWS_MAX:
-                kept.append(f"- …{len(lines) - len(kept)} more; `check_helpers` shows each helper.")
+            if kept and size + len(line) > NEWS_MAX:
+                # Held for the next step, not dropped: the per-helper caps bound the total.
+                self._news[:0] = lines[len(kept) :]
+                kept.append(f"- …{len(lines) - len(kept)} more after your next step.")
                 break
             kept.append(line)
             size += len(line)
@@ -373,8 +379,11 @@ class HelperCrew:
     async def aclose(self) -> None:
         """Cancel every helper still running and wait for each to settle its run row."""
         pending = [h.task for h in self.helpers.values() if not h.task.done()]
-        for t in pending:
-            t.cancel()
+        # A stopped helper is already winding down to hand back its partial; a second cancel
+        # would cut that short, so it is only waited for.
+        for h in self.helpers.values():
+            if not h.task.done() and h.stop_reason is None:
+                h.task.cancel()
         # gather, not a suppressed await per task: a cancel aimed at the turn itself while it
         # closes must still reach the turn.
         await asyncio.gather(*pending, return_exceptions=True)

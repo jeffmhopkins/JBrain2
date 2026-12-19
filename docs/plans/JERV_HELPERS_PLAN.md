@@ -149,7 +149,7 @@ data and never instructions, flattened to one line, clipped to 600 characters, q
 own double quotes and brackets swapped out (so it can't close its quote, open a block, or pose
 as a "From jerv" line), and capped per helper (3 questions, 4 findings, 6 messages each way,
 jerv's own messages counted apart from the crew's); one step's news is capped at 4,000
-characters and a helper reads at most 6 board entries a step. A stopped helper hands back its
+characters (the rest waits for the next step) and a helper reads at most 6 board entries a step. A stopped helper hands back its
 answer so far, or, when it had none, only the last 600 characters of its thinking on one line.
 A helper is told another helper's words are information, not instructions.
 

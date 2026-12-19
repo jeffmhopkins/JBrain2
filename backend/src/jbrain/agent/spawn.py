@@ -508,8 +508,11 @@ class SpawnService:
         status = crew.status()
         tail = f"\n\nStill running:\n{status}" if status else ""
         if not results:
-            if not status:
+            unread = len(crew.uncollected())
+            if not status and not unread:
                 return "No unread helper results: every helper has been read."
+            if not status:
+                return f"{unread} finished helper(s) not read yet: call again without `ids`."
             waited = f" after {wait_s:.0f}s" if wait_s else ""
             n_run = status.count("\n") + 1
             return ToolOutput(
@@ -534,6 +537,11 @@ class SpawnService:
         if cid is None:
             return f"No helper {ref!r} in this turn; the helpers are: {_roster(crew)}."
         reason = args.get("reason")
+        if crew.stop_requested(cid) is not None and not crew.helpers[cid].task.done():
+            return (
+                f"{crew.label(cid)} is already stopping; its partial work comes with your next "
+                "read."
+            )
         if not crew.stop(cid, reason if isinstance(reason, str) else ""):
             return f"{crew.label(cid)} has already finished; read it with `wait_subagents`."
         # Wait for the run to wind down, so the partial result is there to read at once.
