@@ -34,7 +34,7 @@ import { CoderPlanCard } from "./CoderPlanCard";
 import { ComputationPopover } from "./ComputationPopover";
 import { DeepResearchProgress, DeepestRunCard } from "./DeepResearchProgress";
 import { EntityWrites } from "./EntityWrites";
-import { HelperDock, HelperLanes, crewCounts, isCrewFan } from "./HelperLanes";
+import { HelperLanes, isCrewFan } from "./HelperLanes";
 import { INLINE_KINDS, InlineProposal } from "./InlineProposal";
 import { MUSIC_TOOL_NAMES, MusicComposeStatus } from "./MusicComposeStatus";
 import { ProposalTree } from "./ProposalTree";
@@ -462,10 +462,6 @@ export function AgentTranscript({
       ? turnStatus
       : null;
   const idleStatus = planWaiting ? planWaitingStatus(planWaiting.countdown) : turnStatus;
-  // The helpers running beside jerv this turn, for the dock above the composer.
-  const lastTurn = fb.messages.at(-1);
-  const crew =
-    lastTurn?.role === "assistant" && lastTurn.streaming ? crewCounts(lastTurn.tools) : null;
   // A load outranks BOTH. While the weights are being read in, the turn is not thinking and
   // the plan's next step is not starting — nothing can move until the model is resident —
   // so the line that claims otherwise is simply wrong for that whole minute. It also shows
@@ -558,9 +554,6 @@ export function AgentTranscript({
           composer — replacing the old in-bubble "…". A live turn (thinking / a
           tool / answering) always wins; only when the turn has settled does an armed plan
           continuation take the line over as the interruptible next-step countdown. */}
-      {crew && (
-        <HelperDock running={crew.running} done={crew.done} failed={crew.failed} onStop={fb.stop} />
-      )}
       <AgentStatusLine
         status={loadStatus ?? liveStatus ?? idleStatus}
         onInterrupt={(loadStatus ?? liveStatus) ? undefined : planWaiting?.onStop}
