@@ -257,16 +257,22 @@ export function TrackPlayerView({
   player,
   bars = 56,
   small = false,
+  children,
 }: {
   track: GeneratedMusicOut;
   player: TrackPlayer;
   bars?: number;
   small?: boolean;
+  /** Drawn under the waveform in its own column, so a strip timed to the song (its section
+   * bands) spans exactly the bars it marks, not the play button too. */
+  children?: ReactNode;
 }): ReactNode {
   return (
     <div className="muplayer">
       <TrackPlayButton track={track} player={player} small={small} />
-      <TrackWave track={track} player={player} bars={bars} />
+      <TrackWave track={track} player={player} bars={bars}>
+        {children}
+      </TrackWave>
     </div>
   );
 }
@@ -307,11 +313,13 @@ export function TrackWave({
   player,
   bars = 56,
   times = true,
+  children,
 }: {
   track: GeneratedMusicOut;
   player: TrackPlayer;
   bars?: number;
   times?: boolean;
+  children?: ReactNode;
 }): ReactNode {
   const { now } = player;
   const mine = now.id === track.id;
@@ -390,6 +398,7 @@ export function TrackWave({
           <span>{fmtTime(length)}</span>
         </div>
       )}
+      {children}
     </div>
   );
 }

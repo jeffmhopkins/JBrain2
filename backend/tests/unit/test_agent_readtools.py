@@ -1571,16 +1571,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # YuE2's song edits (YUE2_MUSIC_PLAN Y3): one call carries the whole change (owner,
         # 2026-12-18: "make sure agent tool is updated to be not peacemeal").
         # v2: key, tempo and longer (YuE2 Y6), done to the score in code. v3: `remove` and
-        # `keep` (Y5), a stems mix of the exact take on any song.
+        # `keep` (Y5), a stems mix of the exact take on any song. v4 (and track_score v2): a
+        # song is also found by its name, for one made on the Music screen (owner, 2026-12-19).
         "edit_music.tool": (
             "edit_music",
-            3,
-            "68c544dc135694ec6e1680792fe9032261c8f7d46154971344043e4831fd0601",
+            4,
+            "f26c9b79b63b2a70aae17a23a22805ee23dc5969d24d94503b641b71f96c00fa",
         ),
         "track_score.tool": (
             "track_score",
-            1,
-            "2388cb79c098b95a2aa28bee6fa24eecc8c29c35853f45457e631549185fbdf3",
+            2,
+            "71c0585ae54bda916148a72a93708efa748951b540f7f4ecdb35c2e19fa8ca0f",
         ),
         "generation_models.tool": (
             "generation_models",

@@ -451,6 +451,11 @@ take, from the PWA and from chat.
 **Built** (2026-12-18, §6b): the `stems` sidecar, migration 0327, the split, stem and mix routes,
 `edit_music`'s `remove` and `keep`, the ask bar's stems plan, and the Stems tab on mock A. The
 exit waits on Ops → Update building the sidecar on the box, and on the owner's pick of the tab.
+**On the box** (2026-12-19): the first split failed: the URL `ADD` left the weights 0600 and
+root's, and the sidecar runs as nobody, so `Dockerfile.stems` now makes them world-readable
+before the `USER` switch. From chat, `edit_music` (and `track_score`) also find a song by its
+name, since one made on the Music screen has no id in the chat; a chat song card's ⋯ opens the
+song page directly, in the library or not.
 
 ### Y6 — the song's versions and reshaping 🟡
 

@@ -79,6 +79,9 @@ class _Repo:
     async def get(self, session: object, music_id: str) -> GeneratedMusic | None:
         return self.rows.get(music_id)
 
+    async def find_by_title(self, session: object, title: str) -> list[GeneratedMusic]:
+        return []
+
     async def insert(self, session: object, **kw: Any) -> GeneratedMusic:
         self.inserted = kw
         # The library columns' server defaults, which a row built in Python doesn't get.

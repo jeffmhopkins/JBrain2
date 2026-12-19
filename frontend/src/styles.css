@@ -41046,6 +41046,8 @@ button.lyc-pill {
 }
 .muasksend {
   flex: none;
+  /* .mubtn is a full-width block; beside the ask box it would take the row and crush it. */
+  width: auto;
   border-radius: 22px;
   padding: 0 16px;
 }

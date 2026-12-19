@@ -19,7 +19,11 @@ RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/wh
 ADD --checksum=sha256:8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4 \
     https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th \
     /app/models/955717e8-8726e21a.th
-RUN python -c "import demucs, shutil, pathlib; shutil.copy(pathlib.Path(demucs.__file__).parent / 'remote' / 'htdemucs.yaml', '/app/models/htdemucs.yaml')"
+# A URL ADD lands 0600 and root's, and the server runs as nobody below: every split died on
+# "Permission denied" opening the weights until they were made world-readable here.
+RUN python -c "import demucs, shutil, pathlib; shutil.copy(pathlib.Path(demucs.__file__).parent / 'remote' / 'htdemucs.yaml', '/app/models/htdemucs.yaml')" \
+ && chmod 0755 /app/models \
+ && chmod 0444 /app/models/*
 
 WORKDIR /app
 COPY deploy/stems/server.py ./server.py

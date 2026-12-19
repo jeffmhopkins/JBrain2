@@ -133,3 +133,13 @@ def test_the_stems_weights_are_pinned_and_the_api_finds_the_service() -> None:
     assert re.search(r"ADD --checksum=sha256:8726e21a[0-9a-f]{56}", dockerfile)
     assert "955717e8-8726e21a.th" in dockerfile
     assert Settings.model_fields["stems_url"].default == "http://stems:8000"
+
+
+def test_the_stems_weights_are_readable_by_the_user_the_server_runs_as() -> None:
+    """A URL ADD lands 0600 and root's; the server runs as nobody, so without the chmod every
+    split died on "Permission denied" (owner's box, 2026-12-19). The chmod must come before
+    the USER switch, which drops the right to make it."""
+    dockerfile = (_DEPLOY / "Dockerfile.stems").read_text()
+    chmod = dockerfile.find("chmod 0444 /app/models/*")
+    user = dockerfile.find("USER 65534")
+    assert 0 < chmod < user

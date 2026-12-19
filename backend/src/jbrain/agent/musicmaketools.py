@@ -108,13 +108,30 @@ def build_music_make_handlers(
     yue2 = catalog.get(YUE2_MODEL)
     yue2_offered = yue2 is not None and not yue2.probe_only
 
-    async def _find(ctx: ToolContext, music_id: str) -> GeneratedMusic | None:
-        if not re.fullmatch(r"[0-9a-fA-F-]{8,36}", music_id):
-            return None
+    async def _find(ctx: ToolContext, music_id: str) -> GeneratedMusic | str:
+        """The track by id, or by its library name when the owner named a song made on the
+        Music screen, which no result in this chat ever gave an id for. A miss is the words
+        to hand back."""
         async with scoped_session(maker, ctx.session) as session:
-            return await repo.get(session, music_id) or await repo.get_by_prefix(
-                session, music_id.lower()
-            )
+            if re.fullmatch(r"[0-9a-fA-F-]{8,36}", music_id):
+                found = await repo.get(session, music_id) or await repo.get_by_prefix(
+                    session, music_id.lower()
+                )
+                if found is not None:
+                    return found
+            named = await repo.find_by_title(session, music_id)
+        exact = [r for r in named if r.title.strip().lower() == music_id.lower()]
+        if exact:
+            return exact[0]
+        if len(named) == 1:
+            return named[0]
+        if named:
+            names = "; ".join(f"{r.title} ({str(r.id)[:8]})" for r in named)
+            return f"Several songs match {music_id!r}: {names}. Pass the one meant by its id."
+        return (
+            f"No track {music_id}. Use a music_id a generate_music or edit_music result gave,"
+            " or the song's name as the Music screen shows it."
+        )
 
     async def generate_music_tool(arguments: dict, ctx: ToolContext) -> str:
         try:
@@ -126,10 +143,8 @@ def build_music_make_handlers(
     async def edit_music_tool(arguments: dict, ctx: ToolContext) -> str:
         music_id = str(arguments.get("music_id") or "").strip()
         source = await _find(ctx, music_id)
-        if source is None:
-            return (
-                f"No track {music_id}. Use a music_id a generate_music or edit_music result gave."
-            )
+        if isinstance(source, str):
+            return source
         if arguments.get("remove") or arguments.get("keep"):
             return await _remix(arguments, source, ctx)
         if not yue2_offered:
@@ -204,10 +219,8 @@ def build_music_make_handlers(
     async def track_score_tool(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
         music_id = str(arguments.get("music_id") or "").strip()
         row = await _find(ctx, music_id)
-        if row is None:
-            return (
-                f"No track {music_id}. Use a music_id a generate_music or edit_music result gave."
-            )
+        if isinstance(row, str):
+            return row
         if not row.score_abc:
             return "That track has no score: only a YuE2 song is written from one."
         return ToolOutput(

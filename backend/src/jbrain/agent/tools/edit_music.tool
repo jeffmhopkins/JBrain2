@@ -1,6 +1,6 @@
 ---
 name: edit_music
-version: 3
+version: 4
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -10,7 +10,7 @@ params:
   properties:
     music_id:
       type: string
-      description: "The song to change: a music_id from generate_music or edit_music in this chat (its first 8 characters are enough)."
+      description: "The song to change: a music_id from generate_music or edit_music in this chat (its first 8 characters are enough), or the song's name as the owner calls it (\"Saturday Morning\") for one made on the Music screen."
     style:
       type: string
       description: "The whole new style tags, when the sound changes: instruments, voice, mood, production (e.g. the song's own tags plus \"no drums\" or \"acoustic guitar instead of piano\"). Leave out to keep the song's own."
