@@ -12029,7 +12029,7 @@ button.small {
 .fb-shell .bubble.ai > .fb-act-foot:first-child {
   margin-top: 0;
 }
-.fb-shell .bubble.ai > .fb-act-foot:first-child .fb-activity {
+.fb-shell .bubble.ai > .fb-act-foot:first-child:not(.has-ledger) .fb-activity {
   border-top: none;
   padding-top: calc(2px * var(--font-scale));
 }
