@@ -648,7 +648,7 @@ def _status_error(code: int) -> httpx.HTTPStatusError:
 def test_an_engine_refusing_the_count_is_a_plain_error_not_a_hold(code: int) -> None:
     app, session, up = _app(tokens=_status_error(code))
     r = _client(app).post(URL, json=_body(), headers=AUTH)
-    assert r.status_code == 502 and "x-coder-hold" not in r.headers
+    assert r.status_code == 409 and "x-coder-hold" not in r.headers
     assert r.json()["error"]["code"] == "count"
     assert up.sent == [] and session.stats.busy == 0
 

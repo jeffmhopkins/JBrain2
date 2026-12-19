@@ -245,7 +245,7 @@ container.
      run under the lock once `ensure_room` has the model resident, with a 2 s timeout, since
      tokenizing uses no slot; if it fails the request is answered `busy`, never sized by the
      guess, unless the engine refuses the count outright with a 4xx or 501, which no retry
-     clears and so is a plain 502 the owner sees), Coder usage is never fed to
+     clears and so is a plain 409 the owner sees, a 4xx so OpenCode does not retry it), Coder usage is never fed to
      `prefill.calibrate`, and `max_tokens` is capped at `CODER_MAX_TOKENS` (default 32,768)
      before the fit, as GrowBot caps its own, so one request cannot reserve the whole slot
      and wipe jerv's warm context on every call. Placement uses `wait_s=0`: the route never

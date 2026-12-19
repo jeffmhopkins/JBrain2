@@ -689,7 +689,7 @@ class CoderCompletion(Response):
             code = exc.response.status_code
             if 400 <= code < 500 or code == 501:
                 raise Refused(
-                    502, f"the model server would not count the prompt (HTTP {code})", code="count"
+                    409, f"the model server would not count the prompt (HTTP {code})", code="count"
                 ) from None
             raise Busy(f"could not count the prompt: HTTP {code}") from None
         except Exception as exc:  # noqa: BLE001 — never sized by the guess
