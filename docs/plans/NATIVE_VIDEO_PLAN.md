@@ -1,6 +1,6 @@
 # Native video on Flash-Next — the one-minute hybrid
 
-> **Status:** In progress · **Last verified:** 2026-12-13 — earlier turns' clips carry under a context-scaled budget of their own. Prior: 2026-10-06 · **Waves:** V0🟡 V1✅ V2✅ V3✅
+> **Status:** In progress · **Last verified:** 2026-12-19 — Gufo's models take a clip as its frames (`GUFO_ENGINE_PLAN.md` §6), so the native paths here run on Gufo too. Prior: 2026-12-13 — earlier turns' clips carry under a context-scaled budget of their own. Prior: 2026-10-06 · **Waves:** V0🟡 V1✅ V2✅ V3✅
 
 Flash-Next's engine accepts video directly (`/props` on the box, llama.cpp b11332-869034b:
 `modalities {vision: true, video: true, audio: false}`), but the app never sends it any.
@@ -93,7 +93,8 @@ path the thumbnails are sampled for display only, not captioned. Callers do not 
 - **The native gate keys on the engine and model (`supports_video`), never on
   `provider == "local"`.** The Standard engine is "local" too, and its models have no video
   path; V0's client check (`openai_compat` refuses video off the local provider) is only a
-  backstop against cloud routes, not the gate.
+  backstop against cloud routes, not the gate. A Gufo model takes the same clip as its
+  frames (`video_as_frames`: the adapter reads the JPEGs out of the Matroska clip).
 - The native branch in `run_video_analysis` with the fallback and the run-step note;
   `analyze_video` and video-attachment ingest inherit it.
 - Tests: the split at 60 s, unknown duration, gate off on the Standard engine and cloud

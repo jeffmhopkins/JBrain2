@@ -198,6 +198,7 @@ _AUTHORS_BRIEF = {
     "crop_regions",
     "current_location",
     "current_time",
+    "wait",
     "device_status",
     "edit_image",
     "external_video",
