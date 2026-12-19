@@ -359,11 +359,8 @@ async def chat_completions(request: Request) -> Response:
                 ):
                     if getattr(upstream, "status_code", 200) >= 400:
                         call.failed(f"gateway HTTP {upstream.status_code}")
-                    tap = model_calls.Tap(call)
-                    async for chunk in upstream.aiter_raw():
-                        tap.feed(chunk)
+                    async for chunk in model_calls.relayed(upstream, model_calls.Tap(call)):
                         yield chunk
-                    tap.close()
         except SlotCapError as exc:
             log.warning("jcode-llm request too long for its slot: %s", exc)
             yield error_bytes(context_length_exceeded(exc), stream=stream)

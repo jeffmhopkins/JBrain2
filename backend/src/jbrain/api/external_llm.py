@@ -287,13 +287,10 @@ async def _proxy(request: Request, sid: str, upstream_path: str, *, meter: bool)
             ):
                 if getattr(upstream, "status_code", 200) >= 400:
                     call.failed(f"gateway HTTP {upstream.status_code}")
-                tap = model_calls.Tap(call)
-                async for chunk in upstream.aiter_raw():
+                async for chunk in model_calls.relayed(upstream, model_calls.Tap(call)):
                     if meter:
                         captured.append(chunk)
-                    tap.feed(chunk)
                     yield chunk
-                tap.close()
         except KvPoolBusyError as exc:
             log.warning("external-llm request deferred, KV pool busy sid=%s: %s", sid, exc)
             yield error_bytes(pool_busy(exc), stream=stream)

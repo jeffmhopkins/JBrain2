@@ -27,7 +27,7 @@ import asyncio
 import contextlib
 import json
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -41,6 +41,7 @@ from jbrain import box_events
 from jbrain.db.session import SessionContext, scoped_session
 
 if TYPE_CHECKING:
+    import httpx
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 log = structlog.get_logger()
@@ -527,10 +528,15 @@ class Call:
 
 class Tap:
     """Reads a proxied OpenAI-style response as it passes, for the call's row: the first
-    token, the output so far, and the usage and engine timings at the end. The three
-    proxies forward the gateway's bytes verbatim, so this only looks; whatever it cannot
-    parse it ignores, and it holds no more than one unfinished line (or, for a whole-JSON
-    body, the body up to a cap)."""
+    token, the output so far, and the usage and engine timings at the end. The proxies
+    forward the gateway's bytes verbatim, so this only looks; whatever it cannot parse it
+    ignores, and it holds no more than one unfinished line (or, for a whole-JSON body, the
+    body up to a cap).
+
+    It is also the relays' loop watch, the same one every adapter call has
+    (`llm/repetition.py`): `looping` turns True once a streamed answer, thinking or tool
+    argument is one block repeated, and `relayed` ends the stream there. A whole-JSON body
+    arrives only once it is done, so it cannot be cut early."""
 
     _BODY_CAP = 4 << 20
 
@@ -539,6 +545,15 @@ class Tap:
         self._pending = b""
         self._chars = 0
         self._sse: bool | None = None
+        # Here, not at the top: the llm package imports this module (the router's call rows).
+        from jbrain.llm import repetition  # noqa: PLC0415
+
+        self._text_watch = repetition.RepetitionWatch()
+        self._args_watch = repetition.RepetitionWatch(near=False)
+
+    @property
+    def looping(self) -> bool:
+        return self._text_watch.looping or self._args_watch.looping
 
     def feed(self, chunk: bytes) -> None:
         try:
@@ -587,11 +602,15 @@ class Tap:
                 if isinstance(value, str) and value:
                     self._chars += len(value)
                     self._call.wrote(value)
+                    if self._sse:
+                        self._text_watch.feed(value)
             for tc in part.get("tool_calls") or ():
                 args = (tc.get("function") or {}).get("arguments")
                 if isinstance(args, str):
                     self._chars += len(args)
                     self._call.wrote(args)
+                    if self._sse:
+                        self._args_watch.feed(args)
         if self._chars:
             self._call.progress(self._chars // 4)
         usage = event.get("usage")
@@ -613,6 +632,33 @@ class Tap:
                 prompt_ms=_num(timings.get("prompt_ms")),
                 decode_ms=_num(timings.get("predicted_ms")),
             )
+
+
+# What a relayed stream cut on a loop ends with: a `length` finish (the OpenAI reason a client
+# already reads as "cut short, the answer is incomplete") and the stream's end, so the client
+# stops waiting instead of seeing a dropped connection.
+LOOP_STOP_SSE = (
+    b'\ndata: {"choices":[{"index":0,"delta":{},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n'
+)
+
+
+async def relayed(upstream: httpx.Response, tap: Tap) -> AsyncGenerator[bytes]:
+    """A proxied gateway response's bytes, as they arrive, through `tap`: the one reader every
+    relay forwards through (jcode, the Coder, GrowBot, external sessions), so each is metered
+    and loop-watched the same way. On a loop the stream ends with `LOOP_STOP_SSE`; the caller
+    leaving its `client.stream` block then drops the request, which frees the slot."""
+    try:
+        async for chunk in upstream.aiter_raw():
+            tap.feed(chunk)
+            yield chunk
+            if tap.looping:
+                log.warning("model_calls.relay_stopped", stop="repetition")
+                yield LOOP_STOP_SSE
+                break
+    finally:
+        # Also when the reader stops early (a client gone, a body over its cap): a whole-JSON
+        # body is read here.
+        tap.close()
 
 
 def _int(value: Any) -> int | None:

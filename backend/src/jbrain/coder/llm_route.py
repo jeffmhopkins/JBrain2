@@ -58,7 +58,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
@@ -810,23 +810,21 @@ class CoderCompletion(Response):
                 small=self._checked.small or self._child is not None,
                 compaction=self._checked.compaction,
             )
-        # The tap reads the gateway's bytes BEFORE the scrub, so the call's Box vitals row gets
-        # the engine's timings that the sandbox never sees.
         tap = model_calls.Tap(self._call or model_calls.Call({}))
-        await self._relay_ok(upstream, queue, usage, tap)
-        tap.close()
+        async with contextlib.aclosing(model_calls.relayed(upstream, tap)) as chunks:
+            await self._relay_ok(chunks, queue, usage)
 
     async def _relay_ok(
         self,
-        upstream: httpx.Response,
+        chunks: AsyncIterator[bytes],
         queue: asyncio.Queue[_Head | bytes | None],
         usage: dict[str, Any],
-        tap: model_calls.Tap,
     ) -> None:
+        # `chunks` is the gateway's body through `model_calls.relayed`: metered and loop-watched
+        # BEFORE the scrub, so the Box vitals row gets the engine's timings the sandbox never sees.
         if not self._checked.stream:
             body = b""
-            async for chunk in upstream.aiter_raw():
-                tap.feed(chunk)
+            async for chunk in chunks:
                 body += chunk
                 if len(body) > RESPONSE_CAP:
                     queue.put_nowait(_error(502, "upstream response too large", "too_large"))
@@ -843,8 +841,7 @@ class CoderCompletion(Response):
             return
         queue.put_nowait(_Head(200, "text/event-stream"))
         pending = b""
-        async for chunk in upstream.aiter_raw():
-            tap.feed(chunk)
+        async for chunk in chunks:
             pending += chunk
             *lines, pending = pending.split(b"\n")
             out = b"".join(scrub_sse_line(line, usage) + b"\n" for line in lines)
