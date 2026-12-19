@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-19 — Renders run beside Gufo full time on a kernel with the queue-eviction fixes, and pause again on an older one ("Image generation"). Prior: The box runs mainline 7.3.9 (the GPU queue-eviction fixes) with `ttm.pages_limit` at 105 GiB, and a watched render beside Gufo is opened from the debug API ("Image generation"). Prior: Gufo serves four models, each with its own pool, picked in the engine sheet ("Gufo"). Prior: The kernel, MES firmware and BIOS carve-out are checked on Ops, and `GET /api/debug/gpu` reads GPU queue evictions ("Image generation"). Prior: the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
+> **Status:** Living · **Last verified:** 2026-12-19 — A render that is short of room frees what ComfyUI and YuE2 hold before it is refused ("Memory"). Prior: Renders run beside Gufo full time on a kernel with the queue-eviction fixes, and pause again on an older one ("Image generation"). Prior: The box runs mainline 7.3.9 (the GPU queue-eviction fixes) with `ttm.pages_limit` at 105 GiB, and a watched render beside Gufo is opened from the debug API ("Image generation"). Prior: Gufo serves four models, each with its own pool, picked in the engine sheet ("Gufo"). Prior: The kernel, MES firmware and BIOS carve-out are checked on Ops, and `GET /api/debug/gpu` reads GPU queue evictions ("Image generation"). Prior: the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -1618,8 +1618,10 @@ The weights (bf16; fp8 would be upcast to bf16 on gfx1151 anyway):
 **Memory: it renders beside the loaded LLM, never by unloading it.** Before a render the
 service compares the box's free memory (page cache counted as used) minus the 6 GB floor
 against the catalog's `coload_gb` (the weights plus the text encoder, activations and the
-tiled VAE decode at the largest preset). Not enough room → the request is refused with the
-numbers (HTTP 503) and **nothing is unloaded**. During the render a 1 s watchdog drops the
+tiled VAE decode at the largest preset). Not enough room → a stale page-cache copy is dropped,
+then whatever ComfyUI and YuE2 hold is freed (they can hold memory no render is on record for:
+8 GB of it once refused a picture beside Gufo), and only if it still doesn't fit is the request
+refused with the numbers (HTTP 503). **The language model is never unloaded.** During the render a 1 s watchdog drops the
 weights' page-cache copy and, if free memory falls to the floor, interrupts ComfyUI and frees
 it (the request fails with "Nothing was saved"). After a successful render the model stays
 warm for the **keep-warm** time (Settings → Image models, default 5 minutes; `0` frees it at

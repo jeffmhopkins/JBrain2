@@ -993,6 +993,7 @@ class ImageRenderService:
         length cost (`length_gb`)."""
         async with self._lock:
             self._cancel_idle()
+            released = False
             if self._warm is not None and self._warm.base_files() != model.base_files():
                 # A different model warm in ComfyUI (klein before a track, or the other way):
                 # this render needs none of its weights, so freeing it costs this render
@@ -1000,12 +1001,13 @@ class ImageRenderService:
                 # language model is never touched here.
                 await _to_completion(self._release(None))
                 await self._await_freed(model, extra_gb)
+                released = True
             if model.backend != GUFO_BACKEND:
                 # A YuE2 left up by a failed unload (or from before a restart) is no warm model
                 # here, and an image admitted beside it would share the box with it.
                 await _to_completion(self._release_gufo())
             try:
-                stats = await self._admit(model, extra_gb)
+                stats = await self._admit(model, extra_gb, released=released)
             except BaseException:
                 # A refused (or cancelled) admission must not strand a warm model with no timer,
                 # at exactly the moment memory is tight: put it back on the current setting.
@@ -1250,19 +1252,40 @@ class ImageRenderService:
             await self._release(None)
             log.info("image_gen.idle_unloaded", after_s=after_s)
 
-    async def _admit(self, model: ImageModel, extra_gb: float = 0.0) -> RenderStats:
+    async def _admit(
+        self, model: ImageModel, extra_gb: float = 0.0, *, released: bool = False
+    ) -> RenderStats:
         """Refuse unless free memory clears the floor by what this render still has to add:
         the full `coload_gb` from cold, or only the part beyond the weights when the same
         weights are still warm. Short of that, a stale page-cache copy of the weights is dropped
-        and the reading taken again. The SAME model warm is never unloaded here: unloading frees at
-        most its weights, which a cold render then needs back, so it could only lose the warm
-        model and still be refused. (A different warm model was already freed in `_budgeted`.)
+        and the reading taken again, and if still short, whatever ComfyUI and YuE2 hold is freed
+        and read once more (unless `_budgeted` just released a different warm model). The SAME
+        model warm is never unloaded here, even with more held beside it: unloading frees at most
+        its weights, which a cold render then needs back, so it could only lose the warm model
+        and still be refused. (A different warm model was already freed in `_budgeted`.)
         Where the engine maps its pool on demand, it must also clear what the ledger leaves."""
         await self._check_pause()
         free = _free_gb(self._read_memory)
         if free is not None and free - self._floor_gb < self._need_gb(model, extra_gb):
             await self._drop_cache()
             free = _free_gb(self._read_memory)
+        if (
+            free is not None
+            and free - self._floor_gb < self._need_gb(model, extra_gb)
+            and not released
+            and not self._warm_for(model)
+        ):
+            # ComfyUI (or a YuE2) can hold memory nothing here tracks: weights from a render
+            # this process never saw end well (a restart, a cut-off load), or its own caches.
+            # It was 8 GB beside Gufo when a picture was refused (2026-12-19). Free it and read
+            # again before refusing; it is never the language model.
+            before = free
+            await _to_completion(self._release(None))
+            await self._await_freed(model, extra_gb)
+            free = _free_gb(self._read_memory)
+            log.info(
+                "image_gen.untracked_freed", model=model.id, free_before=before, free_after=free
+            )
         if free is None:
             # With no reading there is no way to keep the promise this module makes.
             raise NoRoomError("Can't read the box's free memory, so the render didn't start.")
@@ -1324,8 +1347,11 @@ class ImageRenderService:
                 return
             await self._sleep(_FREED_POLL_S)
 
+    def _warm_for(self, model: ImageModel) -> bool:
+        return self._warm is not None and self._warm.base_files() == model.base_files()
+
     def _need_gb(self, model: ImageModel, extra_gb: float = 0.0) -> float:
-        warm = self._warm is not None and self._warm.base_files() == model.base_files()
+        warm = self._warm_for(model)
         base = max(model.coload_gb - model.vram_gb, _WARM_MIN_GB) if warm else model.coload_gb
         return base + extra_gb
 
