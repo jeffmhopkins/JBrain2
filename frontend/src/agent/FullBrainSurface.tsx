@@ -1992,13 +1992,15 @@ function ActivityLine({
   );
 
   // The Worked list is capped and scrolls like the trace, so a long run of calls never
-  // pushes the answer off screen; while live it follows the newest step.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new tool call drives the re-scroll
-  useEffect(() => {
-    if (streaming && open === "work" && stepsRef.current) {
-      stepsRef.current.scrollTop = stepsRef.current.scrollHeight;
-    }
-  }, [tools.length, streaming, open]);
+  // pushes the answer off screen; while live it eases to the newest step, whose words fade in
+  // (footFollow.ts, streamFade.ts).
+  const followSteps = streaming && open === "work";
+  const stepsKey = tools
+    .map((t) => `${t.name}${t.result?.length ?? 0}${t.progress?.label ?? ""}`)
+    .join("|");
+  const noText = useRef<HTMLElement | null>(null);
+  useFootFollow(stepsRef, noText, followSteps, stepsKey);
+  useStreamFade(stepsRef, followSteps, stepsKey, { fadeExisting: false });
 
   const hasReasoning = reasoning !== "" || draft !== undefined;
   const steps = tools.map(toolStep);
@@ -2107,7 +2109,9 @@ function ActivityLine({
                 <div
                   className="fb-thinking-trace"
                   ref={traceRef}
-                  data-stream-runway={followTrace && !drafting ? "" : undefined}
+                  // Kept through a tool draft too: dropping it as the draft began shrank the
+                  // trace a line under the follow.
+                  data-stream-runway={followTrace ? "" : undefined}
                 >
                   {/* Its own fade, apart from the draft's: the draft's text is trimmed. */}
                   <div className="fb-trace-flow" ref={flowRef}>
@@ -3107,15 +3111,22 @@ export function CoderTerminal({ steps }: { steps: readonly ToolStep[] }): ReactN
   // and follows what a running command prints, until the reader scrolls up to read back.
   const boxRef = useRef<HTMLDivElement | null>(null);
   const stick = useRef(true);
+  // While a command runs, what it prints fades in and is followed by the pixel like any other
+  // streamed text (streamFade.ts, footFollow.ts); a finished block just opens at its bottom.
+  const running = steps.some((s) => s.ok === undefined);
+  const printed = steps.reduce((n, s) => n + (s.summary?.length ?? 0) + 1, 0);
+  useStreamFade(boxRef, running, printed, { fadeExisting: false });
+  useFootFollow(boxRef, boxRef, running, printed, stick);
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-pin per output change; the effect reads the DOM.
   useLayoutEffect(() => {
     const el = boxRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (el && stick.current && !running) el.scrollTop = el.scrollHeight;
   }, [steps, full]);
   return (
     <div
       ref={boxRef}
       className={`fb-term${full ? " full" : ""}`}
+      data-stream-runway={running ? "" : undefined}
       role="log"
       aria-label="Commands"
       onScroll={(e) => {

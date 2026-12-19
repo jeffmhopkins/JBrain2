@@ -268,11 +268,9 @@ export function SubagentFan({
     (n, c) => n + (c.liveTrace?.length ?? 0) + (c.liveText?.length ?? 0),
     fan.children.length,
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `tail` is the intentional trigger
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [tail]);
+  // Eased there, never jumped (footFollow.ts); each child's own boxes follow their text.
+  const noText = useRef<HTMLElement | null>(null);
+  useFootFollow(scrollRef, noText, true, tail, stick);
 
   const children = fan.children;
   if (children.length === 0) return null;

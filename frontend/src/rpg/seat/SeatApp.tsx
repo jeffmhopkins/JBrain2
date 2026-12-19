@@ -9,6 +9,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { RpgEntry, RpgGame, RpgSeat } from "../../api/client";
 import { FadeIn, useFreshFrom } from "../../components/FadeIn";
 import { LinkIcon } from "../../components/icons";
+import { easeIntoView } from "../../footFollow";
 import "../../screens/rpg.css";
 import { useForeground } from "../../visibility";
 import { DiceSheet } from "../DiceSheet";
@@ -362,7 +363,8 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when a line lands
   useEffect(() => {
-    streamEnd.current?.scrollIntoView?.({ block: "end" });
+    // Eased down to the new line rather than jumped (footFollow.ts).
+    easeIntoView(streamEnd.current);
   }, [view?.transcript.length]);
 
   async function act(fn: () => Promise<unknown>): Promise<boolean> {

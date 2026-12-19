@@ -5,7 +5,8 @@
 // fill a line it climbs that fraction of a line height, so a line rises one line-height over the
 // time it takes to write and a wrap adds nothing. The streaming text keeps one line of runway
 // under it (`[data-stream-live]` / `[data-stream-runway]` in styles.css) so the newest line is always in view, and what
-// is left (a paragraph break, a card landing) is eased out over a few frames, never jumped.
+// is left (a paragraph break, a card landing, a tool call starting) is eased out over a few
+// frames, never jumped.
 
 import { type RefObject, useLayoutEffect, useRef } from "react";
 
@@ -94,9 +95,9 @@ export class FootFollower {
     this.onMove?.(this.box.scrollTop);
   }
 
-  /** Jump to the target now: a chat just opened, nothing is streaming, or motion is reduced.
-   *  With no streaming text the target is the foot, written as the full height so the browser
-   *  clamps it (the box may grow before it lays out). */
+  /** Jump to the target now: a chat just opened, or motion is reduced. With no streaming text
+   *  the target is the foot, written as the full height so the browser clamps it (the box may
+   *  grow before it lays out). */
   snap(): void {
     this.cancel();
     const text = this.live();
@@ -105,11 +106,16 @@ export class FootFollower {
   }
 
   request(): void {
-    // Only streaming text is followed by the pixel; anything else lands as it always has.
-    if (reducedMotion() || typeof requestAnimationFrame === "undefined" || !this.live()) {
+    // Growth with no text streaming (a tool call's row and draft window, a card) is eased to
+    // the foot too: snapping it jumped the view whenever a turn went from reasoning to a tool
+    // (owner, 2026-12-19).
+    if (reducedMotion() || typeof requestAnimationFrame === "undefined") {
       this.snap();
       return;
     }
+    // Asked again: the host still has the reader at the foot, so go on from wherever the box
+    // now is rather than reading a move since the last frame as the reader's.
+    this.pos = null;
     if (this.raf !== null) return;
     this.last = 0;
     this.raf = requestAnimationFrame(this.tick);
@@ -172,13 +178,21 @@ export function useFootFollow(
   useLayoutEffect(() => {
     const el = box.current;
     if (!el || !follow) return;
-    if (follower.current?.box !== el) {
+    const fresh = follower.current?.box !== el;
+    if (fresh) {
       follower.current?.cancel();
-      follower.current = new FootFollower(el, () =>
-        isLive.current ? liveEl.current.current : null,
+      follower.current = new FootFollower(
+        el,
+        () => (isLive.current ? liveEl.current.current : null),
+        undefined,
+        // Checked every frame, so a reader who scrolls up mid-follow is let go at once.
+        () => isLive.current && stuckRef.current.current !== false,
       );
     }
-    if (stuck.current) follower.current.request();
+    if (!stuck.current || !follower.current) return;
+    // A box seen for the first time opens at its foot; after that it is followed.
+    if (fresh) follower.current.snap();
+    else follower.current.request();
   }, [content, follow]);
   useLayoutEffect(
     () => () => {
@@ -197,4 +211,29 @@ export function liveMarkdownIn(box: RefObject<HTMLElement | null>): RefObject<HT
       return all?.[all.length - 1] ?? null;
     },
   };
+}
+
+const followers = new WeakMap<HTMLElement, FootFollower>();
+
+/** The box that scrolls `el` into view: its nearest ancestor that scrolls vertically. */
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const y = getComputedStyle(p).overflowY;
+    if ((y === "auto" || y === "scroll") && p.scrollHeight > p.clientHeight) return p;
+  }
+  return (document.scrollingElement as HTMLElement | null) ?? null;
+}
+
+/** Bring the end of a live log into view by easing its scroll box to the foot, in place of a
+ *  `scrollIntoView` jump: for whole lines that land at once (a game's new line). */
+export function easeIntoView(end: HTMLElement | null): void {
+  if (!end) return;
+  const box = scrollParent(end);
+  if (!box) return;
+  let f = followers.get(box);
+  if (!f) {
+    f = new FootFollower(box, () => null);
+    followers.set(box, f);
+  }
+  f.request();
 }

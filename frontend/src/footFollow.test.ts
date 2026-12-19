@@ -48,11 +48,20 @@ describe("following by the pixel", () => {
     expect(followTarget(10, 0, lh)).toBe(0);
   });
 
-  it("lands on the foot at once when nothing is streaming", () => {
+  it("eases to the foot too when nothing is streaming (a tool call starting, a card)", () => {
     const el = box(1000);
     new FootFollower(el, () => null).request();
+    expect(el.scrollTop).toBe(0);
+    step();
+    expect(el.scrollTop).toBeGreaterThan(0);
+    for (let i = 0; i < 200 && frames.length; i++) step();
     expect(el.scrollTop).toBe(700);
-    expect(frames).toHaveLength(0);
+  });
+
+  it("lands at once on snap: a chat just opened", () => {
+    const el = box(1000);
+    new FootFollower(el, () => null).snap();
+    expect(el.scrollTop).toBe(700);
   });
 
   it("eases toward streaming text over frames instead of jumping, and stops on arrival", () => {
