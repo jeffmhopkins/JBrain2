@@ -630,7 +630,10 @@ upstream's value, so the shipped launch line is unchanged), and the Gufo allowli
 as extra args, so a sweep runs from the debug console: set one, let the entry reload, and
 compare decode tokens per second (not tokens per step) on the same prompts with our sampling
 and thinking on. The sampled gate is the one most likely to move, since upstream's 0.95 was
-chosen as "within noise" of 0.9-0.98.
+chosen as "within noise" of 0.9-0.98. The disk cache's identity carries the ceiling, so each
+`--mtp-draft-max` change misses every cached chat (a clean miss, not a bad restore) and the next
+long chat re-prefills; sweep the gates first. Not reachable by the patch: the alone-drop
+threshold (`traits().MtpAloneDropProbability()`), still a constant.
 
 MTP is on from G2. This wave adds DFlash2: a second weight source on a catalog entry
 (downloader, `resolve_weight`, `weights_size_gb`, the renderer), the drafter at its pinned
