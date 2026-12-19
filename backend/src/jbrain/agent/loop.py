@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import json
 import time
+import uuid
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -1005,6 +1006,10 @@ async def _with_live(
             nxt.cancel()
             with contextlib.suppress(asyncio.CancelledError, StopAsyncIteration):
                 await nxt
+        elif not nxt.cancelled():
+            # Retrieved so a round that failed while a helper event was being passed on is not
+            # logged as an exception nobody read; the turn is ending either way.
+            nxt.exception()
         closer = getattr(it, "aclose", None)
         if closer is not None:
             await closer()
@@ -1626,9 +1631,12 @@ class AgentLoop:
                     yield ev
         finally:
             if crew is not None:
-                for merged in crew.streams:
-                    await merged.aclose()
-                await crew.aclose()
+                try:
+                    for merged in crew.streams:
+                        with contextlib.suppress(Exception):
+                            await merged.aclose()
+                finally:
+                    await crew.aclose()
 
     async def _run_stream_turn(
         self,
@@ -2012,7 +2020,9 @@ class AgentLoop:
                 # results arrive as a tool result (data, never the owner's voice), the round is
                 # recorded like any tool round so a reopened chat replays the whole answer, and
                 # jerv gets one more round to fold them in.
-                wait_call = ToolCall(f"{run_id or 'turn'}-join-{_step}", WAIT_TOOL, {})
+                # Unique across the chat's replayed rounds, and short and plain enough for every
+                # adapter's tool-call id rules.
+                wait_call = ToolCall(f"join_{uuid.uuid4().hex[:24]}", WAIT_TOOL, {})
                 turn = replace(turn, tool_calls=(wait_call,), stop_reason="tool_use")
                 messages.append(_step_message(turn))
                 yield ToolCallEvent(id=wait_call.id, name=wait_call.name, arguments={})
@@ -2026,7 +2036,11 @@ class AgentLoop:
                 except asyncio.CancelledError:
                     joined.cancel()
                     raise
-                content = crew.describe([r for _cid, r in joined.result()])
+                content = (
+                    crew.describe([r for _cid, r in joined.result()])
+                    + "\n\n(You had started answering before these arrived: continue from where"
+                    " you stopped, without restating it.)"
+                )
                 seen_texts.append(content)
                 tool_results.append(content)
                 if tool_ctx.seen_sites is not None:

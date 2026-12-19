@@ -256,6 +256,35 @@ async def test_collect_skips_a_helper_that_raised() -> None:
     crew.start("bad", "Bad", _boom())
     crew.start("ok", "Ok", _value("r"))
     assert await crew.collect() == [("ok", "r")]
+    # Read once all the same, so it never holds the turn's answer.
+    assert crew.uncollected() == []
+
+
+async def test_a_helper_with_no_result_costs_one_join_not_every_step() -> None:
+    async def _cancelled_fan(arguments: dict, ctx: ToolContext) -> str:
+        assert ctx.crew is not None
+
+        async def _gone() -> str:
+            raise asyncio.CancelledError
+
+        ctx.crew.start("h1", "Gone", _gone())
+        return "Started 1 helper"
+
+    turns = [
+        LlmTurn("", (ToolCall("c1", "fan", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("A.", (), "end_turn", LlmUsage(1, 1)),
+        LlmTurn("B.", (), "end_turn", LlmUsage(1, 1)),
+        LlmTurn("C.", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, fake = stream_router_with(turns)
+    loop = AgentLoop(router, registry_with(make_tool("fan", _cancelled_fan)))
+    _ = [
+        e
+        async for e in loop.run_stream(
+            session=OWNER, scopes=(), conversation=[UserMessage(text="go")], tree=TreeState()
+        )
+    ]
+    assert len(fake.stream_calls) == 3
 
 
 def test_only_jerv_holds_the_helper_tools() -> None:
@@ -397,7 +426,9 @@ async def test_an_answer_with_unread_helpers_waits_for_them_and_writes_again() -
     # The wait is a recorded round, so a reopened chat replays the whole answer.
     assert [r.calls[0].name for r in rounds if r.calls][-1] == "wait_subagents"
     assert any(r.text == "Partial answer." for r in rounds)
-    assert any(e.type == "tool_call" and e.name == "wait_subagents" for e in events)
+    joins = [e for e in events if e.type == "tool_call" and e.name == "wait_subagents"]
+    assert joins and joins[0].id.startswith("join_") and len(joins[0].id) <= 40
+    assert "continue from where you stopped" in str(sent)
 
 
 async def test_helpers_already_read_do_not_hold_the_answer() -> None:

@@ -77,8 +77,12 @@ class HelperCrew:
         out: list[tuple[str, Any]] = []
         for cid in wanted:
             h = self.helpers[cid]
-            if h.task.done() and not h.task.cancelled() and h.task.exception() is None:
-                h.collected = True
+            if not h.task.done():
+                continue
+            # Every finished helper is read once, even one that ended with no result, or it
+            # would stay unread and hold every answer of the turn.
+            h.collected = True
+            if not h.task.cancelled() and h.task.exception() is None:
                 out.append((cid, h.task.result()))
         return out
 
