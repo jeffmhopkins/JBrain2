@@ -197,7 +197,10 @@ async def test_a_chat_that_named_an_on_request_tool_keeps_the_brief(words: str) 
     turns = _owner_turn()
     turns[0] = TurnRecord(role="user", content=words, seq=1)
     turns[1] = TurnRecord(role="assistant", content="ok", seq=2)
-    assert await _steps(_Transcript(turns)).prompt(OWNER, "s", [UserMessage(text="x")]) is None
+    steps = _steps(_Transcript(turns))
+    # Decided before the prompt is built, which may compact the chat for nothing.
+    assert await steps.applies(OWNER, "s") is False
+    assert await steps.prompt(OWNER, "s", [UserMessage(text="x")]) is None
 
 
 async def test_a_routing_failure_keeps_the_brief() -> None:

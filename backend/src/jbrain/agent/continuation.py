@@ -204,6 +204,11 @@ class InChatSteps:
                 return False
             media = await self.transcript.recent_image_turns(owner_ctx, sid)
             media += await self.transcript.recent_video_turns(owner_ctx, sid)
+            # Before the prompt is built, which may compact the chat: a step that then kept
+            # its brief would have compacted it for nothing (`_names_on_request_tool`).
+            turns = await self.transcript.load(owner_ctx, sid)
+            if _names_on_request_tool([t.content for t in turns if t.role == "user"]):
+                return False
         except Exception:  # noqa: BLE001 - unsure keeps the brief, which always works
             log.warning("plan.in_chat_unresolved", session_id=sid, exc_info=True)
             return False
@@ -270,8 +275,8 @@ class InChatSteps:
         if replay is None:
             return None
         entries, compacted = replay
-        owner_texts = [e.text for e in entries if e.role == "user"]
-        if jstreamtools.reveal_for(owner_texts) or jcontroltools.mentions_jcontrol(owner_texts):
+        # `applies` checked the stored words; the replay's spelling of them is what /chat reads.
+        if _names_on_request_tool([e.text for e in entries if e.role == "user"]):
             return None
         return [*chat_replay.history_messages(entries), *own], window, compacted
 
@@ -785,6 +790,15 @@ def _assistant_record(turn: TurnRecord) -> str:
 def _clip(text: str, limit: int) -> str:
     flat = " ".join(text.split())
     return flat if len(flat) <= limit else flat[: limit - 1] + "\u2026"
+
+
+def _names_on_request_tool(owner_texts: list[str]) -> bool:
+    """Whether the owner named JStream or JControl in this chat, which /chat then offers. A step
+    keeps its brief there: its tools would not be the chat's, and an unattended step must never
+    be offered them (JStream's confirm waits for a later turn, which a step would be)."""
+    return bool(jstreamtools.reveal_for(owner_texts)) or jcontroltools.mentions_jcontrol(
+        owner_texts
+    )
 
 
 async def _step_wire(
