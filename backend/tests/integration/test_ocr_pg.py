@@ -508,7 +508,7 @@ async def test_ocr_cross_validation_stores_both_rows(
     assert rapid.calls == 1  # the cross-check ran alongside the VLM call
     rows = await extract_rows(maker, attachment_id)
     ocr_rows = [r for r in rows if r["kind"] == "ocr"]
-    assert sorted(r["tool"] for r in ocr_rows) == ["rapidocr", "local:test-model"]
+    assert sorted(r["tool"] for r in ocr_rows) == ["local:test-model", "rapidocr"]
     # Both capped at the 0.7 Guards cap regardless of engine — the cross-check raises trust
     # in the string, never a fact's auto-supersede power.
     assert all(r["confidence"] == pytest.approx(0.7) for r in ocr_rows)
