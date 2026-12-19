@@ -1,6 +1,6 @@
 # YuE2 on Gufo: a third, switchable music model beside ACE-Step
 
-> **Status:** In progress · **Last verified:** 2026-12-18 · **Waves:** Y0✅ Y1◻️ Y2🟡 Y3🟡 Y4◻️ Y5🟡 Y6🟡
+> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** Y0✅ Y1◻️ Y2🟡 Y3🟡 Y4◻️ Y5🟡 Y6🟡
 
 **Built (Y0, done):** the catalog entry (`yue2-3b`, opt-in and probe-only, a
 `gufo` backend with no workflow, pinned revisions) and the weight sync's nested folders, revision
@@ -119,7 +119,7 @@ interrupt calls go to a different place.
 | Moment | ComfyUI models today | YuE2 under this plan |
 |---|---|---|
 | A render is asked for | `_budgeted` takes the lock. A different warm model is freed first (`_release`, then `_await_freed`) | Same. A warm ACE or klein model is freed through ComfyUI's `/free` before a YuE2 render, and a warm YuE2 is unloaded through llama-swap before an ACE or klein render. `_warm` now records which backend holds it |
-| Admission | `_admit`: free memory above the floor must cover `coload_gb + coload_gb_per_min × minutes`, or `max(coload − weights, 6 GB)` when warm. On the Gufo LLM engine, the ledger term and the render pause also apply | Same code, YuE2's own catalog figures (§4). With no length asked for, it is sized for the full 360 s. The Gufo-engine pause (`gufo_render_pause`) applies unchanged, since a YuE2 process is another ROCm process beside Gufo |
+| Admission | `_admit`: free memory above the floor must cover `coload_gb + coload_gb_per_min × minutes`, or `max(coload − weights, 6 GB)` when warm. On the Gufo LLM engine, the ledger term and the render pause also apply | Same code, YuE2's own catalog figures (§4). With no length asked for, it is sized for the full 360 s. The Gufo-engine pause (`gufo_render_pause`, on a kernel without the eviction fixes) applies unchanged, since a YuE2 process is another ROCm process beside Gufo |
 | Load | ComfyUI loads on the first node that needs the weights | llama-swap starts `gufo serve audio-generation` on the first `/upstream/yue2-3b/…` request and waits for its health check. The watchdog drops the load's page-cache copy every second, as it does now |
 | During | `_watch` samples free memory and interrupts at the floor | Same watchdog. For YuE2 the interrupt **is the unload**: one job runs per process, so killing the process stops it whether it is loading or rendering, frees its memory at once, and needs no job id in the core and no `DELETE` passthrough |
 | After success | Warm for keep-warm (Settings, default 5 min, "never" keeps it), then `_release` | Same timer and setting. `_release` calls llama-swap's unload for `yue2-3b`, so the process exits and returns its memory and GPU queues |
@@ -175,8 +175,9 @@ Pooled engine before anything is offered:
   `comfyui` container through the supervisor's `/stop`, and starts it again on release. That
   costs a ComfyUI restart (about 10 s) the next time an image or ACE render follows a YuE2 one.
   It's built only if Y1 needs it.
-- On the Gufo LLM engine, `gufo_render_pause` already refuses every render that isn't lent the
-  language model. YuE2 inherits that unchanged, and a lift of the pause covers it too.
+- On the Gufo LLM engine, on a kernel without the GPU eviction fixes, `gufo_render_pause` refuses
+  every render that isn't lent the language model. YuE2 inherits that unchanged; on a fixed kernel
+  (the box's 7.3.9) nothing is paused, YuE2 included.
 
 ## 5. Switching
 

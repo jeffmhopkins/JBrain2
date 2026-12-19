@@ -1446,10 +1446,10 @@ GUFO_STILL_LOADED = (
 
 
 class BesideGufoWindow:
-    """A short, debug-opened window in which renders run beside a loaded Gufo. It exists to
-    test whether the eviction fixes in kernel 7.3.9 (2026-12-18) end the hang, one watched
-    render at a time with `GET /debug/gpu` read around it, and it closes on its own so a
-    forgotten test stops admitting renders. It gates admission only: a render admitted inside
+    """A short, debug-opened window in which renders run beside a loaded Gufo on a kernel
+    WITHOUT the eviction fixes (on a fixed one nothing is paused, so it changes nothing). It
+    was how 7.3.9 was proven (2026-12-19), one watched render at a time with `GET /debug/gpu`
+    read around it, and it closes on its own so a forgotten test stops admitting renders. It gates admission only: a render admitted inside
     it runs to its end. While open it lets through every on-box render (pictures, edits, music,
     probes), skips the wait for a lent model's unload, and does not stop a lend that ends from
     loading Gufo back under a render still running. In-process only: an api restart closes it."""
@@ -1499,13 +1499,17 @@ def gufo_render_pause(
     async def reason() -> str | None:
         if await engine.get() != engine_mod.GUFO:
             return None
-        if kernel_fixed():
-            return None
-        if beside is not None and beside.remaining_s() > 0:
-            log.warning("image_gen.render_beside_gufo", remaining_s=round(beside.remaining_s()))
-            return None
         if not lent():
+            if kernel_fixed():
+                # Marks each render beside Gufo, to line up with the kernel log in the soak.
+                log.info("image_gen.render_beside_gufo", kernel_fixed=True)
+                return None
+            if beside is not None and beside.remaining_s() > 0:
+                log.warning("image_gen.render_beside_gufo", remaining_s=round(beside.remaining_s()))
+                return None
             return GUFO_RENDER_PAUSED
+        # Lent: wait out the unload whatever the kernel, or the ledger still books Gufo's
+        # pool and the render is refused as if it were still loaded.
         reader = ledger()
         if reader is None:
             return GUFO_STILL_LOADED

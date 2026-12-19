@@ -486,6 +486,14 @@ async def test_a_fixed_kernel_lifts_the_gufo_pause_and_an_old_one_brings_it_back
     assert await pause() == GUFO_RENDER_PAUSED
 
 
+async def test_a_lent_render_still_waits_out_the_unload_on_a_fixed_kernel() -> None:
+    ledger = _Ledger(served=_GUFO)
+    pause = gufo_render_pause(
+        _Engine(engine_mod.GUFO), lambda: ledger, lambda: True, None, lambda: True
+    )
+    assert await pause() == GUFO_STILL_LOADED
+
+
 def test_the_beside_window_is_bounded_to_an_hour() -> None:
     window = BesideGufoWindow()
     for bad in (0, BesideGufoWindow.MAX_MINUTES + 1):

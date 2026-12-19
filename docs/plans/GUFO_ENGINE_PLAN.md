@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-18 (G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4◻️ G5◻️ G6◻️ G7🟡
+> **Status:** In progress · **Last verified:** 2026-12-19 (renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4◻️ G5◻️ G6◻️ G7🟡
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -244,7 +244,9 @@ box was last recorded on 6.18.35. Ops' host settings now flag a kernel without t
 say why, every render on this engine is refused unless the owner lends the model away for it
 (`image_gen/llm_lend.py`): the lend's hold keeps Gufo from loading back mid-render, and the
 ledger must show no Gufo row, which a reservation leaves only once the process is reaped. The
-pause is lifted, or narrowed to what the logs show, by the PR that reads them.
+box moved to kernel 7.3.9 (2026-12-18), where watched renders beside a loaded Gufo ran clean with
+Gufo never evicted, and the owner turned them on full time (2026-12-19): on a kernel with the fixes
+nothing is paused, and booting an older one brings the pause back.
 
 ## 4. Seams in this repo
 
@@ -675,7 +677,7 @@ the four (Gufo at `50f23c7`, Unsloth's repos at the revisions below):
   K/V is Gufo's published 27.5 KiB a token at F16 with MTP (3.44 GiB per 128k); fixed state and
   scratch are booked at Qwen4's derived 4 GiB, and the RAM cache at 4 GiB, a quarter of Qwen4's.
   Load bookings: 91.2 / 94.6 / 98.1 GiB at 256k / 384k / 512k. Image and music cannot run beside
-  it, and with the render pause (§3) every render on Gufo needs the model lent away anyway.
+  it, and on a kernel without the eviction fixes the render pause (§3) makes every render on Gufo need the model lent away anyway.
   Qwen4 Q8 books 55.0 / 61.2 / 67.4 GiB at 1M / 1.5M / 2M on q8_0 K/V.
 - **Selection.** Gufo gained `llm_local_gufo_model`, kept like the Pooled engine's
   `llm_local_flash_model`: the render, the remap, the switch's preflight, model change and
