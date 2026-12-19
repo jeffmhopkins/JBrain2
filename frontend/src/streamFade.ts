@@ -12,6 +12,10 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
 export const FADE_MS = 400;
+// What a tool writes (a call being written, a command's output) comes up in half the reply's
+// time; reasoning keeps the reply's (owner 2026-12-19: "just the tool running writing.
+// Reasoning stays 400").
+export const TOOL_FADE_MS = FADE_MS / 2;
 // A burst delivered at once (a 50 ms or 250 ms slice) ripples across its words over at most this
 // long, so slices stop reading as blocks. It is the only delay the fade ever adds.
 export const SPREAD_MS = 80;
@@ -40,6 +44,8 @@ interface Surface {
   gap: number;
   /** The longest a burst ripples across its words. */
   spread: number;
+  /** How long a word takes to come up. */
+  fade: number;
 }
 
 const surfaces = new Set<Surface>();
@@ -58,10 +64,10 @@ export function fadeSupported(): boolean {
 }
 
 /** Ease-out opacity of a word `age` ms after it starts to show. */
-export function fadeAlpha(age: number): number {
+export function fadeAlpha(age: number, ms = FADE_MS): number {
   if (age <= 0) return 0;
-  if (age >= FADE_MS) return 1;
-  const p = age / FADE_MS;
+  if (age >= ms) return 1;
+  const p = age / ms;
   return 1 - (1 - p) ** 3;
 }
 
@@ -191,7 +197,7 @@ function paint(now: number): boolean {
   for (const h of highlights.values()) h.clear();
   let running = false;
   for (const s of surfaces) {
-    s.live = s.live.filter((w) => now - w.t0 < FADE_MS);
+    s.live = s.live.filter((w) => now - w.t0 < s.fade);
     if (s.live.length === 0) continue;
     running = true;
     // Only as far back as the oldest word still fading.
@@ -213,7 +219,7 @@ function paint(now: number): boolean {
         colour = getComputedStyle(parent).color;
         colours.set(parent, colour);
       }
-      const level = Math.min(LEVELS - 1, Math.floor(fadeAlpha(now - w.t0) * LEVELS));
+      const level = Math.min(LEVELS - 1, Math.floor(fadeAlpha(now - w.t0, s.fade) * LEVELS));
       highlight(`sf-${colourId(colour)}-${level}`).add(r);
     }
   }
@@ -258,6 +264,8 @@ export interface FadeOptions {
   /** The longest a delivered burst ripples across its words. A text that is only read every
    *  few seconds (a Vitals call) spreads each read across the wait for the next. */
   spreadMs?: number;
+  /** How long a word takes to come up: the reply's FADE_MS, or TOOL_FADE_MS for a tool's writing. */
+  fadeMs?: number;
 }
 
 /**
@@ -269,7 +277,7 @@ export function useStreamFade(
   ref: RefObject<HTMLElement | null>,
   streaming: boolean,
   content: unknown,
-  { total, fadeExisting = true, spreadMs = SPREAD_MS }: FadeOptions = {},
+  { total, fadeExisting = true, spreadMs = SPREAD_MS, fadeMs = FADE_MS }: FadeOptions = {},
 ): void {
   const s = useRef<Surface | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `content` marks each delta; the DOM is read, not it
@@ -299,6 +307,7 @@ export function useStreamFade(
         // The first burst ripples as wide as the surface allows; the wait then tracks the stream.
         gap: spreadMs / 0.9,
         spread: spreadMs,
+        fade: fadeMs,
       };
       surfaces.add(s.current);
     }

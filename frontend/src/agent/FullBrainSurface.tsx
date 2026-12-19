@@ -27,7 +27,7 @@ import { FootFollower, lineHeight, useFootFollow, useStickToFoot } from "../foot
 import { useHeightGlide } from "../heightGlide";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
-import { useStreamFade } from "../streamFade";
+import { TOOL_FADE_MS, useStreamFade } from "../streamFade";
 import { ArtifactsPanel } from "./ArtifactsPanel";
 import { CoderAskContext, type CoderAskState } from "./CoderAskCard";
 import { CoderPlanCard } from "./CoderPlanCard";
@@ -1739,7 +1739,10 @@ function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
   const tail = useRef<HTMLSpanElement>(null);
   // The kept tail's front is trimmed as it grows, so the fade counts the argument's characters,
   // as shown: escapes undone are fewer characters than the raw count.
-  useStreamFade(tail, true, preview, { total: draft.typed - draft.tail.length + preview.length });
+  useStreamFade(tail, true, preview, {
+    total: draft.typed - draft.tail.length + preview.length,
+    fadeMs: TOOL_FADE_MS,
+  });
   // Eased to its newest line on every slice rather than snapped (footFollow.ts).
   const noText = useRef<HTMLElement | null>(null);
   useFootFollow(tail, noText, true, preview);
@@ -3167,7 +3170,7 @@ export function CoderTerminal({ steps }: { steps: readonly ToolStep[] }): ReactN
   const runsRef = useRef<HTMLDivElement | null>(null);
   const running = steps.some((s) => s.ok === undefined);
   const printed = steps.reduce((n, s) => n + (s.summary?.length ?? 0) + 1, 0);
-  useStreamFade(runsRef, running, printed, { fadeExisting: false });
+  useStreamFade(runsRef, running, printed, { fadeExisting: false, fadeMs: TOOL_FADE_MS });
   useFootFollow(boxRef, runsRef, running, printed, stick);
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-pin per output change; the effect reads the DOM.
   useLayoutEffect(() => {
