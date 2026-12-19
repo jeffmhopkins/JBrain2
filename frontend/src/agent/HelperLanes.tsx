@@ -1,7 +1,8 @@
 // Helpers that run beside jerv (docs/plans/JERV_HELPERS_PLAN.md H2): while a chat turn's
 // helpers work, each shows as a compact lane (label, glyph, the newest line of its work, a
 // step bar) instead of the full accordion, so jerv's own stream stays the thing you read. A
-// tap opens the accordion (SubagentFan) for the whole trace. Semantic color only, as the fan:
+// tap opens that helper's own chat (owner 2026-12-19: "the clicking of them brings to that
+// entire chat view"), back returning here; with no chat to open it shows the accordion. Semantic color only, as the fan:
 // steel running, green done, rose failed (DESIGN.md "Sub-agent spawning surfaces").
 
 import { useState } from "react";
@@ -121,8 +122,8 @@ export function HelperLanes({
             key={c.childId}
             type="button"
             className={`fb-hl-lane ${c.status}`}
-            onClick={() => setOpen(true)}
-            aria-label={`${c.label}, ${c.status === "running" ? c.phase || "running" : c.status}. Show details`}
+            onClick={() => (onOpen ? onOpen(c.childId) : setOpen(true))}
+            aria-label={`${c.label}, ${c.status === "running" ? c.phase || "running" : c.status}. ${onOpen ? "Open its chat" : "Show details"}`}
           >
             <span className="fb-hl-top">
               {glyph(c)}
