@@ -67,6 +67,7 @@ const TOOL_LABELS: Record<string, { label: string; emphasis?: string }> = {
   close_reading: { label: "Recording", emphasis: "what the note says" },
   ask_owner: { label: "Asking", emphasis: "you a question" },
   current_time: { label: "Checking", emphasis: "the date" },
+  wait: { label: "Waiting", emphasis: "before trying again" },
   assert_fact: { label: "Recording", emphasis: "one more thing" },
   correct_fact: { label: "Correcting", emphasis: "a fact" },
   merge_entities: { label: "Staging", emphasis: "a merge" },

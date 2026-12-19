@@ -933,6 +933,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
     shipped = {
         "search",
         "current_time",
+        # A bounded pause, domain-less like the clock read beside it.
+        "wait",
         # Exact arithmetic. `read`-class and domain-less like `current_time` — it reads
         # nothing at all — so the curator wildcard holds it alongside the knowledge tools.
         "calculate",
@@ -1349,6 +1351,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "current_time",
             1,
             "1139d8705fe31c1738afc01d13487a27626339de11b370cbafea4a446f35e02c",
+        ),
+        "wait.tool": (
+            "wait",
+            1,
+            "56e82891a0f931821f2bd2cc0ddaa9dee8052965d304d983b987b60afa92079d",
         ),
         # v2: dice_at_least / dice_at_most / dice_exactly, and a bad probability is a bad formula.
         "calculate.tool": (

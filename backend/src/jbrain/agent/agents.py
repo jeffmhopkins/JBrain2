@@ -128,6 +128,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # the primary-literature twin of web_search, returning paper leads with authors + dates.
         "science_search",
         "current_time",
+        # A bounded pause (agent/clock.py), so backing off a 429 is a visible step rather
+        # than a 40-second sleep buried in run_python (owner, 2026-12-19).
+        "wait",
         "current_location",
         # Forecast, history and the nearest tropical storm, picked by `when` (T1).
         "weather",

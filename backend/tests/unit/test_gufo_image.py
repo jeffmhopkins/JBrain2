@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from jbrain.llm import launch_flags
+from jbrain.llm import launch_flags, retry
 
 _DEPLOY = Path(__file__).resolve().parents[3] / "deploy"
 _DOCKERFILE = _DEPLOY / "Dockerfile.gufo"
@@ -37,7 +37,7 @@ def test_the_patches_name_a_full_commit() -> None:
 
 def test_patches_are_numbered_and_carry_their_plan_names() -> None:
     names = sorted(p.name for p in _PATCHES.glob("*.patch"))
-    assert names[:7] == [
+    assert names[:8] == [
         "0001-shared-state-cap.patch",
         "0002-pooled-keys-and-vision-reservation.patch",
         "0003-ngram-table.patch",
@@ -45,6 +45,7 @@ def test_patches_are_numbered_and_carry_their_plan_names() -> None:
         "0005-kv-q8-fit-mix.patch",
         "0006-flash-next-options.patch",
         "0007-mtp-tuning.patch",
+        "0008-video-frames.patch",
     ]
     assert all(re.fullmatch(r"\d{4}-[a-z0-9-]+\.patch", n) for n in names), names
 
@@ -80,6 +81,21 @@ def test_mtp_tuning_is_declared_for_both_providers_and_tested() -> None:
     for option in options:
         assert text.count(f'+      "name": "{option}",') == 2, option
     assert "add_dependencies(qwen4exp_tests qwen4exp_mtp_tuning_test)" in text
+
+
+def test_video_frames_reach_the_vision_tower_and_the_image_tests_the_parser() -> None:
+    """Patch 0008 is what `local_catalog.video_as_frames` relies on: the chat parser takes an
+    `input_video` part, and the frame pair reaches the encoder's second temporal slot. Its
+    parser test runs in the image's test step. The refusal an image without the patch gives
+    is the wording the adapter falls back on, so the patch must change it."""
+    text = (_PATCHES / "0008-video-frames.patch").read_text()
+    assert '+        if kind == "input_video" {' in text
+    assert "+  const std::uint8_t* frame = temporal == 0 ? pixels : second;" in text
+    assert f'-            return invalid("{retry._GUFO_NO_VIDEO}");' in text
+    added = [line for line in text.splitlines() if line.startswith("+")]
+    assert not any(f'"{retry._GUFO_NO_VIDEO}"' in line for line in added)
+    tests = (_DEPLOY / "gufo" / "tests.nix").read_text()
+    assert '"chat_request_test"' in tests and "|chat_request_test)$" in tests
 
 
 def test_base_images_are_pinned_by_digest() -> None:
