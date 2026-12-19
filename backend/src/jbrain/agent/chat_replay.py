@@ -128,7 +128,7 @@ async def wire_record(
     `full`: replayed whole it would overflow every follow-up, so the replay cuts it instead.
     The pictures its results showed the model go to the blob store, which the wire names by
     digest, so the next turn shows them again; only on the `exact` (local) route, the one
-    that replays them: a cloud turn's pictures are neither kept nor named."""
+    that replays them: a prose replay's pictures are neither kept nor named."""
     if agent != "jerv":
         return None
     wire = acc.wire(turn_input)

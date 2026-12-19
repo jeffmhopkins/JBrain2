@@ -21,7 +21,7 @@ from jbrain.db.session import SessionContext
 from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, ToolCall, UserMessage
 from jbrain.llm.slot_roles import SlotRole
 
-ROUTES = {"agent.turn": ("xai", "grok-4.3"), TASK: ("xai", "grok-4.3")}
+ROUTES = {"agent.turn": ("local", "test-model"), TASK: ("local", "test-model")}
 SLIP = "If you want, I can make it a圣诞-scarfed penguin to match the Christmas tree one."
 FIXED = "If you want, I can make it a Christmas-scarfed penguin to match the Christmas tree one."
 
@@ -163,11 +163,11 @@ async def test_a_long_foreign_stretch_is_released_without_waiting_for_the_end() 
 
 async def test_the_repairer_runs_the_task_in_the_small_slot_on_the_chat_model() -> None:
     fake = FakeLlmClient(responses=['{"replacements": [" Christmas"]}'])
-    router = LlmRouter({"xai": fake}, ROUTES)
+    router = LlmRouter({"local": fake}, ROUTES)
     repair = make_repairer(router)
     assert await repair("make it a⟦圣诞⟧-scarfed", 1, "add a penguin") == [" Christmas"]
     call = fake.calls[0]
-    assert call["model"] == "grok-4.3"
+    assert call["model"] == "test-model"
     assert call["json_schema"] is not None
     assert "add a penguin" in call["user_text"] and "⟦圣诞⟧" in call["user_text"]
     assert TASK == "agent.script_repair"
@@ -175,7 +175,7 @@ async def test_the_repairer_runs_the_task_in_the_small_slot_on_the_chat_model() 
 
 async def test_the_repairer_returns_none_on_a_malformed_reply() -> None:
     fake = FakeLlmClient(responses=['{"replacements": "Christmas"}'])
-    router = LlmRouter({"xai": fake}, ROUTES)
+    router = LlmRouter({"local": fake}, ROUTES)
     assert await make_repairer(router)("a⟦圣诞⟧", 1, "q") is None
 
 
@@ -310,14 +310,6 @@ async def test_a_stretch_still_held_at_the_end_of_the_round_is_flushed() -> None
     )
     events = await events_of(AgentLoop(local_router(fake), ToolRegistry([])))
     assert answer(events) == "Merry Christmas"
-
-
-async def test_a_hosted_route_is_never_repaired() -> None:
-    fake = FakeLlmClient(turns=[LlmTurn(SLIP, (), "end_turn", LlmUsage(1, 1))])
-    router = LlmRouter({"xai": fake}, ROUTES)
-    events = await events_of(AgentLoop(router, ToolRegistry([])))
-    assert answer(events) == SLIP
-    assert fake.calls == []
 
 
 USE = LlmUsage(1, 1)

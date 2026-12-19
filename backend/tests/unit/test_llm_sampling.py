@@ -1,17 +1,15 @@
 """Per-model + per-task sampling: the value object, the recommended-value registry,
-and how each provider client renders (or drops) the knobs onto its payload.
+and how the client renders the knobs onto its payload.
 
 The gap this whole surface closes: before it, every call inherited the engine default
 (llama.cpp temp 0.8 / top_p 0.95 / top_k 40 / min_p 0.1) regardless of model. These
 tests pin that a model now runs at its card's values, that a per-task override merges on
-top, and that provider quirks (Anthropic's temp-xor-top_p, xAI's reasoning-model penalty
-rejection, llama.cpp's `repeat_penalty` name) are enforced at the client boundary.
+top, and that llama.cpp's own names (`repeat_penalty`) are applied at the client boundary.
 """
 
 import pytest
 
 from jbrain.llm import local_catalog, model_sampling
-from jbrain.llm.anthropic import AnthropicClient
 from jbrain.llm.openai_compat import REASONING_BUDGET_MESSAGE, OpenAiCompatClient
 from jbrain.llm.types import Sampling
 
@@ -103,21 +101,13 @@ def test_unified_reasoner_ignores_effort() -> None:
     assert a == b == Sampling(temperature=1.0, top_p=0.95, top_k=0, min_p=0.0)
 
 
-def test_cloud_grok_has_documented_defaults_claude_stays_empty() -> None:
-    assert model_sampling.default_sampling("xai", "grok-4.3", "high") == Sampling(
-        temperature=0.7, top_p=0.95
-    )
-    # Anthropic: no entry → empty, so we never send temperature+top_p together (a 4xx) and
-    # keep Anthropic's own default (temp 1.0), which is its recommendation.
-    assert model_sampling.default_sampling("anthropic", "claude-sonnet-4-6", None).is_empty
-
-
 def test_unknown_model_returns_empty() -> None:
     assert model_sampling.default_sampling("local", "not-a-model", None).is_empty
-    assert model_sampling.default_sampling("xai", "grok-99", None).is_empty
+    # A provider the router no longer has gets nothing either.
+    assert model_sampling.default_sampling("local", "test-model", None).is_empty
 
 
-# --- OpenAI-compatible client (xAI + local) --------------------------------
+# --- the gateway client -----------------------------------------------------
 
 
 def _openai(provider: str) -> OpenAiCompatClient:
@@ -150,33 +140,15 @@ def test_local_client_emits_the_full_llama_cpp_sampler_set() -> None:
     }
 
 
-def test_xai_client_sends_only_temperature_and_top_p() -> None:
-    # xAI's OpenAI-compatible API doesn't take top_k/min_p, and Grok 4.x reasoning models
-    # REJECT penalties. So a shared override that carries a penalty (the OCR one) reaches
-    # xAI as just its temperature/top_p — no 4xx, no separate config path.
-    payload: dict = {}
-    _openai("xai")._apply_sampling(
-        payload,
-        Sampling(temperature=0.1, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=1.5),
-    )
-    assert payload == {"temperature": 0.1, "top_p": 0.95}
-
-
-def test_a_thinking_budget_goes_to_llama_server_only() -> None:
+def test_a_thinking_budget_goes_to_llama_server() -> None:
     """llama-server's per-request budget fields (pin 869034b, server-common.cpp): the cap
-    and the line spliced in before the forced think-end tag. A cloud API never sees them."""
+    and the line spliced in before the forced think-end tag."""
     local: dict = {}
     _openai("local")._apply_sampling(local, Sampling(reasoning_budget=320))
     assert local == {
         "reasoning_budget_tokens": 320,
         "reasoning_budget_message": REASONING_BUDGET_MESSAGE,
     }
-    cloud: dict = {}
-    _openai("xai")._apply_sampling(cloud, Sampling(temperature=0.5, reasoning_budget=320))
-    assert cloud == {"temperature": 0.5}
-    anthropic: dict = {}
-    AnthropicClient._apply_sampling(anthropic, Sampling(reasoning_budget=320))
-    assert anthropic == {}
 
 
 def test_a_thinking_budget_parses_as_a_whole_non_negative_count() -> None:
@@ -197,26 +169,3 @@ def test_openai_client_no_op_on_empty_sampling() -> None:
 
 
 # --- Anthropic client -------------------------------------------------------
-
-
-def test_anthropic_drops_top_p_when_temperature_is_set() -> None:
-    # Anthropic rejects temperature AND top_p in one request; temperature (its primary knob)
-    # wins and top_p is dropped. top_k pairs with either, penalties/min_p are unsupported.
-    payload: dict = {}
-    AnthropicClient._apply_sampling(
-        payload,
-        Sampling(temperature=0.2, top_p=0.9, top_k=20, min_p=0.1, presence_penalty=1.0),
-    )
-    assert payload == {"temperature": 0.2, "top_k": 20}
-
-
-def test_anthropic_uses_top_p_only_when_temperature_unset() -> None:
-    payload: dict = {}
-    AnthropicClient._apply_sampling(payload, Sampling(top_p=0.9))
-    assert payload == {"top_p": 0.9}
-
-
-def test_anthropic_no_op_on_empty() -> None:
-    payload: dict = {"model": "m"}
-    AnthropicClient._apply_sampling(payload, Sampling())
-    assert payload == {"model": "m"}

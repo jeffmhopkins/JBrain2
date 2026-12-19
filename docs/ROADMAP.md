@@ -1,6 +1,6 @@
 # JBrain2 — Roadmap
 
-> **Status:** Living · **Last verified:** 2026-12-18
+> **Status:** Living · **Last verified:** 2026-12-19
 
 Each phase ends with something used daily. Phases 1–4 make it a daily phone
 companion; 5–6 add the self-organizing wiki; 7 extends to family and devices.
@@ -109,7 +109,8 @@ rather than amended.
 
 ## Phase 3 — Analysis ✅ Shipped
 
-LLM adapter (Anthropic + OpenAI-compatible). Fact and entity extraction on
+LLM adapter (OpenAI-compatible, on-box models; the Anthropic and xAI providers it first
+shipped with were removed 2026-12-19). Fact and entity extraction on
 ingest, with citations to chunks. Supersession chains, newest-wins with
 review flag. Entity pages. The **unified review inbox** ships here.
 
@@ -734,7 +735,8 @@ sweep — L3 (retire the duplicate host-RAM reserves) open.
 **In progress:** Local model access (build plan: `docs/plans/LOCAL_MODEL_ACCESS_PLAN.md`) — one way
 in, one way out for local-model loading. W0 and W2 partially landed (the compile-error-if-half-wired
 admission coordinator; the unadmitted debug-console loads now admit); the access-point collapse,
-W1 (caller identity), W3 (five-consumer accounting), and W4 (delete the Anthropic/xAI providers) open.
+W1 (caller identity) and W3 (five-consumer accounting) open. W4's deletion of the Anthropic/xAI
+providers landed 2026-12-19 (every model runs on the box); its PWA way to turn hosting on is open.
 
 **In progress:** Browser agent (build plans: `docs/plans/BROWSER_AGENT_PLAN.md`, then
 `docs/plans/BROWSER_FAST_LOOP_PLAN.md`) — a fenced Playwright browser jerv drives as a

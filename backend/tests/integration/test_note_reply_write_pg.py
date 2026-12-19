@@ -103,7 +103,7 @@ async def owner_ctx(maker) -> SessionContext:  # noqa: F811
 
 
 def _router() -> LlmRouter:
-    return LlmRouter({"xai": FakeLlmClient()}, {"note.extract": ("xai", "grok-4.3")})
+    return LlmRouter({"local": FakeLlmClient()}, {"note.extract": ("local", "test-model")})
 
 
 def _handlers(maker) -> dict[str, Any]:  # noqa: F811

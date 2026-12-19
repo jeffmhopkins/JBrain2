@@ -147,7 +147,7 @@ async def deferred_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
 
 def router_with(turns: list[LlmTurn]) -> tuple[LlmRouter, FakeLlmClient]:
     fake = FakeLlmClient(turns=turns)
-    return LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")}), fake
+    return LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")}), fake
 
 
 def registry_with(*tools: RegisteredTool) -> ToolRegistry:
@@ -714,7 +714,7 @@ def stream_router_with(
     turns: list[LlmTurn], stream_chunks: list[list[str]] | None = None
 ) -> tuple[LlmRouter, FakeLlmClient]:
     fake = FakeLlmClient(turns=turns, stream_chunks=stream_chunks or [])
-    return LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")}), fake
+    return LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")}), fake
 
 
 def stream_router_local(
@@ -1337,34 +1337,6 @@ async def test_run_routes_a_leaked_tool_round_analysis_to_reasoning_on_the_local
     assert "Now search the follow-up" not in "".join(text)
     # … and it is folded into the persisted reasoning trace so the child's transcript matches.
     assert "Now search the follow-up" in result.reasoning
-
-
-async def test_run_streams_content_to_answer_on_a_hosted_route() -> None:
-    # The reclassification is local-route only: a hosted model (Grok/Claude) that legitimately
-    # narrates before a tool call keeps that content on the answer channel, untouched.
-    turns = [
-        LlmTurn(
-            "Let me check that.",
-            (ToolCall("c1", "search", {"q": "x"}),),
-            "tool_use",
-            LlmUsage(10, 5),
-        ),
-        LlmTurn("the answer", (), "end_turn", LlmUsage(8, 3)),
-    ]
-    router, _ = stream_router_with(turns, stream_chunks=[["Let me check that."], ["the answer"]])
-    loop = AgentLoop(router, registry_with(make_tool("search", search)))
-    text: list[str] = []
-    reasoning: list[str] = []
-    await loop.run(
-        session=OWNER,
-        scopes=("general",),
-        conversation=[UserMessage(text="q")],
-        on_text=text.append,
-        on_reasoning=reasoning.append,
-    )
-    # On a hosted route the tool-round preamble stays in the answer stream, not thinking.
-    assert "Let me check that." in "".join(text)
-    assert "".join(reasoning) == ""
 
 
 async def test_run_stream_tool_result_carries_structured_sources() -> None:
@@ -2604,7 +2576,7 @@ async def test_a_folded_tool_round_is_not_replayed_as_reasoning_twice() -> None:
 async def test_each_step_names_the_model_that_thought_it() -> None:
     router, fake = router_with(_thinking_tool_turns())
     await run(AgentLoop(router, registry_with(make_tool("search", search))))
-    assert fake.converse_calls[1]["messages"][1].reasoning_model == "grok-4.3"
+    assert fake.converse_calls[1]["messages"][1].reasoning_model == "test-model"
 
 
 async def test_reasoning_that_merely_ends_with_the_text_is_kept_whole() -> None:
@@ -3132,7 +3104,7 @@ class _CutArgsClient(FakeLlmClient):
 
 def _cut_router(cuts: int, turns: list[LlmTurn]) -> tuple[LlmRouter, _CutArgsClient]:
     fake = _CutArgsClient(cuts, turns=turns)
-    return LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")}), fake
+    return LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")}), fake
 
 
 async def test_a_round_cut_off_inside_a_tool_call_is_retried_with_a_note() -> None:

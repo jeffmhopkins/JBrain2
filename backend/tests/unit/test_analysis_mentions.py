@@ -65,7 +65,7 @@ def _hex(value: uuid.UUID) -> str:
 
 def _pipeline() -> AnalysisPipeline:
     # The mention seam touches neither the maker nor the router.
-    router = LlmRouter({"xai": FakeLlmClient()}, {"note.extract": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": FakeLlmClient()}, {"note.extract": ("local", "test-model")})
     return AnalysisPipeline(cast(Any, None), router)
 
 

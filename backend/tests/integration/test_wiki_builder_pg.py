@@ -560,7 +560,9 @@ async def test_live_rewriter_writes_a_grounded_cited_article(maker: async_sessio
     }
     ground = {"verdicts": [{"index": i, "supported": True} for i in range(3)]}
     fake = FakeLlmClient(responses=[json.dumps(rewrite), json.dumps(ground)])
-    router = LlmRouter({"xai": fake}, {"wiki.rewrite": ("xai", "m"), "wiki.ground": ("xai", "m")})
+    router = LlmRouter(
+        {"local": fake}, {"wiki.rewrite": ("local", "m"), "wiki.ground": ("local", "m")}
+    )
     rewriter = LlmRewriter(router, settings=SqlSettingsStore(maker), ctx=SYSTEM_CTX)
     builder = WikiBuilder(maker, embed=FakeEmbed(), rewriter=rewriter, embedding_model="fake-embed")
     await builder.refresh()

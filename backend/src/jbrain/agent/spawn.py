@@ -711,8 +711,8 @@ class SpawnService:
         )
 
     async def _streams_together(self) -> bool:
-        """Whether the route decodes several requests at once: a cloud route, or a local
-        engine that batches."""
+        """Whether the route decodes several requests at once: a local engine that batches
+        (an off-box provider, which only a test wires, is assumed to)."""
         provider, _model = await self._router.effective_spec(_CHILD_TASK)
         return provider != "local" or await self._router.active_engine() in _BATCHING_ENGINES
 

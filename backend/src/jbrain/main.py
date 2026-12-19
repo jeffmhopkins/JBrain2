@@ -889,7 +889,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # free_room does the same for the settings screen's deliberate load, plan_load previews
         # an eviction without touching the box, and schedule_restore puts back whatever a
         # transient displacement (image render, code session) removed at end of turn instead of
-        # cold-loading it. Inert on a cloud-only box (enabled off).
+        # cold-loading it. Inert with local hosting off.
         #
         # The active on-box engine, one TTL-cached read shared by residency's admission gate,
         # the kv-prefix store and the jcode proxy so they agree on which gateway is running,
@@ -1244,6 +1244,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.tool_artifacts = ToolArtifactRepo(maker, AgentSessionRepo(maker))
         # Names, notes and Final / Source marks on a chat's artifacts (migrations 0316, 0320).
         app.state.artifact_labels = ArtifactLabelRepo(maker, AgentSessionRepo(maker))
+        # A chat's pending reminders, for the strip pinned under its title (migration 0329).
+        app.state.reminders = ReminderRepo(maker, AgentSessionRepo(maker))
         # The 24h paywall/bot-wall skip list (docs/archive/DOMAIN_HEALTH_PLAN.md): global SYSTEM
         # reference data (app.blocked_domains), so it needs only the sessionmaker — it reads and
         # records under SYSTEM_CTX. web_fetch short-circuits a listed host and records a fresh

@@ -79,7 +79,7 @@ async def test_a_call_is_listed_while_it_runs_and_grouped_after(
     async with model_calls.track(model_calls.CREATURE, "think", model="qwen3-vl", robot="gb-a"):
         pass
     async with model_calls.track(
-        model_calls.BACKGROUND, "reading text in an image", model="grok-4.3", local=False
+        model_calls.BACKGROUND, "reading text in an image", model="test-model", local=False
     ):
         pass
     await _settled()
@@ -226,7 +226,7 @@ async def test_a_described_call_settles_with_its_usage_and_speeds(
                 decode_ms=6000.0,
             )
     async with model_calls.track(
-        model_calls.BACKGROUND, "x", model="grok-4.3", local=False
+        model_calls.BACKGROUND, "x", model="test-model", local=False
     ) as cloud:
         cloud.usage(input_tokens=10, output_tokens=5)
     await _settled()

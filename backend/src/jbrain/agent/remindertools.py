@@ -162,6 +162,34 @@ class ReminderRepo:
             )
             return result.first() is not None
 
+    async def snooze(
+        self, ctx: SessionContext, session_id: str, reminder_id: str, *, minutes: int, now: datetime
+    ) -> Reminder | None:
+        """Push a pending reminder of this chat `minutes` past the later of its time and now,
+        the chat strip's +5. One that already pinged the phone pings again at the new time.
+        None when there is none by that id; ValueError past `MAX_AHEAD`."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = (
+                await session.execute(
+                    select(ChatReminder)
+                    .where(
+                        ChatReminder.id == uuid.UUID(reminder_id),
+                        ChatReminder.session_id == uuid.UUID(session_id),
+                        *_open(),
+                    )
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            if row is None:
+                return None
+            fire_at = max(row.fire_at, now) + timedelta(minutes=minutes)
+            if fire_at - now > MAX_AHEAD:
+                raise ValueError("a reminder can be at most 30 days ahead")
+            row.fire_at = fire_at
+            row.notified_at = None
+            await session.flush()
+            return _info(row)
+
     async def claim_notify(self, ctx: SessionContext, *, now: datetime) -> list[Reminder]:
         """Stamp every due, unannounced reminder as notified and return them. The stamp and the
         read are one statement, so an overlapping tick announces none of them twice."""
@@ -230,11 +258,16 @@ class ReminderRepo:
             )
 
     async def claim_turn(self, ctx: SessionContext, reminder_id: str, *, now: datetime) -> bool:
-        """Stamp one reminder's turn as started; False when another tick, or a cancel, won."""
+        """Stamp one reminder's turn as started; False when another tick, a cancel, or a snooze
+        that moved it past `now` won."""
         async with scoped_session(self._maker, ctx) as session:
             result = await session.execute(
                 update(ChatReminder)
-                .where(ChatReminder.id == uuid.UUID(reminder_id), *_open())
+                .where(
+                    ChatReminder.id == uuid.UUID(reminder_id),
+                    ChatReminder.fire_at <= now,
+                    *_open(),
+                )
                 .values(fired_at=now)
                 .returning(ChatReminder.id)
             )

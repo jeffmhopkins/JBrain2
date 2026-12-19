@@ -19,7 +19,7 @@ from jbrain.llm.kv_pool_guard import KvPoolGuard
 from jbrain.llm.slot_roles import QWEN4_POOL, SlotRole
 from tests.unit.fakes import FakeLocalGateway
 from tests.unit.test_flash_model_select import _on_disk
-from tests.unit.test_llm_settings_api import _authed_client, _cloud_settings
+from tests.unit.test_llm_settings_api import _authed_client, _settings
 
 Q4 = "qwen4-35b-a3b"
 THREE_M = 3_145_728
@@ -93,7 +93,7 @@ def test_render_stamps_the_trial_shape(tmp_path: Path) -> None:
 
 
 def _api(gateway: FakeLocalGateway | None = None) -> Any:
-    settings = _cloud_settings(local_llm_enabled=True, local_models=[Q4])
+    settings = _settings(local_llm_enabled=True, local_models=[Q4])
     c, store = _authed_client(settings, gateway)
     store.values["llm_local_engine"] = "flash-next"
     store.values["llm_local_engine_effective"] = "flash-next"

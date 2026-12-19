@@ -776,20 +776,24 @@ def test_extracts_endpoint_serves_the_vision_cache(
     when = datetime(2026, 6, 11, 9, 0, tzinfo=UTC)
     repo.extracts[att_id] = [
         ExtractInfo(
-            kind="ocr", text="Total: $41.20", tool="xai:grok-4.3", confidence=0.7, created_at=when
+            kind="ocr",
+            text="Total: $41.20",
+            tool="local:test-model",
+            confidence=0.7,
+            created_at=when,
         ),
         ExtractInfo(
             kind="caption",
             text="A crumpled receipt.",
-            tool="xai:grok-4.3",
+            tool="local:test-model",
             confidence=0.6,
             created_at=when,
         ),
     ]
     out = c.get(f"/api/attachments/{att_id}/extracts").json()
     assert [(e["kind"], e["text"], e["tool"], e["confidence"]) for e in out["extracts"]] == [
-        ("ocr", "Total: $41.20", "xai:grok-4.3", 0.7),
-        ("caption", "A crumpled receipt.", "xai:grok-4.3", 0.6),
+        ("ocr", "Total: $41.20", "local:test-model", 0.7),
+        ("caption", "A crumpled receipt.", "local:test-model", 0.6),
     ]
     assert out["extracts"][0]["created_at"].startswith("2026-06-11")
 

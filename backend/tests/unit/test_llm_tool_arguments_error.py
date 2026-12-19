@@ -3,7 +3,6 @@ without the call tells them from an overflow or a 4xx, which recur."""
 
 import pytest
 
-from jbrain.llm.anthropic import _parse_tool_args
 from jbrain.llm.errors import LlmBadResponseError, LlmToolArgumentsError
 from jbrain.llm.openai_compat import OpenAiCompatClient
 
@@ -16,8 +15,6 @@ def client() -> OpenAiCompatClient:
 def test_a_tool_call_cut_off_mid_arguments_is_a_tool_arguments_error(cut: str) -> None:
     with pytest.raises(LlmToolArgumentsError):
         client()._finish_tool_call({"id": "c1", "name": "spotlight", "args": cut})
-    with pytest.raises(LlmToolArgumentsError):
-        _parse_tool_args(cut)
 
 
 def test_it_is_still_a_bad_response_for_every_existing_handler() -> None:

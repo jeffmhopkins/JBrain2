@@ -11,6 +11,7 @@ import type {
   CastNotice,
   CastSendIn,
   CastTv,
+  ChatReminder,
   CompactionView,
   ContainerStatus,
   DeviceSummary,
@@ -97,6 +98,8 @@ const PRINCIPAL: Principal = {
 
 // Per-chat artifact labels (name, note, Final / Source), keyed by session then artifact key.
 const mockArtifactLabels: Record<string, Record<string, ArtifactLabel>> = {};
+// Per-chat pending reminders, seeded relative to the first read so the strip has a countdown.
+const mockReminders: Record<string, ChatReminder[]> = {};
 const mockUpdate = { state: "none" as "none" | "running" | "exited", ticks: 0 };
 const mockRebuild = { state: "none" as "none" | "running" | "exited", ticks: 0 };
 const mockExport = { state: "none" as "none" | "running" | "exited", ticks: 0 };
@@ -1836,42 +1839,51 @@ function mockEngineModelSet(id: string, set: { pool?: number | null; kv?: string
   if (hit) m.load_gb = hit.load_gb;
 }
 
-// Per-task LLM routing fixture (GET/PUT /api/settings/llm). Only grok carries
-// a reasoning level; reasoning_effort is null for any task off grok, mirroring
+// Per-task LLM routing fixture (GET/PUT /api/settings/llm). Only the reasoning model
+// carries a reasoning level; reasoning_effort is null for any task off it, mirroring
 // the wire contract the screen relies on for hiding the reasoning control.
 const LLM_REASONING_DEFAULT: ReasoningEffort = "low";
 const LLM_SETTINGS: LlmSettings = {
   providers: [
-    { id: "grok", label: "Grok 4.3", supports_reasoning: true, supports_vision: true },
-    { id: "claude", label: "Claude Sonnet 4.6", supports_reasoning: false, supports_vision: true },
+    { id: "gpt-oss-120b", label: "GPT-OSS 120B", supports_reasoning: true, supports_vision: false },
     { id: "local", label: "Local model", supports_reasoning: false, supports_vision: true },
   ],
   reasoning_efforts: ["none", "low", "medium", "high"],
   reasoning_default: LLM_REASONING_DEFAULT,
   tasks: [
-    { id: "agent.turn", label: "Agent turn", provider: "grok", reasoning_effort: "medium" },
+    { id: "agent.turn", label: "Agent turn", provider: "gpt-oss-120b", reasoning_effort: "medium" },
     {
       id: "agent.vision",
       label: "Agent image analysis",
-      provider: "grok",
+      provider: "local",
       reasoning_effort: null,
     },
-    { id: "fact.adjudicate", label: "Fact adjudicate", provider: "grok", reasoning_effort: "high" },
+    {
+      id: "fact.adjudicate",
+      label: "Fact adjudicate",
+      provider: "gpt-oss-120b",
+      reasoning_effort: "high",
+    },
     {
       id: "entity.disambiguate",
       label: "Entity disambiguate",
-      provider: "grok",
+      provider: "gpt-oss-120b",
       reasoning_effort: "medium",
     },
     {
       id: "correction_note.extract",
       label: "Correction extract",
-      provider: "grok",
+      provider: "gpt-oss-120b",
       reasoning_effort: "low",
     },
-    { id: "session.title", label: "Session title", provider: "claude", reasoning_effort: null },
+    {
+      id: "session.title",
+      label: "Session title",
+      provider: "gpt-oss-120b",
+      reasoning_effort: "low",
+    },
     { id: "vision.ocr", label: "Vision OCR", provider: "local", reasoning_effort: null },
-    { id: "vision.caption", label: "Vision caption", provider: "grok", reasoning_effort: "low" },
+    { id: "vision.caption", label: "Vision caption", provider: "local", reasoning_effort: null },
   ],
   local_hosting_enabled: true,
   // A non-authoritative snapshot of jbrain.llm.local_catalog for the offline UI
@@ -2209,10 +2221,10 @@ function applyLlmPatch(
   const task = LLM_SETTINGS.tasks.find((t) => t.id === taskId);
   if (!task) return;
   task.provider = patch.provider;
-  task.reasoning_effort =
-    patch.provider === "grok"
-      ? (patch.reasoning_effort ?? task.reasoning_effort ?? LLM_REASONING_DEFAULT)
-      : null;
+  task.reasoning_effort = LLM_SETTINGS.providers.find((p) => p.id === patch.provider)
+    ?.supports_reasoning
+    ? (patch.reasoning_effort ?? task.reasoning_effort ?? LLM_REASONING_DEFAULT)
+    : null;
 }
 
 // Flash-Next's own reasoning levels (PUT/DELETE /api/settings/llm/engine-effort/…), kept apart
@@ -6880,6 +6892,56 @@ export const mockFetch: typeof fetch = async (input, init) => {
       if (next.name || next.note || next.role) shelf[change.key] = next;
       else delete shelf[change.key];
       return json(next);
+    }
+  }
+  const remindersPath = path.match(
+    /^\/api\/sessions\/([^/]+)\/reminders(?:\/([^/]+))?(\/snooze)?$/,
+  );
+  if (remindersPath) {
+    const sid = decodeURIComponent(remindersPath[1] ?? "");
+    const rid = remindersPath[2] ? decodeURIComponent(remindersPath[2]) : null;
+    if (!mockReminders[sid]) {
+      const at = (min: number) => new Date(Date.now() + min * 60_000).toISOString();
+      mockReminders[sid] =
+        sid === RENDERS_SESSION.id
+          ? [
+              {
+                id: "mock-rem-oven",
+                message: "Check the oven",
+                fire_at: at(2),
+                created_at: at(-1),
+                notified: false,
+              },
+              {
+                id: "mock-rem-laundry",
+                message: "Move the laundry to the dryer",
+                fire_at: at(39),
+                created_at: at(-1),
+                notified: false,
+              },
+            ]
+          : [];
+    }
+    const list = mockReminders[sid];
+    if (!rid && method === "GET") return json(list);
+    const i = list.findIndex((r) => r.id === rid);
+    if (i < 0) return json({ detail: "no such reminder" }, 404);
+    if (method === "DELETE") {
+      list.splice(i, 1);
+      return new Response(null, { status: 204 });
+    }
+    if (remindersPath[3] && method === "POST") {
+      const { minutes = 5 } = JSON.parse(String(init?.body ?? "{}")) as { minutes?: number };
+      const cur = list[i] as ChatReminder;
+      const from = Math.max(Date.parse(cur.fire_at), Date.now());
+      const moved = {
+        ...cur,
+        fire_at: new Date(from + minutes * 60_000).toISOString(),
+        notified: false,
+      };
+      list[i] = moved;
+      list.sort((a, b) => Date.parse(a.fire_at) - Date.parse(b.fire_at));
+      return json(moved);
     }
   }
   const transcriptPath = path.match(/^\/api\/sessions\/([^/]+)\/transcript$/);

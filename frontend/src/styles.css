@@ -10774,6 +10774,163 @@ button.small {
   flex: 1;
   min-height: 0;
 }
+/* A chat's pending reminders, pinned under its title (owner's pick C of
+   docs/mocks/reminder-strip/): the soonest one's countdown and how far along it is, a tap away
+   from every one with +5 min and cancel. Amber is the reminder's own colour across the chat. */
+.fb-shell .rem-strip {
+  flex: none;
+  margin: calc(6px * var(--font-scale)) calc(12px * var(--font-scale)) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.fb-shell .rem-head {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  width: 100%;
+  min-height: 44px;
+  padding: calc(8px * var(--font-scale)) calc(12px * var(--font-scale));
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-note);
+  text-align: left;
+  cursor: pointer;
+}
+.fb-shell .rem-bell {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-2);
+}
+.fb-shell .rem-head .rem-bell,
+.fb-shell .rem-bell.ringing {
+  color: var(--warn-text);
+}
+.fb-shell .rem-bell.ringing {
+  animation: rem-ring 1.6s ease-in-out infinite;
+}
+@keyframes rem-ring {
+  0%,
+  60%,
+  100% {
+    transform: rotate(0);
+  }
+  10%,
+  30%,
+  50% {
+    transform: rotate(-12deg);
+  }
+  20%,
+  40% {
+    transform: rotate(12deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-shell .rem-bell.ringing {
+    animation: none;
+  }
+}
+.fb-shell .rem-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.fb-shell .rem-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fb-shell .rem-at,
+.fb-shell .rem-sub,
+.fb-shell .rem-more {
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+.fb-shell .rem-bar {
+  display: block;
+  height: calc(3px * var(--font-scale));
+  margin-top: calc(5px * var(--font-scale));
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.fb-shell .rem-bar i {
+  display: block;
+  height: 100%;
+  background: var(--warn);
+  transition: width 1s linear;
+}
+.fb-shell .rem-count {
+  flex: none;
+  color: var(--warn-text);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.fb-shell .rem-chev {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-3);
+  transform: rotate(90deg);
+  transition: transform 0.15s ease;
+}
+.fb-shell .rem-strip.open .rem-chev {
+  transform: rotate(-90deg);
+}
+.fb-shell .rem-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.fb-shell .rem-row {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  padding: calc(2px * var(--font-scale)) calc(4px * var(--font-scale)) calc(2px * var(--font-scale))
+    calc(12px * var(--font-scale));
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-note);
+}
+.fb-shell .rem-row .rem-msg {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fb-shell .rem-snooze,
+.fb-shell .rem-cancel {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+.fb-shell .rem-snooze {
+  color: var(--text);
+}
+.fb-shell .rem-snooze:disabled,
+.fb-shell .rem-cancel:disabled {
+  opacity: 0.5;
+}
+.fb-shell .rem-foot {
+  padding: calc(8px * var(--font-scale)) calc(12px * var(--font-scale));
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  text-align: center;
+}
 .fb-shell .fb-empty,
 .fb-shell .panel-empty {
   margin: auto;
@@ -35408,14 +35565,6 @@ button.wf-sigpill {
   align-items: center;
   gap: 10px;
   padding: 9px 16px 9px 27px;
-}
-.llm-fx-cloud-icon {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vertical-align: -2px;
 }
 .llm-fx-setnote {
   color: var(--steel);

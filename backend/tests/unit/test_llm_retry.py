@@ -4,20 +4,26 @@ import httpx
 import pytest
 
 from jbrain.llm import (
-    AnthropicClient,
     LlmAuthError,
     LlmBadResponseError,
     LlmRateLimitError,
     LlmTransientError,
+    OpenAiCompatClient,
 )
 from jbrain.llm.errors import LlmContextOverflowError
 from jbrain.llm.retry import BASE_DELAY_SECONDS, MAX_TRIES, stream_sse
 from tests.unit.streamed import whole_answer
 
 OK = {
-    "content": [{"type": "text", "text": "ok"}],
-    "usage": {"input_tokens": 1, "output_tokens": 1},
+    "choices": [{"message": {"role": "assistant", "content": "ok"}}],
+    "usage": {"prompt_tokens": 1, "completion_tokens": 1},
 }
+
+
+def gateway(transport: httpx.MockTransport, sleep: "SleepRecorder") -> OpenAiCompatClient:
+    return OpenAiCompatClient(
+        "http://gw/v1", "", provider="local", transport=transport, sleep=sleep
+    )
 
 
 async def _drain(url: str, **kw: object) -> None:
@@ -36,7 +42,7 @@ class SleepRecorder:
 
 
 def sequence_transport(statuses: list[int]) -> httpx.MockTransport:
-    """Returns the next status per call; 200 carries a valid Anthropic body."""
+    """Returns the next status per call; 200 carries a valid answer."""
     calls = {"n": 0}
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -49,7 +55,7 @@ def sequence_transport(statuses: list[int]) -> httpx.MockTransport:
 
 async def test_429_then_success_retries_with_exponential_backoff() -> None:
     sleep = SleepRecorder()
-    client = AnthropicClient("k", transport=sequence_transport([429, 429, 200]), sleep=sleep)
+    client = gateway(sequence_transport([429, 429, 200]), sleep)
     result = await client.complete(model="m", system="s", user_text="u")
     assert result.text == "ok"
     assert sleep.delays == [BASE_DELAY_SECONDS, BASE_DELAY_SECONDS * 2]
@@ -57,7 +63,7 @@ async def test_429_then_success_retries_with_exponential_backoff() -> None:
 
 async def test_rate_limit_exhausts_into_rate_limit_error() -> None:
     sleep = SleepRecorder()
-    client = AnthropicClient("k", transport=sequence_transport([429] * MAX_TRIES), sleep=sleep)
+    client = gateway(sequence_transport([429] * MAX_TRIES), sleep)
     with pytest.raises(LlmRateLimitError):
         await client.complete(model="m", system="s", user_text="u")
     assert len(sleep.delays) == MAX_TRIES - 1
@@ -65,7 +71,7 @@ async def test_rate_limit_exhausts_into_rate_limit_error() -> None:
 
 async def test_5xx_retries_then_transient_error() -> None:
     sleep = SleepRecorder()
-    client = AnthropicClient("k", transport=sequence_transport([500, 503, 529, 502]), sleep=sleep)
+    client = gateway(sequence_transport([500, 503, 529, 502]), sleep)
     with pytest.raises(LlmTransientError):
         await client.complete(model="m", system="s", user_text="u")
 
@@ -79,7 +85,7 @@ async def test_network_error_retries_then_succeeds() -> None:
             raise httpx.ConnectError("refused")
         return whole_answer(OK)
 
-    client = AnthropicClient("k", transport=httpx.MockTransport(handle), sleep=SleepRecorder())
+    client = gateway(httpx.MockTransport(handle), SleepRecorder())
     result = await client.complete(model="m", system="s", user_text="u")
     assert result.text == "ok"
     assert calls["n"] == 2
@@ -88,7 +94,7 @@ async def test_network_error_retries_then_succeeds() -> None:
 async def test_auth_error_is_immediate_no_retry() -> None:
     transport = sequence_transport([401, 200])
     sleep = SleepRecorder()
-    client = AnthropicClient("k", transport=transport, sleep=sleep)
+    client = gateway(transport, sleep)
     with pytest.raises(LlmAuthError):
         await client.complete(model="m", system="s", user_text="u")
     assert sleep.delays == []
@@ -96,7 +102,7 @@ async def test_auth_error_is_immediate_no_retry() -> None:
 
 async def test_other_4xx_is_bad_response_no_retry() -> None:
     sleep = SleepRecorder()
-    client = AnthropicClient("k", transport=sequence_transport([400, 200]), sleep=sleep)
+    client = gateway(sequence_transport([400, 200]), sleep)
     with pytest.raises(LlmBadResponseError):
         await client.complete(model="m", system="s", user_text="u")
     assert sleep.delays == []
@@ -182,9 +188,9 @@ async def test_generic_400_stays_a_plain_bad_response() -> None:
     assert not isinstance(ei2.value, LlmContextOverflowError)
 
 
-async def test_cloud_overflow_is_not_context_typed() -> None:
+async def test_a_non_local_overflow_is_not_context_typed() -> None:
     # Only a LOCAL model's overflow becomes the typed error (the "raise the window in
-    # Settings" advice is local-only). The SAME body from a cloud provider stays generic.
+    # Settings" advice is local-only). The SAME body from any other provider stays generic.
     def handle(request: httpx.Request) -> httpx.Response:
         return httpx.Response(400, json=_CTX_OVERFLOW_BODY)
 
@@ -193,7 +199,7 @@ async def test_cloud_overflow_is_not_context_typed() -> None:
             "https://example.test/x",
             headers={},
             payload={},
-            provider="xai",
+            provider="other",
             request_timeout=1.0,
             transport=httpx.MockTransport(handle),
             sleep=SleepRecorder(),
@@ -247,8 +253,8 @@ async def test_a_local_404_says_what_was_not_found() -> None:
     assert said.startswith("local: HTTP 404: could not find model qwen4-x yyy")
     assert len(said) <= len("local: HTTP 404: ") + 200
     assert await _stream_404("", "local") == "local: HTTP 404"
-    # A hosted provider's body stays out of the message, as for every other status.
-    assert await _stream_404("nope", "xai") == "xai: HTTP 404"
+    # Any other provider's body stays out of the message, as for every other status.
+    assert await _stream_404("nope", "other") == "other: HTTP 404"
 
 
 async def test_a_rejected_call_logs_its_shape_never_its_prompt() -> None:

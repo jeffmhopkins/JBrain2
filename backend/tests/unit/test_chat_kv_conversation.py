@@ -97,10 +97,10 @@ def _jerv(app: Any, session_id: str, scopes: tuple[str, ...] = ("general",)) -> 
 
 def _router(app: Any, store: KvPrefixStore, turns: list[LlmTurn]) -> FakeLlmClient:
     fake = FakeLlmClient(turns=turns, stream_chunks=[[t.text] if t.text else [] for t in turns])
-    # Pinned, so the agent's declared strength cannot re-route the turn to a cloud tier; any
-    # other task (a title) lands on the cloud fake.
+    # Pinned, so the agent's declared strength cannot re-route the turn; a title has no route
+    # of its own here, so it fails quietly and never reaches the fake.
     app.state.llm_router = LlmRouter(
-        {"local": fake, "xai": FakeLlmClient()},
+        {"local": fake},
         {"agent.turn": ("local", FLASH)},
         pinned=frozenset({"agent.turn"}),
         kv_prefix=store,

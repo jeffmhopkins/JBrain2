@@ -89,25 +89,22 @@ def test_remap_for_engine_both_directions() -> None:
 
 def test_spec_on_engine_and_the_module_level_capabilities() -> None:
     gpt = "local:gpt-oss-120b"
-    assert spec_on_engine(gpt, engines.FLASH_NEXT, "xai:grok-4.3") == f"local:{FN}"
-    assert spec_on_engine(f"local:{FN}", engines.STANDARD, "xai:grok-4.3") == "xai:grok-4.3"
-    assert spec_on_engine("xai:grok-4.3", engines.FLASH_NEXT, "x:y") == "xai:grok-4.3"
+    assert spec_on_engine(gpt, engines.FLASH_NEXT, "local:test-model") == f"local:{FN}"
+    assert spec_on_engine(f"local:{FN}", engines.STANDARD, "local:test-model") == "local:test-model"
+    # Every local name runs on Flash-Next's sole model while it serves, the box default too.
+    assert spec_on_engine("local:local", engines.FLASH_NEXT, "x:y") == f"local:{FN}"
     # Engine passed explicitly: the window and vision are those of the model that RUNS.
     assert context_window_for_spec(gpt, engines.FLASH_NEXT) == 262144
     assert context_window_for_spec(gpt, engines.STANDARD) == local_catalog.context_window(
         "gpt-oss-120b"
     )
-    settings = Settings(
-        database_url=_DB, local_llm_enabled=True, local_models=_INSTALLED, xai_api_key=""
-    )
+    settings = Settings(database_url=_DB, local_llm_enabled=True, local_models=_INSTALLED)
     assert providers.supports_vision_for_spec(settings, gpt, engines.STANDARD) is False
     assert providers.supports_vision_for_spec(settings, gpt, engines.FLASH_NEXT) is True
 
 
 def test_a_stored_flash_next_pick_reverse_maps_whichever_engine_serves() -> None:
-    settings = Settings(
-        database_url=_DB, local_llm_enabled=True, local_models=_INSTALLED, xai_api_key=""
-    )
+    settings = Settings(database_url=_DB, local_llm_enabled=True, local_models=_INSTALLED)
     assert providers.id_for_spec(settings, f"local:{FN}") == FN
     assert providers.supports_reasoning(settings, FN) is True
 
@@ -144,7 +141,7 @@ def _router(
         return stored
 
     router = LlmRouter(
-        {"local": local, "xai": cloud, "anthropic": cloud},
+        {"local": local},
         resolve_tasks(tasks or {}),
         tiers=resolve_tiers(tiers or {}),
         pinned=frozenset(tasks or {}),
@@ -202,18 +199,11 @@ async def test_tiers_env_pins_and_per_call_overrides_are_remapped() -> None:
 
 
 @pytest.mark.asyncio
-async def test_cloud_routes_are_never_remapped() -> None:
-    router, local, cloud, admit = _router({"engine": engines.FLASH_NEXT})
-    await router.complete("agent.turn", system="s", user_text="u")
-    assert cloud.calls[-1]["model"] == "grok-4.3" and local.calls == [] and admit.calls == []
-
-
-@pytest.mark.asyncio
 async def test_a_flash_next_pick_falls_back_to_the_task_default_while_standard_serves() -> None:
     engine_now = {"engine": engines.STANDARD}
     router, local, cloud, _ = _router(engine_now, {"agent.turn": {"spec": f"local:{FN}"}})
     await router.complete("agent.turn", system="s", user_text="u")
-    assert cloud.calls[-1]["model"] == "grok-4.3" and local.calls == []
+    assert local.calls[-1]["model"] == "local"  # the box default, its static route
     # With a local static route, the fallback is that model, never a refusal.
     router, local, _, _ = _router(
         engine_now,
@@ -264,7 +254,7 @@ async def test_a_local_call_held_at_the_gate_resolves_again_after_the_switch() -
 
 
 @pytest.mark.asyncio
-async def test_a_closed_gate_refuses_local_calls_and_never_touches_cloud_ones() -> None:
+async def test_a_closed_gate_refuses_local_calls() -> None:
     async def closed() -> bool:
         raise drain.LocalAdmissionClosedError("switching")
 
@@ -274,9 +264,9 @@ async def test_a_closed_gate_refuses_local_calls_and_never_touches_cloud_ones() 
     )
     with pytest.raises(ResidencyError):
         await router.complete("agent.turn", system="s", user_text="u")
-    assert local.calls == []
-    await router.complete("fact.adjudicate", system="s", user_text="u")
-    assert cloud.calls
+    with pytest.raises(ResidencyError):
+        await router.complete("fact.adjudicate", system="s", user_text="u")
+    assert local.calls == [] and cloud.calls == []
 
 
 # --- residency -----------------------------------------------------------------------------
@@ -887,8 +877,6 @@ def owner_box(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple
     settings = Settings(
         secure_cookies=False,
         database_url=_DB,
-        xai_api_key="test-xai",
-        anthropic_api_key="test-anthropic",
         supervisor_token="sek",
         local_models_dir=str(tmp_path),
         local_llm_enabled=True,
@@ -1087,7 +1075,7 @@ def test_snapshot_marks_loadable_and_the_remap(owner_box: tuple[TestClient, Any]
     assert tasks["agent.turn"]["remapped"] is False
     assert tasks["agent.turn"]["effective_spec"] == "local:gpt-oss-120b"
     assert tasks["wiki.rewrite"]["remapped"] is True
-    assert tasks["wiki.rewrite"]["effective_spec"] == "xai:grok-4.3"
+    assert tasks["wiki.rewrite"]["effective_spec"] == "local:gpt-oss-120b"
     assert tasks["wiki.rewrite"]["remap_note"] == "→ task default (Pooled is off)"
     # The Load button's 409 carries the snapshot's own sentence.
     resp = client.post(f"/api/settings/llm/local-models/{FN}/load")
@@ -1103,7 +1091,7 @@ def test_snapshot_marks_loadable_and_the_remap(owner_box: tuple[TestClient, Any]
     tasks = {t["id"]: t for t in body["tasks"]}
     assert tasks["agent.turn"]["effective_spec"] == f"local:{FN}"
     assert tasks["agent.turn"]["remap_note"] == "→ Pooled (engine active)"
-    assert tasks["fact.adjudicate"]["remapped"] is False  # a cloud route is never remapped
+    assert tasks["fact.adjudicate"]["effective_spec"] == f"local:{FN}"  # follows the chat model
 
     store.values["llm_local_admission"] = drain.closed_row("s", ttl_s=600, now=time.time())
     models = {m["id"]: m for m in client.get("/api/settings/llm").json()["local_models"]}
@@ -1691,7 +1679,7 @@ def _wire_router(
     test sees exactly what reached the local gateway or the cloud."""
     from jbrain.llm.openai_compat import OpenAiCompatClient
 
-    seen: dict[str, list[dict[str, Any]]] = {"local": [], "xai": []}
+    seen: dict[str, list[dict[str, Any]]] = {"local": []}
 
     def client(provider: str) -> OpenAiCompatClient:
         def handle(req: httpx.Request) -> httpx.Response:
@@ -1711,7 +1699,7 @@ def _wire_router(
         return picks
 
     router = LlmRouter(
-        {"local": client("local"), "xai": client("xai")},
+        {"local": client("local")},
         resolve_tasks({}),
         overrides_loader=_overrides,
         residency=_Admit(),
@@ -1748,15 +1736,15 @@ async def test_a_standard_pick_remapped_to_flash_next_replays_its_thinking() -> 
 
 
 @pytest.mark.asyncio
-async def test_a_cloud_fallback_never_gets_the_flash_next_thinking() -> None:
-    # The Flash-Next pick while Standard serves falls back to the cloud task default.
+async def test_a_standard_fallback_never_gets_the_flash_next_thinking() -> None:
+    # The Flash-Next pick while Standard serves falls back to the task's static route.
     router, seen = _wire_router(
         {"engine": engines.STANDARD}, {"agent.turn": {"spec": f"local:{FN}"}}
     )
     turn = await router.converse("agent.turn", system="s", messages=_in_flight_step(FN))
-    assert seen["local"] == [] and _reasoning_on_wire(seen["xai"][-1]) == [None]
-    assert "chat_template_kwargs" not in seen["xai"][-1]
-    assert turn.model == "grok-4.3" and turn.replayed_tokens == 0
+    assert _reasoning_on_wire(seen["local"][-1]) == [None]
+    assert "chat_template_kwargs" not in seen["local"][-1]
+    assert turn.model == "local" and turn.replayed_tokens == 0
 
 
 @pytest.mark.asyncio

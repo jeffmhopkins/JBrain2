@@ -173,8 +173,6 @@ def box(tmp_path: Path) -> Iterator[tuple[TestClient, str, Any]]:
     settings = Settings(
         secure_cookies=False,
         database_url=_DB,
-        xai_api_key="test-xai",
-        anthropic_api_key="test-anthropic",
         debug_access_enabled=True,
         supervisor_token="sek",
         local_models_dir=str(tmp_path),

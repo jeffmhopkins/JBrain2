@@ -164,6 +164,9 @@ class ReminderRunner:
             notify_owner(self.notify, notification(reminder))
             if self.notify is None or self.notify.subscriber_count == 0:
                 self._unheard.add(reminder.id)
+            else:
+                # A snoozed reminder is announced again; this time a phone heard it.
+                self._unheard.discard(reminder.id)
         store = self.settings_store
         if store is not None and await store.night_hold_names(owner_ctx):
             return 0  # jmolt's night owns the box: the turns wait for the hour to end.

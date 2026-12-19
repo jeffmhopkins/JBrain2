@@ -10,8 +10,8 @@ The one precondition shipped today is `model_already_loaded`: it keeps the inbox
 triage sweep from forcing a local model swap. When triage is routed to a local model,
 the sweep should run only when that model is ALREADY resident in the llama-swap
 gateway — otherwise the first classify call would load it and evict whatever the owner
-is actively using (a code model, an image-editing session). A cloud route has nothing
-to load or evict, so it is always met.
+is actively using (a code model, an image-editing session). With local hosting off there
+is nothing to load or evict, so it is always met.
 """
 
 from __future__ import annotations
@@ -51,9 +51,7 @@ def model_already_loaded(
 
     Resolves the LIVE route (folding in the operator's per-task override) exactly as the
     handler will, then:
-      - a non-local route is always met — a cloud model loads nothing on the box, and
-        the router already folds a `local:` override back to cloud when local hosting is
-        off, so a disabled gateway reads as "nothing to gate" rather than "blocked";
+      - a non-local route (a test fake) is always met — it loads nothing on the box;
       - a local route is met only when its served-model name is in `gateway.running()`
         (the same served name the router hands the gateway, and that `/running` reports).
 

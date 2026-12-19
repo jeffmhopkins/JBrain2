@@ -96,7 +96,7 @@ def service(monkeypatch: pytest.MonkeyPatch) -> SpawnService:
     _FakeLoop.calls = []
     monkeypatch.setattr(spawn_mod, "AgentLoop", _FakeLoop)
     return SpawnService(
-        router=_FakeRouter(),  # type: ignore[arg-type]
+        router=_FakeRouter("local", "gufo"),  # type: ignore[arg-type]
         registry=object(),  # type: ignore[arg-type]
         sessions=_FakeSessions(),  # type: ignore[arg-type]
         runlog=_FakeRunLog(),  # type: ignore[arg-type]
@@ -190,7 +190,7 @@ async def test_one_semaphore_caps_helpers_across_every_fan_of_the_turn(
 
     monkeypatch.setattr(spawn_mod, "AgentLoop", _SlowLoop)
     svc = SpawnService(
-        router=_FakeRouter(),  # type: ignore[arg-type]
+        router=_FakeRouter("local", "gufo"),  # type: ignore[arg-type]
         registry=object(),  # type: ignore[arg-type]
         sessions=_FakeSessions(),  # type: ignore[arg-type]
         runlog=_FakeRunLog(),  # type: ignore[arg-type]

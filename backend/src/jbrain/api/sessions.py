@@ -11,7 +11,7 @@ import asyncio
 import contextlib
 import difflib
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
 import structlog
@@ -28,6 +28,7 @@ from jbrain.agent.artifact_labels import (
     Label,
     LabelConflict,
 )
+from jbrain.agent.remindertools import Reminder, ReminderRepo
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, EngineSessionRescope
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
 from jbrain.api.deps import PrincipalDep, owner_only
@@ -35,7 +36,7 @@ from jbrain.api.notes import ctx_for
 from jbrain.db.session import scoped_session
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_prefix, local_catalog, slot_roles
-from jbrain.llm.router import TASK_DEFAULTS, spec_on_engine
+from jbrain.llm.router import box_default_spec, spec_on_engine
 from jbrain.models.pad import PadEntry, PadError, PadRepo
 
 log = structlog.get_logger()
@@ -370,6 +371,95 @@ async def set_artifact_label(
     return ArtifactLabelOut.of(label)
 
 
+class ReminderOut(BaseModel):
+    id: str
+    message: str
+    fire_at: datetime
+    # When it was set, so the strip's bar can show how far along it is.
+    created_at: datetime | None
+    # The phone has pinged and jerv's turn waits for the chat to be free.
+    notified: bool
+
+    @classmethod
+    def of(cls, r: Reminder) -> "ReminderOut":
+        return cls(
+            id=r.id,
+            message=r.message,
+            fire_at=r.fire_at,
+            created_at=r.created_at,
+            notified=r.notified_at is not None,
+        )
+
+
+class ReminderSnooze(BaseModel):
+    # The strip offers +5; an hour is the most one tap should move a reminder.
+    minutes: int = Field(default=5, ge=1, le=60)
+
+
+def _reminders(request: Request) -> ReminderRepo:
+    return cast(ReminderRepo, request.app.state.reminders)
+
+
+async def _reminder_ctx(request: Request, principal: Any, session_id: str) -> Any:
+    resolved = await _reminders(request).session_context(ctx_for(principal), session_id)
+    if resolved is None:
+        raise HTTPException(status_code=404, detail="no such chat")
+    return resolved[0]
+
+
+def _reminder_key(reminder_id: str) -> str:
+    try:
+        return str(uuid.UUID(reminder_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="no such reminder") from exc
+
+
+@router.get("/{session_id}/reminders")
+async def list_reminders(
+    request: Request, principal: PrincipalDep, session_id: str
+) -> list[ReminderOut]:
+    """This chat's reminders whose turn has not run, soonest first, for the pinned strip."""
+    _chat_key(session_id)
+    ctx = await _reminder_ctx(request, principal, session_id)
+    return [ReminderOut.of(r) for r in await _reminders(request).pending(ctx, session_id)]
+
+
+@router.post("/{session_id}/reminders/{reminder_id}/snooze")
+async def snooze_reminder(
+    request: Request,
+    principal: PrincipalDep,
+    session_id: str,
+    reminder_id: str,
+    body: ReminderSnooze | None = None,
+) -> ReminderOut:
+    """Push one of this chat's pending reminders later (from now, if it is already due)."""
+    _chat_key(session_id)
+    key = _reminder_key(reminder_id)
+    ctx = await _reminder_ctx(request, principal, session_id)
+    minutes = (body or ReminderSnooze()).minutes
+    try:
+        moved = await _reminders(request).snooze(
+            ctx, session_id, key, minutes=minutes, now=datetime.now(UTC)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if moved is None:
+        raise HTTPException(status_code=404, detail="no such reminder")
+    return ReminderOut.of(moved)
+
+
+@router.delete("/{session_id}/reminders/{reminder_id}", status_code=204)
+async def cancel_reminder(
+    request: Request, principal: PrincipalDep, session_id: str, reminder_id: str
+) -> None:
+    """Take back one of this chat's reminders before its turn runs."""
+    _chat_key(session_id)
+    key = _reminder_key(reminder_id)
+    ctx = await _reminder_ctx(request, principal, session_id)
+    if not await _reminders(request).cancel(ctx, session_id, key):
+        raise HTTPException(status_code=404, detail="no such reminder")
+
+
 class PadFileOut(BaseModel):
     name: str
     size: int
@@ -663,10 +753,11 @@ async def session_context(
     try:
         settings_store = state.settings_store
         overrides = await settings_store.llm_task_overrides(ctx)
-        spec = (overrides.get("agent.turn") or {}).get("spec") or TASK_DEFAULTS["agent.turn"]
+        default = box_default_spec(state.settings)
+        spec = (overrides.get("agent.turn") or {}).get("spec") or default
         live: engines.Engine = await settings_store.llm_local_engine_effective(ctx)
         engine = live
-        spec = spec_on_engine(spec, live, TASK_DEFAULTS["agent.turn"])
+        spec = spec_on_engine(spec, live, default)
         provider, _, model = spec.partition(":")
         effort: str | None = None
         with contextlib.suppress(Exception):

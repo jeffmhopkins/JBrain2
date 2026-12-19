@@ -302,7 +302,7 @@ async def test_a_stream_is_placed_and_noted_like_a_turn() -> None:
 async def test_the_chat_loop_names_its_conversation_on_every_call() -> None:
     turn = LlmTurn(text="hi", tool_calls=(), stop_reason="end_turn", usage=LlmUsage(1, 1))
     router = LlmRouter(
-        {"xai": FakeLlmClient(turns=[turn, turn])}, {"agent.turn": ("xai", "grok-4.3")}
+        {"local": FakeLlmClient(turns=[turn, turn])}, {"agent.turn": ("local", "test-model")}
     )
     seen: list[object] = []
     stream = router.converse_stream
@@ -330,7 +330,9 @@ async def test_the_chat_loop_names_its_conversation_on_every_call() -> None:
 
 async def test_a_loop_without_a_conversation_keeps_the_old_call_shape() -> None:
     turn = LlmTurn(text="hi", tool_calls=(), stop_reason="end_turn", usage=LlmUsage(1, 1))
-    router = LlmRouter({"xai": FakeLlmClient(turns=[turn])}, {"agent.turn": ("xai", "grok-4.3")})
+    router = LlmRouter(
+        {"local": FakeLlmClient(turns=[turn])}, {"agent.turn": ("local", "test-model")}
+    )
     seen: list[bool] = []
     converse = router.converse
 

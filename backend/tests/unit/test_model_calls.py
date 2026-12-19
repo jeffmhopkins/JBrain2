@@ -181,7 +181,8 @@ def tracked(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 async def test_every_router_entry_point_is_tracked(tracked: list[dict[str, Any]]) -> None:
     fake = FakeLlmClient(["one", "two", "three"])
     router = LlmRouter(
-        {"xai": fake}, {"video.summarize": ("xai", "grok-4.3"), "agent.turn": ("xai", "grok-4.3")}
+        {"local": fake},
+        {"video.summarize": ("local", "test-model"), "agent.turn": ("local", "test-model")},
     )
     await router.complete("video.summarize", system="s", user_text="u")
     await router.converse("agent.turn", system="s", messages=[UserMessage(text="hi")])
@@ -190,9 +191,9 @@ async def test_every_router_entry_point_is_tracked(tracked: list[dict[str, Any]]
     ):
         pass
     assert [(t["caller"], t["task"], t["model"], t["local"]) for t in tracked] == [
-        ("background", "video.summarize", "grok-4.3", False),
-        ("assistant", "agent.turn", "grok-4.3", False),
-        ("assistant", "agent.turn", "grok-4.3", False),
+        ("background", "video.summarize", "test-model", True),
+        ("assistant", "agent.turn", "test-model", True),
+        ("assistant", "agent.turn", "test-model", True),
     ]
 
 
@@ -395,7 +396,7 @@ async def test_the_router_reports_usage_and_streamed_output(
     writes: Writes,
 ) -> None:
     fake = FakeLlmClient(["one two three four five six seven eight"])
-    router = LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")})
     async for _ in router.converse_stream(
         "agent.turn", system="s", messages=[UserMessage(text="hi")]
     ):
@@ -529,8 +530,8 @@ async def test_a_whole_answer_call_is_narrated_like_a_stream(
     written 0" for its whole run. Their parts now reach the row on the stream's own path."""
     monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.01)
     router = LlmRouter(
-        {"xai": _SpeakingClient(["done"])},
-        {"agent.tool_review": ("xai", "grok-4.3"), "agent.turn": ("xai", "grok-4.3")},
+        {"local": _SpeakingClient(["done"])},
+        {"agent.tool_review": ("local", "test-model"), "agent.turn": ("local", "test-model")},
     )
     await router.complete("agent.tool_review", system="s", user_text="u")
     await router.converse("agent.turn", system="s", messages=[UserMessage(text="hi")])
@@ -607,7 +608,7 @@ async def test_only_a_watched_stream_opens_a_prefill_row(
         yield publish, done
 
     monkeypatch.setattr(box_events, "lazy_span", fake_span)
-    router = LlmRouter({"xai": FakeLlmClient(["one"])}, {"agent.turn": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": FakeLlmClient(["one"])}, {"agent.turn": ("local", "test-model")})
     await router.complete("agent.turn", system="s", user_text="u")
     await router.converse("agent.turn", system="s", messages=[UserMessage(text="hi")])
     assert opened == []
@@ -723,7 +724,7 @@ async def test_the_router_narrates_what_a_call_is_writing(
 ) -> None:
     seen: list[str] = []
     monkeypatch.setattr(model_calls.Call, "wrote", lambda _self, text: seen.append(text))
-    router = LlmRouter({"xai": FakeLlmClient(["ok"])}, {"agent.turn": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": FakeLlmClient(["ok"])}, {"agent.turn": ("local", "test-model")})
     streamed = [
         part.text
         async for part in router.converse_stream(

@@ -122,7 +122,7 @@ async def _submission(
 
 def _router(note_json: str) -> tuple[LlmRouter, FakeLlmClient]:
     fake = FakeLlmClient(responses=[note_json])
-    return LlmRouter({"xai": fake}, {"intake.materialize": ("xai", "grok-4.3")}), fake
+    return LlmRouter({"local": fake}, {"intake.materialize": ("local", "test-model")}), fake
 
 
 async def test_materialize_stages_code_attributed_proposal(maker: async_sessionmaker) -> None:

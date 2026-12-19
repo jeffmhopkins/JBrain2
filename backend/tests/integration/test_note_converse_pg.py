@@ -187,7 +187,7 @@ def _runner(
         # than being skipped for want of a pipeline — which is the only way the
         # absences pinned below (no `note_analysis` row, no `integrated` flip) mean
         # anything. It makes no model call: the settle is deterministic SQL.
-        pipeline=AnalysisPipeline(maker, LlmRouter({"xai": FakeLlmClient()}, {})),
+        pipeline=AnalysisPipeline(maker, LlmRouter({"local": FakeLlmClient()}, {})),
         **override,
     )
 

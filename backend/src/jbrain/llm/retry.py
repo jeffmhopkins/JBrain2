@@ -121,8 +121,7 @@ def _terminal_4xx(
 
 async def _iter_sse_data(resp: httpx.Response, provider: str) -> AsyncIterator[dict[str, Any]]:
     """Yield the parsed JSON of each SSE `data:` line. `[DONE]` ends the stream
-    (OpenAI's sentinel); Anthropic carries the same shape on every event's data,
-    so the event: line is ignored and the payload's own `type` is the switch."""
+    (OpenAI's sentinel); the event: line is ignored."""
     async for line in resp.aiter_lines():
         if not line.startswith("data:"):
             continue

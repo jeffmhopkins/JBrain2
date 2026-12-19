@@ -1003,7 +1003,7 @@ async def window(
         )
         t["calls"] += g["calls"]
         t["output_tokens"] += g["output_tokens"]
-        # A cloud call holds no GPU: it counts as a call, never as busy time on the box.
+        # A call off the box (a legacy ledger row) holds no GPU: a call, never busy time.
         if g["local"]:
             t["busy_ms"] += g["busy_ms"]
         else:

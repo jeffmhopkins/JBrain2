@@ -1,6 +1,6 @@
 # Model-access inventory
 
-> **Status:** Living · **Last verified:** 2026-12-16 (the aidetect sidecar removed; the aidetect sidecar's text check and its ledger charge noted under the uncoordinated budgets; §B.3 ComfyUI marked superseded by the klein cutover; A20, I11 and the GrowBot rows added with the proxy; the other rows last re-verified 2026-08-23) · **Known stale since
+> **Status:** Living · **Last verified:** 2026-12-19 (the Anthropic and xAI providers deleted — `LOCAL_MODEL_ACCESS_PLAN.md` W4 — so every cloud row and the §D.5 manifest describe code that is gone; earlier: the aidetect sidecar removed; the aidetect sidecar's text check and its ledger charge noted under the uncoordinated budgets; §B.3 ComfyUI marked superseded by the klein cutover; A20, I11 and the GrowBot rows added with the proxy; the other rows last re-verified 2026-08-23) · **Known stale since
 >
 > **Citation form:** the KV prompt-cache rows (§A.1d W11-W13, §B.5) cite a SYMBOL, not a
 > `file:line`. All nine of their line numbers had rotted by 2026-09-18, silently, because a
