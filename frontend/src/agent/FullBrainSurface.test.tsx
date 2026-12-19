@@ -851,9 +851,10 @@ describe("FullBrainSurface", () => {
       fireEvent.click(screen.getByRole("button", { name: "send" }));
     }
 
-    // Pinned to the foot by default: the first turn snaps the view to the bottom.
+    // Pinned to the foot by default: the first turn takes the view to the bottom (its foot:
+    // scrollHeight − clientHeight, which jsdom does not clamp to on its own).
     send("one");
-    await waitFor(() => expect(chat.scrollTop).toBe(1000));
+    await waitFor(() => expect(chat.scrollTop).toBe(700));
 
     // The reader scrolls up to read back — following stops, so the next turn
     // leaves their position untouched.
@@ -867,7 +868,7 @@ describe("FullBrainSurface", () => {
     chat.scrollTop = 700;
     fireEvent.scroll(chat);
     send("three");
-    await waitFor(() => expect(chat.scrollTop).toBe(1000));
+    await waitFor(() => expect(chat.scrollTop).toBe(700));
   });
 
   it("re-pins the foot when the viewport resizes out of band (status line)", async () => {
@@ -888,7 +889,7 @@ describe("FullBrainSurface", () => {
     // Pinned (default): an out-of-band resize re-snaps to the foot.
     chat.scrollTop = 0;
     ro?.trigger();
-    expect(chat.scrollTop).toBe(1000);
+    await waitFor(() => expect(chat.scrollTop).toBe(700));
 
     // Scrolled up to read back: a resize must not yank the view down.
     chat.scrollTop = 120;
@@ -919,7 +920,7 @@ describe("FullBrainSurface", () => {
 
     chat.scrollTop = 0;
     ro?.trigger();
-    expect(chat.scrollTop).toBe(1000);
+    await waitFor(() => expect(chat.scrollTop).toBe(700));
 
     turn.remove();
     await waitFor(() => expect(ro?.observed).not.toContain(turn));
@@ -935,7 +936,7 @@ describe("FullBrainSurface", () => {
 
     chat.scrollTop = 0;
     chat.appendChild(document.createElement("pre"));
-    await waitFor(() => expect(chat.scrollTop).toBe(1000));
+    await waitFor(() => expect(chat.scrollTop).toBe(700));
 
     // A slow drag up lets go even inside the foot's slack.
     chat.scrollTop = 700;
@@ -964,7 +965,7 @@ describe("FullBrainSurface", () => {
     height = 1200;
     fireEvent.scroll(chat);
     chat.appendChild(document.createElement("pre"));
-    await waitFor(() => expect(chat.scrollTop).toBe(1200));
+    await waitFor(() => expect(chat.scrollTop).toBe(900));
   });
 
   it("splits an image turn into preamble, image, and reply bubbles", async () => {
@@ -2270,7 +2271,9 @@ describe("FullBrainSurface", () => {
     const full = '{"html": "<canvas>\nvar live=1;';
     await waitFor(() => expect(trace?.querySelector(".fb-draft-tail")?.textContent).toBe(full));
     // Its own short window stays on the newest line as the argument grows.
-    expect((trace?.querySelector(".fb-draft-tail") as HTMLElement).scrollTop).toBe(480);
+    await waitFor(() =>
+      expect((trace?.querySelector(".fb-draft-tail") as HTMLElement).scrollTop).toBe(480),
+    );
     expect(screen.getByRole("button", { name: /Thinking/ })).toHaveAttribute(
       "aria-expanded",
       "true",
@@ -3952,7 +3955,7 @@ describe("CoderTerminal", () => {
   const run = (summary: string): ToolStep =>
     toolStep({ id: "x", name: "coder.execute", args: { title: "make" }, summary });
 
-  it("follows a command's newest output until the reader scrolls up", () => {
+  it("follows a command's newest output until the reader scrolls up", async () => {
     const { rerender } = render(
       <div className="fb-shell">
         <CoderTerminal steps={[run("a")]} />
@@ -3967,7 +3970,8 @@ describe("CoderTerminal", () => {
         <CoderTerminal steps={[run("a\nb")]} />
       </div>,
     );
-    expect(box.scrollTop).toBe(600);
+    // Eased down to the foot (scrollHeight − clientHeight) while the command runs.
+    await waitFor(() => expect(box.scrollTop).toBe(300));
     box.scrollTop = 100;
     fireEvent.scroll(box);
     height = 900;

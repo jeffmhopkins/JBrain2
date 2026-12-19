@@ -30161,13 +30161,11 @@ button.task-band:active {
    oldest up and out under the fade. */
 .vc-live-lines {
   --vc-lh: 1.45em;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
+  display: block;
   height: calc(var(--vc-lines, 4) * var(--vc-lh));
-  /* clip, not hidden: overflow past the top is never a scroll position that could show
-     the oldest lines instead. */
-  overflow: clip;
+  /* Hidden, not clip: the box is scrolled (by the follow, never the reader) so a new line
+     eases in instead of pushing the old up a whole line in one frame (footFollow.ts). */
+  overflow: hidden;
   font-size: var(--fs-secondary);
   line-height: var(--vc-lh);
   color: var(--text);
@@ -30176,9 +30174,12 @@ button.task-band:active {
   margin-top: 2px;
   mask-image: linear-gradient(to bottom, transparent, #000 0.6em);
 }
-
-.vc-live-lines > span {
-  flex: none;
+/* A box-tall spacer ahead of the text, so the newest line sits at the bottom even before
+   there are four lines to fill it. */
+.vc-live-lines::before {
+  content: "";
+  display: block;
+  height: calc(var(--vc-lines, 4) * var(--vc-lh));
 }
 
 .vc-live > span::after,

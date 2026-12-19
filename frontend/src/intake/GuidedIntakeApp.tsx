@@ -3,8 +3,9 @@
 // share-app pattern (redeem the fragment secret for a session cookie, then run a scoped
 // surface) and the binding mock docs/mocks/guided-intake/intake-b-stepper.html.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "../api/client";
+import { useFootFollow } from "../footFollow";
 import { useStreamFade } from "../streamFade";
 import { parseIntakeSecret } from "./share";
 import "./intake.css";
@@ -64,10 +65,19 @@ export function GuidedIntakeApp(): JSX.Element {
     })();
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-scroll on every new message (the effect reads the DOM, not `messages`, but must re-run on it).
-  useEffect(() => {
-    streamRef.current?.scrollTo?.({ top: streamRef.current.scrollHeight });
-  }, [messages]);
+  // Follows the interviewer's words by the pixel as they stream, and eases to anything else
+  // that lands (footFollow.ts).
+  const liveBubble = useMemo(
+    () => ({
+      get current() {
+        return (
+          streamRef.current?.querySelector<HTMLElement>(".intake-bubble[data-stream-live]") ?? null
+        );
+      },
+    }),
+    [],
+  );
+  useFootFollow(streamRef, liveBubble, true, messages);
 
   const runTurn = useCallback(async (text: string) => {
     setBusy(true);
@@ -344,7 +354,7 @@ function IntakeBubble({ text, streaming }: { text: string; streaming: boolean })
   const ref = useRef<HTMLDivElement>(null);
   useStreamFade(ref, streaming, text);
   return (
-    <div className="intake-bubble" ref={ref}>
+    <div className="intake-bubble" ref={ref} data-stream-live={streaming ? "" : undefined}>
       {text}
     </div>
   );

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { FootFollower, followTarget } from "./footFollow";
+import { renderHook } from "@testing-library/react";
+
+import { FootFollower, followTarget, useStickToFoot } from "./footFollow";
 
 let frames: FrameRequestCallback[] = [];
 let clock = 0;
@@ -48,11 +50,20 @@ describe("following by the pixel", () => {
     expect(followTarget(10, 0, lh)).toBe(0);
   });
 
-  it("lands on the foot at once when nothing is streaming", () => {
+  it("eases to the foot too when nothing is streaming (a tool call starting, a card)", () => {
     const el = box(1000);
     new FootFollower(el, () => null).request();
+    expect(el.scrollTop).toBe(0);
+    step();
+    expect(el.scrollTop).toBeGreaterThan(0);
+    for (let i = 0; i < 200 && frames.length; i++) step();
     expect(el.scrollTop).toBe(700);
-    expect(frames).toHaveLength(0);
+  });
+
+  it("lands at once on snap: a chat just opened", () => {
+    const el = box(1000);
+    new FootFollower(el, () => null).snap();
+    expect(el.scrollTop).toBe(700);
   });
 
   it("eases toward streaming text over frames instead of jumping, and stops on arrival", () => {
@@ -108,5 +119,39 @@ describe("following by the pixel", () => {
     const text = document.createElement("p");
     new FootFollower(el, () => text).request();
     expect(el.scrollTop).toBe(700);
+  });
+});
+
+describe("useStickToFoot", () => {
+  it("keeps hold through the follow's own short-of-foot steps, lets go when the reader goes up", () => {
+    const el = box(1000);
+    const { result } = renderHook(() => useStickToFoot(16));
+    const scroll = (top: number) => {
+      el.scrollTop = top;
+      result.current.onScroll({ currentTarget: el });
+    };
+    scroll(300); // an ease step, 400px short of the foot
+    expect(result.current.stick.current).toBe(true);
+    scroll(600);
+    expect(result.current.stick.current).toBe(true);
+    scroll(500); // the reader scrolls up
+    expect(result.current.stick.current).toBe(false);
+    scroll(600); // back down, still short of the foot
+    expect(result.current.stick.current).toBe(false);
+    scroll(690); // within the slack: hold again
+    expect(result.current.stick.current).toBe(true);
+    scroll(670); // the follow itself stepping up under a line
+    expect(result.current.stick.current).toBe(true);
+  });
+
+  it("starts a remounted pane's count afresh", () => {
+    const old = box(1000);
+    const { result } = renderHook(() => useStickToFoot(16));
+    old.scrollTop = 700;
+    result.current.onScroll({ currentTarget: old });
+    const pane = box(1000);
+    pane.scrollTop = 200; // a new phase's pane, its follow still easing down
+    result.current.onScroll({ currentTarget: pane });
+    expect(result.current.stick.current).toBe(true);
   });
 });

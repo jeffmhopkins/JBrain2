@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { liveMarkdownIn, useFootFollow } from "../footFollow";
+import { liveMarkdownIn, useFootFollow, useStickToFoot } from "../footFollow";
 import { useStreamFade } from "../streamFade";
 import { BrainGlyph } from "./glyphs";
 import { Markdown } from "./markdown";
@@ -263,16 +263,14 @@ export function SubagentFan({
   // of the user having to hunt for it. A manual scroll-up releases the pin (`stick`) so we
   // never yank someone reading an earlier child; scrolling back to the bottom re-arms it.
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const stick = useRef(true);
+  const { stick, onScroll } = useStickToFoot(48);
   const tail = fan.children.reduce(
     (n, c) => n + (c.liveTrace?.length ?? 0) + (c.liveText?.length ?? 0),
     fan.children.length,
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `tail` is the intentional trigger
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [tail]);
+  // Eased there, never jumped (footFollow.ts); each child's own boxes follow their text.
+  const noText = useRef<HTMLElement | null>(null);
+  useFootFollow(scrollRef, noText, true, tail, stick);
 
   const children = fan.children;
   if (children.length === 0) return null;
@@ -291,13 +289,6 @@ export function SubagentFan({
       else next.add(id);
       return next;
     });
-  }
-
-  // Re-evaluate the bottom-pin on every manual scroll: stuck only while the viewport is
-  // within a small threshold of the bottom, so a deliberate scroll-up stops the follow.
-  function onScroll(): void {
-    const el = scrollRef.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
   }
 
   // A staged (feeding-waves) fan groups its rows by wave and draws feed edges live; a

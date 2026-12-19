@@ -21,8 +21,9 @@ import {
   useState,
 } from "react";
 import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/client";
+import { FadeIn } from "../components/FadeIn";
 import { FileIcon, ImageIcon } from "../components/icons";
-import { FootFollower, useFootFollow } from "../footFollow";
+import { FootFollower, useFootFollow, useStickToFoot } from "../footFollow";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
 import { useStreamFade } from "../streamFade";
@@ -1992,13 +1993,14 @@ function ActivityLine({
   );
 
   // The Worked list is capped and scrolls like the trace, so a long run of calls never
-  // pushes the answer off screen; while live it follows the newest step.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new tool call drives the re-scroll
-  useEffect(() => {
-    if (streaming && open === "work" && stepsRef.current) {
-      stepsRef.current.scrollTop = stepsRef.current.scrollHeight;
-    }
-  }, [tools.length, streaming, open]);
+  // pushes the answer off screen; while live it eases to the newest step, whose words fade in
+  // (footFollow.ts, streamFade.ts).
+  const followSteps = streaming && open === "work";
+  const stepsKey = tools
+    .map((t) => `${t.name}${t.result?.length ?? 0}${t.progress?.label ?? ""}`)
+    .join("|");
+  const noText = useRef<HTMLElement | null>(null);
+  useFootFollow(stepsRef, noText, followSteps, stepsKey);
 
   const hasReasoning = reasoning !== "" || draft !== undefined;
   const steps = tools.map(toolStep);
@@ -2007,6 +2009,26 @@ function ActivityLine({
   const failCount = steps.filter(stepFailed).length;
   const writeSummary = turnWriteSummary(steps);
   const ledger = ledgerRows(steps);
+  // Each row that lands while the list is followed fades in whole (FadeIn); rows already there
+  // when it opened don't. Per row rather than the list's end: a row rewritten in place (a
+  // group's count, a parallel call's result) sits mid-list, where an end-of-list fade lands on
+  // the wrong words. Decided once per row key, by whether its first step was ever on screen:
+  // calls folding into a group remount it under a new key, but its words are already shown.
+  const stepItems = groupSteps(steps);
+  const shownSteps = useRef(new Set<string>());
+  const rowFade = useRef(new Map<string, boolean>());
+  if (!followSteps) for (const k of rowFade.current.keys()) rowFade.current.set(k, false);
+  const rowFresh = (key: string, firstId: string) => {
+    let fresh = rowFade.current.get(key);
+    if (fresh === undefined) {
+      fresh = followSteps && !shownSteps.current.has(firstId);
+      rowFade.current.set(key, fresh);
+    }
+    return fresh;
+  };
+  useEffect(() => {
+    for (const st of steps) shownSteps.current.add(st.id);
+  });
   // Settled: the whole turn's time. Live: the reasoning time so far (the status line carries
   // the running turn total meanwhile).
   const shownMs = thinking ? null : !streaming && turnMs !== undefined ? turnMs : ms;
@@ -2107,7 +2129,9 @@ function ActivityLine({
                 <div
                   className="fb-thinking-trace"
                   ref={traceRef}
-                  data-stream-runway={followTrace && !drafting ? "" : undefined}
+                  // Kept through a tool draft too: dropping it as the draft began shrank the
+                  // trace a line under the follow.
+                  data-stream-runway={followTrace ? "" : undefined}
                 >
                   {/* Its own fade, apart from the draft's: the draft's text is trimmed. */}
                   <div className="fb-trace-flow" ref={flowRef}>
@@ -2128,29 +2152,31 @@ function ActivityLine({
             {tools.length > 0 && (
               <div className={`fb-act-view${open === "work" ? " show" : ""}`}>
                 <div className="fb-steps" ref={stepsRef}>
-                  {groupSteps(steps).map((item) =>
+                  {stepItems.map((item) =>
                     item.kind === "step" ? (
-                      <StepRow
-                        key={item.step.id}
-                        step={item.step}
-                        onOpenNote={onOpenNote}
-                        onOpenEntity={onOpenEntity}
-                        focusNonce={focus?.ids.includes(item.step.id) ? focus.nonce : undefined}
-                        scrollOnFocus={focus?.ids[0] === item.step.id}
-                      />
+                      <FadeIn key={item.step.id} fresh={rowFresh(item.step.id, item.step.id)}>
+                        <StepRow
+                          step={item.step}
+                          onOpenNote={onOpenNote}
+                          onOpenEntity={onOpenEntity}
+                          focusNonce={focus?.ids.includes(item.step.id) ? focus.nonce : undefined}
+                          scrollOnFocus={focus?.ids[0] === item.step.id}
+                        />
+                      </FadeIn>
                     ) : (
-                      <StepGroup
-                        key={item.id}
-                        name={item.name}
-                        label={item.label}
-                        arg={item.arg}
-                        result={item.result}
-                        steps={item.steps}
-                        live={streaming}
-                        onOpenNote={onOpenNote}
-                        onOpenEntity={onOpenEntity}
-                        focus={focus}
-                      />
+                      <FadeIn key={item.id} fresh={rowFresh(item.id, item.steps[0]?.id ?? item.id)}>
+                        <StepGroup
+                          name={item.name}
+                          label={item.label}
+                          arg={item.arg}
+                          result={item.result}
+                          steps={item.steps}
+                          live={streaming}
+                          onOpenNote={onOpenNote}
+                          onOpenEntity={onOpenEntity}
+                          focus={focus}
+                        />
+                      </FadeIn>
                     ),
                   )}
                 </div>
@@ -3106,43 +3132,52 @@ export function CoderTerminal({ steps }: { steps: readonly ToolStep[] }): ReactN
   // A terminal shows its newest output (owner, 2026-12-15): the block opens at the bottom
   // and follows what a running command prints, until the reader scrolls up to read back.
   const boxRef = useRef<HTMLDivElement | null>(null);
-  const stick = useRef(true);
+  const { stick, onScroll } = useStickToFoot(16);
+  // While a command runs, what it prints fades in and is followed by the pixel like any other
+  // streamed text (streamFade.ts, footFollow.ts); a finished block just opens at its bottom.
+  // Both read the runs alone, not the "show all" under them.
+  const runsRef = useRef<HTMLDivElement | null>(null);
+  const running = steps.some((s) => s.ok === undefined);
+  const printed = steps.reduce((n, s) => n + (s.summary?.length ?? 0) + 1, 0);
+  useStreamFade(runsRef, running, printed, { fadeExisting: false });
+  useFootFollow(boxRef, runsRef, running, printed, stick);
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-pin per output change; the effect reads the DOM.
   useLayoutEffect(() => {
     const el = boxRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (el && stick.current && !running) el.scrollTop = el.scrollHeight;
   }, [steps, full]);
   return (
     <div
       ref={boxRef}
       className={`fb-term${full ? " full" : ""}`}
+      data-stream-runway={running ? "" : undefined}
       role="log"
       aria-label="Commands"
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 16;
-      }}
+      onScroll={onScroll}
     >
-      {steps.map((s) => {
-        const command = typeof s.args?.title === "string" ? s.args.title : s.inline;
-        const out = s.summary?.replace(/<\/?mark>/g, "").replace(/\s+$/, "");
-        const state = s.ok === false || stepFailed(s) ? " bad" : s.ok === undefined ? " live" : "";
-        return (
-          <div key={s.id} className={`fb-term-run${state}`}>
-            <div className="fb-term-cmd">
-              <span className="fb-term-ps" aria-hidden="true">
-                $
-              </span>
-              {command || s.label}
+      <div className="fb-term-runs" ref={runsRef} style={{ display: "contents" }}>
+        {steps.map((s) => {
+          const command = typeof s.args?.title === "string" ? s.args.title : s.inline;
+          const out = s.summary?.replace(/<\/?mark>/g, "").replace(/\s+$/, "");
+          const state =
+            s.ok === false || stepFailed(s) ? " bad" : s.ok === undefined ? " live" : "";
+          return (
+            <div key={s.id} className={`fb-term-run${state}`}>
+              <div className="fb-term-cmd">
+                <span className="fb-term-ps" aria-hidden="true">
+                  $
+                </span>
+                {command || s.label}
+              </div>
+              {out ? (
+                <pre className="fb-term-out">{out}</pre>
+              ) : s.ok === undefined ? (
+                <span className="fb-term-cursor" aria-label="running" />
+              ) : null}
             </div>
-            {out ? (
-              <pre className="fb-term-out">{out}</pre>
-            ) : s.ok === undefined ? (
-              <span className="fb-term-cursor" aria-label="running" />
-            ) : null}
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
       {!full && lines > TERM_LINES && (
         <button type="button" className="fb-term-more" onClick={() => setFull(true)}>
           show all
