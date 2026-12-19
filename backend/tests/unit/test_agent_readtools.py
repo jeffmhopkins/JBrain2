@@ -1681,10 +1681,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "ac55cbd7d99e633eeb30c462f999e5263d87de3c7f12af2a4a4b3fa4f73d5f28",
         ),
+        # v3 points at save_file for a picture or file kept for the work.
         "fetch_image.tool": (
             "fetch_image",
-            2,
-            "5187cc78e949640e3223984db955ea3f83a3d13b986a7f963abda0684cc7f279",
+            3,
+            "39a0c11dd92d705546d004b12b31354e63d508b09616d50ccb89de96b525dede",
+        ),
+        # Keep a web picture or file in the chat's Artifacts, or list a page's pictures.
+        "save_file.tool": (
+            "save_file",
+            1,
+            "a7312272e9dcbb1308ddc06cecc89f8762ac9dc49deeb2ed9fa4ca793eb61b67",
         ),
         "compare_images.tool": (
             "compare_images",

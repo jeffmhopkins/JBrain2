@@ -76,6 +76,7 @@ from jbrain.agent.researchtools import build_research_report_handlers
 from jbrain.agent.rpgtools import RulesPrompt
 from jbrain.agent.run_bus import RunBus
 from jbrain.agent.runlog import AgentRunLog, RunLogReader, reap_stranded_loop
+from jbrain.agent.savetools import build_save_file_handlers
 from jbrain.agent.sdrtools import build_sdr_handlers
 from jbrain.agent.session import AgentSessionRepo
 from jbrain.agent.streamtools import build_stream_handlers
@@ -1696,6 +1697,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             web_fetcher,
             app.state.blob_store,
             app.state.agent_image_repo,
+            maker,
+            emit=brain_emit,
+        )
+        # `save_file` rides the same sidecar set: a web picture or file kept in the chat's
+        # Artifacts (agent/savetools.py), on the same fetcher and storage.
+        fetch_image_handlers |= build_save_file_handlers(
+            web_fetcher,
+            app.state.blob_store,
+            app.state.agent_image_repo,
+            app.state.turn_attachments,
             maker,
             emit=brain_emit,
         )

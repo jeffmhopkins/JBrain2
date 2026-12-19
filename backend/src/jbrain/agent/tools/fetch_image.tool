@@ -1,6 +1,6 @@
 ---
 name: fetch_image
-version: 2
+version: 3
 permission: web
 cost_class: standard
 params:
@@ -28,4 +28,5 @@ to compare it with another image (for example a still you grabbed from a video).
 invent what the picture shows; fetch it and look.
 
 By default the owner sees the fetched image as a card; pass show=false when it's only
-a step toward your real answer.
+a step toward your real answer. To keep a picture or file for the work (photos for a video, a
+song, a clip, a PDF), or to list the pictures on a web page, use save_file.

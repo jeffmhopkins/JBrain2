@@ -71,6 +71,7 @@ import { type InlineMapHandle, type TrailLegData, renderPlace, renderTrail } fro
 import { MinecraftMapCard } from "./minecraftMapCard";
 import { GeneratedMusicCard } from "./musicCard";
 import { NarrationCard } from "./narrationCard";
+import { SavedFileCard } from "./savedFileCard";
 import { GeneratedVideoCard } from "./videoCard";
 
 export interface ViewProps {
@@ -4560,6 +4561,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   deep_research_report: DeepResearchReport,
   // jerv's write_document: a Markdown document the owner keeps (documentCard.tsx).
   markdown_document: DocumentCard,
+  // jerv's save_file: a file kept from the web, playable or downloadable (savedFileCard.tsx).
+  saved_file: SavedFileCard,
   deepest_run: DeepestRun,
   chart: ChartCard,
   lab_chart: ChartCard,

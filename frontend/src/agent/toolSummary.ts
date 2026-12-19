@@ -211,6 +211,7 @@ const STEP_LABELS: Record<string, string> = {
   view_images: "Looked at images",
   crop_regions: "Cropped image regions",
   fetch_image: "Fetched an image",
+  save_file: "Saved from the web",
   grab_frame: "Grabbed a video frame",
   ocr: "Read text off an image",
   // Retired 2026-12-16 with the aidetect sidecar; kept so old chats' steps still read well.
@@ -559,6 +560,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   analyze_stream: ["url"],
   compare_images: ["prompt"],
   fetch_image: ["url"],
+  save_file: ["name", "url"],
   grab_frame: ["url", "question"],
   external_video: ["action", "query", "url", "channel_id"],
   show_external_video: ["url"],

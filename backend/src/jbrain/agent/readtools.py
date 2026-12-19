@@ -149,9 +149,9 @@ OPTIONAL_VIDEO_WATCH_TOOL = frozenset({"watch_video"})
 # jerv's single-frame grab (VIDEO_IMAGE_TOOLS_PLAN.md), dropped from the registry when
 # ffmpeg is absent (the URL path also needs yt-dlp, which degrades cleanly at call time).
 OPTIONAL_GRAB_TOOL = frozenset({"grab_frame"})
-# jerv's web-image fetch (VIDEO_IMAGE_TOOLS_PLAN.md), dropped when the web fetcher is
-# unconfigured — it gives jerv eyes on a web image (web_fetch is text-only).
-OPTIONAL_FETCH_IMAGE_TOOL = frozenset({"fetch_image"})
+# jerv's web-image fetch (VIDEO_IMAGE_TOOLS_PLAN.md) and `save_file`, which keeps a web
+# picture or file in the chat's Artifacts, dropped when the web fetcher is unconfigured.
+OPTIONAL_FETCH_IMAGE_TOOL = frozenset({"fetch_image", "save_file"})
 # jerv's multi-image compare (VIDEO_IMAGE_TOOLS_PLAN.md) and its seeing twin `view_images`
 # (`toolregistry.vision_hidden`), dropped when no vision router is configured. Router-gated,
 # NOT ComfyUI-gated — a vision read needs no image-gen.
@@ -1423,6 +1423,7 @@ def build_registry(
                 ArtifactLabelRepo(maker, AgentSessionRepo(maker)),
                 AgentTranscript(maker, TurnAttachmentRepo(maker, AgentSessionRepo(maker))),
                 artifact_finder(maker),
+                TurnAttachmentRepo(maker, AgentSessionRepo(maker)),
             ),
             # `write_document`: a Markdown document the owner keeps, as a chat artifact.
             **build_document_handlers(),

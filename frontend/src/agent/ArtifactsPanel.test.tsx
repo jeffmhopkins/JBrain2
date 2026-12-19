@@ -55,6 +55,27 @@ describe("ArtifactsPanel", () => {
     vi.useRealTimers();
   });
 
+  it("says a file jerv saved from the web came from there, not from the owner", () => {
+    const saved = [
+      {
+        ...streamingAssistant(),
+        streaming: false,
+        views: [
+          {
+            view: "saved_file",
+            surface: "inline" as const,
+            data: { attachment_id: "w1", filename: "report.pdf", media_type: "application/pdf" },
+            refs: [],
+          },
+        ],
+      },
+    ];
+    render(<ArtifactsPanel messages={saved} onClose={vi.fn()} />);
+    const tile = screen.getByRole("link", { name: "report.pdf · file · saved from the web" });
+    expect(tile.getAttribute("href")).toContain("/chat-attachments/w1");
+    expect(tile.className).not.toContain("art-tile-mine");
+  });
+
   it("says what collects here when the chat has nothing yet", () => {
     render(<ArtifactsPanel messages={[]} onClose={vi.fn()} />);
     expect(screen.getByText(/Nothing here yet/)).toBeInTheDocument();

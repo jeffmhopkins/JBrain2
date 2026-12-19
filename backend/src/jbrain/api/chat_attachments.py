@@ -152,8 +152,13 @@ async def download_chat_attachment(
     info = await repo.get(ctx_for(principal), attachment_id)
     if info is None:
         raise HTTPException(status_code=404, detail="attachment not found")
+    # A file jerv saved from the web (`save_file`) is a site's bytes: a browser must take
+    # the stored type as given, never sniff a text file into something it would run.
     return FileResponse(
-        blobs.path_for(info.sha256), media_type=info.media_type, filename=info.filename
+        blobs.path_for(info.sha256),
+        media_type=info.media_type,
+        filename=info.filename,
+        headers={"X-Content-Type-Options": "nosniff"},
     )
 
 
