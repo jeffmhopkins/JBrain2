@@ -35,12 +35,14 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import structlog
+from sqlalchemy import func, select
 
 from jbrain import model_calls
 from jbrain.agent import chat_replay, jcontroltools, jstreamtools
 from jbrain.agent.agents import agent_for
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.clock import now_block
+from jbrain.agent.contracts import HistoryCompactedEvent
 from jbrain.agent.history_replay import transcript_sites
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
 from jbrain.agent.plantools import (
@@ -56,6 +58,7 @@ from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import LlmMessage, UserMessage, local_catalog
 from jbrain.llm.slot_roles import SlotRole
+from jbrain.models.agent import Run
 from jbrain.models.note_conversation import AWAITING_OWNER
 from jbrain.models.plan import (
     FOREGROUND_LIMITS,
@@ -184,16 +187,22 @@ class InChatSteps:
     image or clip of the owner's keeps the brief too: /chat anchors those between a turn's
     messages, which this prompt does not reproduce."""
 
+    maker: async_sessionmaker[AsyncSession]
     router: LlmRouter
     sessions: AgentSessionRepo
     transcript: AgentTranscript
     blobs: BlobStore
     settings_store: SqlSettingsStore | None = None
+    # The window the last `prompt` resolved, for a failed step's record (`full` near it).
+    window: int | None = None
 
     async def applies(self, owner_ctx: SessionContext, sid: str) -> bool:
         try:
             provider, model = await self.router.effective_spec("agent.turn")
             if provider != local_catalog.LOCAL_PROVIDER or local_catalog.pins_slots(model):
+                return False
+            effort = await self.router.effective_reasoning_effort("agent.turn")
+            if not await self._chat_ran_on(owner_ctx, sid, provider, model, effort):
                 return False
             media = await self.transcript.recent_image_turns(owner_ctx, sid)
             media += await self.transcript.recent_video_turns(owner_ctx, sid)
@@ -202,13 +211,43 @@ class InChatSteps:
             return False
         return not media
 
+    async def _chat_ran_on(
+        self, owner_ctx: SessionContext, sid: str, provider: str, model: str, effort: str | None
+    ) -> bool:
+        """Whether the chat's last owner turn ran on the route the step will: the PWA sends a
+        per-chat model and effort pick with each turn and the server keeps neither, so a chat on
+        a pick has nothing of its prompt cached on the default route, and a cloud chat replays
+        prose, where an exact build would move its floor. Its run's stamp says what it ran on;
+        a chat with no stamped run has nothing cached to miss."""
+        async with scoped_session(self.maker, owner_ctx) as s:
+            stamp = (
+                await s.execute(
+                    select(Run.call_stamp)
+                    # Plan steps leave their stamp a JSON null, not SQL NULL.
+                    .where(
+                        Run.session_id == uuid.UUID(sid),
+                        func.jsonb_typeof(Run.call_stamp) == "object",
+                    )
+                    .order_by(Run.started_at.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+        if not isinstance(stamp, dict):
+            return True
+        return (stamp.get("provider"), stamp.get("model"), stamp.get("reasoning_effort")) == (
+            provider,
+            model,
+            effort,
+        )
+
     async def prompt(
         self, owner_ctx: SessionContext, sid: str, own: Sequence[UserMessage]
-    ) -> tuple[list[LlmMessage], frozenset[str]] | None:
-        """The chat's replayed history followed by `own`, and the on-request tools its owner's
-        words reveal (as /chat reveals them, so the tool array is the chat's). None when the
-        history can't be read."""
+    ) -> tuple[list[LlmMessage], frozenset[str], bool] | None:
+        """The chat's replayed history followed by `own`, the on-request tools its owner's words
+        reveal (as /chat reveals them, so the tool array is the chat's), and whether this render
+        compacted the chat. None when the history can't be read."""
         window = await self.router.context_window("agent.turn", slot_role=SlotRole.SCHEDULED)
+        self.window = window
         override = None
         if self.settings_store is not None:
             with contextlib.suppress(Exception):
@@ -227,12 +266,12 @@ class InChatSteps:
         )
         if replay is None:
             return None
-        entries = replay[0]
+        entries, compacted = replay
         owner_texts = [e.text for e in entries if e.role == "user"]
         reveal = jstreamtools.reveal_for(owner_texts)
         if jcontroltools.mentions_jcontrol(owner_texts) and await self._jcontrol_on(owner_ctx):
             reveal |= jcontroltools.reveal_for(owner_texts)
-        return [*chat_replay.history_messages(entries), *own], reveal
+        return [*chat_replay.history_messages(entries), *own], reveal, compacted
 
     async def _jcontrol_on(self, owner_ctx: SessionContext) -> bool:
         # As /chat: a failed read leaves it hidden.
@@ -439,7 +478,7 @@ class PlanContinuationRunner:
             turns = await self._turns(owner_ctx, sid)
             in_chat = self.in_chat if plan.tasks is not None else None
             own: list[UserMessage] = []
-            built: tuple[list[LlmMessage], frozenset[str]] | None = None
+            built: tuple[list[LlmMessage], frozenset[str], bool] | None = None
             if in_chat is not None and await in_chat.applies(owner_ctx, sid):
                 own = _in_chat_blocks(plan)
                 built = await in_chat.prompt(owner_ctx, sid, own)
@@ -450,7 +489,10 @@ class PlanContinuationRunner:
                 )
                 reveal: frozenset[str] = frozenset()
             else:
-                conversation, reveal = built
+                conversation, reveal, compacted = built
+                if compacted:
+                    # As /chat: the long prefill that follows is a compaction, and says so.
+                    live.emit(f"data: {HistoryCompactedEvent().model_dump_json()}\n\n".encode())
             run_id = await self.runlog.start(
                 owner_ctx, session_id=sid, prompt_version=profile.version
             )
@@ -570,7 +612,14 @@ class PlanContinuationRunner:
                             assistant_text=acc.answer_text,
                             tools=acc.tool_steps(),
                             reasoning=acc.reasoning_text,
-                            wire=await _step_wire(in_chat, acc, own, stop_reason, None, None),
+                            wire=await _step_wire(
+                                in_chat,
+                                acc,
+                                own,
+                                stop_reason,
+                                acc.last_context_used,
+                                in_chat.window if in_chat is not None else None,
+                            ),
                             continuation=continuation,
                         )
                 # End every live subscriber (done or error) so a reattached client's stream

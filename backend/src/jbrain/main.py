@@ -2215,6 +2215,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings_store=app.state.settings_store,
             # On Gufo a step runs inside its chat, so the owner's next message stays cached.
             in_chat=InChatSteps(
+                maker=maker,
                 router=app.state.llm_router,
                 sessions=app.state.agent_sessions,
                 transcript=app.state.agent_transcript,

@@ -367,6 +367,12 @@ class TranscriptAccumulator:
         """The bytes of every picture the wire names, by digest, for the blob store."""
         return dict(self._image_blobs)
 
+    @property
+    def last_context_used(self) -> int | None:
+        """The last recorded round's prompt plus output, as the engine counted them: how full
+        the turn got, for a turn that ended without a result to report it."""
+        return None if self._usage is None else self._usage[0] + self._usage[1]
+
     def wire(self, turn_input: dict[str, list[str]] | None = None) -> dict[str, Any] | None:
         """The turn as the model was sent it, for an exact replay on later turns
         (`agent/history_replay.py`): each round's text, thinking, model and calls (arguments

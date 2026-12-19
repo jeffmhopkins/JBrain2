@@ -5247,15 +5247,14 @@ async def test_a_cloud_turns_tool_pictures_are_neither_kept_nor_named() -> None:
 
 
 async def test_a_tool_picture_that_cannot_be_read_replays_without_failing_the_turn() -> None:
-    from jbrain.api.agent import _tool_images
+    from jbrain.agent.chat_replay import tool_images
 
     blobs = FakeChatBlobs()
     blobs.data["a" * 64] = b"kept"
-    request = _blob_request(blobs)
-    found = await _tool_images(request, {"a" * 64, "b" * 64}, can_see_images=True)
+    found = await tool_images(blobs, {"a" * 64, "b" * 64}, can_see_images=True)  # type: ignore[arg-type]
     assert found == {"a" * 64: "a2VwdA=="}
     # A route that cannot see was never shown them.
-    assert await _tool_images(request, {"a" * 64}, can_see_images=False) == {}
+    assert await tool_images(blobs, {"a" * 64}, can_see_images=False) == {}  # type: ignore[arg-type]
 
 
 async def test_presence_and_the_disk_conversation_cache_never_meet() -> None:

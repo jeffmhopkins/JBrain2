@@ -1074,14 +1074,6 @@ async def _wire_record(
     )
 
 
-async def _tool_images(
-    request: Request, digests: set[str], *, can_see_images: bool
-) -> dict[str, str]:
-    return await chat_replay.tool_images(
-        get_blob_store(request), digests, can_see_images=can_see_images
-    )
-
-
 async def _disk_conversation_key(
     request: Request, owner_ctx: SessionContext, session: AgentSessionInfo, profile: Any
 ) -> str | None:

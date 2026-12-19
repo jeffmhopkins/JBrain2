@@ -34,7 +34,15 @@ def _router(provider: str = "local", model: str = GUFO) -> SimpleNamespace:
     async def sees(_task: str) -> bool:
         return False
 
-    return SimpleNamespace(effective_spec=spec, context_window=window, supports_vision=sees)
+    async def effort(_task: str) -> str:
+        return "medium"
+
+    return SimpleNamespace(
+        effective_spec=spec,
+        context_window=window,
+        supports_vision=sees,
+        effective_reasoning_effort=effort,
+    )
 
 
 @dataclass
@@ -68,8 +76,20 @@ class _Blobs:
         raise KeyError(sha)
 
 
-def _steps(transcript: _Transcript, router: SimpleNamespace | None = None) -> InChatSteps:
-    return InChatSteps(
+class _Steps(InChatSteps):
+    """The last-run check reads Postgres (covered in the integration suite); here it answers."""
+
+    ran_on_default: bool = True
+
+    async def _chat_ran_on(
+        self, owner_ctx: SessionContext, sid: str, provider: str, model: str, effort: str | None
+    ) -> bool:
+        return self.ran_on_default
+
+
+def _steps(transcript: _Transcript, router: SimpleNamespace | None = None) -> _Steps:
+    return _Steps(
+        maker=None,  # type: ignore[arg-type]
         router=router or _router(),  # type: ignore[arg-type]
         sessions=_Sessions(),  # type: ignore[arg-type]
         transcript=transcript,  # type: ignore[arg-type]
@@ -108,6 +128,13 @@ async def test_a_step_runs_inside_its_chat_only_where_that_is_cheap(
     assert await steps.applies(OWNER, "s") is expected
 
 
+async def test_a_chat_on_another_model_or_effort_keeps_the_brief() -> None:
+    # Its prompt is cached on the pick, not the default route the step would run on.
+    steps = _steps(_Transcript(_owner_turn()))
+    steps.ran_on_default = False
+    assert await steps.applies(OWNER, "s") is False
+
+
 async def test_an_unresolvable_route_keeps_the_brief() -> None:
     async def broken(_task: str) -> tuple[str, str]:
         raise RuntimeError("no route")
@@ -126,7 +153,8 @@ async def test_the_chats_next_turn_extends_the_steps_prompt() -> None:
     own = [UserMessage(text="plan block"), UserMessage(text="[now]"), UserMessage(text="seed")]
     built = await steps.prompt(OWNER, "s", own)
     assert built is not None
-    prompt, reveal = built
+    prompt, reveal, compacted = built
+    assert compacted is False
     chat_before = history_messages(history_replay.build(transcript.turns, 0, exact=True))
     assert prompt == [*chat_before, *own]
     assert reveal == frozenset()

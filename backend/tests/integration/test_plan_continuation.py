@@ -1086,10 +1086,14 @@ class _InChat:
     async def applies(self, _ctx: object, _sid: str) -> bool:
         return self._applies
 
-    async def prompt(self, _ctx: object, _sid: str, own: list) -> tuple[list, frozenset] | None:
+    window = 1_048_576
+
+    async def prompt(
+        self, _ctx: object, _sid: str, own: list
+    ) -> tuple[list, frozenset, bool] | None:
         if not self._prompt_ok:
             return None
-        return [UserMessage(text="the chat so far"), *own], frozenset({"jcontrol"})
+        return [UserMessage(text="the chat so far"), *own], frozenset({"jcontrol"}), False
 
     async def wire(self, _acc: object, own: list, **_kw: object) -> dict:
         self.wired.append([m.text for m in own])
@@ -1181,3 +1185,37 @@ async def test_elsewhere_a_step_keeps_its_brief_and_goes_unrecorded(
     assert call["reveal"] == frozenset()
     assert transcript.wires == [None]
     assert row == (9000, 8000)
+
+
+async def test_a_step_runs_inside_only_a_chat_last_run_on_the_default_route(
+    maker: async_sessionmaker,
+) -> None:
+    """The PWA's per-chat model and effort pick reaches the server only with each turn, so the
+    last owner turn's run stamp says what the chat's prompt is cached on."""
+    from jbrain.agent.continuation import InChatSteps
+    from jbrain.agent.runlog import AgentRunLog
+
+    owner = await _owner(maker)
+    sid, _ = await _chat(maker, owner, body=_OPEN, status="approved")
+    steps = InChatSteps(
+        maker=maker,
+        router=None,  # type: ignore[arg-type]
+        sessions=None,  # type: ignore[arg-type]
+        transcript=None,  # type: ignore[arg-type]
+        blobs=None,  # type: ignore[arg-type]
+    )
+    gufo = ("local", "qwen4-35b-a3b-q8e-gufo", "medium")
+    assert await steps._chat_ran_on(owner, sid, *gufo)  # nothing stamped: nothing to miss
+    runlog = AgentRunLog(maker)
+    # A plan step's run, stamped JSON null, says nothing about the chat's pick.
+    await runlog.start(owner, session_id=sid, prompt_version="v", call_stamp=None)
+    stamped = {"provider": "local", "model": "qwen4-35b-a3b-q8e-gufo", "reasoning_effort": "high"}
+    await runlog.start(owner, session_id=sid, prompt_version="v", call_stamp=stamped)
+    assert not await steps._chat_ran_on(owner, sid, *gufo)
+    await runlog.start(
+        owner,
+        session_id=sid,
+        prompt_version="v",
+        call_stamp={**stamped, "reasoning_effort": "medium"},
+    )
+    assert await steps._chat_ran_on(owner, sid, *gufo)
