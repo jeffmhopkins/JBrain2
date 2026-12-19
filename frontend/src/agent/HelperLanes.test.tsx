@@ -106,12 +106,16 @@ describe("crewCounts and HelperDock", () => {
   it("counts only crew fans", () => {
     const tools = [
       spawn(
-        [child({ childId: "a" }), child({ childId: "b", status: "done" })],
-        "2 helpers started",
+        [
+          child({ childId: "a" }),
+          child({ childId: "b", status: "done" }),
+          child({ childId: "x", status: "failed" }),
+        ],
+        "3 helpers started",
       ),
       spawn([child({ childId: "c" })], "1 agent"),
     ];
-    expect(crewCounts(tools)).toEqual({ running: 1, done: 1 });
+    expect(crewCounts(tools)).toEqual({ running: 1, done: 1, failed: 1 });
   });
 
   it("shows counts and stops the turn", () => {
@@ -120,6 +124,13 @@ describe("crewCounts and HelperDock", () => {
     expect(screen.getByText("2 helpers running · 1 done")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("marks a failed helper rose, never as done", () => {
+    const { container } = render(<HelperDock running={1} done={0} failed={1} />);
+    expect(screen.getByText("1 helper running · 1 failed")).toBeInTheDocument();
+    expect(container.querySelectorAll(".fb-hl-marks i.f")).toHaveLength(1);
+    expect(container.querySelectorAll(".fb-hl-marks i.d")).toHaveLength(0);
   });
 
   it("hides once no helper is running", () => {

@@ -558,7 +558,9 @@ export function AgentTranscript({
           composer — replacing the old in-bubble "…". A live turn (thinking / a
           tool / answering) always wins; only when the turn has settled does an armed plan
           continuation take the line over as the interruptible next-step countdown. */}
-      {crew && <HelperDock running={crew.running} done={crew.done} onStop={fb.stop} />}
+      {crew && (
+        <HelperDock running={crew.running} done={crew.done} failed={crew.failed} onStop={fb.stop} />
+      )}
       <AgentStatusLine
         status={loadStatus ?? liveStatus ?? idleStatus}
         onInterrupt={(loadStatus ?? liveStatus) ? undefined : planWaiting?.onStop}

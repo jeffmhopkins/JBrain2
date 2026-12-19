@@ -140,17 +140,17 @@ export function HelperLanes({
 }
 
 /** The crew's count for the dock above the composer: every crew fan of the turn. */
-export function crewCounts(tools: ToolActivity[]): { running: number; done: number } {
-  let running = 0;
-  let done = 0;
+export function crewCounts(tools: ToolActivity[]): {
+  running: number;
+  done: number;
+  failed: number;
+} {
+  const n = { running: 0, done: 0, failed: 0 };
   for (const t of tools) {
     if (!isCrewFan(t)) continue;
-    for (const c of t.fan?.children ?? []) {
-      if (c.status === "running") running += 1;
-      else done += 1;
-    }
+    for (const c of t.fan?.children ?? []) n[c.status === "failed" ? "failed" : c.status] += 1;
   }
-  return { running, done };
+  return n;
 }
 
 /** The dock pill above the composer while helpers run: how many, and a Stop for the turn
@@ -158,16 +158,19 @@ export function crewCounts(tools: ToolActivity[]): { running: number; done: numb
 export function HelperDock({
   running,
   done,
+  failed = 0,
   onStop,
 }: {
   running: number;
   done: number;
+  failed?: number;
   onStop?: (() => void) | undefined;
 }): ReactNode {
   if (running === 0) return null;
   const marks = [
     ...Array.from({ length: running }, () => "r"),
     ...Array.from({ length: done }, () => "d"),
+    ...Array.from({ length: failed }, () => "f"),
   ];
   return (
     <div className="fb-hl-dock">
@@ -180,6 +183,7 @@ export function HelperDock({
       <span className="fb-hl-dock-t">
         {running} helper{running === 1 ? "" : "s"} running
         {done > 0 ? ` · ${done} done` : ""}
+        {failed > 0 ? ` · ${failed} failed` : ""}
       </span>
       {onStop && (
         <button type="button" className="fb-hl-stop" onClick={onStop}>

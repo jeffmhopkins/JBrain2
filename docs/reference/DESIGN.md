@@ -4306,7 +4306,8 @@ honored), the label, the newest line of its work (its last search or read, else 
 tail of what it is writing, else its summary once settled) clamped to three lines, and
 a thin step bar (steel, green when done, rose when failed). A tap opens the full
 accordion with **Show as lanes** under it; one polite live region counts the running
-helpers. A **dock pill** above the composer reads *N helpers running · M done* with a
+helpers. A **dock pill** above the composer reads *N helpers running · M done* (and
+*· K failed*, a rose mark, never counted as done) with a
 rose Stop that ends the turn and every helper with it; it goes away once none runs.
 Lanes show only while the turn streams; on settle the persisted `subagent_synthesis`
 roster card takes over, as it does for a fan jerv blocked on (which keeps the accordion

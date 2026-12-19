@@ -91,7 +91,7 @@ the accordion; a dock pill above the composer ("2 helpers running · 1 done", St
 folded line after the turn is not built: on settle the persisted `subagent_synthesis` roster
 card takes over, as for a blocking fan, so a finished and a reopened chat read the same; a fold
 with elapsed time and sources waits on those reaching the events (H3). A crew is told from a
-blocking fan by the spawn's result line ("N helpers started"). `frontend/src/agent/HelperLanes.tsx`,
+blocking fan by the spawn's result line ("N helpers started"), so while the spawn mints its children (before that line lands) the fan shows briefly as the accordion; marking the crew on `subagent_spawned` would remove that flash and is left for H3. `frontend/src/agent/HelperLanes.tsx`,
 DESIGN.md "Sub-agent spawning surfaces".
 
 **H3 — measured on the box.** A three-helper turn on Gufo: wall clock against serial, per-stream
