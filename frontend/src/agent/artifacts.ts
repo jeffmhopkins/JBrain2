@@ -15,7 +15,8 @@ export type Artifact =
   | {
       key: string;
       kind: "image";
-      origin: "made" | "upload";
+      /** `web` is a file jerv kept with `save_file`: a chat attachment it didn't make. */
+      origin: "made" | "upload" | "web";
       title: string;
       /** Generated image id, or chat-attachment id — `src` builds the URL. */
       imageId?: string;
@@ -47,9 +48,10 @@ export type Artifact =
   | {
       key: string;
       kind: "audio" | "video" | "file";
-      origin: "upload";
+      origin: "upload" | "web";
       title: string;
       attachmentId: string;
+      plan?: string;
       mediaType: string;
       /** The file's size, when the upload said it: an audio tile skips a waveform too
        * big to decode before fetching it. */
@@ -225,6 +227,13 @@ function fromView(v: ViewPayload): Artifact | null {
       if (!id) return null;
       return { key: `plan:${id}`, kind: "plan", origin: "made", title: planTitle(d), view: v };
     }
+    case "saved_file": {
+      // jerv's save_file: a chat attachment, keyed as an upload is, but not the owner's.
+      const id = str(d.attachment_id);
+      if (!id) return null;
+      const file = { id, filename: str(d.filename), media_type: str(d.media_type) };
+      return fromUpload({ ...file, size_bytes: num(d.size_bytes) }, "web");
+    }
     case "image_set": {
       const id = str(d.source_id);
       const crops = Array.isArray(d.crops) ? d.crops.length : 0;
@@ -242,15 +251,18 @@ function fromView(v: ViewPayload): Artifact | null {
   }
 }
 
-function fromUpload(a: {
-  id: string;
-  filename: string;
-  media_type: string;
-  size_bytes?: number;
-}): Artifact {
+function fromUpload(
+  a: {
+    id: string;
+    filename: string;
+    media_type: string;
+    size_bytes?: number;
+  },
+  origin: "upload" | "web" = "upload",
+): Artifact {
   const title = a.filename || "Attachment";
   if (a.media_type.startsWith("image/"))
-    return { key: `att:${a.id}`, kind: "image", origin: "upload", title, attachmentId: a.id };
+    return { key: `att:${a.id}`, kind: "image", origin, title, attachmentId: a.id };
   const kind = a.media_type.startsWith("audio/")
     ? "audio"
     : a.media_type.startsWith("video/")
@@ -259,7 +271,7 @@ function fromUpload(a: {
   return {
     key: `att:${a.id}`,
     kind,
-    origin: "upload",
+    origin,
     title,
     attachmentId: a.id,
     mediaType: a.media_type,
@@ -305,7 +317,7 @@ export function collectArtifacts(messages: readonly TranscriptMessage[]): Artifa
     if (a.origin === "upload" && a.kind === "video" && seen.has(`video:${a.attachmentId}`))
       return [];
     const plan = planOf.get(a.key);
-    const withPlan = plan && a.origin === "made" ? { ...a, plan } : a;
+    const withPlan = plan && a.origin !== "upload" ? { ...a, plan } : a;
     if ("view" in withPlan && withPlan.view.view === "video_analysis") {
       const id = str(withPlan.view.data.attachment_id);
       if (id && uploads.has(id)) return [{ ...withPlan, mine: true }];

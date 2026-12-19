@@ -1122,8 +1122,8 @@ async def _in_chat_run(
     sid, _ = await _chat(maker, owner, body=_OPEN, status="approved")
     tasks = [{"id": "t1", "title": "Gather", "status": "todo", "subtasks": []}]
     async with scoped_session(maker, owner) as s:
-        # The database is the module's: a step another test left armed would run in this
-        # tick too, and which tests share it depends on how xdist splits them.
+        # The database is the module's: a plan an earlier test re-armed may be due by now, and
+        # the tick below would run it too. Only this run's plan may be due.
         await s.execute(text("UPDATE app.agent_session_plans SET continuation_due_at = NULL"))
         plan = await PlanRepo().create(s, sid, status="approved", title="T", tasks=tasks)
         await PlanRepo().schedule_continuation(s, str(plan.plan_id), delay_s=0)

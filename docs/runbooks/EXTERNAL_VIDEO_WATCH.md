@@ -1,6 +1,6 @@
 # Watching YouTube channels into the video corpus
 
-> **Status:** Living · **Last verified:** 2026-12-17 (`check_channel` is now `external_video(action=channel)`, TOOL_CATALOG_PLAN.md T1; a saved Task that still says `check_channel` is told the new call and works, one round later, but rewording it saves that round. Prior: check_channel v4: format tags + `full_descriptions`; "no new videos" now names the channel's last-analyzed upload; the corpus reads are the `external_video(action=…)` umbrella since #1030)
+> **Status:** Living · **Last verified:** 2026-12-19 (A video whose captions fail (YouTube often answers the caption fetch 429) is transcribed on the box again: YouTube offers no combined audio+video format, so the resolve picks a video and an audio leg and the audio pass reads the audio one; before this every such video came back with no transcript. Prior: `check_channel` is now `external_video(action=channel)`, TOOL_CATALOG_PLAN.md T1; a saved Task that still says `check_channel` is told the new call and works, one round later, but rewording it saves that round. Prior: check_channel v4: format tags + `full_descriptions`; "no new videos" now names the channel's last-analyzed upload; the corpus reads are the `external_video(action=…)` umbrella since #1030)
 
 How to set up automatic nightly ingestion of a YouTube channel's new videos into the
 external-source corpus, using a recurring **Jerv Task** (the shipped Tasks feature) — no
@@ -64,6 +64,9 @@ Notes:
 - **The cap N is the cost lever.** Each full analysis frame-captions the video (a serial run of
   vision calls); captions-first (#879) means no whisper pass for captioned videos, but frames
   still cost. Pick N so a run fits your nightly budget; the backlog drains over subsequent nights.
+- **No transcript on a video that has speech**: the card's source is empty. Read the worker log for
+  `captions.fetch_failed` (YouTube rate-limits the caption fetch with a 429) and then
+  `stream.audio_failed`, whose `stderr` says why the on-box transcription had no audio to read.
 - **Live streams**: a *currently-live* stream is skipped automatically (full mode refuses one). A
   *finished* livestream VOD would analyze, but the channel action tags it `was live` so the
   prompt can skip the multi-hour re-uploads.

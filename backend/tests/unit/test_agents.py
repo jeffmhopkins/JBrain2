@@ -104,6 +104,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "science_search",
             "current_time",
             "wait",
+            "reminder",
             "current_location",
             "weather",
             "analyze_image",
@@ -133,6 +134,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "aprs_recent",
             "grab_frame",
             "fetch_image",
+            "save_file",
             "compare_images",
             "view_images",
             "canvas",
@@ -163,6 +165,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "news_briefing",
             "ask_owner",
             "spawn_subagent",
+            "wait_subagents",
             "research_report",
             "remove_research_report",
             # The owner's JStream studio; ON_REQUEST too, so offered only when asked for.
@@ -792,8 +795,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v98",
-            "fa43e7839c2f4d4734e75cbb2b15aaee3457afb1c84b66365c5acacc247bd9f0",
+            "agent-jerv-v100",
+            "84bbe31b090504148682d4f6a9b1cd40a007a45fa22c13e3a46c428a05a7284f",
         ),
         "archivist": (
             "agent-archivist-v16",

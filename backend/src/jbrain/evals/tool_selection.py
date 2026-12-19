@@ -127,6 +127,10 @@ AUTHORED: dict[str, str] = {
         "Get a picture off the web so you can actually look at it. Needed before looking at "
         "anything online."
     ),
+    "save_file": (
+        "Keep a picture or file from the web (photo, song, clip, PDF) in the chat to use, or "
+        "list the pictures on a web page."
+    ),
     "generate_image": (
         "Make a new picture from a description: 'draw me a', 'generate an image of'. Never "
         "for plotting data."
@@ -179,6 +183,7 @@ AUTHORED: dict[str, str] = {
         "Send several sandboxed helpers to research parts of a question at once, then write "
         "the answer from what they find."
     ),
+    "wait_subagents": ("Read what the helpers started this turn found, before writing the answer."),
     "transcribe": (
         "Get the words out of an attached voice memo or video: 'what does this say', "
         "'transcribe this'."

@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from jbrain import stream as stream_mod
 from jbrain.media import ffmpeg_available
 from jbrain.stream import (
     MAX_FRAMES,
@@ -188,6 +189,93 @@ def test_select_media_requested_formats_fallback() -> None:
     r = _select_media(info, fallback_url="x")
     assert r.media_url == "https://cdn.example.com/video.mp4"
     assert r.duration_s == 12.0 and r.is_live is False
+
+
+def test_select_media_keeps_the_audio_leg_of_a_split_pair() -> None:
+    """YouTube VODs offer no combined format, so the pick is video-only + audio-only legs.
+    The audio leg must be kept: reading audio off the video leg found no stream at all."""
+    info = {
+        "requested_formats": [
+            {"url": "https://cdn/v.mp4", "acodec": "none", "http_headers": {"User-Agent": "v"}},
+            {
+                "url": "https://cdn/a.m4a",
+                "acodec": "mp4a.40.2",
+                "http_headers": {"User-Agent": "a"},
+            },
+        ],
+        "title": "Clip",
+    }
+    r = _select_media(info, fallback_url="x")
+    assert r.media_url == "https://cdn/v.mp4" and r.http_headers == {"User-Agent": "v"}
+    assert r.audio_url == "https://cdn/a.m4a" and r.audio_headers == {"User-Agent": "a"}
+
+
+def test_select_media_audio_leg_of_unknown_codec_takes_the_video_headers() -> None:
+    # An HLS audio rendition can come with no acodec, and a leg with no headers of its own.
+    info = {
+        "requested_formats": [
+            {"url": "https://cdn/v.m3u8", "acodec": "none", "http_headers": {"User-Agent": "v"}},
+            {"url": "https://cdn/a.m3u8", "vcodec": "none"},
+        ]
+    }
+    r = _select_media(info, fallback_url="x")
+    assert r.audio_url == "https://cdn/a.m3u8" and r.audio_headers == {"User-Agent": "v"}
+
+
+def test_signed_query_is_scrubbed_from_ffmpeg_errors() -> None:
+    line = "https://rr1.googlevideo.com/videoplayback?expire=1&sig=AB12: Server returned 403"
+    assert stream_mod._SIGNED_QUERY.sub("?…", line) == (
+        "https://rr1.googlevideo.com/videoplayback?…: Server returned 403"
+    )
+
+
+def test_select_media_no_audio_leg_when_media_carries_audio() -> None:
+    combined = {"url": "https://cdn/av.mp4", "acodec": "mp4a.40.2"}
+    assert _select_media(combined, fallback_url="x").audio_url == ""
+    # A first leg that already has audio is read for both, whatever follows it.
+    info = {"requested_formats": [{"url": "https://cdn/av.mp4", "acodec": "opus"}, {"url": "a"}]}
+    assert _select_media(info, fallback_url="x").audio_url == ""
+
+
+def test_resolve_stream_asks_for_a_split_pair_and_guards_the_audio_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import yt_dlp
+
+    captured: dict = {}
+
+    class FakeYDL:
+        def __init__(self, opts: dict) -> None:
+            captured.update(opts)
+
+        def __enter__(self) -> "FakeYDL":
+            return self
+
+        def __exit__(self, *_a: object) -> bool:
+            return False
+
+        def extract_info(self, url: str, download: bool = False) -> dict:
+            return {
+                "requested_formats": [
+                    {"url": "https://cdn.example.com/v.mp4", "acodec": "none"},
+                    {"url": "https://10.0.0.5/a.m4a", "acodec": "opus"},
+                ],
+                "title": "T",
+            }
+
+    guarded: list[str] = []
+
+    def guard(url: str, *, skip_dns: bool) -> None:
+        guarded.append(url)
+        if "10.0.0.5" in url:
+            raise StreamError("private host")
+
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYDL)
+    monkeypatch.setattr(stream_mod, "guard_public_host_or_stream", guard)
+    with pytest.raises(StreamError):
+        resolve_stream("https://www.youtube.com/watch?v=x", skip_guard=True)
+    assert "+bestaudio" in captured["format"]
+    assert guarded[-1] == "https://10.0.0.5/a.m4a"
 
 
 def test_select_media_unwraps_playlist_entry() -> None:
@@ -403,6 +491,43 @@ async def test_audio_empty_when_media_has_no_track(tmp_path) -> None:
     r = _resolved(_make_clip(tmp_path, seconds=4, with_audio=False))
     sample = await sample_stream(r, frames=2, window_s=3, want_audio=True)
     assert sample.audio_wav == b""  # video-only media degrades to frames-only
+
+
+def _make_audio(tmp_path, *, seconds: int = 4) -> str:
+    out = tmp_path / "a.m4a"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency=440:duration={seconds}",
+            str(out),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return str(out)
+
+
+@pytestmark_ffmpeg
+async def test_audio_read_from_the_separate_audio_leg(tmp_path) -> None:
+    video_only = _make_clip(tmp_path, seconds=4, with_audio=False)
+    r = ResolvedStream(
+        media_url=video_only,
+        title="t",
+        is_live=False,
+        duration_s=4.0,
+        webpage_url="w",
+        audio_url=_make_audio(tmp_path),
+    )
+    window = await sample_stream(r, frames=2, window_s=3, want_audio=True)
+    assert window.audio_wav[:4] == b"RIFF" and len(window.audio_wav) > 1000
+    assert window.frames  # frames still come off the video leg
+    full = await sample_stream_full(r, frames=2, want_audio=True, dedup_distance=0)
+    assert full.audio_wav[:4] == b"RIFF" and len(full.audio_wav) > 1000
 
 
 @pytestmark_ffmpeg

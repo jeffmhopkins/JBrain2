@@ -1,0 +1,440 @@
+"""Timers and reminders from a chat: jerv's `reminder` tool and the repo behind it.
+
+`wait` pauses a turn for seconds; a reminder outlives it. jerv stores the words to show, the
+time, and a `prompt` for itself (`chat_reminders`, migration 0329). When it comes due the
+owner's phone is notified at once, and jerv gets a new turn in the chat on that prompt as soon
+as no turn is running there (`agent/reminder_turns.py`, owner 2026-12-19).
+
+A reminder's own turn may set another (a retry in ten minutes is a real use), but each one
+counts as a step down a chain (`depth`), and the chain ends at `MAX_DEPTH`, so no reminder
+loop runs unattended forever.
+"""
+
+from __future__ import annotations
+
+import contextvars
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, time, timedelta
+from typing import Final
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.session import AgentSessionRepo, read_context
+from jbrain.agent.tool_artifacts import artifact_domain, artifact_scopes
+from jbrain.db.session import SessionContext, scoped_session
+from jbrain.models.agent import ChatReminder
+
+# A reminder further out than this is a calendar entry, which is not this tool's job.
+MAX_AHEAD: Final = timedelta(days=30)
+# A chat setting more than this many at once is a loop, not a person's errands.
+MAX_PENDING_PER_CHAT: Final = 20
+MAX_MESSAGE_CHARS: Final = 300
+MAX_PROMPT_CHARS: Final = 2000
+# Reminder turns one chat may run in a day. The depth below bounds a chain only within turns
+# the reminder runner starts, and a plan step or a resumed job starts again from 0, so this is
+# the bound that holds however the chain is passed along.
+MAX_TURNS_PER_DAY: Final = 24
+# A reminder set by the owner's own turn is depth 0; one its turn sets is 1, and so on. Three
+# hops covers "try again in ten minutes" a few times without letting it run all night.
+MAX_DEPTH: Final = 3
+NOTIFY_KIND: Final = "reminder"
+
+# The depth of the reminder whose turn is running, read by the tool when that turn sets
+# another. The turn's task copies the context it was started in, so the value reaches every
+# tool call of that turn and no other.
+reminder_depth: contextvars.ContextVar[int | None] = contextvars.ContextVar(
+    "reminder_depth", default=None
+)
+
+
+@dataclass(frozen=True)
+class Reminder:
+    id: str
+    session_id: str
+    message: str
+    fire_at: datetime
+    prompt: str = ""
+    depth: int = 0
+    created_at: datetime | None = None
+    notified_at: datetime | None = None
+    fired_at: datetime | None = None
+    canceled_at: datetime | None = None
+
+
+def _info(row: ChatReminder) -> Reminder:
+    return Reminder(
+        id=str(row.id),
+        session_id=str(row.session_id),
+        message=row.message,
+        fire_at=row.fire_at,
+        prompt=row.prompt,
+        depth=row.depth,
+        created_at=row.created_at,
+        notified_at=row.notified_at,
+        fired_at=row.fired_at,
+        canceled_at=row.canceled_at,
+    )
+
+
+def _open() -> tuple:
+    return (ChatReminder.fired_at.is_(None), ChatReminder.canceled_at.is_(None))
+
+
+class ReminderRepo:
+    """A chat's reminders, read and written on RLS-scoped sessions."""
+
+    def __init__(self, maker: async_sessionmaker[AsyncSession], sessions: AgentSessionRepo):
+        self._maker = maker
+        self._sessions = sessions
+
+    async def session_context(
+        self, ctx: SessionContext, session_id: str
+    ) -> tuple[SessionContext, str] | None:
+        """(narrowed context, stamped domain) for this chat's reminders, or None when the chat
+        is not visible to `ctx` — the artifact-label rule, so jerv's empty-scoped chats keep
+        'general' reminders and a scoped chat's text stays in its domain."""
+        info = await self._sessions.get(ctx, session_id)
+        if info is None:
+            return None
+        narrowed = read_context(ctx.principal_id, artifact_scopes(info.domain_scopes))
+        return narrowed, artifact_domain(info.domain_scopes)
+
+    async def create(
+        self,
+        ctx: SessionContext,
+        session_id: str,
+        *,
+        domain_code: str,
+        message: str,
+        fire_at: datetime,
+        prompt: str = "",
+        depth: int = 0,
+    ) -> Reminder:
+        async with scoped_session(self._maker, ctx) as session:
+            row = ChatReminder(
+                session_id=uuid.UUID(session_id),
+                domain_code=domain_code,
+                message=message,
+                prompt=prompt,
+                depth=depth,
+                fire_at=fire_at,
+            )
+            session.add(row)
+            await session.flush()
+            await session.refresh(row)
+            return _info(row)
+
+    async def pending(self, ctx: SessionContext, session_id: str) -> list[Reminder]:
+        """This chat's reminders whose turn has not run, soonest first (including ones already
+        notified that wait for the chat to be free)."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                (
+                    await session.execute(
+                        select(ChatReminder)
+                        .where(ChatReminder.session_id == uuid.UUID(session_id), *_open())
+                        .order_by(ChatReminder.fire_at)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return [_info(r) for r in rows]
+
+    async def cancel(self, ctx: SessionContext, session_id: str, reminder_id: str) -> bool:
+        """Take back a reminder of this chat whose turn has not run; False when there is none
+        by that id (already run, already canceled, another chat's, or out of scope)."""
+        async with scoped_session(self._maker, ctx) as session:
+            result = await session.execute(
+                update(ChatReminder)
+                .where(
+                    ChatReminder.id == uuid.UUID(reminder_id),
+                    ChatReminder.session_id == uuid.UUID(session_id),
+                    *_open(),
+                )
+                .values(canceled_at=func.now())
+                .returning(ChatReminder.id)
+            )
+            return result.first() is not None
+
+    async def claim_notify(self, ctx: SessionContext, *, now: datetime) -> list[Reminder]:
+        """Stamp every due, unannounced reminder as notified and return them. The stamp and the
+        read are one statement, so an overlapping tick announces none of them twice."""
+        async with scoped_session(self._maker, ctx) as session:
+            due = (
+                select(ChatReminder.id)
+                .where(
+                    ChatReminder.notified_at.is_(None),
+                    ChatReminder.fire_at <= now,
+                    *_open(),
+                )
+                .with_for_update(skip_locked=True)
+                .scalar_subquery()
+            )
+            rows = (
+                (
+                    await session.execute(
+                        update(ChatReminder)
+                        .where(ChatReminder.id.in_(due))
+                        .values(notified_at=now)
+                        .returning(ChatReminder)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return sorted((_info(r) for r in rows), key=lambda r: r.fire_at)
+
+    async def due_turns(self, ctx: SessionContext, *, now: datetime) -> list[Reminder]:
+        """Due reminders whose turn has not run, oldest first."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                (
+                    await session.execute(
+                        select(ChatReminder)
+                        .where(ChatReminder.fire_at <= now, *_open())
+                        .order_by(ChatReminder.fire_at)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return [_info(r) for r in rows]
+
+    async def turns_since(self, ctx: SessionContext, session_id: str, since: datetime) -> int:
+        """How many reminder turns this chat has started since `since`."""
+        async with scoped_session(self._maker, ctx) as session:
+            count = await session.scalar(
+                select(func.count())
+                .select_from(ChatReminder)
+                .where(
+                    ChatReminder.session_id == uuid.UUID(session_id),
+                    ChatReminder.fired_at >= since,
+                )
+            )
+        return int(count or 0)
+
+    async def release_turn(self, ctx: SessionContext, reminder_id: str) -> None:
+        """Hand a claimed turn back, for a turn that could not start: the next tick tries it
+        again instead of the reminder being lost."""
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                update(ChatReminder)
+                .where(ChatReminder.id == uuid.UUID(reminder_id))
+                .values(fired_at=None)
+            )
+
+    async def claim_turn(self, ctx: SessionContext, reminder_id: str, *, now: datetime) -> bool:
+        """Stamp one reminder's turn as started; False when another tick, or a cancel, won."""
+        async with scoped_session(self._maker, ctx) as session:
+            result = await session.execute(
+                update(ChatReminder)
+                .where(ChatReminder.id == uuid.UUID(reminder_id), *_open())
+                .values(fired_at=now)
+                .returning(ChatReminder.id)
+            )
+            return result.first() is not None
+
+
+def zone_for(name: str | None) -> ZoneInfo:
+    if name:
+        try:
+            return ZoneInfo(name)
+        except (ZoneInfoNotFoundError, ValueError):
+            pass
+    return ZoneInfo("UTC")
+
+
+_CLOCK = re.compile(r"^\s*(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?\s*$", re.IGNORECASE)
+
+
+def _parse_at(raw: str, zone: ZoneInfo, now: datetime) -> datetime | None:
+    """A wall-clock time ("17:30", "5:30pm", "7am") is the next one in the owner's zone, so
+    "at 7" set in the evening means tomorrow morning; anything else must be an ISO date-time,
+    read in the owner's zone when it names none."""
+    if m := _CLOCK.match(raw):
+        hour, minute, meridiem = int(m.group(1)), int(m.group(2) or 0), m.group(3)
+        if meridiem:
+            if not 1 <= hour <= 12:
+                return None
+            hour = hour % 12 + (12 if meridiem.lower().startswith("p") else 0)
+        if hour > 23 or minute > 59:
+            return None
+        local_now = now.astimezone(zone)
+        candidate = datetime.combine(local_now.date(), time(hour, minute), tzinfo=zone)
+        if candidate <= local_now:
+            candidate += timedelta(days=1)
+        return candidate.astimezone(UTC)
+    try:
+        parsed = datetime.fromisoformat(raw.strip())
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=zone)
+    return parsed.astimezone(UTC)
+
+
+def _when_from(arguments: dict, zone: ZoneInfo, now: datetime) -> datetime | str:
+    minutes = arguments.get("in_minutes")
+    at = str(arguments.get("at") or "").strip()
+    if minutes is not None and at:
+        return "Give in_minutes or at, not both."
+    if minutes is not None:
+        if isinstance(minutes, bool):
+            return f"in_minutes must be a number, not {minutes!r}."
+        try:
+            value = float(minutes)
+        except (TypeError, ValueError):
+            return f"in_minutes must be a number, not {minutes!r}."
+        if not value > 0:
+            return "in_minutes must be more than zero. For a pause inside this turn, use wait."
+        if value > MAX_AHEAD.total_seconds() / 60:
+            return "A reminder can be at most 30 days ahead."
+        return now + timedelta(minutes=value)
+    if at:
+        when = _parse_at(at, zone, now)
+        if when is None:
+            return (
+                f"Couldn't read {at!r} as a time. Use a clock time like '17:30' or '5:30pm',"
+                " or an ISO date-time like '2026-12-24T09:00'."
+            )
+        if when <= now:
+            return f"{at!r} has already passed."
+        if when - now > MAX_AHEAD:
+            return "A reminder can be at most 30 days ahead."
+        return when
+    return "Say when: in_minutes (e.g. 20) or at (e.g. '17:30' or '2026-12-24T09:00')."
+
+
+def _local(when: datetime, zone: ZoneInfo, now: datetime) -> str:
+    local = when.astimezone(zone)
+    if local.date() == now.astimezone(zone).date():
+        return f"{local:%H:%M}"
+    return f"{local:%a %-d %b, %H:%M}"
+
+
+def _until(when: datetime, now: datetime) -> str:
+    seconds = max(0, int((when - now).total_seconds()))
+    if seconds < 90:
+        return f"in {seconds} s"
+    minutes = round(seconds / 60)
+    if minutes < 120:
+        return f"in {minutes} min"
+    hours, rest = divmod(minutes, 60)
+    if hours < 48:
+        return f"in {hours} h {rest} min" if rest else f"in {hours} h"
+    return f"in {round(hours / 24)} days"
+
+
+def build_reminder_handlers(repo: ReminderRepo) -> dict[str, ToolHandler]:
+    async def _chat(ctx: ToolContext) -> tuple[SessionContext, str, str] | str:
+        if not ctx.agent_session_id:
+            return "A reminder belongs to a chat, and this run has none."
+        resolved = await repo.session_context(ctx.session, ctx.agent_session_id)
+        if resolved is None:
+            return "This chat's reminders can't be reached from here."
+        scoped, domain = resolved
+        return scoped, domain, ctx.agent_session_id
+
+    async def reminder_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
+        action = str(arguments.get("action") or "set").strip().lower()
+        zone = zone_for(ctx.timezone)
+        now = datetime.now(UTC)
+        chat = await _chat(ctx)
+        if isinstance(chat, str):
+            return chat
+        scoped, domain, session_id = chat
+
+        if action == "list":
+            pending = await repo.pending(scoped, session_id)
+            if not pending:
+                return ToolOutput("No reminders are set in this chat.", result_brief="none set")
+            lines = [
+                f"- {r.id[:8]}: {_local(r.fire_at, zone, now)} ({_until(r.fire_at, now)}):"
+                f" {r.message}"
+                for r in pending
+            ]
+            return ToolOutput(
+                "Pending reminders in this chat:\n" + "\n".join(lines),
+                result_brief=f"{len(pending)} set",
+            )
+
+        if action == "cancel":
+            ref = str(arguments.get("id") or "").strip().lower()
+            if not ref:
+                return "cancel needs the reminder's id, from action list."
+            matches = [r for r in await repo.pending(scoped, session_id) if r.id.startswith(ref)]
+            if len(matches) != 1:
+                return (
+                    f"No pending reminder {ref!r} in this chat."
+                    if not matches
+                    else f"{ref!r} matches more than one reminder; give more of the id."
+                )
+            target = matches[0]
+            if not await repo.cancel(scoped, session_id, target.id):
+                return f"Reminder {ref!r} already went off or was canceled."
+            return ToolOutput(
+                f"Canceled the {_local(target.fire_at, zone, now)} reminder: {target.message}",
+                result_brief="canceled",
+            )
+
+        if action != "set":
+            return f"action must be set, list or cancel, not {action!r}."
+        message = " ".join(str(arguments.get("message") or "").split())
+        if not message:
+            return "set needs the message to show when it goes off."
+        if len(message) > MAX_MESSAGE_CHARS:
+            return f"Keep the message under {MAX_MESSAGE_CHARS} characters; it is a notification."
+        prompt = str(arguments.get("prompt") or "").strip()
+        if len(prompt) > MAX_PROMPT_CHARS:
+            return f"Keep the prompt under {MAX_PROMPT_CHARS} characters."
+        when = _when_from(arguments, zone, now)
+        if isinstance(when, str):
+            return when
+        parent = reminder_depth.get()
+        depth = 0 if parent is None else parent + 1
+        if depth > MAX_DEPTH:
+            return (
+                f"This turn is already {MAX_DEPTH + 1} reminders down a chain, so it can't set"
+                " another. Tell the owner where things stand instead."
+            )
+        if await repo.turns_since(scoped, session_id, now - timedelta(days=1)) >= (
+            MAX_TURNS_PER_DAY
+        ):
+            return (
+                f"This chat has run {MAX_TURNS_PER_DAY} reminder turns in the last day, so it"
+                " can't set another until tomorrow. Tell the owner where things stand."
+            )
+        if len(await repo.pending(scoped, session_id)) >= MAX_PENDING_PER_CHAT:
+            return (
+                f"This chat already has {MAX_PENDING_PER_CHAT} reminders waiting. Cancel one"
+                " first (action list shows them)."
+            )
+        made = await repo.create(
+            scoped,
+            session_id,
+            domain_code=domain,
+            message=message,
+            fire_at=when,
+            prompt=prompt,
+            depth=depth,
+        )
+        at = _local(when, zone, now)
+        then = (
+            "you get a new turn in this chat with your prompt, as soon as no other turn is"
+            " running here"
+            if prompt
+            else "you get a new turn in this chat to tell the owner it went off"
+        )
+        return ToolOutput(
+            f"Reminder {made.id[:8]} set for {at} ({_until(when, now)}). Then the owner's phone"
+            f" shows {message!r} (tapping it opens this chat), and {then}.",
+            result_brief=f"{at}, {_until(when, now)}",
+        )
+
+    return {"reminder": reminder_tool}

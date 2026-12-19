@@ -523,3 +523,83 @@ async def test_find_lists_one_plans_work() -> None:
     assert "No plan 'plan:nope'" in await h["find_artifacts"]({"plan": "plan:nope"}, _ctx())
     none = await h["find_artifacts"]({"plan": PLAN, "query": "zebra"}, _ctx())
     assert none == f"No artifacts matching 'zebra' in this chat (plan:{PLAN} made 2)."
+
+
+# --- files save_file kept from the web ------------------------------------------------
+
+SAVED = "eeeeeeee-5555-4555-8555-555555555555"
+
+
+def _saved_turns() -> list[TurnRecord]:
+    return [
+        TurnRecord(
+            role="assistant",
+            content="saved",
+            tools=[
+                _view(
+                    "plan_card", plan_id="p1", title="Cheetah video", status="approved", tasks=[]
+                ),
+                _view(
+                    "saved_file",
+                    attachment_id=SAVED,
+                    filename="roar.mp3",
+                    media_type="audio/mpeg",
+                    size_bytes=10,
+                    source_url="https://cdn.example/roar.mp3",
+                ),
+                _view("saved_file", filename="no-id.pdf"),
+            ],
+        )
+    ]
+
+
+def test_a_saved_file_is_on_the_shelf_under_its_attachment_key() -> None:
+    arts = chat_artifacts(_saved_turns())
+    by = {a.key: a for a in arts}
+    assert set(by) == {"plan:p1", f"att:{SAVED}"}
+    # Saved by jerv, not attached by the owner, and made for the plan its turn worked.
+    assert by[f"att:{SAVED}"] == ChatArtifact(
+        f"att:{SAVED}", "audio", "roar.mp3", "web", plan="plan:p1"
+    )
+    line = describe(by[f"att:{SAVED}"], f"att:{SAVED}", None)
+    assert "saved from the web" in line and "owner attached" not in line
+
+
+class FakeAttachments:
+    def __init__(self, info: AttachmentInfo | None) -> None:
+        self.info = info
+        self.asked: list[tuple[str, str]] = []
+
+    async def get_by_prefix(
+        self, ctx: SessionContext, session_id: str, prefix: str
+    ) -> AttachmentInfo | None:
+        self.asked.append((session_id, prefix))
+        return self.info
+
+
+def _with_files(labels: FakeLabels, atts: FakeAttachments):  # type: ignore[no-untyped-def]
+    async def find_nothing(ctx: SessionContext, ref: str) -> ChatArtifact | None:
+        return None
+
+    fakes: Any = (labels, FakeTranscript(_turns()), atts)
+    return build_artifact_label_handlers(fakes[0], fakes[1], find_nothing, fakes[2])
+
+
+async def test_a_file_saved_this_turn_is_named_by_its_attachment_id() -> None:
+    labels = FakeLabels()
+    atts = FakeAttachments(replace(_att(SAVED, "roar.mp3", "audio/mpeg"), session_id="s1"))
+    h = _with_files(labels, atts)
+    out = await h["name_artifact"]({"artifact": "att:eeeeeeee", "name": "roar"}, _ctx())
+    assert out.startswith(f"Saved. att:{SAVED}")
+    assert atts.asked == [("s1", "eeeeeeee")]
+    assert labels.sets == [{"key": f"att:{SAVED}", "domain": "general"}]
+
+
+async def test_a_file_already_on_a_message_or_another_kind_is_not_looked_up() -> None:
+    bound = replace(_att(SAVED, "roar.mp3", "audio/mpeg"), turn_id="t1")
+    h = _with_files(FakeLabels(), FakeAttachments(bound))
+    assert "find_artifacts" in await h["name_artifact"]({"artifact": SAVED, "name": "x"}, _ctx())
+    atts = FakeAttachments(_att(SAVED, "roar.mp3", "audio/mpeg"))
+    h = _with_files(FakeLabels(), atts)
+    missing = await h["name_artifact"]({"artifact": "music:eeeeeeee", "name": "x"}, _ctx())
+    assert "find_artifacts" in missing and atts.asked == []

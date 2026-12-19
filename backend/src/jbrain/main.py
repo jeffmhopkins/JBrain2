@@ -71,10 +71,13 @@ from jbrain.agent.proposals import ProposalRepo
 from jbrain.agent.publicrecordstools import build_public_records_handlers
 from jbrain.agent.pythontools import build_python_handlers
 from jbrain.agent.readtools import build_registry
+from jbrain.agent.reminder_turns import ReminderRunner, run_reminder_loop
+from jbrain.agent.remindertools import ReminderRepo
 from jbrain.agent.researchtools import build_research_report_handlers
 from jbrain.agent.rpgtools import RulesPrompt
 from jbrain.agent.run_bus import RunBus
 from jbrain.agent.runlog import AgentRunLog, RunLogReader, reap_stranded_loop
+from jbrain.agent.savetools import build_save_file_handlers
 from jbrain.agent.sdrtools import build_sdr_handlers
 from jbrain.agent.session import AgentSessionRepo
 from jbrain.agent.streamtools import build_stream_handlers
@@ -1699,6 +1702,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             maker,
             emit=brain_emit,
         )
+        # `save_file` rides the same sidecar set: a web picture or file kept in the chat's
+        # Artifacts (agent/savetools.py), on the same fetcher and storage.
+        fetch_image_handlers |= build_save_file_handlers(
+            web_fetcher,
+            app.state.blob_store,
+            app.state.agent_image_repo,
+            app.state.turn_attachments,
+            maker,
+            emit=brain_emit,
+        )
         # jerv's multi-image compare (VIDEO_IMAGE_TOOLS_PLAN.md): compare N chat images with
         # the vision model and show the owner a side-by-side. Router-gated (a vision read
         # needs no ComfyUI); always wired here since the router always exists.
@@ -2243,6 +2256,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         plan_continuation_task = asyncio.create_task(
             run_plan_continuation_loop(app.state.plan_continuation_runner)
         )
+        # jerv's timers and reminders: the phone notification when one comes due (the feed is
+        # this process's bus), then a turn in its chat once no turn is running there.
+        app.state.reminder_runner = ReminderRunner(
+            repo=ReminderRepo(maker, app.state.agent_sessions),
+            sessions=app.state.agent_sessions,
+            executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
+            runlog=app.state.agent_runlog,
+            transcript=app.state.agent_transcript,
+            live_turns=app.state.live_turns,
+            owner_principal_id=lambda: _owner_principal_id(maker),
+            turn_starting=app.state.turn_starting,
+            max_concurrent=agent._MAX_CONCURRENT_TURNS,
+            notify=app.state.notify_bus,
+            runs=app.state.run_bus,
+            settings_store=app.state.settings_store,
+        )
+        reminder_task = asyncio.create_task(run_reminder_loop(app.state.reminder_runner))
         # The guided-intake reaper: abandons stale drafting intake sessions (§6), under the
         # full-owner system context so it can sweep every link's sessions.
         intake_reaper_task = asyncio.create_task(
@@ -2418,6 +2448,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         intake_reaper_task.cancel()
         jpanel_retention_task.cancel()
         tool_review_task.cancel()
+        reminder_task.cancel()
+        await app.state.reminder_runner.drain()
         stranded_reaper_task.cancel()
         if vitals_sampler_task is not None:
             vitals_sampler_task.cancel()

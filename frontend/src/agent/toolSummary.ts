@@ -122,6 +122,7 @@ const STEP_LABELS: Record<string, string> = {
   show_research_report: "Showed a research report",
   remove_research_report: "Removed a research report",
   spawn_subagent: "Spawned sub-agents",
+  wait_subagents: "Read the helpers' results",
   queued: "Queued a job",
   // Gmail
   gmail_search: "Searched Gmail",
@@ -167,6 +168,7 @@ const STEP_LABELS: Record<string, string> = {
   current_location: "Checked your location",
   current_time: "Checked the clock",
   wait: "Waited",
+  reminder: "Set a reminder",
   // The arithmetic backstop (docs/archive/EXACT_MATH_TOOLS_PLAN.md). "Worked out" rather
   // than "Calculated" so the row reads as the model showing its working, which is the
   // behavior the tool exists to encourage.
@@ -211,6 +213,7 @@ const STEP_LABELS: Record<string, string> = {
   view_images: "Looked at images",
   crop_regions: "Cropped image regions",
   fetch_image: "Fetched an image",
+  save_file: "Saved from the web",
   grab_frame: "Grabbed a video frame",
   ocr: "Read text off an image",
   // Retired 2026-12-16 with the aidetect sidecar; kept so old chats' steps still read well.
@@ -532,6 +535,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   current_location: ["detail"],
   current_time: ["timezone"],
   wait: ["reason", "seconds"],
+  reminder: ["message", "action"],
   // The expression itself is the "what" — a row reading `Worked out a number ·
   // (243.15 - 187.40) / 187.40 * 100` says exactly what was computed, which is the whole
   // point of routing arithmetic through a tool. `run_python`'s code is multi-line and
@@ -560,6 +564,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   analyze_stream: ["url"],
   compare_images: ["prompt"],
   fetch_image: ["url"],
+  save_file: ["name", "url"],
   grab_frame: ["url", "question"],
   external_video: ["action", "query", "url", "channel_id"],
   show_external_video: ["url"],
@@ -675,6 +680,7 @@ const NO_INLINE: ReadonlySet<string> = new Set([
   "transcribe",
   "moltbook_vote",
   "spawn_subagent",
+  "wait_subagents",
   "decompose_research",
   // Minecraft reads with no argument, or only a number (days, a limit, a goal number)
   "mc_server_status",

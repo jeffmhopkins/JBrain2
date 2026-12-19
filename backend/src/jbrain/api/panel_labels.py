@@ -66,6 +66,7 @@ STEP_LABELS: dict[str, str] = {
     "show_research_report": "Showed a research report",
     "remove_research_report": "Removed a research report",
     "spawn_subagent": "Spawned sub-agents",
+    "wait_subagents": "Read the helpers' results",
     "queued": "Queued a job",
     "gmail_search": "Searched Gmail",
     "gmail_read": "Read an email",
@@ -107,6 +108,7 @@ STEP_LABELS: dict[str, str] = {
     "current_location": "Checked your location",
     "current_time": "Checked the clock",
     "wait": "Waited",
+    "reminder": "Set a reminder",
     "calculate": "Worked out a number",
     "run_python": "Ran a computation",
     "location_history": "Read location history",
@@ -146,6 +148,7 @@ STEP_LABELS: dict[str, str] = {
     "view_images": "Looked at images",
     "crop_regions": "Cropped image regions",
     "fetch_image": "Fetched an image",
+    "save_file": "Saved from the web",
     "grab_frame": "Grabbed a video frame",
     "ocr": "Read text off an image",
     # Retired 2026-12-16 with the aidetect sidecar; kept so old chats' steps still read well.

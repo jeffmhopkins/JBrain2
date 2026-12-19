@@ -48,6 +48,7 @@ against `AGENT_NAMES` before it is honoured.
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from jbrain.agent.crew import WAIT_TOOL
 from jbrain.llm.promptfile import load_prompt
 
 _PROMPTS = Path(__file__).parent / "prompts"
@@ -87,6 +88,7 @@ MATH_TOOLS = frozenset({CALCULATE_TOOL, RUN_PYTHON_TOOL})
 # children) and is in the registry's NEVER_DEFAULT set, so curator's `tools=None`
 # wildcard can never absorb it (review B3).
 SPAWN_TOOL = "spawn_subagent"
+# Its reader, `crew.WAIT_TOOL`: collects the helpers a streaming chat turn's spawn left running.
 
 # The question tool, named here because four personas grant it and one must NEVER: see
 # NON_OWNER_PERSONAS below and `agents.py`'s own argument for keeping it out of the
@@ -129,6 +131,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # A bounded pause (agent/clock.py), so backing off a 429 is a visible step rather
         # than a 40-second sleep buried in run_python (owner, 2026-12-19).
         "wait",
+        # A timer or reminder that goes off on the owner's phone (agent/remindertools.py):
+        # "remind me in 20 minutes" outlives the turn (owner, 2026-12-19).
+        "reminder",
         "current_location",
         # Forecast, history and the nearest tropical storm, picked by `when` (T1).
         "weather",
@@ -195,6 +200,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # Fetch a web image's bytes so jerv can actually SEE it (web_fetch is text-only) —
         # persisted as a chat image analyze_image/compare_images read by id.
         "fetch_image",
+        # Keep a web picture or file (PDF, audio, video, text) in the chat's Artifacts, and
+        # list a page's pictures to pick one from (agent/savetools.py).
+        "save_file",
         # Re-read/continue a page or transcript jerv fetched earlier this chat, served from
         # the on-box cache (no network re-fetch) with a remembered paging cursor — so a long
         # YouTube transcript can be paged section-by-section across turns instead of
@@ -295,7 +303,10 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # the answer. Already answerable in a plain chat (`asktools`, SHOW_THE_WORKING_PLAN W4).
         ASK_OWNER_TOOL,
         # The spawn primitive — jerv is the spawner (docs/archive/SUBAGENT_SPAWNING_PLAN.md).
+        # In a chat its helpers run beside jerv, and `wait_subagents` reads them
+        # (docs/plans/JERV_HELPERS_PLAN.md).
         SPAWN_TOOL,
+        WAIT_TOOL,
         # The daily news briefing on its own engine, so research can move to plans without
         # taking the briefing with it (JERV_PLANS_AND_TASKS_PLAN.md §6).
         "news_briefing",

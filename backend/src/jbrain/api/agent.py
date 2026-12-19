@@ -755,7 +755,9 @@ async def _artifact_label_blocks(
 
 # Tools whose holder never gets reflexion's buffer-then-retry: a retry re-produces the whole
 # turn, so each would run again (see the guard in the /chat turn).
-_NO_REPLAY_TOOLS = frozenset({SPAWN_TOOL, "plan", "update_task", "save_report", "news_briefing"})
+_NO_REPLAY_TOOLS = frozenset(
+    {SPAWN_TOOL, "wait_subagents", "plan", "update_task", "save_report", "news_briefing"}
+)
 
 
 # Sent when the plan can't be read this turn, for the same reason.
@@ -2109,7 +2111,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             #     (which either streams or times out itself) can never false-trip it.
             _loop_time = asyncio.get_running_loop().time
             async with asyncio.timeout(_MAX_TURN_WALL_CLOCK_S):
-                async with asyncio.timeout(_TURN_IDLE_S) as _idle:
+                # Closed explicitly, so a consumer error still ends the turn's helpers at once.
+                async with asyncio.timeout(_TURN_IDLE_S) as _idle, contextlib.aclosing(stream):
                     async for event in stream:
                         # A frame can land in the same tick the watchdog fires; rescheduling an
                         # expiring timeout raises RuntimeError and threw away a whole turn.

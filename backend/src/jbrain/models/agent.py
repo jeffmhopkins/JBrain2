@@ -308,6 +308,31 @@ class ArtifactLabel(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class ChatReminder(Base):
+    """A timer or reminder set from a chat (migration 0329). When `fire_at` passes it is
+    announced on the owner's devices (`notified_at`), then its `prompt` runs as a jerv turn in
+    the chat once the chat is free (`fired_at`); `canceled_at` is taken back first. `depth`
+    counts reminders set by a reminder's turn. `domain_code` is stamped like an artifact
+    label's."""
+
+    __tablename__ = "chat_reminders"
+    __table_args__ = {"schema": "app"}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.agent_sessions.id", ondelete="CASCADE")
+    )
+    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"))
+    message: Mapped[str] = mapped_column(Text)
+    prompt: Mapped[str] = mapped_column(Text, default="", server_default="")
+    depth: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    fire_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    canceled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AgentMemory(Base):
     """Working/behavioral memory as rows rendered as MD (docs/reference/ASSISTANT.md
     "Memory model"). Owner-only, domain-narrowed; behavioral tiers are

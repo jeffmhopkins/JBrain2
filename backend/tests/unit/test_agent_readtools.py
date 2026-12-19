@@ -909,6 +909,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # The spawn primitive is `web`-classed + NEVER_DEFAULT: offered to jerv (and
         # research/review children) by allowlist, never to the curator wildcard.
         "spawn_subagent",
+        "wait_subagents",
         # external_video is the `web`-classed (jerv-only) umbrella (search/list/read/show/
         # channel) over the external-source video corpus, via a purpose-built scope, never the
         # curator wildcard.
@@ -928,6 +929,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # write_document is `web`-classed (jerv-only): a Markdown document as a chat artifact.
         "write_document",
         "news_briefing",
+        # reminder is `web`-classed (jerv-only): it starts a turn in the chat when it goes off.
+        "reminder",
     }
     shipped = {
         "search",
@@ -1679,10 +1682,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "ac55cbd7d99e633eeb30c462f999e5263d87de3c7f12af2a4a4b3fa4f73d5f28",
         ),
+        # v3 points at save_file for a picture or file kept for the work.
         "fetch_image.tool": (
             "fetch_image",
-            2,
-            "5187cc78e949640e3223984db955ea3f83a3d13b986a7f963abda0684cc7f279",
+            3,
+            "39a0c11dd92d705546d004b12b31354e63d508b09616d50ccb89de96b525dede",
+        ),
+        # Keep a web picture or file in the chat's Artifacts, or list a page's pictures.
+        "save_file.tool": (
+            "save_file",
+            1,
+            "a7312272e9dcbb1308ddc06cecc89f8762ac9dc49deeb2ed9fa4ca793eb61b67",
         ),
         "compare_images.tool": (
             "compare_images",
@@ -1773,10 +1783,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "29c46e596faccbd1779549d6b6d020d185fa38b2d3d8acf2c31e01c2462ccbb8",
         ),
+        # v8: in a chat the helpers run beside jerv and the call returns at once
+        # (JERV_HELPERS_PLAN.md H1).
         "spawn_subagent.tool": (
             "spawn_subagent",
-            7,
-            "b90e379d2e1a76a8b8882a7c6bbfcf58501eb9d0599eb73d9f15f109dd982dfd",
+            8,
+            "41b3834dca4c8dd4d1aec5bfbb3d675e9411ea2b8be7610e46a0a03b14b101c6",
+        ),
+        "wait_subagents.tool": (
+            "wait_subagents",
+            1,
+            "b04f8631e72966a453419f668639a7ecfa1526ad060fd6417e20721ac8286258",
         ),
         # v4 takes show and check_channel as actions (TOOL_CATALOG_PLAN.md T1).
         "external_video.tool": (
@@ -1831,6 +1848,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "write_document",
             2,
             "819c7f8841057d5f6735ad5221501967e0da6750df08d5cb180abb772218bfda",
+        ),
+        "reminder.tool": (
+            "reminder",
+            1,
+            "216dcd1a27de9ca22d65a18b9922f64c95d27cf4ea4fbe0ac1b976308d4358f4",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
