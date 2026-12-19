@@ -675,8 +675,10 @@ function ContextMeter({
   const level = fillLevel(usage.used, usage.window, override);
   const transient = Math.max(usage.used - usage.base, 0);
   // A local window is a power of two, and the Context sheet (its levels too) reads it in binary
-  // k: in decimal the meter said 112k where the sheet said 109k for the same prompt.
-  const fmt = usage.window > 0 && usage.window % 1024 === 0 ? fmtCells : fmtTokens;
+  // k: in decimal the meter said 112k where the sheet said 109k for the same prompt. A cloud
+  // window (128,000, a multiple of 1024 too) keeps decimal.
+  const w = usage.window;
+  const fmt = w >= 1024 && (w & (w - 1)) === 0 ? fmtCells : fmtTokens;
   return (
     <button
       type="button"

@@ -125,11 +125,20 @@ export function chatHeadline(
   return { used: own.used + grown, base: own.used, window: own.window, slot: "interactive" };
 }
 
+/** Per chat: the chat's own fill the growth was counted over, and each plan-step run's most. */
+export interface StepGrowth {
+  own: number | undefined;
+  runs: Record<string, number>;
+}
+
 /** The growth the chat's plan steps have added, summed over the runs seen. Each run keeps the
  * most it was seen to add, so a reattach partway through a step (whose first usage after the
- * resume is a later, larger prompt) never takes back what was already counted. */
-export function stepGrowth(runs: Record<string, number> | undefined): number {
-  return Object.values(runs ?? {}).reduce((a, g) => a + g, 0);
+ * resume is a later, larger prompt) never takes back what was already counted. Once the chat's
+ * own fill has moved from the one it was counted over (its own turn ran where this app did not
+ * see it, on another device or before a reopen), that fill holds the steps' work: none is added. */
+export function stepGrowth(g: StepGrowth | undefined, own: number | undefined): number {
+  if (!g || g.own !== own) return 0;
+  return Object.values(g.runs).reduce((a, n) => a + n, 0);
 }
 
 /** Thrown when a chat-attachment upload fails mid-send: the turn is aborted
@@ -623,9 +632,7 @@ export function useFullBrain(
   // Per chat, each plan-step run's growth past its first prompt (`chatHeadline`). Cleared by
   // the chat's own next turn, whose real prompt includes it; kept across chat switches, since
   // the stored fill a reopened chat meters from does not.
-  const [stepGrowthBySession, setStepGrowthBySession] = useState<
-    Record<string, Record<string, number>>
-  >({});
+  const [stepGrowthBySession, setStepGrowthBySession] = useState<Record<string, StepGrowth>>({});
   // Each chat's per-slot fill seen live, laid over that session's stored map; keyed by
   // session for the same reason as usage, and dropped with it when the chat reopens idle.
   const [liveSlotsBySession, setLiveSlotsBySession] = useState<
@@ -1242,10 +1249,13 @@ export function useFullBrain(
           });
         } else if (event.slot && run) {
           const grown = Math.max(fill.used - fill.base, 0);
+          const own = sessionsRef.current.find((x) => x.id === turnSessionId)?.context_slots
+            ?.interactive?.used;
           setStepGrowthBySession((prev) => {
-            const runs = prev[turnSessionId] ?? {};
-            if (grown <= (runs[run] ?? 0)) return prev;
-            return { ...prev, [turnSessionId]: { ...runs, [run]: grown } };
+            const was = prev[turnSessionId];
+            const runs = was && was.own === own ? was.runs : {};
+            if (was && was.own === own && grown <= (runs[run] ?? 0)) return prev;
+            return { ...prev, [turnSessionId]: { own, runs: { ...runs, [run]: grown } } };
           });
         }
         // Keep the seed window current with what the model actually ran against, so a
@@ -1707,7 +1717,10 @@ export function useFullBrain(
     ...(active?.context_slots ?? {}),
     ...(activeId !== null ? liveSlotsBySession[activeId] : undefined),
   };
-  const grown = activeId !== null ? stepGrowth(stepGrowthBySession[activeId]) : 0;
+  const grown =
+    activeId !== null
+      ? stepGrowth(stepGrowthBySession[activeId], active?.context_slots?.interactive?.used)
+      : 0;
   const headline = chatHeadline(usage, slots.interactive, restored, grown) ?? freshSeed;
   const displayUsage: ContextUsage | null = headline ? { ...headline, slots } : null;
 

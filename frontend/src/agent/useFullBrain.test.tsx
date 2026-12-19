@@ -1380,8 +1380,13 @@ describe("chatHeadline", () => {
   });
 
   it("sums each step run's growth once, keeping the most each was seen to add", () => {
-    expect(stepGrowth(undefined)).toBe(0);
-    expect(stepGrowth({ r1: 2_000, r2: 3_000 })).toBe(5_000);
+    expect(stepGrowth(undefined, 226_000)).toBe(0);
+    expect(stepGrowth({ own: 226_000, runs: { r1: 2_000, r2: 3_000 } }, 226_000)).toBe(5_000);
+  });
+
+  it("adds none once the chat's own fill has moved past the one the growth was counted over", () => {
+    // The chat's own turn ran on another device: its stored fill already holds the steps' work.
+    expect(stepGrowth({ own: 226_000, runs: { r1: 5_000 } }, 240_000)).toBe(0);
   });
 
   it("keeps a live figure from the chat's own slot, with its carried base", () => {

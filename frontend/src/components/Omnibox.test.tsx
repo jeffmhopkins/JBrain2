@@ -354,6 +354,22 @@ describe("Omnibox", () => {
     expect(screen.getByRole("button", { name: /Context used/ })).toHaveTextContent("109k/1M · 11%");
   });
 
+  it("keeps a cloud window in decimal k, though it is a multiple of 1024", () => {
+    render(
+      <Omnibox
+        seg={{ row: "main", mode: "fullbrain" }}
+        onSegChange={vi.fn()}
+        onSend={vi.fn()}
+        onConversation={vi.fn()}
+        onOpenLauncher={vi.fn()}
+        contextUsage={{ used: 64_000, base: 64_000, window: 128_000 }}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /Context used/ })).toHaveTextContent(
+      "64k/128k · 50%",
+    );
+  });
+
   it("opens the Context sheet when the meter is tapped", async () => {
     const load = vi.spyOn(api, "sessionContext").mockResolvedValue({
       model: { label: "Qwen4", engine: "Pooled", reasoning_effort: "high" },
