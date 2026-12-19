@@ -268,6 +268,7 @@ from jbrain.image_gen.gateway import ComfyUiGatewayClient
 from jbrain.image_gen.gufo_music import GufoMusicGen, GufoMusicMemory, GufoMusicMemoryError
 from jbrain.image_gen.llm_lend import lent_here
 from jbrain.image_gen.render import (
+    BesideGufoWindow,
     ImageRenderService,
     gufo_ledger_room,
     gufo_render_pause,
@@ -1391,6 +1392,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     structlog.get_logger().warning(
                         "image_gen.boot_gufo_unload_failed", exc_info=True
                     )
+            # Opened only by `POST /debug/image/beside-gufo`, for a watched test render.
+            app.state.beside_gufo = BesideGufoWindow()
             # The render core (Wave L2): the Images launcher (api/images_render) and jerv's
             # generate_image/edit_image (agent/imagemaketools) both drive this one path, an
             # "API" any feature can call (owner, 2026-12-13). It owns the co-load budget
@@ -1418,6 +1421,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app.state.active_engine,
                     lambda: getattr(app.state, "reservation_ledger", None),
                     lent_here,
+                    app.state.beside_gufo,
                 ),
                 gufo_music=gufo_music,
                 gufo_memory=gufo_memory,
@@ -1426,6 +1430,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.image_gen = None
             app.state.comfyui_gateway = None
             app.state.image_render = None
+            app.state.beside_gufo = None
             app.state.lyric_checker = None
         # analyze_image needs the vision router and the attachment store, NOT ComfyUI, so
         # it is wired unconditionally (generate/edit join it below on the ComfyUI gate):

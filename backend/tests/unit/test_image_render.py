@@ -27,6 +27,7 @@ from jbrain.image_gen.render import (
     GEN_MODEL,
     GUFO_RENDER_PAUSED,
     GUFO_STILL_LOADED,
+    BesideGufoWindow,
     ImageRenderService,
     ModelNotInstalledError,
     NoRoomError,
@@ -455,6 +456,30 @@ async def test_gufo_pause_never_touches_the_other_engines() -> None:
         pause = gufo_render_pause(_Engine(other), lambda: ledger, lambda: False)
         assert await pause() is None
     assert ledger.reads == 0
+
+
+async def test_an_open_beside_window_lets_a_render_run_beside_a_loaded_gufo() -> None:
+    """The watched kernel test: Gufo loaded, no lend, and the render still runs."""
+    clock = [0.0]
+    window = BesideGufoWindow(clock=lambda: clock[0])
+    ledger = _Ledger(served=_GUFO)
+    pause = gufo_render_pause(_Engine(engine_mod.GUFO), lambda: ledger, lambda: False, window)
+    assert await pause() == GUFO_RENDER_PAUSED
+    window.open(10)
+    assert await pause() is None
+    clock[0] += 10 * 60
+    assert await pause() == GUFO_RENDER_PAUSED  # closes on its own
+    window.open(5)
+    window.close()
+    assert await pause() == GUFO_RENDER_PAUSED
+
+
+def test_the_beside_window_is_bounded_to_an_hour() -> None:
+    window = BesideGufoWindow()
+    for bad in (0, BesideGufoWindow.MAX_MINUTES + 1):
+        with pytest.raises(ValueError):
+            window.open(bad)
+    assert window.remaining_s() == 0
 
 
 class _SlowGen(FakeImageGen):

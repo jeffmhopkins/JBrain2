@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-18 — Gufo serves four models, each with its own pool, picked in the engine sheet ("Gufo"). Prior: The kernel, MES firmware and BIOS carve-out are checked on Ops, and `GET /api/debug/gpu` reads GPU queue evictions ("Image generation"). Prior: the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
+> **Status:** Living · **Last verified:** 2026-12-19 — The box runs mainline 7.3.9 (the GPU queue-eviction fixes) with `ttm.pages_limit` at 105 GiB, and a watched render beside Gufo is opened from the debug API ("Image generation"). Prior: Gufo serves four models, each with its own pool, picked in the engine sheet ("Gufo"). Prior: The kernel, MES firmware and BIOS carve-out are checked on Ops, and `GET /api/debug/gpu` reads GPU queue evictions ("Image generation"). Prior: the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -74,6 +74,16 @@ sudo reboot
 - ⚠️ Avoid `linux-firmware` **20251125** (breaks ROCm on Strix Halo).
 
 After reboot, confirm `uname -r` ≥ 6.18.4.
+
+**For ComfyUI beside Gufo the kernel must also carry the GPU queue-eviction fixes** (6.18.68+,
+7.3.8+ or 7.4+; Ops' `kernel` row says which). Stock 26.04's 7.0 does not. This box moved to
+mainline **7.3.9** on 2026-12-18: booted once with `grub-reboot` (7.0 stays the saved default
+until the new kernel is checked), then made default with `grub-set-default`. Install only
+`linux-image-unsigned` and `linux-modules`: mainline's `linux-headers-*-generic` needs a newer
+libssl than 26.04 ships, and the headers only build DKMS modules, which this box has none of.
+That move was also when the boot line dropped `amdgpu.gttsize` and set `ttm.pages_limit` to
+RAM less 16 GiB (Phase 5): while `amdgpu.gttsize` is set, the driver sizes GTT from it and
+ignores `ttm.pages_limit`.
 
 ## Phase 3 — Vulkan stack + verify the GPU
 We default to **Vulkan/RADV** (needs only `/dev/dri`; no ROCm setup):
@@ -1549,6 +1559,12 @@ and free memory in 2 MiB blocks. Read it before and after a render: an `evicted_
 climbs during the render means host compaction evicted that process. ComfyUI runs with
 `GPU_MAX_HW_QUEUES=1` (2 of gfx1151's 8 compute queues), and Gufo gets no compose memory cap:
 a cgroup `memory.max` makes Gufo cap its budget at free GTT (gufo#2159).
+
+**A watched render beside Gufo.** Renders stay refused while Gufo serves unless they are lent
+the model. To test a kernel with the fixes, `POST /api/debug/image/beside-gufo`
+`{"minutes": N}` (1-60) lets renders run beside a loaded Gufo until the window closes on its
+own, an api restart, or `DELETE` on the same route. It lets every on-box render through and gates admission only, so a render admitted near the end keeps running beside Gufo after it closes. Read `GET /api/debug/gpu` before and after
+the render, and watch `evicted_ms`.
 
 **Turning it on the first time is a host step** (`sudo bash scripts/comfyui-setup.sh`): it
 downloads the weights, writes `COMFYUI_ENABLED` / `COMFYUI_URL` into `.env` and starts the

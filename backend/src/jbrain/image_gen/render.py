@@ -1445,10 +1445,44 @@ GUFO_STILL_LOADED = (
 )
 
 
+class BesideGufoWindow:
+    """A short, debug-opened window in which renders run beside a loaded Gufo. It exists to
+    test whether the eviction fixes in kernel 7.3.9 (2026-12-18) end the hang, one watched
+    render at a time with `GET /debug/gpu` read around it, and it closes on its own so a
+    forgotten test stops admitting renders. It gates admission only: a render admitted inside
+    it runs to its end. While open it lets through every on-box render (pictures, edits, music,
+    probes), skips the wait for a lent model's unload, and does not stop a lend that ends from
+    loading Gufo back under a render still running. In-process only: an api restart closes it."""
+
+    MAX_MINUTES = 60
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._until: float | None = None
+
+    def open(self, minutes: int) -> None:
+        if not 1 <= minutes <= self.MAX_MINUTES:
+            raise ValueError(f"minutes must be 1..{self.MAX_MINUTES}")
+        self._until = self._clock() + minutes * 60
+
+    def close(self) -> None:
+        self._until = None
+
+    def remaining_s(self) -> float:
+        if self._until is None:
+            return 0.0
+        left = self._until - self._clock()
+        if left <= 0:
+            self._until = None
+            return 0.0
+        return left
+
+
 def gufo_render_pause(
     engine: _EngineReader,
     ledger: Callable[[], _LedgerReader | None],
     lent: Callable[[], bool],
+    beside: BesideGufoWindow | None = None,
 ) -> Callable[[], Awaitable[str | None]]:
     """Refuse every render on the Gufo engine that is not itself lent the model. Gufo and
     ComfyUI both drive the GPU through ROCm, a pairing the box never ran before Gufo (the other
@@ -1460,6 +1494,9 @@ def gufo_render_pause(
 
     async def reason() -> str | None:
         if await engine.get() != engine_mod.GUFO:
+            return None
+        if beside is not None and beside.remaining_s() > 0:
+            log.warning("image_gen.render_beside_gufo", remaining_s=round(beside.remaining_s()))
             return None
         if not lent():
             return GUFO_RENDER_PAUSED
