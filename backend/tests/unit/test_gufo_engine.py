@@ -319,12 +319,22 @@ def test_operator_flags_are_gufo_flags_only(tmp_path: Path) -> None:
 def test_the_gufo_allowlist_bounds_its_values() -> None:
     assert launch_flags.validate(["--speculative", "mtp"], gufo=True) == ["--speculative", "mtp"]
     assert launch_flags.validate(["--speculative", "off"], gufo=True) == ["--speculative", "off"]
+    # Patch 0007's MTP knobs: the ceiling and the four gates, to sweep on the box.
+    tuning = ["--mtp-draft-max", "3", "--mtp-gate", "0.7", "--mtp-alone-gate", "0.65"]
+    tuning += ["--mtp-sampled-gate", "0.9", "--mtp-batch-drop", "1"]
+    assert launch_flags.validate(tuning, gufo=True) == tuning
     for bad in (
         ["--speculative", "dflash2"],
         # Gufo's off word is `off`; `none` would make it refuse to start.
         ["--speculative", "none"],
         # Deprecated and ignored by Gufo: each model's gate sets the draft length.
         ["--draft-tokens", "3"],
+        ["--mtp-draft-max", "0"],
+        ["--mtp-draft-max", "8"],
+        ["--mtp-gate", "1.5"],
+        ["--mtp-sampled-gate", "-0.1"],
+        ["--mtp-alone-gate", "0.12345"],
+        ["--mtp-batch-drop", "nan"],
         ["--max-pending", "0"],
         ["--cache-ram-bytes", "1"],
         ["--kv-type", "f16"],
