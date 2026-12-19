@@ -2012,12 +2012,23 @@ function ActivityLine({
   // Each row that lands while the list is followed fades in whole (FadeIn); rows already there
   // when it opened don't. Per row rather than the list's end: a row rewritten in place (a
   // group's count, a parallel call's result) sits mid-list, where an end-of-list fade lands on
-  // the wrong words.
+  // the wrong words. Decided once per row key, by whether its first step was ever on screen:
+  // calls folding into a group remount it under a new key, but its words are already shown.
   const stepItems = groupSteps(steps);
-  const freshRows = useRef<number | null>(null);
-  if (!followSteps) freshRows.current = null;
-  else if (freshRows.current === null) freshRows.current = stepItems.length;
-  const rowFresh = (i: number) => freshRows.current !== null && i >= freshRows.current;
+  const shownSteps = useRef(new Set<string>());
+  const rowFade = useRef(new Map<string, boolean>());
+  if (!followSteps) for (const k of rowFade.current.keys()) rowFade.current.set(k, false);
+  const rowFresh = (key: string, firstId: string) => {
+    let fresh = rowFade.current.get(key);
+    if (fresh === undefined) {
+      fresh = followSteps && !shownSteps.current.has(firstId);
+      rowFade.current.set(key, fresh);
+    }
+    return fresh;
+  };
+  useEffect(() => {
+    for (const st of steps) shownSteps.current.add(st.id);
+  });
   // Settled: the whole turn's time. Live: the reasoning time so far (the status line carries
   // the running turn total meanwhile).
   const shownMs = thinking ? null : !streaming && turnMs !== undefined ? turnMs : ms;
@@ -2141,9 +2152,9 @@ function ActivityLine({
             {tools.length > 0 && (
               <div className={`fb-act-view${open === "work" ? " show" : ""}`}>
                 <div className="fb-steps" ref={stepsRef}>
-                  {stepItems.map((item, i) =>
+                  {stepItems.map((item) =>
                     item.kind === "step" ? (
-                      <FadeIn key={item.step.id} fresh={rowFresh(i)}>
+                      <FadeIn key={item.step.id} fresh={rowFresh(item.step.id, item.step.id)}>
                         <StepRow
                           step={item.step}
                           onOpenNote={onOpenNote}
@@ -2153,7 +2164,7 @@ function ActivityLine({
                         />
                       </FadeIn>
                     ) : (
-                      <FadeIn key={item.id} fresh={rowFresh(i)}>
+                      <FadeIn key={item.id} fresh={rowFresh(item.id, item.steps[0]?.id ?? item.id)}>
                         <StepGroup
                           name={item.name}
                           label={item.label}
