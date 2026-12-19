@@ -7,7 +7,7 @@ import pytest
 
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.clock import _CLOCK_FRAME, WAIT_MAX_SECONDS, build_clock_handlers, now_block
-from jbrain.agent.loop import ToolContext
+from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.db.session import SessionContext
 
 FIXED = datetime(2026, 6, 19, 18, 30, tzinfo=UTC)  # a Friday
@@ -67,6 +67,7 @@ async def test_wait_pauses_for_the_asked_seconds(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr("jbrain.agent.clock.asyncio.sleep", fake_sleep)
     out = await build_clock_handlers()["wait"]({"seconds": 40}, _ctx(None))
     assert slept == [40]
+    assert isinstance(out, ToolOutput)
     assert "Waited 40 seconds" in out
     assert out.result_brief == "40s"
 
@@ -92,7 +93,10 @@ async def test_wait_clamps_what_it_is_given(
 @pytest.mark.asyncio
 async def test_wait_is_cut_short_by_a_stop() -> None:
     """A Stop cancels the dispatch task; the pause must end then, not at its full length."""
-    task = asyncio.create_task(build_clock_handlers()["wait"]({"seconds": 120}, _ctx(None)))
+    async def long_wait() -> None:
+        await build_clock_handlers()["wait"]({"seconds": 120}, _ctx(None))
+
+    task = asyncio.create_task(long_wait())
     await asyncio.sleep(0)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
