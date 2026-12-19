@@ -633,6 +633,32 @@ async def test_consecutive_tool_errors_guardrail() -> None:
     assert result.stop_reason == "too_many_errors"
 
 
+async def failing_quietly(arguments: dict, ctx: ToolContext) -> ToolOutput:
+    return ToolOutput("the site said 429", failed=True, result_brief="nothing saved")
+
+
+async def test_a_failed_output_shows_failed_but_is_not_an_error() -> None:
+    # A save the site refused: the owner's row must not tick, but a run of retries is the
+    # model working the problem, not a broken tool, so it must not stop the turn.
+    turns = [
+        LlmTurn("", (ToolCall("c1", "save", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("", (ToolCall("c2", "save", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("gave up", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = stream_router_with(turns)
+    loop = AgentLoop(
+        router,
+        registry_with(make_tool("save", failing_quietly)),
+        guardrails=Guardrails(max_consecutive_tool_errors=2),
+    )
+    events = await collect(loop)
+    results = [e for e in events if isinstance(e, ToolResultEvent)]
+    assert [r.ok for r in results] == [False, False]
+    assert results[0].result_brief == "nothing saved"
+    done = [e for e in events if isinstance(e, DoneEvent)]
+    assert done and done[0].stop_reason == "end_turn"
+
+
 async def test_cost_budget_guardrail() -> None:
     forever = [LlmTurn("", (ToolCall("c", "search", {}),), "tool_use", LlmUsage(10, 10))]
     router, _ = router_with(forever)

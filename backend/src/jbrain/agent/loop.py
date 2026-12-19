@@ -587,6 +587,7 @@ class ToolOutput(str):
     images: tuple[LlmImage, ...]
     videos: tuple[LlmVideo, ...]
     images_this_turn_only: bool
+    failed: bool
 
     def __new__(
         cls,
@@ -606,6 +607,7 @@ class ToolOutput(str):
         images: tuple[LlmImage, ...] = (),
         videos: tuple[LlmVideo, ...] = (),
         images_this_turn_only: bool = False,
+        failed: bool = False,
     ) -> "ToolOutput":
         out = super().__new__(cls, content)
         out.sources = sources
@@ -642,6 +644,10 @@ class ToolOutput(str):
         # The pictures are not kept for a later turn's replay (`watch_video`'s: a turn of
         # watching would otherwise ride every later turn of the chat).
         out.images_this_turn_only = images_this_turn_only
+        # The tool answered but did not do the thing (a save the site refused with a 429):
+        # the owner's step row must not tick it. The model still gets an ordinary result,
+        # not an error, so a run of retries can't trip `max_consecutive_tool_errors`.
+        out.failed = failed
         return out
 
 
@@ -701,7 +707,7 @@ def _persisted_step(
     step: dict[str, Any] = {
         "id": call.id,
         "name": call.name,
-        "ok": not dispatched.result.is_error,
+        "ok": dispatched.shown_ok,
         "duration_ms": dispatched.duration_ms,
         "sources": [s.model_dump() for s in dispatched.sources],
         "text_offset": text_offset,
@@ -777,6 +783,13 @@ class _Dispatched:
     # the number verifier's evidence all keep the tool's own text, so the owner never sees
     # an instruction addressed to the model, and `[=12]` never "traces" a stated 12.
     cite_note: str = ""
+    # `ToolOutput.failed`: shown as a failed step, fed to the model as a plain result.
+    failed: bool = False
+
+    @property
+    def shown_ok(self) -> bool:
+        """Whether the owner's step row ticks this call."""
+        return not (self.result.is_error or self.failed)
 
     @property
     def model_result(self) -> ToolResult:
@@ -1542,7 +1555,7 @@ class AgentLoop:
                 # Surface the tool step to a caller streaming the run (the sub-agent fan's
                 # live "Worked" list); the args go too so it can show what was searched.
                 if on_tool is not None:
-                    on_tool(call.name, call.arguments, not dispatched.result.is_error)
+                    on_tool(call.name, call.arguments, dispatched.shown_ok)
                 idx += 1
             if helper is not None and results:
                 # What reached this helper since its last step rides on its newest result, so
@@ -2216,7 +2229,7 @@ class AgentLoop:
                 mutated = mutated or dispatched.proposal is not None or self._is_mutating(call.name)
                 yield ToolResultEvent(
                     tool_call_id=call.id,
-                    ok=not dispatched.result.is_error,
+                    ok=dispatched.shown_ok,
                     summary=dispatched.result.content,
                     duration_ms=dispatched.duration_ms,
                     sources=list(dispatched.sources),
@@ -2607,7 +2620,7 @@ class AgentLoop:
                 events.append(
                     ToolResultEvent(
                         tool_call_id=call.id,
-                        ok=not dispatched.result.is_error,
+                        ok=dispatched.shown_ok,
                         summary=dispatched.result.content,
                         duration_ms=dispatched.duration_ms,
                         sources=list(dispatched.sources),
@@ -2878,6 +2891,7 @@ class AgentLoop:
             halt=out.halt if out else None,
             recorded_args=out.recorded_args if out else None,
             result_brief=out.result_brief if out else "",
+            failed=out.failed if out else False,
             duration_ms=elapsed,
             cite_note=cite_note,
         )
