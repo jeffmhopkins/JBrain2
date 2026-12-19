@@ -331,6 +331,9 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # A track rendered unstored, reporting its memory and real-time factor
             # (`POST /image/music-probe`, and `/music-probe/start` in the background).
             "image.music_probe",
+            # A self-closing window in which renders run beside a loaded Gufo, for a watched
+            # test of the GPU queue-eviction fixes (`/image/beside-gufo`).
+            "image.beside_gufo",
         ],
     )
 

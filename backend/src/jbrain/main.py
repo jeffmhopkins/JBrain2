@@ -1392,13 +1392,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     structlog.get_logger().warning(
                         "image_gen.boot_gufo_unload_failed", exc_info=True
                     )
+            # Opened only by `POST /debug/image/beside-gufo`, for a watched test render.
+            app.state.beside_gufo = BesideGufoWindow()
             # The render core (Wave L2): the Images launcher (api/images_render) and jerv's
             # generate_image/edit_image (agent/imagemaketools) both drive this one path, an
             # "API" any feature can call (owner, 2026-12-13). It owns the co-load budget
             # (render beside the resident LLM or refuse, never evict it), the blob put, and
             # the RLS-scoped row insert.
-            # Opened only by `POST /debug/image/beside-gufo`, for a watched test render.
-            app.state.beside_gufo = BesideGufoWindow()
             app.state.image_render = ImageRenderService(
                 app.state.image_gen,
                 app.state.blob_store,

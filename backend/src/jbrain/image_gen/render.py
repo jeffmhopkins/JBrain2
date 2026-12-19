@@ -1449,7 +1449,10 @@ class BesideGufoWindow:
     """A short, debug-opened window in which renders run beside a loaded Gufo. It exists to
     test whether the eviction fixes in kernel 7.3.9 (2026-12-18) end the hang, one watched
     render at a time with `GET /debug/gpu` read around it, and it closes on its own so a
-    forgotten test can never leave the box exposed. In-process only: an api restart closes it."""
+    forgotten test stops admitting renders. It gates admission only: a render admitted inside
+    it runs to its end. While open it lets through every on-box render (pictures, edits, music,
+    probes), skips the wait for a lent model's unload, and does not stop a lend that ends from
+    loading Gufo back under a render still running. In-process only: an api restart closes it."""
 
     MAX_MINUTES = 60
 

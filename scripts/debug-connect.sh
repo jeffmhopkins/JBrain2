@@ -50,6 +50,8 @@
 #   scripts/debug-connect.sh growbot-latency --minutes 120   # where a creature turn's time went
 #   scripts/debug-connect.sh growbot-brainlog --hours 3   # the brain log zip, saved here
 #   scripts/debug-connect.sh host                      # host RAM + per-container + per-process RSS
+#   scripts/debug-connect.sh gpu                       # GPU-sharing health: kernel/MES rows, KFD evictions
+#   scripts/debug-connect.sh beside-gufo [N|off]       # let renders run beside a loaded Gufo for N minutes
 #   scripts/debug-connect.sh disk [--refresh]          # where the disk went: fs, docker df, project dirs
 #     (Images/containers/volumes/build cache with reclaimable bytes, and du of PROJECT_DIR one
 #      level deeper under local-models, comfyui-models, whisper-models, backups. Cached ~60 s

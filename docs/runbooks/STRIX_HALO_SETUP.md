@@ -1563,7 +1563,7 @@ a cgroup `memory.max` makes Gufo cap its budget at free GTT (gufo#2159).
 **A watched render beside Gufo.** Renders stay refused while Gufo serves unless they are lent
 the model. To test a kernel with the fixes, `POST /api/debug/image/beside-gufo`
 `{"minutes": N}` (1-60) lets renders run beside a loaded Gufo until the window closes on its
-own, an api restart, or `DELETE` on the same route. Read `GET /api/debug/gpu` before and after
+own, an api restart, or `DELETE` on the same route. It lets every on-box render through and gates admission only, so a render admitted near the end keeps running beside Gufo after it closes. Read `GET /api/debug/gpu` before and after
 the render, and watch `evicted_ms`.
 
 **Turning it on the first time is a host step** (`sudo bash scripts/comfyui-setup.sh`): it
