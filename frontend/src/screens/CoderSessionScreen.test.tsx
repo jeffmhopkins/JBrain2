@@ -552,6 +552,28 @@ describe("CoderSessionScreen", () => {
     expect(container.querySelector(".omnibox")).not.toBeNull();
   });
 
+  it("keeps a stopped session's checklist on its own row, and draws no empty row", async () => {
+    const { container, unmount } = render(
+      <CoderSessionScreen initial={row({ state: "stopped" })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    expect(await screen.findByText("Find the loop")).toBeInTheDocument();
+    const pill = screen.getByRole("button", { name: "Plan: 1 of 3 done" });
+    expect(pill.closest(".coder-modebar")).not.toBeNull();
+    unmount();
+    const bare = stubFullBrainDeps({
+      listSessions: vi.fn(async () => [CHAT]),
+      getTranscript: vi.fn(
+        async (): Promise<TranscriptTurn[]> => [{ role: "user", content: "hi", tools: [] }],
+      ),
+    });
+    const again = render(
+      <CoderSessionScreen initial={row({ state: "stopped" })} onClose={vi.fn()} fbDeps={bare} />,
+    );
+    expect(await screen.findByText("hi")).toBeInTheDocument();
+    expect(again.container.querySelector(".coder-modebar")).toBeNull();
+    expect(container.querySelector(".coder-modebar")).toBeNull();
+  });
+
   it("shows a refused start's detail as the api said it", async () => {
     vi.spyOn(api, "coderStart").mockRejectedValue(
       new ApiError(409, "session s9 holds Qwen4; one model at a time"),

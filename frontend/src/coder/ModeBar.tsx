@@ -7,7 +7,7 @@
 //
 // The pick is the owner's per session, kept on this device: OpenCode holds a session's mode
 // in memory only, so every turn sends it and the server never needs to remember it.
-import { type CSSProperties, type ReactNode, useCallback, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useRef, useState } from "react";
 import { CoderPlanCard } from "../agent/CoderPlanCard";
 import { Markdown } from "../agent/markdown";
 import type { CoderMode, PlanEntry } from "../agent/types";
@@ -119,6 +119,8 @@ export function PlanPill({
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const [sending, setSending] = useState(false);
+  // Two taps can land before the disabled button re-renders; one approval is one build turn.
+  const inFlight = useRef(false);
   const awaiting = proposal !== null && onBuild !== undefined && !busy;
   if (!awaiting && entries.length === 0) return null;
   const done = entries.filter((e) => e.status === "completed").length;
@@ -158,9 +160,12 @@ export function PlanPill({
                   className="coder-btn pri"
                   disabled={sending}
                   onClick={async () => {
+                    if (inFlight.current) return;
+                    inFlight.current = true;
                     setSending(true);
                     // A refused send keeps the sheet open with its button, to try again.
                     const ok = await onBuild();
+                    inFlight.current = false;
                     setSending(false);
                     if (ok) setOpen(false);
                   }}

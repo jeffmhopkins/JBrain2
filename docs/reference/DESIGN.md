@@ -4093,8 +4093,8 @@ jcode, which keeps its own **Code** tile until C5 retires it.
   composer-foot `plan-pill` reads *awaiting approval* (amber) once a Plan turn has answered,
   and its *Plan* sheet holds that answer and **Build this plan**; otherwise it reads the
   newest checklist's progress (*working to plan · 2/4* while a turn runs, *plan · 2/4*,
-  *plan complete*) and opens the checklist. A stopped session shows the pill on a row of its
-  own (owner 2026-12-19: "more like normal chat, where if it makes a plan it goes into the
+  *plan complete*) and opens the checklist. A stopped session, with no agent to build a
+  proposal, shows only a checklist's pill, on a row of its own (owner 2026-12-19: "more like normal chat, where if it makes a plan it goes into the
   combo box"). The transcript adds what only a Coder stream carries:
   - the **plan card** at the head of the turn: a read-only checklist (completed struck
     through with a green box, in progress dashed steel, pending), *N of M done*, **no

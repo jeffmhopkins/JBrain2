@@ -227,9 +227,10 @@ export function CoderSessionScreen({
   // checklist that turn wrote; otherwise the newest checklist in the chat shows its progress.
   const last = fb.messages[fb.messages.length - 1];
   const proposal = sentMode === "plan" && planReady(fb.messages) && last ? last.text : null;
+  const planEntries = proposal !== null ? [...(last?.plan ?? [])] : latestPlan(fb.messages);
   const planPill = (
     <PlanPill
-      entries={proposal !== null ? [...(last?.plan ?? [])] : latestPlan(fb.messages)}
+      entries={planEntries}
       proposal={proposal}
       busy={fb.busy}
       onBuild={
@@ -361,7 +362,8 @@ export function CoderSessionScreen({
             </LinkHostContext.Provider>
           </div>
           {hold && running && <HoldLine hold={hold} />}
-          {!running && planPill && <div className="coder-modebar">{planPill}</div>}
+          {/* A stopped session has no agent to build a proposal, so only a checklist shows. */}
+          {!running && planEntries.length > 0 && <div className="coder-modebar">{planPill}</div>}
           {running ? (
             <Omnibox
               seg={SEG}
