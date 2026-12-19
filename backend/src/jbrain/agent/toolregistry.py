@@ -90,7 +90,8 @@ NEVER_DEFAULT: frozenset[str] = frozenset(
 # context unless a message asks for JStream (agent/jstreamtools.py). Hidden by default means
 # a background run, a sub-agent or any loop built without a reveal can never see it.
 # `jcontrol` (agent/jcontroltools.py) is the owner's private screens: likewise only when asked.
-ON_REQUEST: frozenset[str] = frozenset({"jstream", "jcontrol"})
+# `desktop` (agent/desktoptools.py) is Jerv's own browser, signed in as the owner: likewise.
+ON_REQUEST: frozenset[str] = frozenset({"jstream", "jcontrol", "desktop"})
 # Tools whose result is a clip for the model to watch: offered only on a loop told its route
 # takes video, or watches a span as pictures (`AgentLoop.see_tool_videos`), since anywhere else
 # they could only refuse.

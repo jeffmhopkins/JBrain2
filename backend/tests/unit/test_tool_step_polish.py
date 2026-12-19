@@ -189,6 +189,7 @@ _AUTHORS_BRIEF = {
     "browse",
     "jstream",
     "jcontrol",
+    "desktop",
     "calculate",
     "canvas",
     "check_list_item",

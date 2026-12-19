@@ -1924,6 +1924,14 @@ def test_sidecars_pinned_to_their_versions() -> None:
             8,
             "a288a36e586319550cb79aa17b93bb9da97341881c5496aa37ad9b6c2d7cc751",
         ),
+        # jerv's own desktop browser on a Coder desktop session the owner gave it, on request
+        # only (agent/desktoptools.py, docs/plans/JERV_DESKTOP_PLAN.md D1). v2: `start` makes
+        # or starts it and `stop` shuts it down (owner: "start it from jerv").
+        "desktop.tool": (
+            "desktop",
+            2,
+            "fb96771f4c9a37e63398b8d8331db621783d7e57a52ed6d9e936454539ea5fc7",
+        ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
         # v7: `candidates` is a list, one entry per option — a comma string split
         # "Both good, go ahead as-is" into two answers.

@@ -393,6 +393,10 @@ JCONTROL_WRITE_KEY = "jcontrol_write"
 # "allow" lets Jerv type text the owner didn't write, and press Windows-key shortcuts,
 # without a card; anything else asks.
 JCONTROL_TEXT_KEY = "jcontrol_text"
+# The Coder desktop session the owner gave Jerv (docs/plans/JERV_DESKTOP_PLAN.md): its sid,
+# or absent for none. Naming one is the owner's whole allowance; nothing Jerv does on it
+# waits on a card (owner, 2026-12-19).
+JERV_DESKTOP_SID_KEY = "jerv_desktop_sid"
 # {chat id: wall-clock expiry}, from an approval card's 5 min / 30 min / This chat.
 JCONTROL_GRANTS_KEY = "jcontrol_text_grants"
 # "This chat" lasts this long: a chat isn't closed by anything the store sees, and an
@@ -1330,6 +1334,11 @@ class SqlSettingsStore:
     async def jcontrol_enabled(self, ctx: SessionContext) -> bool:
         """Whether Jerv's `jcontrol` tool may run. On until the owner turns it off."""
         return await self.get(ctx, JCONTROL_ENABLED_KEY, True) is True
+
+    async def jerv_desktop_sid(self, ctx: SessionContext) -> str | None:
+        """The sid of the desktop session Jerv may use, or None."""
+        sid = await self.get(ctx, JERV_DESKTOP_SID_KEY, None)
+        return sid if isinstance(sid, str) and sid else None
 
     async def jcontrol_write(self, ctx: SessionContext) -> bool:
         """Whether Jerv may act on a PC through JControl, not only look. Off by default."""

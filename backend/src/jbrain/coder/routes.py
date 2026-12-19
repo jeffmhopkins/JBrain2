@@ -20,6 +20,8 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from jbrain.api.deps import OwnerDep
+from jbrain.api.settings import get_settings_store
+from jbrain.coder import desktop as coder_desktop
 from jbrain.coder import netmode
 from jbrain.coder import sessions as coder_sessions
 from jbrain.coder import supervisor as coder_sup
@@ -120,6 +122,32 @@ def _hold(request: Request, sid: str) -> dict[str, str] | None:
     """Why the session's live turn is held, from the runner's memory (no I/O)."""
     runner = getattr(request.app.state, "coder_runner", None)
     return runner.hold(sid) if runner is not None else None
+
+
+class JervDesktopBody(BaseModel):
+    # The session Jerv may use as its desktop browser, or null to take it back.
+    sid: str | None = Field(default=None, max_length=64)
+
+
+@router.get("/coder/jerv-desktop")
+async def jerv_desktop(request: Request, owner: OwnerDep) -> dict[str, Any]:
+    """Which desktop session the owner gave Jerv (docs/plans/JERV_DESKTOP_PLAN.md)."""
+    ctx = owner_ctx(owner.id)
+    return await coder_desktop.jerv_state(deps_of(request), get_settings_store(request), ctx)
+
+
+@router.put("/coder/jerv-desktop")
+async def give_jerv_desktop(
+    request: Request, owner: OwnerDep, body: JervDesktopBody
+) -> dict[str, Any]:
+    """Give Jerv a desktop session, or take it back: the owner's one allowance, after which
+    nothing Jerv does on it waits on a card."""
+    ctx = owner_ctx(owner.id)
+    store = get_settings_store(request)
+    try:
+        return await coder_desktop.give_jerv(deps_of(request), store, ctx, body.sid)
+    except CoderRefused as exc:
+        raise refused(exc) from None
 
 
 @router.get("/coder/sessions")

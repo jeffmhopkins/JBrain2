@@ -28,6 +28,7 @@ from jbrain.agent.continuation import (
     run_plan_continuation_loop,
 )
 from jbrain.agent.croptools import build_crop_handlers
+from jbrain.agent.desktoptools import JervDesktop, build_desktop_handlers
 from jbrain.agent.drawtools import build_canvas_handlers
 from jbrain.agent.externaltools import build_external_handlers
 from jbrain.agent.fetchtools import build_fetch_image_handlers
@@ -351,6 +352,7 @@ from jbrain.sdr.roles import Choice
 from jbrain.search.repo import SqlSearchRepo
 from jbrain.search.service import SearchService
 from jbrain.settings_store import (
+    JERV_DESKTOP_SID_KEY,
     LLM_KV_CONVERSATION_CACHE_DEFAULT,
     LLM_KV_PREFIX_BUDGET_GB_DEFAULT,
     LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT,
@@ -1785,6 +1787,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if jcontrol_sidecar.configured
             else None
         )
+        # jerv's `desktop` tool (agent/desktoptools.py): its own Chromium on the Coder desktop
+        # session the owner names in Settings. The Coder deps are read per call, since the
+        # Coder background work sets them after this registry is built.
+        app.state.jerv_desktop = JervDesktop(
+            lambda: getattr(app.state, "coder_deps", None),
+            app.state.settings_store.jerv_desktop_sid,
+            lambda ctx, sid: app.state.settings_store.upsert(ctx, JERV_DESKTOP_SID_KEY, sid),
+        )
+        desktop_handlers = build_desktop_handlers(
+            app.state.jerv_desktop,
+            maker=maker,
+            blobs=app.state.blob_store,
+            images=app.state.agent_image_repo,
+        )
         # jerv's one figure tool (docs/plans/FIGURE_TOOL_PLAN.md): a page rendered by the
         # egress-free htmlrender sidecar, or marks over the owner's photo composited here,
         # through a retained scene the model edits by id. With no sidecar configured a
@@ -1874,6 +1890,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             browse_handlers=browse_handlers,
             jstream_handlers=jstream_handlers,
             jcontrol_handlers=jcontrol_handlers,
+            desktop_handlers=desktop_handlers,
             canvas_handlers=canvas_handlers,
             crop_handlers=crop_handlers,
             panel_handlers=panel_handlers,

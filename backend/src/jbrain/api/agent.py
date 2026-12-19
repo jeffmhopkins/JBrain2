@@ -30,7 +30,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from jbrain import model_calls
-from jbrain.agent import chat_replay, history_replay, jcontroltools, jstreamtools
+from jbrain.agent import chat_replay, desktoptools, history_replay, jcontroltools, jstreamtools
 from jbrain.agent.agents import (
     CITES_COMPUTATIONS,
     MINECRAFT_DAVE_AGENT,
@@ -328,6 +328,17 @@ async def _jcontrol_on(request: Request, owner_ctx: SessionContext) -> bool:
     # A failed read leaves it hidden: a switch the owner turned off must not reopen on a hiccup.
     try:
         return await get_settings_store(request).jcontrol_enabled(owner_ctx)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+async def _desktop_usable(request: Request, owner_ctx: SessionContext) -> bool:
+    """Whether this box can give Jerv a desktop; a failed read leaves the tool hidden."""
+    desktop = getattr(request.app.state, "jerv_desktop", None)
+    if desktop is None:
+        return False
+    try:
+        return await desktop.usable(owner_ctx)
     except Exception:  # noqa: BLE001
         return False
 
@@ -1593,6 +1604,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # JControl off in Settings keeps its pairings but leaves the tool unseen.
         if jcontroltools.mentions_jcontrol(owner_texts) and await _jcontrol_on(request, owner_ctx):
             reveal |= jcontroltools.reveal_for(owner_texts)
+        # Jerv's desktop: only on a box that can run a Coder sandbox.
+        if desktoptools.mentions_desktop(owner_texts) and await _desktop_usable(request, owner_ctx):
+            reveal |= desktoptools.reveal_for(owner_texts)
         loop.reveal(reveal)
     content = await build_attachment_content(
         get_turn_attachments(request),
