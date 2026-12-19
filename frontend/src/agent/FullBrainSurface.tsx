@@ -16,6 +16,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -232,9 +233,14 @@ interface Props {
   modelLoad?: ModelLoad | null | undefined;
 }
 
+// Boxes inside the chat that scroll and follow their own streaming text: their text is theirs.
+const OWN_FOLLOW = ".fb-sa-sum, .fb-sa-trace, .fb-drp-report, .fb-thinking-trace";
+
 // The answer streaming at the chat's end, which the chat follows by the pixel (footFollow.ts).
 function liveAnswer(el: HTMLElement): HTMLElement | null {
-  const live = el.querySelectorAll<HTMLElement>(".md[data-stream-live]");
+  const live = [...el.querySelectorAll<HTMLElement>(".md[data-stream-live]")].filter(
+    (md) => !md.closest(OWN_FOLLOW),
+  );
   return live[live.length - 1] ?? null;
 }
 
@@ -279,6 +285,7 @@ export function AgentTranscript({
         (top) => {
           lastTopRef.current = top;
         },
+        () => stickRef.current,
       );
     }
     if (now) follower.current.snap();
@@ -1966,8 +1973,16 @@ function ActivityLine({
   // chasing the scrollbar (only while live and open), by the pixel of the reasoning as it is
   // written (footFollow.ts); a draft being written is eased to instead, its own window below.
   // The reasoning, tool count and draft growth are the triggers.
-  const traceLive = useRef<HTMLElement | null>(null);
-  traceLive.current = drafting ? null : flowRef.current;
+  const drafted = useRef(drafting);
+  drafted.current = drafting;
+  const traceLive = useMemo(
+    () => ({
+      get current() {
+        return drafted.current ? null : flowRef.current;
+      },
+    }),
+    [],
+  );
   const followTrace = (thinking || drafting) && open === "think";
   useFootFollow(
     traceRef,

@@ -32,6 +32,8 @@ export function lineFill(el: HTMLElement): number {
   const r = document.createRange();
   r.setStart(node, end - 1);
   r.setEnd(node, end);
+  // A DOM with no layout (a test's) has no rects to read: treat the line as full.
+  if (typeof r.getClientRects !== "function") return 1;
   const rects = r.getClientRects();
   const last = rects[rects.length - 1];
   const box = host.getBoundingClientRect();
@@ -74,6 +76,9 @@ export class FootFollower {
     readonly box: HTMLElement,
     private readonly live: () => HTMLElement | null,
     private readonly onMove?: (top: number) => void,
+    /** Whether the reader is still at the foot: checked every frame, so a reader who scrolls up
+     *  mid-follow is let go at once rather than pulled back down. */
+    private readonly stuck: () => boolean = () => true,
   ) {}
 
   private target(): number {
@@ -117,17 +122,29 @@ export class FootFollower {
 
   private tick = (now: number): void => {
     this.raf = null;
-    const target = this.target();
-    // Start from where the box really is: the reader or the layout may have moved it.
+    // Something other than the follower moved the box (the reader, mid-drag): let go.
+    const moved = this.pos !== null && Math.abs(this.pos - this.box.scrollTop) > 2;
+    if (!this.stuck() || moved) {
+      this.pos = null;
+      return;
+    }
+    let target: number;
+    try {
+      target = this.target();
+    } catch {
+      // A measurement that fails lands on the foot, as before the follow existed.
+      this.snap();
+      return;
+    }
     let pos = this.pos ?? this.box.scrollTop;
-    if (Math.abs(pos - this.box.scrollTop) > 2) pos = this.box.scrollTop;
     const dt = this.last ? Math.min(64, now - this.last) : 16;
     this.last = now;
     const tau = target - pos > CATCH_UP_PX ? CATCH_UP_MS : EASE_MS;
     pos += (target - pos) * (1 - Math.exp(-dt / tau));
     if (Math.abs(target - pos) < 0.5) pos = target;
-    this.pos = pos;
     this.write(pos);
+    // Where the box really landed (it clamps), so the next frame's check compares like with like.
+    this.pos = this.box.scrollTop;
     if (pos !== target) this.raf = requestAnimationFrame(this.tick);
   };
 }
@@ -149,6 +166,8 @@ export function useFootFollow(
   isLive.current = follow;
   const liveEl = useRef(live);
   liveEl.current = live;
+  const stuckRef = useRef(stuck);
+  stuckRef.current = stuck;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `content` marks each delta; the DOM is read, not it
   useLayoutEffect(() => {
     const el = box.current;

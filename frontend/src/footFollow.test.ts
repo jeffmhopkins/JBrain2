@@ -77,6 +77,26 @@ describe("following by the pixel", () => {
     expect(seen[seen.length - 1]).toBe(700);
   });
 
+  it("lets go at once when the reader scrolls up mid-follow", () => {
+    const el = box(1000);
+    const text = document.createElement("p");
+    let stuck = true;
+    const f = new FootFollower(el, () => text, undefined, () => stuck);
+    f.request();
+    step();
+    step();
+    // The reader drags up: the next frame must not pull them back down.
+    el.scrollTop = 50;
+    step();
+    expect(el.scrollTop).toBe(50);
+    expect(frames).toHaveLength(0);
+    // Let go by the host too: a later request does nothing while they read back.
+    stuck = false;
+    f.request();
+    step();
+    expect(el.scrollTop).toBe(50);
+  });
+
   it("jumps when motion is reduced", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     const el = box(1000);
