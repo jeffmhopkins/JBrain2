@@ -185,7 +185,10 @@ async def watched(
             log.warning("llm.stream_stopped", provider=provider, model=model, stop="repetition")
             # Closed before the turn is handed over, so a consumer that stops at the turn
             # does not leave the request generating until the generator is collected.
-            await parts.aclose()  # type: ignore[attr-defined]
+            # A failed close must not turn a planned stop into an error, which a whole-answer
+            # call would re-send and bill again.
+            with contextlib.suppress(Exception):
+                await parts.aclose()  # type: ignore[attr-defined]
             text, reasoning = "".join(said), "".join(thought)
             yield LlmTurn(
                 text=text,
