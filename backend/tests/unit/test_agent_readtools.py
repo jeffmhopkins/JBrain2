@@ -910,6 +910,13 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # research/review children) by allowlist, never to the curator wildcard.
         "spawn_subagent",
         "wait_subagents",
+        # jerv's crew tools and the helpers' own (agent/crew.py), all NEVER_DEFAULT.
+        "check_helpers",
+        "stop_helper",
+        "message_helper",
+        "ask_jerv",
+        "report_progress",
+        "tell_helper",
         # external_video is the `web`-classed (jerv-only) umbrella (search/list/read/show/
         # channel) over the external-source video corpus, via a purpose-built scope, never the
         # curator wildcard.
@@ -1790,10 +1797,43 @@ def test_sidecars_pinned_to_their_versions() -> None:
             8,
             "41b3834dca4c8dd4d1aec5bfbb3d675e9411ea2b8be7610e46a0a03b14b101c6",
         ),
+        # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
+        # rest are doing, so jerv decides again instead of blocking.
         "wait_subagents.tool": (
             "wait_subagents",
+            2,
+            "f246bccebbf273f8e2cb36a89d88f0daede75e8fcafec490dfcbae96a9e6b4f7",
+        ),
+        # The crew's talk: jerv looks in, stops and directs; a helper asks, reports, tells.
+        "check_helpers.tool": (
+            "check_helpers",
             1,
-            "b04f8631e72966a453419f668639a7ecfa1526ad060fd6417e20721ac8286258",
+            "9168acf438bac83e66803b204770970090365bfb7426411ef5e4bedcd95211f3",
+        ),
+        "stop_helper.tool": (
+            "stop_helper",
+            1,
+            "ced0b73808997bdb886fc9b0c6891eedcc1c924df7c781dcb000223d247e96df",
+        ),
+        "message_helper.tool": (
+            "message_helper",
+            1,
+            "528ae89a550922f3f5b827573504fac68499251d5ab1e89f44da74012ec12fec",
+        ),
+        "ask_jerv.tool": (
+            "ask_jerv",
+            1,
+            "08d65b1e77973773975c5b014d8b5deb56c1a5a3b619d8cce1073b178116668b",
+        ),
+        "report_progress.tool": (
+            "report_progress",
+            1,
+            "055651bdd895d40db6ef566f288f549cd846dff5adb2b6c1e88ac8914ca01b32",
+        ),
+        "tell_helper.tool": (
+            "tell_helper",
+            1,
+            "80e53257387a7ca12e53eb862d95546580b1538b91ad804b19dbf80846c78dbe",
         ),
         # v4 takes show and check_channel as actions (TOOL_CATALOG_PLAN.md T1).
         "external_video.tool": (

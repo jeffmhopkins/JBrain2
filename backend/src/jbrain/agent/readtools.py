@@ -1445,6 +1445,14 @@ def build_registry(
             # Reads the helpers a chat turn's spawn left running beside jerv
             # (docs/plans/JERV_HELPERS_PLAN.md), through the same late-bound service.
             "wait_subagents": spawn_ref.wait,
+            # jerv's other crew tools, and the helpers' own (agent/crew.py): look in, stop
+            # one, direct one; a helper asks jerv, reports, or tells another helper.
+            "check_helpers": spawn_ref.check,
+            "stop_helper": spawn_ref.stop,
+            "message_helper": spawn_ref.message,
+            "ask_jerv": spawn_ref.ask,
+            "report_progress": spawn_ref.report,
+            "tell_helper": spawn_ref.tell,
             # The daily briefing engine, late-bound below once a router exists.
             "news_briefing": news_briefing_ref,
             # A chat's pad (agent/padtools.py): named text files jerv edits in place, over the

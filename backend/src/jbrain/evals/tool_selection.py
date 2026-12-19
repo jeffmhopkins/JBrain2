@@ -184,6 +184,11 @@ AUTHORED: dict[str, str] = {
         "the answer from what they find."
     ),
     "wait_subagents": ("Read what the helpers started this turn found, before writing the answer."),
+    "check_helpers": (
+        "Look in on running helpers (steps, tool calls, time alive) without waiting for them."
+    ),
+    "stop_helper": "Stop a helper that is off track, looping, or no longer needed.",
+    "message_helper": "Send a running helper a correction or more direction mid-run.",
     "transcribe": (
         "Get the words out of an attached voice memo or video: 'what does this say', "
         "'transcribe this'."

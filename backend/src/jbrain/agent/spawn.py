@@ -30,6 +30,7 @@ gathered children.
 import asyncio
 import contextlib
 import dataclasses
+import time
 from dataclasses import dataclass
 
 import structlog
@@ -41,6 +42,7 @@ from jbrain.agent.contracts import (
     ChatEvent,
     SubagentDeltaEvent,
     SubagentDoneEvent,
+    SubagentNoteEvent,
     SubagentProgressEvent,
     SubagentSpawnedEvent,
     SubagentToolEvent,
@@ -49,7 +51,14 @@ from jbrain.agent.contracts import (
     ViewPayload,
     WebSource,
 )
-from jbrain.agent.crew import HelperCrew
+from jbrain.agent.crew import (
+    HELPER_TOOLS,
+    NEVER_HELPER_TOOLS,
+    HelperCrew,
+    HelperLink,
+    HelperStats,
+    clip,
+)
 from jbrain.agent.loop import AgentLoop, Guardrails, ToolContext, ToolOutput
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, read_context
@@ -89,6 +98,28 @@ _STAMP_BRIEF_MAX = 400
 _PHASE = {
     "research": "researching",
 }
+
+
+# How long `wait_subagents` waits when the model names no timeout, and the most it may.
+WAIT_DEFAULT_S = 60.0
+WAIT_MAX_S = 300.0
+# How long `stop_helper` gives a stopped run to hand back its partial work.
+STOP_SETTLE_S = 10.0
+
+
+def _clamp_timeout(raw: object, default: float) -> float:
+    if isinstance(raw, bool) or not isinstance(raw, int | float):
+        return default
+    return max(0.0, min(float(raw), WAIT_MAX_S))
+
+
+def _roster(crew: HelperCrew) -> str:
+    return ", ".join(f"{cid} ({h.label})" for cid, h in crew.helpers.items()) or "none"
+
+
+def _emit_link(link: HelperLink, event: ChatEvent) -> None:
+    if link.emit is not None:
+        link.emit(event)
 
 
 def _emit(ctx: ToolContext, event: ChatEvent) -> None:
@@ -148,6 +179,10 @@ def effective_child_tools(
 # child may hold: the one arg worth previewing per tool — a query/url/name/place/
 # subject, never an opaque id.
 _TOOL_ARG_KEY = {
+    # A helper's crew talk shows what it said, in its lane and its chat.
+    "ask_jerv": "question",
+    "report_progress": "note",
+    "tell_helper": "text",
     "search": "query",
     "recall": "query",
     "web_search": "query",
@@ -179,6 +214,29 @@ def _tool_arg(name: str, args: object) -> str:
         if isinstance(raw, str):
             return raw.strip()[:_TOOL_ARG_LEN]
     return ""
+
+
+def _crew_line(link: HelperLink, steps: int) -> str:
+    """What a helper running beside jerv is told about its crew and budget."""
+    others = [h.label for cid, h in link.crew.helpers.items() if cid != link.child_id]
+    beside = f" The other helpers are: {', '.join(others)}." if others else ""
+    return (
+        f"\n\n(You are one of jerv's helpers, running beside it. You have about {steps} steps."
+        f"{beside} `ask_jerv` if the brief is unclear, `report_progress` with a finding jerv "
+        "can use early, `tell_helper` to pass something to another helper.)"
+    )
+
+
+def _partial(stats: HelperStats | None, reason: str) -> str:
+    """A stopped helper's result: why, then what it had written or was thinking."""
+    head = f"(stopped: {reason})"
+    if stats is None:
+        return head
+    body = stats.answer.strip() or stats.reasoning_tail.strip()
+    if not body:
+        return head + " It had not written anything yet."
+    kind = "Its answer so far" if stats.answer.strip() else "Its thinking so far"
+    return f"{head} {kind}:\n{body}"
 
 
 def _refuse(reason: str) -> str:
@@ -333,7 +391,39 @@ class SpawnService:
         async def _run(plan: _ChildPlan, child: AgentSessionInfo) -> _ChildResult:
             try:
                 with _about_child(plan, child):
-                    res = await self._run_child(child_ctx, owner_ctx, tree, sem, plan, child)
+                    res = await self._run_child(
+                        child_ctx,
+                        owner_ctx,
+                        tree,
+                        sem,
+                        plan,
+                        child,
+                        link=HelperLink(crew, child.id, _stamped),
+                    )
+            except asyncio.CancelledError:
+                reason = crew.stop_requested(child.id)
+                if reason is None:
+                    raise
+                # Stopped while still queued (or before its run began), so `_run_child` had
+                # no run to hand back: it still ends as a stopped result jerv can read.
+                res = _ChildResult(
+                    plan.label,
+                    plan.persona,
+                    f"(stopped before it started: {reason})",
+                    ok=False,
+                    session_id=child.id,
+                )
+                _emit(
+                    child_ctx,
+                    SubagentDoneEvent(
+                        child_id=child.id,
+                        ok=False,
+                        stop_reason="stopped",
+                        summary=res.summary,
+                        tree_spent=tree.spent,
+                        tree_budget=tree.children_budget(),
+                    ),
+                )
             except Exception as exc:  # noqa: BLE001 — a helper failing outside its run degrades
                 # `_run_child` degrades a failed run itself; this catches what fails around it
                 # (a router read, the run row), which would otherwise surface when jerv waits
@@ -353,6 +443,9 @@ class SpawnService:
                         tree_budget=tree.children_budget(),
                     ),
                 )
+            stats = crew.stats(child.id)
+            if stats is not None:
+                stats.ended = stats.ended or time.monotonic()
             settled.append(res)
             _stamped(ToolViewEvent(tool_call_id="", view=_synthesis_view(settled)))
             return res
@@ -363,29 +456,52 @@ class SpawnService:
         n = len(minted)
         return ToolOutput(
             f"Started {n} helper{'' if n == 1 else 's'} (at most {MAX_PARALLEL} run at once):\n"
-            f"{lines}\n\nThey work while you do. Get on with your own part, then call "
-            "`wait_subagents` to read their results before you answer.",
+            f"{lines}\n\nThey work while you do. Get on with your own part: news of them (one "
+            "finished, asked you something, reported a finding) arrives with your tool results. "
+            "Answer a question with `message_helper`, look in with `check_helpers`, stop one "
+            "that's off track with `stop_helper`, and read them all with `wait_subagents` "
+            "(with a `timeout_s`) before you answer.",
             result_brief=f"{n} helper{'' if n == 1 else 's'} started",
         )
 
     async def wait_helpers(self, ctx: ToolContext, args: dict) -> ToolOutput | str:
-        """`wait_subagents`: block until the named helpers (every unread one by default) are
-        done, or with `first` until any one is, and return each finished one's summary once."""
+        """`wait_subagents`: wait up to `timeout_s` for the named helpers (every unread one by
+        default), or with `first` until any one is done, and return each finished one's summary
+        once, plus how the rest are doing."""
         crew = ctx.crew
         if crew is None or not crew.helpers:
             return "No helpers were started in this turn, so there is nothing to wait for."
+        timeout = _clamp_timeout(args.get("timeout_s"), WAIT_DEFAULT_S)
+        return await self._read_helpers(ctx, crew, args, wait_s=timeout)
+
+    async def check_helpers(self, ctx: ToolContext, args: dict) -> ToolOutput | str:
+        """`check_helpers`: look in without waiting. Each running helper's stats and any
+        question it is waiting on, and the summary of any that finished since you last read."""
+        crew = ctx.crew
+        if crew is None or not crew.helpers:
+            return "No helpers were started in this turn."
+        return await self._read_helpers(ctx, crew, args, wait_s=0)
+
+    async def _read_helpers(
+        self, ctx: ToolContext, crew: HelperCrew, args: dict, *, wait_s: float
+    ) -> ToolOutput | str:
         raw = args.get("ids")
-        ids = [i for i in raw if isinstance(i, str)] if isinstance(raw, list) else None
-        got = await crew.collect(ids, first=args.get("first") is True)
+        ids = None
+        if isinstance(raw, list):
+            ids = [cid for r in raw if isinstance(r, str) and (cid := crew.resolve(r))]
+        got = await crew.collect(ids, first=args.get("first") is True, wait_s=wait_s)
         results = [r for _cid, r in got if isinstance(r, _ChildResult)]
-        running = crew.running()
-        tail = (
-            "\n\nStill running: " + ", ".join(f"{cid} ({crew.label(cid)})" for cid in running)
-            if running
-            else ""
-        )
+        status = crew.status(ids)
+        tail = f"\n\nStill running:\n{status}" if status else ""
         if not results:
-            return "No unread helper results." + tail
+            if not status:
+                return "No unread helper results: every helper has been read."
+            waited = f" after {wait_s:.0f}s" if wait_s else ""
+            n_run = status.count("\n") + 1
+            return ToolOutput(
+                f"No helper has finished{waited} that you have not read." + tail,
+                result_brief=f"{n_run} still running",
+            )
         n = len(results)
         # No view: the spawn call already carries the roster card, kept current as each
         # helper settles, so a second card here would show the same helpers twice.
@@ -393,6 +509,104 @@ class SpawnService:
             _observation(results) + tail,
             result_brief=f"{n} helper{'' if n == 1 else 's'} read",
         )
+
+    async def stop_helper(self, ctx: ToolContext, args: dict) -> ToolOutput | str:
+        """`stop_helper`: stop one helper now; what it had comes back marked stopped."""
+        crew = ctx.crew
+        if crew is None or not crew.helpers:
+            return "No helpers were started in this turn."
+        ref = args.get("id")
+        cid = crew.resolve(ref) if isinstance(ref, str) else None
+        if cid is None:
+            return f"No helper {ref!r} in this turn; the helpers are: {_roster(crew)}."
+        reason = args.get("reason")
+        if not crew.stop(cid, reason if isinstance(reason, str) else ""):
+            return f"{crew.label(cid)} has already finished; read it with `wait_subagents`."
+        # Wait for the run to wind down, so the partial result is there to read at once.
+        got = await crew.collect([cid], wait_s=STOP_SETTLE_S)
+        results = [r for _cid, r in got if isinstance(r, _ChildResult)]
+        if not results:
+            return f"Stopping {crew.label(cid)}; its partial work will come with your next read."
+        return ToolOutput(_observation(results), result_brief=f"stopped {crew.label(cid)}")
+
+    async def message_helper(self, ctx: ToolContext, args: dict) -> ToolOutput | str:
+        """`message_helper`: direction or an answer for one helper, read at its next step."""
+        crew = ctx.crew
+        if crew is None or not crew.helpers:
+            return "No helpers were started in this turn."
+        ref, text = args.get("id"), args.get("text")
+        cid = crew.resolve(ref) if isinstance(ref, str) else None
+        if cid is None:
+            return f"No helper {ref!r} in this turn; the helpers are: {_roster(crew)}."
+        if not isinstance(text, str) or not text.strip():
+            return "Give the message as non-empty `text`."
+        refused = crew.send(cid, text, sender="jerv")
+        if refused:
+            return f"Not sent: {refused}."
+        _emit(ctx, SubagentNoteEvent(child_id=cid, kind="message", text=clip(text)))
+        return ToolOutput(
+            f"Sent to {crew.label(cid)}; it reads it after its current step.",
+            result_brief=f"sent to {crew.label(cid)}",
+        )
+
+    async def ask_jerv(self, ctx: ToolContext, args: dict) -> ToolOutput | str:
+        """A helper's `ask_jerv`: the question goes to jerv and the helper keeps working."""
+        link, question = ctx.helper, args.get("question")
+        if link is None:
+            return "jerv is waiting on your summary and can't answer now: use your best judgment."
+        if not isinstance(question, str) or not question.strip():
+            return "Give the question as non-empty `question` text."
+        refused = link.crew.ask(link.child_id, question)
+        if refused:
+            return f"Not asked: {refused}. Use your best judgment and say what you assumed."
+        _emit_link(
+            link, SubagentNoteEvent(child_id=link.child_id, kind="question", text=clip(question))
+        )
+        return ToolOutput(
+            "Asked. Keep working on what you can meanwhile: jerv's answer will arrive with one "
+            "of your next tool results. If none comes, go on with your best judgment and say in "
+            "your summary what you assumed.",
+            result_brief="asked jerv",
+        )
+
+    async def report_progress(self, ctx: ToolContext, args: dict) -> ToolOutput | str:
+        """A helper's `report_progress`: an interim finding for jerv and the crew board."""
+        link, note = ctx.helper, args.get("note")
+        if link is None:
+            return "Nothing to report to: put it in your summary."
+        if not isinstance(note, str) or not note.strip():
+            return "Give the finding as non-empty `note` text."
+        link.crew.report(link.child_id, note)
+        _emit_link(
+            link, SubagentNoteEvent(child_id=link.child_id, kind="progress", text=clip(note))
+        )
+        return ToolOutput(
+            "Reported to jerv and shared on the crew board. Keep going.",
+            result_brief="shared with the crew",
+        )
+
+    async def tell_helper(self, ctx: ToolContext, args: dict) -> ToolOutput | str:
+        """A helper's `tell_helper`: a message to another helper of this turn (jerv sees it)."""
+        link, to, text = ctx.helper, args.get("to"), args.get("text")
+        if link is None:
+            return "There are no other helpers running beside you."
+        if not isinstance(to, str) or not isinstance(text, str) or not text.strip():
+            return "Name the helper in `to` (its label) and give non-empty `text`."
+        refused = link.crew.tell(link.child_id, to, text)
+        if refused:
+            return f"Not sent: {refused}."
+        dest = link.crew.resolve(to) or ""
+        name = link.crew.label(dest) if dest else to
+        _emit_link(
+            link,
+            SubagentNoteEvent(
+                child_id=link.child_id,
+                kind="told",
+                text=clip(text),
+                to=name,
+            ),
+        )
+        return ToolOutput(f"Sent to {name}.", result_brief=f"told {name}")
 
     async def _mint(
         self, ctx: ToolContext, owner_ctx: SessionContext, plans: list[_ChildPlan]
@@ -493,8 +707,12 @@ class SpawnService:
         sem: asyncio.Semaphore,
         plan: _ChildPlan,
         child: AgentSessionInfo,  # pre-minted; its spawned-event was already emitted
+        *,
+        # Set for a helper running beside jerv: its crew handle (stats, messages, stop).
+        link: HelperLink | None = None,
     ) -> _ChildResult:
         persona, label, brief_text = plan.persona, plan.label, plan.brief_text
+        stats = link.crew.stats(link.child_id) if link is not None else None
         # persona is validated ∈ SUBAGENT_PERSONAS, so agent_for never falls back to
         # the KB-capable curator here.
         profile = agent_for(persona)
@@ -502,6 +720,11 @@ class SpawnService:
         # intersected with its persona's allowlist. Passed as the child loop's
         # tools_allow and refused at dispatch.
         child_tools = effective_child_tools(profile.tools, ctx.agent_tools)
+        if link is not None:
+            # Its crew tools reach only the crew, so they sit outside the clamp, and only a
+            # helper with a crew to talk to holds them.
+            child_tools = child_tools | HELPER_TOOLS
+        child_tools = child_tools - NEVER_HELPER_TOOLS
         child_depth = ctx.depth + 1
         async with sem:
             # Now actually running (the session was minted + announced up front): flip
@@ -606,10 +829,16 @@ class SpawnService:
             child_read_ctx = read_context(owner_ctx.principal_id, ())
             conversation = [
                 UserMessage(text=now_block(ctx.timezone)),
-                UserMessage(text=brief_text),
+                UserMessage(
+                    text=brief_text
+                    if link is None
+                    else brief_text + _crew_line(link, child_steps_for(plan.effort))
+                ),
             ]
 
             def _on_step(step: int, _cost: int) -> None:
+                if stats is not None:
+                    stats.steps = step
                 # Live per-step progress so the UI's budget meter + step count move while
                 # the child works (Wave S2 follow-up).
                 _emit(
@@ -624,14 +853,20 @@ class SpawnService:
                 )
 
             def _on_text(text: str) -> None:
+                if stats is not None:
+                    stats.on_text(text)
                 # Forward the child's live answer tokens onto the parent stream so the fan
                 # row shows it writing in real time (Wave S3 follow-up).
                 _emit(ctx, SubagentDeltaEvent(child_id=child.id, channel="answer", text=text))
 
             def _on_reasoning(text: str) -> None:
+                if stats is not None:
+                    stats.on_reasoning(text)
                 _emit(ctx, SubagentDeltaEvent(child_id=child.id, channel="reasoning", text=text))
 
             def _on_usage(inp: int, out: int) -> None:
+                if stats is not None:
+                    stats.context_tokens = inp + out
                 # The child's live context fill, forwarded as the fan row's context meter
                 # (the non-streaming twin of the parent turn's usage event).
                 _emit(
@@ -642,6 +877,8 @@ class SpawnService:
                 )
 
             def _on_tool(name: str, args: dict, ok: bool) -> None:
+                if stats is not None:
+                    stats.on_tool(name, _tool_arg(name, args))
                 # Forward the child's tool step so the fan frame shows its work as a live
                 # "Worked" list (the query / url it used, like the main step rows).
                 _emit(
@@ -690,6 +927,7 @@ class SpawnService:
                         # parent with no set leaves the child to seed from its own
                         # conversation.
                         seen_sites=ctx.seen_sites,
+                        helper=link,
                     ),
                     timeout=child_timeout,
                 )
@@ -698,10 +936,29 @@ class SpawnService:
                 # in the canceled arm rather than stranding the row.
                 await _settle("done", result.stop_reason)
             except asyncio.CancelledError:
-                # A parent cancel cascades into the fan; mark the run best-effort and
-                # let the cancellation propagate (it must not be swallowed).
-                await _settle("error", "cancelled")
-                raise
+                stop = link.crew.stop_requested(link.child_id) if link is not None else None
+                if stop is None:
+                    # A parent cancel cascades into the fan; mark the run best-effort and
+                    # let the cancellation propagate (it must not be swallowed).
+                    await _settle("error", "cancelled")
+                    raise
+                # jerv (or the owner) stopped this one helper: the cancel was aimed at it
+                # alone, so it ends here with what it had, and the others keep going.
+                partial = _partial(stats, stop)
+                await _settle("error", "stopped")
+                _emit(
+                    ctx,
+                    SubagentDoneEvent(
+                        child_id=child.id,
+                        ok=False,
+                        stop_reason="stopped",
+                        summary=partial,
+                        tree_spent=tree.spent,
+                        tree_budget=tree.children_budget(),
+                    ),
+                )
+                await self._persist_child(owner_ctx, child.id, child_run, brief_text, partial)
+                return _ChildResult(label, persona, partial, ok=False, session_id=child.id)
             except TimeoutError:
                 # The per-child wall-clock fired (wait_for canceled the run). One slow
                 # child must not stall the fan — degrade it and move on.
@@ -902,8 +1159,38 @@ class SpawnRef:
             return _refuse("sub-agent spawning is not available in this configuration.")
         return await self.service.spawn_fan(ctx, args)
 
-    async def wait(self, args: dict, ctx: ToolContext) -> str:
+    async def wait(self, args: dict, ctx: ToolContext) -> ToolOutput | str:
         """The `wait_subagents` handler, bound through the same late ref."""
         if self.service is None:
             return "No helpers were started in this turn, so there is nothing to wait for."
         return await self.service.wait_helpers(ctx, args)
+
+    async def check(self, args: dict, ctx: ToolContext) -> ToolOutput | str:
+        if self.service is None:
+            return "No helpers were started in this turn."
+        return await self.service.check_helpers(ctx, args)
+
+    async def stop(self, args: dict, ctx: ToolContext) -> ToolOutput | str:
+        if self.service is None:
+            return "No helpers were started in this turn."
+        return await self.service.stop_helper(ctx, args)
+
+    async def message(self, args: dict, ctx: ToolContext) -> str:
+        if self.service is None:
+            return "No helpers were started in this turn."
+        return await self.service.message_helper(ctx, args)
+
+    async def ask(self, args: dict, ctx: ToolContext) -> str:
+        if self.service is None:
+            return "jerv can't answer now: use your best judgment."
+        return await self.service.ask_jerv(ctx, args)
+
+    async def report(self, args: dict, ctx: ToolContext) -> str:
+        if self.service is None:
+            return "Nothing to report to: put it in your summary."
+        return await self.service.report_progress(ctx, args)
+
+    async def tell(self, args: dict, ctx: ToolContext) -> str:
+        if self.service is None:
+            return "There are no other helpers running beside you."
+        return await self.service.tell_helper(ctx, args)

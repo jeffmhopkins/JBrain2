@@ -2391,6 +2391,44 @@ def test_chat_cancel_cancels_a_registered_run(client: TestClient, repo: FakeAuth
     client.app.state.live_turns.clear()  # type: ignore[attr-defined]
 
 
+def test_stop_one_helper_requires_owner(client: TestClient) -> None:
+    assert client.post("/api/chat/runs/run-1/helpers/sess-2/stop").status_code == 401
+
+
+def test_stop_one_helper_reaches_only_that_helper(client: TestClient, repo: FakeAuthRepo) -> None:
+    login(client, repo)
+
+    class _Crew:
+        helpers = {"sess-2": object(), "sess-3": object()}
+
+        def __init__(self) -> None:
+            self.stopped: list[tuple[str, str]] = []
+
+        def stop(self, child_id: str, reason: str) -> bool:
+            self.stopped.append((child_id, reason))
+            return True
+
+    class _StubTurn:
+        def __init__(self) -> None:
+            self.crew = _Crew()
+            self.cancelled = False
+
+        def cancel(self) -> None:
+            self.cancelled = True
+
+    stub = _StubTurn()
+    client.app.state.live_turns["run-9"] = stub  # type: ignore[attr-defined]
+    assert client.post("/api/chat/runs/run-9/helpers/sess-2/stop").status_code == 204
+    assert stub.crew.stopped == [("sess-2", "the owner stopped it")]
+    # The turn itself keeps going.
+    assert not stub.cancelled
+    # A helper this turn never started, or a run that is gone, is a no-op.
+    assert client.post("/api/chat/runs/run-9/helpers/nope/stop").status_code == 204
+    assert client.post("/api/chat/runs/ghost/helpers/sess-2/stop").status_code == 204
+    assert len(stub.crew.stopped) == 1
+    client.app.state.live_turns.clear()  # type: ignore[attr-defined]
+
+
 def test_chat_cancel_is_idempotent_for_unknown_run(client: TestClient, repo: FakeAuthRepo) -> None:
     login(client, repo)
     # An unknown/finished run is a no-op, not an error — the Stop can race the turn's
