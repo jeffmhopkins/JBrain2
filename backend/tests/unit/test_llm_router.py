@@ -242,16 +242,18 @@ async def test_build_router_sends_every_task_to_the_box_gateway() -> None:
     assert seen == [("localhost", "llava"), ("localhost", "box-model")]
 
 
-def test_box_default_is_the_first_provisioned_standard_model() -> None:
-    from jbrain.llm.router import box_default_model, box_default_spec
+def test_box_default_is_the_strongest_provisioned_standard_model() -> None:
+    from jbrain.llm.router import box_default_model, box_default_spec, box_vision_model
 
     assert box_default_model(Settings(local_llm_model="box-model")) == "box-model"
-    provisioned = Settings(local_models=["gpt-oss-120b", "qwen3-vl-30b"])
-    # Catalog order, not the operator's list order, so the pick is stable across edits.
-    assert box_default_model(provisioned) == "qwen3-vl-30b-a3b"
-    assert box_default_spec(provisioned) == "local:qwen3-vl-30b-a3b"
+    assert box_vision_model(Settings(local_llm_model="box-model")) is None
+    provisioned = Settings(local_models=["qwen3-vl-30b", "gpt-oss-120b"])
+    # The biggest model, not the first listed, so a fresh box chats on its strongest.
+    assert box_default_model(provisioned) == "gpt-oss-120b"
+    assert box_default_spec(provisioned) == "local:gpt-oss-120b"
+    assert box_vision_model(provisioned) == "qwen3-vl-30b-a3b"
     router = build_router(provisioned, residency=_inert_residency())
-    assert router.spec("fact.adjudicate") == ("local", "qwen3-vl-30b-a3b")
+    assert router.spec("fact.adjudicate") == ("local", "gpt-oss-120b")
 
 
 @pytest.mark.parametrize("spec", ["xai:grok-4.3", "anthropic:claude-sonnet-4-6"])
@@ -1299,3 +1301,55 @@ async def test_a_callers_argument_watch_drops_the_stream_as_a_loop() -> None:
     assert final.stop_reason == "repetition" and not final.tool_calls
     assert final.usage.input_tokens > 0 and final.usage.output_tokens > 0
     assert final.reasoning == "hmm"
+
+
+# --- a picture never follows a chat model that cannot see it -----------------------
+
+
+def _vision_router(*, vision_model: str | None) -> LlmRouter:
+    return LlmRouter(
+        {"local": FakeLlmClient()},
+        {
+            "agent.turn": ("local", "local"),
+            "vision.ocr": ("local", "local"),
+            "wiki.rewrite": ("local", "local"),
+        },
+        default_model="local",
+        vision_model=vision_model,
+        overrides_loader=_loader({"agent.turn": {"spec": "local:gpt-oss-120b"}}),
+        local_enabled=True,
+    )
+
+
+async def test_a_vision_task_skips_a_blind_chat_model_for_the_vision_default() -> None:
+    # gpt-oss has no vision projector: an OCR job sent there would fail at the gateway and
+    # retry forever.
+    router = _vision_router(vision_model="qwen3-vl-30b-a3b")
+    assert await router.effective_spec("vision.ocr") == ("local", "qwen3-vl-30b-a3b")
+    # A text task still follows the chat model.
+    assert await router.effective_spec("wiki.rewrite") == ("local", "gpt-oss-120b")
+
+
+async def test_a_vision_task_keeps_its_own_route_with_no_vision_default() -> None:
+    router = _vision_router(vision_model=None)
+    assert await router.effective_spec("vision.ocr") == ("local", "local")
+
+
+async def test_a_vision_task_follows_a_chat_model_that_sees() -> None:
+    router = LlmRouter(
+        {"local": FakeLlmClient()},
+        {"agent.turn": ("local", "local"), "vision.ocr": ("local", "local")},
+        vision_model="qwen3-vl-30b-a3b",
+        overrides_loader=_loader({"agent.turn": {"spec": "local:test-model"}}),
+        local_enabled=True,
+    )
+    assert await router.effective_spec("vision.ocr") == ("local", "test-model")
+
+
+def test_follow_spec_mirrors_the_router_for_the_settings_screen() -> None:
+    from jbrain.llm.router import follow_spec
+
+    settings = Settings(local_models=["gpt-oss-120b", "qwen3-vl-30b"])
+    assert follow_spec("vision.ocr", "local:gpt-oss-120b", settings) == "local:qwen3-vl-30b-a3b"
+    assert follow_spec("wiki.rewrite", "local:gpt-oss-120b", settings) == "local:gpt-oss-120b"
+    assert follow_spec("vision.ocr", "local:test-model", settings) == "local:test-model"

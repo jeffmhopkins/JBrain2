@@ -1209,7 +1209,11 @@ class SqlSettingsStore:
                 continue
             sane: dict[str, str] = {}
             spec = entry.get("spec")
-            if isinstance(spec, str) and spec and not local_catalog.retired_spec(spec):
+            if isinstance(spec, str) and local_catalog.retired_spec(spec):
+                # Its effort was picked for that cloud model; the task now follows the chat
+                # model, which should not inherit it.
+                continue
+            if isinstance(spec, str) and spec:
                 sane["spec"] = spec
             effort = entry.get("reasoning_effort")
             if effort in _VALID_REASONING_EFFORTS:

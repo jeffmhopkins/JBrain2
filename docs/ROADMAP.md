@@ -735,8 +735,8 @@ sweep — L3 (retire the duplicate host-RAM reserves) open.
 **In progress:** Local model access (build plan: `docs/plans/LOCAL_MODEL_ACCESS_PLAN.md`) — one way
 in, one way out for local-model loading. W0 and W2 partially landed (the compile-error-if-half-wired
 admission coordinator; the unadmitted debug-console loads now admit); the access-point collapse,
-W1 (caller identity) and W3 (five-consumer accounting) open. W4 (delete the Anthropic/xAI
-providers) landed 2026-12-19: every model runs on the box.
+W1 (caller identity) and W3 (five-consumer accounting) open. W4's deletion of the Anthropic/xAI
+providers landed 2026-12-19 (every model runs on the box); its PWA way to turn hosting on is open.
 
 **In progress:** Browser agent (build plans: `docs/plans/BROWSER_AGENT_PLAN.md`, then
 `docs/plans/BROWSER_FAST_LOOP_PLAN.md`) — a fenced Playwright browser jerv drives as a

@@ -383,16 +383,51 @@ def _reasoning_capable(provider: str, model: str) -> bool:
 RETIRED_TASKS: frozenset[str] = frozenset({"note.extract", "integrate.note"})
 
 
+def _strongest_standard(settings: Settings, *, vision: bool) -> str | None:
+    """The most capable provisioned standard-engine model (tool-calling first, then the
+    largest), limited to models that see when `vision`; None when there is none."""
+    candidates = [
+        m
+        for m in local_catalog.selected(settings.local_models)
+        if engines.parse(m.engine) == engines.STANDARD and (m.supports_vision or not vision)
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda m: (m.supports_tools, m.size_gb)).served_model
+
+
 def box_default_model(settings: Settings) -> str:
-    """The served name an unrouted task runs as: the first standard-engine model the operator
-    provisioned, else `local_llm_model` (the gateway's one generic model when none is). There
-    is no off-box fallback, so the default must be a name the box's gateway answers to — a
-    fresh box with nothing picked still chats. Flash-Next and Gufo remap it to their sole
-    model at call time (`local_catalog.remap_for_engine`)."""
-    for model in local_catalog.selected(settings.local_models):
-        if engines.parse(model.engine) == engines.STANDARD:
-            return model.served_model
-    return settings.local_llm_model
+    """The served name an unrouted task runs as: the most capable standard-engine model the
+    operator provisioned, else `local_llm_model` (the gateway's one generic model when none
+    is). There is no off-box fallback, so the default must be a name the box's gateway answers
+    to — a fresh box with nothing picked still chats, and on the strongest model it holds
+    rather than a side-project tiny one. Flash-Next and Gufo remap it to their sole model at
+    call time (`local_catalog.remap_for_engine`)."""
+    return _strongest_standard(settings, vision=False) or settings.local_llm_model
+
+
+def box_vision_model(settings: Settings) -> str | None:
+    """Where a picture-sending task goes when the chat model it would follow cannot see: the
+    most capable provisioned standard-engine model that does, or None when the box holds
+    none (the task then keeps the chat model — there is nothing better to send it to)."""
+    return _strongest_standard(settings, vision=True)
+
+
+def follow_spec(task: str, agent_spec: str, settings: Settings) -> str:
+    """The spec a task with no route of its own runs on: `agent.turn`'s, unless the task sends
+    images and that model cannot see them — then the box's default vision model, so a picture
+    never reaches a model with no projector (a gateway error a job would retry forever). The
+    settings screen's twin of `LlmRouter._followed_route`."""
+    provider, _, model = agent_spec.partition(":")
+    vision_model = box_vision_model(settings)
+    if (
+        vision_model is not None
+        and is_vision_task(task)
+        and provider == local_catalog.LOCAL_PROVIDER
+        and not local_catalog.supports_vision(model)
+    ):
+        return f"{local_catalog.LOCAL_PROVIDER}:{vision_model}"
+    return agent_spec
 
 
 def box_default_spec(settings: Settings) -> str:
@@ -608,6 +643,7 @@ class LlmRouter:
         pinned: frozenset[str] = frozenset(),
         pinned_tiers: frozenset[str] = frozenset(),
         default_model: str = DEFAULT_LOCAL_MODEL,
+        vision_model: str | None = None,
         overrides_loader: Callable[[], Awaitable[Mapping[str, Mapping[str, str]]]] | None = None,
         local_windows_loader: Callable[[], Awaitable[Mapping[str, int]]] | None = None,
         residency: LocalAdmitter | None = None,
@@ -666,6 +702,9 @@ class LlmRouter:
         # The static route `resolve_tasks` gives a task nobody routed. A task still on it has no
         # route of its own and follows `agent.turn` (`_follows_primary`).
         self._default_route = (local_catalog.LOCAL_PROVIDER, default_model)
+        # Where a picture-sending task goes instead of a chat model that cannot see
+        # (`_followed_route`); None keeps such a task on its own static route.
+        self._vision_model = vision_model
         # Loads the live DB-backed per-task overrides (spec + reasoning_effort).
         # None in tests/fakes → behaves exactly as the static config did.
         self._overrides_loader = overrides_loader
@@ -1067,6 +1106,30 @@ class LlmRouter:
                     provider, model = sp, sm
         return provider, model
 
+    def _followed_route(
+        self,
+        task: str,
+        strength: str | None,
+        static: tuple[str, str],
+        overrides: Mapping[str, Mapping[str, str]],
+    ) -> tuple[str, str]:
+        """The route a following task takes: `agent.turn`'s, unless the task sends images
+        (a vision task, or a `vision`-strength prompt) and that model cannot see them, whose
+        missing projector would fail every image call. Then the box's vision model
+        (`box_vision_model`), else the task's own `static` route (`follow_spec` is the
+        screen's twin)."""
+        provider, model = self._followed_primary_model(overrides)
+        sends_images = is_vision_task(task) or strength == "vision"
+        if (
+            sends_images
+            and provider == local_catalog.LOCAL_PROVIDER
+            and not local_catalog.supports_vision(model)
+        ):
+            if self._vision_model is not None:
+                return local_catalog.LOCAL_PROVIDER, self._vision_model
+            return static
+        return provider, model
+
     async def _resolve_live(
         self, task: str, strength: str | None, spec_override: str | None = None
     ) -> tuple[str, str, str | None]:
@@ -1111,7 +1174,7 @@ class LlmRouter:
             and _PRIMARY_MODEL_TASK in self._tasks
         )
         if followed or self._follows_primary(task, strength):
-            provider, model = self._followed_primary_model(overrides)
+            provider, model = self._followed_route(task, strength, (provider, model), overrides)
         entry = overrides.get(task) or {}
         spec = entry.get("spec")
         # A follow task (a title) ALWAYS tracks agent.turn — a stored own-task spec (a stale
@@ -2351,6 +2414,7 @@ def build_router(
         pinned=frozenset(live_overrides(settings.llm_tasks)),
         pinned_tiers=frozenset(live_overrides(settings.llm_tiers)),
         default_model=default_model,
+        vision_model=box_vision_model(settings),
         overrides_loader=overrides_loader,
         local_windows_loader=local_windows_loader,
         residency=residency,

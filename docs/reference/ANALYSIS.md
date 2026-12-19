@@ -508,8 +508,11 @@ call and merges it at the **highest** precedence — **DB override > env pin
 (`JBRAIN_LLM_TASKS`) > a routed strength tier (`JBRAIN_LLM_TIERS`) > the chat model
 (`agent.turn`) > the box default** — so the screen is the live control surface and takes
 effect without a restart. A task nobody routed follows `agent.turn`, the model the WarmKeeper
-holds warm, so no task loads a second model unasked; the box default (`box_default_model`) is
-the first provisioned standard-engine model. `reasoning_effort` (`none|low|medium|high`) is
+holds warm, so no task loads a second model unasked — except a task that sends images, which
+skips a chat model that cannot see for the box's vision model (`box_vision_model`). The box
+default (`box_default_model`) is the most capable provisioned standard-engine model
+(tool-calling first, then the largest). A stored pick dropped for naming a retired provider
+takes its reasoning effort with it. `reasoning_effort` (`none|low|medium|high`) is
 sent only to a reasoning-capable model (`local_catalog.REASONING_SERVED_MODELS`). A malformed
 stored override is ignored on read, and one naming a retired provider (`xai:`, `anthropic:`)
 is dropped with a warning — in the store, the env pins and a per-call pick alike — so a box

@@ -717,7 +717,7 @@ def _effective(
     actually runs on with `engine` serving (the router's per-call remap)."""
     info = _picked(settings, task, overrides)
     default = llm_router.box_default_spec(settings)
-    pick = _picked_spec(task, overrides, default)
+    pick = _picked_spec(settings, task, overrides, default)
     runs = llm_router.spec_on_engine(pick, engine, default)
     note = _remap_note(pick, runs, engine)
     return info.model_copy(
@@ -725,12 +725,14 @@ def _effective(
     )
 
 
-def _picked_spec(task: str, overrides: dict[str, dict[str, str]], default: str) -> str:
+def _picked_spec(
+    settings: Settings, task: str, overrides: dict[str, dict[str, str]], default: str
+) -> str:
     entry = overrides.get(task) or {}
     spec = entry.get("spec")
     if spec is None and task != _PRIMARY_MODEL_TASK:
         agent_entry = overrides.get(_PRIMARY_MODEL_TASK) or {}
-        spec = agent_entry.get("spec")
+        spec = llm_router.follow_spec(task, agent_entry.get("spec") or default, settings)
     return spec or default
 
 
@@ -745,7 +747,8 @@ def _picked(settings: Settings, task: str, overrides: dict[str, dict[str, str]])
         # (handled above) still wins. (Env pins aren't reflected here, the same simplification every
         # task has.)
         agent_entry = overrides.get(_PRIMARY_MODEL_TASK) or {}
-        spec = agent_entry.get("spec")
+        agent_spec = agent_entry.get("spec") or llm_router.box_default_spec(settings)
+        spec = llm_router.follow_spec(task, agent_spec, settings)
     spec = spec or llm_router.box_default_spec(settings)
     provider_id = id_for_spec(settings, spec)
     # Off-menu spec (e.g. an env pin to a model the UI doesn't list): surface the

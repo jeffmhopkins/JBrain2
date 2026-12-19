@@ -1922,3 +1922,16 @@ def test_gufo_gets_a_reasoning_card_once_it_is_installed() -> None:
     # An opt-in engine nobody installed gets no card: its levels would set nothing that runs.
     bare, _ = _authed_client(_settings(local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e"]))
     assert "gufo" not in bare.get("/api/settings/llm").json()["engine_efforts"]
+
+
+def test_a_vision_task_with_no_pick_shows_the_vision_model_beside_a_blind_chat_model() -> None:
+    # The router never follows a chat model that cannot see onto an image task; the screen
+    # says where such a task really runs.
+    c, store = _authed_client(
+        _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b", "gpt-oss-120b"])
+    )
+    store.values["llm_task_overrides"] = {"agent.turn": {"spec": "local:gpt-oss-120b"}}
+    tasks = {t["id"]: t for t in c.get("/api/settings/llm").json()["tasks"]}
+    assert tasks["wiki.rewrite"]["provider"] == "gpt-oss-120b"
+    assert tasks["vision.ocr"]["provider"] == "qwen3-vl-30b"
+    assert tasks["vision.ocr"]["effective_spec"] == "local:qwen3-vl-30b-a3b"

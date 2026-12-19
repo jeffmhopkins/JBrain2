@@ -1,6 +1,6 @@
 # One way in, one way out
 
-> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** W0◻️ W1◻️ W2◻️ W3◻️ W4✅
+> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** W0◻️ W1◻️ W2◻️ W3◻️ W4🟡
 > (W0 and W2 are partially landed — each wave's "Landed so far" table is the item-level truth)
 
 > Reconciled with the root `CLAUDE.md` non-negotiables — every LLM call still goes through the
@@ -418,17 +418,18 @@ a rule-10 item: the owner cannot diagnose their box through a console that canno
 *Risk:* low-medium. *Test:* an image render's eviction and a whisper unload both appear at the
 gate; Kokoro's footprint is measured and recorded.
 
-### W4 — Delete the cloud providers ✅
+### W4 — Delete the cloud providers 🟡 (deleted; the hosting-off way back is open)
 
 **Landed 2026-12-19** (owner: "I think we can also finally get rid of the cloud connections all
 together"), ahead of W1/W3 rather than last. What shipped, against the plan below:
 - `llm/anthropic.py` is deleted and `build_router` builds the one `local` client. Every
   `TASK_DEFAULTS` / `TIER_DEFAULTS` entry is `local:local`; `build_router` swaps in the box's
-  served name (`box_default_model`: the first provisioned standard-engine model, else
+  served name (`box_default_model`: the most capable provisioned standard-engine model, else
   `local_llm_model`), and the settings screen, the chat capabilities probe and the Context sheet
   fall back to the same `box_default_spec`.
 - A task nobody routed follows `agent.turn` (`LlmRouter._follows_primary`), so the box loads one
-  model unless the operator picks more; a tier applies only when an operator routed it
+  model unless the operator picks more — except an image-sending task, which skips a chat model
+  that cannot see for `box_vision_model`; a tier applies only when an operator routed it
   (`pinned_tiers`), since an unrouted tier is just the box default again.
 - A retired provider's spec (`xai:`, `anthropic:`) is dropped with a warning wherever it can
   appear — `JBRAIN_LLM_TASKS` / `JBRAIN_LLM_TIERS`, the stored `llm_task_overrides` (sanitized on
