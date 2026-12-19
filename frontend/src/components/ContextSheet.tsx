@@ -59,13 +59,16 @@ const saveCompactLevel = (level: CompactLevel, tokens: number) =>
 /** The chat's prompt as it stands now. The server's figure is the chat slot's fill when its
  * last turn settled, so a turn running now, or a chat's first, read 0 or the turn before. The
  * stream's own count and the engine's fill of this chat's own conversation slot (not a
- * research child's) both move while the turn runs; whichever has got further is the prompt now. */
+ * research child's) both move while the turn runs; whichever has got further is the prompt now.
+ * The meter's own figure counts as the stream's when it names the chat's slot, so the two read
+ * the same while a plan step grows the chat (`chatHeadline`). */
 export function livePrompt(
   c: CompactionView,
   pool: ContextPool | null | undefined,
   usage: ContextUsage,
 ): number {
-  const streamed = usage.slots?.interactive?.used ?? 0;
+  const headline = usage.slot === "interactive" ? usage.used : 0;
+  const streamed = Math.max(usage.slots?.interactive?.used ?? 0, headline);
   const held = (pool?.slots ?? [])
     .filter((s) => s.mine && s.role === "interactive" && stateOf(s) === "conversation")
     .reduce((a, s) => Math.max(a, s.used ?? 0), 0);
@@ -233,7 +236,9 @@ function LiveTab({
         </p>
       )}
       {compaction}
-      {pool ? (
+      {pool && pool.pins_slots === false ? (
+        <FloatingPoolView pool={pool} usage={usage} />
+      ) : pool ? (
         <PoolView pool={pool} setIdleTimeout={setIdleTimeout} />
       ) : (
         <RecordedSlots usage={usage} />
@@ -649,6 +654,49 @@ function PoolView({
         </label>
       )}
       {saveFailed && <p className="ctxs-empty">The box didn't take that. Try again.</p>}
+    </>
+  );
+}
+
+// An engine whose sessions float (Gufo) places no slot for a chat, so its slot map is empty:
+// the slot view read "This chat 0%, in 0 slots" mid-turn, with no warm prefix or release queue
+// that could ever fill. The chat's tile reads its own prompt against its window instead, the
+// pool its engine's fill, and nothing is offered that the engine does not do.
+function FloatingPoolView({ pool, usage }: { pool: ContextPool; usage: ContextUsage }) {
+  const inUse = pool.slots.reduce((a, s) => a + (s.used ?? 0), 0);
+  const free = Math.max(pool.n_ctx - inUse, 0);
+  return (
+    <>
+      <div className="ctxs-tiles">
+        <Tile
+          label="This chat"
+          value={`${pct(usage.used, usage.window)}%`}
+          sub={`${fmtCells(usage.used)} of its ${fmtCells(usage.window)} window`}
+        />
+        <Tile
+          label="Whole KV pool"
+          value={`${pct(inUse, pool.n_ctx)}%`}
+          sub={`${fmtCells(inUse)} of ${fmtCells(pool.n_ctx)} in use`}
+        />
+      </div>
+      <div className="ctxs-poolbar" aria-hidden="true">
+        <span
+          className="ctxs-seg-conv"
+          style={{ width: `${pool.n_ctx > 0 ? Math.min(inUse / pool.n_ctx, 1) * 100 : 0}%` }}
+        />
+      </div>
+      <div className="ctxs-legend">
+        <span>
+          <i className="ctxs-key ctxs-key-conv" /> In use {fmtCells(inUse)}
+        </span>
+        <span>
+          <i className="ctxs-key" /> Free {fmtCells(free)}
+        </span>
+      </div>
+      <p className="ctxs-sub">
+        This engine keeps its own prompt cache, so no slot is held for a chat: nothing is kept warm
+        or released on idle here.
+      </p>
     </>
   );
 }

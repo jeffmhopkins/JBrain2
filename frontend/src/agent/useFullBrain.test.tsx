@@ -1294,9 +1294,17 @@ describe("useFullBrain — the meter's per-slot fill", () => {
 describe("chatHeadline", () => {
   const own = { used: 226_000, window: 1_000_000 };
 
-  it("shows the chat's own slot while a plan step streams on the scheduled slot", () => {
+  it("shows the chat's own slot, grown by what a plan step has added, while the step streams", () => {
+    // The step read a 68k brief and has grown it by 2k: that 2k joins the chat's transcript.
     const step = { used: 70_000, base: 68_000, window: 1_000_000, slot: "scheduled" };
-    expect(chatHeadline(step, own, null)?.used).toBe(226_000);
+    expect(chatHeadline(step, own, null)).toEqual({
+      used: 228_000,
+      base: 226_000,
+      window: 1_000_000,
+      slot: "interactive",
+    });
+    const fresh = { used: 68_000, base: 68_000, window: 1_000_000, slot: "scheduled" };
+    expect(chatHeadline(fresh, own, null)?.used).toBe(226_000);
   });
 
   it("keeps a live figure from the chat's own slot, with its carried base", () => {

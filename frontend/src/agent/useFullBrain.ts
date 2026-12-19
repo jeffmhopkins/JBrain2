@@ -106,15 +106,21 @@ export interface SlotFill {
  * with a short brief instead of the chat, so its usage (or a headline a step stored before the
  * server stopped writing one) read 70k on a chat whose own slot held 226k. When the chat's own
  * slot fill is known, a figure from any other slot, or the stored headline, gives way to it.
- * Every chat turn files that slot, so it is never older than the headline. */
+ * Every chat turn files that slot, so it is never older than the headline.
+ *
+ * What a step writes and reads is recorded with it and replayed on the chat's next turn, so the
+ * step's growth past its own first prompt is added on top of the chat's fill: the meter moves
+ * while a step streams (it sat still for the whole of a three-minute step) instead of jumping
+ * when the next turn reads it. */
 export function chatHeadline(
   live: ContextUsage | null,
   own: SlotFill | undefined,
   restored: ContextUsage | null,
 ): ContextUsage | null {
   if (!own) return live ?? restored;
-  const mine = { used: own.used, base: own.used, window: own.window, slot: "interactive" };
-  return live && (!live.slot || live.slot === "interactive") ? live : mine;
+  if (live && (!live.slot || live.slot === "interactive")) return live;
+  const grown = live ? Math.max(live.used - live.base, 0) : 0;
+  return { used: own.used + grown, base: own.used, window: own.window, slot: "interactive" };
 }
 
 /** Thrown when a chat-attachment upload fails mid-send: the turn is aborted

@@ -2352,6 +2352,9 @@ export interface ContextPool {
   idle_timeout_s?: number | null;
   /** The server's clock when read, which `last_used` is on. */
   now?: number;
+  /** False on an engine whose sessions float (Gufo): no slot is this chat's, kept warm or
+   * released on idle. Absent from an older server, which always pinned. */
+  pins_slots?: boolean;
 }
 
 /** One prompt cache file on the SSD: a saved conversation (named by its chat) or a prefix. */
