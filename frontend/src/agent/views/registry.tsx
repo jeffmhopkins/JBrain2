@@ -29,6 +29,7 @@ import {
   generatedImageSourceUrl,
   generatedImageUrl,
 } from "../../api/client";
+import { TakeControlButton } from "../../coder/JervDesktopSheet";
 import { AudioTranscript, transcriptWords } from "../../components/AudioTranscript";
 import {
   type ChartPoint,
@@ -1019,7 +1020,15 @@ function GeneratedImage({ data }: ViewProps): ReactNode {
     );
   }
 
-  return <GenerateImage src={generatedImageUrl(imageId)} alt={alt} meta={meta} data={data} />;
+  return (
+    <GenerateImage
+      src={generatedImageUrl(imageId)}
+      alt={alt}
+      meta={meta}
+      data={data}
+      action={provenance === "desktop" ? <TakeControlButton /> : null}
+    />
+  );
 }
 
 /** `{caption, images: [{image_id, width, height}]}` — pictures a tool fetched for the
@@ -1196,11 +1205,14 @@ function GenerateImage({
   alt,
   meta,
   data,
+  action = null,
 }: {
   src: string;
   alt: string;
   meta: string;
   data: Record<string, unknown>;
+  /** What the card offers under its caption (a desktop screenshot's Take control). */
+  action?: ReactNode;
 }): ReactNode {
   // The last live preview frame, handed down from the in-flight turn (live only, absent
   // on reopen): held as the placeholder until the full-res image loads, so there's no
@@ -1217,6 +1229,7 @@ function GenerateImage({
         placeholder={placeholder}
       />
       <div className="tv-genimg-cap">{meta}</div>
+      {action}
     </div>
   );
 }

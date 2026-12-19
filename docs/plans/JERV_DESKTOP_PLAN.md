@@ -1,6 +1,6 @@
 # Jerv's desktop: a real browser Jerv runs and types on, that the owner watches
 
-> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** D1🟡 D2◻️ D3◻️
+> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** D1🟡 D2🟡 D3◻️
 
 The owner asked (2026-12-19) to give Jerv "a coder style desktop browser he can run and type
 on". The case behind it: sites behind a login, such as x.com, which neither `web_fetch` nor
@@ -17,7 +17,7 @@ PWA's Desktop tab, view-only until Take control. Jerv gets the same desktop, not
 | Question | Decision | Why |
 |---|---|---|
 | Where it runs | **A Coder desktop session named for Jerv** (`jerv_desktop_sid`), one at a time. **Jerv starts it itself** (owner, 2026-12-19: "I should be able to just start it from jerv"): `start` makes a desktop session in Web mode with no repo and names it when none is named, or starts the named one again on its disk; `stop` frees it. The owner can also give Jerv an existing desktop session from its ⋯ menu. Jerv never deletes one. | Every hard part exists and has been reviewed: the gVisor sandbox, the per-session egress gate, the persistent disk, the screenshot re-encode, the noVNC viewer and its ticket. A second sandbox kind would copy all of it. A running desktop reserves the Coder session's memory, so the tool says to stop it when the owner is done. |
-| Logins | **The owner signs in**, through the session's Desktop tab and Take control. Chromium's profile is on the session disk, so a login survives restarts. | A password never passes through Jerv, a chat or a tool call. |
+| Logins | **The owner signs in**, through the session's Desktop tab and Take control, or the chat's own Take control button (D2). Chromium's profile is on the session disk, so a login survives restarts. | A password never passes through Jerv, a chat or a tool call. |
 | How Jerv drives it | **A `desktop` tool shaped like `jcontrol`**: `status`, `start`, `stop`, `look` (a screenshot), `open` (a URL) and `act` (click, drag, scroll, key, type) on a screenshot's 0-1000 points, each act returning a fresh screenshot. | The local model's native grounding scale, and the shape Jerv already uses on the owner's PCs (`JCONTROL_PLAN.md` J2). |
 | The actions | The api asks the relay's new `POST /desktop` (desktop sessions only), through the gateway's `POST /relay/desktop` behind the relay secret. The relay runs the in-sandbox `coder-desktop-mcp` for one call, so every argument passes the same validation as the Coder agent's tools. | No second validator to drift; nothing new listens in the sandbox. |
 | Screenshots | Sandbox-written PNGs, so each goes through the supervisor's `POST /coder/reencode` (a throwaway, network-less gVisor decoder) before the api or a model decodes it. | §6 of the Coder plan forbids parsing a sandbox image in the api. |
@@ -59,11 +59,17 @@ Gate (on the box): "start your desktop" brings one up, the owner signs in to x.c
 Desktop tab, and "use your browser to read my x.com notifications" answers from a
 screenshot while the owner watches.
 
-### D2 — the PWA ◻️
+### D2 — the PWA 🟡
 
-- Settings → Connections → Jerv's desktop: pick the session (or "Make one": a desktop session
-  in Web mode with no repo), and a Watch link to the session's Desktop tab.
-- A `desktop` step in the chat links to the same view.
+- ✅ **Take control from the chat** (owner, 2026-12-19: "an easy way for me to take control
+  of the browser with one click from the chat"). A turn that used the `desktop` tool, and a
+  desktop screenshot card, carry a Take control button (`coder/JervDesktopSheet.tsx`). One
+  tap reads which session is Jerv's (`GET /api/coder/jerv-desktop`), opens that session's
+  Desktop pane over the chat, and hands the owner control the moment the viewer connects
+  (`DesktopPane` `startInControl`). A stopped, starting or missing desktop says so instead.
+  Not offered on a shared chat.
+- ◻️ Settings → Connections → Jerv's desktop: pick the session (or "Make one": a desktop
+  session in Web mode with no repo), and a Watch link to the session's Desktop tab.
 
 ### D3 — a lighter sandbox ◻️
 
