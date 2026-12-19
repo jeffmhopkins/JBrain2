@@ -186,3 +186,14 @@ def test_ttm_without_kfd_gets_no_gpu_rows(tmp_path: Path) -> None:
     """ttm also loads for virtual GPUs (qxl, bochs): no KFD, no eviction-fix alarm."""
     keys = set(_by_key(tmp_path, pages_limit=105 * _PAGES_PER_GIB))
     assert "ttm.pages_limit" in keys and "kernel" not in keys
+
+
+def test_renders_share_the_gpu_with_gufo_only_on_a_fixed_kernel(tmp_path: Path) -> None:
+    from jbrain.host_settings import kernel_has_eviction_fixes
+
+    for release, fixed in (("7.3.9-070309-generic", True), ("7.0.0-48-generic", False)):
+        proc = tmp_path / release / "proc"
+        (proc / "sys" / "kernel").mkdir(parents=True)
+        (proc / "sys" / "kernel" / "osrelease").write_text(release + "\n")
+        assert kernel_has_eviction_fixes(proc) is fixed, release
+    assert kernel_has_eviction_fixes(tmp_path / "missing") is False

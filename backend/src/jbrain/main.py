@@ -261,6 +261,7 @@ from jbrain.growbot.repo import SqlGrowbotRepo
 from jbrain.growbot.upstream import MAX_COMPARE_BYTES as GROWBOT_COMPARE_MAX_BYTES
 from jbrain.growbot.upstream import NOTIFY_KIND as GROWBOT_UPSTREAM_NOTIFY_KIND
 from jbrain.growbot.upstream import UpstreamWatch, read_pin, run_upstream_loop
+from jbrain.host_settings import kernel_has_eviction_fixes
 from jbrain.htmlrender import HtmlRenderClient
 from jbrain.image_gen import catalog as image_catalog
 from jbrain.image_gen.comfyui import ComfyUiImageGen
@@ -1415,13 +1416,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app.state.active_engine,
                     lambda: getattr(app.state, "reservation_ledger", None),
                 ),
-                # A render beside Gufo hung the box (2026-12-18); none run beside it until the
-                # cause is known.
+                # A render beside Gufo hung the box on kernel 7.0 (2026-12-18); renders run
+                # beside it only on a kernel with the GPU queue-eviction fixes.
                 render_pause=gufo_render_pause(
                     app.state.active_engine,
                     lambda: getattr(app.state, "reservation_ledger", None),
                     lent_here,
                     app.state.beside_gufo,
+                    kernel_has_eviction_fixes,
                 ),
                 gufo_music=gufo_music,
                 gufo_memory=gufo_memory,
