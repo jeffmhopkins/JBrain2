@@ -164,6 +164,25 @@ class GeneratedMusicRepo:
         found = list(rows.scalars().all())
         return found[0] if len(found) == 1 else None
 
+    async def find_by_title(
+        self, session: AsyncSession, title: str, *, limit: int = 6
+    ) -> list[GeneratedMusic]:
+        """The owner's songs named `title`, newest first: the exact names (case aside) when
+        any song has it, else the names that contain it. jerv is told a song's name ("remove
+        the drums from Saturday Morning"), not its id, when it was made on the Music screen.
+        Chat tracks not filed in the library count too: they are the owner's as much."""
+        words = title.strip().lower()
+        if not words:
+            return []
+        name = func.lower(GeneratedMusic.title)
+        base = select(GeneratedMusic).order_by(GeneratedMusic.created_at.desc()).limit(limit)
+        exact = list((await session.execute(base.where(name == words))).scalars().all())
+        if exact:
+            return exact
+        escaped = words.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        rows = await session.execute(base.where(name.like(f"%{escaped}%", escape="\\")))
+        return list(rows.scalars().all())
+
     async def family(
         self, session: AsyncSession, music_id: str, *, limit: int
     ) -> list[GeneratedMusic]:

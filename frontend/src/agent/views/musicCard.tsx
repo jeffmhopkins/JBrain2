@@ -1,7 +1,7 @@
 // generated_music — jerv's generate_music card. Since the owner's pick G (2026-12-15) it is a
 // slim strip: play (wearing the cover once there is one), the title with the length, tempo and
-// the lyric check's badge, and a ⋯ that opens a sheet of everything else: Loop, Download, Add to
-// library (jerv's tracks stay out of the Music library until then), Make cover, the lyric
+// the lyric check's badge, and a ⋯ that opens a sheet of everything else: Song page (the Music
+// screen's full page, in the library or not), Loop, Download, Add to library (jerv's tracks stay out of the Music library until then), Make cover, the lyric
 // check's sheet and the prompt, frame, seed, model and render time. Under the strip the
 // seekable waveform, and for a sung track a three-line lyric window that rolls with the song
 // (pick G2). The earlier player-row card is mock A of docs/mocks/music-chat-card.
@@ -19,9 +19,11 @@ import {
   DownloadIcon,
   ImageIcon,
   MoreIcon,
+  MusicIcon,
   PlusIcon,
   RepeatIcon,
 } from "../../components/icons";
+import { canOpenSongPage, openSongPage } from "../../musicSongNav";
 import {
   LyricCheckPanel,
   LyricWindow,
@@ -261,6 +263,18 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
         createPortal(
           <Sheet title={name} onClose={close}>
             <div className="tv-music-rows">
+              {canOpenSongPage() && (
+                <button
+                  type="button"
+                  className="tv-music-act"
+                  onClick={() => {
+                    close();
+                    openSongPage(track.id);
+                  }}
+                >
+                  <MusicIcon size={20} /> <span>Song page</span>
+                </button>
+              )}
               <button
                 type="button"
                 className={`tv-music-act${loop ? " on" : ""}`}

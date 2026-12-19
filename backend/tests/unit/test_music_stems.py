@@ -510,6 +510,11 @@ class _PrefixRepo(_StemRepo):
     async def get_by_prefix(self, session: object, prefix: str) -> GeneratedMusic | None:
         return next((r for k, r in self.rows.items() if k.startswith(prefix)), None)
 
+    async def find_by_title(self, session: object, title: str) -> list[GeneratedMusic]:
+        words = title.strip().lower()
+        exact = [r for r in self.rows.values() if r.title.lower() == words]
+        return exact or [r for r in self.rows.values() if words in r.title.lower()]
+
 
 def _edit(repo: _StemRepo, blobs: _Blobs, client: Any) -> Any:
     handlers = build_music_make_handlers(
@@ -540,6 +545,35 @@ async def test_remove_the_drums_from_chat_keeps_the_take() -> None:
     assert (repo.inserted or {})["in_library"] is False
     assert any("Splitting the song" in str(step[-1]) for step in seen)
     assert out.view is not None and out.view.data["music_id"] != str(SOURCE)
+
+
+@pytest.mark.usefixtures("scoped")
+async def test_a_song_made_on_the_music_screen_is_found_by_its_name() -> None:
+    """Owner, 2026-12-19: "from agent chat I need to be able to tell it to remove drums" of a
+    song no result in the chat ever gave an id for."""
+    repo = _PrefixRepo({str(SOURCE): _song(title="Saturday Morning")})
+    blobs = _Blobs({"sha-src": _wav(SONG)})
+    out = await _edit(repo, blobs, _Splitter())["edit_music"](
+        {"music_id": "saturday morning", "remove": ["drums"]}, _ctx()
+    )
+    assert "Mix made and shown" in out
+    assert (repo.inserted or {})["source_id"] == SOURCE
+
+
+@pytest.mark.usefixtures("scoped")
+async def test_a_name_that_fits_several_songs_or_none_says_so() -> None:
+    other = uuid.UUID("22222222-2222-4222-8222-222222222222")
+    repo = _PrefixRepo(
+        {
+            str(SOURCE): _song(title="Saturday Morning"),
+            str(other): _song(id=other, title="Saturday Night"),
+        }
+    )
+    edit = _edit(repo, _Blobs({}), _Splitter())["edit_music"]
+    several = await edit({"music_id": "saturday", "remove": ["drums"]}, _ctx())
+    assert "Several songs match" in several and str(other)[:8] in several
+    none = await edit({"music_id": "Sunday", "remove": ["drums"]}, _ctx())
+    assert "No track Sunday" in none and "song's name" in none
 
 
 @pytest.mark.usefixtures("yue2_probe_only")

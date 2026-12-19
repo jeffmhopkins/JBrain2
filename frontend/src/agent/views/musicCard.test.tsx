@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../../api/client";
+import { setSongOpener } from "../../musicSongNav";
 import { replaceCover } from "../../screens/musicCover";
 import { ShareModeContext } from "../shareMode";
 import { ToolView } from "./registry";
@@ -188,6 +189,29 @@ describe("generated_music card", () => {
     expect(await screen.findByText("In library")).toBeInTheDocument();
     expect(file).toHaveBeenCalledWith(id, { inLibrary: true });
     expect(screen.queryByRole("button", { name: "Add to library" })).toBeNull();
+  });
+
+  it("opens the song page with no add to the library first", () => {
+    // Owner, 2026-12-19: "I shouldn't have to add and view in library to get that page".
+    const opened: string[] = [];
+    const file = vi.spyOn(api, "fileGeneratedMusic");
+    setSongOpener((id) => opened.push(id));
+    try {
+      show(card());
+      actions();
+      fireEvent.click(screen.getByRole("button", { name: "Song page" }));
+      expect(opened).toEqual(["0a1b2c3d-0000-4000-8000-0000000000dd"]);
+      expect(file).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      setSongOpener(null);
+    }
+  });
+
+  it("offers no song page where nothing can open one", () => {
+    show(card());
+    actions();
+    expect(screen.queryByRole("button", { name: "Song page" })).toBeNull();
   });
 
   it("shows a track already added as in the library", async () => {

@@ -431,8 +431,14 @@ export function MusicScreen({
   onOpenModels,
   onOpenVitals,
   syncStatus = "synced",
+  openSong = null,
+  onOpenSongConsumed,
 }: {
   onClose: () => void;
+  /** A song to open on its page as the screen comes up: a chat song card's track, which
+   * need not be in the library. */
+  openSong?: string | null;
+  onOpenSongConsumed?: () => void;
   /** Opens LLM Settings, where On-box models → Image models installs the music model. */
   onOpenModels: () => void;
   /** Opens Box vitals from the GPU chart top right, as every other screen's top bar does. */
@@ -550,6 +556,31 @@ export function MusicScreen({
       setSongOpen(true);
     }
   }
+
+  // Consumed at once, so the shell's copy clears; the fetch is the screen's own, and lands
+  // unless the screen has closed since (a chat card's track need not be in the library).
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!openSong) return;
+    onOpenSongConsumed?.();
+    api.getGeneratedMusic(openSong).then(
+      (t) => {
+        if (!mounted.current) return;
+        setDetailState(t);
+        setTab("library");
+        setSongOpen(true);
+      },
+      () => {
+        if (mounted.current) setTab("library");
+      },
+    );
+  }, [openSong, onOpenSongConsumed]);
 
   // The writing help's draft for one field, from the form as it stands.
   function assist(field: "style" | "lyrics", mode: MusicAssistMode, change: string) {
@@ -1839,16 +1870,17 @@ function PlaybackPane({
       <p className="munote">
         {whenLabel(track.createdAt)} · {vocalsLabel(track)}
       </p>
-      <TrackPlayerView track={track} player={player} bars={60} />
-      <SectionBands
-        track={track}
-        sections={sections}
-        selected={section}
-        onSelect={(s) => {
-          setSection(s);
-          seekTo(player, track, s);
-        }}
-      />
+      <TrackPlayerView track={track} player={player} bars={60}>
+        <SectionBands
+          track={track}
+          sections={sections}
+          selected={section}
+          onSelect={(s) => {
+            setSection(s);
+            seekTo(player, track, s);
+          }}
+        />
+      </TrackPlayerView>
       {section && (
         <div className="musectionctx">
           <b>

@@ -200,6 +200,25 @@ describe("MusicScreen", () => {
     vi.restoreAllMocks();
   });
 
+  it("opens a chat song's page as it comes up, though the song is not in the library", async () => {
+    stubFetch({ library: [track({ id: "old" })] });
+    const chatSong = track({ id: "chat1", title: "Saturday Morning", inLibrary: false });
+    const get = vi.spyOn(api, "getGeneratedMusic").mockResolvedValue(chatSong);
+    const consumed = vi.fn();
+    render(
+      <MusicScreen
+        onClose={noop}
+        onOpenModels={noop}
+        openSong="chat1"
+        onOpenSongConsumed={consumed}
+      />,
+    );
+    expect(await screen.findByRole("button", { name: "‹ Songs" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Saturday Morning" })).toBeInTheDocument();
+    expect(get).toHaveBeenCalledWith("chat1");
+    expect(consumed).toHaveBeenCalled();
+  });
+
   it("a mood preset fills the tags, tempo, key and time signature", async () => {
     stubFetch({});
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);

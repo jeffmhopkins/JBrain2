@@ -10,6 +10,7 @@ import { TopBar } from "./components/TopBar";
 import { setEngineNavigator, useEnginePolling } from "./engineState";
 import { closeHomeBackLayer, useHomeBackDepth } from "./homeBack";
 import { type MapIntent, setMapOpener } from "./minecraftMapNav";
+import { setSongOpener } from "./musicSongNav";
 import { useNoteActions } from "./notes/useNoteActions";
 import { type StreamAttachment, type StreamItem, useNotes } from "./notes/useNotes";
 import { SEND_PATH } from "./panelNotice";
@@ -194,6 +195,9 @@ export function App() {
   // A chat's map card asked for the full map: Minecraft opens and pushes it on that spot.
   const [minecraftMap, setMinecraftMap] = useState<MapIntent | null>(null);
   const clearMinecraftMap = useCallback(() => setMinecraftMap(null), []);
+  // A chat song card's track, opened on its page as the Music screen comes up.
+  const [musicSong, setMusicSong] = useState<string | null>(null);
+  const clearMusicSong = useCallback(() => setMusicSong(null), []);
   // jpanel's Flash tab recognized a Pico and handed it over: GrowBot opens on Add a robot.
   const [growbotAdd, setGrowbotAdd] = useState(false);
   const clearGrowbotAdd = useCallback(() => setGrowbotAdd(false), []);
@@ -666,6 +670,16 @@ export function App() {
     return () => setMapOpener(null);
   }, []);
 
+  // A chat song card opens its song page over the chat, whether or not the song is in the
+  // library; Back closes the Music screen to the chat again.
+  useEffect(() => {
+    setSongOpener((musicId) => {
+      applyNavRef.current({ card: "music", trail: [], launcher: false });
+      setMusicSong(musicId);
+    });
+    return () => setSongOpener(null);
+  }, []);
+
   if (session.status === "loading") {
     return <main className="centered muted">Loading…</main>;
   }
@@ -849,6 +863,8 @@ export function App() {
       {card === "music" && (
         <MusicScreen
           onClose={climbFromCard}
+          openSong={musicSong}
+          onOpenSongConsumed={clearMusicSong}
           onOpenModels={() => openCard("llm-settings")}
           onOpenVitals={() => openCard("vitals")}
           syncStatus={notes.syncStatus}

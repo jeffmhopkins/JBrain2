@@ -1,6 +1,6 @@
 ---
 name: track_score
-version: 1
+version: 2
 permission: web
 side_effecting: false
 cost_class: cheap
@@ -9,7 +9,7 @@ params:
   properties:
     music_id:
       type: string
-      description: "A YuE2 song from this chat (a generate_music or edit_music result); its first 8 characters are enough."
+      description: "A YuE2 song from this chat (a generate_music or edit_music result; its first 8 characters are enough), or the song's name as the owner calls it for one made on the Music screen."
   required: [music_id]
 examples:
   - {music_id: "0a1b2c3d"}

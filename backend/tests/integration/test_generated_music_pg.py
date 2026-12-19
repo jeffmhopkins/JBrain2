@@ -137,6 +137,30 @@ async def test_a_prefix_finds_one_owner_track_and_nothing_for_a_non_owner(
         assert await repo.get_by_prefix(session, music_id[:8]) is None
 
 
+async def test_a_song_is_found_by_its_name_and_never_by_a_non_owner(
+    maker: async_sessionmaker,
+) -> None:
+    """jerv is told a Music-screen song's name, not its id: the exact name (case aside) wins
+    over the names that merely contain it, and a LIKE wildcard in the words is just a letter."""
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    async with scoped_session(maker, owner) as session:
+        song = await repo.insert(session, **_row(title="Saturday Mornings 100%"))
+        mix = await repo.insert(
+            session, **_row(title="Saturday Mornings 100% (no drums)", in_library=False)
+        )
+    async with scoped_session(maker, owner) as session:
+        exact = await repo.find_by_title(session, "saturday mornings 100%")
+        part = await repo.find_by_title(session, "mornings 100% (no")
+        wild = await repo.find_by_title(session, "Saturday_Mornings")
+        blank = await repo.find_by_title(session, "  ")
+    assert [r.id for r in exact] == [song.id]
+    assert [r.id for r in part] == [mix.id]
+    assert wild == [] and blank == []
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.find_by_title(session, "saturday mornings 100%") == []
+
+
 async def test_a_non_owner_sees_no_tracks_and_cannot_insert(maker: async_sessionmaker) -> None:
     owner = await _owner_ctx(maker)
     repo = GeneratedMusicRepo()

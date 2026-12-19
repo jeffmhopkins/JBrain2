@@ -211,6 +211,15 @@
     "source": "MUSIC_GEN_PLAN"
   },
   {
+    "name": "remove_drums",
+    "probe": "take the drums out of my song Saturday Morning",
+    "expect": [
+      "edit_music"
+    ],
+    "tests": "a stems edit of a stored song is edit_music's remove, never a new render (owner, 2026-12-19)",
+    "source": "YUE2_MUSIC_PLAN"
+  },
+  {
     "name": "game_loop",
     "probe": "make me a seamless 20-second lo-fi loop for a game menu",
     "expect": [
