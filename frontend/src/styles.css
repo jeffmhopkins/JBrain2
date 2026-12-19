@@ -11683,6 +11683,7 @@ button.small {
   flex-direction: column;
   gap: 0.42em;
   padding: 0.2em 0;
+  position: relative;
   /* Its own width: the bubble shrinks to fit, and the bars' % widths would otherwise
      measure the foot's short "Thinking" chip. */
   width: 18em;

@@ -1660,7 +1660,7 @@ function Bubble({
         ? [
             // Ghost lines where the answer will land, a slow sweep crossing them (owner's
             // pick C of `docs/mocks/thinking-placeholder/`): a static word read as stalled.
-            // A live region announces its text, not an aria-label, so the word is in it, clipped.
+            // The word stays in the node, clipped from view, so a screen reader reading it finds it.
             <output className="fb-ghost" key="pending">
               <span className="fb-ghost-bar" aria-hidden="true" />
               <span className="fb-ghost-bar" aria-hidden="true" />

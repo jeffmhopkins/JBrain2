@@ -1756,7 +1756,7 @@ describe("FullBrainSurface", () => {
     fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "hm?" } });
     fireEvent.click(screen.getByRole("button", { name: "send" }));
 
-    // A live region announces its text, so the word must be in it, not only in a label.
+    // The word stays in the node for a screen reader, clipped from view.
     const label = await screen.findByText("Thinking…", { selector: ".fb-ghost-label" });
     const pending = label.closest("output.fb-ghost");
     expect(pending).not.toBeNull();
