@@ -10667,6 +10667,12 @@ button.small {
 .fb-shell .fb-chat > *:first-child {
   margin-top: auto;
 }
+/* Nothing in the scroller may shrink to fit it: the column scrolls instead. A flex item
+   with `overflow: hidden` (the question block, for one) has a min-height of 0, so a long
+   thread squeezed it to its 2px border and the owner saw a line where his question was. */
+.fb-shell .fb-chat > * {
+  flex-shrink: 0;
+}
 .fb-shell .bubble {
   max-width: 80%;
   padding: calc(11px * var(--font-scale)) calc(14px * var(--font-scale));
