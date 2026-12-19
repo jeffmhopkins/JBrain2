@@ -87,7 +87,8 @@ The PWA's existing fan accordion already shows each helper row from the `subagen
 
 **H2 — the PWA crew (built 2026-12-19).** The chosen mock (`mocks/jerv-helpers/`, option B):
 compact lanes in the turn while helpers run (glyph, label, newest line, step bar), each opening
-the accordion; a dock pill above the composer ("2 helpers running · 1 done", Stop). The mock's
+the accordion. A dock pill above the composer shipped and was then removed (owner 2026-12-19:
+"Just remove it. We can stop them after expanding"). The mock's
 folded line after the turn is not built: on settle the persisted `subagent_synthesis` roster
 card takes over, as for a blocking fan, so a finished and a reopened chat read the same; a fold
 with elapsed time and sources waits on those reaching the events (H3). A crew is told from a

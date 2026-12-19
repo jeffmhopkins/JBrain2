@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-import { HelperDock, HelperLanes, crewCounts, isCrewFan, laneLine } from "./HelperLanes";
+import { describe, expect, it } from "vitest";
+import { HelperLanes, isCrewFan, laneLine } from "./HelperLanes";
 import type { SubagentFan as Fan, SubagentChild, ToolActivity } from "./transcript";
 
 function child(over: Partial<SubagentChild> & { childId: string }): SubagentChild {
@@ -98,43 +98,6 @@ describe("HelperLanes", () => {
 
   it("renders nothing for an empty crew", () => {
     const { container } = render(<HelperLanes fan={fan([])} running />);
-    expect(container).toBeEmptyDOMElement();
-  });
-});
-
-describe("crewCounts and HelperDock", () => {
-  it("counts only crew fans", () => {
-    const tools = [
-      spawn(
-        [
-          child({ childId: "a" }),
-          child({ childId: "b", status: "done" }),
-          child({ childId: "x", status: "failed" }),
-        ],
-        "3 helpers started",
-      ),
-      spawn([child({ childId: "c" })], "1 agent"),
-    ];
-    expect(crewCounts(tools)).toEqual({ running: 1, done: 1, failed: 1 });
-  });
-
-  it("shows counts and stops the turn", () => {
-    const onStop = vi.fn();
-    render(<HelperDock running={2} done={1} onStop={onStop} />);
-    expect(screen.getByText("2 helpers running · 1 done")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-    expect(onStop).toHaveBeenCalledOnce();
-  });
-
-  it("marks a failed helper rose, never as done", () => {
-    const { container } = render(<HelperDock running={1} done={0} failed={1} />);
-    expect(screen.getByText("1 helper running · 1 failed")).toBeInTheDocument();
-    expect(container.querySelectorAll(".fb-hl-marks i.f")).toHaveLength(1);
-    expect(container.querySelectorAll(".fb-hl-marks i.d")).toHaveLength(0);
-  });
-
-  it("hides once no helper is running", () => {
-    const { container } = render(<HelperDock running={0} done={3} />);
     expect(container).toBeEmptyDOMElement();
   });
 });
