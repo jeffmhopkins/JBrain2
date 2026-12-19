@@ -108,19 +108,28 @@ export interface SlotFill {
  * slot fill is known, a figure from any other slot, or the stored headline, gives way to it.
  * Every chat turn files that slot, so it is never older than the headline.
  *
- * What a step writes and reads is recorded with it and replayed on the chat's next turn, so the
- * step's growth past its own first prompt is added on top of the chat's fill: the meter moves
- * while a step streams (it sat still for the whole of a three-minute step) instead of jumping
- * when the next turn reads it. */
+ * What a step writes and reads is recorded with it and replayed on the chat's next turn, so
+ * `grown`, every plan step's growth past its own first prompt since the chat's last turn of its
+ * own (`stepGrowth`), is added on top of the chat's fill: the meter moves while a step streams
+ * (it sat still for the whole of a three-minute step) instead of jumping when the next turn
+ * reads it. The growth is this app session's view only: the server files none, so a reload
+ * shows the chat's own fill until its next turn. */
 export function chatHeadline(
   live: ContextUsage | null,
   own: SlotFill | undefined,
   restored: ContextUsage | null,
+  grown = 0,
 ): ContextUsage | null {
   if (!own) return live ?? restored;
   if (live && (!live.slot || live.slot === "interactive")) return live;
-  const grown = live ? Math.max(live.used - live.base, 0) : 0;
   return { used: own.used + grown, base: own.used, window: own.window, slot: "interactive" };
+}
+
+/** The growth the chat's plan steps have added, summed over the runs seen. Each run keeps the
+ * most it was seen to add, so a reattach partway through a step (whose first usage after the
+ * resume is a later, larger prompt) never takes back what was already counted. */
+export function stepGrowth(runs: Record<string, number> | undefined): number {
+  return Object.values(runs ?? {}).reduce((a, g) => a + g, 0);
 }
 
 /** Thrown when a chat-attachment upload fails mid-send: the turn is aborted
@@ -611,6 +620,12 @@ export function useFullBrain(
   // streaming side by side each meter their own context. A chat's entry is dropped when
   // it is reopened idle, so its persisted fill shows instead of a stale live figure.
   const [usageBySession, setUsageBySession] = useState<Record<string, ContextUsage>>({});
+  // Per chat, each plan-step run's growth past its first prompt (`chatHeadline`). Cleared by
+  // the chat's own next turn, whose real prompt includes it; kept across chat switches, since
+  // the stored fill a reopened chat meters from does not.
+  const [stepGrowthBySession, setStepGrowthBySession] = useState<
+    Record<string, Record<string, number>>
+  >({});
   // Each chat's per-slot fill seen live, laid over that session's stored map; keyed by
   // session for the same reason as usage, and dropped with it when the chat reopens idle.
   const [liveSlotsBySession, setLiveSlotsBySession] = useState<
@@ -1218,6 +1233,21 @@ export function useFullBrain(
           ...(event.slot ? { slot: event.slot } : {}),
         };
         setUsageBySession((prev) => ({ ...prev, [turnSessionId]: fill }));
+        const run = turn.runId;
+        if (event.slot === "interactive") {
+          setStepGrowthBySession((prev) => {
+            if (!(turnSessionId in prev)) return prev;
+            const { [turnSessionId]: _spent, ...rest } = prev;
+            return rest;
+          });
+        } else if (event.slot && run) {
+          const grown = Math.max(fill.used - fill.base, 0);
+          setStepGrowthBySession((prev) => {
+            const runs = prev[turnSessionId] ?? {};
+            if (grown <= (runs[run] ?? 0)) return prev;
+            return { ...prev, [turnSessionId]: { ...runs, [run]: grown } };
+          });
+        }
         // Keep the seed window current with what the model actually ran against, so a
         // later fresh chat meters against the live figure rather than the probe's.
         setWindowHint(event.context_window);
@@ -1677,7 +1707,8 @@ export function useFullBrain(
     ...(active?.context_slots ?? {}),
     ...(activeId !== null ? liveSlotsBySession[activeId] : undefined),
   };
-  const headline = chatHeadline(usage, slots.interactive, restored) ?? freshSeed;
+  const grown = activeId !== null ? stepGrowth(stepGrowthBySession[activeId]) : 0;
+  const headline = chatHeadline(usage, slots.interactive, restored, grown) ?? freshSeed;
   const displayUsage: ContextUsage | null = headline ? { ...headline, slots } : null;
 
   // The active chat's model pick (or null for the default route); scoped to the open

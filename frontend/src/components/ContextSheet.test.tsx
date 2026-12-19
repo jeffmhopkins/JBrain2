@@ -632,7 +632,7 @@ describe("compaction card", () => {
   });
 
   it("reads the meter's figure for the chat's slot, so a plan step's growth shows in both", async () => {
-    // A plan step grew the chat from 226k to 230k (`chatHeadline`); its slot record is still 226k.
+    // Plan steps grew the chat from 226k to 230k (`chatHeadline`); its slot record is still 226k.
     render(
       <ContextSheet
         sessionId="c8"

@@ -1931,9 +1931,10 @@ local append with an amber "pending sync" chip until the outbox clears.
   are *In use* and *Free*, and one line says the engine keeps its own prompt cache in place of
   *Warm and ready*, the release queue and the idle timeout. The meter and the sheet read
   tokens in the same binary k for a power-of-two window (they said 112k and 109k for one
-  prompt), and while a plan step streams the meter is the chat's own fill plus what the step
-  has added past its first prompt, which is recorded with it and replayed next turn, so it
-  moves with the step instead of sitting still.
+  prompt), and while a plan runs the meter is the chat's own fill plus what each step has added
+  past its own first prompt, which is recorded with the step and replayed on the chat's next
+  turn, so it moves with the step instead of sitting still (this app session's count: a reload
+  reads the chat's own fill until its next turn).
 - **Per-conversation model pick** (long-press a conversation tab): long-pressing
   (or right-clicking) the **Research** or **Full Brain** tab opens a bottom sheet
   listing the on-box models **currently loaded**, plus an **Automatic** row that
