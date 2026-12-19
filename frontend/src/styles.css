@@ -11983,11 +11983,17 @@ button.small {
 .fb-shell .fb-thinking-trace {
   margin: calc(2px * var(--font-scale)) 0 calc(6px * var(--font-scale));
   padding: calc(9px * var(--font-scale)) calc(11px * var(--font-scale));
-  max-height: calc(200px * var(--font-scale));
+  /* Ten lines, as the mono trace showed before it took the answer's size. */
+  max-height: 10lh;
   overflow: auto;
   background: var(--violet-tint);
   border-radius: 10px;
-  font: calc(12.5px * var(--font-scale)) / 1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* The answer's own face and size, set apart only by grey and italic: the small mono read
+     as a log, not as the model talking (owner, 2026-12-19). */
+  font-family: inherit;
+  font-size: var(--fs-chat);
+  line-height: 1.45;
+  font-style: italic;
   color: var(--text-2);
   white-space: pre-wrap;
 }
@@ -12000,6 +12006,8 @@ button.small {
    the reasoning around it. */
 .fb-shell .fb-draft-tail {
   display: block;
+  /* A call's arguments are code, not thinking: they keep the mono register. */
+  font: normal calc(12.5px * var(--font-scale)) / 1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--text-3);
   overflow-wrap: anywhere;
   /* Four lines, scrolled to the newest, inside the trace's own scroll. */
@@ -12012,6 +12020,7 @@ button.small {
    url/query, on its own flowing line within the reasoning. */
 .fb-shell .fb-think-tool {
   display: flex;
+  font-style: normal;
   align-items: center;
   gap: calc(6px * var(--font-scale));
   margin: calc(4px * var(--font-scale)) 0;
