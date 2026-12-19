@@ -401,7 +401,7 @@ async def test_only_an_owner_chat_resolves_the_desktop() -> None:
     desktop = dt.JervDesktop(lambda: deps(), lambda c: _const(SID))
     guest = SessionContext(principal_id=OWNER, principal_kind="device")
     assert "Only the owner" in str(await desktop.resolve(guest))
-    nobody = SessionContext(principal_id=None, principal_kind="owner")
+    nobody = SessionContext(principal_id="", principal_kind="owner")
     assert "Only the owner" in str(await desktop.resolve(nobody))
 
 
