@@ -1425,6 +1425,31 @@ def test_gpu_reads_the_sharing_health_without_a_shell(
     assert client.get("/api/debug/gpu").status_code == 401
 
 
+def test_beside_gufo_window_opens_and_closes_without_a_shell(
+    debug_client: tuple[TestClient, str],
+) -> None:
+    from jbrain.image_gen.render import BesideGufoWindow
+
+    client, key = debug_client
+    app = cast(Any, client.app)
+    app.state.beside_gufo = None
+    resp = client.post("/api/debug/image/beside-gufo", json={"minutes": 5}, headers=_auth(key))
+    assert resp.status_code == 409  # ComfyUI off: nothing to open
+    app.state.beside_gufo = BesideGufoWindow()
+    assert client.post("/api/debug/image/beside-gufo", json={"minutes": 5}).status_code == 401
+    for bad in ({"minutes": 0}, {"minutes": 61}, {"minutes": 5, "x": 1}):
+        r = client.post("/api/debug/image/beside-gufo", json=bad, headers=_auth(key))
+        assert r.status_code == 422
+    resp = client.post("/api/debug/image/beside-gufo", json={"minutes": 5}, headers=_auth(key))
+    assert resp.status_code == 200
+    assert 290 < resp.json()["remaining_s"] <= 300
+    state = client.get("/api/debug/image/beside-gufo", headers=_auth(key)).json()
+    assert state["remaining_s"] > 0
+    assert client.delete("/api/debug/image/beside-gufo", headers=_auth(key)).status_code == 200
+    state = client.get("/api/debug/image/beside-gufo", headers=_auth(key)).json()
+    assert state == {"remaining_s": 0}
+
+
 def test_disk_passes_the_supervisor_breakdown_through(
     debug_client: tuple[TestClient, str],
 ) -> None:

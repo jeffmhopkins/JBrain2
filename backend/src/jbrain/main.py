@@ -268,6 +268,7 @@ from jbrain.image_gen.gateway import ComfyUiGatewayClient
 from jbrain.image_gen.gufo_music import GufoMusicGen, GufoMusicMemory, GufoMusicMemoryError
 from jbrain.image_gen.llm_lend import lent_here
 from jbrain.image_gen.render import (
+    BesideGufoWindow,
     ImageRenderService,
     gufo_ledger_room,
     gufo_render_pause,
@@ -1396,6 +1397,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # "API" any feature can call (owner, 2026-12-13). It owns the co-load budget
             # (render beside the resident LLM or refuse, never evict it), the blob put, and
             # the RLS-scoped row insert.
+            # Opened only by `POST /debug/image/beside-gufo`, for a watched test render.
+            app.state.beside_gufo = BesideGufoWindow()
             app.state.image_render = ImageRenderService(
                 app.state.image_gen,
                 app.state.blob_store,
@@ -1418,6 +1421,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app.state.active_engine,
                     lambda: getattr(app.state, "reservation_ledger", None),
                     lent_here,
+                    app.state.beside_gufo,
                 ),
                 gufo_music=gufo_music,
                 gufo_memory=gufo_memory,
@@ -1426,6 +1430,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.image_gen = None
             app.state.comfyui_gateway = None
             app.state.image_render = None
+            app.state.beside_gufo = None
             app.state.lyric_checker = None
         # analyze_image needs the vision router and the attachment store, NOT ComfyUI, so
         # it is wired unconditionally (generate/edit join it below on the ComfyUI gate):
