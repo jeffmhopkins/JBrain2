@@ -77,6 +77,7 @@ from jbrain.coder import supervisor as coder_sup
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.evals import tool_selection
 from jbrain.host_settings import check_host_settings
+from jbrain.image_gen.render import BesideGufoWindow
 from jbrain.ingest.imageprep import downscale_for_vision
 from jbrain.ingest.ocr import (
     DESCRIPTION_MAX_TOKENS,
@@ -330,6 +331,9 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # A track rendered unstored, reporting its memory and real-time factor
             # (`POST /image/music-probe`, and `/music-probe/start` in the background).
             "image.music_probe",
+            # A self-closing window in which renders run beside a loaded Gufo, for a watched
+            # test of the GPU queue-eviction fixes (`/image/beside-gufo`).
+            "image.beside_gufo",
         ],
     )
 
@@ -4649,6 +4653,46 @@ async def gpu(request: Request, _p: DebugDep) -> dict[str, object]:
         if c.key == "kernel" or c.key.startswith("gpu.") or c.key == "ttm.pages_limit"
     ]
     return {"settings": rows, **gpu_sharing()}
+
+
+class BesideGufoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    minutes: int = Field(ge=1, le=BesideGufoWindow.MAX_MINUTES)
+
+
+def _beside_gufo(request: Request) -> BesideGufoWindow:
+    window = getattr(request.app.state, "beside_gufo", None)
+    if window is None:
+        raise HTTPException(status_code=409, detail="ComfyUI is not enabled on this box")
+    return cast(BesideGufoWindow, window)
+
+
+@router.get("/image/beside-gufo")
+async def beside_gufo_state(request: Request, _p: DebugDep) -> dict[str, object]:
+    """Whether renders may run beside a loaded Gufo right now, and for how many more seconds."""
+    request.state.debug_detail = "beside gufo state"
+    return {"remaining_s": round(_beside_gufo(request).remaining_s())}
+
+
+@router.post("/image/beside-gufo")
+async def beside_gufo_open(body: BesideGufoIn, request: Request, _p: DebugDep) -> dict[str, object]:
+    """Let renders run beside a loaded Gufo for `minutes` (at most an hour), for a watched test
+    of whether a kernel with the eviction fixes ends the hang (STRIX_HALO_SETUP.md). It closes
+    on its own and on an api restart; read `GET /gpu` before and after the render."""
+    window = _beside_gufo(request)
+    window.open(body.minutes)
+    request.state.debug_detail = f"beside gufo open {body.minutes}m"
+    log.warning("debug.beside_gufo_open", minutes=body.minutes)
+    return {"remaining_s": round(window.remaining_s())}
+
+
+@router.delete("/image/beside-gufo")
+async def beside_gufo_close(request: Request, _p: DebugDep) -> dict[str, object]:
+    """Close the window now: renders on Gufo are refused again unless lent the model."""
+    _beside_gufo(request).close()
+    request.state.debug_detail = "beside gufo close"
+    return {"remaining_s": 0}
 
 
 # A cold `/disk` runs `docker system df` (which walks every volume) and a `du` of the

@@ -50,6 +50,8 @@
 #   scripts/debug-connect.sh growbot-latency --minutes 120   # where a creature turn's time went
 #   scripts/debug-connect.sh growbot-brainlog --hours 3   # the brain log zip, saved here
 #   scripts/debug-connect.sh host                      # host RAM + per-container + per-process RSS
+#   scripts/debug-connect.sh gpu                       # GPU-sharing health: kernel/MES rows, KFD evictions
+#   scripts/debug-connect.sh beside-gufo [N|off]       # let renders run beside a loaded Gufo for N minutes
 #   scripts/debug-connect.sh disk [--refresh]          # where the disk went: fs, docker df, project dirs
 #     (Images/containers/volumes/build cache with reclaimable bytes, and du of PROJECT_DIR one
 #      level deeper under local-models, comfyui-models, whisper-models, backups. Cached ~60 s
@@ -733,7 +735,14 @@ except Exception: print("")')
 
   host) _call GET /api/debug/host | _pp ;;
 
-  gpu) _call GET /api/debug/gpu | _pp ;;   # kernel/MES/BIOS-split checks, KFD evictions per process, free 2 MiB blocks   # host memory/swap/disk/load + per-container + per-process RSS
+  gpu) _call GET /api/debug/gpu | _pp ;;   # kernel/MES/BIOS-split checks, KFD evictions per process, free 2 MiB blocks
+
+  beside-gufo) # [minutes|off] — let renders run beside a loaded Gufo for a watched test
+    case "${1:-}" in
+      "") _call GET /api/debug/image/beside-gufo | _pp ;;
+      off) _call DELETE /api/debug/image/beside-gufo | _pp ;;
+      *) _call POST /api/debug/image/beside-gufo "{\"minutes\": $1}" | _pp ;;
+    esac ;;
 
   disk) # [--refresh] — disk usage breakdown: filesystems, docker df, PROJECT_DIR sizes
     q=""; [ "${1:-}" = "--refresh" ] && q="?refresh=1"
@@ -889,7 +898,7 @@ print(json.dumps({"args": shlex.split(os.environ["ARGS"])}))')"
   # LLM → On-box models). A speculative model is clamped to one slot in the config generator
   # regardless, so a stale override there cannot break it.
 
-  metrics | gpu) _call GET /api/debug/host/metrics | _pp ;;  # host telemetry: GPU busy %, power, load
+  metrics) _call GET /api/debug/host/metrics | _pp ;;  # host telemetry: GPU busy %, power, load
 
   llm) _call GET /api/debug/llm | _pp ;;
 

@@ -57,7 +57,7 @@ from jbrain.image_gen.render import (
     RenderValidationError,
 )
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
-from jbrain.music import abc_reshape, edit_plan, loop_store, lyric_fit, splice
+from jbrain.music import abc_reshape, edit_plan, loop_store, lyric_fit, splice, stems
 from jbrain.music import loop as looper
 from jbrain.music.lyric_checker import LyricChecker
 from jbrain.music.title import clean_title
@@ -99,10 +99,14 @@ def build_music_make_handlers(
     maker: async_sessionmaker[AsyncSession],
     *,
     lyric_checker: LyricChecker | None = None,
+    stems_client: stems.StemsClient | None = None,
 ) -> dict[str, ToolHandler]:
     """Wire the handlers to the shared render core (main.py builds these only when the ComfyUI
     gate built `render`, so a box without on-box generation drops these tools). `track_lyrics`
-    is wired only with a lyric checker, which needs the box's whisper."""
+    is wired only with a lyric checker, which needs the box's whisper; `edit_music`'s `remove`
+    only with the stems sidecar."""
+    yue2 = catalog.get(YUE2_MODEL)
+    yue2_offered = yue2 is not None and not yue2.probe_only
 
     async def _find(ctx: ToolContext, music_id: str) -> GeneratedMusic | None:
         if not re.fullmatch(r"[0-9a-fA-F-]{8,36}", music_id):
@@ -126,16 +130,76 @@ def build_music_make_handlers(
             return (
                 f"No track {music_id}. Use a music_id a generate_music or edit_music result gave."
             )
+        if arguments.get("remove") or arguments.get("keep"):
+            return await _remix(arguments, source, ctx)
+        if not yue2_offered:
+            return (
+                "Only `remove` and `keep` work on this box yet: YuE2 isn't offered, so a song"
+                " can't be rendered again from its score."
+            )
         if not source.score_abc:
             return (
-                "That track has no score, so edit_music can't change it: only a YuE2 song is"
-                " written from one. Make a new one with generate_music instead."
+                "That track has no score, so only `remove` and `keep` can change it: only a YuE2"
+                " song is written from one. For any other change make a new one with"
+                " generate_music."
             )
         try:
             kw = _edit(arguments, source)
         except _Invalid as exc:
             return str(exc)
         return await _render_and_show(kw, ctx)
+
+    async def _remix(arguments: dict, source: GeneratedMusic, ctx: ToolContext) -> str:
+        """The exact take without (or with only) the named stems (YUE2_MUSIC_PLAN §6b)."""
+        mixed_with = [k for k in _RENDER_FIELDS if arguments.get(k) not in (None, "")]
+        if mixed_with:
+            return (
+                "`remove` and `keep` change the mix of the take as it is, so they go in a call"
+                f" of their own, without {', '.join(f'`{k}`' for k in mixed_with)}."
+            )
+        if stems_client is None or not stems_client.configured:
+            return "Stems aren't set up on this box, so instruments can't be taken out of a take."
+        try:
+            gains = stems.check_gains(
+                stems.gains_for(
+                    remove=_stem_names(arguments, "remove"), keep=_stem_names(arguments, "keep")
+                )
+            )
+        except stems.StemsError as exc:
+            return str(exc)
+        emit = ctx.emit_progress
+
+        def on_split(done: float) -> None:
+            if emit is not None:
+                pct = round(done * 100)
+                emit(pct, 100, None, f"Splitting the song into stems, {pct}% done")
+
+        if emit is not None and not source.stems:
+            emit(0, 100, None, "Splitting the song into stems")
+        try:
+            split = await stems.split_track(
+                source,
+                ctx=ctx.session,
+                client=stems_client,
+                blob_store=blob_store,
+                repo=repo,
+                maker=maker,
+                on_split=on_split,
+            )
+            if emit is not None:
+                emit(0, 0, None, "Mixing the stems")
+            row = await stems.store_mix(
+                split,
+                gains,
+                ctx=ctx.session,
+                blob_store=blob_store,
+                repo=repo,
+                maker=maker,
+                in_library=False,
+            )
+        except stems.StemsError as exc:
+            return str(exc)
+        return _shown_mix(row, stems.mix_label(gains))
 
     async def track_score_tool(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
         music_id = str(arguments.get("music_id") or "").strip()
@@ -305,12 +369,13 @@ def build_music_make_handlers(
         "generate_music": generate_music_tool,
         "make_loop": make_loop_tool,
     }
-    # Only once YuE2 is offered (Y1 lifts `probe_only`): every edit is a YuE2 render, and jerv
-    # is never handed a tool that can only refuse.
-    yue2 = catalog.get(YUE2_MODEL)
-    if yue2 is not None and not yue2.probe_only:
+    # A score edit only once YuE2 is offered (Y1 lifts `probe_only`), so jerv is never handed a
+    # tool that can only refuse; `remove` works on any track wherever the stems sidecar is.
+    if yue2_offered:
         handlers["edit_music"] = edit_music_tool
         handlers["track_score"] = track_score_tool
+    elif stems_client is not None and stems_client.configured:
+        handlers["edit_music"] = edit_music_tool
     if lyric_checker is not None:
         handlers["track_lyrics"] = track_lyrics_tool
     return handlers
@@ -318,6 +383,8 @@ def build_music_make_handlers(
 
 # A tool call holds the turn; past this the model is told to ask again.
 _LYRICS_WAIT_S = 90.0
+# The arguments that make a new take, which a stems mix of the take as it is can't carry.
+_RENDER_FIELDS = ("style", "score", "lyrics", "section", "start", "end", "key", "tempo", "longer")
 # Skipped lines named in generate_music's result; the rest are counted.
 _VERDICT_LINES = 6
 # An 8 min song is a couple of thousand words; more than this is a transcript gone wild.
@@ -937,6 +1004,26 @@ def _shown_loop(row: GeneratedMusic, score: looper.SeamScore, start_s: float) ->
         view=music_view(row),
         result_brief=f"{row.loop_bars} bars · {'clean' if score.ok else 'check the join'}",
     )
+
+
+def _stem_names(arguments: dict, name: str) -> list[str] | None:
+    """A list argument the model may also send as one comma-separated string."""
+    raw = arguments.get(name)
+    if raw in (None, "", []):
+        return None
+    items = raw.split(",") if isinstance(raw, str) else raw if isinstance(raw, list) else [raw]
+    return [str(item).strip() for item in items if str(item).strip()]
+
+
+def _shown_mix(row: GeneratedMusic, label: str) -> ToolOutput:
+    summary = (
+        f"Mix made and shown (music_id {row.id}, {label}, from the exact take of track"
+        f" {row.source_id}: every other note is as it was played). The owner can play it,"
+        " download it and add it to the Music library from the card; the original stays."
+        " Stems are pulled apart by a model, so a faint trace of what was taken out can"
+        " remain in loud passages. Do not paste a link."
+    )
+    return ToolOutput(summary, view=music_view(row), result_brief=label)
 
 
 def _seam_words(score: looper.SeamScore) -> str:

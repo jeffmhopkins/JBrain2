@@ -10667,6 +10667,12 @@ button.small {
 .fb-shell .fb-chat > *:first-child {
   margin-top: auto;
 }
+/* Nothing in the scroller may shrink to fit it: the column scrolls instead. A flex item
+   with `overflow: hidden` (the question block, for one) has a min-height of 0, so a long
+   thread squeezed it to its 2px border and the owner saw a line where his question was. */
+.fb-shell .fb-chat > * {
+  flex-shrink: 0;
+}
 .fb-shell .bubble {
   max-width: 80%;
   padding: calc(11px * var(--font-scale)) calc(14px * var(--font-scale));
@@ -11977,13 +11983,28 @@ button.small {
 .fb-shell .fb-thinking-trace {
   margin: calc(2px * var(--font-scale)) 0 calc(6px * var(--font-scale));
   padding: calc(9px * var(--font-scale)) calc(11px * var(--font-scale));
-  max-height: calc(200px * var(--font-scale));
+  /* Ten lines plus the padding (border-box), as the mono trace showed before it took the
+     answer's size. */
+  max-height: calc(10lh + 18px * var(--font-scale));
   overflow: auto;
   background: var(--violet-tint);
   border-radius: 10px;
-  font: calc(12.5px * var(--font-scale)) / 1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* The answer's own face and size, set apart only by grey and italic: the small mono read
+     as a log, not as the model talking (owner, 2026-12-19). */
+  font-family: inherit;
+  font-size: var(--fs-chat);
+  line-height: 1.45;
+  font-style: italic;
   color: var(--text-2);
   white-space: pre-wrap;
+}
+/* Streaming text keeps one line of runway under it, so a box following it by the pixel
+   (footFollow.ts) always has its newest line in view. */
+[data-stream-live]::after,
+[data-stream-runway]::after {
+  content: "";
+  display: block;
+  height: 1lh;
 }
 /* The reasoning and its tool marks, as one fade surface apart from the draft below them. */
 .fb-shell .fb-trace-flow {
@@ -11994,6 +12015,8 @@ button.small {
    the reasoning around it. */
 .fb-shell .fb-draft-tail {
   display: block;
+  /* A call's arguments are code, not thinking: they keep the mono register. */
+  font: normal calc(12.5px * var(--font-scale)) / 1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--text-3);
   overflow-wrap: anywhere;
   /* Four lines, scrolled to the newest, inside the trace's own scroll. */
@@ -12006,6 +12029,7 @@ button.small {
    url/query, on its own flowing line within the reasoning. */
 .fb-shell .fb-think-tool {
   display: flex;
+  font-style: normal;
   align-items: center;
   gap: calc(6px * var(--font-scale));
   margin: calc(4px * var(--font-scale)) 0;
@@ -12041,7 +12065,7 @@ button.small {
   gap: calc(2px * var(--font-scale));
   padding-top: calc(4px * var(--font-scale));
   /* Capped and scrolling like the thinking trace: a 15-call turn stays a pane, not a wall.
-     Taller than the trace's 200px because an expanded step needs room to read. */
+     Its own cap, apart from the trace's ten lines, because an expanded step needs room to read. */
   max-height: calc(320px * var(--font-scale));
   overflow-y: auto;
 }
@@ -41149,4 +41173,143 @@ button.lyc-pill {
     font: 600 18pt / 1.2 serif;
     margin: 0 0 12pt;
   }
+}
+/* The song page's Stems tab (YUE2_MUSIC_PLAN §6b, mock A of docs/mocks/yue2-stems/). */
+.mustemsplit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  margin: 0 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.mustemsplit .munote {
+  margin: 0;
+}
+.mustembar {
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--border);
+  accent-color: var(--mu);
+  overflow: hidden;
+}
+.mustembar::-webkit-progress-bar {
+  background: var(--border);
+}
+.mustembar::-webkit-progress-value {
+  background: var(--mu);
+}
+.mustembar::-moz-progress-bar {
+  background: var(--mu);
+}
+.mustempresets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.mustempresets button {
+  padding: 7px 0;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+}
+.mustempresets button.on {
+  border-color: var(--mu);
+  background: var(--mu-tint);
+  color: var(--text);
+  font-weight: 600;
+}
+.mustempresets button:disabled:not(.on) {
+  opacity: 0.6;
+}
+.mustemrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--border);
+}
+.mustemdot {
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  flex: none;
+}
+.mustem-vocals {
+  background: var(--green);
+}
+.mustem-drums {
+  background: var(--amber);
+}
+.mustem-bass {
+  background: var(--steel);
+}
+.mustem-other {
+  background: var(--text-3);
+}
+.mustemname {
+  width: 52px;
+  flex: none;
+  font-size: 13.5px;
+}
+.mustemrow.off .mustemname {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.mustemmute,
+.mustemsolo {
+  width: 32px;
+  height: 30px;
+  flex: none;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+.mustemmute.on {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--bg);
+}
+.mustemsolo.on {
+  background: var(--steel);
+  border-color: var(--steel);
+  color: var(--bg);
+}
+.mustemlevel {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--mu);
+}
+.mustempct {
+  width: 36px;
+  flex: none;
+  text-align: right;
+  font-size: 12px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.mustemacts {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+.mustemacts .mubtn small {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.8;
 }

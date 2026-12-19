@@ -11,7 +11,7 @@
 
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
-export const FADE_MS = 240;
+export const FADE_MS = 400;
 // A burst delivered at once (a 50 ms or 250 ms slice) ripples across its words over at most this
 // long, so slices stop reading as blocks. It is the only delay the fade ever adds.
 export const SPREAD_MS = 80;

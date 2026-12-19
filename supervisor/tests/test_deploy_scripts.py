@@ -4239,6 +4239,12 @@ _REPO_FILES = [
     "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",
     "mmproj-BF16.gguf",
     "engram/Qwen4-35B-A3B-engram-Q8_0.gguf_file",
+    *(
+        f"UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-0000{n}-of-00004.gguf"
+        for n in "1234"
+    ),
+    "MTP/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf",
+    "engram/Qwen3.8-Flash-Next-engram-Q8_0.gguf_file",
 ]
 
 
@@ -4295,6 +4301,7 @@ _BASE = {
 }
 _LINKED = {
     "id": "q8e-gufo",
+    "engine": "gufo",
     "hf_repo": "unsloth/Qwen4",
     "gguf_include": "*UD-Q4_K_XL*-00002-of-00002.gguf",
     "ple_include": "",
@@ -4330,6 +4337,55 @@ def test_a_linked_install_holds_its_own_shard_a_relative_link_and_a_tucked_proje
         c[i + 1] for c in own_calls for i, x in enumerate(c) if x == "--include"
     ]
     assert sorted(includes) == sorted([_LINKED["gguf_include"], "mmproj-BF16.gguf"])
+
+
+_FN_GUFO = {
+    "id": "fn-gufo",
+    "engine": "gufo",
+    "hf_repo": "unsloth/Flash-Next",
+    "gguf_include": "*Flash-Next-UD-Q4_K_XL*.gguf",
+    "mtp_include": "MTP/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf",
+    "mmproj_include": "mmproj-BF16.gguf",
+    "weights_from": "",
+}
+_FN_Q8E = {
+    **_FN_GUFO,
+    "id": "fn-q8e-gufo",
+    "ngram_table_include": "*Flash-Next-engram-Q8_0.gguf_file",
+    "weights_from": "fn-gufo",
+}
+
+
+def test_a_standalone_gufo_entry_gets_its_mtp_head_and_a_tucked_projector(
+    tmp_path: Path,
+) -> None:
+    proc, _ = _run_downloader(tmp_path, [_FN_GUFO])
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    own = tmp_path / "models" / "fn-gufo"
+    shards = sorted(p.name for p in (own / "UD-Q4_K_XL").iterdir())
+    assert len(shards) == 4
+    assert (own / "MTP" / "mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf").is_file()
+    assert (own / "mmproj" / "mmproj-BF16.gguf").is_file()
+    assert not (own / "mmproj-BF16.gguf").exists()
+    assert not (own / "engram").exists()
+
+
+def test_an_overlay_downloads_only_its_table_and_links_nothing(tmp_path: Path) -> None:
+    # Listed first: its base still downloads before it.
+    proc, calls = _run_downloader(tmp_path, [_FN_Q8E, _FN_GUFO])
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    own = tmp_path / "models" / "fn-q8e-gufo"
+    files = sorted(
+        str(p.relative_to(own)) for p in own.rglob("*") if p.is_file() or p.is_symlink()
+    )
+    assert files == ["engram/Qwen3.8-Flash-Next-engram-Q8_0.gguf_file"]
+    own_calls = [
+        c for c in calls if c[c.index("--local-dir") + 1].endswith("/fn-q8e-gufo")
+    ]
+    includes = [
+        c[i + 1] for c in own_calls for i, x in enumerate(c) if x == "--include"
+    ]
+    assert includes == ["*Flash-Next-engram-Q8_0.gguf_file"]
 
 
 def test_a_second_run_leaves_the_link_alone(tmp_path: Path) -> None:

@@ -1,6 +1,6 @@
 # YuE2 on Gufo: a third, switchable music model beside ACE-Step
 
-> **Status:** In progress · **Last verified:** 2026-12-18 · **Waves:** Y0✅ Y1◻️ Y2🟡 Y3🟡 Y4◻️ Y5◻️ Y6🟡
+> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** Y0✅ Y1◻️ Y2🟡 Y3🟡 Y4◻️ Y5🟡 Y6🟡
 
 **Built (Y0, done):** the catalog entry (`yue2-3b`, opt-in and probe-only, a
 `gufo` backend with no workflow, pinned revisions) and the weight sync's nested folders, revision
@@ -119,7 +119,7 @@ interrupt calls go to a different place.
 | Moment | ComfyUI models today | YuE2 under this plan |
 |---|---|---|
 | A render is asked for | `_budgeted` takes the lock. A different warm model is freed first (`_release`, then `_await_freed`) | Same. A warm ACE or klein model is freed through ComfyUI's `/free` before a YuE2 render, and a warm YuE2 is unloaded through llama-swap before an ACE or klein render. `_warm` now records which backend holds it |
-| Admission | `_admit`: free memory above the floor must cover `coload_gb + coload_gb_per_min × minutes`, or `max(coload − weights, 6 GB)` when warm. On the Gufo LLM engine, the ledger term and the render pause also apply | Same code, YuE2's own catalog figures (§4). With no length asked for, it is sized for the full 360 s. The Gufo-engine pause (`gufo_render_pause`) applies unchanged, since a YuE2 process is another ROCm process beside Gufo |
+| Admission | `_admit`: free memory above the floor must cover `coload_gb + coload_gb_per_min × minutes`, or `max(coload − weights, 6 GB)` when warm. On the Gufo LLM engine, the ledger term and the render pause also apply | Same code, YuE2's own catalog figures (§4). With no length asked for, it is sized for the full 360 s. The Gufo-engine pause (`gufo_render_pause`, on a kernel without the eviction fixes) applies unchanged, since a YuE2 process is another ROCm process beside Gufo |
 | Load | ComfyUI loads on the first node that needs the weights | llama-swap starts `gufo serve audio-generation` on the first `/upstream/yue2-3b/…` request and waits for its health check. The watchdog drops the load's page-cache copy every second, as it does now |
 | During | `_watch` samples free memory and interrupts at the floor | Same watchdog. For YuE2 the interrupt **is the unload**: one job runs per process, so killing the process stops it whether it is loading or rendering, frees its memory at once, and needs no job id in the core and no `DELETE` passthrough |
 | After success | Warm for keep-warm (Settings, default 5 min, "never" keeps it), then `_release` | Same timer and setting. `_release` calls llama-swap's unload for `yue2-3b`, so the process exits and returns its memory and GPU queues |
@@ -175,8 +175,9 @@ Pooled engine before anything is offered:
   `comfyui` container through the supervisor's `/stop`, and starts it again on release. That
   costs a ComfyUI restart (about 10 s) the next time an image or ACE render follows a YuE2 one.
   It's built only if Y1 needs it.
-- On the Gufo LLM engine, `gufo_render_pause` already refuses every render that isn't lent the
-  language model. YuE2 inherits that unchanged, and a lift of the pause covers it too.
+- On the Gufo LLM engine, on a kernel without the GPU eviction fixes, `gufo_render_pause` refuses
+  every render that isn't lent the language model. YuE2 inherits that unchanged; on a fixed kernel
+  (the box's 7.3.9) nothing is paused, YuE2 included.
 
 ## 5. Switching
 
@@ -252,6 +253,71 @@ The planned ABC score is YuE2's one capability ACE has nothing like, and the rea
   owner can look at the song's shape and change it before spending a render (owner's pick,
   2026-12-18: a standard step on Create, through `POST /api/music/sketches`, a job like a
   render's; jerv's `generate_music` gains `sketch` and `score` with its YuE2 description at Y1).
+
+## 6b. Stems and a mixer (Y5)
+
+Planned and built 2026-12-18. The Stems tab is built on mock A of `docs/mocks/yue2-stems/`, the
+recommended one, while the owner picks.
+"Remove the drums" from Y3 renders a new take. Y5 keeps the take: the finished audio is split once
+into four stems and mixed back without, or under, the ones the owner turns down.
+
+- **The model: Demucs `htdemucs`** (Hybrid Transformer Demucs v4, four stems: drums, bass, vocals,
+  other), from `adefossez/demucs` 4.1, which now hosts its weights on Hugging Face. The code is
+  MIT. The weights were trained on MUSDB18-HQ plus Meta's own data, and the author gives them no
+  licence beyond "research"; this is one owner's private box, with nothing published, so that
+  fits, and it is noted here so a future share of stems knows. BS-RoFormer separates vocals a
+  little better, but its checkpoints come from the UVR community with mixed licences, and the
+  2026 comparisons put htdemucs within about 1 dB on everything but bass. `htdemucs_ft` (four
+  fine-tuned models, about 4x the time) is a later option, not the default.
+- **Where it runs: the CPU, in a new stock sidecar `stems`**, the pattern `rapidocr` set
+  (`deploy/Dockerfile.stems`, CPU PyTorch, the weights baked in at build so Ops → Update brings
+  it up with no Settings download). The GPU path would put a second ROCm process beside the
+  render models, the pairing §4 calls the real risk, and would hold the render lock that songs
+  and images share. On the CPU it never touches the language model's memory or the render core's
+  admission, and needs neither. **Memory** (estimate, measured on the box when it lands):
+  htdemucs splits in 7.8 s segments, so its peak does not grow with the song; about 1.5-2.5 GB
+  resident while it runs, under a 4 GB `mem_limit`. It lazy-loads and unloads after an idle
+  timeout, as `rapidocr` does. **Time** (estimate): Demucs's own figure is about 1.5x the track
+  on an older CPU; on the box's 16 Zen 5 cores, capped at 8 threads so the language model's
+  host work keeps its share, *about a minute or two for a 3 min song*. The split is a job like
+  a render's (`music/jobs.py`), so the page can be left. The sidecar sits on an `internal: true`
+  network shared only with `api`, since it is handed the owner's audio. **Measured** in a 4-core
+  container: a 3 min stereo song split in 82 s with a 2.0 GB peak; on the box's 8 threads it
+  should take well under a minute. Y1 records the box's own figure. The api sends its own decode
+  of the track as a 24-bit FLAC, and the sidecar answers with four FLACs at the same rate and
+  length.
+- **Stored stems:** a `stems` jsonb column on `generated_music` (migration 0327, joining the
+  column-level UPDATE grant like the lyric check, under the table's owner-only RLS, with its
+  integration test). It maps each stem to two blobs: a 24-bit FLAC that a mix subtracts, and an
+  MP3 that the tab plays. A song is split once, and its stems are read back after that.
+- **The mix:** `music/stems.py` mixes the original take and its stems, numpy work off the event
+  loop: `out = original − Σ (1 − gain_i) × stem_i`. With every gain at 1 that is the original,
+  sample for sample, and dropping the drums subtracts only the drums, so whatever the four stems
+  missed stays in. Vocals only and karaoke are presets (vocals alone; vocals at 0). Gains run
+  0-150% in the API, and 0-100% on the tab. The result is a new `generated_music` row with `source_id` set to the original, as a
+  loop is, titled "<title> (no drums)" or "(karaoke)", with the same model, seed, BPM, key, metre
+  and score, so Y6's Versions tab lists it like any other version.
+- **The page:** the Stems tab (`StemsTab.tsx`, on every track but a loop) offers Split the first
+  time, then plays the mix live while the song plays. The four stem MP3s play on their own audio
+  elements, each through a Web Audio gain (iOS ignores an element's own volume), kept within
+  80 ms of the main player, which is muted while the mix differs from the take. The first touch
+  of the mixer wires the gains and starts each stem once, since iOS starts audio only from a tap. Decoding the stems into Web Audio buffers would cost about 250 MB on a phone for a
+  3 min song. A preview can drift a few milliseconds and still sound right as a sum of stems;
+  the subtraction Save does on the box can't, which is why it is done there. Nothing is rendered
+  until Save. The ask bar's stems plan switches to the tab, splits the song if it has no stems,
+  and saves the mix.
+- **jerv and the ask bar:** `edit_music` gains `remove: [drums | bass | vocals | other]`, and
+  `keep: [...]` for "just the vocals". It works on ACE-Step and YuE2 tracks alike, splits first
+  if the track has no stems, and is refused with `score`, `style`, `lyrics` or a window in the
+  same call (a mix keeps the take; the others make a new one). `edit_music` is offered wherever
+  the stems sidecar is, before YuE2 is: there it takes only `remove` and `keep`, and says so,
+  until Y1 lifts `probe_only`. `edit.prompt`, `EditPlan`,
+  `EditPlanOut` and `MusicEditPlan` learn `remove` and `keep`, so "remove the drums" on the ask
+  bar now plans the stems mix instead of a new take with "no drums" in the style, unless the
+  owner asks for a new take.
+- **Not here:** per-section mixes (drums out of the chorus only), more than four stems
+  (`htdemucs_6s`'s guitar and piano are weak by its own author's account), and stems as an
+  export (Y6's export can add them).
 
 ## 7. Seams in this repo
 
@@ -337,7 +403,7 @@ picked clear of the intro and the ending, as for ACE. If the beat doesn't hold, 
 dropped, and Y5 follows Y3.
 **Exit:** a YuE2 loop plays seamlessly at the repeat on the box.
 
-### Y5 — stems: take one instrument out of the exact take, and a mixer ◻️
+### Y5 — stems: take one instrument out of the exact take, and a mixer 🟡
 
 Added 2026-12-18 at the owner's pick ("Both: prompt edit and stems"). A re-render from the score
 with "no drums" in the style (Y3) is a new take; to keep the take the owner liked, the finished
@@ -350,6 +416,9 @@ argument (`edit_music`'s `remove`, never a tool of its own) and the song page's 
 mute and level, a vocals-only and a karaoke version (the owner's pick of all eight, 2026-12-18).
 **Exit:** "remove the drums" on a stored track gives a new track with the rest of that same
 take, from the PWA and from chat.
+**Built** (2026-12-18, §6b): the `stems` sidecar, migration 0327, the split, stem and mix routes,
+`edit_music`'s `remove` and `keep`, the ask bar's stems plan, and the Stems tab on mock A. The
+exit waits on Ops → Update building the sidecar on the box, and on the owner's pick of the tab.
 
 ### Y6 — the song's versions and reshaping 🟡
 
@@ -372,7 +441,7 @@ owner's RLS-scoped session (a recursive CTE in `GeneratedMusicRepo.family`, test
 `test_generated_music_pg.py`). Every take of a stored song now links: the score edits and
 part-redos as before, *New seed* on the song page, and ACE-Step re-renders (the render core used
 to drop their `source_id`). A part-redo keeps its window (`window_start_s`, `window_end_s`,
-insert-only, migration 0327) so the list can say *Part redone · 0:42–1:10*. The song page's
+insert-only, migration 0328) so the list can say *Part redone · 0:42–1:10*. The song page's
 **Versions** tab lists them with an A/B switch that keeps the playhead and *Keep* (star and add
 to Songs); **More** exports MIDI and ABC, a print view of the notation (Save as PDF), and MP3 or
 WAV, all on the device. With key, tempo and longer above, all of Y6 is built; it stays 🟡

@@ -1286,6 +1286,16 @@ def test_tool_round_text_is_analysis_only_for_a_harmony_reasoner() -> None:
     assert local_catalog.tool_round_text_is_analysis("not-in-the-catalog")
 
 
+def test_tool_round_text_is_narration_for_every_qwen_entry_on_gufo() -> None:
+    """Gufo takes no `--reasoning-format` but splits Qwen's thinking itself; keying on the
+    llama.cpp flag alone moved Gufo Qwen's narration into the trace mid-turn."""
+    gufo = [m for m in local_catalog.CATALOG if m.engine == engine.GUFO]
+    assert gufo
+    for m in gufo:
+        assert not m.reasoning_format
+        assert not local_catalog.tool_round_text_is_analysis(m.served_model), m.id
+
+
 def _gufo_install_client(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, free_gb: float, installed: list[str]
 ) -> Any:

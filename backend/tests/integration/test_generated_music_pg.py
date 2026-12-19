@@ -230,7 +230,7 @@ async def test_a_songs_versions_are_walked_both_ways_under_rls(
     maker: async_sessionmaker,
 ) -> None:
     """YUE2_MUSIC_PLAN Y6: the Versions tab's lineage. From any version the walk finds the
-    oldest and everything made from it, part-redo windows kept insert-only (migration 0327),
+    oldest and everything made from it, part-redo windows kept insert-only (migration 0328),
     an unrelated song left out, and a non-owner reaches none of it."""
     owner = await _owner_ctx(maker)
     repo = GeneratedMusicRepo()
@@ -270,6 +270,24 @@ async def test_a_songs_versions_are_walked_both_ways_under_rls(
                 ),
                 {"id": str(part.id)},
             )
+
+
+async def test_a_track_s_stems_are_stored_by_its_owner_alone(maker: async_sessionmaker) -> None:
+    """Migration 0327: `stems` joins the column-level UPDATE grant, and a non-owner can neither
+    read a track's stems nor set them."""
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    stems = {s: {"flac": "a" * 64, "mp3": "b" * 64} for s in ("vocals", "drums", "bass", "other")}
+    async with scoped_session(maker, owner) as session:
+        music_id = str((await repo.insert(session, **_row())).id)
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.set_stems(session, music_id, stems) is None
+    async with scoped_session(maker, owner) as session:
+        assert (await repo.get(session, music_id)).stems is None  # type: ignore[union-attr]
+        split = await repo.set_stems(session, music_id, stems)
+    assert split is not None and split.stems == stems
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.get(session, music_id) is None
 
 
 async def test_only_the_library_columns_take_an_update(maker: async_sessionmaker) -> None:
@@ -455,8 +473,9 @@ def test_generate_list_serve_and_delete(
         "sourceId",
         "windowStartS",
         "windowEndS",
+        "stems",
     }
-    assert (track["finish"], track["hasScore"]) == (None, False)
+    assert (track["finish"], track["hasScore"], track["stems"]) == (None, False, False)
     assert (track["title"], track["starred"], track["tags"], track["inLibrary"]) == (
         "",
         False,

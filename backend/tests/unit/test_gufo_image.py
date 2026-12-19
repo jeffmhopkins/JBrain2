@@ -35,14 +35,34 @@ def test_the_patches_name_a_full_commit() -> None:
 
 def test_patches_are_numbered_and_carry_their_plan_names() -> None:
     names = sorted(p.name for p in _PATCHES.glob("*.patch"))
-    assert names[:5] == [
+    assert names[:6] == [
         "0001-shared-state-cap.patch",
         "0002-pooled-keys-and-vision-reservation.patch",
         "0003-ngram-table.patch",
         "0004-kv-q8.patch",
         "0005-kv-q8-fit-mix.patch",
+        "0006-flash-next-options.patch",
     ]
     assert all(re.fullmatch(r"\d{4}-[a-z0-9-]+\.patch", n) for n in names), names
+
+
+def test_the_image_builds_both_served_extensions() -> None:
+    """Flash-Next's Gufo entries (G7) need its extension in the binary, and the package's install
+    check must fail a build that dropped either one."""
+    assert _arg("GUFO_EXTENSIONS").strip('"').split(";") == ["qwen4_35b_a3b", "qwen38_flash_next"]
+    package = (_DEPLOY / "gufo" / "package.nix").read_text()
+    assert 'extensions ? "qwen4_35b_a3b;qwen38_flash_next"' in package
+    for name in ("qwen4_35b_a3b", "qwen38_flash_next"):
+        assert f"grep -Fq '\"{name}\"' extensions.json" in package
+
+
+def test_flash_next_declares_the_pool_and_engram_options() -> None:
+    """Patch 0006 only declares, for Flash-Next's provider, the two options the shared qwen4exp
+    runner already reads (0001, 0003); without it Gufo refuses them as unknown."""
+    text = (_PATCHES / "0006-flash-next-options.patch").read_text()
+    assert "src/models/qwen38_flash_next/extension.json" in text
+    for option in ("--shared-state-tokens", "--ngram-table"):
+        assert f'+      "name": "{option}",' in text
 
 
 def test_base_images_are_pinned_by_digest() -> None:

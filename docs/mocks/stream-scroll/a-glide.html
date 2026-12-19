@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A · Glide</title>
+<link rel="stylesheet" href="../../../frontend/src/styles/tokens.css"><link rel="stylesheet" href="frame.css">
+<style>
+.sf { animation-name: sf-in; animation-timing-function: cubic-bezier(.2,.7,.3,1); animation-fill-mode: both; }
+@keyframes sf-in { from { opacity: 0; } }
+.thread { overflow-anchor: none; }
+
+@media (prefers-reduced-motion: reduce) { .sf { animation: none !important; } }
+</style>
+<script>window.SCROLL = "glide"; window.SCROLL_NAME = "A · Glide";</script><script src="stream.js"></script></head>
+<body><p class="title">A · Glide</p><p class="sub">The view still follows the foot, but eases there instead of snapping: each wrapped line becomes a short glide (about a 110 ms time constant) rather than a one-frame jump of a whole line. Simplest change from today, and a reader who scrolls up still stops the follow. At very high speed the glides run into each other and read as a steady climb.</p>
+<div class="ctl" id="ctl"></div><div class="hud" id="hud"></div><div class="row" id="row"></div></body></html>

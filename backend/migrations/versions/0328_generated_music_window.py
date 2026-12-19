@@ -10,15 +10,15 @@ owner-only FORCE RLS policy (0301) cover them.
 A partial index on `source_id` keeps the Versions tab's walk down a song's lineage (each
 level a join on `source_id`) off a full table scan.
 
-Revision ID: 0327
-Revises: 0326
+Revision ID: 0328
+Revises: 0327
 Create Date: 2026-12-18
 """
 
 from alembic import op
 
-revision = "0327"
-down_revision = "0326"
+revision = "0328"
+down_revision = "0327"
 branch_labels = None
 depends_on = None
 

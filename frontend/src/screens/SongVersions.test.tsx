@@ -86,12 +86,16 @@ describe("describeVersions", () => {
       song({ id: "b", sourceId: "s1" }),
       song({ id: "c", sourceId: "s1", lyrics: "[verse]\nhome", prompt: "x" }),
       song({ id: "d", sourceId: "s1", hasScore: false }),
+      song({ id: "e", sourceId: "s1", renderSeconds: 0, title: "Hull Lights (no drums)" }),
+      song({ id: "f", sourceId: "s1", renderSeconds: 0, title: "Karaoke", lyrics: "" }),
     ]);
     expect(v.map((x) => x.what)).toEqual([
       "Original",
       "Score edited",
       "Style and words changed",
       "Rendered again",
+      "Mix · no drums",
+      "Mix · karaoke",
     ]);
   });
 });

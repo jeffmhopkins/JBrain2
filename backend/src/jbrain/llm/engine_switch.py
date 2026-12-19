@@ -134,9 +134,11 @@ class SwitchStore(Protocol):
 
     async def llm_local_engine_switch(self, ctx: Any) -> dict[str, Any] | None: ...
 
-    async def llm_local_flash_model(self, ctx: Any) -> str: ...
+    async def llm_local_engine_model(self, ctx: Any, engine: engines.Engine) -> str | None: ...
 
-    async def set_llm_local_flash_model(self, ctx: Any, model_id: str) -> str: ...
+    async def set_llm_local_engine_model(
+        self, ctx: Any, engine: engines.Engine, model_id: str
+    ) -> str: ...
 
     async def set_llm_local_engine_switch(self, ctx: Any, status: dict[str, Any]) -> None: ...
 
@@ -332,11 +334,9 @@ class EngineSwitcher:
                 "service and slot handling are still being built. Nothing was changed.",
             )
         if model is not None:
-            chosen = local_catalog.flash_model(model)
-            if target != engines.FLASH_NEXT or chosen is None or chosen.id != model:
-                raise SwitchRefused(
-                    409, f"{model} is not a {engines.LABEL[engines.FLASH_NEXT]}-engine model"
-                )
+            chosen = local_catalog.engine_model(target, model)
+            if chosen is None or chosen.id != model:
+                raise SwitchRefused(409, f"{model} is not a {engines.LABEL[target]}-engine model")
             if model not in deps.local_models:
                 raise SwitchRefused(
                     409,
@@ -377,18 +377,14 @@ class EngineSwitcher:
                 f"the {target} engine is not provisioned (no `{service}` container); "
                 "Ops → Update creates it once its weights are installed. Nothing was changed.",
             )
-        current_model = (
-            await deps.store.llm_local_flash_model(deps.ctx)
-            if target == engines.FLASH_NEXT
-            else None
-        )
-        if target != engines.FLASH_NEXT:
-            sole = local_catalog.sole_model(target)
+        current_model = await deps.store.llm_local_engine_model(deps.ctx, target)
+        if target not in local_catalog.SOLE_MODEL_ENGINES:
+            sole = None
         elif model is not None:
-            sole = local_catalog.flash_model(model)
+            sole = local_catalog.engine_model(target, model)
         else:
             # What the config will serve: an uninstalled selection falls back like the render.
-            sole = local_catalog.served_flash_model(current_model, deps.local_models)
+            sole = local_catalog.served_engine_model(target, current_model, deps.local_models)
         if sole is not None and sole.id not in deps.local_models:
             raise SwitchRefused(
                 409,
@@ -414,16 +410,17 @@ class EngineSwitcher:
             "model": None,
             "smoke": [],
             "notes": [],
-            # A Pooled-engine model change: the model to serve and the one it replaces.
+            # A sole-model engine's model change (the Pooled engine's or Gufo's; the keys
+            # predate Gufo's choice): the model to serve and the one it replaces.
             "flash_model": model,
             "flash_model_previous": current_model,
         }
-        if target == engines.FLASH_NEXT and current_model:
+        if target in local_catalog.SOLE_MODEL_ENGINES and current_model:
             # Compare against what is SERVED: with the stored pick uninstalled the engine runs
             # the fallback, and asking for that model again changes nothing.
             # The stored pick stays in `flash_model_previous` so a rollback restores the
             # owner's choice, not the fallback.
-            served = local_catalog.served_flash_model(current_model, deps.local_models)
+            served = local_catalog.served_engine_model(target, current_model, deps.local_models)
             status["flash_model_served"] = served.id if served is not None else current_model
         changes_model = _changes_model(status)
         if target in up and all(e == target for e in up) and not changes_model:
@@ -578,7 +575,7 @@ class EngineSwitcher:
         if _changes_model(status):
             # Before the start: the gateway re-stamps its config from this right before the
             # smoke load below, so the engine comes up serving the chosen model.
-            await deps.store.set_llm_local_flash_model(deps.ctx, status["flash_model"])
+            await deps.store.set_llm_local_engine_model(deps.ctx, target, status["flash_model"])
 
         await self._stage(deps, status, STARTING)
         if target not in up:
@@ -618,7 +615,7 @@ class EngineSwitcher:
         if _changes_model(status):
             # From the switch's own record, not the process-global a concurrent settings read
             # may have just re-stamped with the old value.
-            model = local_catalog.flash_model(status["flash_model"])
+            model = local_catalog.engine_model(target, status["flash_model"])
         if model is None:
             self._smoke_skipped(status, f"no installed tool-capable {target} model")
         elif deps.gateway is None:
@@ -646,14 +643,15 @@ class EngineSwitcher:
     async def _change_model(
         self, deps: SwitchDeps, status: dict[str, Any]
     ) -> tuple[str, str | None]:
-        """Swap the model the running Pooled engine serves (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2).
+        """Swap the model a running sole-model engine serves (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2;
+        Gufo's since GUFO_ENGINE_PLAN G7).
 
         The engine stays up: drain, unload what is resident, record the new model (the gateway
         re-stamps its config from it before the load, so the file names only that model), load
         and smoke-test it. A failed load or smoke puts the previous model back the same way."""
         target: engines.Engine = status["target"]
         new_id: str = status["flash_model"]
-        new = local_catalog.flash_model(new_id)
+        new = local_catalog.engine_model(target, new_id)
         await self._drain(deps, status, f"{target} ({new_id})")
         if self._cancel_requested:
             return CANCELLED, "canceled while draining — nothing was unloaded"
@@ -668,7 +666,7 @@ class EngineSwitcher:
                 f"these were already unloaded and reload on their next use: {released}"
             )
         await self._settle_memory(deps, status)
-        await deps.store.set_llm_local_flash_model(deps.ctx, new_id)
+        await deps.store.set_llm_local_engine_model(deps.ctx, target, new_id)
         # Other processes route by a cached selection until their engine cache expires; hold
         # admission closed that long, exactly as for an engine change.
         self._effective_written_at = self._clock()
@@ -700,8 +698,8 @@ class EngineSwitcher:
         with contextlib.suppress(Exception):
             await self._unload_resident(deps, "rolling back a model change")
         await self._restore_flash_model(deps, status)
-        old = local_catalog.served_flash_model(
-            status.get("flash_model_previous") or "", deps.local_models
+        old = local_catalog.served_engine_model(
+            status["target"], status.get("flash_model_previous") or "", deps.local_models
         )
         if old is None or deps.gateway is None:
             return FAILED, f"{why}; the previous model could not be reloaded (no gateway)"
@@ -716,7 +714,7 @@ class EngineSwitcher:
         return ROLLED_BACK, f"{why}; {old.label} was put back"
 
     async def _restore_flash_model(self, deps: SwitchDeps, status: dict[str, Any]) -> None:
-        """Put back the Pooled-engine model this switch replaced, when it changed one."""
+        """Put back the sole-engine model this switch replaced, when it changed one."""
         previous = status.get("flash_model_previous")
         if (
             not _changes_model(status)
@@ -727,7 +725,7 @@ class EngineSwitcher:
             return
         status["flash_model_restored"] = True
         try:
-            await deps.store.set_llm_local_flash_model(deps.ctx, previous)
+            await deps.store.set_llm_local_engine_model(deps.ctx, status["target"], previous)
         except Exception:  # noqa: BLE001 — logged; the store write is retried by the next switch
             log.warning("engine_switch.flash_model_restore_failed", exc_info=True)
         status["notes"].append(f"model selection put back to {previous}")

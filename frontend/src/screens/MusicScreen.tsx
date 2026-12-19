@@ -59,6 +59,7 @@ import {
   useSongCheck,
 } from "./SongTools";
 import { ExportTab, VersionsTab } from "./SongVersions";
+import { type Levels, StemsTab, gainsFor } from "./StemsTab";
 import { replaceCover, useCoverUrl } from "./musicCover";
 
 const ROOTS = [
@@ -1419,6 +1420,11 @@ export function MusicScreen({
               busy={running}
               redoPart={redoPart}
               onOpen={setDetail}
+              onMade={(t) => {
+                setLibrary((prev) => [t, ...(prev ?? [])]);
+                setFresh(t.id);
+                setDetail(t);
+              }}
               onRender={(req) => {
                 setTab("generate");
                 void runRender(req);
@@ -1756,6 +1762,7 @@ function PlaybackPane({
   onRender,
   redoPart,
   onOpen,
+  onMade,
 }: {
   track: GeneratedMusicOut;
   player: TrackPlayer;
@@ -1777,13 +1784,18 @@ function PlaybackPane({
   redoPart: boolean;
   /** Open another track's page: a version picked on the Versions tab. */
   onOpen: (t: GeneratedMusicOut) => void;
+  /** A new version made on this page without a render (a stems mix): listed and opened. */
+  onMade: (t: GeneratedMusicOut) => void;
 }): ReactNode {
   const [sharing, setSharing] = useState(false);
+  // The ask bar's stems edit, handed to the Stems tab to split and save.
+  const [stemAsk, setStemAsk] = useState<Levels | null>(null);
   const { lyric, sections } = useSongCheck(track);
   const [section, setSection] = useState<Section | null>(null);
   const tabs = songTabs(track);
-  // Opens on the song's own content (its score or words), else on Details as before.
   const [songTab, setSongTab] = useState<SongTab>(
+    // Opens on the song's own content (its score or words), else Details. Stems, Versions and
+    // More open on a tap, never by themselves: splitting is a choice, not a landing.
     tabs.find((t) => t === "score" || t === "lyrics") ?? "details",
   );
   const cover = useCoverUrl(track);
@@ -1852,7 +1864,17 @@ function PlaybackPane({
           </button>
         </div>
       )}
-      {track.hasScore && <AskBar track={track} busy={busy} onRender={onRender} />}
+      {track.hasScore && (
+        <AskBar
+          track={track}
+          busy={busy}
+          onRender={onRender}
+          onStems={(plan) => {
+            setStemAsk(gainsFor(plan.remove, plan.keep));
+            setSongTab("stems");
+          }}
+        />
+      )}
       <TrackActions
         track={track}
         onDownload={onDownload}
@@ -1904,6 +1926,17 @@ function PlaybackPane({
       )}
       {songTab === "more" && (
         <ExportTab key={track.id} track={track} player={player} onDownload={onDownload} />
+      )}
+      {songTab === "stems" && (
+        <StemsTab
+          key={track.id}
+          track={track}
+          player={player}
+          onFiled={onFiled}
+          onMade={onMade}
+          ask={stemAsk}
+          onAsked={() => setStemAsk(null)}
+        />
       )}
       {songTab === "lyrics" && (
         <LyricCheckPanel

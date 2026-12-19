@@ -261,6 +261,7 @@ from jbrain.growbot.repo import SqlGrowbotRepo
 from jbrain.growbot.upstream import MAX_COMPARE_BYTES as GROWBOT_COMPARE_MAX_BYTES
 from jbrain.growbot.upstream import NOTIFY_KIND as GROWBOT_UPSTREAM_NOTIFY_KIND
 from jbrain.growbot.upstream import UpstreamWatch, read_pin, run_upstream_loop
+from jbrain.host_settings import kernel_has_eviction_fixes
 from jbrain.htmlrender import HtmlRenderClient
 from jbrain.image_gen import catalog as image_catalog
 from jbrain.image_gen.comfyui import ComfyUiImageGen
@@ -268,6 +269,7 @@ from jbrain.image_gen.gateway import ComfyUiGatewayClient
 from jbrain.image_gen.gufo_music import GufoMusicGen, GufoMusicMemory, GufoMusicMemoryError
 from jbrain.image_gen.llm_lend import lent_here
 from jbrain.image_gen.render import (
+    BesideGufoWindow,
     ImageRenderService,
     gufo_ledger_room,
     gufo_render_pause,
@@ -316,6 +318,7 @@ from jbrain.models.music import GeneratedMusicRepo
 from jbrain.models.telemetry import DeployHistoryRepo
 from jbrain.models.video import GeneratedVideoRepo, VideoAssetsRepo, VideoDraftRepo
 from jbrain.music.lyric_checker import LyricChecker
+from jbrain.music.stems import StemsClient
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.owner_tunnel.devices import SqlOwnerDeviceRepo
@@ -1180,6 +1183,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # app.state so the ingest cross-validation, the jerv `ocr` tool, and the jcode `ocr`
         # bridge all reach the one pinned instance. Empty url ⇒ degrade to VLM-only OCR.
         app.state.rapidocr = RapidOcrClient(settings.rapidocr_url)
+        # The stems sidecar (YUE2_MUSIC_PLAN §6b): the song page's Stems tab and edit_music's
+        # `remove` split a take through it.
+        app.state.stems = StemsClient(settings.stems_url)
         # The HTML -> PNG renderer (docs/plans/AGENT_CANVAS_PLAN.md §3b): shared on
         # app.state so the canvas `html` op — and any later tool wanting a flowchart,
         # table, or report card — reaches the one pinned, egress-free instance rather
@@ -1387,6 +1393,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     structlog.get_logger().warning(
                         "image_gen.boot_gufo_unload_failed", exc_info=True
                     )
+            # Opened only by `POST /debug/image/beside-gufo`, for a watched test render.
+            app.state.beside_gufo = BesideGufoWindow()
             # The render core (Wave L2): the Images launcher (api/images_render) and jerv's
             # generate_image/edit_image (agent/imagemaketools) both drive this one path, an
             # "API" any feature can call (owner, 2026-12-13). It owns the co-load budget
@@ -1408,12 +1416,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app.state.active_engine,
                     lambda: getattr(app.state, "reservation_ledger", None),
                 ),
-                # A render beside Gufo hung the box (2026-12-18); none run beside it until the
-                # cause is known.
+                # A render beside Gufo hung the box on kernel 7.0 (2026-12-18); renders run
+                # beside it only on a kernel with the GPU queue-eviction fixes.
                 render_pause=gufo_render_pause(
                     app.state.active_engine,
                     lambda: getattr(app.state, "reservation_ledger", None),
                     lent_here,
+                    app.state.beside_gufo,
+                    kernel_has_eviction_fixes,
                 ),
                 gufo_music=gufo_music,
                 gufo_memory=gufo_memory,
@@ -1422,6 +1432,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.image_gen = None
             app.state.comfyui_gateway = None
             app.state.image_render = None
+            app.state.beside_gufo = None
             app.state.lyric_checker = None
         # analyze_image needs the vision router and the attachment store, NOT ComfyUI, so
         # it is wired unconditionally (generate/edit join it below on the ComfyUI gate):
@@ -1480,6 +1491,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.generated_music_repo,
                 maker,
                 lyric_checker=app.state.lyric_checker,
+                stems_client=app.state.stems,
             )
             # Which models those four run on, so jerv's prompt research names the real ones.
             image_handlers |= build_generation_model_handlers(app.state.image_render)

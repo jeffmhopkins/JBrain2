@@ -15,7 +15,8 @@ export interface Version {
   track: GeneratedMusicOut;
   /** "v1" for the oldest, in the order they were made. */
   tag: string;
-  /** What this take is: "Original", "New take", "Part redone · 0:42–1:10", "Loop · 8 bars". */
+  /** What this take is: "Original", "New take", "Part redone · 0:42–1:10", "Loop · 8 bars",
+   * "Mix · no drums". */
   what: string;
   /** The version it was made from, when that one is still stored. */
   from: string | null;
@@ -35,6 +36,13 @@ function changes(t: GeneratedMusicOut, src: GeneratedMusicOut): string {
   return t.hasScore ? "Score edited" : "Rendered again";
 }
 
+/** A stems mix (Y5) renders nothing, so it took no time; its title carries the mix's words,
+ * "Hull Lights (no drums)", or is them, "Karaoke". */
+function mixLabel(t: GeneratedMusicOut): string {
+  const said = /\(([^)]+)\)\s*$/.exec(t.title)?.[1] ?? t.title.trim().toLowerCase();
+  return said ? `Mix · ${said}` : "Mix";
+}
+
 /** Each version's tag, what it is and what it came from. A version whose source was deleted
  * reads as an original, the way the server roots its family there. */
 export function describeVersions(list: GeneratedMusicOut[]): Version[] {
@@ -48,6 +56,7 @@ export function describeVersions(list: GeneratedMusicOut[]): Version[] {
     const src = t.sourceId ? byId.get(t.sourceId) : undefined;
     let what = "Original";
     if (t.loopBars != null) what = `Loop · ${t.loopBars} bars`;
+    else if (src && t.renderSeconds === 0) what = mixLabel(t);
     else if (src && t.windowStartS != null && t.windowEndS != null)
       what = `Part redone · ${fmtTime(t.windowStartS)}–${fmtTime(t.windowEndS)}`;
     else if (src) what = changes(t, src.t);

@@ -9,7 +9,8 @@
 // column that never wraps. The stage list is the run's OWN when it sends one (the `briefing`
 // engine's Gather/Read/Write), else the canonical pipeline eight — so the rail always matches the
 // engine actually running instead of showing pipeline stages a lean briefing never enters.
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useRef } from "react";
+import { liveMarkdownIn, useFootFollow } from "../footFollow";
 import { useStreamFade } from "../streamFade";
 import { BrainGlyph } from "./glyphs";
 import { Markdown } from "./markdown";
@@ -62,21 +63,14 @@ export function DeepResearchProgress({
   // Follow the report as it streams into the pane, unless the reader scrolled up in it.
   const paneRef = useRef<HTMLDivElement | null>(null);
   const stick = useRef(true);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `preview` is the scroll trigger
-  useEffect(() => {
-    const el = paneRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [preview]);
+  // By the pixel of the draft as it is written (footFollow.ts).
+  useFootFollow(paneRef, liveMarkdownIn(paneRef), live, preview, stick);
   // The thinking box follows its stream the same way, with its own scrolled-up memory.
   const thinkRef = useRef<HTMLDivElement | null>(null);
   const thinkStick = useRef(true);
   // The box shows a window of the stream's end, so the fade counts the whole stitched stream.
   useStreamFade(thinkRef, live, reasoning, { total: stitched.length });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `reasoning` is the scroll trigger
-  useEffect(() => {
-    const el = thinkRef.current;
-    if (el && thinkStick.current) el.scrollTop = el.scrollHeight;
-  }, [reasoning]);
+  useFootFollow(thinkRef, thinkRef, live, reasoning, thinkStick);
   function onScroll(): void {
     const el = paneRef.current;
     if (el) stick.current = atBottom(el);
@@ -116,7 +110,12 @@ export function DeepResearchProgress({
                         <BrainGlyph className="fb-act-ic" />
                         <span className="fb-act-lab">Thinking…</span>
                       </summary>
-                      <div className="fb-thinking-trace" ref={thinkRef} onScroll={onThinkScroll}>
+                      <div
+                        className="fb-thinking-trace"
+                        ref={thinkRef}
+                        onScroll={onThinkScroll}
+                        data-stream-runway={live ? "" : undefined}
+                      >
                         {reasoning}
                       </div>
                     </details>

@@ -116,7 +116,8 @@ describe("sectionsOf", () => {
 
 describe("AskBar", () => {
   it("plans first and renders only on Apply, from the plan's fields", async () => {
-    const ask = vi.spyOn(api, "askMusicEdit").mockResolvedValue(plan());
+    // The api sends empty stems lists on every render plan; they must draw nothing.
+    const ask = vi.spyOn(api, "askMusicEdit").mockResolvedValue(plan({ remove: [], keep: [] }));
     const onRender = vi.fn();
     render(<AskBar track={song()} busy={false} onRender={onRender} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Change something" }), {
@@ -126,6 +127,8 @@ describe("AskBar", () => {
     expect(await screen.findByText("Take the drums out of the style.")).toBeInTheDocument();
     expect(ask).toHaveBeenCalledWith("s1", "remove the drums");
     expect(onRender).not.toHaveBeenCalled();
+    const stray = Array.from(screen.getByRole("region", { name: "The plan" }).childNodes);
+    expect(stray.some((n) => n.nodeType === Node.TEXT_NODE && n.textContent === "0")).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(onRender).toHaveBeenCalledWith(
@@ -139,6 +142,23 @@ describe("AskBar", () => {
         windowEndS: null,
       }),
     );
+  });
+
+  it("hands a stems edit to the Stems tab instead of rendering", async () => {
+    vi.spyOn(api, "askMusicEdit").mockResolvedValue(
+      plan({ steps: ["Take the drums out of this take."], remove: ["drums"] }),
+    );
+    const onRender = vi.fn();
+    const onStems = vi.fn();
+    render(<AskBar track={song()} busy={false} onRender={onRender} onStems={onStems} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Change something" }), {
+      target: { value: "remove the drums" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Plan" }));
+    expect(await screen.findByText(/nothing is rendered/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(onStems).toHaveBeenCalledWith(expect.objectContaining({ remove: ["drums"] }));
+    expect(onRender).not.toHaveBeenCalled();
   });
 
   it("carries a section's window and says only it is redone", async () => {

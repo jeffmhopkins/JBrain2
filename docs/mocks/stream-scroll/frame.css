@@ -1,0 +1,42 @@
+/* Mock frame only: the fade itself is in each concept file's <style>. */
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #2a2b2f; }
+body { font-family: Inter, system-ui, sans-serif; padding: 20px; color: #e6e7e9; }
+.title { color: #f0f0f0; font: 700 17px Inter, sans-serif; margin: 0 0 4px 4px; }
+.sub { color: #a0a3a8; font: 400 12.5px Inter, sans-serif; margin: 0 0 12px 4px; max-width: 900px; line-height: 1.45; }
+.ctl { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; margin: 0 0 10px 4px; font: 12px Inter, sans-serif; color: #c8c9cc; }
+.ctl .grp { display: flex; align-items: center; gap: 6px; }
+.ctl .lbl { color: #8a8d93; margin-right: 2px; }
+.ctl button { font: 600 12px Inter, sans-serif; color: #c8c9cc; background: #1e2024; border: 1px solid #3a3c41;
+  border-radius: 999px; padding: 5px 10px; cursor: pointer; }
+.ctl button.on { background: #7fa7c9; border-color: #7fa7c9; color: #0e0f11; }
+.hud { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 16px 4px; font: 12px ui-monospace, Menlo, monospace; color: #a0a3a8; }
+.hud b { color: #e6e7e9; font-weight: 600; }
+.hud .ok { color: #8fbc9a; } .hud .bad { color: #cf8a8f; }
+.row { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+.col { display: flex; flex-direction: column; gap: 8px; }
+.cap { color: #c8c9cc; font: 600 12px Inter, sans-serif; letter-spacing: .02em; padding-left: 4px; }
+.cap span { color: #8a8d93; font-weight: 400; }
+.phone { width: 392px; height: 720px; background: var(--bg); color: var(--text); border-radius: 22px; overflow: hidden;
+  display: flex; flex-direction: column; font-size: var(--fs-chat); }
+.topbar { padding: 14px 16px 10px; font-weight: 700; font-size: 20px; border-bottom: 1px solid var(--border); }
+.thread { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.me { align-self: flex-end; max-width: 80%; background: var(--surface-2); padding: 9px 12px; border-radius: 16px 16px 4px 16px; font-size: 15px; line-height: 1.4; }
+.strip { align-self: flex-start; font-size: 12px; color: var(--text-2); display: flex; gap: 6px; align-items: center; }
+.strip b { color: var(--violet); font-weight: 600; }
+.trace { margin: 0; padding: 9px 11px; max-height: 200px; overflow: auto; background: var(--violet-tint); border-radius: 10px;
+  font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text-2); white-space: pre-wrap; --sf-ink: var(--violet); }
+.answer { margin: 0; font-size: 15.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; --sf-ink: var(--steel); }
+.pending { color: var(--text-3); font-style: italic; margin: 0; font-size: 15px; }
+.composer { margin: 4px 8px 10px; border: 1px solid var(--border); border-radius: 18px; background: var(--surface-composer);
+  padding: 13px 14px; color: var(--text-3); font-size: 15px; }
+.vit { width: 392px; background: var(--bg); color: var(--text); border-radius: 18px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.vcard { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 10px 12px; }
+.vhead { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--text-2); margin-bottom: 6px; }
+.vhead b { color: var(--text); font-weight: 600; }
+.vhead i { color: var(--green); font-style: normal; font-variant-numeric: tabular-nums; }
+.ticker { font-size: 12.5px; color: var(--text-2); white-space: pre; overflow: hidden; display: flex; justify-content: flex-end;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 22%); mask-image: linear-gradient(90deg, transparent, #000 22%); --sf-ink: var(--green); }
+.ticker > .sf-host { flex: none; }
+.four { font-size: 14px; line-height: 1.45; height: calc(4 * 1.45em); overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; white-space: pre-wrap; --sf-ink: var(--green); }
+.note { font-size: 11.5px; color: var(--text-3); line-height: 1.4; }

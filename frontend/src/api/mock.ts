@@ -1799,7 +1799,27 @@ const ENGINE_STATE: EngineState = {
         load_gb,
       })),
     },
+    {
+      id: "qwen3.8-flash-next-gufo",
+      label: "Qwen3.8 Flash-Next · vision + reasoning (Gufo engine)",
+      quant: "UD-Q4_K_XL",
+      installed: true,
+      pool_cells: 262144,
+      pool_choices: [262144, 393216, 524288],
+      n_slots: 11,
+      load_gb: 91.2,
+      supports_vision: true,
+      kv_type: null,
+      kv_types: [],
+      default_kv_type: null,
+      load_choices: [
+        { pool_cells: 262144, kv_type: null, load_gb: 91.2 },
+        { pool_cells: 393216, kv_type: null, load_gb: 94.6 },
+        { pool_cells: 524288, kv_type: null, load_gb: 98.1 },
+      ],
+    },
   ],
+  gufo_model: "qwen4-35b-a3b-q8e-gufo",
 };
 
 /** Mirror a pool or K/V save onto the engine page's model rows, re-priced from their choices. */
@@ -7233,7 +7253,8 @@ export const mockFetch: typeof fetch = async (input, init) => {
     const now = new Date().toISOString();
     const previous = ENGINE_STATE.effective;
     const previousModel = ENGINE_STATE.flash_model ?? null;
-    if (body.model !== undefined) ENGINE_STATE.flash_model = body.model;
+    if (body.model !== undefined && body.engine === "gufo") ENGINE_STATE.gufo_model = body.model;
+    else if (body.model !== undefined) ENGINE_STATE.flash_model = body.model;
     ENGINE_STATE.desired = body.engine;
     ENGINE_STATE.effective = body.engine;
     ENGINE_STATE.running = [body.engine];
