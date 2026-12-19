@@ -96,16 +96,6 @@ describe("HelperLanes", () => {
     expect(screen.getByRole("region", { name: "Helpers" })).toBeInTheDocument();
   });
 
-  it("folds to one line after the turn and opens the roster", () => {
-    const settled = kids.map((c) => ({ ...c, status: c.status === "running" ? "done" : c.status }));
-    render(<HelperLanes fan={fan(settled as SubagentChild[])} running={false} />);
-    expect(screen.queryByText("Pricing")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /3 helpers · 1 failed/ }));
-    expect(screen.getByText("Pricing")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("Fold"));
-    expect(screen.getByRole("button", { name: /3 helpers · 1 failed/ })).toBeInTheDocument();
-  });
-
   it("renders nothing for an empty crew", () => {
     const { container } = render(<HelperLanes fan={fan([])} running />);
     expect(container).toBeEmptyDOMElement();

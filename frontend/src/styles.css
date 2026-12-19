@@ -12640,7 +12640,7 @@ button.small {
 }
 .fb-shell .fb-hl-pr {
   display: block;
-  height: 3px;
+  height: calc(3px * var(--font-scale));
   margin-top: auto;
   border-radius: 2px;
   background: var(--surface);
@@ -12670,7 +12670,7 @@ button.small {
 }
 .fb-shell .fb-hl-g.live {
   display: inline-flex;
-  gap: 2px;
+  gap: calc(2px * var(--font-scale));
 }
 .fb-shell .fb-hl-g.live i {
   width: calc(4px * var(--font-scale));
@@ -12695,34 +12695,6 @@ button.small {
   font-size: var(--fs-micro);
   cursor: pointer;
 }
-.fb-shell .fb-hl-fold {
-  display: flex;
-  align-items: center;
-  gap: calc(8px * var(--font-scale));
-  width: 100%;
-  min-height: 44px;
-  margin-top: calc(8px * var(--font-scale));
-  padding: 0 calc(10px * var(--font-scale));
-  border: 1px solid var(--border);
-  border-radius: calc(10px * var(--font-scale));
-  background: var(--surface-2);
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  text-align: left;
-  cursor: pointer;
-}
-.fb-shell .fb-hl-fold-t {
-  flex: 1;
-  min-width: 0;
-}
-.fb-shell .fb-hl-fold-c {
-  color: var(--text-3);
-}
-.fb-shell .fb-hl-fold:focus-visible {
-  outline: 2px solid var(--steel);
-  outline-offset: 2px;
-}
 .fb-shell .fb-hl-dock {
   display: flex;
   align-items: center;
@@ -12741,11 +12713,11 @@ button.small {
 }
 .fb-shell .fb-hl-marks {
   display: inline-flex;
-  gap: 3px;
+  gap: calc(3px * var(--font-scale));
 }
 .fb-shell .fb-hl-marks i {
-  width: 14px;
-  height: 4px;
+  width: calc(14px * var(--font-scale));
+  height: calc(4px * var(--font-scale));
   border-radius: 2px;
   background: var(--steel);
 }
@@ -12753,7 +12725,7 @@ button.small {
   background: var(--green);
 }
 .fb-shell .fb-hl-stop {
-  min-height: 32px;
+  min-height: 44px;
   padding: 0 calc(10px * var(--font-scale));
   border: 0;
   border-radius: 999px;

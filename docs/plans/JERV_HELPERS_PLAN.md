@@ -87,11 +87,11 @@ The PWA's existing fan accordion already shows each helper row from the `subagen
 
 **H2 — the PWA crew (built 2026-12-19).** The chosen mock (`mocks/jerv-helpers/`, option B):
 compact lanes in the turn while helpers run (glyph, label, newest line, step bar), each opening
-the accordion; a dock pill above the composer ("2 helpers running · 1 done", Stop); after the
-turn the lanes fold to one line that opens the roster. The fold reads "3 helpers · done" (or
-"· 1 failed"): the mock's elapsed time and source count are not in the events yet, so they wait
-for H3. A crew is told from a blocking fan by the spawn's result line ("N helpers started"),
-which the step keeps, so a reopened chat draws the same. `frontend/src/agent/HelperLanes.tsx`,
+the accordion; a dock pill above the composer ("2 helpers running · 1 done", Stop). The mock's
+folded line after the turn is not built: on settle the persisted `subagent_synthesis` roster
+card takes over, as for a blocking fan, so a finished and a reopened chat read the same; a fold
+with elapsed time and sources waits on those reaching the events (H3). A crew is told from a
+blocking fan by the spawn's result line ("N helpers started"). `frontend/src/agent/HelperLanes.tsx`,
 DESIGN.md "Sub-agent spawning surfaces".
 
 **H3 — measured on the box.** A three-helper turn on Gufo: wall clock against serial, per-stream

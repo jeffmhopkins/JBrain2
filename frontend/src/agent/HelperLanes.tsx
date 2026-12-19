@@ -73,8 +73,9 @@ function progress(c: SubagentChild): number {
 }
 
 // The spawn's result line when it started helpers instead of blocking on them (backend
-// agent/spawn.py `_start_helpers`); a blocking fan's line counts "agents" instead. It is
-// persisted with the step, so a reloaded chat draws the same lanes.
+// agent/spawn.py `_start_helpers`); a blocking fan's line counts "agents" instead. Lanes
+// show only while the turn streams: on settle the `subagent_synthesis` roster card takes
+// over, as it does for a blocking fan, so a finished and a reopened chat read the same.
 const CREW_BRIEF = /^\d+ helpers? started$/;
 
 /** True when this call's fan is a crew running beside jerv, as opposed to a fan jerv
@@ -102,30 +103,11 @@ export function HelperLanes({
       <div className="fb-hl-wrap">
         <SubagentFan fan={fan} running={running} onStop={onStop} onOpen={onOpen} />
         <button type="button" className="fb-hl-less" onClick={() => setOpen(false)}>
-          {running ? "Show as lanes" : "Fold"}
+          Show as lanes
         </button>
       </div>
     );
   const live = children.filter((c) => c.status === "running").length;
-  if (!running && live === 0) {
-    // Once the turn is over the lanes have nothing left to say that the answer doesn't, so
-    // they fold to one line that still opens the whole roster.
-    const failed = children.filter((c) => c.status === "failed").length;
-    return (
-      <button type="button" className="fb-hl-fold" onClick={() => setOpen(true)}>
-        <span className={`fb-hl-g ${failed ? "bad" : "done"}`} aria-hidden="true">
-          {failed ? "✕" : "✓"}
-        </span>
-        <span className="fb-hl-fold-t">
-          {children.length} helper{children.length === 1 ? "" : "s"}
-          {failed ? ` · ${failed} failed` : " · done"}
-        </span>
-        <span className="fb-hl-fold-c" aria-hidden="true">
-          ▸
-        </span>
-      </button>
-    );
-  }
   return (
     <section className="fb-hl" aria-label="Helpers">
       <output className="fb-hl-sr">
