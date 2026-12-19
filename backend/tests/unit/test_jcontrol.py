@@ -173,8 +173,8 @@ def test_the_api_reveals_both_on_request_tools_from_the_owners_words_only() -> N
     # JControl is revealed only behind the owner's Settings switch.
     assert "await _jcontrol_on(request, owner_ctx):" in block
     assert "reveal |= jcontroltools.reveal_for(owner_texts)" in block
-    # Jerv's desktop only once the owner has named a session for it.
-    assert "await _desktop_named(request, owner_ctx):" in block
+    # Jerv's desktop only on a box that can run a Coder sandbox.
+    assert "await _desktop_usable(request, owner_ctx):" in block
     assert "reveal |= desktoptools.reveal_for(owner_texts)" in block
 
 

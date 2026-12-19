@@ -6,7 +6,10 @@ in to sites there through the session's Desktop tab, so a password never passes 
 looks (a screenshot), opens a URL, and clicks, drags, scrolls, presses keys and types on the
 screen's 0-1000 scale (the local model's native grounding base), each act answered with a
 fresh screenshot. Naming the session is the owner's whole allowance: nothing here waits on
-a card (owner, 2026-12-19, "No approvals beyond initial allowance").
+a card (owner, 2026-12-19, "No approvals beyond initial allowance"). Jerv also starts its
+desktop itself (owner, 2026-12-19: "I should be able to just start it from jerv"): `start`
+makes a desktop session in Web mode with no repo and names it when there is none, or starts
+the named one again on its disk; `stop` frees its memory.
 
 The calls go through `coder.desktop`: the session's gateway and relay run the in-sandbox
 desktop MCP server, whose validation every argument meets. A screenshot is sandbox-written,
@@ -32,6 +35,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any, Final
 from urllib.parse import urlsplit
 
+import structlog
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -45,12 +49,15 @@ from jbrain.agent.chat_images import (
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.coder import desktop as coder_desktop
-from jbrain.coder.sessions import CoderDeps, SandboxRow, owner_ctx
+from jbrain.coder import sessions as coder_sessions
+from jbrain.coder.sessions import CoderDeps, CoderRefused, SandboxRow, owner_ctx
 from jbrain.db.session import SessionContext
 from jbrain.ingest.imageprep import downscale_for_vision
 from jbrain.llm import LlmImage
 from jbrain.models.images import GeneratedImageRepo
 from jbrain.storage import BlobStore
+
+log = structlog.get_logger()
 
 TOOL_NAME: Final = "desktop"
 # The owner's own words ask for it: "your desktop", "use the browser", "browsers".
@@ -67,6 +74,11 @@ MAX_SCROLL: Final = 20
 MAX_MODEL_IMAGE_BYTES: Final = 3_500_000
 STEP_IMAGES_VIEW: Final = "step_images"
 DO_KINDS: Final = ("click", "double_click", "right_click", "drag", "scroll", "key", "type")
+# How long `start` waits for a sandbox to come up before it answers "still starting" (a warm
+# start is under a minute; a create with a model eviction can be longer), and how often it
+# looks.
+START_WAIT_S: Final = 150.0
+START_POLL_S: Final = 3.0
 
 
 def mentions_desktop(texts: Sequence[str]) -> bool:
@@ -176,15 +188,95 @@ class JervDesktop:
         self,
         deps: Callable[[], CoderDeps | None],
         sid_for: Callable[[SessionContext], Awaitable[str | None]],
+        name_sid: Callable[[SessionContext, str | None], Awaitable[None]] | None = None,
+        launch: Callable[..., Awaitable[Any]] = coder_sessions.launch,
     ) -> None:
         self._deps = deps
         self._sid_for = sid_for
+        self._name_sid = name_sid
+        self._launch = launch
         # The last screen size seen per session, for an act's 0-1000 points.
         self.sizes: dict[str, tuple[int, int]] = {}
+        # Launches started by `start`, held so they are not collected mid-run.
+        self._launches: set[asyncio.Task[Any]] = set()
 
-    async def named(self, ctx: SessionContext) -> bool:
-        """Whether the owner has named a desktop session for Jerv (the reveal's check)."""
-        return await self._sid_for(ctx) is not None
+    async def usable(self, ctx: SessionContext) -> bool:
+        """Whether this box can give Jerv a desktop at all (the reveal's check): Jerv starts
+        one itself, so a named session is not needed first."""
+        return self._deps() is not None
+
+    async def begin(self, ctx: SessionContext) -> tuple[CoderDeps, str] | str:
+        """Start Jerv's desktop: make and name a desktop session in Web mode with no repo
+        when none is named, or start the named one again on its disk. The sid being
+        launched, or why not (a running one is no error: its sid comes back)."""
+        if ctx.principal_kind != "owner" or not ctx.principal_id:
+            return "Only the owner's chats can use Jerv's desktop."
+        deps = self._deps()
+        if deps is None:
+            return "This box can't run Coder sandboxes, so Jerv has no desktop here."
+        owner = owner_ctx(ctx.principal_id)
+        sid = await self._sid_for(ctx)
+        row = await deps.repo.get(owner, sid) if sid else None
+        try:
+            if row is None or row.state in ("deleting", "deleted", "lost"):
+                if self._name_sid is None:
+                    return "Jerv can't make a desktop here; the owner gives it one."
+                prepared = await coder_sessions.prepare(
+                    deps,
+                    owner,
+                    ctx.principal_id,
+                    repo_url="",
+                    branch="main",
+                    model=None,
+                    network_mode="web",
+                    desktop=True,
+                )
+                await self._name_sid(owner, prepared.row.sid)
+                self._spawn(deps, owner, prepared, clone=True)
+                return deps, prepared.row.sid
+            if row.state in ("running", "creating"):
+                if row.state == "running" and not row.desktop:
+                    return (
+                        "Your desktop session runs without its desktop. The owner turns it on"
+                        ' with "Restart with the desktop" in the session\'s menu.'
+                    )
+                return deps, row.sid
+            prepared = await coder_sessions.prepare_start(deps, owner, row.sid, desktop=True)
+            self._spawn(deps, owner, prepared, clone=False)
+            return deps, row.sid
+        except CoderRefused as exc:
+            return f"Your desktop couldn't start: {exc.detail}."
+
+    def _spawn(
+        self,
+        deps: CoderDeps,
+        owner: SessionContext,
+        prepared: coder_sessions.Prepared,
+        *,
+        clone: bool,
+    ) -> None:
+        async def run() -> None:
+            try:
+                await self._launch(deps, owner, prepared, clone=clone)
+            except Exception:  # noqa: BLE001 - the row records why; status reads it there
+                log.warning("jerv_desktop.launch_failed", sid=prepared.row.sid, exc_info=True)
+
+        task = asyncio.create_task(run())
+        self._launches.add(task)
+        task.add_done_callback(self._launches.discard)
+
+    async def end(self, ctx: SessionContext) -> str:
+        """Stop Jerv's desktop, keeping its disk and its logins: what happened, in words."""
+        found = await self.resolve(ctx)
+        if isinstance(found, str):
+            return found
+        deps, row = found
+        try:
+            await coder_sessions.stop(deps, owner_ctx(row.owner_id), row.sid, reason="jerv")
+        except CoderRefused as exc:
+            return f"Your desktop couldn't be stopped: {exc.detail}."
+        self.sizes.pop(row.sid, None)
+        return "Stopped your desktop. Its disk and the owner's logins are kept."
 
     async def resolve(self, ctx: SessionContext) -> tuple[CoderDeps, SandboxRow] | str:
         """Jerv's session and the deps to reach it, or why there is none to use."""
@@ -196,26 +288,17 @@ class JervDesktop:
             return "This box can't run Coder sandboxes, so Jerv has no desktop here."
         sid = await self._sid_for(ctx)
         if sid is None:
-            return (
-                "The owner hasn't given you a desktop. They pick a Coder desktop session for"
-                " you in Settings."
-            )
+            return "You have no desktop yet: action=start makes one."
         row = await deps.repo.get(owner_ctx(ctx.principal_id), sid)
         if row is None:
-            return (
-                "The desktop session the owner gave you is gone. Ask them to pick another"
-                " in Settings."
-            )
+            return "Your desktop session is gone: action=start makes a new one."
         if not row.desktop:
             return (
                 "Your Coder session runs without its desktop. The owner turns it on with"
                 ' "Restart with the desktop" in the session\'s menu.'
             )
         if row.state != "running" or not row.gateway_ip:
-            return (
-                f"Your desktop session is {row.state}. The owner starts it from the Coder"
-                " screen (Start, with the desktop on)."
-            )
+            return f"Your desktop session is {row.state}: action=start starts it."
         return deps, row
 
     async def call(
@@ -302,6 +385,31 @@ def build_desktop_handlers(
             result_brief=brief,
             images=sent,
         )
+
+    async def start(ctx: ToolContext) -> ToolOutput:
+        begun = await desktop.begin(ctx.session)
+        if isinstance(begun, str):
+            return ToolOutput(begun, result_brief="not started")
+        deps, sid = begun
+        owner = owner_ctx(ctx.session.principal_id or "")
+        waited = 0.0
+        while True:
+            row = await deps.repo.get(owner, sid)
+            if row is not None and row.state == "running" and row.gateway_ip:
+                return await with_screen(deps, row, ctx, "Your desktop is up.", "start")
+            if row is None or row.state != "creating":
+                why = (row.stopped_reason or row.state) if row is not None else "it is gone"
+                return ToolOutput(f"Your desktop didn't start ({why}).", result_brief="failed")
+            if waited >= START_WAIT_S:
+                return ToolOutput(
+                    "Your desktop is still starting. Check again with action=status in a minute.",
+                    result_brief="starting",
+                )
+            await sleep(START_POLL_S)
+            waited += START_POLL_S
+
+    async def stop(ctx: ToolContext) -> ToolOutput:
+        return ToolOutput(await desktop.end(ctx.session), result_brief="stopped")
 
     async def status(ctx: ToolContext) -> ToolOutput:
         found = await desktop.resolve(ctx.session)
@@ -397,6 +505,10 @@ def build_desktop_handlers(
         action = str(arguments.get("action") or "")
         if action == "status":
             return await status(ctx)
+        if action == "start":
+            return await start(ctx)
+        if action == "stop":
+            return await stop(ctx)
         if action == "look":
             return await look(arguments, ctx)
         if action == "open":
@@ -404,7 +516,8 @@ def build_desktop_handlers(
         if action == "act":
             return await act(arguments, ctx)
         return ToolOutput(
-            "desktop needs `action`: status, look, open or act.", result_brief="bad action"
+            "desktop needs `action`: status, start, stop, look, open or act.",
+            result_brief="bad action",
         )
 
     return {TOOL_NAME: desktop_tool}

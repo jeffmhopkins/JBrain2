@@ -349,6 +349,7 @@ from jbrain.sdr.roles import Choice
 from jbrain.search.repo import SqlSearchRepo
 from jbrain.search.service import SearchService
 from jbrain.settings_store import (
+    JERV_DESKTOP_SID_KEY,
     LLM_KV_CONVERSATION_CACHE_DEFAULT,
     LLM_KV_PREFIX_BUDGET_GB_DEFAULT,
     LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT,
@@ -1779,6 +1780,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.jerv_desktop = JervDesktop(
             lambda: getattr(app.state, "coder_deps", None),
             app.state.settings_store.jerv_desktop_sid,
+            lambda ctx, sid: app.state.settings_store.upsert(ctx, JERV_DESKTOP_SID_KEY, sid),
         )
         desktop_handlers = build_desktop_handlers(
             app.state.jerv_desktop,

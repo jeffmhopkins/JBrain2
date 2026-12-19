@@ -16,13 +16,13 @@ PWA's Desktop tab, view-only until Take control. Jerv gets the same desktop, not
 
 | Question | Decision | Why |
 |---|---|---|
-| Where it runs | **A Coder desktop session the owner gives to Jerv.** One at a time, named by the owner (`jerv_desktop_sid`); Jerv never creates or deletes one. | Every hard part exists and has been reviewed: the gVisor sandbox, the per-session egress gate, the persistent disk, the screenshot re-encode, the noVNC viewer and its ticket. A second sandbox kind would copy all of it. Jerv starting a 7 GB sandbox on its own would be a cost the owner never chose. |
+| Where it runs | **A Coder desktop session named for Jerv** (`jerv_desktop_sid`), one at a time. **Jerv starts it itself** (owner, 2026-12-19: "I should be able to just start it from jerv"): `start` makes a desktop session in Web mode with no repo and names it when none is named, or starts the named one again on its disk; `stop` frees it. The owner can also give Jerv an existing desktop session from its ⋯ menu. Jerv never deletes one. | Every hard part exists and has been reviewed: the gVisor sandbox, the per-session egress gate, the persistent disk, the screenshot re-encode, the noVNC viewer and its ticket. A second sandbox kind would copy all of it. A running desktop reserves the Coder session's memory, so the tool says to stop it when the owner is done. |
 | Logins | **The owner signs in**, through the session's Desktop tab and Take control. Chromium's profile is on the session disk, so a login survives restarts. | A password never passes through Jerv, a chat or a tool call. |
-| How Jerv drives it | **A `desktop` tool shaped like `jcontrol`**: `status`, `look` (a screenshot), `open` (a URL) and `act` (click, drag, scroll, key, type) on a screenshot's 0-1000 points, each act returning a fresh screenshot. | The local model's native grounding scale, and the shape Jerv already uses on the owner's PCs (`JCONTROL_PLAN.md` J2). |
+| How Jerv drives it | **A `desktop` tool shaped like `jcontrol`**: `status`, `start`, `stop`, `look` (a screenshot), `open` (a URL) and `act` (click, drag, scroll, key, type) on a screenshot's 0-1000 points, each act returning a fresh screenshot. | The local model's native grounding scale, and the shape Jerv already uses on the owner's PCs (`JCONTROL_PLAN.md` J2). |
 | The actions | The api asks the relay's new `POST /desktop` (desktop sessions only), through the gateway's `POST /relay/desktop` behind the relay secret. The relay runs the in-sandbox `coder-desktop-mcp` for one call, so every argument passes the same validation as the Coder agent's tools. | No second validator to drift; nothing new listens in the sandbox. |
 | Screenshots | Sandbox-written PNGs, so each goes through the supervisor's `POST /coder/reencode` (a throwaway, network-less gVisor decoder) before the api or a model decodes it. | §6 of the Coder plan forbids parsing a sandbox image in the api. |
-| Offered when | **On request**, like `jcontrol`: revealed when the owner's own words in the chat say "desktop" or "browser", and only while Settings name a desktop session for Jerv. | It costs Jerv no context the rest of the time, and a web page can't summon it. |
-| Approval | **None beyond the owner's one allowance** (owner, 2026-12-19: "No approvals beyond initial allowance"). Naming a desktop session for Jerv is the allowance; clicks, keys, typing and `open` then run with no card. Turning it off (clearing the session) takes the tool away. | The desktop is a sandbox the owner gave Jerv on purpose; a card per step would make browsing crawl. |
+| Offered when | **On request**, like `jcontrol`: revealed when the owner's own words in the chat say "desktop" or "browser", on a box that can run a Coder sandbox. | It costs Jerv no context the rest of the time, and a web page can't summon it. |
+| Approval | **None** (owner, 2026-12-19: "No approvals beyond initial allowance"). Asking Jerv to use its desktop or browser is the allowance; starting it, clicks, keys, typing and `open` then run with no card. | The desktop is a sandbox the owner gave Jerv on purpose; a card per step would make browsing crawl. |
 | Untrusted pages | Screenshots and the page's words are outside text, framed as data, as `jcontrol` frames a PC's screen; the desktop's own words (a refusal) are capped at 400 characters and framed the same way. **Accepted risk:** Jerv reads the page in its own context (the Rule of Two the `browse` sub-agent keeps is not kept here), as it already does for `jcontrol`. With no approval step, nothing in the tool stops a page steering Jerv into posting under the owner's login, or into typing something it read this turn (a note, a health or finance answer) into a page; the prompt's "post, send, buy or delete only when asked" is the only guard, and it is not enforced. The reveal lasts the chat once the owner has said "desktop" or "browser". | The owner chose this (2026-12-19). |
 | The sandbox holds logins | **Accepted residual, and narrowed.** The owner's site logins live in the session's Chromium profile, on a disk the Coder agent and any code run in that session can read, which breaks the Coder plan's "the sandbox holds no secrets" for that one session. Narrowed by a managed Chromium policy in the desktop image (`deploy/coder/desktop/chromium-policy.json`: no saved passwords; no `chrome://`, `file://` outside `/tmp`, `javascript:`, `data:` or `view-source:` pages, whatever is typed in the address bar), and by the PWA's menu text saying code run there can use its logins. The owner should give Jerv a session with no repo and never prompt its Coder agent; D3's desktop-only session removes the agent altogether. | Cookies can't be hidden from code running as the browser's own user; a separate session kind is D3's work. |
 
@@ -46,15 +46,17 @@ PWA's Desktop tab, view-only until Take control. Jerv gets the same desktop, not
   debug console (`coder.read` / `coder.write`), refusing a session that isn't the owner's
   (404) or runs without its desktop (409). The PWA's Coder session ⋯ menu gives a desktop
   session to Jerv or takes it back.
-- Jerv's `desktop` tool (`agent/desktoptools.py`, `desktop.tool` v1): `status`, `look`,
+- Jerv's `desktop` tool (`agent/desktoptools.py`, `desktop.tool` v2): `status`, `start`
+  (make and name a Web-mode desktop session with no repo, or start the named one; waits up
+  to 150 s for it and returns its first screen), `stop`, `look`,
   `open` (Ctrl+L, the URL, Enter: only http and https) and `act` (`click`, `double_click`,
   `right_click`, `drag`, `scroll`, `key`, `type` on the screen's 0-1000 scale), each act
   answered with a fresh screenshot, kept as a chat image (provenance `desktop`) and attached
-  for a model that can see. On request (`toolregistry.ON_REQUEST`), revealed only while a
-  session is named.
+  for a model that can see. On request (`toolregistry.ON_REQUEST`), on a box that can run
+  a Coder sandbox.
 
-Gate (on the box): the owner gives Jerv a desktop session in Web mode, signs in to x.com in
-the Desktop tab, and "use your browser to read my x.com notifications" answers from a
+Gate (on the box): "start your desktop" brings one up, the owner signs in to x.com in its
+Desktop tab, and "use your browser to read my x.com notifications" answers from a
 screenshot while the owner watches.
 
 ### D2 — the PWA ◻️

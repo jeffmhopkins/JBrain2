@@ -3,9 +3,11 @@ desktop session (`coder.desktop`) and Jerv's `desktop` tool (`agent.desktoptools
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
@@ -348,7 +350,8 @@ class FakeDesktop(dt.JervDesktop):
 
 
 async def _no_sleep(_s: float) -> None:
-    return None
+    # Yields, so a launch the tool started runs between its polls.
+    await asyncio.sleep(0)
 
 
 def tool(desktop: dt.JervDesktop, **kwargs: Any) -> Any:
@@ -359,16 +362,16 @@ def ctx(*, see: bool = True) -> ToolContext:
     return ToolContext(session=CTX, scopes=(), agent_session_id="chat-1", can_see_images=see)
 
 
-async def test_an_unknown_action_says_the_four() -> None:
+async def test_an_unknown_action_names_them() -> None:
     out = await tool(FakeDesktop(deps()))({"action": "dance"}, ctx())
-    assert "status, look, open or act" in out
+    assert "status, start, stop, look, open or act" in out
 
 
 @pytest.mark.parametrize(
     ("d", "sid", "says"),
     [
         (None, SID, "can't run Coder sandboxes"),
-        ("deps", None, "hasn't given you a desktop"),
+        ("deps", None, "action=start makes one"),
         ("deps", "deletedxxxx", "is gone"),
         ("nodesktop", SID, "without its desktop"),
         ("stopped", SID, "is stopped"),
@@ -405,9 +408,163 @@ async def test_only_an_owner_chat_resolves_the_desktop() -> None:
     assert "Only the owner" in str(await desktop.resolve(nobody))
 
 
-async def test_named_reads_the_setting() -> None:
-    assert await dt.JervDesktop(lambda: None, lambda c: _const(SID)).named(CTX)
-    assert not await dt.JervDesktop(lambda: None, lambda c: _const(None)).named(CTX)
+async def test_usable_is_a_box_that_runs_sandboxes() -> None:
+    assert await dt.JervDesktop(lambda: deps(), lambda c: _const(None)).usable(CTX)
+    assert not await dt.JervDesktop(lambda: None, lambda c: _const(SID)).usable(CTX)
+
+
+# --- start and stop ------------------------------------------------------------------------
+
+
+class Starter:
+    """Jerv's desktop over a fake coder lifecycle: prepare, prepare_start, stop and a launch
+    that brings the row up."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, rows: dict[str, cs.SandboxRow]) -> None:
+        self.deps = deps(lambda r: shot_answer(png(1000, 500)), rows=rows)
+        self.named: list[str | None] = []
+        self.calls: list[str] = []
+        self.sid: str | None = next(iter(rows), None)
+        self.refuse: str | None = None
+        self.launch_fails = False
+        self.come_up = True
+
+        async def prepare(d: Any, owner: Any, owner_id: str, **kw: Any) -> Any:
+            self.calls.append(f"prepare {kw['network_mode']} {kw['desktop']} {kw['repo_url']!r}")
+            if self.refuse:
+                raise cs.CoderRefused(409, self.refuse)
+            new = row(sid="newdesktopx", state="creating", gateway_ip=None)
+            d.repo.rows[new.sid] = new
+            return cs.Prepared(row=new, model_token="t")
+
+        async def prepare_start(d: Any, owner: Any, sid: str, *, desktop: bool) -> Any:
+            self.calls.append(f"prepare_start {sid} {desktop}")
+            d.repo.rows[sid] = replace(d.repo.rows[sid], state="creating", gateway_ip=None)
+            return cs.Prepared(row=d.repo.rows[sid], model_token="t")
+
+        async def stop(d: Any, owner: Any, sid: str, *, reason: str) -> Any:
+            self.calls.append(f"stop {sid} {reason}")
+            if self.refuse:
+                raise cs.CoderRefused(409, self.refuse)
+            d.repo.rows[sid] = replace(d.repo.rows[sid], state="stopped")
+            return d.repo.rows[sid]
+
+        monkeypatch.setattr(dt.coder_sessions, "prepare", prepare)
+        monkeypatch.setattr(dt.coder_sessions, "prepare_start", prepare_start)
+        monkeypatch.setattr(dt.coder_sessions, "stop", stop)
+
+    async def launch(self, d: Any, owner: Any, prepared: Any, *, clone: bool) -> None:
+        self.calls.append(f"launch {prepared.row.sid} clone={clone}")
+        if self.launch_fails:
+            d.repo.rows[prepared.row.sid] = replace(
+                prepared.row, state="stopped", stopped_reason="no memory"
+            )
+            raise RuntimeError("boom")
+        if self.come_up:
+            d.repo.rows[prepared.row.sid] = replace(
+                prepared.row, state="running", gateway_ip="10.230.0.9"
+            )
+
+    async def sid_for(self, c: Any) -> str | None:
+        return self.sid
+
+    async def name(self, c: Any, sid: str | None) -> None:
+        self.named.append(sid)
+        self.sid = sid
+
+    def tool(self, *, name: bool = True) -> Any:
+        desktop = dt.JervDesktop(
+            lambda: self.deps, self.sid_for, self.name if name else None, launch=self.launch
+        )
+        return tool(desktop)
+
+
+async def _settle() -> None:
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
+async def test_start_makes_and_names_a_web_desktop(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = Starter(monkeypatch, {})
+    out = await s.tool()({"action": "start"}, ctx())
+    assert s.calls[:2] == ["prepare web True ''", "launch newdesktopx clone=True"]
+    assert s.named == ["newdesktopx"]
+    assert "Your desktop is up" in out and out.images
+
+
+async def test_start_starts_a_stopped_one_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = Starter(monkeypatch, {SID: row(state="stopped", gateway_ip=None)})
+    out = await s.tool()({"action": "start"}, ctx())
+    assert s.calls[:2] == [f"prepare_start {SID} True", f"launch {SID} clone=False"]
+    assert s.named == [] and "is up" in out
+
+
+async def test_start_on_a_running_one_just_looks(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = Starter(monkeypatch, {SID: row()})
+    out = await s.tool()({"action": "start"}, ctx())
+    assert s.calls == [] and "is up" in out
+    plain = Starter(monkeypatch, {SID: row(desktop=False)})
+    out = await plain.tool()({"action": "start"}, ctx())
+    assert "without its desktop" in out
+
+
+async def test_start_replaces_a_lost_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = Starter(monkeypatch, {SID: row(state="lost")})
+    await s.tool()({"action": "start"}, ctx())
+    assert s.named == ["newdesktopx"]
+
+
+async def test_start_reports_refusals_and_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = Starter(monkeypatch, {})
+    s.refuse = "the memory budget is full"
+    out = await s.tool()({"action": "start"}, ctx())
+    assert "couldn't start: the memory budget is full" in out and s.named == []
+    out = await s.tool(name=False)({"action": "start"}, ctx())
+    assert "the owner gives it one" in out
+    s.refuse = None
+    s.launch_fails = True
+    out = await s.tool()({"action": "start"}, ctx())
+    await _settle()
+    assert "didn't start (no memory)" in out
+
+
+async def test_start_gives_up_waiting_and_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = Starter(monkeypatch, {})
+    s.come_up = False
+    out = await s.tool()({"action": "start"}, ctx())
+    assert "still starting" in out
+    del s.deps.repo.rows["newdesktopx"]
+    s.sid = None
+    s.come_up = True
+
+    async def vanish(d: Any, owner: Any, prepared: Any, *, clone: bool) -> None:
+        del d.repo.rows[prepared.row.sid]
+
+    desktop = dt.JervDesktop(lambda: s.deps, s.sid_for, s.name, launch=vanish)
+    out = await tool(desktop)({"action": "start"}, ctx())
+    assert "it is gone" in out
+
+
+async def test_start_needs_an_owner_and_a_box(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = Starter(monkeypatch, {})
+    guest = ToolContext(
+        session=SessionContext(principal_id=OWNER, principal_kind="device"), scopes=()
+    )
+    assert "Only the owner" in await s.tool()({"action": "start"}, guest)
+    none = dt.JervDesktop(lambda: None, s.sid_for, s.name)
+    assert "can't run Coder sandboxes" in await tool(none)({"action": "start"}, ctx())
+
+
+async def test_stop_keeps_the_disk(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = Starter(monkeypatch, {SID: row()})
+    run = s.tool()
+    await run({"action": "look"}, ctx())
+    out = await run({"action": "stop"}, ctx())
+    assert s.calls[-1] == f"stop {SID} jerv" and "logins are kept" in out
+    assert "is stopped" in await run({"action": "stop"}, ctx())
+    s.deps.repo.rows[SID] = row()
+    s.refuse = "busy"
+    assert "couldn't be stopped: busy" in await run({"action": "stop"}, ctx())
 
 
 async def test_status_says_what_it_reaches() -> None:

@@ -1,6 +1,6 @@
 ---
 name: desktop
-version: 1
+version: 2
 permission: web
 side_effecting: true
 params:
@@ -8,8 +8,8 @@ params:
   properties:
     action:
       type: string
-      enum: [status, look, open, act]
-      description: 'status: whether your desktop is up and what it reaches. look: a screenshot. open: go to `url`. act: `do` one thing on the screen.'
+      enum: [status, start, stop, look, open, act]
+      description: 'status: whether your desktop is up and what it reaches. start: make or start it (a minute or two). stop: shut it down, keeping its logins. look: a screenshot. open: go to `url`. act: `do` one thing on the screen.'
     url:
       type: string
       description: For open, an http or https address.
@@ -43,6 +43,7 @@ params:
       description: For look, true to also show the screenshot to the owner; only when they asked to see it.
   required: [action]
 examples:
+  - action: start
   - action: open
     url: https://x.com/notifications
   - action: act
@@ -59,6 +60,10 @@ examples:
 Your own desktop: a real Chromium browser on a sandbox the owner gave you, signed in to the
 sites they signed in to there. Use it for pages that need a login or a real browser, when
 the owner asks you to use your desktop or browser. The owner may be watching it live.
+
+If you have none, or it is stopped, action=start brings it up (a minute or two; it returns
+the first screen). It holds a large share of the box's memory while it runs, so stop it
+when the owner says they are done with it or asks you to.
 
 open goes to a URL. look takes a screenshot; it is attached for you to look at. act does one
 thing at points on the screen's 0-1000 scale (0,0 top left): click a link or a field, type

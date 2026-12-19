@@ -332,13 +332,13 @@ async def _jcontrol_on(request: Request, owner_ctx: SessionContext) -> bool:
         return False
 
 
-async def _desktop_named(request: Request, owner_ctx: SessionContext) -> bool:
-    """Whether the owner gave Jerv a desktop session; a failed read leaves the tool hidden."""
+async def _desktop_usable(request: Request, owner_ctx: SessionContext) -> bool:
+    """Whether this box can give Jerv a desktop; a failed read leaves the tool hidden."""
     desktop = getattr(request.app.state, "jerv_desktop", None)
     if desktop is None:
         return False
     try:
-        return await desktop.named(owner_ctx)
+        return await desktop.usable(owner_ctx)
     except Exception:  # noqa: BLE001
         return False
 
@@ -1602,8 +1602,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # JControl off in Settings keeps its pairings but leaves the tool unseen.
         if jcontroltools.mentions_jcontrol(owner_texts) and await _jcontrol_on(request, owner_ctx):
             reveal |= jcontroltools.reveal_for(owner_texts)
-        # Jerv's desktop: only once the owner has named a session for it.
-        if desktoptools.mentions_desktop(owner_texts) and await _desktop_named(request, owner_ctx):
+        # Jerv's desktop: only on a box that can run a Coder sandbox.
+        if desktoptools.mentions_desktop(owner_texts) and await _desktop_usable(request, owner_ctx):
             reveal |= desktoptools.reveal_for(owner_texts)
         loop.reveal(reveal)
     content = await build_attachment_content(
