@@ -149,6 +149,8 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # remove drums").
         "edit_music",
         "track_score",
+        # A song's versions from chat: listed, one played on a card, the owner's pick kept.
+        "song_versions",
         # Which models the music and image tools run on, read before researching how to
         # prompt them.
         "generation_models",

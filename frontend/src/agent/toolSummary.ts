@@ -194,6 +194,7 @@ const STEP_LABELS: Record<string, string> = {
   make_loop: "Made a seamless loop",
   edit_music: "Edited a song",
   track_score: "Read a song's score",
+  song_versions: "Looked at a song's versions",
   track_lyrics: "Checked a song's lyrics",
   generation_models: "Checked the generation models",
   edit_image: "Edited a picture",
@@ -622,6 +623,8 @@ const NO_INLINE: ReadonlySet<string> = new Set([
   "track_lyrics",
   // the same: only a track's id, and the brief carries its tempo and key
   "track_score",
+  // a song's id or name; the brief says how many versions, or which one was kept
+  "song_versions",
   // the console log's tail is a count, and the config read takes nothing
   "mc_server_log",
   "mc_server_config",

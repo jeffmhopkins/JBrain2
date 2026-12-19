@@ -455,7 +455,7 @@ exit waits on Ops → Update building the sidecar on the box, and on the owner's
 root's, and the sidecar runs as nobody, so `Dockerfile.stems` now makes them world-readable
 before the `USER` switch. From chat, `edit_music` (and `track_score`) also find a song by its
 name, since one made on the Music screen has no id in the chat; a chat song card's ⋯ opens the
-song page directly, in the library or not.
+song page directly, in the library or not. jerv also holds `edit_music`'s `levels` (a stem turned down or up, "drums at 50%") and `song_versions` (the Versions tab from chat: list, `show` one on a card, `keep` the pick).
 
 ### Y6 — the song's versions and reshaping 🟡
 

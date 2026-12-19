@@ -1573,10 +1573,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v2: key, tempo and longer (YuE2 Y6), done to the score in code. v3: `remove` and
         # `keep` (Y5), a stems mix of the exact take on any song. v4 (and track_score v2): a
         # song is also found by its name, for one made on the Music screen (owner, 2026-12-19).
+        # v5: `levels`, a stem turned down or up rather than off ("drums at 50%").
         "edit_music.tool": (
             "edit_music",
-            4,
-            "f26c9b79b63b2a70aae17a23a22805ee23dc5969d24d94503b641b71f96c00fa",
+            5,
+            "d477889fa93581b7e5d54932a3aeb8eb7828e6c7b0845ea2987e8d817371e1e4",
+        ),
+        # The song page's Versions tab from chat: list, play one on a card, keep the pick.
+        "song_versions.tool": (
+            "song_versions",
+            1,
+            "7102e57c6207a5a519701ccc8d2d9df812a8f414818c060ad17a339677f155fe",
         ),
         "track_score.tool": (
             "track_score",

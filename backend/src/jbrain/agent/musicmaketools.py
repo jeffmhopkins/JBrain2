@@ -145,18 +145,18 @@ def build_music_make_handlers(
         source = await _find(ctx, music_id)
         if isinstance(source, str):
             return source
-        if arguments.get("remove") or arguments.get("keep"):
+        if arguments.get("remove") or arguments.get("keep") or arguments.get("levels"):
             return await _remix(arguments, source, ctx)
         if not yue2_offered:
             return (
-                "Only `remove` and `keep` work on this box yet: YuE2 isn't offered, so a song"
-                " can't be rendered again from its score."
+                "Only `remove`, `keep` and `levels` work on this box yet: YuE2 isn't offered,"
+                " so a song can't be rendered again from its score."
             )
         if not source.score_abc:
             return (
-                "That track has no score, so only `remove` and `keep` can change it: only a YuE2"
-                " song is written from one. For any other change make a new one with"
-                " generate_music."
+                "That track has no score, so only `remove`, `keep` and `levels` can change it:"
+                " only a YuE2 song is written from one. For any other change make a new one"
+                " with generate_music."
             )
         try:
             kw = _edit(arguments, source)
@@ -169,17 +169,13 @@ def build_music_make_handlers(
         mixed_with = [k for k in _RENDER_FIELDS if arguments.get(k) not in (None, "")]
         if mixed_with:
             return (
-                "`remove` and `keep` change the mix of the take as it is, so they go in a call"
-                f" of their own, without {', '.join(f'`{k}`' for k in mixed_with)}."
+                "`remove`, `keep` and `levels` change the mix of the take as it is, so they go"
+                f" in a call of their own, without {', '.join(f'`{k}`' for k in mixed_with)}."
             )
         if stems_client is None or not stems_client.configured:
-            return "Stems aren't set up on this box, so instruments can't be taken out of a take."
+            return "Stems aren't set up on this box, so a take's instruments can't be remixed."
         try:
-            gains = stems.check_gains(
-                stems.gains_for(
-                    remove=_stem_names(arguments, "remove"), keep=_stem_names(arguments, "keep")
-                )
-            )
+            gains = stems.check_gains(_gains(arguments))
         except stems.StemsError as exc:
             return str(exc)
         emit = ctx.emit_progress
@@ -229,6 +225,42 @@ def build_music_make_handlers(
             f" asked and pass the whole score to edit_music.\n\n{row.score_abc}",
             result_brief=f"{row.bpm} BPM · {row.keyscale}",
         )
+
+    async def song_versions_tool(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
+        """The song's Versions tab from chat: list them, play one (`show`), keep one (`keep`)."""
+        music_id = str(arguments.get("music_id") or "").strip()
+        song = await _find(ctx, music_id)
+        if isinstance(song, str):
+            return song
+        async with scoped_session(maker, ctx.session) as session:
+            family = await repo.family(session, str(song.id), limit=_VERSIONS_CAP)
+        tags = {str(r.id): f"v{i + 1}" for i, r in enumerate(family)}
+        show = str(arguments.get("show") or "").strip()
+        keep = str(arguments.get("keep") or "").strip()
+        if show and keep:
+            return "`show` plays a version and `keep` keeps one: one of the two in a call."
+        picked = _version_of(family, tags, show or keep) if show or keep else None
+        if (show or keep) and picked is None:
+            return f"No version {show or keep} of this song. {versions_list(family, tags, song)}"
+        if picked is not None and show:
+            return ToolOutput(
+                f"{tags[str(picked.id)]} of {song.title or 'the song'} shown (music_id"
+                f" {picked.id}: {version_what(picked, family)}). The owner plays it from the"
+                " card. Do not paste a link.",
+                view=music_view(picked),
+                result_brief=tags[str(picked.id)],
+            )
+        if picked is not None:
+            async with scoped_session(maker, ctx.session) as session:
+                kept = await repo.file(session, str(picked.id), starred=True, in_library=True)
+            if kept is None:
+                return "That version was deleted."
+            family = [kept if r.id == kept.id else r for r in family]
+            note = f"{tags[str(kept.id)]} is starred and in the owner's songs.\n\n"
+            return ToolOutput(
+                note + versions_list(family, tags, song), result_brief=f"kept {tags[str(kept.id)]}"
+            )
+        return ToolOutput(versions_list(family, tags, song), result_brief=f"{len(family)} versions")
 
     async def _render_and_show(kw: dict[str, Any], ctx: ToolContext) -> str:
         model, seconds = kw["model"], kw["duration_s"]
@@ -381,6 +413,7 @@ def build_music_make_handlers(
     handlers: dict[str, ToolHandler] = {
         "generate_music": generate_music_tool,
         "make_loop": make_loop_tool,
+        "song_versions": song_versions_tool,
     }
     # A score edit only once YuE2 is offered (Y1 lifts `probe_only`), so jerv is never handed a
     # tool that can only refuse; `remove` works on any track wherever the stems sidecar is.
@@ -392,6 +425,83 @@ def build_music_make_handlers(
     if lyric_checker is not None:
         handlers["track_lyrics"] = track_lyrics_tool
     return handlers
+
+
+# The Versions tab's own cap: a song's versions are dozens at most in use.
+_VERSIONS_CAP = 100
+
+
+def _version_of(
+    family: list[GeneratedMusic], tags: dict[str, str], ref: str
+) -> GeneratedMusic | None:
+    """A version by its tag ("v3", as the list names it) or its id or first 8 characters."""
+    ref = ref.strip().lower()
+    for row in family:
+        rid = str(row.id)
+        if tags[rid] == ref or (len(ref) >= 8 and rid.startswith(ref)):
+            return row
+    return None
+
+
+def version_what(row: GeneratedMusic, family: list[GeneratedMusic]) -> str:
+    """What a version is, in the Versions tab's own words (SongVersions.tsx `describeVersions`),
+    so chat and the tab read alike."""
+    source = next((r for r in family if r.id == row.source_id), None)
+    if row.loop_bars is not None:
+        return f"Loop · {row.loop_bars} bars"
+    if source is None:
+        return "Original"
+    if row.render_seconds == 0:
+        # A mix renders nothing; store_mix names it "<song> (<mix label>)" or the label alone.
+        said = re.search(r"\(([^)]+)\)\s*$", row.title)
+        label = said.group(1) if said else row.title.strip().lower()
+        return f"Mix · {label}" if label else "Mix"
+    if row.window_start_s is not None and row.window_end_s is not None:
+        return f"Part redone · {_secs(row.window_start_s)}–{_secs(row.window_end_s)}"
+    parts = [
+        name
+        for name, a, b in (
+            ("style", row.prompt, source.prompt),
+            ("words", row.lyrics, source.lyrics),
+        )
+        if a.strip() != b.strip()
+    ]
+    if parts:
+        said = " and ".join(parts)
+        return f"{said[0].upper()}{said[1:]} changed"
+    if row.seed != source.seed:
+        return "New take"
+    return "Score edited" if row.score_abc else "Rendered again"
+
+
+def _secs(seconds: float) -> str:
+    s = round(seconds)
+    return f"{s // 60}:{s % 60:02d}"
+
+
+def versions_list(family: list[GeneratedMusic], tags: dict[str, str], song: GeneratedMusic) -> str:
+    """Every version, oldest first, as lines jerv can read back and name by tag."""
+    by_id = {r.id: r for r in family}
+    lines = []
+    for row in family:
+        src = by_id.get(row.source_id) if row.source_id else None
+        marks = [
+            "this one" if row.id == song.id else "",
+            "starred" if row.starred else "",
+            "in the owner's songs" if row.in_library else "not in the owner's songs",
+        ]
+        lines.append(
+            f"{tags[str(row.id)]} (music_id {row.id}): {version_what(row, family)}"
+            f"{f', from {tags[str(src.id)]}' if src else ''} · {_secs(row.duration_s)} · "
+            + ", ".join(m for m in marks if m)
+        )
+    return (
+        f"{len(family)} version{'s' if len(family) != 1 else ''} of"
+        f" {song.title or 'the song'}, oldest first:\n"
+        + "\n".join(lines)
+        + "\n\nPass `show` with a tag to play one in the chat, or `keep` to star it and put it"
+        " in the owner's songs."
+    )
 
 
 # A tool call holds the turn; past this the model is told to ask again.
@@ -1026,6 +1136,39 @@ def _stem_names(arguments: dict, name: str) -> list[str] | None:
         return None
     items = raw.split(",") if isinstance(raw, str) else raw if isinstance(raw, list) else [raw]
     return [str(item).strip() for item in items if str(item).strip()]
+
+
+def _gains(arguments: dict) -> dict[str, float]:
+    """The mix asked for: `remove` or `keep` sets whole stems on or off, and `levels` (percent,
+    as the owner says it: "drums at 50%") sets one stem's level on top of that."""
+    remove, keep = _stem_names(arguments, "remove"), _stem_names(arguments, "keep")
+    gains = stems.gains_for(remove=remove, keep=keep) if remove or keep else {}
+    off = {name for name, gain in gains.items() if gain == 0.0}
+    raw = arguments.get("levels")
+    if raw in (None, "", {}):
+        return gains
+    if not isinstance(raw, dict):
+        raise stems.StemsError(
+            'Give `levels` as stems and percents, like {"drums": 50, "vocals": 120}.'
+        )
+    for name, pct in raw.items():
+        stem = str(name).strip().lower()
+        if stem in off:
+            raise stems.StemsError(
+                f"{stem} is taken out by `remove` or `keep`, so it has no level to set."
+            )
+        try:
+            if isinstance(pct, bool):
+                raise TypeError
+            level = float(pct)
+        except (TypeError, ValueError):
+            raise stems.StemsError(f"The level for {name!r} is a percent, like 50.") from None
+        if not 0 <= level <= stems.GAIN_MAX * 100:
+            raise stems.StemsError(
+                f"A stem's level runs from 0 to {stems.GAIN_MAX * 100:g}%: {name} was {pct}."
+            )
+        gains[stem] = level / 100
+    return gains
 
 
 def _shown_mix(row: GeneratedMusic, label: str) -> ToolOutput:

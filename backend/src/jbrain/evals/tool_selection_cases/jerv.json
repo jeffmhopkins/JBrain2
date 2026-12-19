@@ -220,6 +220,15 @@
     "source": "YUE2_MUSIC_PLAN"
   },
   {
+    "name": "song_versions",
+    "probe": "what versions of Saturday Morning do I have now?",
+    "expect": [
+      "song_versions"
+    ],
+    "tests": "a song's versions are listed from chat, not guessed (owner, 2026-12-19)",
+    "source": "YUE2_MUSIC_PLAN"
+  },
+  {
     "name": "game_loop",
     "probe": "make me a seamless 20-second lo-fi loop for a game menu",
     "expect": [
