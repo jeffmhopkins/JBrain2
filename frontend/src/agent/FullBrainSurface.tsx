@@ -34,6 +34,7 @@ import { CoderPlanCard } from "./CoderPlanCard";
 import { ComputationPopover } from "./ComputationPopover";
 import { DeepResearchProgress, DeepestRunCard } from "./DeepResearchProgress";
 import { EntityWrites } from "./EntityWrites";
+import { HelperDock, HelperLanes, crewCounts, isCrewFan } from "./HelperLanes";
 import { INLINE_KINDS, InlineProposal } from "./InlineProposal";
 import { MUSIC_TOOL_NAMES, MusicComposeStatus } from "./MusicComposeStatus";
 import { ProposalTree } from "./ProposalTree";
@@ -461,6 +462,10 @@ export function AgentTranscript({
       ? turnStatus
       : null;
   const idleStatus = planWaiting ? planWaitingStatus(planWaiting.countdown) : turnStatus;
+  // The helpers running beside jerv this turn, for the dock above the composer.
+  const lastTurn = fb.messages.at(-1);
+  const crew =
+    lastTurn?.role === "assistant" && lastTurn.streaming ? crewCounts(lastTurn.tools) : null;
   // A load outranks BOTH. While the weights are being read in, the turn is not thinking and
   // the plan's next step is not starting — nothing can move until the model is resident —
   // so the line that claims otherwise is simply wrong for that whole minute. It also shows
@@ -553,6 +558,9 @@ export function AgentTranscript({
           composer — replacing the old in-bubble "…". A live turn (thinking / a
           tool / answering) always wins; only when the turn has settled does an armed plan
           continuation take the line over as the interruptible next-step countdown. */}
+      {crew && (
+        <HelperDock running={crew.running} done={crew.done} failed={crew.failed} onStop={fb.stop} />
+      )}
       <AgentStatusLine
         status={loadStatus ?? liveStatus ?? idleStatus}
         onInterrupt={(loadStatus ?? liveStatus) ? undefined : planWaiting?.onStop}
@@ -1311,7 +1319,18 @@ function Bubble({
     .filter((t) => t.fan && (liveFanActive || t.name.startsWith("coder.")))
     .map(
       (t) =>
-        t.fan && (
+        t.fan &&
+        // Helpers running beside jerv (their spawn already returned) show as lanes, so
+        // jerv's own stream stays the thing to read (JERV_HELPERS_PLAN H2).
+        (isCrewFan(t) ? (
+          <HelperLanes
+            key={t.id}
+            fan={t.fan}
+            running={message.streaming}
+            onStop={onStop}
+            onOpen={onOpenSession}
+          />
+        ) : (
           <SubagentFan
             key={t.id}
             fan={t.fan}
@@ -1321,7 +1340,7 @@ function Bubble({
             // jerv sessions: there is nothing here to open.
             onOpen={t.name.startsWith("coder.") ? undefined : onOpenSession}
           />
-        ),
+        )),
     );
   // A deep_research turn owns BOTH the phase checklist and the fan it spawns: nest the fan
   // inside the active stage's slot (DeepResearchProgress) instead of dropping it below the

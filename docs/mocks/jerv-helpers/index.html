@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jerv helpers: options</title>
+<meta name="claude:search" content="A design page comparing three ways for a chat assistant to run up to four parallel agent streams inside one chat turn. It shows phone-sized chat mock-ups for each option on a dark interface, the measured throughput and memory budget, and a recommendation. Also known as a sub-agent or parallel worker design review.">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f7f7f5,#0e0f11);--surface:light-dark(#fff,#17181b);--surface-2:light-dark(#f0f0ee,#1e2024);--border:light-dark(#e2e2df,#26282c);
+--text:light-dark(#1a1b1e,#e6e7e9);--text-2:light-dark(#5c5f66,#9a9da3);--text-3:light-dark(#9a9da3,#5c5f66);
+--steel:#7fa7c9;--steel-tint:rgba(127,167,201,.14);--green:#8fbc9a;--green-tint:rgba(143,188,154,.14);--rose:#cf8a8f;--violet:#a493c9;--violet-tint:rgba(164,147,201,.13);--amber:#c9a36a;--amber-tint:rgba(201,163,106,.14);
+--steel-text:light-dark(color-mix(in srgb,#7fa7c9 52%,#1a1b1e),#7fa7c9);--ok-text:light-dark(color-mix(in srgb,#8fbc9a 46%,#1a1b1e),#8fbc9a);--violet-text:light-dark(color-mix(in srgb,#a493c9 52%,#1a1b1e),#a493c9);
+--page:light-dark(#eef1f4,#090b0e);--ink:light-dark(#14171c,#e9ebee);--ink-2:light-dark(#4d535c,#a2a7af);--hero:#0b1d2e;
+--mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+p{margin:0 0 .8em}code{font-family:var(--mono);font-size:.88em;overflow-wrap:anywhere}
+.wrap{max-width:1240px;margin:0 auto;padding:0 18px}
+header{background:var(--hero);color:#e9eef3;padding:34px 0 30px}
+header h1{font-size:clamp(30px,5vw,46px);line-height:1.05;margin:0 0 12px;font-weight:700;letter-spacing:-.01em}
+header p{max-width:70ch;color:#b9c6d2;font-size:17px}
+header strong{color:#fff}
+.scroll{display:flex;gap:8px;overflow-x:auto;padding:14px 0 0}
+.scroll a{color:#cfe0ef;text-decoration:none;border:1px solid #2a4157;border-radius:999px;padding:8px 14px;font-size:14px;white-space:nowrap}
+section{padding:38px 0 8px}
+h2{font-size:clamp(24px,3.4vw,32px);line-height:1.1;margin:0 0 10px}
+h3{font-size:19px;margin:0 0 6px}
+.lede{max-width:72ch;color:var(--ink-2)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:14px;margin-top:16px}
+.fact{background:light-dark(#fff,#12151a);border:1px solid light-dark(#dde2e8,#1f252d);border-radius:14px;padding:16px}
+.fact b{display:block;font-size:15px;margin-bottom:4px}
+.fact p{color:var(--ink-2);font-size:15px;margin:0}
+.opts{display:grid;gap:26px;margin-top:20px}
+.opt{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,380px);gap:22px;background:light-dark(#fff,#12151a);border:1px solid light-dark(#dde2e8,#1f252d);border-radius:18px;padding:20px}
+.opt.rec{border:2px solid var(--steel)}
+.opt.wide{grid-template-columns:minmax(0,1fr)}
+.opt .phones{display:flex;gap:16px;flex-wrap:wrap}
+.tag{display:inline-block;font-size:13px;font-weight:600;border-radius:999px;padding:2px 10px;margin-bottom:8px;background:var(--steel-tint);color:var(--steel-text)}
+.tag.n{background:light-dark(#eef0f2,#1e2228);color:var(--ink-2)}
+.pc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin:12px 0}
+.pc ul{margin:4px 0 0;padding-left:18px;font-size:15px;color:var(--ink-2)}
+.pc h4{margin:0;font-size:14px}
+.meta{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:var(--ink-2);border-top:1px solid light-dark(#e6e9ed,#1f252d);padding-top:10px}
+.meta b{color:var(--ink)}
+@media(max-width:860px){.opt{grid-template-columns:minmax(0,1fr)}.pc{grid-template-columns:minmax(0,1fr)}}
+/* phone mock (tokens from frontend/src/styles/tokens.css, dark) */
+.phone{width:min(100%,360px);background:#0e0f11;color:#e6e7e9;border-radius:26px;border:1px solid #23262b;overflow:hidden;font-size:13px;line-height:1.45;box-shadow:0 14px 40px rgba(0,0,0,.35);display:flex;flex-direction:column;margin:0 auto}
+.phone.light{background:#f7f7f5;color:#1a1b1e;border-color:#dcdcd8}
+.cap{font-size:13px;color:var(--ink-2);text-align:center;margin:8px 0 0}
+.tb{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #26282c;background:#17181b;font-weight:500}
+.tb .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb .m{font-size:11px;color:#9a9da3;border:1px solid #26282c;border-radius:999px;padding:1px 8px}
+.chat{padding:12px;display:flex;flex-direction:column;gap:10px;min-height:520px}
+.you{align-self:flex-end;max-width:85%;background:#1e2024;border-radius:14px 14px 4px 14px;padding:8px 11px}
+.j{display:flex;flex-direction:column;gap:8px}
+.jl{display:flex;align-items:center;gap:6px;color:#9a9da3;font-size:11px}
+.av{width:18px;height:18px;border-radius:50%;background:var(--steel-tint);border:1px solid var(--steel);display:inline-grid;place-items:center;font-size:10px;color:var(--steel);font-weight:700}
+.av.h{background:var(--violet-tint);border-color:var(--violet);color:var(--violet)}
+.ans{color:#e6e7e9}
+.ans .cur{display:inline-block;width:7px;height:13px;background:var(--steel);vertical-align:-2px;margin-left:2px;animation:bl 1s steps(2) infinite}
+@keyframes bl{50%{opacity:0}}
+.chip{display:flex;align-items:center;gap:7px;background:#1e2024;border-radius:9px;padding:6px 9px;font-size:11px;color:#9a9da3}
+.chip .fn{font-family:var(--mono);color:#e6e7e9;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grp{border:1px solid #26282c;border-radius:14px;overflow:hidden;background:#141518}
+.gh{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid #26282c;font-size:12px}
+.gh .s{flex:1;color:#9a9da3}
+.stop{font-size:11px;background:rgba(207,138,143,.13);color:var(--rose);border-radius:8px;padding:3px 9px}
+.row{padding:8px 10px;border-bottom:1px solid #1f2125;display:flex;flex-direction:column;gap:4px}
+.row:last-child{border-bottom:0}
+.rt{display:flex;align-items:center;gap:7px}
+.rt b{flex:1;font-weight:500;font-size:12.5px}
+.st{font-size:11px;color:var(--steel)}
+.st.ok{color:var(--green)}
+.st.w{color:#9a9da3}
+.dots{display:inline-flex;gap:2px}.dots i{width:4px;height:4px;border-radius:50%;background:var(--steel);animation:bo 1.2s infinite}.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes bo{0%,80%,100%{opacity:.3}40%{opacity:1}}
+.ck{color:var(--green);font-size:12px}
+.line{font-size:11.5px;color:#9a9da3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.line.live{color:#c3c6cb}
+.pr{height:3px;background:#1e2024;border-radius:2px;overflow:hidden}.pr i{display:block;height:100%;background:var(--steel)}
+.res{font-size:12px;color:#c3c6cb;background:#17181b;border-radius:8px;padding:6px 8px}
+.wait{font-size:12px;color:#5c5f66;font-style:italic}
+.lanes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.lane{background:#17181b;border:1px solid #26282c;border-radius:10px;padding:7px;display:flex;flex-direction:column;gap:4px;min-height:92px}
+.lane.done{border-color:rgba(143,188,154,.35)}
+.lane .nm{font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lane .tx{font-size:10.5px;color:#9a9da3;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.dock{margin-top:auto;border-top:1px solid #26282c;background:#141518;padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.pill{display:flex;align-items:center;gap:8px;background:var(--steel-tint);border:1px solid rgba(127,167,201,.45);border-radius:999px;padding:4px 6px 4px 10px;font-size:11.5px}
+.pill .s{flex:1}
+.mini{display:inline-flex;gap:3px}.mini i{width:16px;height:4px;border-radius:2px;background:#26282c}.mini i.r{background:var(--steel)}.mini i.d{background:var(--green)}
+.comp{background:#17181b;border:1px solid #26282c;border-radius:12px;padding:9px 11px;color:#5c5f66}
+.plan{border:1px solid #26282c;border-radius:14px;background:#141518;overflow:hidden}
+.ph{padding:9px 11px;border-bottom:1px solid #26282c;display:flex;align-items:center;gap:8px}
+.ph b{flex:1;font-size:13px}
+.bdg{font-size:10.5px;border-radius:999px;padding:1px 7px;background:var(--steel-tint);color:var(--steel)}
+.bdg.g{background:var(--green-tint);color:var(--green)}
+.bdg.n{background:#1e2024;color:#9a9da3}
+.bdg.v{background:var(--violet-tint);color:var(--violet)}
+.task{padding:8px 11px;border-bottom:1px solid #1f2125;display:flex;gap:8px}
+.task:last-child{border-bottom:0}
+.task .ic{width:16px;flex:none;text-align:center;font-size:12px}
+.task .bd{flex:1;display:flex;flex-direction:column;gap:3px}
+.task .tt{display:flex;gap:6px;align-items:center;font-size:12.5px}
+.task .tt span:first-child{flex:1}
+.par{border-left:2px solid var(--violet);margin-left:4px}
+.cite{font-size:10px;vertical-align:super;color:var(--steel)}
+.tbl{width:100%;border-collapse:collapse;font-size:11.5px}.tbl td,.tbl th{border-bottom:1px solid #26282c;padding:4px 3px;text-align:left}.tbl th{color:#9a9da3;font-weight:500}
+/* budget bars */
+.bars{display:grid;gap:12px;margin:14px 0 6px;max-width:760px}
+.bar{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr);gap:12px;align-items:center;font-size:14px}
+.bar .tr{background:light-dark(#e3e7ec,#1a1f26);border-radius:6px;height:26px;display:flex;overflow:hidden}
+.bar .tr i{display:flex;align-items:center;padding-left:8px;font-style:normal;font-size:12.5px;color:#0b1d2e;font-weight:600;white-space:nowrap}
+.cS{background:#7fa7c9}.cV{background:#a493c9}.cG{background:#8fbc9a}.cE{background:transparent!important;color:var(--ink-2)!important}
+.note{font-size:14px;color:var(--ink-2);max-width:75ch}
+ol.q{padding-left:20px;max-width:75ch}ol.q li{margin-bottom:8px}
+footer{padding:30px 0 50px;color:var(--ink-2);font-size:14px}
+@media(prefers-reduced-motion:reduce){.ans .cur,.dots i{animation:none}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>Let jerv keep working while three helpers run beside it</h1>
+<p><strong>Recommendation: option B.</strong> Up to four streams per chat turn: jerv plus three helpers. jerv hands out briefs, carries on with its own share of the work, then gathers the results and writes the answer. Helpers run in parallel only on Gufo (and cloud routes). On the Pooled llama.cpp engine they still run one at a time until four-user decode is measured there.</p>
+<nav class="scroll" aria-label="Sections"><a href="#history">Why it was off</a><a href="#box">What the box can do</a><a href="#options">The three options</a><a href="#budget">Budget</a><a href="#questions">Your calls</a></nav>
+</div></header>
+
+<section id="history"><div class="wrap">
+<h2>Subagents were never deleted. They were serialized, then sidelined.</h2>
+<p class="lede"><code>spawn_subagent</code> is still in jerv's toolset today. Two decisions made it close to useless on the box.</p>
+<div class="facts">
+<div class="fact"><b>June 29: the fan went serial on local routes</b><p>On the old single-GPU engine, two children ran at about 8 tok/s each against 17 to 27 alone, and both hit their wall clock. So <code>spawn.py</code> forces concurrency to 1 whenever the route is local. Only cloud routes still run up to 4 at once.</p></div>
+<div class="fact"><b>Dec 13: plans and tasks took over</b><p>With serial children "the fan buys no speed on the box", and jerv's 1M window removed the clean-context reason. Deep research, waves, review and summarize personas went. <code>spawn_subagent</code> was flattened to one fan of research leaves.</p></div>
+<div class="fact"><b>Still true today</b><p>A fan blocks jerv until every child is done (fan-in). Children are web-only leaves with no memory, location or domain data, and they share a tree budget. That sandbox is worth keeping in every option below.</p></div>
+</div>
+</div></section>
+
+<section id="box"><div class="wrap">
+<h2>Gufo makes parallel worth it: four streams finish four jobs in about 56% of the time</h2>
+<p class="lede">Measured on the box during Gufo's G0 run (Dec 17), with your sampling and thinking on.</p>
+<div class="bars" role="img" aria-label="Decode throughput: 1 stream 117 tokens per second, 2 streams 153, 4 streams 208">
+<div class="bar"><span>1 stream (MTP)</span><div class="tr"><i class="cS" style="width:56%">117 tok/s</i></div></div>
+<div class="bar"><span>2 streams together</span><div class="tr"><i class="cS" style="width:74%">153 tok/s total</i></div></div>
+<div class="bar"><span>4 streams together</span><div class="tr"><i class="cS" style="width:100%">208 tok/s total, ~52 each</i></div></div>
+</div>
+<p class="note">Each stream runs at roughly half speed, but the total nearly doubles. Prefill (about 3,100 tok/s at 32k) is compute-bound and gets shared, so a helper's first read costs the others a little. Helper prompts start small, so that cost is minor. The Pooled llama.cpp engine has never measured multi-user decode on Qwen4, and upstream MTP with parallel slots once leaked text between requests (llama.cpp issue 28286, never fixed). That is why parallel stays Gufo-only for now.</p>
+</div></section>
+
+<section id="options"><div class="wrap">
+<h2>Three options, all with the same sandboxed helpers</h2>
+<p class="lede">The mock-ups use the same request in every option: "Compare the three heat pumps we shortlisted for cold-climate performance, noise, and NY rebates." The content is sample text.</p>
+<div class="opts">
+
+<!-- A -->
+<article class="opt">
+<div>
+<span class="tag n">Option A</span>
+<h3>Revive the fan as it is</h3>
+<p>Keep <code>spawn_subagent</code> exactly as built and let up to three children run at once when the engine is Gufo. jerv sends one call with three briefs, waits, then writes the answer. The existing accordion shows the three rows live.</p>
+<div class="pc"><div><h4>Good</h4><ul><li>Smallest change: an engine check in <code>_effective_max_parallel</code>, cap 3, prompt tweak</li><li>UI, events, budgets and sandbox already exist and are tested</li><li>Easy to reason about: one fan, one answer</li></ul></div>
+<div><h4>Costs</h4><ul><li>Only three streams are ever busy: jerv sits idle while they run</li><li>jerv can't steer, add a fourth angle, or answer you mid-fan</li><li>The slowest child sets the wait for everything</li></ul></div></div>
+<div class="meta"><span><b>Streams:</b> 3 working, jerv waiting</span><span><b>Size:</b> about a day</span><span><b>Lifetime:</b> one tool call</span></div>
+</div>
+<div>
+<div class="phone"><div class="tb"><span class="t">Heat pump shortlist</span><span class="m">Gufo · Qwen4</span></div>
+<div class="chat">
+<div class="you">Compare the three heat pumps we shortlisted for cold-climate performance, noise, and NY rebates.</div>
+<div class="j"><div class="jl"><span class="av">J</span>jerv</div>
+<div class="ans">Splitting this into three, one per model.</div>
+<div class="grp"><div class="gh"><span class="dots"><i></i><i></i><i></i></span><span class="s">Researching · 3 agents</span><span class="stop">Stop</span></div>
+<div class="row"><div class="rt"><span class="dots"><i></i><i></i><i></i></span><b>Mitsubishi Hyper-Heat</b><span class="st">reading</span></div><div class="line live">fetch · mitsubishicomfort.com/…/specs</div><div class="pr"><i style="width:48%"></i></div></div>
+<div class="row"><div class="rt"><span class="dots"><i></i><i></i><i></i></span><b>Daikin Aurora</b><span class="st">searching</span></div><div class="line live">search · "Daikin Aurora HSPF2 5°F capacity"</div><div class="pr"><i style="width:30%"></i></div></div>
+<div class="row"><div class="rt"><span class="ck">✓</span><b>Bosch IDS Ultra</b><span class="st ok">done · 1m 52s</span></div><div class="line">100% capacity at 5°F, 56 dB outdoor, 6 sources</div></div>
+</div>
+<div class="wait">jerv is waiting for all three…</div>
+</div></div>
+<div class="dock"><div class="comp">Message jerv</div></div>
+</div>
+<p class="cap">A: the accordion, live. jerv's own lane is empty until the fan ends.</p>
+</div>
+</article>
+
+<!-- B -->
+<article class="opt rec wide">
+<div>
+<span class="tag">Option B · recommended</span>
+<h3>Helpers that run beside jerv</h3>
+<p><code>spawn_helpers</code> returns at once with handles instead of blocking. jerv keeps working its own share in its own stream (here, the rebate rules) while up to three helpers run. It calls <code>wait_helpers</code> when it needs their results, and each finished result arrives as a tool result, still wrapped as untrusted data. Helpers live only inside the turn: the turn can't end while one runs (it waits for them first), and Stop cancels all four.</p>
+<div class="pc"><div><h4>Good</h4><ul><li>All four streams busy, which is what Gufo's batching pays for</li><li>jerv can split work unevenly: three fetch-heavy helpers, itself on the part that needs this chat's context</li><li>jerv can read a fast helper's result early and send a follow-up brief to the free slot (still three at a time, twelve per turn)</li><li>Reuses <code>spawn.py</code>'s asyncio children, sandbox, budgets and <code>subagent_*</code> events</li></ul></div>
+<div><h4>Costs</h4><ul><li>About three to four days: a non-blocking call, wait/check tools, end-of-turn join, reattach on reload</li><li>jerv has to avoid doing a helper's job twice, which needs prompt work and an eval</li><li>A new UI: the crew strip and dock pill below</li></ul></div></div>
+<div class="meta"><span><b>Streams:</b> jerv + 3 helpers</span><span><b>Size:</b> 3–4 days</span><span><b>Lifetime:</b> one turn</span><span><b>Later:</b> becomes option C's engine</span></div>
+</div>
+<div class="phones" style="margin-top:6px">
+<div>
+<div class="phone"><div class="tb"><span class="t">Heat pump shortlist</span><span class="m">Gufo · Qwen4</span></div>
+<div class="chat">
+<div class="you">Compare the three heat pumps we shortlisted for cold-climate performance, noise, and NY rebates.</div>
+<div class="j"><div class="jl"><span class="av">J</span>jerv</div>
+<div class="lanes">
+<div class="lane"><div class="rt"><span class="dots"><i></i><i></i><i></i></span><span class="nm">Mitsubishi</span></div><div class="tx">Reading the H2i spec sheet: rated 100% at 5°F, checking the −13°F figure…</div><div class="pr"><i style="width:55%"></i></div></div>
+<div class="lane"><div class="rt"><span class="dots"><i></i><i></i><i></i></span><span class="nm">Daikin</span></div><div class="tx">Searching NEEP's cold-climate list for the Aurora's 5°F COP…</div><div class="pr"><i style="width:35%"></i></div></div>
+<div class="lane done"><div class="rt"><span class="ck">✓</span><span class="nm">Bosch</span></div><div class="tx">100% at 5°F, 56 dB outdoor, NEEP listed. 6 sources.</div><div class="pr"><i style="width:100%;background:var(--green)"></i></div></div>
+</div>
+<div class="chip"><span class="av" style="width:14px;height:14px;font-size:8px">J</span><span class="fn">web_fetch nyserda.ny.gov/clean-heat</span><span>reading</span></div>
+<div class="ans">While the helpers dig into each unit, I'm checking the rebate side myself. NYSERDA's Clean Heat program pays per ton for cold-climate units on the NEEP list, so all three qualify if they're listed<span class="cur"></span></div>
+</div></div>
+<div class="dock"><div class="pill"><span class="mini"><i class="r"></i><i class="r"></i><i class="d"></i></span><span class="s">2 helpers running · 1 done</span><span class="stop">Stop</span></div><div class="comp">Message jerv</div></div>
+</div>
+<p class="cap">B, live: three lanes on top, jerv's own stream below them.</p>
+</div>
+<div>
+<div class="phone"><div class="tb"><span class="t">Heat pump shortlist</span><span class="m">Gufo · Qwen4</span></div>
+<div class="chat">
+<div class="you">Compare the three heat pumps we shortlisted for cold-climate performance, noise, and NY rebates.</div>
+<div class="j"><div class="jl"><span class="av">J</span>jerv · worked 4m 10s</div>
+<div class="grp"><div class="gh"><span class="ck">✓</span><span class="s">3 helpers · 3m 41s · 17 sources</span><span class="st w">▸</span></div></div>
+<div class="ans">All three hold full heat at 5°F. The Bosch is the quietest outside, and the Mitsubishi keeps the most capacity below zero.<span class="cite">1</span></div>
+<table class="tbl"><tr><th></th><th>at 5°F</th><th>at −13°F</th><th>dB out</th></tr><tr><td>Mitsubishi</td><td>100%</td><td>76%</td><td>58</td></tr><tr><td>Daikin</td><td>100%</td><td>68%</td><td>59</td></tr><tr><td>Bosch</td><td>100%</td><td>70%</td><td>56</td></tr></table>
+<div class="ans">Rebates: all three are on the NEEP list, so each qualifies for NYSERDA Clean Heat. Your utility adds per-ton money on top.<span class="cite">4</span></div>
+</div></div>
+<div class="dock"><div class="comp">Message jerv</div></div>
+</div>
+<p class="cap">B, done: helpers fold to one line you can tap open.</p>
+</div>
+</div>
+</article>
+
+<!-- C -->
+<article class="opt">
+<div>
+<span class="tag n">Option C</span>
+<h3>Parallel tasks in a plan</h3>
+<p>The plan model already reserves a <code>worker: true</code> flag on a task. Here jerv writes a plan, marks independent tasks parallel, and up to three of them run as workers while jerv works another task. Later tasks wait on earlier ones. The plan's Overview card becomes the live view.</p>
+<div class="pc"><div><h4>Good</h4><ul><li>One shape for everything: in-turn, continued and background plans</li><li>Works across turns and restarts, with your approval as the gate for anything beyond a turn</li><li>Dependencies are explicit, so "research, then compare" just works</li></ul></div>
+<div><h4>Costs</h4><ul><li>Largest build (about a week+), touching plans, continuation and their security reviews</li><li>Heavy for a quick three-way lookup: a plan card for every fan</li><li>Background workers spend tokens while you're away, so budgets need care</li></ul></div></div>
+<div class="meta"><span><b>Streams:</b> jerv + 3 workers</span><span><b>Size:</b> a week or more</span><span><b>Lifetime:</b> the plan</span></div>
+</div>
+<div>
+<div class="phone"><div class="tb"><span class="t">Heat pump shortlist</span><span class="m">Gufo · Qwen4</span></div>
+<div class="chat">
+<div class="you">Compare the three heat pumps we shortlisted for cold-climate performance, noise, and NY rebates.</div>
+<div class="j"><div class="jl"><span class="av">J</span>jerv</div>
+<div class="plan"><div class="ph"><b>Heat pump comparison</b><span class="bdg">working · 2m</span></div>
+<div class="par">
+<div class="task"><span class="ic"><span class="dots"><i></i><i></i><i></i></span></span><div class="bd"><div class="tt"><span>t1 Mitsubishi specs</span><span class="bdg v">worker</span></div><div class="line live">reading mitsubishicomfort.com/…/specs</div></div></div>
+<div class="task"><span class="ic"><span class="dots"><i></i><i></i><i></i></span></span><div class="bd"><div class="tt"><span>t2 Daikin specs</span><span class="bdg v">worker</span></div><div class="line live">search · NEEP cold-climate list</div></div></div>
+<div class="task"><span class="ic ck">✓</span><div class="bd"><div class="tt"><span>t3 Bosch specs</span><span class="bdg g">1m 52s</span></div><div class="line">100% at 5°F, 56 dB outdoor</div></div></div>
+</div>
+<div class="task"><span class="ic"><span class="dots"><i></i><i></i><i></i></span></span><div class="bd"><div class="tt"><span>t4 NY rebates</span><span class="bdg">jerv</span></div><div class="line live">fetch · nyserda.ny.gov/clean-heat</div></div></div>
+<div class="task"><span class="ic" style="color:#5c5f66">○</span><div class="bd"><div class="tt"><span style="color:#9a9da3">t5 Write the comparison</span><span class="bdg n">after t1–t4</span></div></div></div>
+</div>
+</div></div>
+<div class="dock"><div class="comp">Message jerv</div></div>
+</div>
+<p class="cap">C: the plan card is the live view; the violet rule marks tasks running in parallel.</p>
+</div>
+</article>
+</div>
+</div></section>
+
+<section id="budget"><div class="wrap">
+<h2>Four streams fit in the 2M pool if helpers are capped at 256k</h2>
+<p class="lede">Gufo's pool holds 14 sessions over 2M tokens of q8_0 K/V (24.8 GiB measured). Caps aren't reservations, but the worst case should still fit.</p>
+<div class="bars" role="img" aria-label="Worst case pool use: today jerv 1M plus 3 helpers at 512k is 2.5M, over the 2M pool. With 256k helpers it is 1.75M.">
+<div class="bar"><span>Today's caps</span><div class="tr"><i class="cS" style="width:40%">jerv 1M</i><i class="cV" style="width:60%">3 × 512k = 2.5M, over the pool</i></div></div>
+<div class="bar"><span>Proposed caps</span><div class="tr"><i class="cS" style="width:50%">jerv 1M</i><i class="cV" style="width:37.5%">3 × 256k</i><i class="cE" style="width:12.5%">room</i></div></div>
+<div class="bar"><span>A typical turn</span><div class="tr"><i class="cS" style="width:10%">200k</i><i class="cV" style="width:15%">3 × ~100k</i><i class="cE" style="width:75%">the rest stays for other roles</i></div></div>
+</div>
+<p class="note">If the pool does run short, Gufo reclaims idle sessions first and then queues the request rather than failing it. A 256k helper still has far more room than a research chain of a dozen reads needs. Ingest, GrowBot and the pet share the same decode, so they slow a little while a crew runs.</p>
+</div></section>
+
+<section id="questions"><div class="wrap">
+<h2>Your calls before anything gets built</h2>
+<ol class="q">
+<li><b>Which option?</b> I'd build B now and let C reuse it later, since a plan's worker task is just a helper whose lifetime is the plan.</li>
+<li><b>Gufo only?</b> Helpers on the Pooled engine would stay one at a time unless you want me to measure four-user decode there first.</li>
+<li><b>Should helpers see your library?</b> Today they're web-only with no notes or memory. Adding <code>research_report</code> and video-library reads is easy; anything touching health, finance or location stays out.</li>
+<li><b>When should jerv reach for them?</b> My default: only for three or more independent parts, never for a single lookup. You could also force it with "use helpers" in a message.</li>
+</ol>
+</div></section>
+<footer><div class="wrap">Sources: <code>backend/src/jbrain/agent/spawn.py</code>, <code>agent/tree.py</code>, <code>llm/slot_roles.py</code>, <code>docs/plans/JERV_PLANS_AND_TASKS_PLAN.md</code> §2, <code>docs/plans/GUFO_ENGINE_PLAN.md</code> G0–G1, commit 3fedf1713 (June 29). Mock-up content is sample text.</div></footer>
+</body>
+</html>

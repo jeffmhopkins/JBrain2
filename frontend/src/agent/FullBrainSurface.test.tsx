@@ -727,6 +727,90 @@ describe("FullBrainSurface", () => {
     expect(screen.getByText("Troutdale News")).toBeInTheDocument();
   });
 
+  it("draws helpers beside jerv as lanes with a dock pill, then the roster on settle", async () => {
+    // A spawn that started helpers returns at once ("N helpers started") while its children
+    // still report: lanes and the dock show while the turn streams, and on settle the roster
+    // card takes over, as for a blocking fan (JERV_HELPERS_PLAN H2).
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "tool_call", id: "sp1", name: "spawn_subagent", arguments: { tasks: [] } };
+      for (const [id, label] of [
+        ["k1", "Pricing"],
+        ["k2", "Security"],
+        ["k3", "Reviews"],
+      ] as const)
+        yield {
+          type: "subagent_spawned",
+          tool_call_id: "sp1",
+          child_id: id,
+          persona: "research",
+          label,
+          depth: 1,
+        };
+      yield {
+        type: "tool_result",
+        tool_call_id: "sp1",
+        ok: true,
+        summary: "started",
+        result_brief: "3 helpers started",
+      };
+      yield {
+        type: "subagent_done",
+        tool_call_id: "sp1",
+        child_id: "k2",
+        ok: true,
+        stop_reason: "end_turn",
+        summary: "No CVEs.",
+        tree_spent: 100,
+        tree_budget: 1000,
+      };
+      yield {
+        type: "subagent_done",
+        tool_call_id: "sp1",
+        child_id: "k3",
+        ok: false,
+        stop_reason: "error",
+        summary: "ERROR: boom",
+        tree_spent: 120,
+        tree_budget: 1000,
+      };
+      yield { type: "text_delta", text: "Working my own part." };
+      await gate;
+      yield {
+        type: "tool_view",
+        tool_call_id: "sp1",
+        view: {
+          view: "subagent_synthesis",
+          surface: "inline",
+          data: {
+            ran: 3,
+            failed: 1,
+            truncated: false,
+            children: [{ label: "Pricing", persona: "research", ok: true, summary: "cheap" }],
+          },
+          refs: [],
+        },
+      };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const { container } = render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "compare" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    await waitFor(() => expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(3));
+    expect(container.querySelector(".fb-sa")).toBeNull();
+    expect(screen.getByText("1 helper running · 1 done · 1 failed")).toBeInTheDocument();
+
+    await act(async () => release());
+    await waitFor(() => expect(container.querySelector(".tv-syn")).not.toBeNull());
+    expect(container.querySelector(".fb-hl")).toBeNull();
+    expect(container.querySelector(".fb-hl-dock")).toBeNull();
+  });
+
   it("keeps a Coder task call's subagents in the chat once the turn ends", async () => {
     // A Coder child is an OpenCode session in the sandbox: no roster card or session of its
     // own takes over, so its fan must stay where the owner can read what it did.
