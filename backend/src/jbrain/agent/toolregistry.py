@@ -91,9 +91,10 @@ NEVER_DEFAULT: frozenset[str] = frozenset(
 # `jcontrol` (agent/jcontroltools.py) is the owner's private screens: likewise only when asked.
 ON_REQUEST: frozenset[str] = frozenset({"jstream", "jcontrol"})
 # Tools whose result is a clip for the model to watch: offered only on a loop told its route
-# takes video (`AgentLoop.see_tool_videos`), since anywhere else they could only refuse.
+# takes video, or watches a span as pictures (`AgentLoop.see_tool_videos`), since anywhere else
+# they could only refuse.
 VIDEO_ONLY: frozenset[str] = frozenset({"watch_video"})
-# Tools a model that takes video does not get (owner, 2026-12-16): it watches an attached clip
+# Tools a model that watches video does not get (owner, 2026-12-16): it watches an attached clip
 # itself, inline or through watch_video, so analyze_video's stills and separate summary would
 # only stand between it and the video.
 VIDEO_REPLACED: frozenset[str] = frozenset({"analyze_video"})
@@ -110,10 +111,11 @@ def vision_hidden(sees_images: bool) -> frozenset[str]:
     return VISION_REPLACED if sees_images else VISION_ONLY
 
 
-def video_hidden(sees_video: bool) -> frozenset[str]:
-    """The video tools a turn hides: the stand-ins when its model takes video, else the tools
-    that need it. One rule, so a primed prefix and the turns it serves offer the same list."""
-    return VIDEO_REPLACED if sees_video else VIDEO_ONLY
+def video_hidden(watches_video: bool) -> frozenset[str]:
+    """The video tools a turn hides: the stand-ins when its model watches video (a clip, or
+    the clip's pictures: `LlmRouter.watches_video`), else the tools that need it. One rule, so
+    a primed prefix and the turns it serves offer the same list."""
+    return VIDEO_REPLACED if watches_video else VIDEO_ONLY
 
 
 class ToolRegistryError(ValueError):

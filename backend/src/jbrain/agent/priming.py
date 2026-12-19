@@ -117,19 +117,19 @@ async def prime_inputs(
     # ON_REQUEST tools (jstream) are hidden until a turn names them, exactly as
     # AgentLoop._hidden() does, so the primed prefix matches an ordinary turn's.
     # The video tools follow `toolregistry.video_hidden`, as /chat decides it
-    # (`AgentLoop.see_tool_videos`): watch_video only for a model that takes video, and
+    # (`AgentLoop.see_tool_videos`): watch_video only for a model that watches video, and
     # analyze_video only for one that does not. Left in here, every turn on a model without
     # video sent one tool fewer than the prime, so no turn ever matched it (2026-12-15: each
     # new chat and each plan step re-read the whole ~50k prefix).
     # The picture tools follow `toolregistry.vision_hidden` the same way.
     sees_images = served_model is not None and local_catalog.supports_vision(served_model)
-    sees_video = (
-        served_model is not None and sees_images and local_catalog.supports_video(served_model)
+    watches_video = (
+        served_model is not None and sees_images and local_catalog.watches_video(served_model)
     )
     hidden = (
         canvas_hidden_for_model(served_model, profile.tools or frozenset())
         | ON_REQUEST
-        | video_hidden(sees_video)
+        | video_hidden(watches_video)
         | vision_hidden(sees_images)
     )
     tools = registry.schemas_for((), profile.tools, profile.extra_tools, hidden)

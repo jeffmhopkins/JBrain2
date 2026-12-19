@@ -4494,6 +4494,46 @@ def test_chat_shows_a_short_attached_video_inline(
     assert "what they attached is shown above" in final.text
 
 
+def test_chat_offers_watch_video_to_a_model_that_watches_as_pictures(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    chat_attachments: FakeChatAttachments,
+) -> None:
+    # A picture-only engine (Gufo): no clip rides the turn, the attachment's note points at
+    # watch_video, and the tool is offered in place of analyze_video.
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    inline = FakeInlineVideos({"v1": 20_000})
+    fake = _video_client(client, inline, sees_video=False)
+    router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
+
+    async def watches_video(task, strength=None, spec_override=None):  # type: ignore[no-untyped-def]
+        return True
+
+    router.watches_video = watches_video  # type: ignore[method-assign]
+
+    async def noop(args, ctx):  # type: ignore[no-untyped-def]
+        return "ok"
+
+    client.app.state.agent_registry = ToolRegistry(  # type: ignore[attr-defined]
+        [registry_with_tool(name, noop).get(name) for name in ("watch_video", "analyze_video")]
+    )
+    chat_attachments.add(_vid("v1"))
+
+    resp = client.post(
+        "/api/chat",
+        json={"session_id": "sess-1", "message": "what am I holding?", "attachment_ids": ["v1"]},
+    )
+    assert resp.status_code == 200
+    call = fake.stream_calls[0]
+    assert inline.asks == [] and not any(getattr(m, "videos", ()) for m in call["messages"])
+    said = "\n".join(getattr(m, "text", "") for m in call["messages"])
+    assert "watch it yourself with watch_video (source_attachment_id)" in said
+    assert "analyze_video" not in said
+    assert [t.name for t in call["tools"]] == ["watch_video"]
+
+
 def test_inline_video_follow_up_renders_byte_for_byte(
     client: TestClient,
     repo: FakeAuthRepo,

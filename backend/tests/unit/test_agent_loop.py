@@ -3001,6 +3001,48 @@ async def test_a_tools_pictures_reach_the_model_only_when_it_can_see(can_see: bo
     assert len(fed_back.images) == (1 if can_see else 0)
 
 
+async def test_pictures_for_this_turn_only_are_shown_but_not_kept_for_replay() -> None:
+    # watch_video's pictures on a picture-only engine: seen by this turn's later steps, and
+    # left out of the round a later turn replays, as a clip is.
+    async def watch(args: dict, ctx: ToolContext) -> ToolOutput:
+        picture = (LlmImage("image/jpeg", "aGk="),)
+        return ToolOutput("watched", images=picture, images_this_turn_only=True)
+
+    turns = [
+        LlmTurn(
+            "",
+            (ToolCall("c1", "shot", {}), ToolCall("c2", "peek", {})),
+            "tool_use",
+            LlmUsage(1, 1),
+        ),
+        LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, fake = stream_router_with(turns)
+    loop = AgentLoop(router, registry_with(_picture_tool(), make_tool("peek", watch)))
+    loop.see_tool_images(True)
+    rounds: list[Any] = []
+    async for _ in loop.run_stream(
+        session=OWNER,
+        scopes=("general",),
+        conversation=[UserMessage(text="look")],
+        on_round=rounds.append,
+    ):
+        pass
+    kept, watched = fake.stream_calls[1]["messages"][-1].results
+    assert len(kept.images) == 1 and not kept.images_this_turn_only
+    assert len(watched.images) == 1 and watched.images_this_turn_only
+    assert set(rounds[0].images) == {"c1"}
+
+
+async def test_watch_video_is_offered_to_a_route_that_watches_as_pictures() -> None:
+    router, _ = router_with([])
+    loop = AgentLoop(router, registry_with())
+    assert "watch_video" in await loop._hidden()
+    loop.see_tool_videos(False, stills=True)
+    hidden = await loop._hidden()
+    assert "watch_video" not in hidden and "analyze_video" in hidden
+
+
 @pytest.mark.parametrize("can_watch", [True, False])
 async def test_a_tools_clip_reaches_the_model_only_when_it_takes_video(can_watch: bool) -> None:
     async def clip(args: dict, ctx: ToolContext) -> ToolOutput:

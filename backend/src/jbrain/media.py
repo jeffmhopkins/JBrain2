@@ -128,7 +128,7 @@ async def transcode_for_native_video(
         return await _transcode(cmd, out)
 
 
-async def _transcode(cmd: list[str], out: Path) -> bytes:
+async def _run_transcode(cmd: list[str]) -> None:
     try:
         rc, _, stderr = await run_media_proc(cmd, timeout_s=_TRANSCODE_TIMEOUT_S)
     except TimeoutError as exc:
@@ -138,6 +138,10 @@ async def _transcode(cmd: list[str], out: Path) -> bytes:
     if rc != 0:
         tail = stderr.decode("utf-8", "replace")[-500:]
         raise TranscodeError(f"ffmpeg exited {rc}: {tail}")
+
+
+async def _transcode(cmd: list[str], out: Path) -> bytes:
+    await _run_transcode(cmd)
     data = _read_if_present(out)
     if not data:
         raise TranscodeError("ffmpeg produced no output")
@@ -154,6 +158,7 @@ def watch_clip_command(
     max_edge: int,
     grid: int,
     max_frames: int,
+    stills: bool = False,
 ) -> list[str]:
     """The ffmpeg argv for `watch_video`'s clip of `src`: `seconds` from `start_s`, sampled at
     `fps`, each frame capped to `max_edge`, then `grid` x `grid` consecutive frames tiled into
@@ -166,6 +171,9 @@ def watch_clip_command(
     its image token floor, so a 480 px frame alone costs what a 1080p one does, while sixteen of
     them in one 1920x1080 tile cost one frame's share. The seek and length are input options,
     so they count source time, not the stretched output's. No audio: the model cannot hear.
+
+    `stills` writes the same pictures as numbered JPEG files (`out` is then an image2 pattern)
+    for a model that takes pictures but no clip: one chain, so both see the same moments.
 
     `round=up` puts sample k at exactly start + k/fps, the time the model is told it shows; the
     default rounds to nearest and lands half a sample late. The times are fixed-point because
@@ -196,7 +204,7 @@ def watch_clip_command(
         "-q:v",
         "4",
         "-f",
-        "matroska",
+        "image2" if stills else "matroska",
         str(out),
     ]
 
@@ -230,6 +238,38 @@ async def transcode_watch_clip(
     return NativeClip(seconds=frames, data=data)
 
 
+async def watch_stills(
+    src: Path,
+    *,
+    start_s: float,
+    seconds: float,
+    fps: int,
+    max_edge: int,
+    grid: int,
+    max_frames: int,
+) -> list[bytes]:
+    """`watch_clip_command`'s pictures of the local file `src` as JPEGs, in order: what
+    `transcode_watch_clip` puts in a clip, for a model that takes pictures but no clip. Raises
+    `TranscodeError` on any failure."""
+    with tempfile.TemporaryDirectory(prefix="jbrain-watch-") as tmp:
+        cmd = watch_clip_command(
+            src,
+            Path(tmp) / "tile_%05d.jpg",
+            start_s=start_s,
+            seconds=seconds,
+            fps=fps,
+            max_edge=max_edge,
+            grid=grid,
+            max_frames=max_frames,
+            stills=True,
+        )
+        await _run_transcode(cmd)
+        tiles = await asyncio.to_thread(_read_jpegs, Path(tmp), "tile_*.jpg")
+    if not tiles:
+        raise TranscodeError("ffmpeg produced no output")
+    return tiles
+
+
 @contextlib.asynccontextmanager
 async def staged_video(video: bytes) -> AsyncIterator[Path]:
     """`video` as a temporary local file for ffprobe and ffmpeg, removed on exit. Written off
@@ -256,6 +296,10 @@ async def native_clip(video: bytes, *, max_seconds: float, fps: float) -> Native
 
 def _read_if_present(path: Path) -> bytes:
     return path.read_bytes() if path.exists() else b""
+
+
+def _read_jpegs(tmpdir: Path, pattern: str) -> list[bytes]:
+    return [path.read_bytes() for path in _sorted_jpegs(tmpdir, pattern)]
 
 
 def _sorted_jpegs(tmpdir: Path, pattern: str = "frame_*.jpg") -> list[Path]:

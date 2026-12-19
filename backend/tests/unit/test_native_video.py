@@ -148,6 +148,28 @@ async def test_gate_keys_on_the_model_not_the_provider() -> None:
     assert not await cloud.supports_video("video.summarize")
 
 
+def test_watch_video_is_for_a_clip_model_or_one_that_opts_in_to_pictures() -> None:
+    watching = [m.id for m in local_catalog.CATALOG if local_catalog.watches_video(m.served_model)]
+    # The Pooled models take a clip; every Gufo one sees pictures and takes none.
+    on_gufo = [m.id for m in local_catalog.CATALOG if m.engine == engines.GUFO]
+    assert local_catalog.GUFO_QWEN4_ID in on_gufo
+    assert watching == ["qwen3.8-flash-next", "qwen4-35b-a3b", "qwen4-35b-a3b-q8e", *on_gufo]
+    assert not any(local_catalog.supports_video(m) for m in on_gufo)
+    assert not local_catalog.watches_video("qwen3.8-27b")
+    assert not local_catalog.watches_video("not-in-the-catalog")
+
+
+async def test_the_watch_gate_keys_on_the_model_not_the_provider() -> None:
+    gufo, _ = _router(FakeLlmClient(), video_spec=("local", local_catalog.GUFO_QWEN4_ID))
+    assert await gufo.watches_video("video.summarize")
+    assert not await gufo.supports_video("video.summarize")
+    assert await _router(FakeLlmClient())[0].watches_video("video.summarize")
+    standard, _ = _router(FakeLlmClient(), video_spec=("local", "qwen3.8-27b"))
+    assert not await standard.watches_video("video.summarize")
+    cloud, _ = _router(FakeLlmClient(), video_spec=("xai", "grok-4.3"))
+    assert not await cloud.watches_video("video.summarize")
+
+
 async def test_gate_follows_the_engine_remap() -> None:
     # A Standard pick runs on Flash-Next while Flash-Next serves, so it gets the native path.
     router, _ = _router(FakeLlmClient(), video_spec=("local", "qwen3.8-27b"), engine="flash-next")
