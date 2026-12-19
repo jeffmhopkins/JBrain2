@@ -1590,8 +1590,12 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # A picture a tool returns (a JControl screenshot) goes to a model that can see it, beside
     # the call's result, rather than through analyze_image's separate vision call.
     loop.see_tool_images(can_see_images)
-    # A clip (watch_video, offered only then) goes only to a model that takes video.
-    loop.see_tool_videos(model_sees_video)
+    # A clip goes only to a model that takes video; watch_video is offered to that one, and to
+    # a picture-only one that watches a span as pictures.
+    model_watches_video = can_see_images and await router.watches_video(
+        "agent.turn", spec_override=model_override
+    )
+    loop.see_tool_videos(model_sees_video, stills=model_watches_video)
     # Record WHAT this turn was asked to do, now that the route is resolved — the run
     # row was opened before any of it was known. This is the provenance the vitals
     # detail surface reads to answer "which model is answering, set up how". Wrapped
@@ -1673,7 +1677,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         transcribe_enabled="transcribe" in get_agent_registry(request),
         can_see_images=can_see_images,
         video_enabled="analyze_video" in get_agent_registry(request),
-        watch_video=model_sees_video and "watch_video" in get_agent_registry(request),
+        watch_video=model_watches_video and "watch_video" in get_agent_registry(request),
         inline_video_ids=frozenset(c.info.id for c in live_clips),
     )
     attach_text = content.extra_text

@@ -109,6 +109,8 @@ def test_the_entry_is_its_own_gufo_shape_not_a_copy_of_the_llama_cpp_one() -> No
     assert gufo.mtp_graft_from == "" and gufo.ple_include is None
     assert not gufo.kv_slot_restorable and not gufo.kv_restore_needs_patch
     assert gufo.supports_video is False and gufo.supports_vision is True
+    # No clip reaches Gufo, so jerv watches a video there as the clip's pictures.
+    assert gufo.watches_stills and local_catalog.watches_video(gufo.served_model)
     assert gufo.mmproj_include == "mmproj-BF16.gguf"
     assert gufo.is_speculative and not gufo.is_mtp_speculative
     off = replace(gufo, extra_server_args=("--speculative", "off"))

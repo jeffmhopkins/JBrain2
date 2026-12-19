@@ -1,6 +1,6 @@
 ---
 name: watch_video
-version: 2
+version: 3
 permission: web
 cost_class: expensive
 # NOTE: no JSON-Schema `enum` below (gpt-oss's grammar path segfaults on one; see
@@ -32,16 +32,18 @@ examples:
   - {source_attachment_id: "0b7e4c1d-0000-4000-8000-000000000001", start_s: 20, end_s: 23, fps: 8, size: "medium"}
 ---
 Watch a video yourself: a render from this chat (video_id) or one the owner attached
-(source_attachment_id). You get the span as a clip you look at directly. The clip is
-frames only; what is said in the span comes with it as a timed transcript (when the box can
-transcribe), so you know the speech without hearing it.
+(source_attachment_id). You get the span as a clip you look at directly (or, on an engine
+that takes no clip, as the clip's pictures in order). The clip is frames only; what is said
+in the span comes with it as a timed transcript (when the box can transcribe), so you know
+the speech without hearing it.
 
 How to watch: first the whole video at the defaults (low size, 4 fps), to find what looks
 off (a bad cut, a jump, clipped text). Then watch just a few seconds around it again at
 full size, or at a higher fps for fast motion, to see it clearly.
 
 Limits, per watch: low at 4 fps fits about 120 s, medium about 30 s, full about 7 s (about
-3.5 s at 8 fps). Each turn holds two watches' worth and each chat 8 watches an hour; a span
-that does not fit is refused with what does, never cut short. The result says how a frame
+3.5 s at 8 fps); as pictures, about half of each. Each turn holds two watches' worth and
+each chat 8 watches an hour; a span that does not fit is refused with what does, never cut
+short. The result says how a frame
 of the clip maps to the video's time (at low and medium each frame is a grid of consecutive
 moments); go by that, not the clip's own timestamps. The clip is seen this turn only.

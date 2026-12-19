@@ -755,9 +755,13 @@ GTT is within 15% of its booking (else the overhead and cache figures move to th
 - **Per-role slot pinning** goes away on this engine; it is a cache strategy that Gufo's own
   cache replaces.
 - **Video input is lost.** Our llama.cpp engine serves Qwen4 short clips natively (`_qwen4` sets
-  `supports_video`, a 13 s clip served on the box on 2026-12-16); Gufo's Qwen4 takes text and
-  images only. The gufo entry sets `supports_video=False`, so clips fall back to the
-  frame-caption path (`NATIVE_VIDEO_PLAN.md`), and the owner weighs this in G6.
+  `supports_video`, a 13 s clip served on the box on 2026-12-16); Gufo's chat endpoint takes
+  text and image parts only (`gufo:src/protocol/chat_request/src/content.rs`, read at the pin
+  on 2026-12-19). The gufo entries set `supports_video=False` and `watches_stills`: Jerv's
+  `watch_video` sends the span as the clip's pictures (`HTML_VIDEO_PLAN.md` §5), at twice a
+  clip's charge, and an ingested clip falls back to the frame-caption path
+  (`NATIVE_VIDEO_PLAN.md`). The owner asked on 2026-12-19 for a patch that gives Gufo a video
+  part; it follows as its own patch.
 
 ## 7. Not in this plan
 

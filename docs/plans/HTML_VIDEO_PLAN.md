@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-17 · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-19 (a picture-only engine watches a span as pictures, §5) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -324,8 +324,9 @@ funky and then zoom in for 3 seconds at full resolution"). `watch_video`
 (`agent/videowatchtools.py`) puts a span of a render or of an attached video in Jerv's own
 context as a clip, on the result's new `ToolOutput.videos` / `ToolResult.videos`, which the
 adapter sends as an `input_video` part beside the tool messages, as it already does for a
-tool's pictures. It is offered only on a loop whose model takes video natively
-(`toolregistry.VIDEO_ONLY`). The engine samples every clip at 1 fps and scales each frame
+tool's pictures. It is offered only on a loop whose model watches video
+(`toolregistry.VIDEO_ONLY`, `LlmRouter.watches_video`): one that takes a clip, or a
+picture-only one that opts in, below. The engine samples every clip at 1 fps and scales each frame
 pair up to its image token floor, so neither a rate nor a smaller size can be asked of it:
 ffmpeg makes both in the clip. It samples the span at 1 to 8 fps, tiles consecutive frames
 into one picture (`low`, the default, puts 16 frames of 480 px in a 4x4 grid; `medium` 4 of
@@ -335,6 +336,16 @@ into one picture (`low`, the default, puts 16 frames of 480 px in a 4x4 grid; `m
 two calls' worth and a chat 8 calls an hour. At 4 fps that is about 120 s at low, 30 s at
 medium and 7 s at full (3.7 s at 8 fps). A span over the budget is refused with what fits,
 and the result says how a frame (and a grid cell) maps back to the video's time.
+
+**On an engine that takes no clip** (owner, 2026-12-19: Jerv on Gufo said it could not watch
+its own render). Gufo's chat endpoint accepts text and image parts only, so its catalog
+entries set `watches_stills`: `watch_video` is offered there too, and the same ffmpeg chain
+writes its pictures as JPEG files (`media.watch_stills`) that ride the result as
+`ToolOutput.images`. Nothing merges two pictures the way the engine merges a clip's frame
+pairs, so each is charged as an image: the same budgets hold about half the span (about 60 s
+at low, 15 s at medium, 3.7 s at full, at 4 fps). They are marked `images_this_turn_only`, so
+a later turn's replay shows the result without them, as it does a clip. `analyze_video` is
+hidden on such a model, as on one that takes video.
 
 ## 6. Storage, the card, and sharing
 

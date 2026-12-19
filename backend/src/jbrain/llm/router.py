@@ -1207,6 +1207,14 @@ class LlmRouter:
         provider, model, _ = await self._resolve_live(task, strength, spec_override)
         return provider == local_catalog.LOCAL_PROVIDER and local_catalog.supports_video(model)
 
+    async def watches_video(
+        self, task: str, strength: str | None = None, spec_override: str | None = None
+    ) -> bool:
+        """Whether the model `task` resolves to is offered `watch_video`: one that takes a
+        clip, or a picture-only one whose catalog entry watches a span as pictures."""
+        provider, model, _ = await self._resolve_live(task, strength, spec_override)
+        return provider == local_catalog.LOCAL_PROVIDER and local_catalog.watches_video(model)
+
     async def effective_reasoning_effort(
         self,
         task: str,

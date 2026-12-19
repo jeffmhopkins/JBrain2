@@ -413,7 +413,7 @@ class ToolContext:
     # tool can word its text for a model that sees it or one that must ask analyze_image.
     can_see_images: bool = False
     # Whether a clip a tool returns (`ToolOutput.videos`) reaches this turn's model: a route
-    # that takes video natively. `watch_video` refuses without it.
+    # that takes video natively. Without it `watch_video` sends the span as pictures.
     can_see_video: bool = False
     # The charges of the clips `watch_video` returned this turn: each stays in view for the
     # turn's later steps, so their sum is bounded, not only each one.
@@ -575,6 +575,7 @@ class ToolOutput(str):
     result_brief: str
     images: tuple[LlmImage, ...]
     videos: tuple[LlmVideo, ...]
+    images_this_turn_only: bool
 
     def __new__(
         cls,
@@ -593,6 +594,7 @@ class ToolOutput(str):
         result_brief: str = "",
         images: tuple[LlmImage, ...] = (),
         videos: tuple[LlmVideo, ...] = (),
+        images_this_turn_only: bool = False,
     ) -> "ToolOutput":
         out = super().__new__(cls, content)
         out.sources = sources
@@ -626,6 +628,9 @@ class ToolOutput(str):
         # A clip for the model itself, sent only when the route takes video
         # (`AgentLoop.see_tool_videos`), otherwise dropped.
         out.videos = videos
+        # The pictures are not kept for a later turn's replay (`watch_video`'s: a turn of
+        # watching would otherwise ride every later turn of the chat).
+        out.images_this_turn_only = images_this_turn_only
         return out
 
 
@@ -1000,6 +1005,7 @@ class AgentLoop:
         self._conversation: ConversationPin = conversation_pin(conversation_key, chat_key)
         self._tool_images = False
         self._tool_videos = False
+        self._watch_stills = False
         self._owner_words: tuple[str, ...] = ()
 
     def hear_owner(self, texts: Sequence[str]) -> None:
@@ -1010,10 +1016,12 @@ class AgentLoop:
         """Let pictures a tool returns ride its result to the model: only for a vision route."""
         self._tool_images = on
 
-    def see_tool_videos(self, on: bool) -> None:
+    def see_tool_videos(self, on: bool, *, stills: bool = False) -> None:
         """Let a clip a tool returns ride its result to the model: only for a native-video
-        route."""
+        route. `stills` offers `watch_video` on a picture-only route too, which gets the span
+        as pictures (`LlmRouter.watches_video`)."""
         self._tool_videos = on
+        self._watch_stills = stills
 
     def reveal(self, names: Collection[str]) -> None:
         """Offer these on-request tools (`toolregistry.ON_REQUEST`) on this loop's turns."""
@@ -1025,7 +1033,7 @@ class AgentLoop:
         failure must not break a turn, so it degrades to hiding only the on-request tools."""
         on_request = (
             (ON_REQUEST - self._revealed)
-            | video_hidden(self._tool_videos)
+            | video_hidden(self._tool_videos or self._watch_stills)
             | vision_hidden(self._tool_images)
         )
         if self._hidden_tools_provider is None:
@@ -1995,7 +2003,11 @@ class AgentLoop:
                 idx += 1
             messages.append(ToolResultMessage(results=results))
             if on_round is not None:
-                shown = {r.tool_call_id: tuple(r.images) for r in results if r.images}
+                shown = {
+                    r.tool_call_id: tuple(r.images)
+                    for r in results
+                    if r.images and not r.images_this_turn_only
+                }
                 on_round(RoundRecord.of(turn, suffixes, shown))
 
             if halt_seen is not None:
@@ -2564,6 +2576,7 @@ class AgentLoop:
             content=str(observation),
             is_error=False,
             images=out.images if out and tool_ctx.can_see_images else (),
+            images_this_turn_only=bool(out and out.images_this_turn_only),
             videos=out.videos if out and tool_ctx.can_see_video else (),
         )
         if tool_ctx.seen_sites is not None:

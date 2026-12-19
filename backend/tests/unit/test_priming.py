@@ -116,10 +116,13 @@ async def test_the_prime_hides_exactly_what_a_chat_turn_on_that_model_hides() ->
             return gated
 
         loop = AgentLoop(cast(Any, None), cast(Any, None), hidden_tools_provider=provider)
-        # As /chat resolves it (api.agent): video only for a model that sees and takes video.
-        loop.see_tool_images(local_catalog.supports_vision(served))
+        # As /chat resolves it (api.agent): a clip only for a model that sees and takes video,
+        # watch_video for that one and for a picture-only one that watches as pictures.
+        sees = local_catalog.supports_vision(served)
+        loop.see_tool_images(sees)
         loop.see_tool_videos(
-            local_catalog.supports_vision(served) and local_catalog.supports_video(served)
+            sees and local_catalog.supports_video(served),
+            stills=sees and local_catalog.watches_video(served),
         )
         assert set(reg.calls[0][3]) == set(await loop._hidden()), served
 

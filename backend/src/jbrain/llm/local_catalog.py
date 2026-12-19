@@ -398,6 +398,11 @@ class LocalModel:
     # path in the projector). Gates the native video path (NATIVE_VIDEO_PLAN); every other
     # model reads a video as sampled stills.
     supports_video: bool = False
+    # A picture-only engine whose model is still given `watch_video`: the span reaches it as
+    # the clip's own pictures (agent/videowatchtools.py), each charged as an image, so twice a
+    # clip's charge. Opt-in, for an engine whose slot caps hold a watch's worth of pictures:
+    # a 32k default window does not.
+    watches_stills: bool = False
     # The context window the gateway serves this model with (llama-server's `-c`)
     # ABSENT an operator override. The single source of truth: scripts/local-llm-setup.sh
     # stamps this into the llama-swap config, and the router reports it to the PWA's
@@ -1061,8 +1066,11 @@ CATALOG = CATALOG + (
         thinking_effort_map=dict(QWEN4_EFFORT_LEVELS),
         template_default_effort=QWEN4_TEMPLATE_DEFAULT_EFFORT,
         preserves_reasoning=True,
-        # Gufo's Qwen4 takes text and images only; clips fall back to sampled stills.
+        # Gufo's chat endpoint takes text and image parts only (`gufo:src/protocol/
+        # chat_request/src/content.rs`, read at the pin), so a clip is never sent; jerv watches
+        # a video as the clip's pictures instead.
         supports_video=False,
+        watches_stills=True,
         context_window=slot_roles.QWEN4_CTX_TRAIN,
         native_context_window=slot_roles.QWEN4_CTX_TRAIN,
         recurrent=True,
@@ -1281,6 +1289,15 @@ def supports_video(served_model: str) -> bool:
     catalog, like `supports_vision`: an unconfirmed engine gets stills, never a clip."""
     model = _BY_SERVED.get(served_model)
     return model.supports_video if model else False
+
+
+def watches_video(served_model: str) -> bool:
+    """Whether a `local:<served_model>` is offered `watch_video`: it takes a clip, or it sees
+    pictures and its entry opts in to watching a span as pictures (`watches_stills`)."""
+    model = _BY_SERVED.get(served_model)
+    if model is None:
+        return False
+    return model.supports_video or (model.supports_vision and model.watches_stills)
 
 
 def tool_round_text_is_analysis(served_model: str) -> bool:

@@ -143,7 +143,7 @@ OPTIONAL_VIDEO_TOOL = frozenset({"analyze_video"})
 # rendering, checking and reading a page on the `videorender` sidecar. Dropped with no sidecar.
 OPTIONAL_VIDEO_MAKE_TOOLS = frozenset({"video_assets", "make_video", "check_video", "read_video"})
 # jerv's own watch of a chat video (agent/videowatchtools.py), dropped without ffmpeg and hidden
-# on a loop whose model cannot take video natively (`toolregistry.VIDEO_ONLY`).
+# on a loop whose model watches no video (`toolregistry.VIDEO_ONLY`).
 OPTIONAL_VIDEO_WATCH_TOOL = frozenset({"watch_video"})
 # jerv's single-frame grab (VIDEO_IMAGE_TOOLS_PLAN.md), dropped from the registry when
 # ffmpeg is absent (the URL path also needs yt-dlp, which degrades cleanly at call time).
