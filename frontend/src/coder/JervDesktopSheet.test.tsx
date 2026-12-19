@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ShareModeContext } from "../agent/shareMode";
 import { api } from "../api/client";
+import { closeTopModalLayer } from "../backLayers";
 import { TakeControlButton } from "./JervDesktopSheet";
 import type { CoderSession } from "./types";
 
@@ -55,6 +56,32 @@ describe("TakeControlButton", () => {
     fireEvent.click(screen.getByRole("button", { name: "Take control" }));
     await screen.findByRole("dialog");
     fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("takes one Escape for itself, not the layer under it", async () => {
+    vi.spyOn(api, "coderJervDesktop").mockResolvedValue({ sid: null, session: null });
+    const under = vi.fn();
+    window.addEventListener("keydown", under);
+    try {
+      render(<TakeControlButton />);
+      fireEvent.click(screen.getByRole("button", { name: "Take control" }));
+      await screen.findByRole("dialog");
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(under).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", under);
+    }
+  });
+
+  it("is the top layer for the back gesture while open", async () => {
+    vi.spyOn(api, "coderJervDesktop").mockResolvedValue({ sid: null, session: null });
+    render(<TakeControlButton />);
+    fireEvent.click(screen.getByRole("button", { name: "Take control" }));
+    await screen.findByRole("dialog");
+    act(() => {
+      expect(closeTopModalLayer()).toBe(true);
+    });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

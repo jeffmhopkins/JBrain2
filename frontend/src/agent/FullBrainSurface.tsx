@@ -1670,7 +1670,7 @@ function Bubble({
   });
   // A turn that used Jerv's browser carries the way onto it, so signing in to the page it
   // opened is one tap from the answer (owner, 2026-12-19).
-  const usedDesktop = message.tools.some((t) => t.name === "desktop");
+  const usedDesktop = !shared && message.tools.some((t) => t.name === "desktop");
   const foot = (
     <>
       {usedDesktop && <TakeControlButton />}

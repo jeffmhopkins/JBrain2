@@ -1931,7 +1931,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "desktop.tool": (
             "desktop",
             3,
-            "752c8789abacea6e39a7659b7eed6f079b8ad9c290c14439100c8eb9e5f1e6b9",
+            "a2426628e5ed4d4b15b5997773c933337d137536bf72def767105d324c57eb39",
         ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
         # v7: `candidates` is a list, one entry per option — a comma string split

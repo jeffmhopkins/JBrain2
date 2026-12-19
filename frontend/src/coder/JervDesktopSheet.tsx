@@ -8,6 +8,7 @@ import { type ReactNode, useCallback, useContext, useEffect, useState } from "re
 import { createPortal } from "react-dom";
 import { ShareModeContext } from "../agent/shareMode";
 import { api } from "../api/client";
+import { useBackLayer } from "../backLayers";
 import { DesktopPane } from "./DesktopPane";
 import "../screens/coder.css";
 
@@ -50,12 +51,22 @@ export function JervDesktopSheet({ onClose }: { onClose: () => void }): ReactNod
     };
   }, [read]);
 
+  useBackLayer(onClose);
   useEffect(() => {
+    // Captured and stopped: the button also sits on cards inside other layers (the Artifacts
+    // panel, the Lightbox), and one Escape must close this sheet, not that layer too.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape") return;
+      e.stopImmediatePropagation();
+      onClose();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      document.body.style.overflow = previousOverflow;
+    };
   }, [onClose]);
 
   const onNotRunning = useCallback(() => setRead((n) => n + 1), []);
