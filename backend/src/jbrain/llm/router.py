@@ -405,8 +405,8 @@ RETIRED_TASKS: frozenset[str] = frozenset({"note.extract", "integrate.note"})
 # argument decoded 30k tokens over ~15 minutes before the owner stopped it (2026-12-15).
 # Four times the base budget: the base cut a 4-page SVG comic off mid-thought, and 32k still
 # left a long think plus a large tool call too little room (owner, 2026-12-19). The loop watch
-# (`llm/repetition.py`) stops a runaway long before it, and at Gufo's ~120 tokens a second the
-# whole budget is about nine minutes.
+# (`llm/repetition.py`) stops a runaway long before it; the whole budget is ~9 minutes on Gufo
+# alone with MTP (~120 tokens a second), ~20 under load, and ~30 on llama-server (~35).
 FILL_SLOT_MAX_TOKENS = 65_536
 
 
