@@ -186,7 +186,12 @@ describe("useDictation", () => {
   it("delivers phrases in the order they were said, whatever order the box answers", async () => {
     let first: (t: string) => void = () => {};
     dictate
-      .mockImplementationOnce(() => new Promise((r) => (first = r)))
+      .mockImplementationOnce(
+        () =>
+          new Promise((r) => {
+            first = r;
+          }),
+      )
       .mockResolvedValueOnce("second");
     const { onText } = await listen();
     play("voice", 400);
@@ -219,6 +224,97 @@ describe("useDictation", () => {
     await settle();
     expect(onText).toHaveBeenCalledWith("last words");
     expect(hook.result.current.state).toBe("off");
+  });
+
+  it("opens one stream for two holds during the permission prompt", async () => {
+    let grant: (s: unknown) => void = () => {};
+    const gum = vi.fn(
+      () =>
+        new Promise((r) => {
+          grant = r;
+        }),
+    );
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getUserMedia: gum },
+      configurable: true,
+    });
+    const hook = renderHook(() => useDictation({ onText: vi.fn(), onCommand: vi.fn() }));
+    act(() => hook.result.current.start());
+    act(() => hook.result.current.start());
+    expect(gum).toHaveBeenCalledTimes(1);
+    await act(async () => grant({ getTracks: () => [{ stop: stopTrack }] }));
+    expect(hook.result.current.state).toBe("listening");
+  });
+
+  it("closes a stream that arrives after the composer went away", async () => {
+    stopTrack.mockClear();
+    let grant: (s: unknown) => void = () => {};
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: {
+        getUserMedia: () =>
+          new Promise((r) => {
+            grant = r;
+          }),
+      },
+      configurable: true,
+    });
+    const hook = renderHook(() => useDictation({ onText: vi.fn(), onCommand: vi.fn() }));
+    act(() => hook.result.current.start());
+    hook.unmount();
+    await act(async () => grant({ getTracks: () => [{ stop: stopTrack }] }));
+    expect(stopTrack).toHaveBeenCalled();
+    expect(onChunk).toBeNull();
+  });
+
+  it("turns off when the audio stops arriving", async () => {
+    vi.useFakeTimers();
+    try {
+      const { hook } = await listen();
+      act(() => vi.advanceTimersByTime(6_000));
+      expect(hook.result.current.state).toBe("off");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not count a spoken send down when there is nothing to send", async () => {
+    dictate.mockResolvedValue("Send.");
+    const onCommand = vi.fn();
+    const hook = renderHook(() =>
+      useDictation({ onText: vi.fn(), onCommand, canSend: () => false }),
+    );
+    await act(async () => {
+      hook.result.current.start();
+      await Promise.resolve();
+    });
+    play("quiet", 3_300);
+    play("voice", 400);
+    play("quiet", 800);
+    await settle();
+    expect(hook.result.current.pending).toBeNull();
+  });
+
+  it("lets no command from an earlier session act on a new one", async () => {
+    let late: (t: string) => void = () => {};
+    dictate.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          late = r;
+        }),
+    );
+    const { hook, onCommand } = await listen();
+    play("quiet", 3_300);
+    play("voice", 400);
+    play("quiet", 800);
+    act(() => hook.result.current.stop());
+    await act(async () => {
+      hook.result.current.start();
+      await Promise.resolve();
+    });
+    await act(async () => late("Pause."));
+    await settle();
+    expect(hook.result.current.state).toBe("listening");
+    expect(onCommand).not.toHaveBeenCalled();
   });
 
   it("turns the mic off when the composer goes away", async () => {

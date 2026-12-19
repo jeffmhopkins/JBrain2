@@ -65,6 +65,13 @@ def test_an_odd_byte_is_dropped_so_the_samples_stay_whole(heard: list[dict[str, 
 
 def test_no_audio_is_a_400(heard: list[dict[str, Any]]) -> None:
     assert _app().post("/api/dictate", content=b"").status_code == 400
+    assert _app().post("/api/dictate", content=b"\x00").status_code == 400
+    assert heard == []
+
+
+def test_a_runaway_upload_is_refused_before_it_is_read(heard: list[dict[str, Any]]) -> None:
+    r = _app().post("/api/dictate", content=b"\x00" * (2 * dictate.MAX_PHRASE_BYTES + 2))
+    assert r.status_code == 413
     assert heard == []
 
 

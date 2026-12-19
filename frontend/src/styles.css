@@ -1211,7 +1211,8 @@ button.chip-ask {
   color: var(--warn-text);
 }
 
-.dictate-error .dictate-sp {
+.dictate-error .dictate-sp,
+.dictate-hint.dictate-error-t {
   color: var(--danger-text);
 }
 

@@ -2,7 +2,7 @@
 // box that says the mic is on (and what it heard), the queued-send and cleared pills, and the
 // hold gesture that starts it all from the send or Stop button.
 
-import { type PointerEvent, useRef, useState } from "react";
+import { type PointerEvent, useEffect, useRef, useState } from "react";
 import type { Dictation } from "../useDictation";
 
 /** How long send (or Stop) is held before it latches listening on. Long enough that a firm
@@ -11,6 +11,11 @@ export const HOLD_MS = 500;
 
 export interface Hold {
   holding: boolean;
+  /** True (once) for the click that ends a hold. Every button that can sit under the finger
+   *  when listening latches on checks it: React reuses the send button's node for the mic,
+   *  and Stop keeps its node, so the release lands on a button whose tap would undo the hold
+   *  (stop listening, or abort the turn). */
+  swallow: () => boolean;
   /** Spread onto the button; `onTap` is what a short press still does. */
   props: (onTap: () => void) => {
     onPointerDown: (e: PointerEvent) => void;
@@ -28,6 +33,20 @@ export function useHoldToDictate(dictation: Dictation): Hold {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fired = useRef(false);
 
+  // A hold in progress when the composer goes away must not start the mic afterwards.
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  const swallow = () => {
+    if (!fired.current) return false;
+    fired.current = false;
+    return true;
+  };
+
   const release = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
@@ -36,6 +55,7 @@ export function useHoldToDictate(dictation: Dictation): Hold {
 
   return {
     holding,
+    swallow,
     props: (onTap) => ({
       onPointerDown: (e) => {
         if (!dictation.supported || dictation.state !== "off" || e.button > 0) return;
@@ -44,6 +64,10 @@ export function useHoldToDictate(dictation: Dictation): Hold {
         timer.current = setTimeout(() => {
           timer.current = null;
           fired.current = true;
+          // A release that makes no click (a touch moved off) must not eat a later tap.
+          setTimeout(() => {
+            fired.current = false;
+          }, 1_000);
           setHolding(false);
           navigator.vibrate?.(15);
           dictation.start();
@@ -56,11 +80,7 @@ export function useHoldToDictate(dictation: Dictation): Hold {
       onContextMenu: (e) => e.preventDefault(),
       onClick: () => {
         // The click that ends a hold is not a tap.
-        if (fired.current) {
-          fired.current = false;
-          return;
-        }
-        onTap();
+        if (!swallow()) onTap();
       },
     }),
   };
@@ -70,9 +90,11 @@ const BARS = [0.35, 0.7, 1, 0.6, 0.85, 0.4, 0.25];
 
 export function DictationStrip({ dictation }: { dictation: Dictation }) {
   const { state, pending, level, writing, error } = dictation;
+  // aria-live off: the meter and "writing…" change many times a second, and a screen reader
+  // re-reading the strip on each would drown everything else out.
   if (state === "off") {
     return error ? (
-      <output className="dictate-strip dictate-error">
+      <output aria-live="off" className="dictate-strip dictate-error">
         <span className="dictate-sp">{error}</span>
         <button type="button" className="dictate-link" onClick={dictation.dismissError}>
           Dismiss
@@ -82,7 +104,7 @@ export function DictationStrip({ dictation }: { dictation: Dictation }) {
   }
   if (state === "paused") {
     return (
-      <output className="dictate-strip dictate-paused">
+      <output aria-live="off" className="dictate-strip dictate-paused">
         <span className="dictate-dot" aria-hidden="true" />
         <span className="dictate-sp">Paused · not writing anything down</span>
         <span className="dictate-hint">
@@ -109,7 +131,7 @@ export function DictationStrip({ dictation }: { dictation: Dictation }) {
     const word = pending.command;
     return (
       <>
-        <output className="dictate-strip">
+        <output aria-live="off" className="dictate-strip">
           {bars}
           <span className="dictate-sp">
             Heard <q>{word}</q>, {word === "send" ? "sending" : "clearing"}…
@@ -125,10 +147,14 @@ export function DictationStrip({ dictation }: { dictation: Dictation }) {
     );
   }
   return (
-    <output className="dictate-strip">
+    <output aria-live="off" className="dictate-strip">
       {bars}
       <span className="dictate-sp">Listening{writing > 0 ? " · writing…" : ""}</span>
-      <span className="dictate-hint">send · pause · clear · stop</span>
+      {error ? (
+        <span className="dictate-hint dictate-error-t">{error}</span>
+      ) : (
+        <span className="dictate-hint">send · pause · clear · stop</span>
+      )}
     </output>
   );
 }

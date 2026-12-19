@@ -150,6 +150,15 @@ describe("PhraseCutter", () => {
     expect(c.speakingForMs).toBe(0);
   });
 
+  it("ends a phrase of loud steady noise well before the cap", () => {
+    const c = new PhraseCutter();
+    const noise = new Float32Array(ms(MAX_PHRASE_MS));
+    for (let i = 0; i < noise.length; i++) noise[i] = i % 2 ? 0.05 : -0.05;
+    const out = feed(c, silence(500), noise);
+    expect(out.length).toBeGreaterThanOrEqual(1);
+    expect((out[0] as Phrase).endMs - (out[0] as Phrase).startMs).toBeLessThan(20_000);
+  });
+
   it("is not opened by quiet room noise", () => {
     const c = new PhraseCutter();
     expect(feed(c, voice(3_000, 0.004), silence(1_000))).toHaveLength(0);

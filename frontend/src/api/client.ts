@@ -10977,6 +10977,9 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/octet-stream" },
       body: pcm,
+      // Phrases are delivered in order, so one hung request would hold every later phrase
+      // and command behind it; past the box's own 20 s limit it is given up as unheard.
+      signal: AbortSignal.timeout(25_000),
     });
     return ((await response.json()) as { text: string }).text;
   },

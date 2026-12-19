@@ -51,6 +51,8 @@ const MIN_VOICED_MS = 120;
 // The floor of the speech gate, ~-40 dBFS RMS: a quiet room never opens it however the
 // adaptive floor drifts.
 const MIN_GATE = 0.01;
+// Past this much of one phrase, the floor starts following the level (see `frame`).
+const LONG_PHRASE_MS = 5_000;
 
 export type Command = "send" | "pause" | "resume" | "clear" | "stop";
 
@@ -77,8 +79,9 @@ export interface Phrase {
 
 /** Cuts a stream of 16 kHz samples into phrases at each pause.
  *
- *  The gate adapts: it sits at three times the room's own level (tracked on quiet frames
- *  only), so a fan or a car does not read as an endless phrase, and never below `MIN_GATE`. */
+ *  The gate adapts: it sits at three times the room's own level, never below `MIN_GATE`,
+ *  tracked on quiet frames and, slowly, through a long phrase, so a fan or a car does not
+ *  read as an endless phrase. */
 export class PhraseCutter {
   private floor = MIN_GATE / 3;
   private pending = new Float32Array(0);
@@ -105,6 +108,11 @@ export class PhraseCutter {
   /** Audio time heard so far, from `startMs`. */
   get nowMs(): number {
     return this.clock;
+  }
+
+  /** When the last phrase that held speech ended (or listening began). */
+  get lastEndMs(): number {
+    return this.lastEnd;
   }
 
   /** Voiced time in the phrase being heard now; 0 between phrases. */
@@ -144,6 +152,13 @@ export class PhraseCutter {
     const copy = f.slice();
 
     if (!voiced && !this.phrase) this.floor = this.floor * 0.95 + rms * 0.05;
+    // A steady noise that starts loud (a fan switched on, a car) is "voiced" from its first
+    // frame, so the quiet-frame update above never sees it. Inside a long phrase the floor
+    // also creeps up, slowly (a ~10 s time constant), until the gate rises past the noise and
+    // the phrase ends; speech, which dips between words, is only ever split, never lost.
+    else if (this.phrase && now - this.phraseStart > LONG_PHRASE_MS) {
+      this.floor = this.floor * 0.998 + rms * 0.002;
+    }
 
     if (this.phrase) {
       this.phrase.push(copy);

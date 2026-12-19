@@ -8,7 +8,11 @@ import type { Dictation, PendingCommand } from "../useDictation";
 const fake = {
   state: "off" as DictationState,
   pending: null as PendingCommand | null,
-  handlers: null as null | { onText: (t: string) => void; onCommand: (c: Command) => void },
+  handlers: null as null | {
+    onText: (t: string) => void;
+    onCommand: (c: Command) => void;
+    canSend?: () => boolean;
+  },
   start: vi.fn(),
   stop: vi.fn(),
   resume: vi.fn(),
@@ -60,6 +64,7 @@ beforeEach(() => {
   fake.state = "off";
   fake.pending = null;
   fake.start.mockReset();
+  fake.stop.mockReset();
 });
 afterEach(() => vi.useRealTimers());
 
@@ -77,6 +82,57 @@ describe("Omnibox hold-to-dictate", () => {
     fireEvent.click(send);
     expect(fake.start).toHaveBeenCalledTimes(1);
     expect(onConversation).not.toHaveBeenCalled();
+  });
+
+  it("keeps listening when the release lands on the mic that replaced send", () => {
+    const view = render(box());
+    fake.start.mockImplementation(() => {
+      fake.state = "listening";
+      view.rerender(box());
+    });
+    const send = screen.getByRole("button", { name: "Send" });
+    fireEvent.pointerDown(send);
+    act(() => vi.advanceTimersByTime(HOLD_MS));
+    const mic = screen.getByRole("button", { name: "Stop listening" });
+    fireEvent.pointerUp(mic);
+    fireEvent.click(mic);
+    expect(fake.stop).not.toHaveBeenCalled();
+    fireEvent.click(mic);
+    expect(fake.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not abort jerv's turn when a held Stop is released after listening latches", () => {
+    const onStop = vi.fn();
+    const view = render(box({ busy: true, onStop }));
+    fake.start.mockImplementation(() => {
+      fake.state = "listening";
+      view.rerender(box({ busy: true, onStop }));
+    });
+    const stop = screen.getByRole("button", { name: "Stop generating" });
+    fireEvent.pointerDown(stop);
+    act(() => vi.advanceTimersByTime(HOLD_MS));
+    fireEvent.pointerUp(stop);
+    fireEvent.click(screen.getByRole("button", { name: "Stop generating" }));
+    expect(onStop).not.toHaveBeenCalled();
+    expect(fake.stop).not.toHaveBeenCalled();
+  });
+
+  it("holds a phrase that arrives mid-word on the keyboard until the word commits", () => {
+    fake.state = "listening";
+    render(box());
+    fireEvent.compositionStart(composer());
+    hear("hello");
+    expect(composer().value).toBe("");
+    fireEvent.compositionEnd(composer());
+    act(() => vi.advanceTimersByTime(0));
+    expect(composer().value).toBe("hello");
+  });
+
+  it("does not count down a spoken send with nothing to send", () => {
+    render(box());
+    expect(fake.handlers?.canSend?.()).toBe(false);
+    hear("something");
+    expect(fake.handlers?.canSend?.()).toBe(true);
   });
 
   it("still sends on a tap", () => {

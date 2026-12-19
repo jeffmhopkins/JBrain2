@@ -51,6 +51,8 @@ export interface Dictation {
 interface Handlers {
   onText: (text: string) => void;
   onCommand: (command: Command) => void;
+  /** False when a spoken "send" would send nothing, so it is not counted down at all. */
+  canSend?: () => boolean;
 }
 
 interface Slot {
@@ -58,10 +60,17 @@ interface Slot {
   text: string | null;
   /** Heard while listening was on; a phrase finished by Stop is text only. */
   live: boolean;
+  /** The listening session it was heard in. */
+  cutter: PhraseCutter;
+  pausedWhenHeard: boolean;
 }
 
-// A command is cancelled by speech that lasts at least this long, not by a cough or a bump.
+// An armed command is called off by speech that lasts at least this long, or by any phrase
+// that closes, so a cough or a bump does not cancel it but a word does.
 const CANCEL_VOICED_MS = 200;
+
+// No audio for this long means the capture died under us; listening is turned off.
+const STALL_MS = 5_000;
 
 type Ctor = typeof AudioContext;
 
@@ -92,6 +101,14 @@ export function useDictation(handlers: Handlers): Dictation {
   const queue = useRef<Slot[]>([]);
   const cutter = useRef<PhraseCutter | null>(null);
   const teardown = useRef<(() => void) | null>(null);
+  // The start in flight (a token), so a second hold or an unmount during the permission
+  // prompt cannot open a second stream or leave one open.
+  const starting = useRef<object | null>(null);
+  const mounted = useRef(true);
+  // Audio time of the last resume, for `stateFor`.
+  const resumedAt = useRef(0);
+  // Wall-clock time of the last audio chunk, for the stall watch.
+  const lastTick = useRef(0);
 
   const setState = useCallback((s: DictationState) => {
     stateRef.current = s;
@@ -107,6 +124,8 @@ export function useDictation(handlers: Handlers): Dictation {
   // earlier render's copy behaves the same as the current one.
   const stop = useCallback(() => {
     const c = cutter.current;
+    // A start still waiting on the permission prompt is called off too (`start` checks it).
+    starting.current = null;
     teardown.current?.();
     teardown.current = null;
     cutter.current = null;
@@ -115,31 +134,45 @@ export function useDictation(handlers: Handlers): Dictation {
     setLevel(0);
     // The words said just before Stop are still wanted; only their commands are not.
     const last = c?.flush();
-    if (last) hear(last, false);
+    if (last && c) hear(last, c, false);
   }, [clearPending, setState]);
+
+  /** The state a phrase is read in. Paused if listening is paused now, or the phrase was heard
+   *  while paused and began before the resume: a room phrase in flight across a tapped Resume
+   *  stays out, while words begun after a spoken "resume" are kept. */
+  function stateFor(slot: Slot): DictationState {
+    if (!slot.live) return "listening";
+    if (stateRef.current === "paused") return "paused";
+    return slot.pausedWhenHeard && slot.phrase.startMs < resumedAt.current ? "paused" : "listening";
+  }
 
   function drain() {
     while (queue.current.length > 0 && queue.current[0]?.text !== null) {
       const slot = queue.current.shift() as Slot;
-      const text = slot.text ?? "";
-      const heard = interpret(text, slot.phrase, slot.live ? stateRef.current : "listening");
+      const heard = interpret(slot.text ?? "", slot.phrase, stateFor(slot));
       if (heard.kind === "text") hand.current.onText(heard.text);
-      else if (heard.kind === "command" && slot.live && cutter.current) act(heard.command, slot);
+      // Only a command from THIS listening session: a slot outlives a Stop, and a stale
+      // "send" from the last one must not act on the clock of a new one.
+      else if (heard.kind === "command" && slot.live && cutter.current === slot.cutter) {
+        act(heard.command, slot);
+      }
     }
   }
 
   function act(command: Command, slot: Slot) {
+    const c = slot.cutter;
     if (command === "pause") {
       clearPending();
       setState("paused");
     } else if (command === "resume") {
+      resumedAt.current = slot.phrase.endMs;
       setState("listening");
     } else if (command === "stop") {
       stop();
     } else {
-      const c = cutter.current;
+      if (command === "send" && hand.current.canSend?.() === false) return;
       // Already talking again since the word: that was not a command after all.
-      if (!c || c.lastVoiceMs > slot.phrase.endMs + 40) return;
+      if (c.speakingForMs >= CANCEL_VOICED_MS || c.lastEndMs > slot.phrase.endMs) return;
       const fireAt = slot.phrase.endMs + COMMAND_QUIET_MS;
       armId.current += 1;
       pendingRef.current = { command, after: slot.phrase.endMs, fireAt };
@@ -147,9 +180,15 @@ export function useDictation(handlers: Handlers): Dictation {
     }
   }
 
-  function hear(phrase: Phrase, live: boolean) {
+  function hear(phrase: Phrase, c: PhraseCutter, live: boolean) {
     if (!worthHearing(phrase, live ? stateRef.current : "listening")) return;
-    const slot: Slot = { phrase, text: null, live };
+    const slot: Slot = {
+      phrase,
+      text: null,
+      live,
+      cutter: c,
+      pausedWhenHeard: live && stateRef.current === "paused",
+    };
     queue.current.push(slot);
     setWriting((n) => n + 1);
     api
@@ -169,12 +208,11 @@ export function useDictation(handlers: Handlers): Dictation {
       });
   }
 
-  function tick() {
-    const c = cutter.current;
-    if (!c) return;
+  function tick(c: PhraseCutter) {
+    lastTick.current = Date.now();
     const p = pendingRef.current;
     if (p) {
-      if (c.speakingForMs >= CANCEL_VOICED_MS || c.lastVoiceMs > p.after + 40) {
+      if (c.speakingForMs >= CANCEL_VOICED_MS || c.lastEndMs > p.after) {
         clearPending();
       } else if (c.nowMs >= p.fireAt) {
         clearPending();
@@ -186,32 +224,53 @@ export function useDictation(handlers: Handlers): Dictation {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: hear and tick read only refs
   const start = useCallback(() => {
-    if (!supported || cutter.current) return;
+    if (!supported || cutter.current || starting.current || !mounted.current) return;
     setError("");
     const Ctx = audioCtor() as Ctor;
+    const token = {};
+    starting.current = token;
     void navigator.mediaDevices
       .getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       })
       .then((stream) => {
+        // Stopped, unmounted or superseded while the permission prompt was up: the stream
+        // that arrived anyway is closed at once, never left capturing with no UI over it.
+        if (starting.current !== token || !mounted.current) {
+          for (const t of stream.getTracks()) t.stop();
+          return;
+        }
+        starting.current = null;
         const ctx = new Ctx();
         const source = ctx.createMediaStreamSource(stream);
         const tap = ctx.createScriptProcessor(4096, 1, 1);
         const down = new Downsampler(ctx.sampleRate);
         const c = new PhraseCutter(0);
         cutter.current = c;
+        resumedAt.current = 0;
+        lastTick.current = Date.now();
         tap.onaudioprocess = (ev) => {
           if (cutter.current !== c) return;
           for (const phrase of c.push(down.push(ev.inputBuffer.getChannelData(0)))) {
-            hear(phrase, true);
+            hear(phrase, c, true);
           }
           setLevel(Math.round(c.level * 20) / 20);
-          tick();
+          tick(c);
         };
         source.connect(tap);
         // A processor that reaches no destination is never run by Chrome; its output is silence.
         tap.connect(ctx.destination);
+        // The context is made after the gesture, past a promise, so a browser may start it
+        // suspended; and a mic another app takes, or a permission revoked, ends the track.
+        void ctx.resume?.();
+        for (const t of stream.getTracks()) t.addEventListener?.("ended", () => stop());
+        // The audio clock drives every timer here, so if it stops (a suspended context, a
+        // dead track) nothing would ever turn the mic off: this wall-clock check does.
+        const watch = setInterval(() => {
+          if (Date.now() - lastTick.current > STALL_MS) stop();
+        }, 1_000);
         teardown.current = () => {
+          clearInterval(watch);
           tap.onaudioprocess = null;
           source.disconnect();
           tap.disconnect();
@@ -221,24 +280,38 @@ export function useDictation(handlers: Handlers): Dictation {
         setState("listening");
       })
       .catch(() => {
+        if (starting.current !== token) return;
+        starting.current = null;
         setError("Microphone blocked — allow it in the browser to dictate");
         setState("off");
       });
   }, [supported, setState]);
 
   const resume = useCallback(() => {
-    if (stateRef.current === "paused") setState("listening");
+    if (stateRef.current !== "paused") return;
+    resumedAt.current = cutter.current?.nowMs ?? 0;
+    setState("listening");
   }, [setState]);
 
+  // An error shown while listening goes after a few seconds; with the mic off it stays until
+  // dismissed or the next start, since nothing else would say why listening ended.
+  useEffect(() => {
+    if (!error || state === "off") return;
+    const t = setTimeout(() => setError(""), 6_000);
+    return () => clearTimeout(t);
+  }, [error, state]);
+
   // Unmounting the composer must never leave the microphone on.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      starting.current = null;
       teardown.current?.();
       teardown.current = null;
       cutter.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
 
   return {
     supported,

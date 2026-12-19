@@ -216,24 +216,37 @@ export function Omnibox({
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const sendRef = useRef<() => void>(() => {});
+  const nothingToSendRef = useRef(false);
+  // Phrases that arrived while the keyboard was mid-word (Android's IME composes in place),
+  // held until it commits so the two do not write over each other.
+  const composing = useRef(false);
+  const heldPhrases = useRef<string[]>([]);
   // A spoken "send" while a turn still streams waits for it to end (a turn can't start mid-turn).
   const [queued, setQueued] = useState(false);
   // What a spoken "clear" took, for its Undo.
   const [cleared, setCleared] = useState<string | null>(null);
+  function placeAtCaret(phrase: string) {
+    const el = inputRef.current;
+    const cur = textRef.current;
+    const placed = placePhrase(
+      cur,
+      el?.selectionStart ?? cur.length,
+      el?.selectionEnd ?? cur.length,
+      phrase,
+    );
+    textRef.current = placed.text;
+    caretAfter.current = placed.caret;
+    setText(placed.text);
+  }
   const dictation = useDictation({
     onText: (phrase) => {
-      const el = inputRef.current;
-      const cur = textRef.current;
-      const placed = placePhrase(
-        cur,
-        el?.selectionStart ?? cur.length,
-        el?.selectionEnd ?? cur.length,
-        phrase,
-      );
-      textRef.current = placed.text;
-      caretAfter.current = placed.caret;
-      setText(placed.text);
+      if (composing.current) {
+        heldPhrases.current.push(phrase);
+        return;
+      }
+      placeAtCaret(phrase);
     },
+    canSend: () => !nothingToSendRef.current,
     onCommand: (command) => {
       if (command === "send") {
         if (busyRef.current) setQueued(true);
@@ -436,6 +449,7 @@ export function Omnibox({
   // A send is worth making when there are answers to carry, even with nothing typed.
   const carrying = (carry?.answered ?? 0) > 0;
   const nothingToSend = text.trim() === "" && !(conversing && (files.length > 0 || carrying));
+  nothingToSendRef.current = nothingToSend;
   const boxStyle = { "--mode": meta.color, "--mode-tint": meta.tint } as CSSProperties;
   const ModeIcon = MODE_ICON[seg.mode];
 
@@ -569,6 +583,16 @@ export function Omnibox({
           <textarea
             ref={inputRef}
             className={`composer-input${queued ? " composer-queued" : ""}`}
+            onCompositionStart={() => {
+              composing.current = true;
+            }}
+            onCompositionEnd={() => {
+              composing.current = false;
+              // After React has taken the committed word, so the caret is where it ended.
+              setTimeout(() => {
+                for (const p of heldPhrases.current.splice(0)) placeAtCaret(p);
+              }, 0);
+            }}
             placeholder={placeholder ?? meta.placeholder}
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -678,20 +702,28 @@ export function Omnibox({
                 // Held, it starts dictating instead, so the next turn can be spoken
                 // while this one is still being written.
                 <button
+                  key="stop"
                   type="button"
                   className={`icon-btn stop-btn${hold.holding ? " holding" : ""}`}
                   aria-label="Stop generating"
-                  {...(dictation.state === "off" ? hold.props(onStop) : { onClick: onStop })}
+                  {...(dictation.state === "off"
+                    ? hold.props(onStop)
+                    : { onClick: () => hold.swallow() || onStop() })}
                 >
                   <StopIcon size={24} />
                 </button>
               )}
               {dictation.state !== "off" ? (
                 <button
+                  key="mic"
                   type="button"
                   className={`icon-btn mic-btn${dictation.state === "paused" ? " paused" : ""}`}
                   aria-label={dictation.state === "paused" ? "Resume listening" : "Stop listening"}
-                  onClick={dictation.state === "paused" ? dictation.resume : dictation.stop}
+                  onClick={() => {
+                    if (hold.swallow()) return;
+                    if (dictation.state === "paused") dictation.resume();
+                    else dictation.stop();
+                  }}
                 >
                   <MicIcon size={22} />
                 </button>
@@ -700,6 +732,7 @@ export function Omnibox({
                 // empty box wherever the browser can dictate (aria-disabled says it has
                 // nothing to send); a tap still only sends.
                 <button
+                  key="send"
                   type="button"
                   className={`icon-btn send-btn${hold.holding ? " holding" : ""}`}
                   aria-label="Send"

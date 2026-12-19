@@ -47,13 +47,18 @@ async def dictate(owner: OwnerDep, request: Request) -> Heard:
     settings = cast(Settings, request.app.state.settings)
     if not settings.whisper_url:
         raise HTTPException(status_code=503, detail="speech recognition not configured")
+    # Refused before it is read when the header says it is far past a phrase: the trim below
+    # is for a late timer's few hundred ms, not for holding a runaway upload in memory.
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > 2 * MAX_PHRASE_BYTES:
+        raise HTTPException(status_code=413, detail="phrase too long")
     pcm = await request.body()
-    if not pcm:
-        raise HTTPException(status_code=400, detail="no audio")
     if len(pcm) > MAX_PHRASE_BYTES:
         log.info("dictate.trimmed", bytes=len(pcm), kept=MAX_PHRASE_BYTES)
         pcm = pcm[:MAX_PHRASE_BYTES]
     pcm = pcm[: len(pcm) - len(pcm) % 2]
+    if not pcm:
+        raise HTTPException(status_code=400, detail="no audio")
     client = WhisperCppClient(
         base_url=settings.whisper_url,
         model=settings.whisper_model,
