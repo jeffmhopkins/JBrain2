@@ -10,7 +10,7 @@
 // engine's Gather/Read/Write), else the canonical pipeline eight — so the rail always matches the
 // engine actually running instead of showing pipeline stages a lean briefing never enters.
 import { type ReactNode, useRef } from "react";
-import { liveMarkdownIn, useFootFollow } from "../footFollow";
+import { liveMarkdownIn, useFootFollow, useStickToFoot } from "../footFollow";
 import { useStreamFade } from "../streamFade";
 import { BrainGlyph } from "./glyphs";
 import { Markdown } from "./markdown";
@@ -27,10 +27,6 @@ const DR_PHASES = [
   "Critique",
   "Revise",
 ] as const;
-
-function atBottom(el: HTMLElement): boolean {
-  return el.scrollHeight - el.scrollTop - el.clientHeight < 32;
-}
 
 export function DeepResearchProgress({
   tool,
@@ -62,23 +58,15 @@ export function DeepResearchProgress({
   const active = step > 0 ? step : 1;
   // Follow the report as it streams into the pane, unless the reader scrolled up in it.
   const paneRef = useRef<HTMLDivElement | null>(null);
-  const stick = useRef(true);
+  const { stick, onScroll } = useStickToFoot(32);
   // By the pixel of the draft as it is written (footFollow.ts).
   useFootFollow(paneRef, liveMarkdownIn(paneRef), live, preview, stick);
   // The thinking box follows its stream the same way, with its own scrolled-up memory.
   const thinkRef = useRef<HTMLDivElement | null>(null);
-  const thinkStick = useRef(true);
+  const { stick: thinkStick, onScroll: onThinkScroll } = useStickToFoot(32);
   // The box shows a window of the stream's end, so the fade counts the whole stitched stream.
   useStreamFade(thinkRef, live, reasoning, { total: stitched.length });
   useFootFollow(thinkRef, thinkRef, live, reasoning, thinkStick);
-  function onScroll(): void {
-    const el = paneRef.current;
-    if (el) stick.current = atBottom(el);
-  }
-  function onThinkScroll(): void {
-    const el = thinkRef.current;
-    if (el) thinkStick.current = atBottom(el);
-  }
   return (
     <output className="fb-drp" aria-live="polite">
       <ol className="fb-drp-steps">

@@ -22,7 +22,7 @@ import {
 } from "react";
 import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/client";
 import { FileIcon, ImageIcon } from "../components/icons";
-import { FootFollower, useFootFollow } from "../footFollow";
+import { FootFollower, useFootFollow, useStickToFoot } from "../footFollow";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
 import { useStreamFade } from "../streamFade";
@@ -2000,7 +2000,9 @@ function ActivityLine({
     .join("|");
   const noText = useRef<HTMLElement | null>(null);
   useFootFollow(stepsRef, noText, followSteps, stepsKey);
-  useStreamFade(stepsRef, followSteps, stepsKey, { fadeExisting: false });
+  // Only whole new rows fade: a row rewritten in place (a group's count, a parallel call's
+  // result) is mid-list, where a fade of the list's end would land on the wrong words.
+  useStreamFade(stepsRef, followSteps, tools.length, { fadeExisting: false });
 
   const hasReasoning = reasoning !== "" || draft !== undefined;
   const steps = tools.map(toolStep);
@@ -3110,13 +3112,15 @@ export function CoderTerminal({ steps }: { steps: readonly ToolStep[] }): ReactN
   // A terminal shows its newest output (owner, 2026-12-15): the block opens at the bottom
   // and follows what a running command prints, until the reader scrolls up to read back.
   const boxRef = useRef<HTMLDivElement | null>(null);
-  const stick = useRef(true);
+  const { stick, onScroll } = useStickToFoot(16);
   // While a command runs, what it prints fades in and is followed by the pixel like any other
   // streamed text (streamFade.ts, footFollow.ts); a finished block just opens at its bottom.
+  // Both read the runs alone, not the "show all" under them.
+  const runsRef = useRef<HTMLDivElement | null>(null);
   const running = steps.some((s) => s.ok === undefined);
   const printed = steps.reduce((n, s) => n + (s.summary?.length ?? 0) + 1, 0);
-  useStreamFade(boxRef, running, printed, { fadeExisting: false });
-  useFootFollow(boxRef, boxRef, running, printed, stick);
+  useStreamFade(runsRef, running, printed, { fadeExisting: false });
+  useFootFollow(boxRef, runsRef, running, printed, stick);
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-pin per output change; the effect reads the DOM.
   useLayoutEffect(() => {
     const el = boxRef.current;
@@ -3129,31 +3133,31 @@ export function CoderTerminal({ steps }: { steps: readonly ToolStep[] }): ReactN
       data-stream-runway={running ? "" : undefined}
       role="log"
       aria-label="Commands"
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 16;
-      }}
+      onScroll={onScroll}
     >
-      {steps.map((s) => {
-        const command = typeof s.args?.title === "string" ? s.args.title : s.inline;
-        const out = s.summary?.replace(/<\/?mark>/g, "").replace(/\s+$/, "");
-        const state = s.ok === false || stepFailed(s) ? " bad" : s.ok === undefined ? " live" : "";
-        return (
-          <div key={s.id} className={`fb-term-run${state}`}>
-            <div className="fb-term-cmd">
-              <span className="fb-term-ps" aria-hidden="true">
-                $
-              </span>
-              {command || s.label}
+      <div className="fb-term-runs" ref={runsRef} style={{ display: "contents" }}>
+        {steps.map((s) => {
+          const command = typeof s.args?.title === "string" ? s.args.title : s.inline;
+          const out = s.summary?.replace(/<\/?mark>/g, "").replace(/\s+$/, "");
+          const state =
+            s.ok === false || stepFailed(s) ? " bad" : s.ok === undefined ? " live" : "";
+          return (
+            <div key={s.id} className={`fb-term-run${state}`}>
+              <div className="fb-term-cmd">
+                <span className="fb-term-ps" aria-hidden="true">
+                  $
+                </span>
+                {command || s.label}
+              </div>
+              {out ? (
+                <pre className="fb-term-out">{out}</pre>
+              ) : s.ok === undefined ? (
+                <span className="fb-term-cursor" aria-label="running" />
+              ) : null}
             </div>
-            {out ? (
-              <pre className="fb-term-out">{out}</pre>
-            ) : s.ok === undefined ? (
-              <span className="fb-term-cursor" aria-label="running" />
-            ) : null}
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
       {!full && lines > TERM_LINES && (
         <button type="button" className="fb-term-more" onClick={() => setFull(true)}>
           show all

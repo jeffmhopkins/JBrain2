@@ -185,8 +185,9 @@ export function useFootFollow(
         el,
         () => (isLive.current ? liveEl.current.current : null),
         undefined,
-        // Checked every frame, so a reader who scrolls up mid-follow is let go at once.
-        () => isLive.current && stuckRef.current.current !== false,
+        // Checked every frame, so a reader who scrolls up mid-follow is let go at once. Not
+        // `follow`: an ease under way when the stream settles still finishes at the foot.
+        () => stuckRef.current.current !== false,
       );
     }
     if (!stuck.current || !follower.current) return;
@@ -215,13 +216,15 @@ export function liveMarkdownIn(box: RefObject<HTMLElement | null>): RefObject<HT
 
 const followers = new WeakMap<HTMLElement, FootFollower>();
 
-/** The box that scrolls `el` into view: its nearest ancestor that scrolls vertically. */
+/** The box that scrolls `el`: its nearest ancestor set to scroll vertically, whether or not it
+ *  overflows yet. Never the page: easing the whole document (under a phone's keyboard, say) is
+ *  not what bringing a log's end into view means. */
 function scrollParent(el: HTMLElement): HTMLElement | null {
   for (let p = el.parentElement; p; p = p.parentElement) {
     const y = getComputedStyle(p).overflowY;
-    if ((y === "auto" || y === "scroll") && p.scrollHeight > p.clientHeight) return p;
+    if (y === "auto" || y === "scroll") return p;
   }
-  return (document.scrollingElement as HTMLElement | null) ?? null;
+  return null;
 }
 
 /** Bring the end of a live log into view by easing its scroll box to the foot, in place of a
@@ -236,4 +239,27 @@ export function easeIntoView(end: HTMLElement | null): void {
     followers.set(box, f);
   }
   f.request();
+}
+
+/**
+ * Whether the reader is at a followed box's foot, for its `onScroll`. Only the reader moving up
+ * lets go: the follow's own scrolls are downward and land short of the foot mid-ease, so a
+ * "near the foot" test alone read them as the reader leaving and stranded the follow.
+ * Returning within `slack` of the foot takes hold again.
+ */
+export function useStickToFoot(slack = 16): {
+  stick: RefObject<boolean>;
+  onScroll: (e: { currentTarget: HTMLElement }) => void;
+} {
+  const stick = useRef(true);
+  const last = useRef(0);
+  const onScroll = useRef((e: { currentTarget: HTMLElement }) => {
+    const el = e.currentTarget;
+    const movedUp = el.scrollTop < last.current - 1;
+    last.current = el.scrollTop;
+    const fromFoot = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (movedUp && fromFoot > 1) stick.current = false;
+    else if (fromFoot <= slack) stick.current = true;
+  }).current;
+  return { stick, onScroll };
 }

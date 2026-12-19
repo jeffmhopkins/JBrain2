@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { FootFollower, followTarget } from "./footFollow";
+import { renderHook } from "@testing-library/react";
+
+import { FootFollower, followTarget, useStickToFoot } from "./footFollow";
 
 let frames: FrameRequestCallback[] = [];
 let clock = 0;
@@ -117,5 +119,26 @@ describe("following by the pixel", () => {
     const text = document.createElement("p");
     new FootFollower(el, () => text).request();
     expect(el.scrollTop).toBe(700);
+  });
+});
+
+describe("useStickToFoot", () => {
+  it("keeps hold through the follow's own short-of-foot steps, lets go when the reader goes up", () => {
+    const el = box(1000);
+    const { result } = renderHook(() => useStickToFoot(16));
+    const scroll = (top: number) => {
+      el.scrollTop = top;
+      result.current.onScroll({ currentTarget: el });
+    };
+    scroll(300); // an ease step, 400px short of the foot
+    expect(result.current.stick.current).toBe(true);
+    scroll(600);
+    expect(result.current.stick.current).toBe(true);
+    scroll(500); // the reader scrolls up
+    expect(result.current.stick.current).toBe(false);
+    scroll(600); // back down, still short of the foot
+    expect(result.current.stick.current).toBe(false);
+    scroll(690); // within the slack: hold again
+    expect(result.current.stick.current).toBe(true);
   });
 });
