@@ -9,7 +9,7 @@
 // development process"). The flag is a build-time constant and the mock
 // module loads via dynamic import, so fixtures never ship in real builds.
 
-import { parseChatStream } from "../agent/chat";
+import { LIVE_TURN_IDLE_MS, parseChatStream } from "../agent/chat";
 import type {
   AgentSession,
   ChatAttachment,
@@ -9574,7 +9574,7 @@ export const api = {
     const runId = response.headers.get("X-Run-Id");
     if (runId) yield { type: "run", run_id: runId };
     if (!response.body) return;
-    yield* parseChatStream(response.body);
+    yield* parseChatStream(response.body, { idleMs: LIVE_TURN_IDLE_MS });
   },
 
   /** Reconnect to an in-flight turn whose stream dropped (a backgrounded socket) and
@@ -9588,7 +9588,7 @@ export const api = {
       { ...(signal ? { signal } : {}) },
     );
     if (!response.body) return;
-    yield* parseChatStream(response.body);
+    yield* parseChatStream(response.body, { idleMs: LIVE_TURN_IDLE_MS });
   },
 
   /** Every turn of this owner's that starts or ends, wherever it was started (GET
