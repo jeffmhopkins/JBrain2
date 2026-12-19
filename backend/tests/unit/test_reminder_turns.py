@@ -1,0 +1,259 @@
+"""Firing reminders: the notification goes out on time, and the turn waits for a free chat."""
+
+import asyncio
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from jbrain.agent import reminder_turns
+from jbrain.agent.live_turn import _LiveTurn
+from jbrain.agent.reminder_turns import ReminderRunner, notification, reminder_conversation
+from jbrain.agent.remindertools import Reminder, reminder_depth
+from jbrain.notify import Notification
+
+NOW = datetime(2026, 12, 19, 16, 0, tzinfo=UTC)
+
+
+@dataclass
+class Repo:
+    due: list[Reminder]
+    notified: set[str] = field(default_factory=set)
+    claimed: set[str] = field(default_factory=set)
+    lose_claim: bool = False
+
+    async def claim_notify(self, ctx, *, now):
+        fresh = [r for r in self.due if r.id not in self.notified]
+        self.notified |= {r.id for r in fresh}
+        return fresh
+
+    async def due_turns(self, ctx, *, now):
+        return [r for r in self.due if r.id not in self.claimed]
+
+    async def claim_turn(self, ctx, reminder_id, *, now):
+        if self.lose_claim or reminder_id in self.claimed:
+            return False
+        self.claimed.add(reminder_id)
+        return True
+
+
+class Bus:
+    def __init__(self) -> None:
+        self.notes: list[Notification] = []
+
+    def publish(self, note: Notification) -> None:
+        self.notes.append(note)
+
+
+class Executor:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.release = asyncio.Event()
+        self.release.set()
+
+    async def run_turn(self, **kwargs: Any):
+        self.calls.append({**kwargs, "depth": reminder_depth.get()})
+        await self.release.wait()
+        result = SimpleNamespace(
+            text="Retried them.", stop_reason="end_turn", steps=2, cost_tokens=10
+        )
+        return SimpleNamespace(result=result, tools=[], reasoning="")
+
+
+class RunLog:
+    def __init__(self) -> None:
+        self.finished: list[dict[str, Any]] = []
+
+    async def start(self, ctx, *, session_id, prompt_version):
+        return "run-1"
+
+    def bound(self, ctx, run_id):
+        return object()
+
+    async def finish(self, ctx, run_id, **kwargs):
+        self.finished.append(kwargs)
+
+
+class Transcript:
+    def __init__(self) -> None:
+        self.answers: list[dict[str, Any]] = []
+
+    async def load(self, ctx, sid):
+        return []
+
+    async def record_answer(self, ctx, **kwargs):
+        self.answers.append(kwargs)
+
+
+class Sessions:
+    async def get(self, ctx, sid):
+        return SimpleNamespace(agent="jerv", domain_scopes=())
+
+
+async def _pid() -> str:
+    return "owner-pid"
+
+
+def _reminder(rid: str = "r1", sid: str = "chat-1", prompt: str = "Retry the urls") -> Reminder:
+    return Reminder(rid, sid, "Retrying images", NOW, prompt=prompt, depth=1)
+
+
+def _runner(repo: Repo, **kw: Any) -> tuple[ReminderRunner, Bus, Executor, RunLog, Transcript]:
+    bus, executor, runlog, transcript = Bus(), Executor(), RunLog(), Transcript()
+    runner = ReminderRunner(
+        repo=repo,  # type: ignore[arg-type]
+        sessions=Sessions(),  # type: ignore[arg-type]
+        executor=executor,  # type: ignore[arg-type]
+        runlog=runlog,  # type: ignore[arg-type]
+        transcript=transcript,  # type: ignore[arg-type]
+        live_turns=kw.pop("live_turns", {}),
+        owner_principal_id=_pid,
+        notify=bus,  # type: ignore[arg-type]
+        **kw,
+    )
+    return runner, bus, executor, runlog, transcript
+
+
+def test_the_notification_opens_the_chat() -> None:
+    note = notification(_reminder())
+    assert (note.kind, note.title, note.body, note.ref) == (
+        "reminder",
+        "Reminder",
+        "Retrying images",
+        "chat-1",
+    )
+
+
+def test_the_brief_carries_the_prompt_and_the_recent_work() -> None:
+    msgs = reminder_conversation(_reminder(), "Owner: get cheetah pictures", "America/New_York")
+    text = "\n".join(m.text for m in msgs)
+    assert "Retry the urls" in text and "'Retrying images'" in text
+    assert "get cheetah pictures" in text
+    assert "America/New_York" in msgs[0].text
+    plain = reminder_conversation(_reminder(prompt=""), "")
+    assert len(plain) == 2
+    assert "Tell the owner" in plain[-1].text
+
+
+@pytest.mark.asyncio
+async def test_a_due_reminder_notifies_then_runs_its_turn() -> None:
+    repo = Repo([_reminder()])
+    runner, bus, executor, runlog, transcript = _runner(repo)
+    assert await runner.tick(now=NOW) == 1
+    await asyncio.gather(*runner._turns)
+    assert [n.body for n in bus.notes] == ["Retrying images"]
+    assert len(executor.calls) == 1
+    call = executor.calls[0]
+    assert call["agent_session_id"] == "chat-1"
+    assert call["depth"] == 1  # the turn's tools see which link of a chain they are
+    assert "Retry the urls" in call["conversation"][-1].text
+    assert transcript.answers[0]["assistant_text"] == "Retried them."
+    assert runlog.finished[0]["status"] == "done"
+    assert runner.live_turns == {}
+    assert reminder_depth.get() is None
+    # Nothing is announced or run twice.
+    assert await runner.tick(now=NOW) == 0
+    assert len(bus.notes) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_busy_chat_gets_the_notification_now_and_the_turn_after() -> None:
+    owner_turn = _LiveTurn(session_id="chat-1")
+    live: dict[str, object] = {"owner-run": owner_turn}
+    repo = Repo([_reminder()])
+    runner, bus, executor, _, _ = _runner(repo, live_turns=live)
+    assert await runner.tick(now=NOW) == 0
+    assert len(bus.notes) == 1 and executor.calls == []
+    owner_turn.done = True
+    assert await runner.tick(now=NOW) == 1
+    await asyncio.gather(*runner._turns)
+    assert len(executor.calls) == 1
+    assert len(bus.notes) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_turn_starting_in_the_chat_holds_the_reminder_back() -> None:
+    import time
+
+    repo = Repo([_reminder()])
+    runner, _, executor, _, _ = _runner(repo, turn_starting={"chat-1": time.monotonic()})
+    assert await runner.tick(now=NOW) == 0
+    assert executor.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_full_box_holds_the_reminder_back() -> None:
+    busy = {f"r{i}": _LiveTurn(session_id=f"other-{i}") for i in range(2)}
+    repo = Repo([_reminder()])
+    runner, _, executor, _, _ = _runner(repo, live_turns=busy, max_concurrent=2)
+    assert await runner.tick(now=NOW) == 0
+    assert executor.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_lost_claim_releases_the_chat() -> None:
+    repo = Repo([_reminder()], lose_claim=True)
+    runner, _, executor, _, _ = _runner(repo)
+    assert await runner.tick(now=NOW) == 0
+    assert executor.calls == [] and runner.live_turns == {}
+
+
+@pytest.mark.asyncio
+async def test_the_turn_is_live_while_it_runs_and_stoppable() -> None:
+    repo = Repo([_reminder()])
+    runner, _, executor, runlog, _ = _runner(repo)
+    executor.release.clear()
+    await runner.tick(now=NOW)
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    assert list(runner.live_turns) == ["run-1"]
+    live = runner.live_turns["run-1"]
+    assert isinstance(live, _LiveTurn) and live.session_id == "chat-1"
+    assert live.task is not None
+    live.task.cancel()
+    await asyncio.gather(*runner._turns)
+    assert runlog.finished[0]["stop_reason"] == "stopped"
+    assert runner.live_turns == {}
+
+
+@pytest.mark.asyncio
+async def test_the_night_hold_defers_turns_but_not_notifications() -> None:
+    class Held:
+        async def night_hold_names(self, ctx):
+            return ["jmolt"]
+
+    repo = Repo([_reminder()])
+    runner, bus, executor, _, _ = _runner(repo, settings_store=Held())
+    assert await runner.tick(now=NOW) == 0
+    assert len(bus.notes) == 1 and executor.calls == []
+
+
+@pytest.mark.asyncio
+async def test_no_owner_no_reminders() -> None:
+    async def nobody() -> None:
+        return None
+
+    repo = Repo([_reminder()])
+    runner, bus, _, _, _ = _runner(repo)
+    runner.owner_principal_id = nobody
+    assert await runner.tick(now=NOW) == 0
+    assert bus.notes == []
+
+
+@pytest.mark.asyncio
+async def test_the_loop_survives_a_bad_tick(monkeypatch: pytest.MonkeyPatch) -> None:
+    ticks = 0
+
+    class Flaky:
+        async def tick(self):
+            nonlocal ticks
+            ticks += 1
+            if ticks == 1:
+                raise RuntimeError("db down")
+            raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await reminder_turns.run_reminder_loop(Flaky(), interval=0)  # type: ignore[arg-type]
+    assert ticks == 2

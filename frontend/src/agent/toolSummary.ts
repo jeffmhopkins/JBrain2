@@ -166,6 +166,7 @@ const STEP_LABELS: Record<string, string> = {
   current_location: "Checked your location",
   current_time: "Checked the clock",
   wait: "Waited",
+  reminder: "Set a reminder",
   // The arithmetic backstop (docs/archive/EXACT_MATH_TOOLS_PLAN.md). "Worked out" rather
   // than "Calculated" so the row reads as the model showing its working, which is the
   // behavior the tool exists to encourage.
@@ -529,6 +530,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   current_location: ["detail"],
   current_time: ["timezone"],
   wait: ["reason", "seconds"],
+  reminder: ["message", "action"],
   // The expression itself is the "what" — a row reading `Worked out a number ·
   // (243.15 - 187.40) / 187.40 * 100` says exactly what was computed, which is the whole
   // point of routing arithmetic through a tool. `run_python`'s code is multi-line and

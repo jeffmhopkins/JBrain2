@@ -1,0 +1,146 @@
+"""Chat reminders against real Postgres: RLS isolation per CLAUDE.md rule 3, and the claims.
+
+A reminder carries the tool-artifact firewall (`has_domain_scope` on its stamped domain): a
+health chat's reminder text is invisible to a general read, a scoped principal cannot stamp an
+out-of-scope domain, and jerv's empty-scoped chat round-trips its own 'general' reminders. The
+notify and turn claims each take a reminder once.
+"""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from jbrain.agent.remindertools import ReminderRepo
+from jbrain.agent.session import AgentSessionRepo, read_context
+from jbrain.db.session import SessionContext
+from tests.conftest import docker_available
+from tests.integration.test_rls import OWNER, UNSCOPED, database_url  # noqa: F401
+from tests.integration.test_turn_attachments_rls import (  # noqa: F401
+    _owner_principal,
+    _session,
+    maker,
+)
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
+]
+
+NOW = datetime(2026, 12, 19, 16, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def sessions(maker: async_sessionmaker) -> AgentSessionRepo:  # noqa: F811
+    return AgentSessionRepo(maker)
+
+
+@pytest.fixture
+def repo(maker: async_sessionmaker, sessions: AgentSessionRepo) -> ReminderRepo:  # noqa: F811
+    return ReminderRepo(maker, sessions)
+
+
+async def test_reminder_domain_firewall(
+    repo: ReminderRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("health",))
+    resolved = await repo.session_context(owner, session_id)
+    assert resolved is not None
+    health, domain = resolved
+    assert domain == "health"
+    await repo.create(health, session_id, domain_code=domain, message="Take the pill", fire_at=NOW)
+
+    assert [r.message for r in await repo.pending(health, session_id)] == ["Take the pill"]
+    assert await repo.pending(read_context(pid, ("general",)), session_id) == []
+    assert await repo.pending(read_context(pid, ("finance",)), session_id) == []
+    assert await repo.pending(UNSCOPED, session_id) == []
+    general = read_context(pid, ("general",))
+    assert await repo.due_turns(general, now=NOW) == []
+    assert await repo.claim_notify(general, now=NOW) == []
+    # The full owner context the firing loop runs under reaches every domain.
+    assert len(await repo.due_turns(owner, now=NOW)) == 1
+
+
+async def test_scoped_principal_cannot_stamp_out_of_scope_domain(
+    repo: ReminderRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("general",))
+    with pytest.raises(ProgrammingError):
+        await repo.create(
+            read_context(pid, ("general",)),
+            session_id,
+            domain_code="health",
+            message="x",
+            fire_at=NOW,
+        )
+
+
+async def test_an_out_of_scope_context_cannot_cancel_or_claim(
+    repo: ReminderRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("health",))
+    health = read_context(pid, ("health",))
+    made = await repo.create(health, session_id, domain_code="health", message="m", fire_at=NOW)
+    general = read_context(pid, ("general",))
+    assert not await repo.cancel(general, session_id, made.id)
+    assert not await repo.claim_turn(general, made.id, now=NOW)
+    assert [r.id for r in await repo.pending(health, session_id)] == [made.id]
+
+
+async def test_jerv_chat_reminder_lifecycle(
+    repo: ReminderRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ())
+    resolved = await repo.session_context(owner, session_id)
+    assert resolved is not None
+    ctx, domain = resolved
+    assert domain == "general"
+
+    later = await repo.create(
+        ctx, session_id, domain_code=domain, message="later", fire_at=NOW + timedelta(hours=1)
+    )
+    soon = await repo.create(
+        ctx,
+        session_id,
+        domain_code=domain,
+        message="soon",
+        fire_at=NOW - timedelta(seconds=5),
+        prompt="Retry the images",
+        depth=1,
+    )
+    assert (soon.prompt, soon.depth) == ("Retry the images", 1)
+    assert soon.created_at is not None
+    assert [r.message for r in await repo.pending(ctx, session_id)] == ["soon", "later"]
+
+    # Announced once, and only what is due.
+    assert [r.id for r in await repo.claim_notify(owner, now=NOW)] == [soon.id]
+    assert await repo.claim_notify(owner, now=NOW) == []
+    # Notified but not yet run: still pending, still cancelable, and due for its turn.
+    assert [r.id for r in await repo.due_turns(owner, now=NOW)] == [soon.id]
+    assert await repo.claim_turn(owner, soon.id, now=NOW)
+    assert not await repo.claim_turn(owner, soon.id, now=NOW)
+    assert await repo.due_turns(owner, now=NOW) == []
+    assert not await repo.cancel(ctx, session_id, soon.id)
+
+    assert await repo.cancel(ctx, session_id, later.id)
+    assert not await repo.cancel(ctx, session_id, later.id)
+    assert await repo.pending(ctx, session_id) == []
+    # A canceled reminder never announces.
+    assert await repo.claim_notify(owner, now=NOW + timedelta(hours=2)) == []

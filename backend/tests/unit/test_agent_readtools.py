@@ -928,6 +928,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # write_document is `web`-classed (jerv-only): a Markdown document as a chat artifact.
         "write_document",
         "news_briefing",
+        # reminder is `web`-classed (jerv-only): it starts a turn in the chat when it goes off.
+        "reminder",
     }
     shipped = {
         "search",
@@ -1831,6 +1833,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "write_document",
             2,
             "819c7f8841057d5f6735ad5221501967e0da6750df08d5cb180abb772218bfda",
+        ),
+        "reminder.tool": (
+            "reminder",
+            1,
+            "216dcd1a27de9ca22d65a18b9922f64c95d27cf4ea4fbe0ac1b976308d4358f4",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
