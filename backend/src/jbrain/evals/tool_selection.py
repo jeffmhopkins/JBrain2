@@ -179,6 +179,7 @@ AUTHORED: dict[str, str] = {
         "Send several sandboxed helpers to research parts of a question at once, then write "
         "the answer from what they find."
     ),
+    "wait_subagents": ("Read what the helpers started this turn found, before writing the answer."),
     "transcribe": (
         "Get the words out of an attached voice memo or video: 'what does this say', "
         "'transcribe this'."

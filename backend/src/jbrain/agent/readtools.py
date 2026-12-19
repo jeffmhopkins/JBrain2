@@ -1431,6 +1431,9 @@ def build_registry(
             # registry exists. jerv (+ research/review children) reach it by
             # allowlist; curator's tools=None never does (NEVER_DEFAULT).
             "spawn_subagent": spawn_ref,
+            # Reads the helpers a chat turn's spawn left running beside jerv
+            # (docs/plans/JERV_HELPERS_PLAN.md), through the same late-bound service.
+            "wait_subagents": spawn_ref.wait,
             # The daily briefing engine, late-bound below once a router exists.
             "news_briefing": news_briefing_ref,
             # A chat's pad (agent/padtools.py): named text files jerv edits in place, over the

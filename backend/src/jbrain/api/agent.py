@@ -744,7 +744,9 @@ async def _artifact_label_blocks(
 
 # Tools whose holder never gets reflexion's buffer-then-retry: a retry re-produces the whole
 # turn, so each would run again (see the guard in the /chat turn).
-_NO_REPLAY_TOOLS = frozenset({SPAWN_TOOL, "plan", "update_task", "save_report", "news_briefing"})
+_NO_REPLAY_TOOLS = frozenset(
+    {SPAWN_TOOL, "wait_subagents", "plan", "update_task", "save_report", "news_briefing"}
+)
 
 
 # Sent when the plan can't be read this turn, for the same reason.

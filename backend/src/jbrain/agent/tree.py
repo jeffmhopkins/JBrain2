@@ -19,7 +19,10 @@ from dataclasses import dataclass
 # brief-laundering surface); multi-step work is a `plan`.
 MAX_DEPTH = 1
 MAX_CHILDREN_PER_PARENT = 6  # the largest fan a single spawn call may launch
-MAX_PARALLEL = 4  # the most children that run concurrently within a fan
+# The most children running at once across a whole root turn: three, so jerv's own stream makes
+# four (owner, 2026-12-19: "4 agents at a time including the coordinator jerv";
+# docs/plans/JERV_HELPERS_PLAN.md).
+MAX_PARALLEL = 3
 MAX_TOTAL_AGENTS_PER_TREE = 12  # every child across the whole root turn, all depths
 
 # Per-child RUNTIME bounds. The original tight caps (10 steps / 180s) were sized for a

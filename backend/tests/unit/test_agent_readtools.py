@@ -909,6 +909,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # The spawn primitive is `web`-classed + NEVER_DEFAULT: offered to jerv (and
         # research/review children) by allowlist, never to the curator wildcard.
         "spawn_subagent",
+        "wait_subagents",
         # external_video is the `web`-classed (jerv-only) umbrella (search/list/read/show/
         # channel) over the external-source video corpus, via a purpose-built scope, never the
         # curator wildcard.
@@ -1766,10 +1767,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "29c46e596faccbd1779549d6b6d020d185fa38b2d3d8acf2c31e01c2462ccbb8",
         ),
+        # v8: in a chat the helpers run beside jerv and the call returns at once
+        # (JERV_HELPERS_PLAN.md H1).
         "spawn_subagent.tool": (
             "spawn_subagent",
-            7,
-            "b90e379d2e1a76a8b8882a7c6bbfcf58501eb9d0599eb73d9f15f109dd982dfd",
+            8,
+            "cb6c5f7afc0ddd840e8a86865b355be6f8703d2fc08f4e54a918d5eb403427b7",
+        ),
+        "wait_subagents.tool": (
+            "wait_subagents",
+            1,
+            "b04f8631e72966a453419f668639a7ecfa1526ad060fd6417e20721ac8286258",
         ),
         # v4 takes show and check_channel as actions (TOOL_CATALOG_PLAN.md T1).
         "external_video.tool": (

@@ -87,6 +87,8 @@ MATH_TOOLS = frozenset({CALCULATE_TOOL, RUN_PYTHON_TOOL})
 # children) and is in the registry's NEVER_DEFAULT set, so curator's `tools=None`
 # wildcard can never absorb it (review B3).
 SPAWN_TOOL = "spawn_subagent"
+# Its reader: collects the helpers a streaming chat turn's spawn left running.
+WAIT_TOOL = "wait_subagents"
 
 # The question tool, named here because four personas grant it and one must NEVER: see
 # NON_OWNER_PERSONAS below and `agents.py`'s own argument for keeping it out of the
@@ -292,7 +294,10 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # the answer. Already answerable in a plain chat (`asktools`, SHOW_THE_WORKING_PLAN W4).
         ASK_OWNER_TOOL,
         # The spawn primitive — jerv is the spawner (docs/archive/SUBAGENT_SPAWNING_PLAN.md).
+        # In a chat its helpers run beside jerv, and `wait_subagents` reads them
+        # (docs/plans/JERV_HELPERS_PLAN.md).
         SPAWN_TOOL,
+        WAIT_TOOL,
         # The daily news briefing on its own engine, so research can move to plans without
         # taking the briefing with it (JERV_PLANS_AND_TASKS_PLAN.md §6).
         "news_briefing",

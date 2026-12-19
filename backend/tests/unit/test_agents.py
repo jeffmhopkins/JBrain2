@@ -162,6 +162,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "news_briefing",
             "ask_owner",
             "spawn_subagent",
+            "wait_subagents",
             "research_report",
             "remove_research_report",
             # The owner's JStream studio; ON_REQUEST too, so offered only when asked for.
@@ -789,8 +790,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v98",
-            "fa43e7839c2f4d4734e75cbb2b15aaee3457afb1c84b66365c5acacc247bd9f0",
+            "agent-jerv-v99",
+            "fc46b2072ea2639c59b4dbeda857468a8efff08ad4d56c9ff10b39e6041d1aa3",
         ),
         "archivist": (
             "agent-archivist-v16",

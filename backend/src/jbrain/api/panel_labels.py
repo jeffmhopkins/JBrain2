@@ -65,6 +65,7 @@ STEP_LABELS: dict[str, str] = {
     "show_research_report": "Showed a research report",
     "remove_research_report": "Removed a research report",
     "spawn_subagent": "Spawned sub-agents",
+    "wait_subagents": "Read the helpers' results",
     "queued": "Queued a job",
     "gmail_search": "Searched Gmail",
     "gmail_read": "Read an email",

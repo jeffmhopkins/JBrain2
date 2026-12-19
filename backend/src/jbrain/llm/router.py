@@ -966,6 +966,10 @@ class LlmRouter:
         provider, model = await self._on_engine(_PRIMARY_MODEL_TASK, None, provider, model)
         return model if provider == local_catalog.LOCAL_PROVIDER else None
 
+    async def active_engine(self) -> engines.Engine | None:
+        """The effective on-box engine, or None when this router was built without a loader."""
+        return await self._active_engine()
+
     async def _active_engine(self) -> engines.Engine | None:
         if self._engine_loader is None:
             return None
