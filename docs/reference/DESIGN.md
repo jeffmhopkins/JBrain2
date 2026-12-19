@@ -1739,13 +1739,15 @@ the pixel too. A closing panel keeps what it showed as it shuts over it, and the
 fades up over the same 320 ms.
 
 In the chat the live answer's runway grows as its newest line is written, from nothing just after
-a wrap to a line when the line is full, and the chat holds its foot outright while within a few
-pixels of it (owner 2026-12-19: the bottom of the agent box "kept jumping up and down one line at
+a wrap to a line when the line is full, and the chat holds its foot outright while within about a
+line of it (owner 2026-12-19: the bottom of the agent box "kept jumping up and down one line at
 a time vs being fluidly at the bottom"). The turn's card then grows by the pixel, the wrap's new
 line taking back what the runway gave, so the text rises as it is written while the card's bottom
 stays still above the status line. A fixed line of runway with the view easing through it, under
-the answer or at the chat's end, swung the card's bottom a line at every wrap; a card landing
-mid-answer is still eased.
+the answer or at the chat's end, swung the card's bottom a line at every wrap; anything taller
+landing mid-answer is still eased. Prose with a card after it is done, so it keeps no runway, and
+the line under a code block or table cell still steps, since its lines do not wrap across the
+answer's width.
 
 ## Iconography
 

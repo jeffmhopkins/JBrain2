@@ -251,7 +251,10 @@ function liveAnswer(el: HTMLElement): HTMLElement | null {
     (md) => !md.closest(OWN_FOLLOW),
   );
   const md = live[live.length - 1] ?? null;
-  el.style.setProperty("--fb-live-fill", md ? `${lineFill(md) * lineHeight(md)}px` : "0px");
+  const fill = md ? `${lineFill(md) * lineHeight(md)}px` : "0px";
+  // Written only on a change: an unchanged one still invalidates the chat's style every frame.
+  if (el.style.getPropertyValue("--fb-live-fill") !== fill)
+    el.style.setProperty("--fb-live-fill", fill);
   return md;
 }
 
@@ -337,8 +340,8 @@ export function AgentTranscript({
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run per transcript change; the effect reads the DOM.
   useLayoutEffect(() => {
     const el = chatRef.current;
-    // Sized here too, not only by the follow: a reader scrolled up stops the follow, and the
-    // runway of an answer that finished meanwhile would stay under the last turn.
+    // Sized here too, not only by the follow: the commit paints with this delta's runway before
+    // the follow's next frame, and a reader scrolled up stops the follow but still reads the text.
     if (el) liveAnswer(el);
     if (!el || !stickRef.current) return;
     // A chat just opened lands on its newest turn at once; a growing one is followed.
@@ -1388,7 +1391,6 @@ function Bubble({
   ];
   const runs = answerRuns(shownText, anchored, spot);
   const calcMarkers = (shownText.match(/\[=\d+\]/g) ?? []).length;
-  const lastText = runs.findLastIndex((r) => r.kind === "text");
   const renderRun = (r: AnswerRun<AnswerItem>, i: number) => {
     if (r.kind === "text") {
       return (
@@ -1413,7 +1415,10 @@ function Bubble({
                 bubble?.querySelector(`[data-calc="${n}"]`) ?? (el.isConnected ? el : null),
             });
           }}
-          streaming={message.streaming && i === lastText}
+          // Only while nothing has landed after it: text written later starts a run of its own
+          // past the card, so prose above a card is done, and a live runway there was a blank
+          // line over the card.
+          streaming={message.streaming && i === runs.length - 1}
           calcMarkers={calcMarkers}
           marks={markNodes(r.base, r.text.length)}
         />

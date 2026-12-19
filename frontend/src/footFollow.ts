@@ -105,6 +105,8 @@ export class FootFollower {
    *  grow before it lays out). */
   snap(): void {
     this.cancel();
+    // Sized here too: under reduced motion every re-pin is a snap, a rewrap's included.
+    this.grows();
     const text = this.live();
     this.pos = text ? this.target() : null;
     this.write(text ? this.target() : this.box.scrollHeight);
