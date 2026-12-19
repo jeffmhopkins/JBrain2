@@ -1,0 +1,71 @@
+import { renderHook } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { GLIDE_MS, useHeightGlide } from "./heightGlide";
+
+/** A box jsdom can't lay out: its height is stood in, and its animations recorded. */
+function box() {
+  const el = document.createElement("div");
+  let height = 0;
+  const glides: { frames: Keyframe[]; cancel: ReturnType<typeof vi.fn> }[] = [];
+  el.getBoundingClientRect = () => ({ height }) as DOMRect;
+  el.animate = ((frames: Keyframe[]) => {
+    const g = { frames, cancel: vi.fn(), onfinish: null };
+    glides.push(g);
+    return g as unknown as Animation;
+  }) as typeof el.animate;
+  return {
+    ref: { current: el },
+    glides,
+    setHeight: (h: number) => {
+      height = h;
+    },
+  };
+}
+
+describe("useHeightGlide", () => {
+  it("glides from the painted height to the new one when the key changes", () => {
+    const b = box();
+    b.setHeight(200);
+    const { rerender } = renderHook(({ k }) => useHeightGlide(b.ref, k), {
+      initialProps: { k: "think" },
+    });
+    expect(b.glides).toHaveLength(0);
+    b.setHeight(60);
+    rerender({ k: "work" });
+    expect(b.glides).toHaveLength(1);
+    expect(b.glides[0]?.frames).toEqual([
+      { height: "200px", gridTemplateRows: "1fr" },
+      { height: "60px", gridTemplateRows: "1fr" },
+    ]);
+    expect(GLIDE_MS).toBeGreaterThan(200);
+  });
+
+  it("starts a switch made mid-glide from where the glide had got to", () => {
+    const b = box();
+    b.setHeight(200);
+    const { rerender } = renderHook(({ k }) => useHeightGlide(b.ref, k), {
+      initialProps: { k: "think" },
+    });
+    b.setHeight(0);
+    rerender({ k: "none" });
+    b.setHeight(120); // the box reads at its animated height mid-glide
+    b.glides[0]?.cancel.mockImplementation(() => b.setHeight(60)); // then at its new one
+    rerender({ k: "work" });
+    expect(b.glides[0]?.cancel).toHaveBeenCalled();
+    expect(b.glides[1]?.frames).toEqual([
+      { height: "120px", gridTemplateRows: "1fr" },
+      { height: "60px", gridTemplateRows: "1fr" },
+    ]);
+  });
+
+  it("leaves an unchanged height alone", () => {
+    const b = box();
+    b.setHeight(80);
+    const { rerender } = renderHook(({ k }) => useHeightGlide(b.ref, k), {
+      initialProps: { k: "a" },
+    });
+    rerender({ k: "b" });
+    expect(b.glides).toHaveLength(0);
+  });
+});

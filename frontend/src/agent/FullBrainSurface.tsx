@@ -24,6 +24,7 @@ import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/clien
 import { FadeIn } from "../components/FadeIn";
 import { FileIcon, ImageIcon } from "../components/icons";
 import { FootFollower, useFootFollow, useStickToFoot } from "../footFollow";
+import { useHeightGlide } from "../heightGlide";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
 import { useStreamFade } from "../streamFade";
@@ -1890,6 +1891,10 @@ function ActivityLine({
   useStreamFade(flowRef, streaming, reasoning);
   const stepsRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
+  // Thought, Worked and closed swap in one panel; it glides between their heights so the
+  // chat above moves by the pixel, not by the whole difference (heightGlide.ts).
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  useHeightGlide(bodyRef, open);
 
   const signal = (s: FootSignal) => {
     const target = nextAutoSection(autoRef.current, s);
@@ -2122,7 +2127,7 @@ function ActivityLine({
         {copyText && <CopyButton text={copyText} compact={audio !== undefined} />}
       </div>
       {(hasReasoning || tools.length > 0) && (
-        <div className={`fb-act-body${open !== "none" ? " open" : ""}`}>
+        <div className={`fb-act-body${open !== "none" ? " open" : ""}`} ref={bodyRef}>
           <div className="fb-act-inner">
             {hasReasoning && (
               <div className={`fb-act-view${open === "think" ? " show" : ""}`}>

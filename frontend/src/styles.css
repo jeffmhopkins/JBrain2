@@ -11961,10 +11961,10 @@ button.small {
     box-shadow: 0 0 0 0 rgba(164, 147, 201, 0);
   }
 }
+/* Opening, closing and swapping views glide in script (heightGlide.ts), one motion for all. */
 .fb-shell .fb-act-body {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 0.18s ease-out;
 }
 .fb-shell .fb-act-body.open {
   grid-template-rows: 1fr;
@@ -11979,6 +11979,12 @@ button.small {
 }
 .fb-shell .fb-act-view.show {
   display: block;
+  animation: fb-view-in 0.32s ease-out;
+}
+@keyframes fb-view-in {
+  from {
+    opacity: 0;
+  }
 }
 .fb-shell .fb-thinking-trace {
   margin: calc(2px * var(--font-scale)) 0 calc(6px * var(--font-scale));
@@ -13591,6 +13597,9 @@ button.small {
   margin: 0 calc(4px * var(--font-scale));
 }
 @media (prefers-reduced-motion: reduce) {
+  .fb-shell .fb-act-view.show {
+    animation: none;
+  }
   .fb-shell .fb-act-body,
   .fb-shell .fb-act-chip,
   .fb-shell .fb-step-detail,
