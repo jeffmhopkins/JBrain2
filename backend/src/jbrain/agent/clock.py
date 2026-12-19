@@ -10,11 +10,14 @@ the model has no clock of its own. Two complementary surfaces close that gap:
 - `current_time` is a tool for a fresh reading mid-conversation or the time in a
   SPECIFIC timezone — it reads a clock only, no owner notes or domain data, so it is
   safe even for the sandboxed `jerv` chatbot.
+- `wait` pauses the turn for a bounded number of seconds, so a model backing off a rate
+  limit says so as a step instead of hiding an `asyncio.sleep` inside `run_python`.
 
 Times render in the owner's IANA display zone (`ToolContext.timezone`), falling back
 to UTC when unknown — so the prose agrees with the client-localized cards.
 """
 
+import asyncio
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -62,10 +65,23 @@ def now_block(tz: str | None, *, now: datetime | None = None) -> str:
     return f"{_CLOCK_FRAME}\n{_sentence(local, label)}"
 
 
+# Two minutes covers every Retry-After seen in practice; longer would hold the turn (and
+# the owner watching it) for a pause no model should need.
+WAIT_MAX_SECONDS = 120
+
+
+def _wait_seconds(raw: object) -> int:
+    try:
+        seconds = int(float(str(raw)))
+    except (OverflowError, ValueError):
+        seconds = 1
+    return max(1, min(WAIT_MAX_SECONDS, seconds))
+
+
 def build_clock_handlers() -> dict[str, ToolHandler]:
-    """The `current_time` tool — a clock read, no owner data. Visible to every agent
-    that holds it (the curator by default; the sandboxed jerv by allowlist), since it
-    touches no scoped data and so needs no domain."""
+    """The `current_time` and `wait` tools — a clock read and a pause, no owner data.
+    Visible to every agent that holds them (the curator by default; the sandboxed jerv by
+    allowlist), since they touch no scoped data and so need no domain."""
 
     async def current_time_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         requested = str(arguments.get("timezone", "")).strip()
@@ -87,4 +103,10 @@ def build_clock_handlers() -> dict[str, ToolHandler]:
         local = datetime.now(UTC).astimezone(zone)
         return ToolOutput(_sentence(local, label), result_brief=_brief(local))
 
-    return {"current_time": current_time_tool}
+    async def wait_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
+        seconds = _wait_seconds(arguments.get("seconds", 1))
+        # A plain sleep: a Stop cancels the dispatch task, which interrupts it at once.
+        await asyncio.sleep(seconds)
+        return ToolOutput(f"Waited {seconds} seconds. Carry on.", result_brief=f"{seconds}s")
+
+    return {"current_time": current_time_tool, "wait": wait_tool}
