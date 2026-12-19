@@ -64,10 +64,20 @@ export function useHoldToDictate(dictation: Dictation): Hold {
         timer.current = setTimeout(() => {
           timer.current = null;
           fired.current = true;
-          // A release that makes no click (a touch moved off) must not eat a later tap.
-          setTimeout(() => {
-            fired.current = false;
-          }, 1_000);
+          // The swallow lasts until just after the finger lifts, however long it stays down.
+          // Listened for on the window: the send button's node is gone by then (the mic
+          // replaced it), so its own pointerup never runs. The click follows the pointerup
+          // within a frame or two; the long fallback covers a release that never comes.
+          const done = () => {
+            window.removeEventListener("pointerup", done, true);
+            window.removeEventListener("pointercancel", done, true);
+            setTimeout(() => {
+              fired.current = false;
+            }, 400);
+          };
+          window.addEventListener("pointerup", done, true);
+          window.addEventListener("pointercancel", done, true);
+          setTimeout(done, 10_000);
           setHolding(false);
           navigator.vibrate?.(15);
           dictation.start();
@@ -107,9 +117,13 @@ export function DictationStrip({ dictation }: { dictation: Dictation }) {
       <output aria-live="off" className="dictate-strip dictate-paused">
         <span className="dictate-dot" aria-hidden="true" />
         <span className="dictate-sp">Paused · not writing anything down</span>
-        <span className="dictate-hint">
-          say <q>resume</q>
-        </span>
+        {error ? (
+          <span className="dictate-hint dictate-error-t">{error}</span>
+        ) : (
+          <span className="dictate-hint">
+            say <q>resume</q>
+          </span>
+        )}
         <button type="button" className="dictate-link" onClick={dictation.stop}>
           Stop
         </button>

@@ -266,12 +266,31 @@ describe("useDictation", () => {
     expect(onChunk).toBeNull();
   });
 
+  it("releases the mic if the audio graph cannot be built", async () => {
+    stopTrack.mockClear();
+    class Broken extends FakeCtx {
+      override createScriptProcessor(): never {
+        throw new Error("no more contexts");
+      }
+    }
+    Object.defineProperty(window, "AudioContext", { value: Broken, configurable: true });
+    const hook = renderHook(() => useDictation({ onText: vi.fn(), onCommand: vi.fn() }));
+    await act(async () => {
+      hook.result.current.start();
+      await Promise.resolve();
+    });
+    expect(stopTrack).toHaveBeenCalled();
+    expect(hook.result.current.state).toBe("off");
+    expect(hook.result.current.error).toMatch(/couldn't start/);
+  });
+
   it("turns off when the audio stops arriving", async () => {
     vi.useFakeTimers();
     try {
       const { hook } = await listen();
       act(() => vi.advanceTimersByTime(6_000));
       expect(hook.result.current.state).toBe("off");
+      expect(hook.result.current.error).toMatch(/stopped/);
     } finally {
       vi.useRealTimers();
     }

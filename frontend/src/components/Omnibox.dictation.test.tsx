@@ -120,12 +120,41 @@ describe("Omnibox hold-to-dictate", () => {
   it("holds a phrase that arrives mid-word on the keyboard until the word commits", () => {
     fake.state = "listening";
     render(box());
-    fireEvent.compositionStart(composer());
+    fireEvent.compositionUpdate(composer());
     hear("hello");
     expect(composer().value).toBe("");
     fireEvent.compositionEnd(composer());
     act(() => vi.advanceTimersByTime(0));
     expect(composer().value).toBe("hello");
+  });
+
+  it("keeps listening and the turn when the finger stays down long after the latch", () => {
+    const onStop = vi.fn();
+    const view = render(box({ busy: true, onStop }));
+    fake.start.mockImplementation(() => {
+      fake.state = "listening";
+      view.rerender(box({ busy: true, onStop }));
+    });
+    const stop = screen.getByRole("button", { name: "Stop generating" });
+    fireEvent.pointerDown(stop);
+    act(() => vi.advanceTimersByTime(HOLD_MS + 3_000));
+    fireEvent.pointerUp(stop);
+    fireEvent.click(screen.getByRole("button", { name: "Stop generating" }));
+    expect(onStop).not.toHaveBeenCalled();
+    // The swallow ends shortly after the release, so the next tap stops as usual.
+    act(() => vi.advanceTimersByTime(500));
+    fireEvent.click(screen.getByRole("button", { name: "Stop generating" }));
+    expect(onStop).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a phrase held back by the keyboard along with a spoken send", () => {
+    fake.state = "listening";
+    const onConversation = vi.fn();
+    render(box({ onConversation }));
+    fireEvent.compositionUpdate(composer());
+    hear("held words");
+    say("send");
+    expect(onConversation).toHaveBeenCalledWith("held words", []);
   });
 
   it("does not count down a spoken send with nothing to send", () => {

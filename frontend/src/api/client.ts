@@ -4062,6 +4062,12 @@ function getTransport(): Promise<typeof fetch> {
   return transportPromise;
 }
 
+function abortAfter(ms: number): AbortSignal {
+  const ctl = new AbortController();
+  setTimeout(() => ctl.abort(), ms);
+  return ctl.signal;
+}
+
 async function request(path: string, init?: RequestInit): Promise<Response> {
   const transport = await getTransport();
   const response = await transport(path, { credentials: "same-origin", ...init });
@@ -10979,7 +10985,8 @@ export const api = {
       body: pcm,
       // Phrases are delivered in order, so one hung request would hold every later phrase
       // and command behind it; past the box's own 20 s limit it is given up as unheard.
-      signal: AbortSignal.timeout(25_000),
+      // A controller, not `AbortSignal.timeout`, which Safari before 16 lacks.
+      signal: abortAfter(25_000),
     });
     return ((await response.json()) as { text: string }).text;
   },

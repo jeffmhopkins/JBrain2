@@ -66,7 +66,8 @@ interface Slot {
 }
 
 // An armed command is called off by speech that lasts at least this long, or by any phrase
-// that closes, so a cough or a bump does not cancel it but a word does.
+// that closes (120 ms of voice, `PhraseCutter`'s floor for a word): a bump does not cancel
+// it, but a word, or a cough long enough to pass for one, does.
 const CANCEL_VOICED_MS = 200;
 
 // No audio for this long means the capture died under us; listening is turned off.
@@ -105,8 +106,9 @@ export function useDictation(handlers: Handlers): Dictation {
   // prompt cannot open a second stream or leave one open.
   const starting = useRef<object | null>(null);
   const mounted = useRef(true);
-  // Audio time of the last resume, for `stateFor`.
+  // Audio time of the last resume, for `stateFor`, and of the last pause, for idle-off.
   const resumedAt = useRef(0);
+  const pausedAt = useRef(0);
   // Wall-clock time of the last audio chunk, for the stall watch.
   const lastTick = useRef(0);
 
@@ -163,6 +165,7 @@ export function useDictation(handlers: Handlers): Dictation {
     const c = slot.cutter;
     if (command === "pause") {
       clearPending();
+      pausedAt.current = c.nowMs;
       setState("paused");
     } else if (command === "resume") {
       resumedAt.current = slot.phrase.endMs;
@@ -181,7 +184,10 @@ export function useDictation(handlers: Handlers): Dictation {
   }
 
   function hear(phrase: Phrase, c: PhraseCutter, live: boolean) {
-    if (!worthHearing(phrase, live ? stateRef.current : "listening")) return;
+    // While a phrase heard paused is still out at the box it may be "resume", and the long
+    // phrase after it is then wanted: it is sent, and `stateFor` drops it if it was not.
+    const maybeResuming = queue.current.some((q) => q.pausedWhenHeard);
+    if (!maybeResuming && !worthHearing(phrase, live ? stateRef.current : "listening")) return;
     const slot: Slot = {
       phrase,
       text: null,
@@ -219,7 +225,10 @@ export function useDictation(handlers: Handlers): Dictation {
         hand.current.onCommand(p.command);
       }
     }
-    if (c.nowMs - c.lastVoiceMs > IDLE_OFF_MS) stop();
+    // Paused counts from the pause, not the last voice: a room that keeps talking would
+    // otherwise keep a paused mic on for ever.
+    const since = stateRef.current === "paused" ? pausedAt.current : c.lastVoiceMs;
+    if (c.nowMs - since > IDLE_OFF_MS) stop();
   }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: hear and tick read only refs
@@ -241,9 +250,21 @@ export function useDictation(handlers: Handlers): Dictation {
           return;
         }
         starting.current = null;
-        const ctx = new Ctx();
-        const source = ctx.createMediaStreamSource(stream);
-        const tap = ctx.createScriptProcessor(4096, 1, 1);
+        let ctx: AudioContext | null = null;
+        let source: MediaStreamAudioSourceNode;
+        let tap: ScriptProcessorNode;
+        try {
+          ctx = new Ctx();
+          source = ctx.createMediaStreamSource(stream);
+          tap = ctx.createScriptProcessor(4096, 1, 1);
+        } catch {
+          // A browser out of audio contexts (iOS caps them) must not keep the mic it granted.
+          for (const t of stream.getTracks()) t.stop();
+          void ctx?.close();
+          setError("The microphone couldn't start");
+          setState("off");
+          return;
+        }
         const down = new Downsampler(ctx.sampleRate);
         const c = new PhraseCutter(0);
         cutter.current = c;
@@ -263,11 +284,19 @@ export function useDictation(handlers: Handlers): Dictation {
         // The context is made after the gesture, past a promise, so a browser may start it
         // suspended; and a mic another app takes, or a permission revoked, ends the track.
         void ctx.resume?.();
-        for (const t of stream.getTracks()) t.addEventListener?.("ended", () => stop());
+        for (const t of stream.getTracks()) {
+          t.addEventListener?.("ended", () => {
+            setError("The microphone stopped");
+            stop();
+          });
+        }
         // The audio clock drives every timer here, so if it stops (a suspended context, a
         // dead track) nothing would ever turn the mic off: this wall-clock check does.
         const watch = setInterval(() => {
-          if (Date.now() - lastTick.current > STALL_MS) stop();
+          if (Date.now() - lastTick.current > STALL_MS) {
+            setError("The microphone stopped");
+            stop();
+          }
         }, 1_000);
         teardown.current = () => {
           clearInterval(watch);
@@ -275,7 +304,7 @@ export function useDictation(handlers: Handlers): Dictation {
           source.disconnect();
           tap.disconnect();
           for (const t of stream.getTracks()) t.stop();
-          void ctx.close();
+          void ctx?.close();
         };
         setState("listening");
       })
@@ -289,6 +318,7 @@ export function useDictation(handlers: Handlers): Dictation {
 
   const resume = useCallback(() => {
     if (stateRef.current !== "paused") return;
+    pausedAt.current = 0;
     resumedAt.current = cutter.current?.nowMs ?? 0;
     setState("listening");
   }, [setState]);

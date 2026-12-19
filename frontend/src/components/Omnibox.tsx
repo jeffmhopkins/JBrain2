@@ -225,6 +225,11 @@ export function Omnibox({
   const [queued, setQueued] = useState(false);
   // What a spoken "clear" took, for its Undo.
   const [cleared, setCleared] = useState<string | null>(null);
+  function flushHeld() {
+    composing.current = false;
+    for (const p of heldPhrases.current.splice(0)) placeAtCaret(p);
+  }
+
   function placeAtCaret(phrase: string) {
     const el = inputRef.current;
     const cur = textRef.current;
@@ -248,6 +253,8 @@ export function Omnibox({
     },
     canSend: () => !nothingToSendRef.current,
     onCommand: (command) => {
+      // A send or clear acts on everything said, held-back phrases included.
+      flushHeld();
       if (command === "send") {
         if (busyRef.current) setQueued(true);
         else sendRef.current();
@@ -326,7 +333,8 @@ export function Omnibox({
 
   function send() {
     if (busy) return;
-    const body = text.trim();
+    // The ref, not the state: a spoken send runs in the same tick as the phrases it sends.
+    const body = textRef.current.trim();
     if (conversing) {
       // Research / Full Brain hand off to the conversation surface, staged files
       // riding along as chat attachments. A files-only turn is allowed (caption
@@ -583,16 +591,17 @@ export function Omnibox({
           <textarea
             ref={inputRef}
             className={`composer-input${queued ? " composer-queued" : ""}`}
-            onCompositionStart={() => {
+            // Held only once the keyboard is actually changing a word (an update), not on a
+            // bare compositionstart: Gboard opens one just for a caret resting in a word,
+            // which would otherwise hold every phrase back.
+            onCompositionUpdate={() => {
               composing.current = true;
             }}
             onCompositionEnd={() => {
-              composing.current = false;
               // After React has taken the committed word, so the caret is where it ended.
-              setTimeout(() => {
-                for (const p of heldPhrases.current.splice(0)) placeAtCaret(p);
-              }, 0);
+              setTimeout(flushHeld, 0);
             }}
+            onBlur={flushHeld}
             placeholder={placeholder ?? meta.placeholder}
             value={text}
             onChange={(e) => setText(e.target.value)}
