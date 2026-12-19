@@ -1,6 +1,6 @@
 # Jerv helpers — up to four streams in a chat turn
 
-> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** H1🟡 H2◻️ H3◻️
+> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** H1✅ H2✅ H3◻️
 
 The owner asked on 2026-12-19 to allow sub-agents again, cleanly: "I want to be able to run 4
 concurrent streams if it would be useful from within a chat from jerv coordinator", then "4
@@ -85,10 +85,14 @@ reads real helper sizes and brings a lower cap to the owner only if the pool is 
 `wait_subagents` v1, the live merge, the join, Gufo-only helpers beside jerv, `agent-jerv-v100`.
 The PWA's existing fan accordion already shows each helper row from the `subagent_*` events.
 
-**H2 — the PWA crew.** The chosen mock: three compact lanes above jerv's own stream while
-helpers run (label, live status line, progress), each opening to its trace; a dock pill above
-the composer ("2 helpers running · 1 done", Stop); after the turn the lanes fold to one line
-("3 helpers · 3m 41s · 17 sources") that opens the roster. Mock first in `mocks/`, then build.
+**H2 — the PWA crew (built 2026-12-19).** The chosen mock (`mocks/jerv-helpers/`, option B):
+compact lanes in the turn while helpers run (glyph, label, newest line, step bar), each opening
+the accordion; a dock pill above the composer ("2 helpers running · 1 done", Stop); after the
+turn the lanes fold to one line that opens the roster. The fold reads "3 helpers · done" (or
+"· 1 failed"): the mock's elapsed time and source count are not in the events yet, so they wait
+for H3. A crew is told from a blocking fan by the spawn's result line ("N helpers started"),
+which the step keeps, so a reopened chat draws the same. `frontend/src/agent/HelperLanes.tsx`,
+DESIGN.md "Sub-agent spawning surfaces".
 
 **H3 — measured on the box.** A three-helper turn on Gufo: wall clock against serial, per-stream
 decode, peak pool use, and whether any request queued. Four-user decode on the Pooled engine
