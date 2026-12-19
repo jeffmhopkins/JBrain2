@@ -290,3 +290,21 @@ async def test_sample_loop_keeps_the_decode_speed_beside_each_reading() -> None:
     kept = [(s["gpu"], s["prefill"], s["decode"]) for s in ring.since(seconds=600)]
     assert kept == [(70.0, None, {"qwen": 21.7}), (80.0, None, None)]
     assert ring.newer_than(None)[0]["decode"] is None
+
+
+async def test_sample_loop_keeps_the_box_wide_output_speed_beside_each_reading() -> None:
+    """The top bar's tokens/sec: the whole box's, kept with the same one-second past."""
+    ring = VitalsRing()
+    gauge = iter([70.0, 80.0])
+    meter = iter([64.96, None])
+
+    def read() -> float | None:
+        value = next(gauge, None)
+        if value is None:
+            raise asyncio.CancelledError
+        return value
+
+    with pytest.raises(asyncio.CancelledError):
+        await sample_loop(ring, read=read, interval=0, output=lambda: next(meter))
+
+    assert [s["output"] for s in ring.since(seconds=600)] == [65.0, None]

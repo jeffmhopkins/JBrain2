@@ -237,6 +237,48 @@ def test_openai_chat_completions_forwards_pins_and_meters(
     assert (listed["in_tokens"], listed["out_tokens"], listed["requests"]) == (40, 60, 1)
 
 
+def test_a_session_cut_on_a_loop_is_still_metered(
+    app_repo: tuple[FastAPI, FakeAuthRepo], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review of #2435: a stream cut on a loop never reaches the gateway's usage chunk, and the
+    burn is the largest exactly then, so it is billed from what was written."""
+    app, repo = app_repo
+    owner = _owner(app, repo)
+    minted = owner.post("/api/jcode/external", json={}).json()
+    delta = b'data: {"choices":[{"delta":{"content":"Let me check the star once more. "}}]}\n\n'
+
+    class _Looping:
+        async def __aenter__(self) -> "_Looping":
+            return self
+
+        async def __aexit__(self, *a: object) -> None:
+            return None
+
+        async def aiter_raw(self):  # noqa: ANN202
+            for _ in range(2_000):
+                yield delta
+
+    class _Client:
+        def __init__(self, *a: object, **k: object) -> None:
+            pass
+
+        def stream(self, _method: str, _path: str, *, json: object):  # noqa: ANN202
+            return _Looping()
+
+        async def aclose(self) -> None:
+            return None
+
+    monkeypatch.setattr(external_llm.httpx, "AsyncClient", _Client)
+    r = TestClient(app).post(
+        f"/api/ext/llm/{minted['id']}/v1/chat/completions",
+        json={"stream": True, "messages": [{"role": "user", "content": "hi"}]},
+        headers={"Authorization": f"Bearer {minted['token']}"},
+    )
+    assert r.status_code == 200 and r.text.endswith("data: [DONE]\n\n")
+    listed = owner.get("/api/jcode/external").json()[0]
+    assert listed["in_tokens"] > 0 and listed["out_tokens"] > 1_000
+
+
 def _pooled_proxy(app: FastAPI, monkeypatch: pytest.MonkeyPatch, sent: dict[str, object]) -> None:
     class _Stream:
         async def __aenter__(self) -> "_Stream":

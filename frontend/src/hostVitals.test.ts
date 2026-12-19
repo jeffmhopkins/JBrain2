@@ -585,6 +585,35 @@ describe("useModelLoad", () => {
     expect(vitalsHistory(60).find((s) => s.gpu === 80)?.decode).toEqual({ qwen: 31 });
   });
 
+  it("keeps each second's box-wide output speed, live and seeded, absent from an older box", async () => {
+    const { useModelLoad, vitalsHistory, seedVitalsHistory } = await load();
+    opsVitals.mockResolvedValue({ gpu_busy_percent: 40, loading: null });
+
+    renderHook(() => useModelLoad());
+    await waitFor(() => expect(FakeSource.open).toHaveLength(1));
+
+    const now = Date.now();
+    FakeSource.open[0]?.frame(
+      JSON.stringify({
+        gpu_busy_percent: 95,
+        loading: null,
+        prefill_tps: null,
+        samples: [
+          { at_ms: now - 3000, gpu: 93 },
+          { at_ms: now - 2000, gpu: 94, output: 41.5 },
+          { at_ms: now - 1000, gpu: 95, output: -3 },
+        ],
+      }),
+    );
+    const held = vitalsHistory(60);
+    expect(held.at(-3)).not.toHaveProperty("output");
+    expect(held.at(-2)?.output).toBe(41.5);
+    expect(held.at(-1)?.output).toBeNull();
+
+    seedVitalsHistory([{ at_ms: now - 30_000, gpu: 80, output: 63 }]);
+    expect(vitalsHistory(60).find((s) => s.gpu === 80)?.output).toBe(63);
+  });
+
   it("carries the prefill speed, and drops a reading that is no speed at all", async () => {
     const { useModelLoad, vitalsHistory } = await load();
     opsVitals.mockResolvedValue({ gpu_busy_percent: 40, loading: null });

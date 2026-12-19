@@ -1024,6 +1024,9 @@ class VitalsSampleOut(BaseModel):
     # Each writing model's decode speed that second, the mean over its streams; null while
     # nothing writes, and on the downsampled points.
     decode: dict[str, float] | None = None
+    # The whole box's decode speed that second, every writing slot summed: the top bar's
+    # tokens/sec. Null while nothing writes, and on the downsampled points.
+    output: float | None = None
 
 
 class VitalsHistoryOut(BaseModel):

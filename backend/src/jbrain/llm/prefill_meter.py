@@ -39,7 +39,9 @@ finished in the last 15 minutes drew no decode line while the top bar showed it 
 engine's exact count, timed between the reads it moved, as prefill is. The reading is kept
 PER MODEL, since the graph follows one model and a small model's background job averaged in
 would read as the chat speeding up; within a model it is the mean over its streams, not the
-sum, which for one call is the speed its own row reports.
+sum, which for one call is the speed its own row reports. The top bar asks the other question,
+how fast the WHOLE box is writing (owner, 2026-12-19: two research helpers on one model read as
+one helper's speed), so `output_reading` is the sum over every writing slot of every model.
 
 Best-effort: a model that cannot be read is skipped, and a meter that cannot read anything
 reports no speed rather than raising into the stream that carries it."""
@@ -100,6 +102,7 @@ class PrefillMeter:
         self._clock = clock
         self._value: float | None = None
         self._decode: dict[str, float] | None = None
+        self._output: float | None = None
         self._value_at: float | None = None
         self._asked_at = 0.0
         self._task: asyncio.Task[None] | None = None
@@ -132,6 +135,13 @@ class PrefillMeter:
             return None
         return self._decode
 
+    def output_reading(self) -> float | None:
+        """Tokens/sec the whole box is writing at, summed over every writing slot of every
+        model, or None. Asked beside `reading`, like `decode_reading`."""
+        if self._value_at is None or self._clock() - self._value_at > _STALE_S:
+            return None
+        return self._output
+
     async def aclose(self) -> None:
         if self._task is not None:
             self._task.cancel()
@@ -143,10 +153,12 @@ class PrefillMeter:
             try:
                 self._value = await self.read_slots_once()
                 self._decode = self.decode_now()
+                self._output = self.output_now()
             except Exception:  # noqa: BLE001 — an instrument may never fail the stream
                 log.info("llm.prefill_meter_unavailable", exc_info=True)
                 self._value = None
                 self._decode = None
+                self._output = None
             self._value_at = self._clock()
             await asyncio.sleep(_BACKOFF_S if self._misses >= _BACKOFF_AFTER else _PERIOD_S)
         # Nobody watching: what continuity there was is gone by the time anyone asks again.
@@ -155,6 +167,7 @@ class PrefillMeter:
         self._last_read.clear()
         self._value = None
         self._decode = None
+        self._output = None
         self._value_at = None
 
     async def read_slots_once(self) -> float | None:
@@ -190,6 +203,11 @@ class PrefillMeter:
         """The latest pass's decode speed per model: the mean over its slots that had one."""
         speeds = {model: sum(v) / len(v) for model, v in self._streams.items() if v}
         return speeds or None
+
+    def output_now(self) -> float | None:
+        """The latest pass's box-wide decode speed: every writing slot's, summed."""
+        total = sum(sum(v) for v in self._streams.values())
+        return total if total > 0 else None
 
     async def _read_model(
         self, model: str, states: Mapping[str, str]
