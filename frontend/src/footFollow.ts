@@ -247,18 +247,24 @@ export function easeIntoView(end: HTMLElement | null): void {
  * "near the foot" test alone read them as the reader leaving and stranded the follow.
  * Returning within `slack` of the foot takes hold again.
  */
+const LETGO_PX = 40;
+
 export function useStickToFoot(slack = 16): {
   stick: RefObject<boolean>;
   onScroll: (e: { currentTarget: HTMLElement }) => void;
 } {
   const stick = useRef(true);
-  const last = useRef(0);
+  // Measured on one element: a pane remounted (a new phase's) starts its own count, or the
+  // old pane's depth would read its first follow step as the reader going up.
+  const last = useRef<{ el: HTMLElement | null; top: number }>({ el: null, top: 0 });
   const onScroll = useRef((e: { currentTarget: HTMLElement }) => {
     const el = e.currentTarget;
-    const movedUp = el.scrollTop < last.current - 1;
-    last.current = el.scrollTop;
+    const prev = last.current.el === el ? last.current.top : el.scrollTop;
+    last.current = { el, top: el.scrollTop };
     const fromFoot = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (movedUp && fromFoot > 1) stick.current = false;
+    // Past a line from the foot: the follow itself can step up by under a line when the live
+    // text's last line gets shorter (a cursor line replaced by output).
+    if (el.scrollTop < prev - 1 && fromFoot > Math.max(slack, LETGO_PX)) stick.current = false;
     else if (fromFoot <= slack) stick.current = true;
   }).current;
   return { stick, onScroll };

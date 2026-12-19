@@ -140,5 +140,18 @@ describe("useStickToFoot", () => {
     expect(result.current.stick.current).toBe(false);
     scroll(690); // within the slack: hold again
     expect(result.current.stick.current).toBe(true);
+    scroll(670); // the follow itself stepping up under a line
+    expect(result.current.stick.current).toBe(true);
+  });
+
+  it("starts a remounted pane's count afresh", () => {
+    const old = box(1000);
+    const { result } = renderHook(() => useStickToFoot(16));
+    old.scrollTop = 700;
+    result.current.onScroll({ currentTarget: old });
+    const pane = box(1000);
+    pane.scrollTop = 200; // a new phase's pane, its follow still easing down
+    result.current.onScroll({ currentTarget: pane });
+    expect(result.current.stick.current).toBe(true);
   });
 });

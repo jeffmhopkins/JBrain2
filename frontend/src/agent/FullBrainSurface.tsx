@@ -21,6 +21,7 @@ import {
   useState,
 } from "react";
 import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/client";
+import { FadeIn } from "../components/FadeIn";
 import { FileIcon, ImageIcon } from "../components/icons";
 import { FootFollower, useFootFollow, useStickToFoot } from "../footFollow";
 import { DOMAIN_COLOR } from "../notes/modes";
@@ -2000,9 +2001,6 @@ function ActivityLine({
     .join("|");
   const noText = useRef<HTMLElement | null>(null);
   useFootFollow(stepsRef, noText, followSteps, stepsKey);
-  // Only whole new rows fade: a row rewritten in place (a group's count, a parallel call's
-  // result) is mid-list, where a fade of the list's end would land on the wrong words.
-  useStreamFade(stepsRef, followSteps, tools.length, { fadeExisting: false });
 
   const hasReasoning = reasoning !== "" || draft !== undefined;
   const steps = tools.map(toolStep);
@@ -2011,6 +2009,15 @@ function ActivityLine({
   const failCount = steps.filter(stepFailed).length;
   const writeSummary = turnWriteSummary(steps);
   const ledger = ledgerRows(steps);
+  // Each row that lands while the list is followed fades in whole (FadeIn); rows already there
+  // when it opened don't. Per row rather than the list's end: a row rewritten in place (a
+  // group's count, a parallel call's result) sits mid-list, where an end-of-list fade lands on
+  // the wrong words.
+  const stepItems = groupSteps(steps);
+  const freshRows = useRef<number | null>(null);
+  if (!followSteps) freshRows.current = null;
+  else if (freshRows.current === null) freshRows.current = stepItems.length;
+  const rowFresh = (i: number) => freshRows.current !== null && i >= freshRows.current;
   // Settled: the whole turn's time. Live: the reasoning time so far (the status line carries
   // the running turn total meanwhile).
   const shownMs = thinking ? null : !streaming && turnMs !== undefined ? turnMs : ms;
@@ -2134,29 +2141,31 @@ function ActivityLine({
             {tools.length > 0 && (
               <div className={`fb-act-view${open === "work" ? " show" : ""}`}>
                 <div className="fb-steps" ref={stepsRef}>
-                  {groupSteps(steps).map((item) =>
+                  {stepItems.map((item, i) =>
                     item.kind === "step" ? (
-                      <StepRow
-                        key={item.step.id}
-                        step={item.step}
-                        onOpenNote={onOpenNote}
-                        onOpenEntity={onOpenEntity}
-                        focusNonce={focus?.ids.includes(item.step.id) ? focus.nonce : undefined}
-                        scrollOnFocus={focus?.ids[0] === item.step.id}
-                      />
+                      <FadeIn key={item.step.id} fresh={rowFresh(i)}>
+                        <StepRow
+                          step={item.step}
+                          onOpenNote={onOpenNote}
+                          onOpenEntity={onOpenEntity}
+                          focusNonce={focus?.ids.includes(item.step.id) ? focus.nonce : undefined}
+                          scrollOnFocus={focus?.ids[0] === item.step.id}
+                        />
+                      </FadeIn>
                     ) : (
-                      <StepGroup
-                        key={item.id}
-                        name={item.name}
-                        label={item.label}
-                        arg={item.arg}
-                        result={item.result}
-                        steps={item.steps}
-                        live={streaming}
-                        onOpenNote={onOpenNote}
-                        onOpenEntity={onOpenEntity}
-                        focus={focus}
-                      />
+                      <FadeIn key={item.id} fresh={rowFresh(i)}>
+                        <StepGroup
+                          name={item.name}
+                          label={item.label}
+                          arg={item.arg}
+                          result={item.result}
+                          steps={item.steps}
+                          live={streaming}
+                          onOpenNote={onOpenNote}
+                          onOpenEntity={onOpenEntity}
+                          focus={focus}
+                        />
+                      </FadeIn>
                     ),
                   )}
                 </div>
