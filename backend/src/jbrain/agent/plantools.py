@@ -244,6 +244,15 @@ def plan_text(plan: AgentSessionPlan) -> str:
 _NOTES_WRAP_CHARS = 400
 
 
+# The plan block's size, and a block longer than this is sent but not recorded: every recorded
+# copy replays in each later turn. A chat turn's plan block (`api/agent._plan_blocks`) and a plan
+# step's inside its chat fit under it by sending only the newest notes (`plan_feed_text`): the
+# whole notes ran to ~14k characters in the Replicant video chat, so every turn went unrecorded
+# and each answer to a question re-read the chat from the turn before it (24.8k tokens, measured
+# on the box 2026-12-17).
+PLAN_RECORD_MAX_CHARS = 8_000
+
+
 def plan_feed_text(plan: AgentSessionPlan, max_chars: int) -> str:
     """The task list plus as many of the newest notes as fit in `max_chars`, for the plan block
     a chat turn re-sends each turn. That block is recorded and replayed with its turn so the next

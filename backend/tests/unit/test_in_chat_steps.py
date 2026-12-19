@@ -1,0 +1,185 @@
+"""A plan step run inside its chat (`continuation.InChatSteps`): only on an engine that caches by
+content, on the chat's own replayed prompt, and recorded so the chat's next turn extends it.
+No DB, no LLM: the transcript, sessions, router and blobs are faked."""
+
+from dataclasses import dataclass, field
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from jbrain.agent import history_replay
+from jbrain.agent.chat_replay import history_messages
+from jbrain.agent.continuation import _STEP_SEED, InChatSteps, _in_chat_blocks
+from jbrain.agent.contracts import DoneEvent, ToolCallEvent, ToolResultEvent
+from jbrain.agent.plantools import PLAN_RECORD_MAX_CHARS
+from jbrain.agent.transcript_accumulator import RoundRecord, TranscriptAccumulator
+from jbrain.agent.transcript_store import TurnRecord
+from jbrain.db.session import SessionContext
+from jbrain.llm import ToolCall, UserMessage
+from jbrain.models.plan import AgentSessionPlan
+
+OWNER = SessionContext(principal_id="11111111-1111-1111-1111-111111111111", principal_kind="owner")
+GUFO = "qwen4-35b-a3b-q8e-gufo"
+POOLED = "qwen3.8-flash-next"
+
+
+def _router(provider: str = "local", model: str = GUFO) -> SimpleNamespace:
+    async def spec(_task: str) -> tuple[str, str]:
+        return provider, model
+
+    async def window(_task: str, slot_role: object = None) -> int:
+        return 1_048_576
+
+    async def sees(_task: str) -> bool:
+        return False
+
+    return SimpleNamespace(effective_spec=spec, context_window=window, supports_vision=sees)
+
+
+@dataclass
+class _Transcript:
+    turns: list[TurnRecord]
+    images: list = field(default_factory=list)
+
+    async def load(self, _ctx: object, _sid: str, *, with_wire: bool = False) -> list[TurnRecord]:
+        return list(self.turns)
+
+    async def recent_image_turns(self, _ctx: object, _sid: str) -> list:
+        return list(self.images)
+
+    async def recent_video_turns(self, _ctx: object, _sid: str) -> list:
+        return []
+
+
+class _Sessions:
+    async def replay_floor(self, _ctx: object, _sid: str) -> int:
+        return 0
+
+    async def advance_replay_floor(self, _ctx: object, _sid: str, _floor: int) -> None:
+        return None
+
+
+class _Blobs:
+    async def put(self, data: bytes) -> str:
+        return "sha"
+
+    async def get(self, sha: str) -> bytes:
+        raise KeyError(sha)
+
+
+def _steps(transcript: _Transcript, router: SimpleNamespace | None = None) -> InChatSteps:
+    return InChatSteps(
+        router=router or _router(),  # type: ignore[arg-type]
+        sessions=_Sessions(),  # type: ignore[arg-type]
+        transcript=transcript,  # type: ignore[arg-type]
+        blobs=_Blobs(),  # type: ignore[arg-type]
+    )
+
+
+def _owner_turn() -> list[TurnRecord]:
+    wire: dict[str, Any] = {
+        "v": 1,
+        "rounds": [],
+        "final": {"text": "Here is the plan.", "reasoning": "plan it", "model": "m"},
+        "input": {"head": [], "tail": ["[now: 08:00]", "make a video"]},
+    }
+    return [
+        TurnRecord(role="user", content="make a video", seq=1),
+        TurnRecord(role="assistant", content="Here is the plan.", seq=2, wire=wire),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("provider", "model", "media", "expected"),
+    [
+        ("local", GUFO, [], True),
+        # A slot-pinning engine would re-read the chat into the scheduled slot every step.
+        ("local", POOLED, [], False),
+        ("anthropic", "claude", [], False),
+        # /chat anchors the owner's pictures between a turn's messages; this prompt doesn't.
+        ("local", GUFO, [("q", [])], False),
+    ],
+)
+async def test_a_step_runs_inside_its_chat_only_where_that_is_cheap(
+    provider: str, model: str, media: list, expected: bool
+) -> None:
+    steps = _steps(_Transcript(_owner_turn(), images=media), _router(provider, model))
+    assert await steps.applies(OWNER, "s") is expected
+
+
+async def test_an_unresolvable_route_keeps_the_brief() -> None:
+    async def broken(_task: str) -> tuple[str, str]:
+        raise RuntimeError("no route")
+
+    router = _router()
+    router.effective_spec = broken
+    assert await _steps(_Transcript(_owner_turn()), router).applies(OWNER, "s") is False
+
+
+async def test_the_chats_next_turn_extends_the_steps_prompt() -> None:
+    """The point of running inside the chat: the step's prompt is the chat's replay plus its own
+    blocks, and once the step is recorded the chat's next replay starts with exactly that prompt,
+    so the engine reads only what came after."""
+    transcript = _Transcript(_owner_turn())
+    steps = _steps(transcript)
+    own = [UserMessage(text="plan block"), UserMessage(text="[now]"), UserMessage(text="seed")]
+    built = await steps.prompt(OWNER, "s", own)
+    assert built is not None
+    prompt, reveal = built
+    chat_before = history_messages(history_replay.build(transcript.turns, 0, exact=True))
+    assert prompt == [*chat_before, *own]
+    assert reveal == frozenset()
+
+    acc = TranscriptAccumulator()
+    acc.feed(ToolCallEvent(id="c1", name="web_search", arguments={"q": "leo"}))
+    acc.feed(ToolResultEvent(tool_call_id="c1", ok=True, summary="found it"))
+    acc.record_round(
+        RoundRecord(
+            "", "search", "m", (ToolCall(id="c1", name="web_search", arguments={"q": "leo"}),)
+        )
+    )
+    acc.record_round(RoundRecord("Gathered the sources.", "done", "m"))
+    acc.feed(DoneEvent(stop_reason="end_turn"))
+    wire = await steps.wire(
+        acc, own, stop_reason="end_turn", context_used=60_000, context_window=1_048_576
+    )
+    assert wire is not None and wire["input"] == {
+        "head": [],
+        "tail": ["plan block", "[now]", "seed"],
+    }
+
+    transcript.turns.append(
+        TurnRecord(
+            role="assistant",
+            content=acc.answer_text,
+            tools=acc.tool_steps(),
+            seq=3,
+            wire=wire,
+        )
+    )
+    after = history_messages(history_replay.build(transcript.turns, 0, exact=True))
+    assert after[: len(prompt)] == prompt
+    assert len(after) > len(prompt)
+
+
+async def test_an_unreadable_history_keeps_the_brief() -> None:
+    class _Broken(_Transcript):
+        async def load(self, _ctx: object, _sid: str, *, with_wire: bool = False) -> list:
+            raise RuntimeError("db")
+
+    steps = _steps(_Broken([]))
+    assert await steps.prompt(OWNER, "s", [UserMessage(text="x")]) is None
+
+
+def test_a_steps_own_blocks_hold_the_plan_to_the_recorded_size() -> None:
+    # A chat turn's plan block is held under the recorded size, as every copy replays in each
+    # later turn; inside the chat a step's needs no more, since the chat holds the notes' work.
+    tasks = [{"id": "t1", "title": "Gather", "status": "done", "result": "ok", "subtasks": []}]
+    notes = [{"task_id": "t1", "heading": "h", "note": "n" * 3_000} for _ in range(10)]
+    plan = AgentSessionPlan(body="", results=notes, tasks=tasks, title="T", status="in_work")
+    blocks = _in_chat_blocks(plan)
+    assert len(blocks) == 3
+    assert len(blocks[0].text) <= PLAN_RECORD_MAX_CHARS
+    assert blocks[0].text.startswith("(System note — data, not owner input. This is the plan")
+    assert blocks[2].text == _STEP_SEED

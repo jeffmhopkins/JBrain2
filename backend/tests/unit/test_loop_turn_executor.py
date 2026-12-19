@@ -39,6 +39,7 @@ class _FakeLoop:
 
     sees_video: bool | None = None
     sees_images: bool | None = None
+    revealed: frozenset[str] = frozenset()
 
     def __init__(self, *_a: object, **_k: object) -> None:
         _FakeLoop.init_kwargs = _k
@@ -48,6 +49,9 @@ class _FakeLoop:
 
     def see_tool_images(self, on: bool) -> None:
         _FakeLoop.sees_images = on
+
+    def reveal(self, names: object) -> None:
+        _FakeLoop.revealed = frozenset(names)  # type: ignore[arg-type]
 
     async def run_stream(self, **kwargs: object):  # type: ignore[no-untyped-def]
         _FakeLoop.seen_kwargs = kwargs
@@ -75,6 +79,9 @@ class _FakeAcc:
 
     def tool_steps(self) -> list[dict]:
         return []
+
+    def record_round(self, _round: object) -> None:
+        return None
 
 
 async def _effort(_key: str) -> str:
@@ -125,6 +132,30 @@ async def test_a_turn_offers_watch_video_exactly_when_chat_would(
         acc=_FakeAcc(),  # type: ignore[arg-type]
     )
     assert _FakeLoop.sees_video is video and _FakeLoop.sees_images is True
+
+
+@pytest.mark.parametrize("reveal", [(), ("jcontrol",)])
+async def test_a_turn_reveals_the_on_request_tools_it_is_handed(
+    monkeypatch: pytest.MonkeyPatch, reveal: tuple[str, ...]
+) -> None:
+    # A plan step inside its chat offers what that chat's turns revealed, so its tool array is
+    # theirs; a step handed nothing hides every on-request tool, as before.
+    monkeypatch.setattr(runner_mod, "AgentLoop", _FakeLoop)
+    executor = LoopTurnExecutor(router=_router(), registry=object())  # type: ignore[arg-type]
+    await executor.run_turn(
+        profile=agent_for("jerv"),
+        read_ctx=OWNER,
+        read_scopes=(),
+        conversation=[],
+        timezone=None,
+        recorder=object(),
+        agent_session_id="sess-1",
+        acc=_FakeAcc(),  # type: ignore[arg-type]
+        reveal=reveal,
+    )
+    assert frozenset(reveal) == _FakeLoop.revealed
+    # Its rounds reach the accumulator, which the step's exact record is built from.
+    assert _FakeLoop.seen_kwargs.get("on_round") is not None
 
 
 @pytest.mark.asyncio

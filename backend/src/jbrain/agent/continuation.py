@@ -37,17 +37,25 @@ from typing import TYPE_CHECKING
 import structlog
 
 from jbrain import model_calls
+from jbrain.agent import chat_replay, jcontroltools, jstreamtools
 from jbrain.agent.agents import agent_for
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.clock import now_block
 from jbrain.agent.history_replay import transcript_sites
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
-from jbrain.agent.plantools import AWAITING_APPROVAL, plan_sanction, plan_text
+from jbrain.agent.plantools import (
+    AWAITING_APPROVAL,
+    PLAN_RECORD_MAX_CHARS,
+    plan_feed_text,
+    plan_sanction,
+    plan_text,
+)
 from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.llm import UserMessage
+from jbrain.llm import LlmMessage, UserMessage, local_catalog
+from jbrain.llm.slot_roles import SlotRole
 from jbrain.models.note_conversation import AWAITING_OWNER
 from jbrain.models.plan import (
     FOREGROUND_LIMITS,
@@ -63,8 +71,10 @@ if TYPE_CHECKING:
 
     from jbrain.agent.runlog import AgentRunLog
     from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
+    from jbrain.llm import LlmRouter
     from jbrain.notify import NotifyBus
     from jbrain.settings_store import SqlSettingsStore
+    from jbrain.storage import BlobStore
     from jbrain.tasks.runner import LoopTurnExecutor, PushPoke
 
 log = structlog.get_logger()
@@ -160,6 +170,102 @@ async def maybe_schedule_continuation(
 
 
 @dataclass
+class InChatSteps:
+    """A plan step run INSIDE its chat: on the chat's own replayed prompt with its own blocks
+    after it, recorded exactly as sent, so the chat's next turn extends the step's prompt rather
+    than reading the step's work for the first time.
+
+    Only where that is cheap: a local route whose engine caches by content (Gufo, which takes no
+    slot pins), where the step reuses the chat's whole cached prompt and pays for its own new
+    tokens alone. Measured on the box (2026-12-19): four steps run on their own short brief left
+    ~70k tokens of work the chat had never read, and the owner's next message waited 35 s
+    reading it. On a slot-pinning engine the step would re-read the chat into the scheduled
+    slot instead, so the brief stays (`_continuation_conversation`). A chat that carries an
+    image or clip of the owner's keeps the brief too: /chat anchors those between a turn's
+    messages, which this prompt does not reproduce."""
+
+    router: LlmRouter
+    sessions: AgentSessionRepo
+    transcript: AgentTranscript
+    blobs: BlobStore
+    settings_store: SqlSettingsStore | None = None
+
+    async def applies(self, owner_ctx: SessionContext, sid: str) -> bool:
+        try:
+            provider, model = await self.router.effective_spec("agent.turn")
+            if provider != local_catalog.LOCAL_PROVIDER or local_catalog.pins_slots(model):
+                return False
+            media = await self.transcript.recent_image_turns(owner_ctx, sid)
+            media += await self.transcript.recent_video_turns(owner_ctx, sid)
+        except Exception:  # noqa: BLE001 - unsure keeps the brief, which always works
+            log.warning("plan.in_chat_unresolved", session_id=sid, exc_info=True)
+            return False
+        return not media
+
+    async def prompt(
+        self, owner_ctx: SessionContext, sid: str, own: Sequence[UserMessage]
+    ) -> tuple[list[LlmMessage], frozenset[str]] | None:
+        """The chat's replayed history followed by `own`, and the on-request tools its owner's
+        words reveal (as /chat reveals them, so the tool array is the chat's). None when the
+        history can't be read."""
+        window = await self.router.context_window("agent.turn", slot_role=SlotRole.SCHEDULED)
+        override = None
+        if self.settings_store is not None:
+            with contextlib.suppress(Exception):
+                override = await self.settings_store.llm_compact_override(owner_ctx)
+        replay = await chat_replay.replayed_history(
+            self.transcript,
+            self.sessions,
+            self.blobs,
+            owner_ctx,
+            sid,
+            exact=True,
+            context_window=window,
+            pending_chars=sum(len(m.text) for m in own),
+            override=override,
+            can_see_images=await self.router.supports_vision("agent.turn"),
+        )
+        if replay is None:
+            return None
+        entries = replay[0]
+        owner_texts = [e.text for e in entries if e.role == "user"]
+        reveal = jstreamtools.reveal_for(owner_texts)
+        if jcontroltools.mentions_jcontrol(owner_texts) and await self._jcontrol_on(owner_ctx):
+            reveal |= jcontroltools.reveal_for(owner_texts)
+        return [*chat_replay.history_messages(entries), *own], reveal
+
+    async def _jcontrol_on(self, owner_ctx: SessionContext) -> bool:
+        # As /chat: a failed read leaves it hidden.
+        if self.settings_store is None:
+            return False
+        try:
+            return await self.settings_store.jcontrol_enabled(owner_ctx)
+        except Exception:  # noqa: BLE001
+            return False
+
+    async def wire(
+        self,
+        acc: TranscriptAccumulator,
+        own: Sequence[UserMessage],
+        *,
+        stop_reason: str,
+        context_used: int | None,
+        context_window: int | None,
+    ) -> dict[str, object] | None:
+        """The step's replay record: its rounds and its own blocks, which the next turn replays
+        ahead of them (it has no owner row to ride on)."""
+        return await chat_replay.wire_record(
+            self.blobs,
+            acc,
+            {"head": [], "tail": [m.text for m in own]},
+            agent="jerv",
+            stop_reason=stop_reason,
+            context_used=context_used,
+            context_window=context_window,
+        )
+
+
+@dataclass
 class PlanContinuationRunner:
     """Fires due plan continuations as jerv turns that STREAM live: each registers a real
     `_LiveTurn` in the shared registry, so a foreground/reloaded client reattaches and
@@ -200,6 +306,9 @@ class PlanContinuationRunner:
     # background plan step never contends for the model mid-hour (JMOLT_SITTINGS_PLAN.md). A held
     # continuation just fires on the next sweep after the hour. None → never yield.
     settings_store: SqlSettingsStore | None = None
+    # Runs a step inside its chat where the engine makes that cheap (`InChatSteps`). None → every
+    # step runs on its own brief.
+    in_chat: InChatSteps | None = None
     # Live references to in-flight on-demand kick tasks (schedule_kick), so a fire-and-forget
     # kick isn't garbage-collected before it finishes.
     _kick_tasks: set[asyncio.Task] = field(default_factory=set)
@@ -328,6 +437,20 @@ class PlanContinuationRunner:
             profile = agent_for("jerv")
             read_ctx = read_context(pid, ())
             turns = await self._turns(owner_ctx, sid)
+            in_chat = self.in_chat if plan.tasks is not None else None
+            own: list[UserMessage] = []
+            built: tuple[list[LlmMessage], frozenset[str]] | None = None
+            if in_chat is not None and await in_chat.applies(owner_ctx, sid):
+                own = _in_chat_blocks(plan)
+                built = await in_chat.prompt(owner_ctx, sid, own)
+            if built is None:
+                in_chat = None
+                conversation: list[LlmMessage] = list(
+                    _continuation_conversation(plan, recent_work(turns))
+                )
+                reveal: frozenset[str] = frozenset()
+            else:
+                conversation, reveal = built
             run_id = await self.runlog.start(
                 owner_ctx, session_id=sid, prompt_version=profile.version
             )
@@ -368,7 +491,7 @@ class PlanContinuationRunner:
                         profile=profile,
                         read_ctx=read_ctx,
                         read_scopes=(),
-                        conversation=_continuation_conversation(plan, recent_work(turns)),
+                        conversation=conversation,
                         timezone=None,
                         recorder=self.runlog.bound(owner_ctx, run_id),
                         agent_session_id=sid,
@@ -377,6 +500,7 @@ class PlanContinuationRunner:
                         supervised=supervised,
                         root_tree=True,
                         seen_sites=transcript_sites(turns) if turns is not None else None,
+                        reveal=reveal,
                     )
                 )
             live.task = turn_task
@@ -385,6 +509,8 @@ class PlanContinuationRunner:
                 status, stop_reason = "done", executed.result.stop_reason
                 steps, cost = executed.result.steps, executed.result.cost_tokens
                 answer_text = (executed.result.text or "").strip()
+                used = getattr(executed, "context_used", 0)
+                window = getattr(executed, "context_window", 0)
                 with contextlib.suppress(Exception):
                     await self.transcript.record_answer(
                         owner_ctx,
@@ -393,20 +519,22 @@ class PlanContinuationRunner:
                         assistant_text=executed.result.text,
                         tools=executed.tools,
                         reasoning=executed.reasoning,
+                        wire=await _step_wire(
+                            in_chat, acc, own, stop_reason, used or None, window or None
+                        ),
                         continuation=continuation,
                     )
                 # Persist the step's slot fill so a client that reopens the chat AFTER the
-                # continuation (its live stream gone) sees it in the Context sheet. The headline
-                # stays the chat's own: the step ran a short brief on the scheduled slot, and
-                # writing its size there showed a 226k chat as 70k. Best-effort.
-                used = getattr(executed, "context_used", 0)
-                window = getattr(executed, "context_window", 0)
+                # continuation (its live stream gone) sees it in the Context sheet. A step inside
+                # its chat sent the chat's own prompt, so its size is the headline too; a step on
+                # its short brief did not, and writing its size there showed a 226k chat as 70k.
+                # Best-effort.
                 if self.sessions is not None and used and window:
                     with contextlib.suppress(Exception):
                         await self.sessions.record_context(
                             owner_ctx,
                             sid,
-                            None,
+                            used if in_chat is not None else None,
                             window,
                             slots=getattr(executed, "context_slots", None),
                         )
@@ -442,6 +570,7 @@ class PlanContinuationRunner:
                             assistant_text=acc.answer_text,
                             tools=acc.tool_steps(),
                             reasoning=acc.reasoning_text,
+                            wire=await _step_wire(in_chat, acc, own, stop_reason, None, None),
                             continuation=continuation,
                         )
                 # End every live subscriber (done or error) so a reattached client's stream
@@ -555,8 +684,9 @@ def _without_progress(tasks: list) -> list:
 def recent_work(turns: Sequence[TurnRecord] | None) -> str:
     """The chat's last few turns as a compact record: the owner's words, each tool call with
     the start of its result, and the start of jerv's reply, newest last and cut to a budget
-    from the oldest end. A continuation step is not handed the chat (replaying it on the
-    scheduled slot would re-read the whole of it every step), so without this it cannot see
+    from the oldest end. A step on its brief is not handed the chat (on a slot-pinning engine,
+    replaying it in the scheduled slot would re-read the whole of it every step; on Gufo the step
+    runs inside the chat instead, `InChatSteps`), so without this it cannot see
     the ids an earlier turn was handed, or that the work of the task it is about to start was
     already done there (a render that ran but was never ticked off, then asked for again)."""
     if not turns:
@@ -616,6 +746,48 @@ def _clip(text: str, limit: int) -> str:
     return flat if len(flat) <= limit else flat[: limit - 1] + "\u2026"
 
 
+async def _step_wire(
+    in_chat: InChatSteps | None,
+    acc: TranscriptAccumulator,
+    own: Sequence[UserMessage],
+    stop_reason: str,
+    context_used: int | None,
+    context_window: int | None,
+) -> dict[str, object] | None:
+    """A step inside its chat is recorded as sent; a step on its brief is not, since the chat
+    never saw that prompt."""
+    if in_chat is None:
+        return None
+    try:
+        return await in_chat.wire(
+            acc,
+            own,
+            stop_reason=stop_reason,
+            context_used=context_used,
+            context_window=context_window,
+        )
+    except Exception:  # noqa: BLE001 - unrecorded costs the next turn one re-read, not the step
+        log.warning("plan.step_wire_failed", exc_info=True)
+        return None
+
+
+def _in_chat_blocks(plan: AgentSessionPlan) -> list[UserMessage]:
+    """A step's own blocks when it runs inside its chat, placed as /chat places a turn's: the
+    plan in force (held to the recorded size like a chat turn's, since the chat above it already
+    holds every earlier step's work and notes), the clock, then the step's seed."""
+    head = (
+        "(System note — data, not owner input. This is the plan in force now; a plan shown in"
+        f" an earlier turn is history. {plan_sanction(plan)} Each task's result and the notes"
+        " below are what earlier tasks found: reuse them instead of gathering the same thing"
+        " again.)\n\nCurrent plan:\n"
+    )
+    return [
+        UserMessage(text=head + plan_feed_text(plan, PLAN_RECORD_MAX_CHARS - len(head))),
+        UserMessage(text=now_block(None)),
+        UserMessage(text=_STEP_SEED),
+    ]
+
+
 def _continuation_conversation(plan: AgentSessionPlan, recent: str = "") -> list[UserMessage]:
     """The minimal conversation for a continuation turn: the ambient clock, the approved plan
     with its notes as the operating block (the notes inside the untrusted-data boundary), the
@@ -629,22 +801,7 @@ def _continuation_conversation(plan: AgentSessionPlan, recent: str = "") -> list
         " same thing again.)"
         f"\n\nCurrent plan:\n{plan_text(plan)}"
     )
-    seed = (
-        "(System event — not owner input. You are auto-continuing your approved plan, so do NOT"
-        " ask the owner for permission. Do the ONE next open task now: mark it active with"
-        " `update_task`, do the real work (a `progress` line at each milestone, and"
-        " `add_subtasks` if it breaks into steps; neither needs approval), record its findings"
-        " as its `note` and mark it done with a one-line result, in one `update_task` call. Use"
-        " `plan` only"
-        " to change the top-level tasks. Your visible reply for a non-final task is ONE"
-        " short sentence naming what that task produced, then END YOUR TURN so the owner gets a"
-        " moment between tasks. When it is the plan's FINAL task (typically writing the"
-        " guide/report/answer), write that deliverable IN FULL as your visible reply this turn,"
-        " built from the notes, then mark it done. If the chat's recent work shows the next"
-        " task's work already done (a render made, a file written), do not do it again: mark"
-        " it done with that outcome as its result. If you genuinely need the owner before you"
-        " can go on, ask with `ask_owner`.)"
-    )
+    seed = _STEP_SEED
     messages = [UserMessage(text=now_block(None)), UserMessage(text=plan_block)]
     if recent:
         messages.append(
@@ -657,6 +814,25 @@ def _continuation_conversation(plan: AgentSessionPlan, recent: str = "") -> list
             )
         )
     return [*messages, UserMessage(text=seed)]
+
+
+# What a step is asked to do, on its brief or inside its chat alike.
+_STEP_SEED = (
+    "(System event — not owner input. You are auto-continuing your approved plan, so do NOT"
+    " ask the owner for permission. Do the ONE next open task now: mark it active with"
+    " `update_task`, do the real work (a `progress` line at each milestone, and"
+    " `add_subtasks` if it breaks into steps; neither needs approval), record its findings"
+    " as its `note` and mark it done with a one-line result, in one `update_task` call. Use"
+    " `plan` only"
+    " to change the top-level tasks. Your visible reply for a non-final task is ONE"
+    " short sentence naming what that task produced, then END YOUR TURN so the owner gets a"
+    " moment between tasks. When it is the plan's FINAL task (typically writing the"
+    " guide/report/answer), write that deliverable IN FULL as your visible reply this turn,"
+    " built from the notes, then mark it done. If the chat's recent work shows the next"
+    " task's work already done (a render made, a file written), do not do it again: mark"
+    " it done with that outcome as its result. If you genuinely need the owner before you"
+    " can go on, ask with `ask_owner`.)"
+)
 
 
 def _legacy_conversation(plan: AgentSessionPlan) -> list[UserMessage]:

@@ -5172,8 +5172,9 @@ def _blob_request(blobs: Any = None) -> Any:
 
 
 async def test_the_record_is_jerv_only_bounded_and_marks_a_turn_at_the_ceiling() -> None:
+    from jbrain.agent.chat_replay import FULL_HEADROOM_TOKENS, MAX_WIRE_CHARS
     from jbrain.agent.transcript_accumulator import RoundRecord, TranscriptAccumulator
-    from jbrain.api.agent import FULL_HEADROOM_TOKENS, MAX_WIRE_CHARS, _wire_record
+    from jbrain.api.agent import _wire_record
 
     acc = TranscriptAccumulator()
     acc.record_round(RoundRecord("ok", "t", "m"))

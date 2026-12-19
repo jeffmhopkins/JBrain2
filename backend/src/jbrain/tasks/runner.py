@@ -11,7 +11,7 @@ raises is recorded as an `error` run, never propagated to the scheduler tick.
 
 import asyncio
 import contextlib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -68,8 +68,9 @@ class ExecutedTurn:
     # `last_context_used`; a ReAct context grows monotonically, so the last step is the fullest),
     # `context_window` the model's window it ran against. Both 0 when the turn emitted no usage.
     # A scheduled task persists these via `record_context` so the meter restores on reopen; a
-    # plan continuation files only `context_slots`, its brief not being the chat's prompt. The
-    # live path already streams the UsageEvents to a reattached client.
+    # plan continuation files them as the chat's headline only when it ran inside the chat, and
+    # otherwise only `context_slots`, its brief not being the chat's prompt. The live path
+    # already streams the UsageEvents to a reattached client.
     context_used: int = 0
     context_window: int = 0
     # Each slot the turn engaged → its fill (`SlotUsageTally`), persisted beside the headline.
@@ -96,6 +97,7 @@ class TurnExecutor(Protocol):
         supervised: bool = False,
         root_tree: bool = False,
         seen_sites: SeenSites | None = None,
+        reveal: Collection[str] = (),
     ) -> ExecutedTurn: ...
 
 
@@ -134,6 +136,7 @@ class LoopTurnExecutor:
         supervised: bool = False,
         root_tree: bool = False,
         seen_sites: SeenSites | None = None,
+        reveal: Collection[str] = (),
     ) -> ExecutedTurn:
         effort = await self.router.effective_reasoning_effort("agent.turn")
         # The context window the turn runs against — the meter's denominator, resolved exactly
@@ -173,6 +176,9 @@ class LoopTurnExecutor:
         # The same tool set /chat offers this model, so a plan step or task extends the prefix
         # the keeper primed (watch_video only for a model that takes video), and the pictures
         # and clips its tools return reach a model that can see them, as in chat.
+        # A plan step that runs inside its chat offers the on-request tools that chat's turns
+        # revealed, or its tool array would differ from theirs and re-read the whole chat.
+        loop.reveal(reveal)
         sees = await self.router.supports_vision("agent.turn")
         loop.see_tool_images(sees)
         loop.see_tool_videos(sees and await self.router.supports_video("agent.turn"))
@@ -208,6 +214,9 @@ class LoopTurnExecutor:
             # The URL provenance set to start from instead of scanning `conversation` (a plan
             # continuation's conversation is model-written plan text); None scans it.
             seen_sites=seen_sites,
+            # Each round as the model was sent it: a plan step inside its chat is recorded
+            # from these (`continuation.InChatSteps`), so the chat's next turn replays it exactly.
+            on_round=acc.record_round,
         ):
             acc.feed(event)
             # Track the latest UsageEvent — the fullest the context got this turn — so the
