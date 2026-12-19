@@ -23,7 +23,8 @@ import {
 import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/client";
 import { FadeIn } from "../components/FadeIn";
 import { FileIcon, ImageIcon } from "../components/icons";
-import { FootFollower, useFootFollow, useStickToFoot } from "../footFollow";
+import { FootFollower, lineHeight, useFootFollow, useStickToFoot } from "../footFollow";
+import { useHeightGlide } from "../heightGlide";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
 import { useStreamFade } from "../streamFade";
@@ -238,11 +239,16 @@ interface Props {
 const OWN_FOLLOW = ".fb-sa-sum, .fb-sa-trace, .fb-drp-report, .fb-thinking-trace";
 
 // The answer streaming at the chat's end, which the chat follows by the pixel (footFollow.ts).
+// Its line of runway sits at the chat's own end (`--fb-live-lh`, styles.css), not under the
+// answer: the answer is followed by its turn's foot strip and panel, and the follow's unwritten
+// part of a line hid the bottom of the card behind the status line (owner, 2026-12-19).
 function liveAnswer(el: HTMLElement): HTMLElement | null {
   const live = [...el.querySelectorAll<HTMLElement>(".md[data-stream-live]")].filter(
     (md) => !md.closest(OWN_FOLLOW),
   );
-  return live[live.length - 1] ?? null;
+  const md = live[live.length - 1] ?? null;
+  el.style.setProperty("--fb-live-lh", md ? `${lineHeight(md)}px` : "0px");
+  return md;
 }
 
 /** The transcript itself — the scrolling column of turns plus the live status line
@@ -324,6 +330,9 @@ export function AgentTranscript({
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run per transcript change; the effect reads the DOM.
   useLayoutEffect(() => {
     const el = chatRef.current;
+    // Sized here too, not only by the follow: a reader scrolled up stops the follow, and the
+    // runway of an answer that finished meanwhile would stay under the last turn.
+    if (el) liveAnswer(el);
     if (!el || !stickRef.current) return;
     // A chat just opened lands on its newest turn at once; a growing one is followed.
     const opened = followedSession.current !== fb.active?.id;
@@ -1890,6 +1899,19 @@ function ActivityLine({
   useStreamFade(flowRef, streaming, reasoning);
   const stepsRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
+  // Thought, Worked and closed swap in one panel; it glides between their heights so the
+  // chat above moves by the pixel, not by the whole difference (heightGlide.ts).
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  useHeightGlide(bodyRef, open);
+  // The view last shown stays laid out under a closed panel (clipped to nothing there), so
+  // closing glides shut over what was showing rather than an emptied box; inert while closed,
+  // so focus, a screen reader and find-in-page skip it as they did a hidden view.
+  const lastView = useRef<FootSection>(open);
+  if (open !== "none") lastView.current = open;
+  // React 18 has no `inert` prop: passed through as a plain attribute.
+  const closedView = open === "none" ? { inert: "" } : {};
+  const viewClass = (v: FootSection) =>
+    `fb-act-view${open === v ? " show" : open === "none" && lastView.current === v ? " was" : ""}`;
 
   const signal = (s: FootSignal) => {
     const target = nextAutoSection(autoRef.current, s);
@@ -2122,10 +2144,10 @@ function ActivityLine({
         {copyText && <CopyButton text={copyText} compact={audio !== undefined} />}
       </div>
       {(hasReasoning || tools.length > 0) && (
-        <div className={`fb-act-body${open !== "none" ? " open" : ""}`}>
+        <div className={`fb-act-body${open !== "none" ? " open" : ""}`} ref={bodyRef}>
           <div className="fb-act-inner">
             {hasReasoning && (
-              <div className={`fb-act-view${open === "think" ? " show" : ""}`}>
+              <div className={viewClass("think")} {...closedView}>
                 <div
                   className="fb-thinking-trace"
                   ref={traceRef}
@@ -2150,7 +2172,7 @@ function ActivityLine({
               </div>
             )}
             {tools.length > 0 && (
-              <div className={`fb-act-view${open === "work" ? " show" : ""}`}>
+              <div className={viewClass("work")} {...closedView}>
                 <div className="fb-steps" ref={stepsRef}>
                   {stepItems.map((item) =>
                     item.kind === "step" ? (
