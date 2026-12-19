@@ -561,10 +561,51 @@ async def test_stop_keeps_the_disk(monkeypatch: pytest.MonkeyPatch) -> None:
     await run({"action": "look"}, ctx())
     out = await run({"action": "stop"}, ctx())
     assert s.calls[-1] == f"stop {SID} jerv" and "logins are kept" in out
-    assert "is stopped" in await run({"action": "stop"}, ctx())
+    assert "already stopped" in await run({"action": "stop"}, ctx())
     s.deps.repo.rows[SID] = row()
     s.refuse = "busy"
     assert "couldn't be stopped: busy" in await run({"action": "stop"}, ctx())
+
+
+async def test_stop_frees_a_start_still_coming_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = Starter(monkeypatch, {SID: row(state="creating", gateway_ip=None)})
+    assert "logins are kept" in await s.tool()({"action": "stop"}, ctx())
+    assert s.calls == [f"stop {SID} jerv"]
+    none = Starter(monkeypatch, {})
+    assert "no desktop to stop" in await none.tool()({"action": "stop"}, ctx())
+    guest = ToolContext(
+        session=SessionContext(principal_id=OWNER, principal_kind="device"), scopes=()
+    )
+    assert "Only the owner" in await none.tool()({"action": "stop"}, guest)
+    boxless = dt.JervDesktop(lambda: None, none.sid_for, none.name)
+    assert "can't run Coder sandboxes" in await tool(boxless)({"action": "stop"}, ctx())
+
+
+async def test_two_starts_at_once_make_one_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = Starter(monkeypatch, {})
+    desktop = dt.JervDesktop(lambda: s.deps, s.sid_for, s.name, launch=s.launch)
+    first, second = await asyncio.gather(desktop.begin(CTX), desktop.begin(CTX))
+    assert [c for c in s.calls if c.startswith("prepare")] == ["prepare web True ''"]
+    assert first == second and s.named == ["newdesktopx"]
+
+
+async def test_a_failed_name_stops_the_new_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = Starter(monkeypatch, {})
+
+    async def broken(c: Any, sid: str | None) -> None:
+        raise RuntimeError("db down")
+
+    desktop = dt.JervDesktop(lambda: s.deps, s.sid_for, broken, launch=s.launch)
+    with pytest.raises(RuntimeError):
+        await desktop.begin(CTX)
+    assert s.calls[-1] == "stop newdesktopx jerv" and not any("launch" in c for c in s.calls)
+
+
+async def test_start_refuses_a_creating_session_without_its_desktop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    s = Starter(monkeypatch, {SID: row(state="creating", desktop=False, gateway_ip=None)})
+    assert "without its desktop" in await s.tool()({"action": "start"}, ctx())
 
 
 async def test_status_says_what_it_reaches() -> None:

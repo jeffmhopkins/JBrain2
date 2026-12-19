@@ -199,6 +199,9 @@ class JervDesktop:
         self.sizes: dict[str, tuple[int, int]] = {}
         # Launches started by `start`, held so they are not collected mid-run.
         self._launches: set[asyncio.Task[Any]] = set()
+        # Two chats saying "start" at once would each make a session, and the unnamed one
+        # would hold its memory with nothing able to stop it.
+        self._begin_lock = asyncio.Lock()
 
     async def usable(self, ctx: SessionContext) -> bool:
         """Whether this box can give Jerv a desktop at all (the reveal's check): Jerv starts
@@ -214,7 +217,13 @@ class JervDesktop:
         deps = self._deps()
         if deps is None:
             return "This box can't run Coder sandboxes, so Jerv has no desktop here."
-        owner = owner_ctx(ctx.principal_id)
+        async with self._begin_lock:
+            return await self._begin_locked(deps, ctx, ctx.principal_id)
+
+    async def _begin_locked(
+        self, deps: CoderDeps, ctx: SessionContext, owner_id: str
+    ) -> tuple[CoderDeps, str] | str:
+        owner = owner_ctx(owner_id)
         sid = await self._sid_for(ctx)
         row = await deps.repo.get(owner, sid) if sid else None
         try:
@@ -224,18 +233,23 @@ class JervDesktop:
                 prepared = await coder_sessions.prepare(
                     deps,
                     owner,
-                    ctx.principal_id,
+                    owner_id,
                     repo_url="",
                     branch="main",
                     model=None,
                     network_mode="web",
                     desktop=True,
                 )
-                await self._name_sid(owner, prepared.row.sid)
+                try:
+                    await self._name_sid(owner, prepared.row.sid)
+                except Exception:
+                    # Unnamed, it would sit in `creating` against the cap until it timed out.
+                    await coder_sessions.stop(deps, owner, prepared.row.sid, reason="jerv")
+                    raise
                 self._spawn(deps, owner, prepared, clone=True)
                 return deps, prepared.row.sid
             if row.state in ("running", "creating"):
-                if row.state == "running" and not row.desktop:
+                if not row.desktop:
                     return (
                         "Your desktop session runs without its desktop. The owner turns it on"
                         ' with "Restart with the desktop" in the session\'s menu.'
@@ -267,10 +281,18 @@ class JervDesktop:
 
     async def end(self, ctx: SessionContext) -> str:
         """Stop Jerv's desktop, keeping its disk and its logins: what happened, in words."""
-        found = await self.resolve(ctx)
-        if isinstance(found, str):
-            return found
-        deps, row = found
+        # Not `resolve`: a start still coming up can be stopped too, freeing its memory.
+        if ctx.principal_kind != "owner" or not ctx.principal_id:
+            return "Only the owner's chats can use Jerv's desktop."
+        deps = self._deps()
+        if deps is None:
+            return "This box can't run Coder sandboxes, so Jerv has no desktop here."
+        sid = await self._sid_for(ctx)
+        row = await deps.repo.get(owner_ctx(ctx.principal_id), sid) if sid else None
+        if row is None:
+            return "You have no desktop to stop."
+        if row.state not in ("running", "creating"):
+            return f"Your desktop is already {row.state}."
         try:
             await coder_sessions.stop(deps, owner_ctx(row.owner_id), row.sid, reason="jerv")
         except CoderRefused as exc:
