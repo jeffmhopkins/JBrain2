@@ -1,6 +1,6 @@
 # Coder sessions — OpenCode in a per-session gVisor sandbox, rendered like jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6a✅ C6b◻️ C5◻️
+> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6a✅ C6b◻️ C5◻️
 
 Replace jcode with a **Coder** session: an off-the-shelf coding agent (OpenCode) running in
 its own gVisor container per session, driven over the Agent Client Protocol (ACP), with its
@@ -1361,7 +1361,7 @@ terminal.
 - **Commands** read as a terminal (a `$` line, the output under it, one block per run), and a
   command's real exit status (`rawOutput.metadata.exit`) marks it failed, where ACP's
   `completed` only says it ran. **The todo tool's** call reads "Updated the plan" with its
-  checklist, and a **plan line** over the composer keeps the newest plan in reach.
+  checklist, and a **plan pill** in the composer foot keeps the newest plan in reach.
 - **The model sees its own earlier thinking.** OpenCode dropped every step's reasoning from
   the history it sends unless the model is marked `interleaved` (now
   `{"field": "reasoning_content"}` in the image's config), and the coder route never sent
@@ -1375,7 +1375,7 @@ terminal.
   Detail). The Coder chat renders every turn through jerv's own bubble: the answer with its
   inline tool marks, and the thinking and the steps as one "Thinking · Worked" foot, so there
   is one set of chat UI to keep. The Overview's separate task card and the Detail toggle are
-  gone; a turn's plan shows as the plan card in its bubble and on the plan line over the
+  gone; a turn's plan shows as the plan card in its bubble and on the plan pill in the
   composer. The desktop's tools (kind `other`, titled by tool name) read as what the agent
   did ("Clicked", "Took 2 screenshots"), and a run folds only over one action.
 - **The screen keeps up** (owner, 2026-12-15). Both Coder headers carry the box vitals
@@ -1488,14 +1488,15 @@ re-encoded a minute, so one session cannot hold the supervisor's two decoder slo
 
 OpenCode lists its primary agents as ACP session modes: `build` (its default) and `plan`, its
 no-edit agent, which OpenCode tells it is in plan mode every turn and tells again when it
-moves back to build. The chat's mode bar over the composer picks one per turn (Build by
+moves back to build. The composer's Build | Plan tabs pick one per turn (Build by
 default, the pick kept per session on the device), and the turn carries it (`/chat`'s
 `coder_mode`, the debug turn's `mode`). The runner sends `session/set_mode` before every
 prompt, not only on a change: OpenCode keeps a session's mode in memory only and sends no
 `current_mode_update`, so after an agent restart or a reload its mode is unknown until it is
 set. A refused `plan` interrupts the turn rather than letting it build; a refused `build` is
-logged and the turn runs. Once a plan turn has answered, **Build this plan** switches to Build
-and sends the approval. OpenCode's own `plan_exit` question is CLI-only, so the approval is
+logged and the turn runs. Once a plan turn has answered, the composer's plan pill reads *awaiting
+approval* (owner 2026-12-19: like jerv's, the plan goes into the composer), and **Build this
+plan** in its sheet switches to Build and sends the approval. OpenCode's own `plan_exit` question is CLI-only, so the approval is
 ours.
 
 The plan agent's limits are in the image's config, not only its prompt, and they are a

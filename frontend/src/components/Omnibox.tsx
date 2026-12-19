@@ -145,6 +145,12 @@ interface OmniboxProps {
    * modes (the Coder session): the box is the same box, but Entry / Research / Full Brain
    * would be doors out of a screen they do not belong to. */
   modeRow?: boolean;
+  /** Drawn where the mode row would be when `modeRow` is off: the Coder's Build | Plan
+   * tabs head the box the way Entry / Research / Brain head the home one. */
+  header?: ReactNode;
+  /** A pill of the surface's own in the composer foot, beside the plan pill's place: the
+   * Coder's plan, which lives in the box the way jerv's does. */
+  footPill?: ReactNode;
 }
 
 export function Omnibox({
@@ -174,6 +180,8 @@ export function Omnibox({
   onPlanPillTap,
   carry,
   modeRow = true,
+  header,
+  footPill,
 }: OmniboxProps) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -416,6 +424,8 @@ export function Omnibox({
           </div>
         )}
 
+        {!modeRow && header}
+
         <div className="omnibox-body">
           {meta.dest && (
             <div className="dest-row">
@@ -548,6 +558,7 @@ export function Omnibox({
                   {PLAN_PILL_LABELS[planStatus]}
                 </span>
               ))}
+            {footPill}
             <div className="foot-icons">
               {/* The radio icon moved to the top bar, beside the vitals: this row is
                   controls you reach for, and a held lease is a readout of what the box
