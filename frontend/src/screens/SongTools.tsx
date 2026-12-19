@@ -575,22 +575,24 @@ function Reshape({
 }
 
 /** Which tabs a track's page has: Score only for a song written from one, Lyrics only for a
- * sung one, Stems for any track but a loop. Details (the prompt, the numbers, Delete) is always
- * last. */
+ * sung one, Stems for any track but a loop. Versions and More (its exports) on every track,
+ * and Details (the prompt, the numbers, Delete) always last. */
 export function songTabs(track: GeneratedMusicOut): SongTab[] {
   const tabs: SongTab[] = [];
   if (track.hasScore) tabs.push("score");
   if (track.lyrics) tabs.push("lyrics");
   if (track.loopBars == null) tabs.push("stems");
-  tabs.push("details");
+  tabs.push("versions", "more", "details");
   return tabs;
 }
 
-export type SongTab = "score" | "lyrics" | "stems" | "details";
+export type SongTab = "score" | "lyrics" | "stems" | "versions" | "more" | "details";
 
 export const SONG_TAB_LABEL: Record<SongTab, string> = {
   score: "Score",
   lyrics: "Lyrics",
+  versions: "Versions",
+  more: "More",
   stems: "Stems",
   details: "Details",
 };

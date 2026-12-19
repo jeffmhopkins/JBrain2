@@ -579,7 +579,12 @@ class _MusicRows:
 
     async def insert(self, session: object, **kw: Any) -> GeneratedMusic:
         self.inserted = dict(kw)
-        return GeneratedMusic(**kw)
+        window = kw.pop("window", None)
+        return GeneratedMusic(
+            **kw,
+            window_start_s=window[0] if window else None,
+            window_end_s=window[1] if window else None,
+        )
 
 
 class _Blobs:
@@ -784,6 +789,8 @@ async def test_a_window_keeps_the_source_and_cuts_the_new_take_in(
     ]
     row = rows.inserted
     assert row is not None and blobs.puts == [b"SPLICED"]
+    # The Versions tab reads the window as cut, on the bar lines.
+    assert row["window"] == (30.0, 50.0)
     # The rest of the song is still the source: its grid and key, at its own length.
     assert (row["duration_s"], row["bpm"], row["keyscale"], row["timesignature"]) == (
         180.0,

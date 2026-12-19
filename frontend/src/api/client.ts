@@ -4435,6 +4435,12 @@ export interface GeneratedMusicOut {
   finish?: string | null;
   /** Whether a score was kept (YuE2). */
   hasScore?: boolean;
+  /** The version it was made from (a re-render, a part redone, a loop); null for an original.
+   * Absent from an older api. */
+  sourceId?: string | null;
+  /** The stretch a part-redo re-rendered, in seconds; null when the whole song was. */
+  windowStartS?: number | null;
+  windowEndS?: number | null;
   /** Whether the take is split into stems (YUE2_MUSIC_PLAN §6b): the Stems tab mixes them. */
   stems?: boolean;
 }
@@ -10295,6 +10301,12 @@ export const api = {
       throw new ApiError(job.errorStatus ?? 502, job.error ?? "the music model did not respond");
     }
     return job.track;
+  },
+
+  /** Every version of a song, linked through what each was made from, oldest first. */
+  async getMusicVersions(id: string): Promise<GeneratedMusicOut[]> {
+    const response = await request(`/api/music/generated/${encodeURIComponent(id)}/versions`);
+    return response.json() as Promise<GeneratedMusicOut[]>;
   },
 
   /** The ABC score a YuE2 track was written from (`text/vnd.abc`). */

@@ -50,6 +50,7 @@ function player(): TrackPlayer {
     audioRef: { current: null },
     toggle: vi.fn(),
     seek: vi.fn(),
+    swap: vi.fn(),
     urlFor: vi.fn(),
     forget: vi.fn(),
     audioHandlers: {

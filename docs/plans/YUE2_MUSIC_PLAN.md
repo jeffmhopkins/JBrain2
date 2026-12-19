@@ -420,7 +420,7 @@ take, from the PWA and from chat.
 `edit_music`'s `remove` and `keep`, the ask bar's stems plan, and the Stems tab on mock A. The
 exit waits on Ops → Update building the sidecar on the box, and on the owner's pick of the tab.
 
-### Y6 — the song's versions and reshaping ◻️
+### Y6 — the song's versions and reshaping 🟡
 
 The rest of the owner's eight (2026-12-18, "All 8"): the song page's **Versions** tab (every
 re-render, splice and mix links to its source, listed with a quick A/B switch to keep the best);
@@ -434,6 +434,18 @@ minor, or semitones; `tempo` is quarter-note BPM; `longer` is 1-32 bars, and wit
 tempo, which re-render every bar.
 **Exit:** each works from the song page and from chat, and a version list shows where each take
 came from.
+
+**Y6a (versions and export) is built.** `GET /api/music/generated/{id}/versions` walks the
+`source_id` links up to the oldest stored version and down to everything made from it, on the
+owner's RLS-scoped session (a recursive CTE in `GeneratedMusicRepo.family`, tested in
+`test_generated_music_pg.py`). Every take of a stored song now links: the score edits and
+part-redos as before, *New seed* on the song page, and ACE-Step re-renders (the render core used
+to drop their `source_id`). A part-redo keeps its window (`window_start_s`, `window_end_s`,
+insert-only, migration 0328) so the list can say *Part redone · 0:42–1:10*. The song page's
+**Versions** tab lists them with an A/B switch that keeps the playhead and *Keep* (star and add
+to Songs); **More** exports MIDI and ABC, a print view of the notation (Save as PDF), and MP3 or
+WAV, all on the device. With key, tempo and longer above, all of Y6 is built; it stays 🟡
+until YuE2 is measured on the box (Y1).
 
 ## 9. Not in this plan
 

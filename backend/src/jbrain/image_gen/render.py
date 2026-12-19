@@ -821,6 +821,9 @@ class ImageRenderService:
                 language=spec.language,
                 in_library=in_library,
                 title=title,
+                # A new take of a stored song keeps its lineage for the Versions tab, ACE-Step
+                # as much as YuE2 (YUE2_MUSIC_PLAN Y6).
+                source_id=source_id,
             )
 
     async def _spliced(
@@ -830,10 +833,11 @@ class ImageRenderService:
         take: bytes,
         window: tuple[float, float] | None,
         extend_from: float | None = None,
-    ) -> tuple[bytes, float, int, str, str]:
+    ) -> tuple[bytes, float, int, str, str, tuple[float, float] | None]:
         """The source song with the new take cut in over `window`, or carried on from
-        `extend_from` to the take's end, on the source's own bar grid, and the tempo, key and
-        metre it keeps (the start of it is still the source)."""
+        `extend_from` to the take's end, on the source's own bar grid, the tempo, key and
+        metre it keeps (the start of it is still the source), and a window as cut, widened to
+        those bar lines (None for an extension, which redoes no stretch)."""
         async with scoped_session(self._maker, ctx) as session:
             source = await self._music_repo.get(session, str(source_id))
         if source is None:
@@ -861,7 +865,15 @@ class ImageRenderService:
                 )
         except (splice.SpliceError, LoopError) as exc:
             raise RenderValidationError(str(exc)) from exc
-        return cut.audio, cut.duration_s, source.bpm, source.keyscale, source.timesignature
+        cut_window = (cut.start_s, cut.end_s) if window is not None else None
+        return (
+            cut.audio,
+            cut.duration_s,
+            source.bpm,
+            source.keyscale,
+            source.timesignature,
+            cut_window,
+        )
 
     async def _gufo_music_row(
         self,
@@ -905,8 +917,9 @@ class ImageRenderService:
         tempo = header.bpm or bpm or MUSIC_DEFAULT_BPM
         key = header.keyscale or keyscale or MUSIC_DEFAULT_KEY
         metre = header.timesignature or MUSIC_DEFAULT_METRE
+        cut: tuple[float, float] | None = None
         if (window is not None or extend_from is not None) and source_id is not None:
-            audio, duration, tempo, key, metre = await self._spliced(
+            audio, duration, tempo, key, metre, cut = await self._spliced(
                 ctx, source_id, result.audio, window, extend_from
             )
         sha = await self._blob_store.put(audio)
@@ -931,6 +944,7 @@ class ImageRenderService:
                 finish=result.finish,
                 score_abc=result.score or None,
                 source_id=source_id,
+                window=cut,
             )
 
     def image_model(self, kind: str, model: str | None) -> ImageModel:

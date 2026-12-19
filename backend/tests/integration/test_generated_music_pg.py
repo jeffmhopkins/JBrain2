@@ -32,7 +32,7 @@ from jbrain.image_gen.fake import FAKE_MP3, FakeImageGen
 from jbrain.image_gen.render import GEN_MODEL, MUSIC_MODEL, ImageRenderService
 from jbrain.main import create_app
 from jbrain.models.images import GeneratedImageRepo
-from jbrain.models.music import GeneratedMusicRepo
+from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
 from tests.conftest import docker_available
 from tests.integration.test_rls import database_url  # noqa: F401
 from tests.unit.fakes import FakeComfyUiGateway
@@ -224,6 +224,52 @@ async def test_a_yue2_track_keeps_its_finish_and_score_insert_only(
                     ),
                     {"id": music_id},
                 )
+
+
+async def test_a_songs_versions_are_walked_both_ways_under_rls(
+    maker: async_sessionmaker,
+) -> None:
+    """YUE2_MUSIC_PLAN Y6: the Versions tab's lineage. From any version the walk finds the
+    oldest and everything made from it, part-redo windows kept insert-only (migration 0328),
+    an unrelated song left out, and a non-owner reaches none of it."""
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+
+    async def add(**over: object) -> GeneratedMusic:
+        # One transaction each, as renders are: `created_at` is the transaction's time.
+        async with scoped_session(maker, owner) as session:
+            return await repo.insert(session, **_row(), **over)  # type: ignore[arg-type]
+
+    root = await add()
+    take = await add(source_id=root.id)
+    part = await add(source_id=take.id, window=(12.0, 30.5))
+    loop = await add(loop_bars=8, source_id=root.id)
+    other = await add()
+    family = [str(r.id) for r in (root, take, part, loop)]
+    async with scoped_session(maker, owner) as session:
+        from_leaf = await repo.family(session, str(part.id), limit=100)
+        from_root = await repo.family(session, str(root.id), limit=100)
+        alone = await repo.family(session, str(other.id), limit=100)
+        assert await repo.family(session, "not-a-uuid", limit=100) == []
+    assert [str(r.id) for r in from_leaf] == family
+    assert [str(r.id) for r in from_root] == family
+    assert [str(r.id) for r in alone] == [str(other.id)]
+    assert (from_leaf[2].window_start_s, from_leaf[2].window_end_s) == (12.0, 30.5)
+    assert from_leaf[0].window_start_s is None
+    async with scoped_session(maker, owner) as session:
+        capped = await repo.family(session, str(root.id), limit=2)
+    # Past the cap the asked-for version stays, with the newest beside it.
+    assert [str(r.id) for r in capped] == [str(root.id), str(loop.id)]
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.family(session, str(part.id), limit=100) == []
+    with pytest.raises(ProgrammingError):
+        async with scoped_session(maker, owner) as session:
+            await session.execute(
+                text(
+                    "UPDATE app.generated_music SET window_start_s = 1 WHERE id = cast(:id AS uuid)"
+                ),
+                {"id": str(part.id)},
+            )
 
 
 async def test_a_track_s_stems_are_stored_by_its_owner_alone(maker: async_sessionmaker) -> None:
@@ -424,6 +470,9 @@ def test_generate_list_serve_and_delete(
         "cover",
         "finish",
         "hasScore",
+        "sourceId",
+        "windowStartS",
+        "windowEndS",
         "stems",
     }
     assert (track["finish"], track["hasScore"], track["stems"]) == (None, False, False)
@@ -731,3 +780,27 @@ def test_a_yue2_tracks_score_is_served_and_its_finish_listed(
     assert client.get(f"/api/music/generated/{ace['id']}/score").status_code == 404
     client.cookies.clear()
     assert client.get(f"/api/music/generated/{song}/score").status_code == 401
+
+
+def test_a_new_take_lists_with_its_source_in_versions(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    """YUE2_MUSIC_PLAN Y6: a new take of a stored song (ACE-Step here) keeps its `sourceId`,
+    and the versions route lists the pair from either end; an unknown id is a 404."""
+    client, _app, _fake, _url = app_client
+    first = client.post("/api/music/generate", json={"prompt": "ambient", "durationS": 30})
+    source = first.json()
+    assert source["sourceId"] is None
+    again = client.post(
+        "/api/music/generate",
+        json={"prompt": "ambient", "durationS": 30, "sourceId": source["id"]},
+    ).json()
+    assert again["sourceId"] == source["id"]
+    for start in (source["id"], again["id"]):
+        listed = client.get(f"/api/music/generated/{start}/versions")
+        assert listed.status_code == 200
+        assert [t["id"] for t in listed.json()] == [source["id"], again["id"]]
+    missing = "00000000-0000-0000-0000-000000000000"
+    assert client.get(f"/api/music/generated/{missing}/versions").status_code == 404
+    client.cookies.clear()
+    assert client.get(f"/api/music/generated/{source['id']}/versions").status_code == 401
