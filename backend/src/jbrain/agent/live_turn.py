@@ -23,8 +23,9 @@ from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 # Emit an SSE keepalive when the turn streams nothing for this long, so an idle proxy
 # (Cloudflare's ~100s cap over the tunnel) can't drop the connection during a long
 # blocking tool — an image render's cold model-load gap (minutes with no events)
-# especially, now that we free ComfyUI between renders.
-_SSE_HEARTBEAT_SECONDS = 20.0
+# especially, now that we free ComfyUI between renders. Short enough, too, that the PWA can
+# read three missed in a row as a dead socket and reconnect (`LIVE_TURN_IDLE_MS`, chat.ts).
+_SSE_HEARTBEAT_SECONDS = 10.0
 
 _TURN_DONE = object()  # per-subscriber sentinel: the turn finished, no more frames
 
