@@ -11003,18 +11003,14 @@ button.small {
   gap: calc(10px * var(--font-scale));
   min-height: 0;
 }
-/* The live answer's line of runway, at the chat's end so the turn's foot strip and panel under
-   the answer stay in view as the chat follows it (FullBrainSurface.tsx `liveAnswer`). */
-.fb-shell .fb-chat::after {
-  content: "";
-  flex: none;
-  height: var(--fb-live-lh, 0);
-  margin-top: calc(-10px * var(--font-scale));
-}
+/* The live answer's runway grows as its newest line fills (FullBrainSurface.tsx `liveAnswer`),
+   so the turn's card grows by the pixel and its foot stays pinned at the chat's bottom: the
+   wrap's new line takes back what the runway gave. A whole line of runway, under the answer or
+   at the chat's end, sent the card's bottom up and down a line at every wrap (owner 2026-12-19). */
 .fb-shell
   .fb-chat
   .md[data-stream-live]:not(:is(.fb-sa-sum, .fb-sa-trace, .fb-drp-report) *)::after {
-  display: none;
+  height: var(--fb-live-fill, 0);
 }
 /* Pins a short thread to the bottom, the way `.stream-inner` pins a short stream —
    `margin-top: auto` on the first child rather than `justify-content: flex-end` on the

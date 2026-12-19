@@ -80,6 +80,10 @@ export class FootFollower {
     /** Whether the reader is still at the foot: checked every frame, so a reader who scrolls up
      *  mid-follow is let go at once rather than pulled back down. */
     private readonly stuck: () => boolean = () => true,
+    /** Whether the box now grows by the pixel on its own (a runway as tall as the newest line
+     *  is written, sized by this call): then it is held on its foot while near it, since easing
+     *  what already moves smoothly only trails it, and the trail hid what sits under the text. */
+    private readonly grows: () => boolean = () => false,
   ) {}
 
   private target(): number {
@@ -101,6 +105,8 @@ export class FootFollower {
    *  grow before it lays out). */
   snap(): void {
     this.cancel();
+    // Sized here too: under reduced motion every re-pin is a snap, a rewrap's included.
+    this.grows();
     const text = this.live();
     this.pos = text ? this.target() : null;
     this.write(text ? this.target() : this.box.scrollHeight);
@@ -136,7 +142,9 @@ export class FootFollower {
       return;
     }
     let target: number;
+    let held = false;
     try {
+      held = this.grows();
       target = this.target();
     } catch {
       // A measurement that fails lands on the foot, as before the follow existed.
@@ -148,7 +156,7 @@ export class FootFollower {
     this.last = now;
     const tau = target - pos > CATCH_UP_PX ? CATCH_UP_MS : EASE_MS;
     pos += (target - pos) * (1 - Math.exp(-dt / tau));
-    if (Math.abs(target - pos) < 0.5) pos = target;
+    if (Math.abs(target - pos) < (held ? CATCH_UP_PX : 0.5)) pos = target;
     this.write(pos);
     // Where the box really landed (it clamps), so the next frame's check compares like with like.
     this.pos = this.box.scrollTop;
