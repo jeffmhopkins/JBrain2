@@ -93,6 +93,7 @@ async def test_wait_clamps_what_it_is_given(
 @pytest.mark.asyncio
 async def test_wait_is_cut_short_by_a_stop() -> None:
     """A Stop cancels the dispatch task; the pause must end then, not at its full length."""
+
     async def long_wait() -> None:
         await build_clock_handlers()["wait"]({"seconds": 120}, _ctx(None))
 
