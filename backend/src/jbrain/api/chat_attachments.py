@@ -27,7 +27,7 @@ from jbrain.api.notes import MAX_ATTACHMENT_BYTES, ctx_for
 from jbrain.coder.sessions import UPLOAD_MAX_BYTES
 from jbrain.db.session import SessionContext
 from jbrain.llm.providers import supports_vision_for_spec
-from jbrain.llm.router import TASK_DEFAULTS, context_window_for_spec, spec_on_engine
+from jbrain.llm.router import box_default_spec, context_window_for_spec, spec_on_engine
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import BlobStore
 
@@ -226,11 +226,12 @@ async def chat_capabilities(
     whether analyze_image is wired, the paperclip's other justification."""
     ctx = ctx_for(principal)
     overrides = await store.llm_task_overrides(ctx)
-    spec = (overrides.get("agent.turn") or {}).get("spec") or TASK_DEFAULTS["agent.turn"]
+    default = box_default_spec(settings)
+    spec = (overrides.get("agent.turn") or {}).get("spec") or default
     # The model the turn will RUN on: a pick of the other engine's model is remapped (or falls
     # back to the default), so the paperclip and the meter describe that model.
     engine = await store.llm_local_engine_effective(ctx)
-    spec = spec_on_engine(spec, engine, TASK_DEFAULTS["agent.turn"])
+    spec = spec_on_engine(spec, engine, default)
     return ChatCapabilities(
         supports_vision=supports_vision_for_spec(settings, spec, engine),
         # Set at startup from the tool registry's actual handler set (main.py) —

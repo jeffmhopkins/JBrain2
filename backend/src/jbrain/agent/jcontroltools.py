@@ -155,7 +155,7 @@ MAX_FAILS_PER_TURN = 2
 MAX_LOG_LINES = 8
 # Pictures one call hands the model directly (one screenshot is one; JControl sends one).
 MAX_MODEL_IMAGES = 2
-# Under the strictest provider's per-image cap (Anthropic's 5 MB, as base64 grows it by 4/3).
+# Bounds one picture in the request: about 4.7 MB once base64 grows it by 4/3.
 MAX_MODEL_IMAGE_BYTES = 3_500_000
 # One screenshot's PNG, decoded. JControl caps one at 64 MiB; a 4K monitor is far under.
 MAX_IMAGE_BYTES = 64 * 1024 * 1024
@@ -489,7 +489,7 @@ def _split(result: Mapping[str, Any]) -> tuple[str, list[bytes], int, bool]:
 
 def _model_images(shots: list[bytes]) -> tuple[LlmImage, ...]:
     """The screenshots as the model sees them, scaled like any vision input (a 4K PNG is
-    over a cloud provider's per-image limit); each costs a fixed image charge, so few."""
+    far over what the encoder reads); each costs a fixed image charge, so few."""
     images = []
     for data in shots[:MAX_MODEL_IMAGES]:
         media_type = sniff_image_media_type(data)
@@ -744,7 +744,7 @@ def build_jcontrol_handlers(
             seen = (
                 "it is shown to the owner in the chat" if show else "it is NOT shown to the owner"
             )
-            # A later turn may replay this text without the picture (a cloud route, a compacted
+            # A later turn may replay this text without the picture (a prose replay, a compacted
             # chat), so it says so.
             how = (
                 " It is attached to this result, scaled down: look at it directly. A later turn"

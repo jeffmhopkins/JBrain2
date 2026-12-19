@@ -450,13 +450,11 @@ class Settings(BaseSettings):
     # Off by default; a deliberate, destructive opt-in for a fresh install.
     wipe_on_first_deploy: bool = False
 
-    anthropic_api_key: str = ""
-    xai_api_key: str = ""
-    # Self-hosted local models are an OFF-BY-DEFAULT opt-in: the stock deploy
-    # routes everything to the cloud providers, and the settings screen offers no
-    # local options until an operator turns this on (deploy/install.sh prompt →
-    # the `local-llm` compose profile + scripts/local-llm-setup.sh). When false the
-    # `local` provider client is still wired but nothing routes to it.
+    # Self-hosted local models: the only models there are (the cloud providers were
+    # removed, owner 2026-12-19). Turned on by deploy/install.sh (the `local-llm` compose
+    # profile + scripts/local-llm-setup.sh). When false the `local` client is still wired
+    # but nothing routes to it, so a box without it has no model at all. Default off so a
+    # dev/test process never reaches for a gateway that isn't there.
     local_llm_enabled: bool = False
     # OPT-IN owner debug console (docs/runbooks/DEBUG_ACCESS.md): the gate for the
     # capability-token surface (/api/debug/*) the owner uses to let an external
@@ -501,11 +499,10 @@ class Settings(BaseSettings):
     # can take minutes, so this is generous: it's the ceiling for a render that genuinely
     # hung, not the expected duration.
     comfyui_timeout: float = 1800.0
-    # Local models on one box are far slower than the cloud APIs — a 30B+ doing a
-    # long OCR/extraction at a few dozen tok/s can run for minutes. The 120s cloud
-    # default would time out mid-generation and the job would retry-loop, never
-    # finishing. Give the local client a generous ceiling; queue backoff still
-    # covers a genuinely wedged server.
+    # Local models on one box are slow — a 30B+ doing a long OCR/extraction at a few
+    # dozen tok/s can run for minutes. A 120s default would time out mid-generation and
+    # the job would retry-loop, never finishing. Give the client a generous ceiling;
+    # queue backoff still covers a genuinely wedged server.
     local_llm_timeout: float = 600.0
     # The model name the bare `local` provider spec resolves to (local:<model>)
     # when no curated catalog model is selected — the local server's served model.
@@ -642,10 +639,9 @@ class Settings(BaseSettings):
     # the task is explicitly pinned in llm_tasks, which wins.
     llm_tiers: dict[str, str] = {}
     # "provider:model" -> $/M tokens, applied at query time over llm_usage —
-    # docs/reference/ANALYSIS.md "Cost estimates" (grok-4.3 rates, xAI docs June 2026).
-    llm_prices: dict[str, dict[str, float]] = {
-        "xai:grok-4.3": {"input_per_m": 1.25, "output_per_m": 2.50}
-    }
+    # docs/reference/ANALYSIS.md "Cost estimates". Empty: every model runs on the box, so
+    # tokens cost nothing per call; old cloud rows in the ledger just show no cost.
+    llm_prices: dict[str, dict[str, float]] = {}
 
 
 def get_settings() -> Settings:

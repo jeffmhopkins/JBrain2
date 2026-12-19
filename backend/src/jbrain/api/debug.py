@@ -1806,8 +1806,8 @@ async def _run_tool_eval(
     warm-prefix system prompt and tool list (`priming.prime_inputs`), the turn's date line and
     its strength tier, and the turn's own output cap. What it leaves out is per-chat: history,
     and presence. The tool
-    gates (vision, video) are answered from the local catalog, so a hosted route is measured
-    with the text-only picture tools; the result's `provider` says which route ran."""
+    gates (vision, video) are answered from the local catalog; the result's `provider` says
+    which route ran."""
     task = "agent.turn"
     provider, model = await router_.effective_spec(task, SYSTEM_STRENGTH)
     served = model if provider == "local" else None
@@ -1867,11 +1867,11 @@ async def _run_tool_eval(
     )
 
 
-# One eval at a time: a run is hundreds of calls, and two at once would hold two of the
-# workshop slots the box's own note and wiki work runs in (or, on a hosted route, double the
-# bill). Set when a run is accepted and cleared by the job however it ends, including a
-# failure while it builds the prompt, since a guard left set would 409 every later run until
-# a restart the owner can't do. Job tasks are only cancelled at process exit, which resets it.
+# One eval at a time: a run is hundreds of calls, and two at once would hold two of the workshop
+# slots the box's own note and wiki work runs in. Set when a run is accepted and cleared by the job
+# however it ends, including a failure while it builds the prompt, since a guard left set would 409
+# every later run until a restart the owner can't do. Job tasks are only cancelled at process exit,
+# which resets it.
 _TOOL_EVAL_RUNNING = asyncio.Event()
 
 

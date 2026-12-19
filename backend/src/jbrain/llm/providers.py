@@ -8,10 +8,9 @@ place that knows which specs the UI offers — so the API and the router stay
 spec-native while the screen stays id-native. Unknown stored specs reverse-map to
 id None so the API can still surface the raw spec rather than crashing.
 
-The two cloud providers are always offered. Self-hosted local models are
-opt-in: they appear ONLY when local hosting is enabled, and then the list is
-driven by the operator's provisioned selection (jbrain.llm.local_catalog), so
-the stock deploy shows cloud-only and nothing routes local by default.
+Every choice is a model on the box (the cloud providers were removed, owner 2026-12-19).
+They appear only when local hosting is enabled, and then the list is driven by the
+operator's provisioned selection (jbrain.llm.local_catalog).
 """
 
 from collections.abc import Mapping
@@ -21,12 +20,9 @@ from jbrain.config import Settings
 from jbrain.llm import engine as engines
 from jbrain.llm import local_catalog
 
-# Reasoning-capable providers honor `reasoning_effort`: xAI Grok, and the local
-# reasoning models (gpt-oss/GLM) via llama.cpp. Anthropic uses a separate thinking
-# mechanism that is out of scope for this control surface.
+# The local reasoning models (gpt-oss/GLM/Qwen) honor `reasoning_effort` via llama.cpp.
 REASONING_EFFORTS: tuple[str, ...] = ("none", "low", "medium", "high")
-# xAI's own default when the param is unset. The UI shows this for Grok tasks
-# that have no stored override so the displayed value matches what gets sent.
+# The level a reasoning task with no bucket and no stored pick shows and is activated with.
 REASONING_DEFAULT = "low"
 
 
@@ -49,9 +45,8 @@ class ProviderChoice:
     label: str
     spec: str
     supports_reasoning: bool
-    # The vision tasks only offer vision-capable choices; cloud providers are
-    # multi-modal, a local text-only model is not. Required (no default) so a
-    # new provider must state its vision capability deliberately.
+    # The vision tasks only offer vision-capable choices; a text-only model is not one.
+    # Required (no default) so a new choice must state its vision capability deliberately.
     supports_vision: bool
 
 
@@ -88,34 +83,13 @@ def _local_choices(settings: Settings, engine: engines.Engine) -> tuple[Provider
 def provider_choices(
     settings: Settings, engine: engines.Engine = engines.STANDARD
 ) -> tuple[ProviderChoice, ...]:
-    """The selectable providers in UI order: each cloud provider only when its API
-    key is configured, then any opt-in local models the operator has enabled.
-
-    A keyless cloud provider is hidden — offering it would only let a task be
-    pinned to a model that fails at call time. A stored override to a now-keyless
-    provider still reverse-maps via id_for_spec, so the screen surfaces it as an
-    unavailable choice rather than crashing.
+    """The selectable models in UI order: the local models the operator has enabled. A
+    stored override to a model no longer offered (or to a removed cloud provider) reverse-
+    maps to None via id_for_spec, so the screen surfaces its raw spec rather than crashing.
 
     `engine` is the active on-box engine (`settings_store.llm_local_engine_effective`), which
     the async caller reads; the default is the standard gateway every box runs unless switched."""
-    cloud: list[ProviderChoice] = []
-    if settings.xai_api_key:
-        cloud.append(
-            ProviderChoice(
-                "grok", "Grok 4.3", "xai:grok-4.3", supports_reasoning=True, supports_vision=True
-            )
-        )
-    if settings.anthropic_api_key:
-        cloud.append(
-            ProviderChoice(
-                "claude",
-                "Claude Sonnet 4.6",
-                "anthropic:claude-sonnet-4-6",
-                supports_reasoning=False,
-                supports_vision=True,
-            )
-        )
-    return (*cloud, *_local_choices(settings, engine))
+    return _local_choices(settings, engine)
 
 
 def _every_choice(settings: Settings) -> tuple[ProviderChoice, ...]:
@@ -157,9 +131,8 @@ def supports_vision_for_spec(settings: Settings, spec: str, engine: engines.Engi
 
     Prefers a curated choice (the UI's authoritative flag); for an off-menu spec —
     an env pin or a local model not in the provisioned selection — falls back to the
-    provider: the two cloud providers are multi-modal, and a `local:` spec matched
-    against the catalog (text-only local models are not). Unknown/malformed → False
-    (fail closed: never claim a capability we can't confirm).
+    catalog. Unknown/malformed → False (fail closed: never claim a capability we can't
+    confirm).
 
     `engine` is the active engine, explicit because this is module-level: a local spec of the
     other engine is judged as the model it is remapped onto (Flash-Next sees images even when
@@ -171,9 +144,7 @@ def supports_vision_for_spec(settings: Settings, spec: str, engine: engines.Engi
         if choice.spec == spec:
             return choice.supports_vision
     provider, _, model = spec.partition(":")
-    if provider in ("anthropic", "xai"):
-        return True
-    if provider == "local":
+    if provider == local_catalog.LOCAL_PROVIDER:
         cat = local_catalog.get(model)
         return bool(cat and cat.supports_vision)
     return False

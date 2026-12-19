@@ -92,8 +92,8 @@ def _router(*turns: LlmTurn) -> LlmRouter:
     more than it was given, so an extra turn is a loud failure rather than a silent
     fallback to whatever the fake would otherwise say."""
     return LlmRouter(
-        {"xai": FakeLlmClient(turns=list(turns))},
-        {"agent.turn": ("xai", "grok-4.3"), "note.extract": ("xai", "grok-4.3")},
+        {"local": FakeLlmClient(turns=list(turns))},
+        {"agent.turn": ("local", "test-model"), "note.extract": ("local", "test-model")},
     )
 
 

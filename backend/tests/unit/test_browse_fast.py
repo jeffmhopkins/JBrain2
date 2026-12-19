@@ -66,7 +66,7 @@ def _agent(
     turns: Sequence[LlmTurn], browser: FakeBrowser | None = None, **kwargs: Any
 ) -> tuple[BrowseAgent, FakeLlmClient, FakeBrowser]:
     fake = FakeLlmClient(turns=list(turns))
-    router = LlmRouter({"xai": fake}, {"browse.step": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": fake}, {"browse.step": ("local", "test-model")})
     browser = browser or FakeBrowser()
     mcp = McpHttpClient("http://browser:8931/mcp", transport=browser.transport())
     kwargs.setdefault("settle_seconds", 0.0)
@@ -188,7 +188,7 @@ async def test_a_failed_start_page_extraction_is_not_the_runs_error() -> None:
             return await super().converse(**kwargs)
 
     fake = Flaky(turns=[_act(_cmd("done", value=DUNE))])
-    router = LlmRouter({"xai": fake}, {"browse.step": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": fake}, {"browse.step": ("local", "test-model")})
     mcp = McpHttpClient("http://browser:8931/mcp", transport=FakeBrowser().transport())
     run = await BrowseAgent(router, mcp, settle_seconds=0).run(GOAL, TITUSVILLE)
     assert run.outcome == "answered" and run.verified and run.error == ""

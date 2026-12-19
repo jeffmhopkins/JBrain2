@@ -5,7 +5,7 @@ from datetime import date
 from jbrain.llm import FakeLlmClient, LlmRouter, LlmUsage
 from jbrain.usage import UsageRow, cost_usd, summarize_usage
 
-PRICES = {"xai:grok-4.3": {"input_per_m": 1.25, "output_per_m": 2.50}}
+PRICES = {"local:test-model": {"input_per_m": 1.25, "output_per_m": 2.50}}
 
 TODAY = date(2026, 6, 10)
 
@@ -24,7 +24,7 @@ class ExplodingRecorder:
 
 
 def router(fake: FakeLlmClient, recorder: object) -> LlmRouter:
-    return LlmRouter({"xai": fake}, {"note.extract": ("xai", "grok-4.3")}, recorder=recorder)  # type: ignore[arg-type]
+    return LlmRouter({"local": fake}, {"note.extract": ("local", "test-model")}, recorder=recorder)  # type: ignore[arg-type]
 
 
 async def test_recorder_receives_task_provider_model_usage() -> None:
@@ -35,8 +35,8 @@ async def test_recorder_receives_task_provider_model_usage() -> None:
     assert recorder.records == [
         {
             "task": "note.extract",
-            "provider": "xai",
-            "model": "grok-4.3",
+            "provider": "local",
+            "model": "test-model",
             "usage": LlmUsage(1, 1),
         }
     ]
@@ -60,34 +60,34 @@ async def test_reask_tokens_are_recorded_too() -> None:
 
 async def test_no_recorder_is_fine() -> None:
     result = await LlmRouter(
-        {"xai": FakeLlmClient(["ok"])}, {"note.extract": ("xai", "grok-4.3")}
+        {"local": FakeLlmClient(["ok"])}, {"note.extract": ("local", "test-model")}
     ).complete("note.extract", system="s", user_text="u")
     assert result.text == "ok"
 
 
 def test_spec_exposes_task_routing() -> None:
-    r = LlmRouter({}, {"note.extract": ("xai", "grok-4.3")})
-    assert r.spec("note.extract") == ("xai", "grok-4.3")
+    r = LlmRouter({}, {"note.extract": ("local", "test-model")})
+    assert r.spec("note.extract") == ("local", "test-model")
 
 
 # --- price math --------------------------------------------------------------
 
 
 def test_cost_usd_known_model() -> None:
-    # 1M in + 1M out at grok-4.3 rates = $3.75
-    assert cost_usd("xai", "grok-4.3", 1_000_000, 1_000_000, PRICES) == 3.75
+    # 1M in + 1M out at test-model rates = $3.75
+    assert cost_usd("local", "test-model", 1_000_000, 1_000_000, PRICES) == 3.75
 
 
 def test_cost_usd_unknown_model_is_none_never_guessed() -> None:
     assert cost_usd("anthropic", "claude-sonnet-4-6", 1_000_000, 0, PRICES) is None
-    assert cost_usd("xai", "grok-4.3", 1, 1, {"xai:grok-4.3": {"input_per_m": 1.0}}) is None
+    assert cost_usd("local", "test-model", 1, 1, {"local:test-model": {"input_per_m": 1.0}}) is None
 
 
 def row(
     day: date = TODAY,
     task: str = "note.extract",
-    provider: str = "xai",
-    model: str = "grok-4.3",
+    provider: str = "local",
+    model: str = "test-model",
     inp: int = 1000,
     out: int = 500,
 ) -> UsageRow:
@@ -131,7 +131,7 @@ def test_all_time_bucket_sums_full_ledger_beyond_the_window() -> None:
     assert summary["all_time"]["input_tokens"] == 12_000_000
     assert summary["all_time"]["output_tokens"] == 4_000_000
     # Only the priceable model contributes to cost; the unpriceable one still
-    # counts tokens above. 10M in + 4M out at grok-4.3 = $12.50 + $10.00.
+    # counts tokens above. 10M in + 4M out at test-model = $12.50 + $10.00.
     assert summary["all_time"]["cost_usd"] == 22.5
     # The lifetime total does not leak into today/month.
     assert summary["today"]["input_tokens"] == 1_000

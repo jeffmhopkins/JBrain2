@@ -84,7 +84,7 @@ def test_outcome_precedence_correction_over_exclusion_over_rebuild() -> None:
 
 
 def _router(turns: list[LlmTurn]) -> LlmRouter:
-    return LlmRouter({"xai": FakeLlmClient(turns=turns)}, {"agent.turn": ("xai", "m")})
+    return LlmRouter({"local": FakeLlmClient(turns=turns)}, {"agent.turn": ("local", "m")})
 
 
 async def test_run_editor_turn_returns_prose_when_no_tool_used() -> None:
@@ -188,7 +188,7 @@ async def test_run_editor_turn_chip_only_when_lever_fires_with_empty_prose() -> 
     )
     router = LlmRouter(
         {
-            "xai": FakeLlmClient(
+            "local": FakeLlmClient(
                 turns=[
                     LlmTurn(
                         "",
@@ -200,7 +200,7 @@ async def test_run_editor_turn_chip_only_when_lever_fires_with_empty_prose() -> 
                 ]
             )
         },
-        {"agent.turn": ("xai", "m")},
+        {"agent.turn": ("local", "m")},
     )
     reply = await run_editor_turn(
         router,

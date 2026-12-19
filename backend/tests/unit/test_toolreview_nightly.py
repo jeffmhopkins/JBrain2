@@ -278,7 +278,7 @@ async def test_a_failed_read_is_stored_as_an_error_to_retry() -> None:
 @pytest.mark.parametrize(
     ("provider", "values", "deadline", "stopped"),
     [
-        ("xai", {}, None, "not_local"),
+        ("offbox", {}, None, "not_local"),
         ("local", {"jmolt_night_hold_name": ["gpt-oss"]}, None, "box_hold"),
         ("local", {}, datetime(2000, 1, 1, tzinfo=UTC), "deadline"),
     ],
@@ -300,7 +300,7 @@ async def test_a_route_that_leaves_the_box_mid_pass_spends_no_attempts() -> None
     real_complete = router.complete
 
     async def then_cloud(task: str, **kw: Any) -> Any:
-        router.provider = "xai"
+        router.provider = "offbox"
         return await real_complete(task, **kw)
 
     router.complete = then_cloud  # type: ignore[method-assign]
@@ -428,7 +428,7 @@ async def test_a_held_box_queues_the_rest_and_a_cloud_route_ends_the_run() -> No
     assert result.stopped == "box_hold" and [k for k, _ in queued.jobs] == [REVIEW_ACTION]
     cloud = _Queue()
     repo = _Repo(convs=[_conv()], week_rows=[_row(9)])
-    result = await _runner(repo, _Router(provider="xai")).run_review(
+    result = await _runner(repo, _Router(provider="offbox")).run_review(
         {}, enqueue=cloud, now=datetime(2026, 12, 15, 6, tzinfo=UTC)
     )
     assert result.stopped == "not_local" and cloud.jobs == [] and repo.saved == []

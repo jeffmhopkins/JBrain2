@@ -46,7 +46,7 @@ big model is the disposable one. So the operator says it, per-model, in the PWA,
 models sort LAST among victims. Still victims, though: a pin is a last resort, not a lock, or
 a load the operator explicitly asked for could be refused by a setting they have forgotten.
 
-Best-effort throughout: a cloud-only or disabled box no-ops, and any gateway/meminfo hiccup
+Best-effort throughout: a box with local hosting off no-ops, and any gateway/meminfo hiccup
 is swallowed and logged — residency housekeeping must never fail or slow a turn.
 """
 
@@ -246,7 +246,7 @@ class ResidencyWiring:
 
     Closing those two instances (c76288f) did not close the class: an omitted switch still
     compiled. Here it does not. Production must name EVERY field, so the next half-wired gate
-    is a pyright error rather than a behavior difference nobody sees. Tests and cloud-only
+    is a pyright error rather than a behavior difference nobody sees. Tests and hosting-off
     builds say `inert()` and mean it out loud."""
 
     # Per-model context windows and llama-server slot counts (catalog id -> -c / -np), read
@@ -255,7 +255,7 @@ class ResidencyWiring:
     windows_loader: WindowsLoader | None
     slots_loader: WindowsLoader | None
     models_dir: str
-    # Inert on a cloud-only box (no local hosting): ensure_room/restore no-op.
+    # Inert on a box with local hosting off: ensure_room/restore no-op.
     enabled: bool
     # The config-default floor, with `fraction_loader` the live operator override that wins
     # per load. Required rather than defaulted because it silently WAS 0.25 against a config
@@ -286,7 +286,7 @@ class ResidencyWiring:
     # THIS process's reservation ledger — the same instance the gateway charges through.
     # Wired, `_plan` decides evictions with the ledger's own arithmetic (declared rows,
     # min-ed with the measurement), so "whom must I evict" and "will the charge admit"
-    # are one calculation. None (DB-less CLIs, cloud-only, tests) falls back to the
+    # are one calculation. None (DB-less CLIs, hosting off, tests) falls back to the
     # measured+predicted planner — the last place that duplicate survives (L3).
     ledger: ReservationLedger | None
     # The active (EFFECTIVE) on-box engine (`llm_local_engine_effective`), read per decision.
@@ -321,7 +321,7 @@ class ResidencyWiring:
         engine_loader: Callable[[], Awaitable[engines.Engine]] | None = None,
         admission_gate: Callable[[], Awaitable[bool]] | None = None,
     ) -> ResidencyWiring:
-        """A gate wired to do nothing, for tests and cloud-only builds. Named rather than
+        """A gate wired to do nothing, for tests and hosting-off builds. Named rather than
         implied: production code may not call this, and a guard test holds that."""
         return cls(
             windows_loader=windows_loader,
@@ -354,10 +354,10 @@ class ResidencyCoordinator:
     def __init__(self, gateway: LocalGateway, wiring: ResidencyWiring) -> None:
         self._gateway = gateway
         # Reads the iGPU's DEVICE memory (GTT) so a load is budgeted and watched against the
-        # pool it actually allocates from, not just system RAM. None (tests, cloud-only, a box
+        # pool it actually allocates from, not just system RAM. None (tests, hosting off, a box
         # with no amdgpu) keeps the prior unguarded behavior — see `_guarded_load`.
         self._gpu_probe = wiring.gpu_probe
-        # Inert on a cloud-only box (no local hosting): ensure_room/restore no-op and nothing
+        # Inert on a box with local hosting off: ensure_room/restore no-op and nothing
         # is ever recorded. Mirrors settings.local_llm_enabled.
         self._enabled = wiring.enabled
         self._windows_loader = wiring.windows_loader
@@ -405,7 +405,7 @@ class ResidencyCoordinator:
         # multi-image turn's repeated displacements into a single end-of-turn restore.
         self._tasks: set[asyncio.Task[None]] = set()
         # The process's reservation ledger, for the one-arithmetic eviction plan. None keeps
-        # the measured+predicted fallback (DB-less CLIs, cloud-only, tests).
+        # the measured+predicted fallback (DB-less CLIs, hosting off, tests).
         self._ledger = wiring.ledger
         # Called with a served name whenever this coordinator does something that DROPS that
         # model's primed KV prefix — an eviction, or a bare reload during restore. WarmKeeper

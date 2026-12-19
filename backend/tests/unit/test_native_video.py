@@ -3,7 +3,7 @@ split, every fallback to the frame pipeline, the follow-up question that re-send
 clip, and the stream path. Pure unit tests — faked LLM clients, a canned sampler and clipper
 (no ffmpeg), an in-memory blob store."""
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -19,7 +19,7 @@ from jbrain.ingest.video import (
     SUMMARY_REQUEST,
     run_video_analysis,
 )
-from jbrain.llm import FakeLlmClient, LlmRouter, LlmVideo, local_catalog, slot_roles
+from jbrain.llm import FakeLlmClient, LlmClient, LlmRouter, LlmVideo, local_catalog, slot_roles
 from jbrain.llm import engine as engines
 from jbrain.llm.errors import LlmTransientError
 from jbrain.media import NativeClip, SampledFrame, TranscodeError
@@ -75,6 +75,25 @@ class FakeTranscribe:
         )
 
 
+class _CaptionSplit:
+    """The one `local` client, answering from two scripts: the frame captions (agent.vision's
+    model) from `captions`, every other call from `rest` — so a test counts each apart."""
+
+    def __init__(self, rest: FakeLlmClient, captions: FakeLlmClient) -> None:
+        self._rest = rest
+        self._captions = captions
+
+    async def complete(self, **kw: Any) -> Any:
+        fake = self._captions if kw.get("model") == CAPTION_MODEL else self._rest
+        return await fake.complete(**kw)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._rest, name)
+
+
+CAPTION_MODEL = "test-model"
+
+
 def _router(
     local: FakeLlmClient,
     *,
@@ -82,18 +101,18 @@ def _router(
     engine: str | None = None,
     placer: FakeSlotPlacer | None = None,
 ) -> tuple[LlmRouter, FakeLlmClient]:
-    xai = FakeLlmClient(["a caption"])
+    captions = FakeLlmClient(["a caption"])
 
     async def _engine() -> engines.Engine:
         return engine  # type: ignore[return-value]
 
     router = LlmRouter(
-        {"xai": xai, "local": local},
-        {"agent.vision": ("xai", "grok-4.3"), "video.summarize": video_spec},
+        {"local": cast("LlmClient", _CaptionSplit(local, captions))},
+        {"agent.vision": ("local", CAPTION_MODEL), "video.summarize": video_spec},
         engine_loader=_engine if engine else None,
         slot_placer=placer,
     )
-    return router, xai
+    return router, captions
 
 
 def _sampler(frames: list[SampledFrame] = FRAMES):
@@ -146,8 +165,8 @@ async def test_gate_keys_on_the_model_not_the_provider() -> None:
     # The Standard engine is "local" too, and its models have no video path.
     standard, _ = _router(FakeLlmClient(), video_spec=("local", "qwen3.8-27b"))
     assert not await standard.supports_video("video.summarize")
-    cloud, _ = _router(FakeLlmClient(), video_spec=("xai", "grok-4.3"))
-    assert not await cloud.supports_video("video.summarize")
+    no_video, _ = _router(FakeLlmClient(), video_spec=("local", "test-model"))
+    assert not await no_video.supports_video("video.summarize")
 
 
 def test_watch_video_is_for_a_clip_model_or_one_that_opts_in_to_pictures() -> None:
@@ -188,8 +207,8 @@ async def test_the_watch_gate_keys_on_the_model_not_the_provider(
     assert await _router(FakeLlmClient())[0].watches_video("video.summarize")
     standard, _ = _router(FakeLlmClient(), video_spec=("local", "qwen3.8-27b"))
     assert not await standard.watches_video("video.summarize")
-    cloud, _ = _router(FakeLlmClient(), video_spec=("xai", "grok-4.3"))
-    assert not await cloud.watches_video("video.summarize")
+    no_video, _ = _router(FakeLlmClient(), video_spec=("local", "test-model"))
+    assert not await no_video.watches_video("video.summarize")
 
 
 async def test_gate_follows_the_engine_remap() -> None:
@@ -215,13 +234,13 @@ def test_a_minute_fits_the_native_slot_with_room_to_answer() -> None:
 async def test_short_clip_is_watched_natively() -> None:
     local = FakeLlmClient(["You hold up 4, 7 and 2."])
     placer = FakeSlotPlacer()
-    router, xai = _router(local, placer=placer)
+    router, captions = _router(local, placer=placer)
     blobs = FakeBlobs()
 
     result = await _run(router, blobs, _clipper(12.0), transcribe=FakeTranscribe(), keep_clip=True)
 
     assert result is not None and result.summary == "You hold up 4, 7 and 2."
-    assert xai.calls == []  # no frame captioned, no text reduce
+    assert captions.calls == []  # no frame captioned, no text reduce
     (call,) = local.calls
     (video,) = call["videos"]
     assert isinstance(video, LlmVideo)
@@ -254,11 +273,11 @@ async def test_the_clip_is_kept_only_when_asked() -> None:
 
 async def test_long_clip_reads_frames() -> None:
     local = FakeLlmClient(["a frames summary"])
-    router, xai = _router(local)
+    router, captions = _router(local)
     result = await _run(router, FakeBlobs(), _clipper(90.0))
     assert result is not None and result.summary == "a frames summary"
     # Two captions, then the text reduce — on the same routed model, with no clip.
-    assert len(xai.calls) == 2 and len(local.calls) == 1 and _no_video(local)
+    assert len(captions.calls) == 2 and len(local.calls) == 1 and _no_video(local)
     assert result.analysis["path"] == PATH_FRAMES
     assert result.analysis["fallback"] == "longer than 60 s"
 
@@ -271,7 +290,7 @@ async def test_unknown_length_reads_frames() -> None:
 
 async def test_no_video_model_never_probes() -> None:
     calls: list = []
-    router, _ = _router(FakeLlmClient(), video_spec=("xai", "grok-4.3"))
+    router, _ = _router(FakeLlmClient(), video_spec=("local", "test-model"))
     result = await _run(router, FakeBlobs(), _clipper(10.0, calls=calls))
     assert calls == []
     assert result is not None and result.analysis["fallback"] == "model has no video input"
@@ -290,11 +309,11 @@ async def test_transcode_failure_falls_back() -> None:
 
 async def test_native_call_failure_falls_back_in_the_same_call() -> None:
     local = VideoFailingClient()
-    router, xai = _router(local)
+    router, captions = _router(local)
     result = await _run(router, FakeBlobs(), _clipper(10.0), transcribe=FakeTranscribe())
     assert result is not None and result.summary == "a frames summary"
     assert [c.get("failed") for c in local.calls] == [True, None]
-    assert len(xai.calls) == 2
+    assert len(captions.calls) == 2
     assert result.analysis["fallback"] == "native call failed: LlmTransientError"
     assert result.analysis["transcript"]["text"] == "Here are the numbers."
 
@@ -388,10 +407,10 @@ async def test_follow_up_resends_the_stored_clip_without_rerunning() -> None:
 
 async def test_question_on_a_frames_read_adds_no_call() -> None:
     local = FakeLlmClient(["a frames summary"])
-    router, xai = _router(local)
+    router, captions = _router(local)
     tool, _ = _tool(router, clip_seconds=120.0)
     out = await tool({"source_attachment_id": ATT, "question": "What numbers?"}, CTX)
-    assert len(local.calls) == 1 and _no_video(local) and len(xai.calls) == 2
+    assert len(local.calls) == 1 and _no_video(local) and len(captions.calls) == 2
     assert isinstance(out, ToolOutput) and out.result_brief == "2 frames"
     assert "Answer to" not in str(out)
 
@@ -451,12 +470,12 @@ async def _stream(router: LlmRouter, resolved: ResolvedStream, mode: str = "full
 
 async def test_short_full_video_is_watched_natively() -> None:
     local = FakeLlmClient(["A rocket lifts off."])
-    router, xai = _router(local)
+    router, captions = _router(local)
     out, clipped = await _stream(router, _vod(45.0))
     assert out is not None
     result, frames, _ = out
     assert result.summary == "A rocket lifts off." and result.analysis["path"] == PATH_NATIVE
-    assert len(frames) == 2 and xai.calls == [] and len(clipped) == 1
+    assert len(frames) == 2 and captions.calls == [] and len(clipped) == 1
     assert local.calls[0]["videos"][0].seconds == 45.0
 
 
@@ -474,7 +493,7 @@ async def test_long_or_windowed_streams_read_frames() -> None:
 
 async def test_stream_native_failure_falls_back() -> None:
     local = VideoFailingClient()
-    router, xai = _router(local)
+    router, captions = _router(local)
     out, _ = await _stream(router, _vod(20.0))
     assert out is not None and out[0].summary == "a frames summary"
     assert out[0].analysis["fallback"] == "native call failed: LlmTransientError"

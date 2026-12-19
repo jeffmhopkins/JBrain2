@@ -467,8 +467,8 @@ def _router(*responses: dict[str, Any]) -> tuple[LlmRouter, FakeLlmClient]:
     """A FakeLlmClient-backed router for the two lint verifier tasks. `responses` are replayed in
     call order (the last repeats), so a single verdict repeats across grouped batches."""
     fake = FakeLlmClient(responses=[json.dumps(r) for r in responses] or ["{}"])
-    routes = {"wiki.lint.contradiction": ("xai", "m"), "wiki.lint.stale": ("xai", "m")}
-    return LlmRouter({"xai": fake}, routes), fake
+    routes = {"wiki.lint.contradiction": ("local", "m"), "wiki.lint.stale": ("local", "m")}
+    return LlmRouter({"local": fake}, routes), fake
 
 
 def _llm_linter(maker: async_sessionmaker, router: LlmRouter) -> WikiLinter:

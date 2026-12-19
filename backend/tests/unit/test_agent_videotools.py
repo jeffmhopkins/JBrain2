@@ -86,8 +86,8 @@ class FakeTranscribe:
 
 def _router(fake: FakeLlmClient) -> LlmRouter:
     return LlmRouter(
-        {"xai": fake},
-        {"agent.vision": ("xai", "grok-4.3"), "video.summarize": ("xai", "grok-4.3")},
+        {"local": fake},
+        {"agent.vision": ("local", "test-model"), "video.summarize": ("local", "test-model")},
     )
 
 

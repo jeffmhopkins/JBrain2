@@ -9,8 +9,7 @@ config:
   # near-greedy so the reading doesn't drift, and keep presence_penalty at Qwen's
   # anti-loop value so a dense image or long run can't send the VL model into an
   # endless repetition (docs/reference/MODEL_PROMPTING.md). Merges over the resolved
-  # model's defaults: on local Qwen-VL both land; on cloud Grok only the temperature
-  # does (its reasoning model rejects penalties, which the xAI client drops).
+  # model's defaults.
   sampling:
     temperature: 0.1
     presence_penalty: 1.5

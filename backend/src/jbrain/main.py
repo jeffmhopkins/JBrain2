@@ -889,7 +889,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # free_room does the same for the settings screen's deliberate load, plan_load previews
         # an eviction without touching the box, and schedule_restore puts back whatever a
         # transient displacement (image render, code session) removed at end of turn instead of
-        # cold-loading it. Inert on a cloud-only box (enabled off).
+        # cold-loading it. Inert with local hosting off.
         #
         # The active on-box engine, one TTL-cached read shared by residency's admission gate,
         # the kv-prefix store and the jcode proxy so they agree on which gateway is running,

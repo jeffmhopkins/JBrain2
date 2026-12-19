@@ -1,6 +1,6 @@
 # JBrain2 — Architecture
 
-> **Status:** Living · **Last verified:** 2026-10-21
+> **Status:** Living · **Last verified:** 2026-12-19
 
 A personal knowledge system: notes go in, a RAG pipeline indexes them, and an
 LLM maintains a wiki built **exclusively from notes as primary sources**. Around
@@ -57,13 +57,13 @@ system stays operable by one person.
 
 ### LLM adapter
 
-All model access goes through one internal interface with two backends:
-Anthropic-native, and OpenAI-compatible (xAI on a stock deploy; opt-in **on-box
-models** — llama.cpp behind llama-swap on the Strix Halo iGPU — swap in per task,
-see `SERVICES.md`). Every LLM task declares a **task profile** (model tier, max
-cost, temperature) so cheap tasks route to cheap models and synthesis routes
-to strong ones — per provider, in config. LLM calls never run in tests; the
-adapter has a fake implementation.
+All model access goes through one internal interface with one backend: the
+OpenAI-compatible client pointed at the box's own **on-box models** (llama.cpp behind
+llama-swap on the Strix Halo iGPU, or the Flash-Next / Gufo engines — see `SERVICES.md`).
+There is no cloud provider: every task runs on a model the box serves. A task with no
+route of its own follows the chat model (`agent.turn`), so one warm model serves
+everything unless the operator picks otherwise in Settings. LLM calls never run in
+tests; the adapter has a fake implementation.
 
 ## Frontend
 
@@ -262,8 +262,8 @@ two. Rejecting a fact drafts a correction note.
 `install.sh` bootstraps a barebones Ubuntu host: installs Docker Engine +
 compose plugin and git, places the source tree at `/opt/jbrain2/src` (copied
 from the clone it runs from, or cloned fresh when piped), prompts for the
-domain, access mode (direct Let's Encrypt or Cloudflare Tunnel), and LLM API
-key(s), generates all internal secrets into `.env`, **builds the images from
+domain, access mode (direct Let's Encrypt or Cloudflare Tunnel), and whether to
+provision on-box models (default yes), generates all internal secrets into `.env`, **builds the images from
 source**, and brings the stack up. No registry account is required — only
 public base images are pulled.
 

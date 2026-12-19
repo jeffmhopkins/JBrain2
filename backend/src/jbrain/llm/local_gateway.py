@@ -1252,7 +1252,7 @@ class LocalGatewayClient:
         shrinks the budget permanently, and the box would slowly refuse everything. The TTL is
         the backstop for a process that dies before it gets here, not the mechanism.
 
-        A no-op when no ledger is wired (a cloud-only box, tests, the CLI) or when the model is
+        A no-op when no ledger is wired (local hosting off, tests, the CLI) or when the model is
         not in the catalog, because a declaration is the one thing that cannot be guessed."""
         ledger = self._reservations
         if ledger is None or model is None:

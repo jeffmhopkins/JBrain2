@@ -349,10 +349,9 @@ async def watch(
 ) -> AsyncIterator[Callable[[], None]]:
     """Publish how far `served_model` has got through its prompt, while it is still eating it.
 
-    Yields the callback that ends the watch — the caller invokes it on the first streamed
-    part, and the polling stops there. `read=None` (a cloud route, local hosting off, a bare
-    test router) or no `on_progress` starts no task at all, so this costs nothing on every
-    box that cannot use it.
+    Yields the callback that ends the watch — the caller invokes it on the first streamed part, and
+    the polling stops there. `read=None` (local hosting off, a bare test router) or no `on_progress`
+    starts no task at all, so this costs nothing on every box that cannot use it.
 
     `first_delay` is resolved here rather than defaulted in the signature, so the module
     constant stays patchable — a default argument binds once at import and a test that moves

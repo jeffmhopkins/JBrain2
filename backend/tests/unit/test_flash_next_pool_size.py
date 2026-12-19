@@ -17,7 +17,7 @@ from jbrain.llm import llama_swap_config, local_catalog, slot_roles
 from jbrain.llm.kv_pool_guard import KvPoolGuard
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotRole
 from tests.unit.fakes import FakeLocalGateway
-from tests.unit.test_llm_settings_api import _authed_client, _cloud_settings
+from tests.unit.test_llm_settings_api import _authed_client, _settings
 
 pytestmark = pytest.mark.usefixtures("legacy_models")
 
@@ -117,7 +117,7 @@ def test_pool_shape_honours_only_a_listed_saved_size() -> None:
 
 
 def _api(gateway: FakeLocalGateway | None = None) -> Any:
-    settings = _cloud_settings(local_llm_enabled=True, local_models=["gpt-oss-120b", FLASH_ID])
+    settings = _settings(local_llm_enabled=True, local_models=["gpt-oss-120b", FLASH_ID])
     c, store = _authed_client(settings, gateway)
     store.values["llm_local_engine"] = "flash-next"
     store.values["llm_local_engine_effective"] = "flash-next"
@@ -189,7 +189,7 @@ def test_a_standard_model_still_rejects_a_pool_sized_window_by_range() -> None:
 
 
 async def test_props_report_the_saved_pool_size() -> None:
-    settings = _cloud_settings(local_llm_enabled=True, local_models=[FLASH_ID])
+    settings = _settings(local_llm_enabled=True, local_models=[FLASH_ID])
     gw = FakeLocalGateway(props_payload={"n_ctx": 262144, "total_slots": 11})
     props = await llm_settings.gateway_props(
         FLASH_ID,

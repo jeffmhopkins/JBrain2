@@ -219,8 +219,8 @@ class InChatSteps:
     ) -> bool:
         """Whether the chat's last owner turn ran on the route the step will: the PWA sends a
         per-chat model and effort pick with each turn and the server keeps neither, so a chat on
-        a pick has nothing of its prompt cached on the default route, and a cloud chat replays
-        prose, where an exact build would move its floor. Its run's stamp says what it ran on;
+        a pick has nothing of its prompt cached on the default route, and a prose-replay chat
+        would move its floor under an exact build. Its run's stamp says what it ran on;
         a chat with no stamped run has nothing cached to miss."""
         async with scoped_session(self.maker, owner_ctx) as s:
             stamp = (

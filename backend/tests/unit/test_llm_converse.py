@@ -30,7 +30,7 @@ SEARCH = LlmTool(name="search", description="find", input_schema={"type": "objec
 
 
 def fake_router(fake: FakeLlmClient) -> LlmRouter:
-    return LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")})
+    return LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")})
 
 
 async def test_converse_routes_task_to_provider_model() -> None:
@@ -39,7 +39,7 @@ async def test_converse_routes_task_to_provider_model() -> None:
         "agent.turn", system="s", messages=[UserMessage(text="u")]
     )
     assert turn.text == "hi"
-    assert fake.converse_calls[0]["model"] == "grok-4.3"
+    assert fake.converse_calls[0]["model"] == "test-model"
     assert fake.converse_calls[0]["system"] == "s"
 
 
@@ -51,7 +51,9 @@ async def test_converse_records_usage() -> None:
             records.append((task, usage.input_tokens))
 
     fake = FakeLlmClient(turns=[LlmTurn("x", (), "end_turn", LlmUsage(5, 1))])
-    router = LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")}, recorder=Recorder())
+    router = LlmRouter(
+        {"local": fake}, {"agent.turn": ("local", "test-model")}, recorder=Recorder()
+    )
     await router.converse("agent.turn", system="s", messages=[UserMessage(text="u")])
     assert records == [("agent.turn", 5)]
 
@@ -378,11 +380,3 @@ async def test_a_non_preserving_local_model_gets_no_reasoning_back() -> None:
         )
         assert all("reasoning_content" not in e for e in _assistant_entries(captured["payload"]))
         assert "preserve_thinking" not in captured["payload"].get("chat_template_kwargs", {})
-
-
-async def test_a_cloud_provider_never_gets_reasoning_back() -> None:
-    # Even under the Flash-Next served name, a cloud provider is not the local template.
-    captured, client = _capturing_client(provider="xai")
-    await client.converse(model=FLASH, system="s", messages=_two_turns(), replay_reasoning=True)
-    assert all("reasoning_content" not in e for e in _assistant_entries(captured["payload"]))
-    assert "chat_template_kwargs" not in captured["payload"]

@@ -70,8 +70,8 @@ def _sourced(claims: list[Claim]) -> SourcedEntity:
 def _rewriter(rewrite: dict[str, Any], ground: dict[str, Any], store=None) -> LlmRewriter:
     fake = FakeLlmClient(responses=[json.dumps(rewrite), json.dumps(ground)])
     router = LlmRouter(
-        {"xai": fake},
-        {"wiki.rewrite": ("xai", "m"), "wiki.ground": ("xai", "m")},
+        {"local": fake},
+        {"wiki.rewrite": ("local", "m"), "wiki.ground": ("local", "m")},
     )
     return LlmRewriter(router, settings=FakeSettings(store), ctx=CTX)  # type: ignore[arg-type]
 
@@ -207,7 +207,9 @@ async def test_grounding_failclosed_on_non_dict_verdict() -> None:
         ],
     }
     fake = FakeLlmClient(responses=[json.dumps(rewrite), "[]"])
-    router = LlmRouter({"xai": fake}, {"wiki.rewrite": ("xai", "m"), "wiki.ground": ("xai", "m")})
+    router = LlmRouter(
+        {"local": fake}, {"wiki.rewrite": ("local", "m"), "wiki.ground": ("local", "m")}
+    )
     settings = FakeSettings()
     rw = LlmRewriter(router, settings=settings, ctx=CTX)  # type: ignore[arg-type]
     with pytest.raises(WikiGroundingError):

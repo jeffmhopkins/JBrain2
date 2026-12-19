@@ -122,7 +122,7 @@ def _sampler(sample: StreamSample):
 
 
 def _router(fake: FakeLlmClient) -> LlmRouter:
-    return LlmRouter({"xai": fake}, {"agent.vision": ("xai", "grok-4.3")})
+    return LlmRouter({"local": fake}, {"agent.vision": ("local", "test-model")})
 
 
 @pytest.fixture

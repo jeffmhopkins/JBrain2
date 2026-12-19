@@ -70,7 +70,7 @@ MAX_URL_CHARS: Final = 1000
 # The desktop MCP server's own cap per `type` call.
 MAX_TYPE_CHARS: Final = 1000
 MAX_SCROLL: Final = 20
-# Under the strictest provider's per-image cap (Anthropic's 5 MB, base64 grows it by 4/3).
+# Bounds one picture in the request: about 4.7 MB once base64 grows it by 4/3.
 MAX_MODEL_IMAGE_BYTES: Final = 3_500_000
 STEP_IMAGES_VIEW: Final = "step_images"
 DO_KINDS: Final = ("click", "double_click", "right_click", "drag", "scroll", "key", "type")

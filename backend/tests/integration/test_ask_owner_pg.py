@@ -425,7 +425,7 @@ async def test_the_turn_ends_on_the_ask_and_the_note_waits(
             )
         ]
     )
-    router = LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")})
     runner = NoteConverseRunner(
         maker,
         notes=SqlNotesRepo(maker),
@@ -497,7 +497,7 @@ async def test_a_failure_after_the_ask_does_not_retract_the_question(
         runlog=AgentRunLog(maker),
         transcript=BrokenTranscript(maker),
         executor=LoopTurnExecutor(
-            LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")}),
+            LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")}),
             note_registry(TOOLS_DIR, build_ask_owner_handlers(maker)),
         ),
         owner_principal_id=_const(owner.principal_id),
@@ -1567,7 +1567,7 @@ async def test_the_ids_the_pwa_posts_are_the_ids_the_ledger_holds(
         runlog=AgentRunLog(maker),
         transcript=transcript,
         executor=LoopTurnExecutor(
-            LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")}),
+            LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")}),
             note_registry(TOOLS_DIR, build_ask_owner_handlers(maker)),
         ),
         owner_principal_id=_const(owner.principal_id),
@@ -1660,7 +1660,7 @@ async def test_two_asks_in_one_message_leave_the_pwa_the_set_the_ledger_holds(
         runlog=AgentRunLog(maker),
         transcript=transcript,
         executor=LoopTurnExecutor(
-            LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")}),
+            LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")}),
             note_registry(TOOLS_DIR, build_ask_owner_handlers(maker)),
         ),
         owner_principal_id=_const(owner.principal_id),

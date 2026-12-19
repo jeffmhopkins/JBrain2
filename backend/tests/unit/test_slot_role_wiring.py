@@ -164,7 +164,7 @@ def test_the_executor_default_is_the_scheduled_slot() -> None:
 def _spied_router() -> tuple[LlmRouter, list[tuple[str, object]]]:
     turn = LlmTurn(text="hi", tool_calls=(), stop_reason="end_turn", usage=LlmUsage(1, 1))
     router = LlmRouter(
-        {"xai": FakeLlmClient(turns=[turn, turn, turn])}, {"agent.turn": ("xai", "grok-4.3")}
+        {"local": FakeLlmClient(turns=[turn, turn, turn])}, {"agent.turn": ("local", "test-model")}
     )
     seen: list[tuple[str, object]] = []
     converse = router.converse
