@@ -1,6 +1,6 @@
 # GUI gate: an animated "Thinking…" placeholder
 
-> **Status:** Plan · **Last verified:** 2026-12-19 — Six mocks, undecided, for the line that holds a live reply's place while the model is still only reasoning (owner 2026-12-19: *"The 'thinking...' here in the main chat reply that gets replaced with output, needs to be replaced with some kind of animation, give me some mock up to choose from"*). Today it is a static `--text-3` italic "Thinking…" (`.fb-answer-pending`, `frontend/src/agent/FullBrainSurface.tsx`).
+> **Status:** Plan · **Last verified:** 2026-12-19 — **Decided 2026-12-19: C, ghost lines**, built as `.fb-ghost` (DESIGN.md "The activity strip follows a live turn"); the others are kept as the rivals. Six mocks for the line that holds a live reply's place while the model is still only reasoning (owner 2026-12-19: *"The 'thinking...' here in the main chat reply that gets replaced with output, needs to be replaced with some kind of animation, give me some mock up to choose from"*). Today it is a static `--text-3` italic "Thinking…" (`.fb-answer-pending`, `frontend/src/agent/FullBrainSurface.tsx`).
 
 `index.html` shows every option in a dark and a light bubble over the real foot strip. *Hold*
 freezes on the placeholder; *Full cycle* plays reasoning, then the answer streaming in with the
