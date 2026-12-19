@@ -38,8 +38,8 @@ AGENT_LOOP_ROLES = {
 # LoopTurnExecutor defaults to the scheduled slot; a site that is not a scheduled-style
 # background turn names its own.
 EXECUTOR_ROLES = {
-    # The last is the reminder runner's: a reminder's turn is background work, like a plan step.
-    "main.py": [None, None, None, "SlotRole.WORKSHOP", None],
+    # The fourth is the reminder runner's: a reminder's turn is background work, like a plan step.
+    "main.py": [None, None, None, None, "SlotRole.WORKSHOP"],
     "analysis/converse.py": ["SlotRole.WORKSHOP", "SlotRole.WORKSHOP"],
     # A crisis drill is a headless background run like a task; named so the slot is a choice.
     "drill/runner.py": ["SlotRole.SCHEDULED"],
