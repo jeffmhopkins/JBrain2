@@ -1577,7 +1577,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "edit_music.tool": (
             "edit_music",
             5,
-            "7aae26c8a5d95c8a97add92b45b41c9a0af1ec41ec017bc0a4a3e9291f184664",
+            "d477889fa93581b7e5d54932a3aeb8eb7828e6c7b0845ea2987e8d817371e1e4",
         ),
         # The song page's Versions tab from chat: list, play one on a card, keep the pick.
         "song_versions.tool": (

@@ -43,7 +43,7 @@ params:
     levels:
       type: object
       additionalProperties: {type: number}
-      description: "Turn stems of the exact take up or down rather than off, in percent (0 to 150, 100 as played): {\"drums\": 50} for \"drums at half\", {\"vocals\": 130} to bring the voice up. With `remove` or `keep` it sets the stems left playing. Not with style, score, lyrics or a part of the song."
+      description: "Turn stems of the exact take up or down rather than off, in percent (0 to 150, 100 as played): {\"drums\": 50} for \"drums at half\", {\"vocals\": 130} to bring the voice up. With `remove` or `keep` it sets the stems left playing, never one they take out. Not with style, score, lyrics or a part of the song."
     key:
       type: string
       description: "Move the song to another key: a key name that keeps it major or minor (\"E minor\", \"Bb\"), or semitones (\"+2\" up a tone, \"-3\"). The score is transposed for you: don't pass a transposed `score`."

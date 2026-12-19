@@ -68,9 +68,9 @@ async def test_the_versions_are_listed_by_tag_with_what_each_changed() -> None:
     out = await _versions(_family())({"music_id": "Saturday Morning"}, _ctx())
     text = str(out)
     assert "3 versions of Saturday Morning" in text
-    assert "v1 (music_id " in text and "original" in text and "this one" in text
-    assert "v2 (music_id " in text and "re-rendered, new style, from v1" in text
-    assert "v3 (music_id " in text and "mix: no drums, from v1" in text
+    assert "v1 (music_id " in text and "Original" in text and "this one" in text
+    assert "v2 (music_id " in text and "Style changed, from v1" in text
+    assert "v3 (music_id " in text and "Mix · no drums, from v1" in text
 
 
 @pytest.mark.usefixtures("scoped")
@@ -120,6 +120,8 @@ async def test_drums_at_half_turns_them_down_and_keeps_the_rest() -> None:
     [
         ({"levels": {"drums": 200}}, "0 to 150%"),
         ({"levels": {"drums": "loud"}}, "is a percent"),
+        ({"levels": {"drums": True}}, "is a percent"),
+        ({"remove": ["drums"], "levels": {"drums": 50}}, "drums is taken out"),
         ({"levels": "drums 50"}, "stems and percents"),
         ({"levels": {"kazoo": 50}}, "No stem 'kazoo'"),
         ({"levels": {"drums": 50}, "style": "x"}, "without `style`"),

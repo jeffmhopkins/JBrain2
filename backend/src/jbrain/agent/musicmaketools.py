@@ -173,7 +173,7 @@ def build_music_make_handlers(
                 f" in a call of their own, without {', '.join(f'`{k}`' for k in mixed_with)}."
             )
         if stems_client is None or not stems_client.configured:
-            return "Stems aren't set up on this box, so instruments can't be taken out of a take."
+            return "Stems aren't set up on this box, so a take's instruments can't be remixed."
         try:
             gains = stems.check_gains(_gains(arguments))
         except stems.StemsError as exc:
@@ -245,7 +245,7 @@ def build_music_make_handlers(
         if picked is not None and show:
             return ToolOutput(
                 f"{tags[str(picked.id)]} of {song.title or 'the song'} shown (music_id"
-                f" {picked.id}, {version_what(picked, family)}). The owner plays it from the"
+                f" {picked.id}: {version_what(picked, family)}). The owner plays it from the"
                 " card. Do not paste a link.",
                 view=music_view(picked),
                 result_brief=tags[str(picked.id)],
@@ -444,33 +444,34 @@ def _version_of(
 
 
 def version_what(row: GeneratedMusic, family: list[GeneratedMusic]) -> str:
-    """What a version is, in the Versions tab's words."""
+    """What a version is, in the Versions tab's own words (SongVersions.tsx `describeVersions`),
+    so chat and the tab read alike."""
     source = next((r for r in family if r.id == row.source_id), None)
     if row.loop_bars is not None:
-        return f"loop of {row.loop_bars} bars"
+        return f"Loop · {row.loop_bars} bars"
     if source is None:
-        return "original"
+        return "Original"
     if row.render_seconds == 0:
-        # A mix renders nothing; store_mix names it "<song> (<mix label>)".
+        # A mix renders nothing; store_mix names it "<song> (<mix label>)" or the label alone.
         said = re.search(r"\(([^)]+)\)\s*$", row.title)
-        return f"mix: {said.group(1) if said else row.title.strip().lower() or 'stems'}"
+        label = said.group(1) if said else row.title.strip().lower()
+        return f"Mix · {label}" if label else "Mix"
     if row.window_start_s is not None and row.window_end_s is not None:
-        return f"part redone, {_secs(row.window_start_s)} to {_secs(row.window_end_s)}"
-    changed = [
+        return f"Part redone · {_secs(row.window_start_s)}–{_secs(row.window_end_s)}"
+    parts = [
         name
         for name, a, b in (
             ("style", row.prompt, source.prompt),
-            ("score", row.score_abc, source.score_abc),
-            ("lyrics", row.lyrics, source.lyrics),
-            ("key", row.keyscale, source.keyscale),
-            ("tempo", row.bpm, source.bpm),
-            ("seed", row.seed, source.seed),
+            ("words", row.lyrics, source.lyrics),
         )
-        if a != b
+        if a.strip() != b.strip()
     ]
-    if row.duration_s > source.duration_s + 1 and "score" in changed:
-        changed = ["longer", *[c for c in changed if c != "score"]]
-    return f"re-rendered, new {', '.join(changed)}" if changed else "re-rendered"
+    if parts:
+        said = " and ".join(parts)
+        return f"{said[0].upper()}{said[1:]} changed"
+    if row.seed != source.seed:
+        return "New take"
+    return "Score edited" if row.score_abc else "Rendered again"
 
 
 def _secs(seconds: float) -> str:
@@ -1142,6 +1143,7 @@ def _gains(arguments: dict) -> dict[str, float]:
     as the owner says it: "drums at 50%") sets one stem's level on top of that."""
     remove, keep = _stem_names(arguments, "remove"), _stem_names(arguments, "keep")
     gains = stems.gains_for(remove=remove, keep=keep) if remove or keep else {}
+    off = {name for name, gain in gains.items() if gain == 0.0}
     raw = arguments.get("levels")
     if raw in (None, "", {}):
         return gains
@@ -1150,7 +1152,14 @@ def _gains(arguments: dict) -> dict[str, float]:
             'Give `levels` as stems and percents, like {"drums": 50, "vocals": 120}.'
         )
     for name, pct in raw.items():
+        stem = str(name).strip().lower()
+        if stem in off:
+            raise stems.StemsError(
+                f"{stem} is taken out by `remove` or `keep`, so it has no level to set."
+            )
         try:
+            if isinstance(pct, bool):
+                raise TypeError
             level = float(pct)
         except (TypeError, ValueError):
             raise stems.StemsError(f"The level for {name!r} is a percent, like 50.") from None
@@ -1158,7 +1167,7 @@ def _gains(arguments: dict) -> dict[str, float]:
             raise stems.StemsError(
                 f"A stem's level runs from 0 to {stems.GAIN_MAX * 100:g}%: {name} was {pct}."
             )
-        gains[str(name).strip().lower()] = level / 100
+        gains[stem] = level / 100
     return gains
 
 
