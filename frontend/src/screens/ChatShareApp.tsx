@@ -70,6 +70,7 @@ function readOnlyChat(chat: SharedChat): FullBrain {
     answers: {},
     setAnswer: noop,
     requestOpen: noop,
+    openChild: noop,
   } as unknown as FullBrain;
 }
 

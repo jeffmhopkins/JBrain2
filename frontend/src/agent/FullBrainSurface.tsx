@@ -23,7 +23,7 @@ import {
 import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/client";
 import { FadeIn } from "../components/FadeIn";
 import { FileIcon, ImageIcon } from "../components/icons";
-import { FootFollower, lineHeight, useFootFollow, useStickToFoot } from "../footFollow";
+import { FootFollower, lineFill, lineHeight, useFootFollow, useStickToFoot } from "../footFollow";
 import { useHeightGlide } from "../heightGlide";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
@@ -240,15 +240,21 @@ interface Props {
 const OWN_FOLLOW = ".fb-sa-sum, .fb-sa-trace, .fb-drp-report, .fb-thinking-trace";
 
 // The answer streaming at the chat's end, which the chat follows by the pixel (footFollow.ts).
-// Its line of runway sits at the chat's own end (`--fb-live-lh`, styles.css), not under the
-// answer: the answer is followed by its turn's foot strip and panel, and the follow's unwritten
-// part of a line hid the bottom of the card behind the status line (owner, 2026-12-19).
+// The chat itself pins to its foot; the pixel follow lives in the answer's runway
+// (`--fb-live-fill`, styles.css), which is as tall as its newest line is written. The card then
+// grows by the pixel and the wrap's new line takes back what the runway gave, so its bottom sits
+// still at the chat's bottom. A fixed line of runway with the view easing through it sent the
+// card's bottom up and down a line at every wrap (owner 2026-12-19: "kept jumping up and down
+// one line at a time vs being fluidly at the bottom").
 function liveAnswer(el: HTMLElement): HTMLElement | null {
   const live = [...el.querySelectorAll<HTMLElement>(".md[data-stream-live]")].filter(
     (md) => !md.closest(OWN_FOLLOW),
   );
   const md = live[live.length - 1] ?? null;
-  el.style.setProperty("--fb-live-lh", md ? `${lineHeight(md)}px` : "0px");
+  const fill = md ? `${lineFill(md) * lineHeight(md)}px` : "0px";
+  // Written only on a change: an unchanged one still invalidates the chat's style every frame.
+  if (el.style.getPropertyValue("--fb-live-fill") !== fill)
+    el.style.setProperty("--fb-live-fill", fill);
   return md;
 }
 
@@ -289,11 +295,14 @@ export function AgentTranscript({
       follower.current?.cancel();
       follower.current = new FootFollower(
         el,
-        () => liveAnswer(el),
+        // Not handed over as live text: the answer's runway already holds the unwritten part
+        // of its line, so the chat's target is its foot.
+        () => null,
         (top) => {
           lastTopRef.current = top;
         },
         () => stickRef.current,
+        () => liveAnswer(el) !== null,
       );
     }
     if (now) follower.current.snap();
@@ -331,8 +340,8 @@ export function AgentTranscript({
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run per transcript change; the effect reads the DOM.
   useLayoutEffect(() => {
     const el = chatRef.current;
-    // Sized here too, not only by the follow: a reader scrolled up stops the follow, and the
-    // runway of an answer that finished meanwhile would stay under the last turn.
+    // Sized here too, not only by the follow: the commit paints with this delta's runway before
+    // the follow's next frame, and a reader scrolled up stops the follow but still reads the text.
     if (el) liveAnswer(el);
     if (!el || !stickRef.current) return;
     // A chat just opened lands on its newest turn at once; a growing one is followed.
@@ -516,7 +525,9 @@ export function AgentTranscript({
                 onPlanChanged={fb.reloadSessions}
                 chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
                 onStop={fb.stop}
-                onOpenSession={fb.requestOpen}
+                // Every session a turn links to (a helper's lane, the roster card's rows) is
+                // a child of this chat, so it opens with this chat to return to.
+                onOpenSession={fb.openChild}
                 // The positional key doubles as the read-aloud turn key (append-only,
                 // so it stays put for the turn's lifetime).
                 audio={
@@ -1382,7 +1393,6 @@ function Bubble({
   ];
   const runs = answerRuns(shownText, anchored, spot);
   const calcMarkers = (shownText.match(/\[=\d+\]/g) ?? []).length;
-  const lastText = runs.findLastIndex((r) => r.kind === "text");
   const renderRun = (r: AnswerRun<AnswerItem>, i: number) => {
     if (r.kind === "text") {
       return (
@@ -1407,7 +1417,10 @@ function Bubble({
                 bubble?.querySelector(`[data-calc="${n}"]`) ?? (el.isConnected ? el : null),
             });
           }}
-          streaming={message.streaming && i === lastText}
+          // Only while nothing has landed after it: text written later starts a run of its own
+          // past the card, so prose above a card is done, and a live runway there was a blank
+          // line over the card.
+          streaming={message.streaming && i === runs.length - 1}
           calcMarkers={calcMarkers}
           marks={markNodes(r.base, r.text.length)}
         />

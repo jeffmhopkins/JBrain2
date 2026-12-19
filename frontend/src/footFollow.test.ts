@@ -14,15 +14,16 @@ function step(ms = 16) {
 }
 
 /** A box jsdom can't lay out: its heights are stood in, and its scrollTop is clamped. */
-function box(height: number, client = 300): HTMLElement {
+function box(height: number | (() => number), client = 300): HTMLElement {
   const el = document.createElement("div");
   let top = 0;
-  Object.defineProperty(el, "scrollHeight", { get: () => height, configurable: true });
+  const h = typeof height === "number" ? () => height : height;
+  Object.defineProperty(el, "scrollHeight", { get: h, configurable: true });
   Object.defineProperty(el, "clientHeight", { value: client, configurable: true });
   Object.defineProperty(el, "scrollTop", {
     get: () => top,
     set: (v: number) => {
-      top = Math.max(0, Math.min(v, height - client));
+      top = Math.max(0, Math.min(v, h() - client));
     },
     configurable: true,
   });
@@ -58,6 +59,38 @@ describe("following by the pixel", () => {
     expect(el.scrollTop).toBeGreaterThan(0);
     for (let i = 0; i < 200 && frames.length; i++) step();
     expect(el.scrollTop).toBe(700);
+  });
+
+  it("holds a box that grows by the pixel on its foot, easing only what lands far below", () => {
+    let height = 1000;
+    const el = box(() => height);
+    let sized = 0;
+    const f = new FootFollower(
+      el,
+      () => null,
+      undefined,
+      undefined,
+      () => {
+        sized++;
+        return true;
+      },
+    );
+    el.scrollTop = 700;
+    // A word's worth of growth, the runway already holding the rest of its line: on the foot
+    // in the same frame, with no trail to hide the card's bottom.
+    height = 1008;
+    f.request();
+    step();
+    expect(el.scrollTop).toBe(708);
+    expect(sized).toBe(1);
+    // A card landing mid-answer is still eased, not jumped.
+    height = 1300;
+    f.request();
+    step();
+    expect(el.scrollTop).toBeGreaterThan(708);
+    expect(el.scrollTop).toBeLessThan(1000);
+    for (let i = 0; i < 200 && frames.length; i++) step();
+    expect(el.scrollTop).toBe(1000);
   });
 
   it("lands at once on snap: a chat just opened", () => {
