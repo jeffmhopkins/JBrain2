@@ -695,14 +695,16 @@ export function useFullBrain(
   // empty array keeps the reference steady across renders when there's nothing to show.
   // Child chats opened from inside a chat, oldest parent first; `expectTrailRef` is the
   // chat a trail move is opening, so any other open (the picker, a new chat) drops the trail.
-  const [chatTrail, setChatTrail] = useState<readonly string[]>([]);
+  const [chatTrail, setChatTrail] = useState<readonly { parent: string; child: string }[]>([]);
   const expectTrailRef = useRef<string | null>(null);
   useEffect(() => {
     if (activeId === null || activeId === expectTrailRef.current) return;
     expectTrailRef.current = null;
     setChatTrail((t) => (t.length ? [] : t));
   }, [activeId]);
-  const parentChat = chatTrail.at(-1) ?? null;
+  // Only while the trail's child is the chat open: any other view keeps no back step.
+  const trailTop = chatTrail.at(-1);
+  const parentChat = trailTop && trailTop.child === activeId ? trailTop.parent : null;
   const busy = activeId !== null && liveTurnIds.includes(activeId);
   // A helper still WORKING draws its chat from the parent's fan child (live, see
   // helperChat.ts): nothing of it is stored until it settles. Once it settles, its own
@@ -717,10 +719,14 @@ export function useFullBrain(
     () => (liveHelper ? helperTranscript(liveHelper) : null),
     [liveHelper],
   );
-  const messages =
-    helperMessages ??
-    (activeId !== null ? messagesBySession[activeId] : undefined) ??
-    EMPTY_MESSAGES;
+  const stored = activeId !== null ? messagesBySession[activeId] : undefined;
+  // A settled helper whose turn isn't readable yet (it is written just after it reports
+  // done) or was never stored (a parent stopped mid-run) keeps its fan child's view.
+  const settledHelper = useMemo(
+    () => (fanChild && !helperRunning && !stored?.length ? helperTranscript(fanChild) : null),
+    [fanChild, helperRunning, stored],
+  );
+  const messages = helperMessages ?? settledHelper ?? stored ?? EMPTY_MESSAGES;
   const usage = (activeId !== null ? usageBySession[activeId] : undefined) ?? null;
   // Each live turn's session + what it's doing, recomputed as its buffer streams (so the
   // glyph flips thinking → rendering when an image tool starts).
@@ -948,8 +954,13 @@ export function useFullBrain(
   // so read it in place of the live view.
   const helperWasRunning = useRef(false);
   useEffect(() => {
-    if (helperWasRunning.current && !helperRunning) reloadTranscript();
+    const settled = helperWasRunning.current && !helperRunning;
     helperWasRunning.current = helperRunning;
+    if (!settled) return;
+    reloadTranscript();
+    // Its turn is written just after it reports done, so read once more a moment later.
+    const again = setTimeout(reloadTranscript, 2000);
+    return () => clearTimeout(again);
   }, [helperRunning, reloadTranscript]);
 
   // Reconcile the active chat on RESUME from the background. A PWA that was backgrounded
@@ -1691,14 +1702,14 @@ export function useFullBrain(
     const from = activeRef.current?.id;
     if (from !== undefined && from !== id) {
       expectTrailRef.current = id;
-      setChatTrail((t) => [...t, from]);
+      setChatTrail((t) => [...t, { parent: from, child: id }]);
     }
     requestOpen(id);
   }
 
   function backToParent(): boolean {
-    const parent = chatTrail.at(-1);
-    if (parent === undefined) return false;
+    const parent = parentChat;
+    if (parent === null) return false;
     expectTrailRef.current = parent;
     setChatTrail((t) => t.slice(0, -1));
     requestOpen(parent);

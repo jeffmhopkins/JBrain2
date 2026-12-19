@@ -871,13 +871,16 @@ describe("FullBrainSurface", () => {
     const settle = new Promise<void>((r) => {
       finish = r;
     });
-    // The helper's turn is stored only once it settles (backend `_persist_child`).
-    const getTranscript = vi.fn(
-      async (id: string): Promise<TranscriptTurn[]> =>
-        id === "k1"
-          ? [{ role: "assistant", content: "Stored: Bolt, 9.58, Berlin 2009.", tools: [] }]
-          : [],
-    );
+    // The helper's turn is stored only once it settles (backend `_persist_child`), and is
+    // written just after it reports done: the first reads after settling still find nothing.
+    let k1Reads = 0;
+    const getTranscript = vi.fn(async (id: string): Promise<TranscriptTurn[]> => {
+      if (id !== "k1") return [];
+      k1Reads += 1;
+      return k1Reads < 3
+        ? []
+        : [{ role: "assistant", content: "Stored: Bolt, 9.58, Berlin 2009.", tools: [] }];
+    });
     const d = deps({
       chat: answer,
       getTranscript,
@@ -899,9 +902,12 @@ describe("FullBrainSurface", () => {
     // Its loop owns the session while it works: nothing to send into.
     expect(screen.queryByText(/Stored:/)).not.toBeInTheDocument();
 
-    // Once it settles, its stored turn replaces the live view.
+    // Once it settles its summary holds until the stored turn is readable, then that shows.
     await act(async () => finish());
-    expect(await screen.findByText(/Stored: Bolt, 9\.58, Berlin 2009\./)).toBeInTheDocument();
+    expect(await screen.findByText("Bolt, 9.58.")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Stored: Bolt, 9\.58, Berlin 2009\./, undefined, { timeout: 4000 }),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "back" }));
     expect(await screen.findByText("Working my own part.")).toBeInTheDocument();
