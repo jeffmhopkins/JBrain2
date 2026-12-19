@@ -81,7 +81,12 @@ describe("following by the pixel", () => {
     const el = box(1000);
     const text = document.createElement("p");
     let stuck = true;
-    const f = new FootFollower(el, () => text, undefined, () => stuck);
+    const f = new FootFollower(
+      el,
+      () => text,
+      undefined,
+      () => stuck,
+    );
     f.request();
     step();
     step();
