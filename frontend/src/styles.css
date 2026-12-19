@@ -12023,6 +12023,16 @@ button.small {
   /* leads a still-thinking bubble (no answer yet): flush to the top, no rule */
   margin-top: 0;
 }
+/* leads a bubble of its own, most often the one after a turn's closing picture while the
+   next step runs: with no answer above it, the rule only drew a blank band over the chips.
+   The bubble's own border is the break, so it sits flush like the still-thinking line. */
+.fb-shell .bubble.ai > .fb-act-foot:first-child {
+  margin-top: 0;
+}
+.fb-shell .bubble.ai > .fb-act-foot:first-child:not(.has-ledger) .fb-activity {
+  border-top: none;
+  padding-top: calc(2px * var(--font-scale));
+}
 /* a settled turn whose only output was a plan says so in this quiet line */
 .fb-shell .fb-answer-pending {
   margin: 0;

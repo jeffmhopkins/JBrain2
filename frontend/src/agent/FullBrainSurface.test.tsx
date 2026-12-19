@@ -1190,6 +1190,36 @@ describe("FullBrainSurface", () => {
     expect(screen.getByRole("button", { name: /Worked/ })).toHaveTextContent("1 step");
   });
 
+  it("leads the bubble after a closing picture with the foot, so no rule sits over nothing", async () => {
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "text_delta", text: "Painting it now." };
+      yield { type: "tool_call", id: "g1", name: "generate_image", arguments: { prompt: "a fox" } };
+      yield { type: "tool_result", tool_call_id: "g1", ok: true, summary: "generated" };
+      yield {
+        type: "tool_view",
+        tool_call_id: "g1",
+        view: {
+          view: "generated_image",
+          surface: "inline",
+          data: { image_id: "img_1", kind: "generate", prompt: "a fox", width: 768, height: 768 },
+          refs: [],
+        },
+      };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const { container } = render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "make a fox" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    await screen.findByRole("button", { name: /Worked/ });
+
+    // The foot's bubble holds nothing above it: the strip is its first child, the shape the
+    // stylesheet keys on to drop the separator rule and its top margin.
+    const bubbles = [...container.querySelectorAll(".bubble.ai")];
+    expect(bubbles.at(-2)?.classList.contains("bubble-media")).toBe(true);
+    expect(bubbles.at(-1)?.firstElementChild?.classList.contains("fb-act-foot")).toBe(true);
+  });
+
   it("tracks a music render from the call until its card lands", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => {
