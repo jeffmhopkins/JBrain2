@@ -792,7 +792,10 @@ def test_only_the_engines_sent_video_set_a_video_sampling_rate() -> None:
     from jbrain.llm import slot_roles
 
     carriers = [m.id for m in local_catalog.CATALOG if "--video-fps" in m.extra_server_args]
-    assert carriers == [m.id for m in local_catalog.CATALOG if m.supports_video]
+    # Gufo takes a clip as frames JBrain cuts at that rate, and has no such flag.
+    assert carriers == [
+        m.id for m in local_catalog.CATALOG if m.supports_video and not m.video_as_frames
+    ]
     for model_id in carriers:
         model = local_catalog.get(model_id)
         assert model is not None
