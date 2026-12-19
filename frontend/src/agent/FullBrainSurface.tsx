@@ -21,6 +21,7 @@ import {
   useState,
 } from "react";
 import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/client";
+import { TakeControlButton } from "../coder/JervDesktopSheet";
 import { FadeIn } from "../components/FadeIn";
 import { FileIcon, ImageIcon } from "../components/icons";
 import { FootFollower, lineFill, lineHeight, useFootFollow, useStickToFoot } from "../footFollow";
@@ -1667,8 +1668,12 @@ function Bubble({
     else if (open && !open.media) open.nodes.push(node);
     else groups.push({ media: false, nodes: [node] });
   });
+  // A turn that used Jerv's browser carries the way onto it, so signing in to the page it
+  // opened is one tap from the answer (owner, 2026-12-19).
+  const usedDesktop = message.tools.some((t) => t.name === "desktop");
   const foot = (
     <>
+      {usedDesktop && <TakeControlButton />}
       {stagedAffordance}
       {interruptedSpawn && <InterruptedSubagentsNote />}
       {generalKnowledge && <GeneralKnowledgeNote />}
@@ -1682,6 +1687,7 @@ function Bubble({
   // lands the foot moves to the bubble after it, and remounts there, as it always did.)
   const last = groups.at(-1);
   const hasFoot =
+    usedDesktop ||
     stagedAffordance !== null ||
     interruptedSpawn ||
     generalKnowledge ||
