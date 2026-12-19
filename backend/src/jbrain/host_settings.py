@@ -248,6 +248,12 @@ def _sysctl(proc: Path, name: str, want: int, *, at_least: bool, impact: str) ->
     )
 
 
+def kernel_has_eviction_fixes(proc: Path = Path("/proc")) -> bool:
+    """Whether the running kernel carries the GPU queue-eviction fixes, the condition for
+    ComfyUI to share the GPU with Gufo. An unreadable or unparsable version reads as no."""
+    return _kernel(proc).ok
+
+
 def check_host_settings(
     proc: Path = Path("/proc"), sys_path: Path = Path("/sys")
 ) -> list[HostSetting]:
