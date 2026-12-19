@@ -2622,10 +2622,13 @@ the step that made it. Not a surface of its own and not a note-screen change: th
   height transition, off under `prefers-reduced-motion`.
 - **A reply with no words yet holds ghost lines** (owner 2026-12-17; animated 2026-12-19, pick
   C of `docs/mocks/thinking-placeholder/`): while a turn streams with only reasoning or tool
-  steps so far, the bubble holds three soft `--text-3` bars (92%, 76%, 48% wide, `.fb-ghost`,
-  an `<output>` named "Thinking…") with a lighter band sweeping across each in turn every
-  1.6 s, still under `prefers-reduced-motion`, above the strip where the answer will land, so
-  it never shows as an empty frame over "Thought for …". The first answer word replaces it in the same bubble, so
+  steps so far, the bubble holds three soft `--text-3` bars (92%, 76%, 48% of an 18em
+  `.fb-ghost` `<output>`, whose clipped text "Thinking…" is what a screen reader hears) with a
+  lighter band sweeping across each in turn every 1.6 s, still under `prefers-reduced-motion`,
+  above the strip where the answer will land, so it never shows as an empty frame over
+  "Thought for …". The bars stand about two lines taller than one answer line, a step the
+  owner's three-bar pick accepts; a reply usually passes three lines within a second. The
+  first answer word replaces it in the same bubble, so
   an open trace is not remounted shut; a settled turn with no words never shows it, and nor
   does a turn whose bubble already leads with a picture, card or plan. Above it the strip
   keeps its rule (no `bare` foot), so the line doesn't jump when a thinking phase ends.

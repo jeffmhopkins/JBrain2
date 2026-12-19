@@ -1756,9 +1756,12 @@ describe("FullBrainSurface", () => {
     fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "hm?" } });
     fireEvent.click(screen.getByRole("button", { name: "send" }));
 
-    const pending = await screen.findByRole("status", { name: "Thinking…" });
-    expect(pending).toHaveClass("fb-ghost");
-    const bubble = pending.closest(".bubble.ai");
+    // A live region announces its text, so the word must be in it, not only in a label.
+    const label = await screen.findByText("Thinking…", { selector: ".fb-ghost-label" });
+    const pending = label.closest("output.fb-ghost");
+    expect(pending).not.toBeNull();
+    expect(pending?.querySelectorAll(".fb-ghost-bar[aria-hidden='true']")).toHaveLength(3);
+    const bubble = pending?.closest(".bubble.ai");
     expect(bubble).not.toBeNull();
     // The strip under it keeps its rule: it no longer leads the bubble.
     expect(bubble?.querySelector(".fb-act-foot")).not.toBeNull();

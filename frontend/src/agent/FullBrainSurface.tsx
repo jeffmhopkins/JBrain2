@@ -1660,10 +1660,12 @@ function Bubble({
         ? [
             // Ghost lines where the answer will land, a slow sweep crossing them (owner's
             // pick C of `docs/mocks/thinking-placeholder/`): a static word read as stalled.
-            <output className="fb-ghost" key="pending" aria-label="Thinking…">
-              <span aria-hidden="true" />
-              <span aria-hidden="true" />
-              <span aria-hidden="true" />
+            // A live region announces its text, not an aria-label, so the word is in it, clipped.
+            <output className="fb-ghost" key="pending">
+              <span className="fb-ghost-bar" aria-hidden="true" />
+              <span className="fb-ghost-bar" aria-hidden="true" />
+              <span className="fb-ghost-bar" aria-hidden="true" />
+              <span className="fb-ghost-label">Thinking…</span>
             </output>,
           ]
         : wrotePlan
