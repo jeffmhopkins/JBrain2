@@ -400,13 +400,6 @@ def _reasoning_capable(provider: str, model: str) -> bool:
 # one needs the same set, for the same reason.
 RETIRED_TASKS: frozenset[str] = frozenset({"note.extract", "integrate.note"})
 
-# The most a slot-filling chat step may write: thinking, answer and tool-call arguments
-# together. Without it a step ran to the slot's room (~256k tokens), and a runaway tool
-# argument decoded 30k tokens over ~15 minutes before the owner stopped it (2026-12-15).
-# Twice the base budget, because the base cut a 4-page SVG comic off mid-thought; at ~35
-# tokens a second on the box that is about a quarter of an hour at the very worst.
-FILL_SLOT_MAX_TOKENS = 32_768
-
 
 def resolve_tasks(overrides: Mapping[str, str]) -> dict[str, tuple[str, str]]:
     """Merge overrides over TASK_DEFAULTS and split each "provider:model".
@@ -1394,9 +1387,8 @@ class LlmRouter:
         on a mismatch, or when no slot was placed).
 
         `fill_slot` lets a placed interactive call (or any call the owner is watching,
-        `owner_watching`) generate up to the room its role's cap leaves
-        beyond the prompt, at most `FILL_SLOT_MAX_TOKENS` and never below `max_tokens`; the pool
-        guard books only a rolling
+        `owner_watching`) generate up to the room its role's cap leaves beyond the prompt, never
+        below `max_tokens`; the pool guard books only a rolling
         `BOOKED_OUTPUT_TOKENS` of it, so the larger stop point does not crowd the pool. `watch`
         is filled with the prompt estimate and the guard's out-of-room check for that call."""
         pool = local_catalog.pool_of(model) if provider == local_catalog.LOCAL_PROVIDER else None
@@ -1411,17 +1403,21 @@ class LlmRouter:
         # The owner's chat alone may run to its slot's room: a background step has no one watching
         # to press Stop, and a fixed cap only cut a long think off with no answer. A plan step
         # the owner has open is watched too (`owner_watching`), though it runs in the scheduled
-        # slot: the base cap cut one off inside a 16k-token tool call (2026-12-17). Only through
-        # the guard, which tends a placed call's room as it grows: an unpinned call (Gufo's
-        # are all unpinned) has no tender, so it keeps the base stop point.
+        # slot: the base cap cut one off inside a 16k-token tool call (2026-12-17). On
+        # llama-server only through the guard, which tends a placed call's room as it grows: a
+        # busy request that outruns the pool fails every request in it. Gufo backs a session's
+        # K/V page by page and reclaims idle sessions itself, so it needs no tender; it had kept
+        # the base stop point, which cut a Research turn off mid-think (2026-12-19). No ceiling
+        # under the slot's room: a 32k one meant only for runaways cut real work off, and the loop
+        # watch (`llm/repetition.py`) and Stop are what end a runaway (owner, 2026-12-19).
+        pinned = local_catalog.pins_slots(model)
         if (
             fill_slot
             and (role is SlotRole.INTERACTIVE or owner_watching)
-            and self._pool_guard is not None
-            and local_catalog.pins_slots(model)
+            and (self._pool_guard is not None or not pinned)
         ):
-            max_tokens = max(max_tokens, min(pool.cap(role) - prompt_tokens, FILL_SLOT_MAX_TOKENS))
-        if self._pool_guard is None or not local_catalog.pins_slots(model):
+            max_tokens = max(max_tokens, pool.cap(role) - prompt_tokens)
+        if self._pool_guard is None or not pinned:
             # No guard (a process without one), or an engine whose sessions float (Gufo): the
             # role's cap still holds, but there is no slot to tend, erase or pin.
             admission = slot_roles.admit(
