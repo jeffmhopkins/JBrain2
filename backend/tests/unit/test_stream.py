@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from jbrain import stream as stream_mod
 from jbrain.media import ffmpeg_available
 from jbrain.stream import (
     MAX_FRAMES,
@@ -209,6 +210,25 @@ def test_select_media_keeps_the_audio_leg_of_a_split_pair() -> None:
     assert r.audio_url == "https://cdn/a.m4a" and r.audio_headers == {"User-Agent": "a"}
 
 
+def test_select_media_audio_leg_of_unknown_codec_takes_the_video_headers() -> None:
+    # An HLS audio rendition can come with no acodec, and a leg with no headers of its own.
+    info = {
+        "requested_formats": [
+            {"url": "https://cdn/v.m3u8", "acodec": "none", "http_headers": {"User-Agent": "v"}},
+            {"url": "https://cdn/a.m3u8", "vcodec": "none"},
+        ]
+    }
+    r = _select_media(info, fallback_url="x")
+    assert r.audio_url == "https://cdn/a.m3u8" and r.audio_headers == {"User-Agent": "v"}
+
+
+def test_signed_query_is_scrubbed_from_ffmpeg_errors() -> None:
+    line = "https://rr1.googlevideo.com/videoplayback?expire=1&sig=AB12: Server returned 403"
+    assert stream_mod._SIGNED_QUERY.sub("?…", line) == (
+        "https://rr1.googlevideo.com/videoplayback?…: Server returned 403"
+    )
+
+
 def test_select_media_no_audio_leg_when_media_carries_audio() -> None:
     combined = {"url": "https://cdn/av.mp4", "acodec": "mp4a.40.2"}
     assert _select_media(combined, fallback_url="x").audio_url == ""
@@ -221,8 +241,6 @@ def test_resolve_stream_asks_for_a_split_pair_and_guards_the_audio_host(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import yt_dlp
-
-    from jbrain import stream as stream_mod
 
     captured: dict = {}
 

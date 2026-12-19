@@ -33,6 +33,7 @@ the event loop and hands the frames/audio to the shared caption→fuse→reduce 
 from __future__ import annotations
 
 import io
+import re
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -110,12 +111,14 @@ _RW_TIMEOUT_US = 20_000_000  # per-read socket timeout ffmpeg honors on a stalle
 _URL_PROTOCOLS = "https,http,tls,tcp,crypto,hls,httpproxy"
 
 # Prefer a single combined (audio+video) format at or below the height cap — one URL
-# ffmpeg reads for both frames and audio (live HLS variants, the odd VOD that still has one).
-# YouTube VODs mostly offer no combined format any more, so the next choice is a separate
-# video and audio pair: with a video-only leg alone the audio pass found no stream to read and
-# every YouTube transcription came back empty. The non-strict `<=?` never fails the match;
-# the final `/best` is the last resort.
+# ffmpeg reads for both frames and audio (live HLS variants). YouTube VODs offer no combined
+# format, so next comes a video + audio pair: a video-only leg leaves the audio pass nothing.
+# The non-strict `<=?` never fails the match; the final `/best` is the last resort.
 _FORMAT = "best[height<=?{h}]/bestvideo[height<=?{h}]+bestaudio/bestvideo[height<=?{h}]/best"
+
+
+# ffmpeg prefixes a network error with its input URL, whose query is a signed media token.
+_SIGNED_QUERY = re.compile(r"\?[^\s:]*")
 
 
 class StreamError(RuntimeError):
@@ -468,8 +471,8 @@ def _select_media(info: Any, *, fallback_url: str) -> ResolvedStream:
             media_url = formats[0]["url"]
             # Prefer the selected format's own headers over the top-level ones.
             headers = formats[0].get("http_headers") or headers
-            audio = next((f for f in formats[1:] if _has_audio(f) and f.get("url")), None)
-            if audio is not None and not _has_audio(formats[0]):
+            audio = next((f for f in formats[1:] if f.get("url")), None)
+            if audio is not None and formats[0].get("acodec") == "none":
                 audio_url = str(audio["url"])
                 audio_headers = audio.get("http_headers") or headers
     if not media_url:
@@ -503,12 +506,6 @@ def _select_media(info: Any, *, fallback_url: str) -> ResolvedStream:
         upload_date=str(info.get("upload_date") or ""),
         description=str(info.get("description") or ""),
     )
-
-
-def _has_audio(fmt: Any) -> bool:
-    """Whether a yt-dlp format dict carries an audio stream. yt-dlp writes "none" for a
-    video-only leg and may omit the field when it does not know."""
-    return isinstance(fmt, dict) and fmt.get("acodec") not in (None, "none")
 
 
 def _looks_black(frames: list[SampledFrame]) -> bool:
@@ -838,7 +835,8 @@ async def _extract_audio(
         return b""
     if rc != 0:
         # The code alone (234, EINVAL) does not say the input had no audio stream; stderr does.
-        log.info("stream.audio_failed", rc=rc, stderr=stderr.decode("utf-8", "replace")[-500:])
+        tail = _SIGNED_QUERY.sub("?…", stderr.decode("utf-8", "replace"))[-500:]
+        log.info("stream.audio_failed", rc=rc, stderr=tail)
         return b""
     try:
         data = out.read_bytes()
