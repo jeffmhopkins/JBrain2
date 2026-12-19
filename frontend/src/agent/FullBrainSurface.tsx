@@ -330,6 +330,9 @@ export function AgentTranscript({
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run per transcript change; the effect reads the DOM.
   useLayoutEffect(() => {
     const el = chatRef.current;
+    // Sized here too, not only by the follow: a reader scrolled up stops the follow, and the
+    // runway of an answer that finished meanwhile would stay under the last turn.
+    if (el) liveAnswer(el);
     if (!el || !stickRef.current) return;
     // A chat just opened lands on its newest turn at once; a growing one is followed.
     const opened = followedSession.current !== fb.active?.id;
@@ -1901,9 +1904,12 @@ function ActivityLine({
   const bodyRef = useRef<HTMLDivElement | null>(null);
   useHeightGlide(bodyRef, open);
   // The view last shown stays laid out under a closed panel (clipped to nothing there), so
-  // closing glides shut over what was showing rather than an emptied box.
+  // closing glides shut over what was showing rather than an emptied box; inert while closed,
+  // so focus, a screen reader and find-in-page skip it as they did a hidden view.
   const lastView = useRef<FootSection>(open);
   if (open !== "none") lastView.current = open;
+  // React 18 has no `inert` prop: passed through as a plain attribute.
+  const closedView = open === "none" ? { inert: "" } : {};
   const viewClass = (v: FootSection) =>
     `fb-act-view${open === v ? " show" : open === "none" && lastView.current === v ? " was" : ""}`;
 
@@ -2141,7 +2147,7 @@ function ActivityLine({
         <div className={`fb-act-body${open !== "none" ? " open" : ""}`} ref={bodyRef}>
           <div className="fb-act-inner">
             {hasReasoning && (
-              <div className={viewClass("think")}>
+              <div className={viewClass("think")} {...closedView}>
                 <div
                   className="fb-thinking-trace"
                   ref={traceRef}
@@ -2166,7 +2172,7 @@ function ActivityLine({
               </div>
             )}
             {tools.length > 0 && (
-              <div className={viewClass("work")}>
+              <div className={viewClass("work")} {...closedView}>
                 <div className="fb-steps" ref={stepsRef}>
                   {stepItems.map((item) =>
                     item.kind === "step" ? (

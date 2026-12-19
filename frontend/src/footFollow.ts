@@ -84,8 +84,9 @@ export class FootFollower {
 
   private target(): number {
     const b = this.box;
-    const foot = Math.max(0, b.scrollHeight - b.clientHeight);
+    // Asked first: naming the live text may size its runway, which the foot must include.
     const text = this.live();
+    const foot = Math.max(0, b.scrollHeight - b.clientHeight);
     if (!text) return foot;
     return Math.min(foot, followTarget(foot, lineFill(text), lineHeight(text)));
   }

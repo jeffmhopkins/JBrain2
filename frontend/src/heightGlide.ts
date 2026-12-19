@@ -33,7 +33,13 @@ export function useHeightGlide(ref: RefObject<HTMLElement | null>, key: unknown)
     ro.observe(el);
     watched.current = { el, ro };
   });
-  useLayoutEffect(() => () => watched.current?.ro.disconnect(), []);
+  useLayoutEffect(
+    () => () => {
+      watched.current?.ro.disconnect();
+      watched.current = null;
+    },
+    [],
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` is the trigger; the DOM is read
   useLayoutEffect(() => {
     const el = ref.current;
