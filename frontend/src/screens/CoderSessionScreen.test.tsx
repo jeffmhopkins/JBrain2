@@ -170,6 +170,7 @@ beforeEach(() => {
   vi.stubGlobal("WebSocket", FakeWS);
   // The composer's context meter reads the compaction levels.
   vi.spyOn(api, "getSettings").mockResolvedValue({} as never);
+  vi.spyOn(api, "coderJervDesktop").mockResolvedValue({ sid: null, session: null });
 });
 
 afterEach(() => {
@@ -642,6 +643,51 @@ describe("CoderSessionScreen", () => {
     expect(stop.mock.invocationCallOrder[0]).toBeLessThan(
       start.mock.invocationCallOrder[0] as number,
     );
+  });
+
+  it("gives a desktop session to Jerv and takes it back, from the ⋯ menu", async () => {
+    const give = vi
+      .spyOn(api, "coderGiveJervDesktop")
+      .mockResolvedValueOnce({ sid: "s1", session: null })
+      .mockResolvedValueOnce({ sid: null, session: null });
+    render(
+      <CoderSessionScreen initial={row({ desktop: true })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Give this desktop to Jerv/ }));
+    await waitFor(() => expect(give).toHaveBeenCalledWith("s1"));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Take this desktop back/ }));
+    await waitFor(() => expect(give).toHaveBeenLastCalledWith(null));
+  });
+
+  it("offers Jerv no session without its desktop, and shows a refusal", async () => {
+    const { unmount } = render(
+      <CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await waitFor(() => expect(api.coderJervDesktop).toHaveBeenCalled());
+    expect(screen.queryByRole("menuitem", { name: /Jerv/ })).toBeNull();
+    unmount();
+    vi.spyOn(api, "coderGiveJervDesktop").mockRejectedValue(
+      new ApiError(409, "restart it with the desktop first"),
+    );
+    render(
+      <CoderSessionScreen initial={row({ desktop: true })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Give this desktop to Jerv/ }));
+    expect(await screen.findByText(/restart it with the desktop first/)).toBeInTheDocument();
+  });
+
+  it("hides the Jerv item when its state can't be read", async () => {
+    vi.spyOn(api, "coderJervDesktop").mockRejectedValue(new Error("down"));
+    render(
+      <CoderSessionScreen initial={row({ desktop: true })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    await waitFor(() => expect(api.coderJervDesktop).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.queryByRole("menuitem", { name: /Jerv/ })).toBeNull();
   });
 
   it("has a Desktop tab only while the session has the desktop", async () => {

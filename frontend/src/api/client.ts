@@ -9745,6 +9745,18 @@ export const api = {
     return body.ticket;
   },
 
+  /** The desktop session the owner gave Jerv as its browser (JERV_DESKTOP_PLAN), or nulls. */
+  async coderJervDesktop(): Promise<{ sid: string | null; session: CoderSession | null }> {
+    return (await request("/api/coder/jerv-desktop")).json();
+  },
+
+  /** Give Jerv this desktop session (null takes it back). 409 for one without its desktop. */
+  async coderGiveJervDesktop(
+    sid: string | null,
+  ): Promise<{ sid: string | null; session: CoderSession | null }> {
+    return (await request("/api/coder/jerv-desktop", jsonInit("PUT", { sid }))).json();
+  },
+
   async coderStop(sid: string): Promise<CoderSession> {
     return (
       await request(`/api/coder/sessions/${encodeURIComponent(sid)}/stop`, { method: "POST" })

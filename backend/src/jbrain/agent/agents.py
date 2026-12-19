@@ -310,6 +310,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # A look at the owner's PCs through JControl (agent/jcontroltools.py), on request
         # only like jstream: offered when the owner's words in the chat name JControl.
         "jcontrol",
+        # Jerv's own desktop browser (agent/desktoptools.py), on request only like jcontrol:
+        # offered when the owner's words in the chat say "desktop" or "browser".
+        "desktop",
     }
 )
 
