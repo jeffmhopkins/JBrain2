@@ -413,8 +413,11 @@ class ToolContext:
     # tool can word its text for a model that sees it or one that must ask analyze_image.
     can_see_images: bool = False
     # Whether a clip a tool returns (`ToolOutput.videos`) reaches this turn's model: a route
-    # that takes video natively. Without it `watch_video` sends the span as pictures.
+    # that takes video natively.
     can_see_video: bool = False
+    # A picture-only route whose model opted in to watching a span as pictures
+    # (`local_catalog.watches_stills`): `watch_video` sends it the clip's pictures.
+    can_watch_stills: bool = False
     # The charges of the clips `watch_video` returned this turn: each stays in view for the
     # turn's later steps, so their sum is bounded, not only each one.
     watched_video_tokens: list[int] = field(default_factory=list)
@@ -1018,8 +1021,8 @@ class AgentLoop:
 
     def see_tool_videos(self, on: bool, *, stills: bool = False) -> None:
         """Let a clip a tool returns ride its result to the model: only for a native-video
-        route. `stills` offers `watch_video` on a picture-only route too, which gets the span
-        as pictures (`LlmRouter.watches_video`)."""
+        route. `stills` offers `watch_video` on a picture-only route that watches a span as
+        pictures (`LlmRouter.watches_video` without `supports_video`)."""
         self._tool_videos = on
         self._watch_stills = stills
 
@@ -1273,6 +1276,7 @@ class AgentLoop:
             model_override=self._model_override,
             can_see_images=self._tool_images,
             can_see_video=self._tool_videos,
+            can_watch_stills=self._tool_images and self._watch_stills,
             owner_words=self._owner_words,
             depth=depth,
             agent_tools=allowed,
@@ -1575,6 +1579,7 @@ class AgentLoop:
             model_override=self._model_override,
             can_see_images=self._tool_images,
             can_see_video=self._tool_videos,
+            can_watch_stills=self._tool_images and self._watch_stills,
             owner_words=self._owner_words,
             here=here,
             here_as_of=here_as_of,
@@ -2228,6 +2233,7 @@ class AgentLoop:
             model_override=self._model_override,
             can_see_images=self._tool_images,
             can_see_video=self._tool_videos,
+            can_watch_stills=self._tool_images and self._watch_stills,
             owner_words=self._owner_words,
             here=here,
             here_as_of=here_as_of,

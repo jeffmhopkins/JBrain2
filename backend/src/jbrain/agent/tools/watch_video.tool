@@ -42,8 +42,9 @@ off (a bad cut, a jump, clipped text). Then watch just a few seconds around it a
 full size, or at a higher fps for fast motion, to see it clearly.
 
 Limits, per watch: low at 4 fps fits about 120 s, medium about 30 s, full about 7 s (about
-3.5 s at 8 fps); as pictures, about half of each. Each turn holds two watches' worth and
-each chat 8 watches an hour; a span that does not fit is refused with what does, never cut
-short. The result says how a frame
-of the clip maps to the video's time (at low and medium each frame is a grid of consecutive
-moments); go by that, not the clip's own timestamps. The clip is seen this turn only.
+3.5 s at 8 fps); as pictures, about half of each. For a longer video ask for a lower fps or
+watch it in parts. Each turn holds two watches' worth and each chat 8 watches an hour; a
+span that does not fit is refused with what does, never cut short. The result says how a
+frame maps to the video's time (at low and medium each frame is a grid of consecutive
+moments); go by that, not the clip's own timestamps. What you are shown is seen this turn
+only.

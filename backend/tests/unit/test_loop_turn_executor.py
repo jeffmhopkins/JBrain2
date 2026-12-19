@@ -130,7 +130,7 @@ async def test_a_turn_offers_watch_video_exactly_when_chat_would(
     )
     assert _FakeLoop.sees_video is video and _FakeLoop.sees_images is True
     # A picture-only model that watches a span as pictures is offered the tool too.
-    assert _FakeLoop.watches_stills is watches
+    assert _FakeLoop.watches_stills is (watches and not video)
 
 
 @pytest.mark.asyncio

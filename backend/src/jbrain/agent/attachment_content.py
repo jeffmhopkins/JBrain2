@@ -97,13 +97,14 @@ def _video_block(
     # A clip short enough for jerv to watch inline never reaches here (its anchor note says
     # so); this one is longer, or the chat model takes no video, so a separate call reads it.
     if watch:
-        # A model that takes video watches a longer clip itself, a span at a time.
+        # A model that watches video does so itself, a span at a time: a clip too long to ride
+        # the turn, or any clip where the engine takes none inline.
         return _Converted(
             images=[],
             text_blocks=[
-                f'[attached video "{info.filename}" — its id is {info.id}: it is too long to'
-                " show here whole, so watch it yourself with watch_video (source_attachment_id),"
-                " the whole of it at the defaults first, then any part closer]"
+                f'[attached video "{info.filename}" — its id is {info.id}: it is not shown here'
+                " whole, so watch it yourself with watch_video (source_attachment_id), the"
+                " whole of it at the defaults first, then any part closer]"
             ],
         )
     note = (
@@ -349,7 +350,7 @@ async def build_attachment_content(
     can't vouch for vision.
 
     `video_enabled` (analyze_video is in the registry) points a video's note at it, and
-    `watch_video` (the turn's model takes video and holds watch_video) at watching it instead;
+    `watch_video` (the turn's model watches video and holds watch_video) at watching it instead;
     `inline_video_ids` are videos the caller sends inline, whose note rides their anchor
     instead, so they get none here.
     """

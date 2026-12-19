@@ -1595,7 +1595,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     model_watches_video = can_see_images and await router.watches_video(
         "agent.turn", spec_override=model_override
     )
-    loop.see_tool_videos(model_sees_video, stills=model_watches_video)
+    loop.see_tool_videos(model_sees_video, stills=model_watches_video and not model_sees_video)
     # Record WHAT this turn was asked to do, now that the route is resolved — the run
     # row was opened before any of it was known. This is the provenance the vitals
     # detail surface reads to answer "which model is answering, set up how". Wrapped

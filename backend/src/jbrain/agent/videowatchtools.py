@@ -292,7 +292,7 @@ def build_video_watch_handlers(
         chat = _video_chat(ctx)
         if chat is None:
             return _NO_CHAT
-        if not (ctx.can_see_video or ctx.can_see_images):
+        if not (ctx.can_see_video or ctx.can_watch_stills):
             return (
                 "This model cannot watch video, so nothing was watched. For an attached video"
                 " use analyze_video; for a render, check_video's stills."
@@ -333,6 +333,8 @@ def build_video_watch_handlers(
                 return str(exc)
             seconds = end - start
             # Clips attached to or carried into this turn ride every step alongside the watches.
+            # Pictures riding it are not counted: the budget is a share of a window that an
+            # engine opting in to pictures (`watches_stills`) must have room beside.
             left = TURN_BUDGET_TOKENS - ctx.riding_video_tokens - sum(ctx.watched_video_tokens)
             budget = min(CALL_BUDGET_TOKENS, left)
             refusal = over_budget(seconds, fps, size, budget, stills=stills)

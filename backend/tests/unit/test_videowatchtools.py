@@ -99,6 +99,7 @@ class Rig:
             scopes=(),
             agent_session_id=str(chat) if chat else None,
             can_see_images=images,
+            can_watch_stills=images and not video,
             can_see_video=video,
             riding_video_tokens=riding,
         )
@@ -424,6 +425,26 @@ async def test_as_pictures_a_span_over_the_budget_is_refused_and_nothing_is_cut(
     out = await rig.call({"video_id": str(row.id)}, rig.ctx(video=False))
     assert "nothing was watched" in out and "low at 4 fps 63.7 s" in out
     assert rig.still_cuts == []
+
+
+async def test_as_pictures_a_turns_watches_share_one_budget() -> None:
+    rig = _rig(duration=60.0)
+    row = await _render(rig, duration_s=60.0)
+    ctx = rig.ctx(video=False)
+    for _ in range(2):
+        assert isinstance(await rig.call({"video_id": str(row.id)}, ctx), ToolOutput)
+    assert sum(ctx.watched_video_tokens) == 2 * CALL_BUDGET_TOKENS
+    out = await rig.call({"video_id": str(row.id), "end_s": 1, "size": "full"}, ctx)
+    assert "this turn's watching has 0 left" in out and len(rig.still_cuts) == 2
+
+
+async def test_a_seeing_model_that_did_not_opt_in_is_not_sent_pictures() -> None:
+    # Hidden tools are refused before dispatch; this is the handler's own guard.
+    rig = _rig()
+    row = await _render(rig)
+    ctx = ToolContext(session=OWNER, scopes=(), agent_session_id=str(CHAT), can_see_images=True)
+    out = await rig.call({"video_id": str(row.id)}, ctx)
+    assert "cannot watch video" in out and rig.still_cuts == []
 
 
 async def test_as_pictures_a_failed_or_empty_cut_is_a_sentence() -> None:
