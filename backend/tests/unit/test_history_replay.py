@@ -222,6 +222,19 @@ def test_a_deferred_turn_with_no_user_turn_carries_its_own_input() -> None:
     assert alone.messages[2:] == assistant.messages
 
 
+def test_a_plan_step_after_an_unanswered_owner_turn_keeps_both_inputs() -> None:
+    # An owner turn that failed before storing a reply, then a plan step: the step's blocks are
+    # its own, not the owner's message, and they come ahead of its rounds as it sent them.
+    user, step = _wired()
+    step = dataclasses.replace(step, continuation={"step": 1, "of": 2})
+    owner, replayed = hr.build([user, step], 0, exact=True)
+    assert owner.messages == (UserMessage(text="what numbers?"),) and owner.tail == ()
+    assert replayed.messages[:2] == (
+        UserMessage(text="[now: 21:04]"),
+        UserMessage(text="what numbers?"),
+    )
+
+
 def test_before_the_floor_an_exact_turn_is_compacted_like_any_other() -> None:
     turns = _wired()
     user, assistant = hr.build(turns, floor=3, exact=True)

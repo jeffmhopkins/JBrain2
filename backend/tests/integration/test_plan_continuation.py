@@ -37,6 +37,7 @@ from jbrain.api.agent import PLAN_NOT_IN_FORCE_BLOCK, PLAN_RECORD_MAX_CHARS, _pl
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.llm import UserMessage
 from jbrain.llm.errors import LlmToolArgumentsError
 from jbrain.models.plan import FOREGROUND_LIMITS, PlanRepo, chain_spent
 from jbrain.tasks.scheduler import _owner_principal_id
@@ -1072,3 +1073,144 @@ async def test_a_failed_step_keeps_the_work_it_did(maker: async_sessionmaker) ->
     assert kept["sid"] == sid and kept["run_id"] == "run-1"
     assert [t["name"] for t in kept["tools"]] == ["web_search"]  # type: ignore[index]
     assert kept["continuation"] == {"step": 1, "of": 2}
+
+
+class _InChat:
+    """`InChatSteps` faked: whether it applies, the prompt it builds and the record it makes."""
+
+    def __init__(self, *, applies: bool = True, prompt_ok: bool = True) -> None:
+        self._applies = applies
+        self._prompt_ok = prompt_ok
+        self.wired: list[list[str]] = []
+
+    async def applies(self, _ctx: object, _sid: str) -> bool:
+        return self._applies
+
+    async def prompt(self, _ctx: object, _sid: str, own: list) -> tuple[list, int, bool] | None:
+        if not self._prompt_ok:
+            return None
+        return [UserMessage(text="the chat so far"), *own], 1_048_576, False
+
+    async def wire(self, _acc: object, own: list, **_kw: object) -> dict:
+        self.wired.append([m.text for m in own])
+        return {"v": 1, "rounds": []}
+
+
+class _SeeingExecutor:
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def run_turn(self, **kwargs: object) -> _ContextExecuted:
+        self.calls.append(kwargs)
+        return _ContextExecuted()
+
+
+class _WireTranscript(_FakeTranscript):
+    def __init__(self) -> None:
+        super().__init__()
+        self.wires: list[object] = []
+
+    async def record_answer(self, ctx: object, *, session_id: str, **kwargs: object) -> None:
+        await super().record_answer(ctx, session_id=session_id, **kwargs)
+        self.wires.append(kwargs.get("wire"))
+
+
+async def _in_chat_run(
+    maker: async_sessionmaker, in_chat: _InChat
+) -> tuple[_SeeingExecutor, _WireTranscript, tuple[int, int]]:
+    owner = await _owner(maker)
+    sid, _ = await _chat(maker, owner, body=_OPEN, status="approved")
+    tasks = [{"id": "t1", "title": "Gather", "status": "todo", "subtasks": []}]
+    async with scoped_session(maker, owner) as s:
+        plan = await PlanRepo().create(s, sid, status="approved", title="T", tasks=tasks)
+        await PlanRepo().schedule_continuation(s, str(plan.plan_id), delay_s=0)
+    await AgentSessionRepo(maker).record_context(owner, sid, 9000, 8000)
+    executor = _SeeingExecutor()
+    transcript = _WireTranscript()
+    runner = PlanContinuationRunner(
+        maker=maker,
+        executor=executor,  # type: ignore[arg-type]
+        runlog=_FakeRunLog(),  # type: ignore[arg-type]
+        transcript=transcript,  # type: ignore[arg-type]
+        live_turns={},
+        owner_principal_id=lambda: _owner_principal_id(maker),
+        sessions=AgentSessionRepo(maker),
+        in_chat=in_chat,  # type: ignore[arg-type]
+    )
+    await runner.tick()
+    async with scoped_session(maker, owner) as s:
+        row = (
+            await s.execute(
+                text(
+                    "SELECT context_tokens, context_window FROM app.agent_sessions WHERE id = :id"
+                ),
+                {"id": sid},
+            )
+        ).one()
+    return executor, transcript, (row.context_tokens, row.context_window)
+
+
+async def test_on_gufo_a_step_runs_inside_its_chat_and_is_recorded(
+    maker: async_sessionmaker,
+) -> None:
+    """Where the engine caches by content, the step is sent the chat's own prompt with its blocks
+    after it, is recorded as sent, and its size is the chat's
+    headline: the owner's next message then extends it instead of reading the step's work."""
+    in_chat = _InChat()
+    executor, transcript, row = await _in_chat_run(maker, in_chat)
+    (call,) = executor.calls
+    conversation = call["conversation"]
+    assert conversation[0] == UserMessage(text="the chat so far")  # type: ignore[index]
+    assert conversation[-1].text.startswith("(System event — not owner input.")  # type: ignore[index]
+    assert "reveal" not in call  # an unattended step is never offered the on-request tools
+    assert transcript.wires == [{"v": 1, "rounds": []}]
+    assert in_chat.wired and in_chat.wired[0][0].startswith("(System note")
+    assert row == (1500, 5000)
+
+
+@pytest.mark.parametrize("in_chat", [_InChat(applies=False), _InChat(prompt_ok=False)])
+async def test_elsewhere_a_step_keeps_its_brief_and_goes_unrecorded(
+    maker: async_sessionmaker, in_chat: _InChat
+) -> None:
+    # A slot-pinning engine, an owner's picture in the chat, or an unreadable history: the step
+    # runs on its brief as before, which the chat never saw, so it is neither recorded nor the
+    # chat's headline.
+    executor, transcript, row = await _in_chat_run(maker, in_chat)
+    (call,) = executor.calls
+    assert call["conversation"][0] != UserMessage(text="the chat so far")  # type: ignore[index]
+    assert transcript.wires == [None]
+    assert row == (9000, 8000)
+
+
+async def test_a_step_runs_inside_only_a_chat_last_run_on_the_default_route(
+    maker: async_sessionmaker,
+) -> None:
+    """The PWA's per-chat model and effort pick reaches the server only with each turn, so the
+    last owner turn's run stamp says what the chat's prompt is cached on."""
+    from jbrain.agent.continuation import InChatSteps
+    from jbrain.agent.runlog import AgentRunLog
+
+    owner = await _owner(maker)
+    sid, _ = await _chat(maker, owner, body=_OPEN, status="approved")
+    steps = InChatSteps(
+        maker=maker,
+        router=None,  # type: ignore[arg-type]
+        sessions=None,  # type: ignore[arg-type]
+        transcript=None,  # type: ignore[arg-type]
+        blobs=None,  # type: ignore[arg-type]
+    )
+    gufo = ("local", "qwen4-35b-a3b-q8e-gufo", "medium")
+    assert await steps._chat_ran_on(owner, sid, *gufo)  # nothing stamped: nothing to miss
+    runlog = AgentRunLog(maker)
+    # A plan step's run, stamped JSON null, says nothing about the chat's pick.
+    await runlog.start(owner, session_id=sid, prompt_version="v", call_stamp=None)
+    stamped = {"provider": "local", "model": "qwen4-35b-a3b-q8e-gufo", "reasoning_effort": "high"}
+    await runlog.start(owner, session_id=sid, prompt_version="v", call_stamp=stamped)
+    assert not await steps._chat_ran_on(owner, sid, *gufo)
+    await runlog.start(
+        owner,
+        session_id=sid,
+        prompt_version="v",
+        call_stamp={**stamped, "reasoning_effort": "medium"},
+    )
+    assert await steps._chat_ran_on(owner, sid, *gufo)

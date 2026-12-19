@@ -638,9 +638,15 @@ def build(
         nxt = turns[index + 1] if index + 1 < len(turns) else None
         if turn.role == "user":
             text = _user_text(turn)
+            # A plan step after it is not its reply (a turn that failed before it stored one):
+            # the step carries its own input, and the owner's words keep theirs.
             own = (
                 _input(_wire(nxt))
-                if exact and nxt is not None and nxt.role == "assistant" and nxt.seq >= floor
+                if exact
+                and nxt is not None
+                and nxt.role == "assistant"
+                and nxt.continuation is None
+                and nxt.seq >= floor
                 else None
             )
             if own is None:
@@ -654,7 +660,9 @@ def build(
             else:
                 messages = _exact_messages(turn, wire, images or {})
                 own = _input(wire)
-                if own is not None and (index == 0 or turns[index - 1].role != "user"):
+                if own is not None and (
+                    index == 0 or turns[index - 1].role != "user" or turn.continuation is not None
+                ):
                     messages = (*_users(own[0]), *_users(own[1]), *messages)
             entries.append(Entry("assistant", turn.content, messages, provenance=_provenance(turn)))
     return entries
