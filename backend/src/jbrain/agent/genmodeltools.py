@@ -155,7 +155,11 @@ def report(render: ImageRenderService) -> str:
     parts.append("Music models (generate_music, make_loop; pick with the `model` argument):")
     for m in music:
         parts.append(f"{_line(m, render.installed(m.id))} model={_MUSIC_ARG.get(m.id, m.id)}.")
-    parts.append(f"Length {MUSIC_MIN_S:g} to {MUSIC_MAX_S:g} s; BPM, key and metre are arguments.")
+    parts.append(
+        f"Length {MUSIC_MIN_S:g} to {MUSIC_MAX_S:g} s; BPM, key and metre are arguments. YuE2 is"
+        " the exception: it chooses its own length up to 360 s, its score sets the metre, and"
+        " make_loop doesn't take it."
+    )
     parts.append("")
     parts.append(_RESEARCH)
     return "\n".join(parts)
@@ -166,6 +170,6 @@ def build_generation_model_handlers(render: ImageRenderService) -> dict[str, Too
     generation has neither the tools nor a report about them."""
 
     async def generation_models_tool(arguments: dict, ctx: ToolContext) -> str:
-        return ToolOutput(report(render), result_brief="FLUX.2 klein, ACE-Step 1.5")
+        return ToolOutput(report(render), result_brief="FLUX.2 klein, ACE-Step 1.5, YuE2")
 
     return {"generation_models": generation_models_tool}

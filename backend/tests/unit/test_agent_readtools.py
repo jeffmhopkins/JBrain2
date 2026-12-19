@@ -1589,10 +1589,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v2: up to 480 s (owner, 2026-12-14: "5 to 8 minutes").
         # v4: a song with no length is sized to its lyrics; one too short for them is refused.
+        # v6: YuE2 is offered (YUE2_MUSIC_PLAN Y1): `model: yue2` and how it differs.
         "generate_music.tool": (
             "generate_music",
-            5,
-            "96ab89dc816ef8df0355e9b17907052985fa7ca137a4baa8b0040549677f4251",
+            6,
+            "a329354c0c059e9b59c8c8b884605b078b3df1dea5a1d8b008bd8f412853c4f4",
         ),
         # v2: a caption on an attached photo goes through render_html by its id now.
         # v3: ...on a canvas page, since render_html folded into canvas (FIGURE_TOOL_PLAN F2).

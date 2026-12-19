@@ -1,6 +1,6 @@
 ---
 name: generate_music
-version: 5
+version: 6
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -35,7 +35,7 @@ params:
       description: "The lyrics' language as a code: en (default), es, fr, de, it, pt, ja, ko, zh, and most others ACE-Step knows."
     model:
       type: string
-      description: "standard (default, fast) or xl (bigger, richer and slower; only when the owner asks for it or for best quality)."
+      description: "standard (default, fast), xl (bigger, richer and slower; only when the owner asks for it or for best quality), or yue2 (YuE2: songs with the best singing, in English or Chinese, written from an editable score; only when the owner asks for YuE2 or for a song sung its best)."
     seed:
       type: integer
       description: Reuse a seed from an earlier track to keep its take while changing the prompt (optional; omitted = random).
@@ -50,6 +50,13 @@ Compose a track on the owner's own box with ACE-Step 1.5 (instrumental, or a son
 pass `lyrics`) and show it in the chat as a player card (play, seek, loop, download). It renders beside the language model at
 about twice real time once warm; the first one loads the model (~15-30 s more). The card
 offers Add to library: a chat track joins the Music library only when the owner adds it.
+
+**YuE2** (`model: yue2`) is a second engine for songs. It writes a score (melody, chords and
+words in ABC) and sings it, at about real time. It chooses its own length up to 360 s, so leave
+`seconds` out unless the owner set a maximum. It sings only English (`en`) or Chinese (`zh`),
+its score sets the metre (no `time_signature`), and `bpm` and `key` are hints. A YuE2 song can
+be changed afterwards with `edit_music` (style, words or score) and read with `track_score`.
+`make_loop` doesn't take it.
 
 **Good at:** video-game and film-style background music, ambient beds and drones, moods for a
 scene (calm, tension, combat, exploration), and most genres (orchestral, synthwave, lo-fi,

@@ -3,7 +3,10 @@ and music models with the settings the driver renders them at, so prompt researc
 
 from __future__ import annotations
 
+import dataclasses
 from typing import Any, cast
+
+import pytest
 
 from jbrain.agent.genmodeltools import NOTES, build_generation_model_handlers, report
 from jbrain.agent.loop import ToolContext
@@ -33,11 +36,25 @@ def test_a_launcher_only_model_is_never_named_to_jerv() -> None:
     assert "nsfw" not in text.lower()
 
 
-def test_a_probe_only_model_is_never_named_to_jerv() -> None:
-    """YuE2 renders only through the debug probe until the box has measured it."""
+def test_a_probe_only_model_is_never_named_to_jerv(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A model renders only through the debug probe until the box has measured it (YuE2 was,
+    before Y1)."""
+    monkeypatch.setattr(
+        catalog,
+        "CATALOG",
+        tuple(
+            dataclasses.replace(m, probe_only=True) if m.id == "yue2-3b" else m
+            for m in catalog.CATALOG
+        ),
+    )
+    assert catalog.probe_only_ids() == frozenset({"yue2-3b"})
     text = _report({m.id for m in catalog.CATALOG})
-    for model_id in catalog.probe_only_ids():
-        assert model_id not in text
+    assert "yue2-3b" not in text
+
+
+def test_yue2_is_named_to_jerv_once_offered() -> None:
+    text = _report({m.id for m in catalog.CATALOG})
+    assert "(id yue2-3b; installed)" in text and "model=yue2." in text
 
 
 def test_report_names_each_model_with_its_rendered_settings() -> None:
@@ -69,7 +86,7 @@ async def test_handler_returns_the_report() -> None:
     handler = build_generation_model_handlers(render)["generation_models"]
     out: Any = await handler({}, cast(ToolContext, None))
     assert out == report(render)
-    assert out.result_brief == "FLUX.2 klein, ACE-Step 1.5"
+    assert out.result_brief == "FLUX.2 klein, ACE-Step 1.5, YuE2"
 
 
 def test_music_arguments_match_the_tool() -> None:

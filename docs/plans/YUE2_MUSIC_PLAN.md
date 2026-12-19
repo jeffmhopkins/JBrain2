@@ -1,6 +1,6 @@
 # YuE2 on Gufo: a third, switchable music model beside ACE-Step
 
-> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** Y0✅ Y1✅ Y2✅ Y3✅ Y4◻️ Y5🟡 Y6🟡
+> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** Y0✅ Y1✅ Y2🟡 Y3🟡 Y4◻️ Y5🟡 Y6🟡
 
 **Built (Y0, done):** the catalog entry (`yue2-3b`, opt-in and probe-only, a
 `gufo` backend with no workflow, pinned revisions) and the weight sync's nested folders, revision
@@ -155,7 +155,7 @@ measured an 11.2 GiB peak on an RTX 4090 with full planning, and 14.1 GiB at the
 context. The catalog starts at `vram_gb=11`, `coload_gb=16` (adding the transient page-cache
 copy) and `coload_gb_per_min=0.5`, so a 6 min song asks about 19 GB. That is close to ACE
 standard's measured 14 GB plus 1 GB a minute, and far below the room ACE XL already gets beside
-the language model. (Y1 measured them: `vram_gb` 10, `coload_gb` 23, the per-minute term kept; see Y1's results.) Y1 replaces these figures with the debug probe's `peak_gb`, as
+the language model. Y1 has since replaced these figures with the debug probe's `peak_gb` (`vram_gb` 10, `coload_gb` 23, the per-minute term kept; see Y1's results), as
 `MUSIC_GEN_PLAN.md` did for ACE.
 
 **Two ROCm processes.** This is the real risk. On 2026-12-18 the first render beside the Gufo
@@ -404,9 +404,9 @@ Eight probes through `POST /image/music-probe/start`, plus two klein renders bet
   the first change. **`YUE2_BEAT_CHECKED` stays False** until the splice reads bar lines from
   the score's own bar sequence (each bar's length from the `M:` in force). That follow-up gates
   *Redo this part* and *make it longer*.
-- **Outcome.** `probe_only` is off: YuE2 is offered on the Music screen and to jerv.
+- **Outcome.** `probe_only` is off: YuE2 is offered on the Music screen and to jerv. Y2's and Y3's exits wait only on the owner rendering a song from the PWA and from chat.
 
-### Y2 — switchable everywhere ✅
+### Y2 — switchable everywhere 🟡
 
 `probe_only` comes off. The `finish` and `score_abc` migration with its RLS test, the tool's `model: yue2`, its description and refusals,
 `generation_models`, the Music API accepting it, and the Music screen's three-way
@@ -416,7 +416,7 @@ refused), and the screen's states (not installed, YuE2 chosen, a Reuse of a YuE2
 **Exit:** the owner renders a sung song with YuE2 from the Music screen and from chat, and the
 same song with ACE, from the PWA alone.
 
-### Y3 — the score ✅
+### Y3 — the score 🟡
 
 The score route; the song page that replaces Playback (`docs/mocks/music-reimagined/`, A with
 B's ask bar) with its Score tab (the notation, text and style of `docs/mocks/yue2-score/` A);
