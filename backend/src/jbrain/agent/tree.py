@@ -19,7 +19,10 @@ from dataclasses import dataclass
 # brief-laundering surface); multi-step work is a `plan`.
 MAX_DEPTH = 1
 MAX_CHILDREN_PER_PARENT = 6  # the largest fan a single spawn call may launch
-MAX_PARALLEL = 4  # the most children that run concurrently within a fan
+# The most children running at once across a whole root turn: three, so jerv's own stream makes
+# four (owner, 2026-12-19: "4 agents at a time including the coordinator jerv";
+# docs/plans/JERV_HELPERS_PLAN.md).
+MAX_PARALLEL = 3
 MAX_TOTAL_AGENTS_PER_TREE = 12  # every child across the whole root turn, all depths
 
 # Per-child RUNTIME bounds. The original tight caps (10 steps / 180s) were sized for a
@@ -88,7 +91,8 @@ class TreeState:
 
     **Concurrency note (the reserve is best-effort, the total is hard).** Loops charge
     after each model call and check exhaustion after charging, so a fan running up to
-    `max_parallel` children can have that many calls already in flight when the
+    `max_parallel` children (plus the root itself, when the helpers run beside it in a chat
+    turn) can have that many calls already in flight when the
     children's pool is crossed — `spent` overshoots `tree_budget - root_reserve` by at
     most that bounded batch, eroding (not breaching) the reserve. What is HARD: total
     tree spend is bounded (each loop stops at the first post-call check past its
