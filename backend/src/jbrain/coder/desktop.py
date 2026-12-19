@@ -39,6 +39,9 @@ CALL_DEADLINE_S: Final = 40.0
 ANSWER_CAP: Final = 4 * 1024 * 1024 + 4096
 # The desktop MCP server's own screenshot cap, before base64.
 MAX_PNG_BYTES: Final = 2 * 1024 * 1024
+# A tool's words are sandbox-written and reach Jerv's context: a refusal or a "Clicked at
+# 3,4" needs a line, not a flood.
+MAX_TEXT_CHARS: Final = 400
 TOOLS: Final = frozenset({"screenshot", "click", "drag", "scroll", "type", "key"})
 
 
@@ -70,7 +73,7 @@ def parse_result(body: bytes) -> DesktopResult:
         if not isinstance(part, dict):
             continue
         if part.get("type") == "text" and isinstance(part.get("text"), str):
-            texts.append(part["text"][:2000])
+            texts.append(part["text"][:MAX_TEXT_CHARS])
         elif part.get("type") == "image" and png is None:
             raw = part.get("data")
             if not isinstance(raw, str) or len(raw) > MAX_PNG_BYTES * 4 // 3 + 4:
@@ -79,7 +82,8 @@ def parse_result(body: bytes) -> DesktopResult:
                 png = base64.b64decode(raw, validate=True)
             except (binascii.Error, ValueError):
                 continue
-    return DesktopResult(" ".join(texts), data.get("isError") is True, png)
+    joined = " ".join(texts)[:MAX_TEXT_CHARS]
+    return DesktopResult(joined, data.get("isError") is True, png)
 
 
 async def call(

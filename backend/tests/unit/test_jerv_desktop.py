@@ -140,6 +140,12 @@ def test_parse_result_keeps_text_and_the_first_good_picture() -> None:
     assert result == cd.DesktopResult("a b", True, b"one")
 
 
+def test_parse_result_caps_the_sandboxs_words() -> None:
+    parts = [{"type": "text", "text": "x" * 1000} for _ in range(50)]
+    result = cd.parse_result(json.dumps({"content": parts, "isError": True}).encode())
+    assert len(result.text) == cd.MAX_TEXT_CHARS
+
+
 @pytest.mark.parametrize("body", [b"nope", b"[]", b'{"content": "x"}'])
 def test_parse_result_refuses_a_malformed_answer(body: bytes) -> None:
     with pytest.raises(cd.DesktopError):
@@ -389,6 +395,14 @@ async def test_every_action_explains_a_missing_desktop(d: Any, sid: str | None, 
 
 async def _const(value: Any) -> Any:
     return value
+
+
+async def test_only_an_owner_chat_resolves_the_desktop() -> None:
+    desktop = dt.JervDesktop(lambda: deps(), lambda c: _const(SID))
+    guest = SessionContext(principal_id=OWNER, principal_kind="device")
+    assert "Only the owner" in str(await desktop.resolve(guest))
+    nobody = SessionContext(principal_id=None, principal_kind="owner")
+    assert "Only the owner" in str(await desktop.resolve(nobody))
 
 
 async def test_named_reads_the_setting() -> None:

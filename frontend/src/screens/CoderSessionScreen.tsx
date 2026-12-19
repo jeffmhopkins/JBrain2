@@ -170,9 +170,6 @@ export function CoderSessionScreen({
     const desktop = startDesktop === row.desktop ? undefined : startDesktop;
     void act(() => api.coderStart(row.sid, { desktop }));
   };
-  // A running sandbox's limits are not changed live (C6b): the desktop rides a restart
-  // onto the same disk. Written out rather than one `act`, so a start refused after the
-  // stop (no vision, the memory budget) leaves the screen on the stopped row it now is.
   useEffect(() => {
     let live = true;
     api
@@ -197,6 +194,9 @@ export function CoderSessionScreen({
       setRefusal(detailOf(err));
     }
   };
+  // A running sandbox's limits are not changed live (C6b): the desktop rides a restart
+  // onto the same disk. Written out rather than one `act`, so a start refused after the
+  // stop (no vision, the memory budget) leaves the screen on the stopped row it now is.
   const restartSwitchingDesktop = async () => {
     setMenu(false);
     if (acting) return;
@@ -705,7 +705,7 @@ function SessionMenu({
             <small>
               {forJerv
                 ? "Jerv can't use its browser after this"
-                : "Jerv browses here when you ask, with no approvals"}
+                : "Jerv browses here with no approvals; code run here can use its logins"}
             </small>
           </button>
         )}
