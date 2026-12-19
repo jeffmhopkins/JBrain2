@@ -88,13 +88,13 @@ _Row = tuple[float, float | None, float | None, dict[str, float] | None, float |
 class VitalsRing:
     """The last `RING_SAMPLES` seconds of GPU load, oldest first.
 
-        A sample's `gpu` is None when the gauge could not be read, which the graph draws as
-        a GAP — never a zero, which would read as an idle box. Its `prefill` is the box-wide
-        prefill speed that second (`llm.prefill_meter`), None while nothing reads a prompt: kept
-        beside the load so the vitals graph's prefill line has a past at one-second detail, as
-        the load does, instead of one number per call. Its `decode` is each writing model's decode
-        speed that second, the mean over its streams, for the decode line the same way. Its `output`
-    is the box-wide decode speed, every writing slot summed, for the top bar."""
+    A sample's `gpu` is None when the gauge could not be read, which the graph draws as
+    a GAP — never a zero, which would read as an idle box. Its `prefill` is the box-wide
+    prefill speed that second (`llm.prefill_meter`), None while nothing reads a prompt: kept
+    beside the load so the vitals graph's prefill line has a past at one-second detail, as
+    the load does, instead of one number per call. Its `decode` is each writing model's decode
+    speed that second, the mean over its streams, for the decode line the same way. Its
+    `output` is the box-wide decode speed, every writing slot summed, for the top bar."""
 
     def __init__(self, size: int = RING_SAMPLES) -> None:
         self._samples: deque[_Row] = deque(maxlen=size)

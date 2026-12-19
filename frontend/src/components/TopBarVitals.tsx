@@ -6,8 +6,9 @@
 // tokens/sec is drawn over the same time axis. That rate is the WHOLE BOX's (owner,
 // 2026-12-19): every writing slot of every on-box model, summed by the box itself, so two
 // research helpers, a background job and the chat all count. Only where the box keeps no such
-// reading (an older box) or isn't writing (a cloud model's turn) does it fall back to this
-// browser's own measure off the chat stream (agent/tokenMeter.ts). The shape carries
+// reading (an older box) or isn't writing at all (a cloud model's turn on an idle box) does it
+// fall back to this browser's own measure off the chat stream (agent/tokenMeter.ts). The two
+// are never added: a local chat's stream is already inside the box's figure. The shape carries
 // "the box woke up" or "the stream stalled" a beat before the digits do. While the box is
 // reading a prompt (prefill, which streams nothing), a violet trace of the box's measured
 // prefill speed takes the same place, so the long silence before a first word has a shape too.
