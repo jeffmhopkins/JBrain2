@@ -1469,7 +1469,10 @@ class AgentLoop:
                 # an empty final). Route it through the SAME forced-final synthesis the cap
                 # paths use so the child lands on a real answer from what it gathered. Scoped
                 # to force_final_answer (sub-agents); the root's empty turn is handled upstream.
-                if force_final_answer and not turn.text.strip():
+                # A round cut on a loop has no answer either: its text is the loop.
+                if force_final_answer and (
+                    not turn.text.strip() or turn.stop_reason == "repetition"
+                ):
                     return await _forced_final(_round_stop(turn), step + 1)
                 return _result(turn.text, _round_stop(turn), step + 1)
             if self._tree_exhausted(tree, depth):
@@ -2499,7 +2502,11 @@ class AgentLoop:
                 # whole thinking trace before the answer. Never enters answer_parts.
                 events.append(ReasoningDelta(text=turn.reasoning))
             if turn.text:
-                if hide_tool_round_text and turn.stop_reason == "tool_use" and turn.tool_calls:
+                # A round cut on a loop is thinking, never the answer: the streamed twin moves it
+                # to the trace too (`ReasoningReclassify`).
+                if turn.stop_reason == "repetition" or (
+                    hide_tool_round_text and turn.stop_reason == "tool_use" and turn.tool_calls
+                ):
                     # A tool-call round's content on the local route is leaked analysis — replay
                     # it as thinking, never glue it in front of the real answer.
                     events.append(ReasoningDelta(text=turn.text))

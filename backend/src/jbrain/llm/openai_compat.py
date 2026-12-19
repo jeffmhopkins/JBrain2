@@ -345,7 +345,13 @@ class OpenAiCompatClient:
         # one-shot's thinking never reads as its answer.
         turn = await self._whole(payload, model)
         parsed = parse_json_payload(turn.text) if json_schema is not None else None
-        return LlmResult(text=turn.text, parsed=parsed, usage=turn.usage, reasoning=turn.reasoning)
+        return LlmResult(
+            text=turn.text,
+            parsed=parsed,
+            usage=turn.usage,
+            reasoning=turn.reasoning,
+            stop_reason=turn.stop_reason,
+        )
 
     def _apply_reasoning(self, payload: dict[str, Any], reasoning_effort: str | None) -> None:
         # Put the routed reasoning setting on the wire. The ROUTER gates eligibility

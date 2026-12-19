@@ -794,3 +794,45 @@ async def test_a_templated_tool_argument_is_not_taken_for_a_loop() -> None:
     final = parts[-1]
     assert isinstance(final, LlmTurn) and final.stop_reason == "tool_use"
     assert final.tool_calls == (call,)
+
+
+async def test_a_turn_cut_on_a_loop_does_not_calibrate_the_estimate() -> None:
+    """Its usage is the adapter's guess; learning from it would feed the estimate back into
+    itself (review of #2433)."""
+    looped = LlmTurn(text="x", tool_calls=(), stop_reason="repetition", usage=LlmUsage(5_000, 9))
+    router = _router(FakeLlmClient(turns=[looped]))
+    await router.converse("vision.ocr", system="s", messages=[UserMessage("u" * 20_000)])
+    assert FLASH not in prefill._ratio
+    parts = [
+        p
+        async for p in _router(_LoopingClient(), guard=_guard()).converse_stream(
+            "agent.turn", system="x" * 20_000, messages=[UserMessage("hi")]
+        )
+    ]
+    assert isinstance(parts[-1], LlmTurn) and parts[-1].stop_reason == "repetition"
+    assert FLASH not in prefill._ratio
+
+
+async def test_a_one_shot_cut_on_a_loop_is_asked_again_then_refused() -> None:
+    from jbrain.llm.errors import LlmBadResponseError
+    from jbrain.llm.types import LlmResult
+
+    class _Looping(FakeLlmClient):
+        def __init__(self, loops: int) -> None:
+            super().__init__()
+            self.loops = loops
+            self.asked: list[str] = []
+
+        async def complete(self, **kwargs: Any) -> Any:  # type: ignore[override]
+            self.asked.append(kwargs["user_text"])
+            if len(self.asked) <= self.loops:
+                return LlmResult("ok ok ok", None, LlmUsage(10, 10), stop_reason="repetition")
+            return LlmResult("the page", None, LlmUsage(10, 10))
+
+    once = _Looping(loops=1)
+    result = await _router(once).complete("vision.ocr", system="s", user_text="read it")
+    assert result.text == "the page"
+    # No JSON was asked for, so the re-ask is the same question, not the JSON nudge.
+    assert once.asked == ["read it", "read it"]
+    with pytest.raises(LlmBadResponseError, match="looped again"):
+        await _router(_Looping(loops=2)).complete("vision.ocr", system="s", user_text="read it")

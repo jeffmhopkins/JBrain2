@@ -1631,19 +1631,29 @@ class LlmRouter:
                     sampling=resolved_sampling,
                     **slot_kw,
                 )
-            # A video's frames are image tokens with no characters behind them.
-            self._calibrate(provider, model, chars, len(images) + len(videos), result.usage)
+            # A video's frames are image tokens with no characters behind them. A call cut on a
+            # loop carries guessed usage, which must not calibrate.
+            if result.stop_reason != "repetition":
+                self._calibrate(provider, model, chars, len(images) + len(videos), result.usage)
             # Recorded per provider call (the re-ask spends tokens too): the
             # ledger tracks what was billed, not what was usable.
             await self._record(task, provider, model, result.usage)
             _report(call, result.usage)
-            if json_schema is not None and result.parsed is None:
-                log.warning("llm.json_reask", task=task, provider=provider, model=model)
+            # A one-shot cut on a loop is asked once more like a bad JSON answer, and refused
+            # if it loops again: its text is the loop, and no caller should store that.
+            looped = result.stop_reason == "repetition"
+            if looped or (json_schema is not None and result.parsed is None):
+                log.warning(
+                    "llm.json_reask" if not looped else "llm.loop_reask",
+                    task=task,
+                    provider=provider,
+                    model=model,
+                )
                 with live_parts.listening(live.part):
                     result = await client.complete(
                         model=model,
                         system=system,
-                        user_text=user_text + JSON_NUDGE,
+                        user_text=user_text + (JSON_NUDGE if json_schema is not None else ""),
                         images=images,
                         json_schema=json_schema,
                         max_tokens=max_tokens,
@@ -1653,7 +1663,11 @@ class LlmRouter:
                     )
                 await self._record(task, provider, model, result.usage)
                 _report(call, result.usage)
-                if result.parsed is None:
+                if result.stop_reason == "repetition":
+                    raise LlmBadResponseError(
+                        f"{provider}: task {task!r} looped again after re-ask"
+                    )
+                if json_schema is not None and result.parsed is None:
                     raise LlmBadResponseError(
                         f"{provider}: invalid JSON for task {task!r} after re-ask"
                     )
@@ -1807,6 +1821,22 @@ class LlmRouter:
             _report(live.call, turn.usage)
         turn = dataclasses.replace(turn, model=model, replayed_tokens=replayed_tokens)
         elapsed = time.perf_counter() - start
+        if turn.stop_reason == "repetition":
+            # Cut on a loop by the adapter: its usage is a guess, which must not calibrate or
+            # move the prefix cache (the streamed twin's rule for a dropped stream).
+            self._note_prefix_used(
+                task,
+                provider,
+                model,
+                system,
+                tools,
+                reasoning_effort,
+                slot_role=slot_role,
+                chat_key=chat_key,
+                slot=slot,
+            )
+            await self._record(task, provider, model, turn.usage)
+            return turn
         # A clip's frames are image tokens with no characters behind them.
         self._calibrate(provider, model, chars, n_images + bool(video_tokens), turn.usage)
         self._note_agent_turn(
@@ -2140,8 +2170,9 @@ class LlmRouter:
                         chat_key=chat_key,
                         slot=slot,
                     )
-        if final is not None and dropped:
-            # A stream the router dropped (a loop, or a pool out of room), like an owner's Stop:
+        if final is not None and (dropped or final.stop_reason == "repetition"):
+            # A stream the router or the adapter dropped (a loop, or a pool out of room), like
+            # an owner's Stop:
             # the slot was grown, so the restored memo is retired, but its usage is an estimate
             # that must not move the prefix cache.
             self._note_prefix_used(

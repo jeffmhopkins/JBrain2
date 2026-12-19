@@ -3,6 +3,7 @@ MockTransport byte streams, the fake's scripted chunks, router usage recording,
 retry-before-first-byte, and the mid-stream hard-fail (no replay)."""
 
 import json
+from collections.abc import AsyncIterator
 
 import httpx
 import pytest
@@ -754,3 +755,25 @@ async def test_a_one_shot_caught_in_a_loop_is_stopped_too() -> None:
     for client in _loop_clients():
         result = await client.complete(model="m", system="s", user_text="hi")
         assert result.text.startswith(_LOOP) and len(result.text) < 200 * len(_LOOP)
+
+
+async def test_a_loop_closes_the_request_before_its_turn_is_handed_over() -> None:
+    from jbrain.llm import repetition
+
+    closed: list[bool] = []
+
+    async def looping() -> AsyncIterator[StreamPart]:
+        try:
+            while True:
+                yield TextChunk(text=_LOOP)
+        finally:
+            closed.append(True)
+
+    parts = repetition.watched(looping(), prompt_chars=0, provider="local", model="m")
+    async for part in parts:
+        if isinstance(part, LlmTurn):
+            # A consumer that stops here, never pulling again, must not leave it generating.
+            assert closed == [True] and part.stop_reason == "repetition"
+            break
+    else:
+        raise AssertionError("no turn")

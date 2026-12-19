@@ -175,7 +175,9 @@ class AnthropicClient:
         self._apply_sampling(payload, sampling)
         turn = await self._whole(payload, model)
         parsed = parse_json_payload(turn.text) if json_schema is not None else None
-        return LlmResult(text=turn.text, parsed=parsed, usage=turn.usage)
+        return LlmResult(
+            text=turn.text, parsed=parsed, usage=turn.usage, stop_reason=turn.stop_reason
+        )
 
     @staticmethod
     def _apply_sampling(payload: dict[str, Any], sampling: Sampling | None) -> None:
