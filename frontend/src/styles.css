@@ -10658,6 +10658,19 @@ button.small {
   gap: calc(10px * var(--font-scale));
   min-height: 0;
 }
+/* The live answer's line of runway, at the chat's end so the turn's foot strip and panel under
+   the answer stay in view as the chat follows it (FullBrainSurface.tsx `liveAnswer`). */
+.fb-shell .fb-chat::after {
+  content: "";
+  flex: none;
+  height: var(--fb-live-lh, 0);
+  margin-top: calc(-10px * var(--font-scale));
+}
+.fb-shell
+  .fb-chat
+  .md[data-stream-live]:not(:is(.fb-sa-sum, .fb-sa-trace, .fb-drp-report) *)::after {
+  display: none;
+}
 /* Pins a short thread to the bottom, the way `.stream-inner` pins a short stream —
    `margin-top: auto` on the first child rather than `justify-content: flex-end` on the
    scroller, which breaks scrolling back up. Without it the notes list hung its content
@@ -12030,10 +12043,10 @@ button.small {
     box-shadow: 0 0 0 0 rgba(164, 147, 201, 0);
   }
 }
+/* Opening, closing and swapping views glide in script (heightGlide.ts), one motion for all. */
 .fb-shell .fb-act-body {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 0.18s ease-out;
 }
 .fb-shell .fb-act-body.open {
   grid-template-rows: 1fr;
@@ -12048,6 +12061,15 @@ button.small {
 }
 .fb-shell .fb-act-view.show {
   display: block;
+  animation: fb-view-in 0.32s ease-out;
+}
+.fb-shell .fb-act-view.was {
+  display: block;
+}
+@keyframes fb-view-in {
+  from {
+    opacity: 0;
+  }
 }
 .fb-shell .fb-thinking-trace {
   margin: calc(2px * var(--font-scale)) 0 calc(6px * var(--font-scale));
@@ -13660,6 +13682,9 @@ button.small {
   margin: 0 calc(4px * var(--font-scale));
 }
 @media (prefers-reduced-motion: reduce) {
+  .fb-shell .fb-act-view.show {
+    animation: none;
+  }
   .fb-shell .fb-act-body,
   .fb-shell .fb-act-chip,
   .fb-shell .fb-step-detail,

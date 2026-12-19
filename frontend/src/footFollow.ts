@@ -48,7 +48,7 @@ export function lineFill(el: HTMLElement): number {
   return Math.max(0, Math.min(1, (last.right - left) / Math.max(1, width)));
 }
 
-function lineHeight(el: HTMLElement): number {
+export function lineHeight(el: HTMLElement): number {
   let host: HTMLElement = el;
   while (host.getBoundingClientRect().width === 0 && host.parentElement) host = host.parentElement;
   const s = getComputedStyle(host);
@@ -84,8 +84,9 @@ export class FootFollower {
 
   private target(): number {
     const b = this.box;
-    const foot = Math.max(0, b.scrollHeight - b.clientHeight);
+    // Asked first: naming the live text may size its runway, which the foot must include.
     const text = this.live();
+    const foot = Math.max(0, b.scrollHeight - b.clientHeight);
     if (!text) return foot;
     return Math.min(foot, followTarget(foot, lineFill(text), lineHeight(text)));
   }
