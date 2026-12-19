@@ -40,7 +40,6 @@ from jbrain.llm import local_catalog, model_sampling, prefill, slot_roles
 from jbrain.llm.engine_effort import EngineEfforts
 from jbrain.llm.errors import LlmBadResponseError, LlmError, LlmStreamTruncatedError
 from jbrain.llm.openai_compat import OpenAiCompatClient
-from jbrain.llm.repetition import RepetitionWatch
 from jbrain.llm.slot_map import SlotPlacer
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import (
@@ -382,13 +381,6 @@ def _reasoning_capable(provider: str, model: str) -> bool:
 # No TIER has ever been retired, which is why `resolve_tiers` carries no twin; retiring
 # one needs the same set, for the same reason.
 RETIRED_TASKS: frozenset[str] = frozenset({"note.extract", "integrate.note"})
-
-# The most a slot-filling chat step may write: thinking, answer and tool-call arguments
-# together. Without it a step ran to the slot's room (~256k tokens), and a runaway tool
-# argument decoded 30k tokens over ~15 minutes before the owner stopped it (2026-12-15).
-# Twice the base budget, because the base cut a 4-page SVG comic off mid-thought; at ~35
-# tokens a second on the box that is about a quarter of an hour at the very worst.
-FILL_SLOT_MAX_TOKENS = 32_768
 
 
 def box_default_model(settings: Settings) -> str:
@@ -1438,9 +1430,8 @@ class LlmRouter:
         on a mismatch, or when no slot was placed).
 
         `fill_slot` lets a placed interactive call (or any call the owner is watching,
-        `owner_watching`) generate up to the room its role's cap leaves
-        beyond the prompt, at most `FILL_SLOT_MAX_TOKENS` and never below `max_tokens`; the pool
-        guard books only a rolling
+        `owner_watching`) generate up to the room its role's cap leaves beyond the prompt, never
+        below `max_tokens`; the pool guard books only a rolling
         `BOOKED_OUTPUT_TOKENS` of it, so the larger stop point does not crowd the pool. `watch`
         is filled with the prompt estimate and the guard's out-of-room check for that call."""
         pool = local_catalog.pool_of(model) if provider == local_catalog.LOCAL_PROVIDER else None
@@ -1455,17 +1446,21 @@ class LlmRouter:
         # The owner's chat alone may run to its slot's room: a background step has no one watching
         # to press Stop, and a fixed cap only cut a long think off with no answer. A plan step
         # the owner has open is watched too (`owner_watching`), though it runs in the scheduled
-        # slot: the base cap cut one off inside a 16k-token tool call (2026-12-17). Only through
-        # the guard, which tends a placed call's room as it grows: an unpinned call (Gufo's
-        # are all unpinned) has no tender, so it keeps the base stop point.
+        # slot: the base cap cut one off inside a 16k-token tool call (2026-12-17). On
+        # llama-server only through the guard, which tends a placed call's room as it grows: a
+        # busy request that outruns the pool fails every request in it. Gufo backs a session's
+        # K/V page by page and reclaims idle sessions itself, so it needs no tender; it had kept
+        # the base stop point, which cut a Research turn off mid-think (2026-12-19). No ceiling
+        # under the slot's room: a 32k one meant only for runaways cut real work off, and the loop
+        # watch (`llm/repetition.py`) and Stop are what end a runaway (owner, 2026-12-19).
+        pinned = local_catalog.pins_slots(model)
         if (
             fill_slot
             and (role is SlotRole.INTERACTIVE or owner_watching)
-            and self._pool_guard is not None
-            and local_catalog.pins_slots(model)
+            and (self._pool_guard is not None or not pinned)
         ):
-            max_tokens = max(max_tokens, min(pool.cap(role) - prompt_tokens, FILL_SLOT_MAX_TOKENS))
-        if self._pool_guard is None or not local_catalog.pins_slots(model):
+            max_tokens = max(max_tokens, pool.cap(role) - prompt_tokens)
+        if self._pool_guard is None or not pinned:
             # No guard (a process without one), or an engine whose sessions float (Gufo): the
             # role's cap still holds, but there is no slot to tend, erase or pin.
             admission = slot_roles.admit(
@@ -1680,19 +1675,29 @@ class LlmRouter:
                     sampling=resolved_sampling,
                     **slot_kw,
                 )
-            # A video's frames are image tokens with no characters behind them.
-            self._calibrate(provider, model, chars, len(images) + len(videos), result.usage)
+            # A video's frames are image tokens with no characters behind them. A call cut on a
+            # loop carries guessed usage, which must not calibrate.
+            if result.stop_reason != "repetition":
+                self._calibrate(provider, model, chars, len(images) + len(videos), result.usage)
             # Recorded per provider call (the re-ask spends tokens too): the
             # ledger tracks what was billed, not what was usable.
             await self._record(task, provider, model, result.usage)
             _report(call, result.usage)
-            if json_schema is not None and result.parsed is None:
-                log.warning("llm.json_reask", task=task, provider=provider, model=model)
+            # A one-shot cut on a loop is asked once more like a bad JSON answer, and refused
+            # if it loops again: its text is the loop, and no caller should store that.
+            looped = result.stop_reason == "repetition"
+            if looped or (json_schema is not None and result.parsed is None):
+                log.warning(
+                    "llm.json_reask" if not looped else "llm.loop_reask",
+                    task=task,
+                    provider=provider,
+                    model=model,
+                )
                 with live_parts.listening(live.part):
                     result = await client.complete(
                         model=model,
                         system=system,
-                        user_text=user_text + JSON_NUDGE,
+                        user_text=user_text + (JSON_NUDGE if json_schema is not None else ""),
                         images=images,
                         json_schema=json_schema,
                         max_tokens=max_tokens,
@@ -1702,7 +1707,11 @@ class LlmRouter:
                     )
                 await self._record(task, provider, model, result.usage)
                 _report(call, result.usage)
-                if result.parsed is None:
+                if result.stop_reason == "repetition":
+                    raise LlmBadResponseError(
+                        f"{provider}: task {task!r} looped again after re-ask"
+                    )
+                if json_schema is not None and result.parsed is None:
                     raise LlmBadResponseError(
                         f"{provider}: invalid JSON for task {task!r} after re-ask"
                     )
@@ -1856,6 +1865,22 @@ class LlmRouter:
             _report(live.call, turn.usage)
         turn = dataclasses.replace(turn, model=model, replayed_tokens=replayed_tokens)
         elapsed = time.perf_counter() - start
+        if turn.stop_reason == "repetition":
+            # Cut on a loop by the adapter: its usage is a guess, which must not calibrate or
+            # move the prefix cache (the streamed twin's rule for a dropped stream).
+            self._note_prefix_used(
+                task,
+                provider,
+                model,
+                system,
+                tools,
+                reasoning_effort,
+                slot_role=slot_role,
+                chat_key=chat_key,
+                slot=slot,
+            )
+            await self._record(task, provider, model, turn.usage)
+            return turn
         # A clip's frames are image tokens with no characters behind them.
         self._calibrate(provider, model, chars, n_images + bool(video_tokens), turn.usage)
         self._note_agent_turn(
@@ -2011,8 +2036,9 @@ class LlmRouter:
             video_tokens=video_tokens,
             owner_on=await self._replay_on(provider, model),
         )
-        # A truncated stream is re-issued as one whole answer, which no watch reads for a loop
-        # (`converse` hands its parts only to the narrator), so it keeps the base budget.
+        # A truncated stream is re-issued as one whole answer. It is watched for a loop like
+        # every call, but it has no live reader and no out-of-room check, so it keeps the base
+        # budget.
         base_max_tokens = max_tokens
         pin = _PinWatch()
         dropped = False
@@ -2050,10 +2076,10 @@ class LlmRouter:
             answered = False
             reasoned = 0  # chars of reasoning already streamed, so a recovery can't repeat it
             argued = 0  # of which tool-call arguments, which a dropped turn's usage still counts
-            # Only a stream let run past the base budget is watched: below it the cap stops a
-            # loop soon enough, and the watch costs a string compare per thousand characters.
-            watch = RepetitionWatch() if max_tokens > base_max_tokens else None
-            args_watch = RepetitionWatch(near=False) if watch is not None else None
+            # The loop watch is the adapter's (`repetition.watched`), on every call. What stays
+            # here is what only the router knows: a caller's `stop_args`, and whether the pool
+            # still has room for a stream let run past the base budget.
+            filled = max_tokens > base_max_tokens
             said: list[str] = []
             thought: list[str] = []
             try:
@@ -2073,6 +2099,14 @@ class LlmRouter:
                         part = dataclasses.replace(  # noqa: PLW2901 - the stamped turn IS the part
                             part, model=model, replayed_tokens=replayed_tokens
                         )
+                        if part.stop_reason == "repetition" and pin.prompt_tokens:
+                            # The adapter dropped it on a loop and could only guess the prompt.
+                            part = dataclasses.replace(  # noqa: PLW2901
+                                part,
+                                usage=dataclasses.replace(
+                                    part.usage, input_tokens=pin.prompt_tokens
+                                ),
+                            )
                         final = part
                         _report(call, part.usage)
                     elif isinstance(part, TextChunk):
@@ -2092,16 +2126,7 @@ class LlmRouter:
                         and isinstance(part, ToolCallChunk)
                         and stop_args(part)
                     )
-                    caller_stop = looping
-                    if watch is None and not looping:
-                        continue
-                    if watch is not None and not looping:
-                        looping = (
-                            args_watch.feed(part.text)
-                            if isinstance(part, ToolCallChunk) and args_watch is not None
-                            else watch.feed(part.text)
-                        )
-                    if looping or (watch is not None and pin.out_of_room()):
+                    if looping or (filled and pin.out_of_room()):
                         # Closing the stream drops the request, which frees the slot at once.
                         # A failed close must not turn a planned stop into an error.
                         with contextlib.suppress(Exception):
@@ -2113,7 +2138,7 @@ class LlmRouter:
                             task=task,
                             model=model,
                             stop=stop,
-                            by="caller" if caller_stop else "router",
+                            by="caller" if looping else "router",
                         )
                         text, reasoning = "".join(said), "".join(thought)
                         final = LlmTurn(
@@ -2189,8 +2214,9 @@ class LlmRouter:
                         chat_key=chat_key,
                         slot=slot,
                     )
-        if final is not None and dropped:
-            # A stream the router dropped (a loop, or a pool out of room), like an owner's Stop:
+        if final is not None and (dropped or final.stop_reason == "repetition"):
+            # A stream the router or the adapter dropped (a loop, or a pool out of room), like
+            # an owner's Stop:
             # the slot was grown, so the restored memo is retired, but its usage is an estimate
             # that must not move the prefix cache.
             self._note_prefix_used(

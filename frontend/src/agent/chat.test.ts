@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseChatStream } from "./chat";
+import { StreamStalledError, parseChatStream } from "./chat";
 import type { ChatEvent } from "./types";
 
 /** A ReadableStream that emits the given byte chunks — lets a test split SSE
@@ -117,5 +117,63 @@ describe("parseChatStream teardown", () => {
     }
 
     expect(seen).toEqual(["text"]);
+  });
+});
+
+describe("parseChatStream idle watchdog", () => {
+  // A socket that died without closing: bytes stop and the read never settles. Without the
+  // watchdog the turn froze on screen until a reload reattached it (owner, 2026-12-19).
+  function silentAfter(chunks: string[], keepaliveEveryMs?: number) {
+    let cancelled = false;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+        if (keepaliveEveryMs !== undefined) {
+          let n = 0;
+          timer = setInterval(() => {
+            n += 1;
+            controller.enqueue(encoder.encode(": keepalive\n\n"));
+            if (n === 6) {
+              clearInterval(timer);
+              controller.enqueue(encoder.encode('data: {"type":"done"}\n\n'));
+              controller.close();
+            }
+          }, keepaliveEveryMs);
+        }
+      },
+      cancel() {
+        cancelled = true;
+        clearInterval(timer);
+      },
+    });
+    return { stream, cancelled: () => cancelled };
+  }
+
+  it("gives a silent stream up as stalled and closes it, after the events it had", async () => {
+    const { stream, cancelled } = silentAfter(['data: {"type":"text_delta","text":"hi"}\n\n']);
+    const seen: string[] = [];
+    await expect(
+      (async () => {
+        for await (const event of parseChatStream(stream, { idleMs: 40 })) seen.push(event.type);
+      })(),
+    ).rejects.toBeInstanceOf(StreamStalledError);
+    expect(seen).toEqual(["text_delta"]);
+    expect(cancelled()).toBe(true);
+  });
+
+  it("counts a keepalive as life, so a quiet but healthy turn runs on", async () => {
+    const { stream } = silentAfter([], 15);
+    const seen: string[] = [];
+    for await (const event of parseChatStream(stream, { idleMs: 60 })) seen.push(event.type);
+    expect(seen).toEqual(["done"]);
+  });
+
+  it("waits as long as it takes without an idle limit", async () => {
+    const { stream } = silentAfter([], 30);
+    const seen: string[] = [];
+    for await (const event of parseChatStream(stream)) seen.push(event.type);
+    expect(seen).toEqual(["done"]);
   });
 });

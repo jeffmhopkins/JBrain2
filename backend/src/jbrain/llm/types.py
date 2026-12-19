@@ -132,6 +132,9 @@ class LlmResult:
     parsed: Any | None
     usage: LlmUsage
     reasoning: str = ""
+    # Only "repetition" is acted on (the router re-asks, then refuses): a one-shot cut on a
+    # loop must not hand its looped text to a caller that would store it.
+    stop_reason: "StopReason" = "end_turn"
 
 
 class UsageRecorder(Protocol):

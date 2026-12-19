@@ -6,15 +6,32 @@
 
 import type { ChatEvent } from "./types";
 
+/** A turn's stream that went silent past `idleMs`: not even the server's keepalive arrived,
+ *  so the socket is dead without having said so. */
+export class StreamStalledError extends Error {
+  constructor(idleMs: number) {
+    super(`stream silent for ${idleMs} ms`);
+    this.name = "StreamStalledError";
+  }
+}
+
+// How long a live turn's stream may go without a byte before it is given up as dead. The
+// server writes a keepalive after 10 s of quiet (agent/live_turn.py), so three missed in a row
+// is a connection that died without closing: a phone's half-open socket over the tunnel, which
+// froze the chat mid-canvas until a reload reattached it (owner, 2026-12-19). Throwing hands the
+// turn to the caller's reconnect, which resumes it from the last frame folded.
+export const LIVE_TURN_IDLE_MS = 35_000;
+
 export async function* parseChatStream(
   body: ReadableStream<Uint8Array>,
+  { idleMs }: { idleMs?: number } = {},
 ): AsyncGenerator<ChatEvent> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await readWithin(reader, idleMs);
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       let boundary = buffer.indexOf("\n\n");
@@ -43,6 +60,22 @@ export async function* parseChatStream(
       // already closed or errored — nothing left to release
     }
     reader.releaseLock();
+  }
+}
+
+async function readWithin(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  idleMs: number | undefined,
+): Promise<ReadableStreamReadResult<Uint8Array>> {
+  if (idleMs === undefined) return reader.read();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stalled = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new StreamStalledError(idleMs)), idleMs);
+  });
+  try {
+    return await Promise.race([reader.read(), stalled]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

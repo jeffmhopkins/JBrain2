@@ -3262,3 +3262,29 @@ async def test_a_loop_with_no_room_to_retry_ends_the_turn(guardrails: Guardrails
     ]
     assert DoneEvent(stop_reason="repetition") in events
     assert len(fake.stream_calls) == 1
+
+
+async def test_a_sub_agent_round_cut_on_a_loop_lands_on_the_forced_final() -> None:
+    # Every call is watched now (#2433), so a whole-answer child round can end on a loop; its
+    # text is the loop, never the child's answer.
+    turns = [
+        LlmTurn("wait wait wait", (), "repetition", LlmUsage(1, 1)),
+        LlmTurn("synthesized", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = router_with(turns)
+    result = await AgentLoop(router, registry_with()).run(
+        session=OWNER,
+        scopes=("general",),
+        conversation=[UserMessage(text="q")],
+        force_final_answer=True,
+    )
+    assert result.text == "synthesized"
+
+
+async def test_a_buffered_round_cut_on_a_loop_is_thinking_not_the_answer() -> None:
+    router, _ = stream_router_with(
+        [LlmTurn("wait wait wait", (), "repetition", LlmUsage(1, 1))],
+    )
+    events = await collect_buffered(AgentLoop(router, registry_with()))
+    assert not any(isinstance(e, TextDelta) for e in events)
+    assert any(isinstance(e, ReasoningDelta) and e.text == "wait wait wait" for e in events)
