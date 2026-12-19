@@ -111,6 +111,7 @@ _IMAGE_ORIGIN = {
     "compare": "Side-by-side",
     "jstream": "From JStream",
     "jcontrol": "From JControl",
+    "desktop": "From Jerv's desktop",
 }
 
 

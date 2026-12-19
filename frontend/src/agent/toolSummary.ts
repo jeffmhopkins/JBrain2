@@ -105,6 +105,7 @@ const STEP_LABELS: Record<string, string> = {
   browse: "Browsed a site",
   jstream: "Worked in JStream",
   jcontrol: "Used a PC",
+  desktop: "Used its browser",
   news: "Checked the news",
   news_search: "Searched the news",
   news_feed: "Read a news feed",
@@ -447,6 +448,8 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   browse: ["goal"],
   jstream: ["tool", "action"],
   jcontrol: ["tool", "action", "keys"],
+  // Jerv's own browser: the page it opened, else what it did.
+  desktop: ["url", "do", "keys"],
   news: ["query", "category"],
   news_search: ["query"],
   news_feed: ["category"],

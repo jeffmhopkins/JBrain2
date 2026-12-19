@@ -42,6 +42,8 @@ PROVENANCE_COMPARE = "compare"
 PROVENANCE_JSTREAM = "jstream"
 # A screenshot of one of the owner's PCs, taken through JControl (docs/runbooks/JCONTROL.md).
 PROVENANCE_JCONTROL = "jcontrol"
+# A screenshot of Jerv's own desktop browser (agent/desktoptools.py).
+PROVENANCE_DESKTOP = "desktop"
 
 # Room for a thinking vision model's locate pass. At the adapter default (4096) Qwen4 asked
 # for boxes around ~20 ornaments on a tree spent the whole budget thinking (11k chars of

@@ -97,6 +97,8 @@ export function CoderSessionScreen({
   const [netOpen, setNetOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  // Whether this is the desktop the owner gave Jerv as its browser (null until read).
+  const [forJerv, setForJerv] = useState<boolean | null>(null);
   // The desktop a Start again asks for: one value for the chat's and the terminal's copy
   // of the stopped panel, back to the row's own whenever the row changes it.
   const [startDesktop, setStartDesktop] = useState(initial.desktop);
@@ -174,6 +176,30 @@ export function CoderSessionScreen({
     // Sent only when changed: left out, the session keeps what it had.
     const desktop = startDesktop === row.desktop ? undefined : startDesktop;
     void act(() => api.coderStart(row.sid, { desktop }));
+  };
+  useEffect(() => {
+    let live = true;
+    api
+      .coderJervDesktop()
+      .then((state) => {
+        if (live) setForJerv(state.sid === initial.sid);
+      })
+      .catch(() => {
+        if (live) setForJerv(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [initial.sid]);
+  const toggleJerv = async () => {
+    setMenu(false);
+    setRefusal(null);
+    try {
+      const state = await api.coderGiveJervDesktop(forJerv ? null : row.sid);
+      setForJerv(state.sid === row.sid);
+    } catch (err) {
+      setRefusal(detailOf(err));
+    }
   };
   // A running sandbox's limits are not changed live (C6b): the desktop rides a restart
   // onto the same disk. Written out rather than one `act`, so a start refused after the
@@ -295,6 +321,8 @@ export function CoderSessionScreen({
             canRestart={row.state === "running"}
             acting={acting}
             onRestart={() => void restartSwitchingDesktop()}
+            forJerv={row.desktop ? forJerv : null}
+            onJerv={() => void toggleJerv()}
             onDelete={() => {
               setMenu(false);
               setConfirmDelete(true);
@@ -587,6 +615,8 @@ function SessionMenu({
   canRestart,
   acting,
   onRestart,
+  forJerv,
+  onJerv,
   onDelete,
   onDismiss,
 }: {
@@ -596,6 +626,9 @@ function SessionMenu({
   canRestart: boolean;
   acting: boolean;
   onRestart: () => void;
+  // Null hides the item: a session without its desktop, or the state not read.
+  forJerv: boolean | null;
+  onJerv: () => void;
   onDelete: () => void;
   onDismiss: () => void;
 }): ReactNode {
@@ -624,6 +657,18 @@ function SessionMenu({
           <button type="button" role="menuitem" disabled={acting} onClick={onRestart}>
             <span>{desktop ? "Restart without the desktop" : "Restart with the desktop"}</span>
             <small>A fresh sandbox on the same disk; a running turn ends</small>
+          </button>
+        )}
+        {forJerv !== null && (
+          <button type="button" role="menuitem" onClick={onJerv}>
+            <span>
+              {forJerv ? "Take this desktop back from Jerv" : "Give this desktop to Jerv"}
+            </span>
+            <small>
+              {forJerv
+                ? "Jerv can't use its browser after this"
+                : "Jerv browses here with no approvals; code run here can use its logins"}
+            </small>
           </button>
         )}
         <hr />

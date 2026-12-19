@@ -74,6 +74,7 @@ const IMAGE_ORIGIN: Record<string, string> = {
   compare: "Side-by-side",
   jstream: "From JStream",
   jcontrol: "From JControl",
+  desktop: "From Jerv's desktop",
 };
 
 // The tile's tag for a still that is more than a picture: a page laid out over one (a

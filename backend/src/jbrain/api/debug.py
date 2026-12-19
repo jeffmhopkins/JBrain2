@@ -69,6 +69,7 @@ from jbrain.api.llm_settings import LlmSettingsOut, LlmSettingsPut, LoadedModels
 from jbrain.api.ops import gpu_sharing
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.service import PrincipalInfo
+from jbrain.coder import desktop as coder_desktop
 from jbrain.coder import registry as coder_registry
 from jbrain.coder import runner as coder_runner
 from jbrain.coder import sessions as coder_sessions
@@ -313,8 +314,10 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # Coder sessions (`POST /coder/sessions`, `POST /coder/sessions/{sid}/start`,
             # `POST /coder/sessions/{sid}/stop`, `DELETE /coder/sessions/{sid}`, each a
             # job, and `PATCH /coder/sessions/{sid}`,
-            # the network mode): a sandbox's lifecycle, signed off on the box before the PWA
-            # has screens for it. `coder.read` is the read-only `GET /coder/sandboxes`.
+            # the network mode, and `PUT /coder/jerv-desktop`, the session Jerv may use as its
+            # browser): a sandbox's lifecycle, signed off on the box before the PWA
+            # has screens for it. `coder.read` is the read-only `GET /coder/sandboxes` and
+            # `GET /coder/jerv-desktop`.
             # Listed for the same reason as the rest.
             "coder.read",
             "coder.write",
@@ -4046,6 +4049,33 @@ async def coder_session_network(
         raise HTTPException(status_code=exc.status, detail=exc.detail) from None
     out = _session_job_out("network", row)
     return CoderSessionNetworkOut(**out.model_dump(), tunnels_cut=cut)
+
+
+class JervDesktopIn(BaseModel):
+    sid: str | None = Field(default=None, max_length=64)
+
+
+@router.get("/coder/jerv-desktop")
+async def coder_jerv_desktop(request: Request, _p: DebugDep) -> dict[str, Any]:
+    """**Which Coder desktop session Jerv may use** (`coder.read`;
+    docs/plans/JERV_DESKTOP_PLAN.md): `{sid, session}`, nulls when none is named."""
+    ctx = coder_sessions.owner_ctx(await _coder_owner(request))
+    return await coder_desktop.jerv_state(_coder_deps(request), _store(request), ctx)
+
+
+@router.put("/coder/jerv-desktop")
+async def coder_give_jerv_desktop(
+    body: JervDesktopIn, request: Request, _p: DebugDep
+) -> dict[str, Any]:
+    """**Give Jerv a Coder desktop session, or take it back** (`coder.write`): `{"sid": ...}`
+    or `{"sid": null}`. 404 for no such session, 409 for one without its desktop. Naming it
+    is the owner's whole allowance: Jerv's `desktop` tool then runs with no approval card."""
+    request.state.debug_detail = f"jerv desktop {body.sid or 'none'}"
+    ctx = coder_sessions.owner_ctx(await _coder_owner(request))
+    try:
+        return await coder_desktop.give_jerv(_coder_deps(request), _store(request), ctx, body.sid)
+    except coder_sessions.CoderRefused as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
 
 
 @router.post("/coder/sessions/{sid}/start", status_code=202)

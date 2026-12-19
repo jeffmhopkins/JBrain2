@@ -171,6 +171,9 @@ OPTIONAL_JSTREAM_TOOL = frozenset({"jstream"})
 # jerv's look at the owner's PCs through JControl, wired in main.py when the jcontrol
 # sidecar is configured; dropped otherwise, like jstream.
 OPTIONAL_JCONTROL_TOOL = frozenset({"jcontrol"})
+# jerv's own desktop browser (docs/plans/JERV_DESKTOP_PLAN.md), wired in main.py; a registry
+# built without it (tests, the worker) drops the sidecar.
+OPTIONAL_DESKTOP_TOOL = frozenset({"desktop"})
 # The one figure tool (FIGURE_TOOL_PLAN.md), which absorbed `render_html` and
 # `show_canvas`: optional because its handler is only wired when the image/attachment
 # stores exist. It is offered alike to every model; what a model may do with it is gated
@@ -1234,6 +1237,7 @@ def build_registry(
     browse_handlers: dict[str, ToolHandler] | None = None,
     jstream_handlers: dict[str, ToolHandler] | None = None,
     jcontrol_handlers: dict[str, ToolHandler] | None = None,
+    desktop_handlers: dict[str, ToolHandler] | None = None,
     canvas_handlers: dict[str, ToolHandler] | None = None,
     crop_handlers: dict[str, ToolHandler] | None = None,
     panel_handlers: dict[str, ToolHandler] | None = None,
@@ -1340,6 +1344,9 @@ def build_registry(
             **(jstream_handlers or {}),
             # jerv's `jcontrol` (`web`-gated, on request only): a look at the owner's PCs.
             **(jcontrol_handlers or {}),
+            # jerv's `desktop` (`web`-gated, on request only): its own Chromium on a Coder
+            # desktop session the owner gave it.
+            **(desktop_handlers or {}),
             **(canvas_handlers or {}),
             **(crop_handlers or {}),
             # jerv's `panel_notify` (JPANEL_C6_PLAN.md §2): a notice on the owner's desk
@@ -1464,6 +1471,7 @@ def build_registry(
             | OPTIONAL_BROWSE_TOOL
             | OPTIONAL_JSTREAM_TOOL
             | OPTIONAL_JCONTROL_TOOL
+            | OPTIONAL_DESKTOP_TOOL
             | OPTIONAL_CANVAS_TOOLS
             | OPTIONAL_CROP_TOOLS
             | OPTIONAL_PANEL_TOOL

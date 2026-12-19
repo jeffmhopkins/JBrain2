@@ -172,6 +172,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "jstream",
             # A look at the owner's PCs through JControl; ON_REQUEST like jstream.
             "jcontrol",
+            # Jerv's own desktop browser; ON_REQUEST like jcontrol.
+            "desktop",
         }
     )
     assert jerv.reads_knowledge_base is False

@@ -48,6 +48,12 @@ RUN mkdir /tmp/snapshot.d \
       xvfb=2:21.1.16-1.3+deb13u4 \
  && rm -rf /var/lib/apt/lists/* /tmp/snapshot.d
 
+# Chromium's managed policy (docs/plans/JERV_DESKTOP_PLAN.md): no saved passwords, and no
+# internal, file, javascript or data pages, so a session the owner signed in to sites on
+# can't be steered (by a page, an agent, or Jerv typing in the address bar) into showing a
+# password store or a local file. `/tmp` stays open: the desktop probe loads its test
+# page from there, and the profile and the work live in home. Root-owned and read-only.
+COPY deploy/coder/desktop/chromium-policy.json /etc/chromium/policies/managed/jbrain.json
 COPY deploy/coder/desktop/coder_desktop.py /usr/local/bin/coder-desktop
 COPY deploy/coder/desktop/desktop_mcp.py /usr/local/bin/coder-desktop-mcp
 COPY deploy/coder/desktop/desktop_probe.py /usr/local/bin/coder-desktop-probe
@@ -61,6 +67,9 @@ RUN chmod 0755 /usr/local/bin/coder-desktop /usr/local/bin/coder-desktop-mcp \
       /usr/local/bin/coder-desktop-probe \
  && coder-desktop --check >/dev/null \
  && coder-desktop-mcp --check | grep -q '"screenshot"' \
+ && python3 -c 'import json; p = json.load(open("/etc/chromium/policies/managed/jbrain.json")); \
+assert p["PasswordManagerEnabled"] is False and "file://*" in p["URLBlocklist"]' \
+ && chmod 0644 /etc/chromium/policies/managed/jbrain.json \
  && command -v Xvfb matchbox-window-manager x11vnc xdotool scrot chromium >/dev/null \
  && chromium --version
 

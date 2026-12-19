@@ -998,7 +998,9 @@ function GeneratedImage({ data }: ViewProps): ReactNode {
                 ? "from JStream"
                 : provenance === "jcontrol"
                   ? "from JControl"
-                  : "";
+                  : provenance === "desktop"
+                    ? "from Jerv's desktop"
+                    : "";
   const meta = originLabel
     ? `${width} × ${height} · ${originLabel}`
     : `${width} × ${height}${seed !== null ? ` · seed ${seed}` : ""}${model ? ` · ${model}` : ""}`;

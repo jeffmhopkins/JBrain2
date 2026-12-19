@@ -38,7 +38,7 @@ import structlog
 from sqlalchemy import func, select
 
 from jbrain import model_calls
-from jbrain.agent import chat_replay, jcontroltools, jstreamtools
+from jbrain.agent import chat_replay, desktoptools, jcontroltools, jstreamtools
 from jbrain.agent.agents import agent_for
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.clock import now_block
@@ -793,11 +793,14 @@ def _clip(text: str, limit: int) -> str:
 
 
 def _names_on_request_tool(owner_texts: list[str]) -> bool:
-    """Whether the owner named JStream or JControl in this chat, which /chat then offers. A step
-    keeps its brief there: its tools would not be the chat's, and an unattended step must never
-    be offered them (JStream's confirm waits for a later turn, which a step would be)."""
-    return bool(jstreamtools.reveal_for(owner_texts)) or jcontroltools.mentions_jcontrol(
-        owner_texts
+    """Whether the owner named JStream, JControl or Jerv's desktop in this chat, which /chat
+    then offers. A step keeps its brief there: its tools would not be the chat's, and an
+    unattended step must never be offered them (JStream's confirm waits for a later turn,
+    which a step would be)."""
+    return (
+        bool(jstreamtools.reveal_for(owner_texts))
+        or jcontroltools.mentions_jcontrol(owner_texts)
+        or desktoptools.mentions_desktop(owner_texts)
     )
 
 

@@ -1,0 +1,13 @@
+{
+  "PasswordManagerEnabled": false,
+  "URLBlocklist": [
+    "chrome://*",
+    "chrome-untrusted://*",
+    "devtools://*",
+    "file://*",
+    "javascript://*",
+    "view-source:*",
+    "data:*"
+  ],
+  "URLAllowlist": ["chrome://newtab", "chrome://new-tab-page", "file:///tmp"]
+}

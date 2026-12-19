@@ -49,6 +49,7 @@ STEP_LABELS: dict[str, str] = {
     "browse": "Browsed a site",
     "jstream": "Worked in JStream",
     "jcontrol": "Used a PC",
+    "desktop": "Used its browser",
     "news": "Checked the news",
     "news_search": "Searched the news",
     "news_feed": "Read a news feed",

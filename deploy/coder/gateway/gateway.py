@@ -28,7 +28,9 @@ library only, and it trusts nothing the sandbox sends:
   5173-5199, GET/HEAD/POST) reaches the relay's preview proxy with the owner's browser
   headers stripped. `GET /vnc` (C6b, a desktop session's gateway only; a 404 otherwise)
   is the desktop's VNC stream for the owner's viewer, relayed like `/pty` with its own
-  socket cap, frame cap and per-session byte and frame budget.
+  socket cap, frame cap and per-session byte and frame budget. `POST /relay/desktop` (a
+  desktop session's gateway only) is one of the desktop's tools for Jerv, relayed to the
+  relay's `/desktop` like `/relay/cmd` (docs/plans/JERV_DESKTOP_PLAN.md D1).
 
 Holds (C3): a `/llm` request the api answers `503 X-Coder-Hold: update|reattach|busy`,
 or cannot be reached for, is retried every `hold_retry_s` up to a 3-hour backstop; any
@@ -384,6 +386,7 @@ def route_for(method: str, target: str) -> tuple[str, str]:
 CORE_ROUTES = {
     ("POST", "/relay/cmd"): "cmd",
     ("POST", "/relay/upload"): "upload",
+    ("POST", "/relay/desktop"): "desktop",
     ("GET", "/pty"): "pty",
     ("GET", "/relay"): "relay",
     ("GET", "/vnc"): "vnc",
@@ -979,7 +982,7 @@ class Gateway:
         if not relay_secret_ok(request.headers, self.config.relay_secret or ""):
             raise HttpError(401, "relay secret missing or wrong")
         route = core_route(request.method, request.target)
-        if route == "vnc" and not self.config.desktop:
+        if route in ("vnc", "desktop") and not self.config.desktop:
             raise HttpError(404, "not found")
         if route == "cmd":
             body = await self._read_body(reader, request, self.limits.cmd_body)
@@ -987,6 +990,9 @@ class Gateway:
         elif route == "upload":
             body = await self._read_body(reader, request, self.limits.upload_body)
             await self._relay_cmd(request, body, writer, "/upload")
+        elif route == "desktop":
+            body = await self._read_body(reader, request, self.limits.cmd_body)
+            await self._relay_cmd(request, body, writer, "/desktop")
         elif route == "preview":
             body = await self._read_body(reader, request, self.limits.preview_body)
             await self._preview(request, body, writer)
