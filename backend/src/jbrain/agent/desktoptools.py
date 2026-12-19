@@ -242,9 +242,12 @@ class JervDesktop:
                 )
                 try:
                     await self._name_sid(owner, prepared.row.sid)
-                except Exception:
-                    # Unnamed, it would sit in `creating` against the cap until it timed out.
-                    await coder_sessions.stop(deps, owner, prepared.row.sid, reason="jerv")
+                except BaseException:
+                    # Unnamed, it would sit in `creating` against the cap until it timed out;
+                    # shielded so a cancelled turn still stops it.
+                    await asyncio.shield(
+                        coder_sessions.stop(deps, owner, prepared.row.sid, reason="jerv")
+                    )
                     raise
                 self._spawn(deps, owner, prepared, clone=True)
                 return deps, prepared.row.sid
