@@ -583,12 +583,12 @@ class LocalModel:
     @property
     def is_speculative(self) -> bool:
         """Served with speculative decoding (`--spec-type <mode>` in its serving flags, or
-        Gufo's `--speculative <mode>` other than `none`). Read off the flags rather than a
+        Gufo's `--speculative <mode>` other than `off`). Read off the flags rather than a
         separate boolean so the fact and its cause can't drift apart;
         `llama_swap_config._is_speculative` is the same test on the manifest dicts the config
         generator sees."""
         if self.engine == engines.GUFO:
-            return _flag_value(self.extra_server_args, "--speculative") not in (None, "none")
+            return _flag_value(self.extra_server_args, "--speculative") not in (None, "off")
         return "--spec-type" in self.extra_server_args
 
     @property
