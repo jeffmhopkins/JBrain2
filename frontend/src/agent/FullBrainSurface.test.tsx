@@ -727,9 +727,9 @@ describe("FullBrainSurface", () => {
     expect(screen.getByText("Troutdale News")).toBeInTheDocument();
   });
 
-  it("draws helpers beside jerv as lanes with a dock pill, then the roster on settle", async () => {
+  it("draws helpers beside jerv as lanes, then the roster on settle", async () => {
     // A spawn that started helpers returns at once ("N helpers started") while its children
-    // still report: lanes and the dock show while the turn streams, and on settle the roster
+    // still report: lanes show while the turn streams, and on settle the roster
     // card takes over, as for a blocking fan (JERV_HELPERS_PLAN H2).
     let release = () => {};
     const gate = new Promise<void>((r) => {
@@ -803,12 +803,11 @@ describe("FullBrainSurface", () => {
 
     await waitFor(() => expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(3));
     expect(container.querySelector(".fb-sa")).toBeNull();
-    expect(screen.getByText("1 helper running · 1 done · 1 failed")).toBeInTheDocument();
+    expect(screen.getByText("1 helper running")).toBeInTheDocument();
 
     await act(async () => release());
     await waitFor(() => expect(container.querySelector(".tv-syn")).not.toBeNull());
     expect(container.querySelector(".fb-hl")).toBeNull();
-    expect(container.querySelector(".fb-hl-dock")).toBeNull();
   });
 
   it("keeps a Coder task call's subagents in the chat once the turn ends", async () => {
