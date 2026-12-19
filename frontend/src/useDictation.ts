@@ -63,6 +63,8 @@ interface Slot {
   /** The listening session it was heard in. */
   cutter: PhraseCutter;
   pausedWhenHeard: boolean;
+  /** Short enough to be "resume" (see `worthHearing`). */
+  couldResume: boolean;
 }
 
 // An armed command is called off by speech that lasts at least this long, or by any phrase
@@ -186,14 +188,18 @@ export function useDictation(handlers: Handlers): Dictation {
   function hear(phrase: Phrase, c: PhraseCutter, live: boolean) {
     // While a phrase heard paused is still out at the box it may be "resume", and the long
     // phrase after it is then wanted: it is sent, and `stateFor` drops it if it was not.
-    const maybeResuming = queue.current.some((q) => q.pausedWhenHeard);
-    if (!maybeResuming && !worthHearing(phrase, live ? stateRef.current : "listening")) return;
+    // Only a SHORT paused phrase can be "resume", so only one of those opens the door; else
+    // each bypassed phrase would open it for the next, and a talking room would all be sent.
+    const maybeResuming = queue.current.some((q) => q.pausedWhenHeard && q.couldResume);
+    const worth = worthHearing(phrase, live ? stateRef.current : "listening");
+    if (!maybeResuming && !worth) return;
     const slot: Slot = {
       phrase,
       text: null,
       live,
       cutter: c,
       pausedWhenHeard: live && stateRef.current === "paused",
+      couldResume: worth,
     };
     queue.current.push(slot);
     setWriting((n) => n + 1);

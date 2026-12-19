@@ -225,8 +225,8 @@ export function Omnibox({
   const [queued, setQueued] = useState(false);
   // What a spoken "clear" took, for its Undo.
   const [cleared, setCleared] = useState<string | null>(null);
-  function flushHeld() {
-    composing.current = false;
+  function flushHeld(ended = true) {
+    if (ended) composing.current = false;
     for (const p of heldPhrases.current.splice(0)) placeAtCaret(p);
   }
 
@@ -253,8 +253,9 @@ export function Omnibox({
     },
     canSend: () => !nothingToSendRef.current,
     onCommand: (command) => {
-      // A send or clear acts on everything said, held-back phrases included.
-      flushHeld();
+      // A send or clear acts on everything said, held-back phrases included; the keyboard
+      // may still be mid-word, so holding carries on for what follows.
+      flushHeld(false);
       if (command === "send") {
         if (busyRef.current) setQueued(true);
         else sendRef.current();
@@ -346,6 +347,7 @@ export function Omnibox({
       // An answers-only send is a real turn: the block above holds the message (§3b I7).
       if (body === "" && files.length === 0 && !carrying) return;
       const staged = files;
+      textRef.current = "";
       setText("");
       const result = onConversation(body, staged);
       if (result instanceof Promise) {
@@ -360,6 +362,7 @@ export function Omnibox({
     }
     if (body === "" || meta.domain === null) return;
     onSend({ domain: meta.domain, destination, body, files });
+    textRef.current = "";
     setText("");
     setFiles([]);
   }
@@ -599,9 +602,9 @@ export function Omnibox({
             }}
             onCompositionEnd={() => {
               // After React has taken the committed word, so the caret is where it ended.
-              setTimeout(flushHeld, 0);
+              setTimeout(() => flushHeld(), 0);
             }}
-            onBlur={flushHeld}
+            onBlur={() => flushHeld()}
             placeholder={placeholder ?? meta.placeholder}
             value={text}
             onChange={(e) => setText(e.target.value)}

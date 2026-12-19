@@ -147,6 +147,29 @@ describe("Omnibox hold-to-dictate", () => {
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 
+  it("swallows the release of a second long press made soon after the first", () => {
+    const onStop = vi.fn();
+    const view = render(box({ busy: true, onStop }));
+    const latch = () => {
+      fake.state = "listening";
+      view.rerender(box({ busy: true, onStop }));
+    };
+    fake.start.mockImplementation(latch);
+    const press = (ms: number) => {
+      const stop = screen.getByRole("button", { name: "Stop generating" });
+      fireEvent.pointerDown(stop);
+      act(() => vi.advanceTimersByTime(ms));
+      fireEvent.pointerUp(stop);
+      fireEvent.click(screen.getByRole("button", { name: "Stop generating" }));
+    };
+    press(HOLD_MS);
+    fake.state = "off";
+    view.rerender(box({ busy: true, onStop }));
+    act(() => vi.advanceTimersByTime(300));
+    press(HOLD_MS + 20_000);
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
   it("sends a phrase held back by the keyboard along with a spoken send", () => {
     fake.state = "listening";
     const onConversation = vi.fn();

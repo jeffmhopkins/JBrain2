@@ -32,6 +32,7 @@ export function useHoldToDictate(dictation: Dictation): Hold {
   const [holding, setHolding] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fired = useRef(false);
+  const holdId = useRef(0);
 
   // A hold in progress when the composer goes away must not start the mic afterwards.
   useEffect(
@@ -60,6 +61,7 @@ export function useHoldToDictate(dictation: Dictation): Hold {
       onPointerDown: (e) => {
         if (!dictation.supported || dictation.state !== "off" || e.button > 0) return;
         fired.current = false;
+        holdId.current += 1;
         setHolding(true);
         timer.current = setTimeout(() => {
           timer.current = null;
@@ -67,17 +69,19 @@ export function useHoldToDictate(dictation: Dictation): Hold {
           // The swallow lasts until just after the finger lifts, however long it stays down.
           // Listened for on the window: the send button's node is gone by then (the mic
           // replaced it), so its own pointerup never runs. The click follows the pointerup
-          // within a frame or two; the long fallback covers a release that never comes.
+          // within a frame or two. No fallback timer: a release that never arrives leaves
+          // only `fired`, which the next press resets, and the hold token stops this hold's
+          // timer clearing a later hold's flag.
+          const mine = holdId.current;
           const done = () => {
             window.removeEventListener("pointerup", done, true);
             window.removeEventListener("pointercancel", done, true);
             setTimeout(() => {
-              fired.current = false;
+              if (holdId.current === mine) fired.current = false;
             }, 400);
           };
           window.addEventListener("pointerup", done, true);
           window.addEventListener("pointercancel", done, true);
-          setTimeout(done, 10_000);
           setHolding(false);
           navigator.vibrate?.(15);
           dictation.start();
