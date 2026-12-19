@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-19 (patch 0007 makes the MTP ceiling and gates serve options, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4◻️ G5◻️ G6◻️ G7🟡
+> **Status:** In progress · **Last verified:** 2026-12-19 (patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007 makes the MTP ceiling and gates serve options, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4◻️ G5◻️ G6◻️ G7🟡
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -754,14 +754,38 @@ GTT is within 15% of its booking (else the overhead and cache figures move to th
   engine is one switch away.
 - **Per-role slot pinning** goes away on this engine; it is a cache strategy that Gufo's own
   cache replaces.
-- **Video input is lost.** Our llama.cpp engine serves Qwen4 short clips natively (`_qwen4` sets
-  `supports_video`, a 13 s clip served on the box on 2026-12-16); Gufo's chat endpoint takes
-  text and image parts only (`gufo:src/protocol/chat_request/src/content.rs`, read at the pin
-  on 2026-12-19). The gufo entries set `supports_video=False` and `watches_stills`: Jerv's
-  `watch_video` sends the span as the clip's pictures (`HTML_VIDEO_PLAN.md` §5), at twice a
-  clip's charge, and an ingested clip falls back to the frame-caption path
-  (`NATIVE_VIDEO_PLAN.md`). The owner asked on 2026-12-19 for a patch that gives Gufo a video
-  part; it follows as its own patch.
+- **Video input needs our patch.** Our llama.cpp engine serves Qwen4 short clips natively
+  (`_qwen4` sets `supports_video`, a 13 s clip served on the box on 2026-12-16); stock Gufo's
+  chat endpoint takes text and image parts only (`gufo:src/protocol/chat_request/src/content.rs`,
+  read at the pin on 2026-12-19). The owner asked that day for a patch, and **patch 0008**
+  adds an `input_video` part: `{"frames": [image URL, ...], "fps": 1}`, the video as its
+  frames. Gufo decodes no container and needs no ffmpeg. It writes what llama.cpp's mtmd
+  writes for Qwen's vision tower at our llama.cpp pin: before each two consecutive frames
+  their time as text (`<0.5 seconds>`, the pair's midpoint), then the pair as one image whose
+  patches hold the earlier frame in the first temporal slot and the later in the second (an
+  image still fills both with itself, so image requests are unchanged). A part holds at most
+  256 frames, and a pair must be one size.
+  - *JBrain's side.* The gufo entries set `supports_video` and `video_as_frames`. Every
+    native clip is already Motion-JPEG in Matroska, so the adapter reads the JPEGs out of the
+    container (`llm/mkv_frames.py`, no decode, no ffmpeg run) and sends them as the part's
+    frames at `slot_roles.VIDEO_FPS`. The charge is a clip's (`video_tokens_charge`, one
+    image per pair), so `watch_video`, an attached clip and an ingested one take the paths
+    they take on the Pooled engine. Nothing is switched on: the update builds the patch into
+    the image.
+  - *If the engine image is older than the patch* (an update whose Gufo build failed keeps
+    the previous image), Gufo refuses the part with its old wording. The adapter then sends
+    the same call once more with the first frame of each pair as a picture after the same
+    time text (one picture per pair, so the call stays inside its charge), and records the
+    refusal for that served model (`local_catalog.refuse_video`, in memory, until the next
+    restart). From then on `supports_video` is false for it and the entries' `watches_stills`
+    applies: `watch_video` sends the span as the clip's pictures (`HTML_VIDEO_PLAN.md` §5).
+  - *Checked.* The parser's Rust and C++ tests, and Gufo's HIP-free `mem`, `qwen4exp` and
+    runner tests, pass on the patched tree; `chat_request_test` now runs in the image build
+    (`deploy/gufo/tests.nix`). *Not checked:* the encoder's HIP (`encoder.hip`,
+    `device_input.hip`) compiles and runs only on the box. **Box check owed:** after an
+    update, have Jerv watch a span of a video with visible motion on Gufo and on the Pooled
+    engine and compare what each reports; `llm.video_refused` in the api log means the image
+    did not take the patch.
 
 ## 7. Not in this plan
 

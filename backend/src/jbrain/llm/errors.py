@@ -71,6 +71,13 @@ class LlmToolArgumentsError(LlmBadResponseError):
     call (the RPG's GM turn) can tell it from an overflow or a 4xx, which would recur."""
 
 
+class LlmVideoRefusedError(LlmBadResponseError):
+    """The local engine refused a request's video part: a Gufo image built before its video
+    patch (an update whose engine build failed keeps the previous image). The adapter sends
+    the same moments again as pictures, so a caller only sees this for a request that held
+    no video."""
+
+
 class LlmVideoUnsupportedError(LlmBadResponseError):
     """A video was handed to a client that cannot send one. Only the local OpenAI-compatible
     engine takes `input_video`; the native-video gate keeps every other route off it, so this

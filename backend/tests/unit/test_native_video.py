@@ -5,6 +5,8 @@ clip, and the stream path. Pure unit tests — faked LLM clients, a canned sampl
 
 from typing import Any
 
+import pytest
+
 from jbrain import media
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.videotools import build_video_handlers
@@ -127,7 +129,7 @@ async def _run(router: LlmRouter, blobs: FakeBlobs, clipper, **kw: Any):
 
 
 def test_the_pooled_models_declare_video_at_one_frame_a_second() -> None:
-    with_video = [m.id for m in local_catalog.CATALOG if m.supports_video]
+    with_video = [m.id for m in local_catalog.CATALOG if m.supports_video and not m.video_as_frames]
     assert with_video == ["qwen3.8-flash-next", "qwen4-35b-a3b", "qwen4-35b-a3b-q8e"]
     assert local_catalog.supports_video("qwen3.8-flash-next")
     assert local_catalog.supports_video("qwen4-35b-a3b-q8e")
@@ -150,17 +152,31 @@ async def test_gate_keys_on_the_model_not_the_provider() -> None:
 
 def test_watch_video_is_for_a_clip_model_or_one_that_opts_in_to_pictures() -> None:
     watching = [m.id for m in local_catalog.CATALOG if local_catalog.watches_video(m.served_model)]
-    # The Pooled models take a clip; every Gufo one sees pictures and takes none.
-    on_gufo = [m.id for m in local_catalog.CATALOG if m.engine == engines.GUFO]
-    assert local_catalog.GUFO_QWEN4_ID in on_gufo
-    assert watching == ["qwen3.8-flash-next", "qwen4-35b-a3b", "qwen4-35b-a3b-q8e", *on_gufo]
-    assert not any(local_catalog.supports_video(m) for m in on_gufo)
+    # The Pooled models take a clip; every Gufo one takes its frames, and falls back to
+    # pictures on an engine image that refuses them.
+    on_gufo = [m for m in local_catalog.CATALOG if m.engine == engines.GUFO]
+    assert local_catalog.GUFO_QWEN4_ID in [m.id for m in on_gufo]
+    assert watching == [
+        "qwen3.8-flash-next",
+        "qwen4-35b-a3b",
+        "qwen4-35b-a3b-q8e",
+        *(m.id for m in on_gufo),
+    ]
+    assert all(m.supports_video and m.video_as_frames and m.watches_stills for m in on_gufo)
+    # Only Gufo takes frames: llama.cpp decodes the clip itself.
+    assert [m for m in local_catalog.CATALOG if m.video_as_frames] == on_gufo
     assert not local_catalog.watches_video("qwen3.8-27b")
     assert not local_catalog.watches_video("not-in-the-catalog")
 
 
-async def test_the_watch_gate_keys_on_the_model_not_the_provider() -> None:
+async def test_the_watch_gate_keys_on_the_model_not_the_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     gufo, _ = _router(FakeLlmClient(), video_spec=("local", local_catalog.GUFO_QWEN4_ID))
+    assert await gufo.watches_video("video.summarize")
+    assert await gufo.supports_video("video.summarize")
+    # Once its engine has refused a clip it still watches, as pictures.
+    monkeypatch.setattr(local_catalog, "_VIDEO_REFUSED", {local_catalog.GUFO_QWEN4_ID})
     assert await gufo.watches_video("video.summarize")
     assert not await gufo.supports_video("video.summarize")
     assert await _router(FakeLlmClient())[0].watches_video("video.summarize")

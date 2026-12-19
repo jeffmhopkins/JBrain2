@@ -398,10 +398,15 @@ class LocalModel:
     # path in the projector). Gates the native video path (NATIVE_VIDEO_PLAN); every other
     # model reads a video as sampled stills.
     supports_video: bool = False
-    # A picture-only engine whose model is still given `watch_video`: the span reaches it as
-    # the clip's own pictures (agent/videowatchtools.py), each charged as an image, so twice a
-    # clip's charge. Opt-in, for an engine whose slot caps hold a watch's worth of pictures:
-    # a 32k default window does not.
+    # Its engine decodes no container: an `input_video` part carries the clip's frames as
+    # pictures, which the engine pairs into the model's video tokens (Gufo with our
+    # 0008-video-frames patch). The adapter rewrites the part; the charge is a clip's.
+    video_as_frames: bool = False
+    # A model still given `watch_video` while its engine takes no clip: the span reaches it
+    # as the clip's own pictures (agent/videowatchtools.py), each charged as an image, so
+    # twice a clip's charge. Opt-in, for an engine whose slot caps hold a watch's worth of
+    # pictures: a 32k default window does not. On a `supports_video` entry it is what the
+    # model falls back to once its engine has refused a clip (`refuse_video`).
     watches_stills: bool = False
     # The context window the gateway serves this model with (llama-server's `-c`)
     # ABSENT an operator override. The single source of truth: scripts/local-llm-setup.sh
@@ -1060,16 +1065,17 @@ CATALOG = CATALOG + (
         note="Qwen4 35B-A3B Q4 with the Q8_0 engram, served by Gufo (GUFO_ENGINE_PLAN): about "
         "3.5x the prefill and, with MTP, about 2x the decode of the Pooled engine, over a "
         "shared pool of up to 2M tokens across fourteen sessions with q8_0 K/V. Uses q8e's "
-        "files and adds ~12 GiB of its own. Images, no video.",
+        "files and adds ~12 GiB of its own. Images and video.",
         supports_reasoning=True,
         hybrid_thinking=True,
         thinking_effort_map=dict(QWEN4_EFFORT_LEVELS),
         template_default_effort=QWEN4_TEMPLATE_DEFAULT_EFFORT,
         preserves_reasoning=True,
-        # Gufo's chat endpoint takes text and image parts only (`gufo:src/protocol/
-        # chat_request/src/content.rs`, read at the pin), so a clip is never sent; jerv watches
-        # a video as the clip's pictures instead.
-        supports_video=False,
+        # Gufo takes a video as its frames (deploy/patches/gufo/0008-video-frames.patch). An
+        # image built before that patch refuses the part; the model then watches a span as
+        # the clip's pictures, so video works on either image with nothing to switch.
+        supports_video=True,
+        video_as_frames=True,
         watches_stills=True,
         context_window=slot_roles.QWEN4_CTX_TRAIN,
         native_context_window=slot_roles.QWEN4_CTX_TRAIN,
@@ -1284,11 +1290,29 @@ def supports_vision(served_model: str) -> bool:
     return model.supports_vision if model else False
 
 
+# Served models whose running engine refused a video part: an engine image older than the
+# catalog (an update whose engine build failed keeps the previous image). Process-wide and
+# never cleared, because the image only changes in an update, which restarts this process.
+_VIDEO_REFUSED: set[str] = set()
+
+
+def refuse_video(served_model: str) -> None:
+    """Record that `served_model`'s engine refused a video part, so nothing sends it another."""
+    _VIDEO_REFUSED.add(served_model)
+
+
 def supports_video(served_model: str) -> bool:
     """Whether a `local:<served_model>` takes a native `input_video` part. False off the
-    catalog, like `supports_vision`: an unconfirmed engine gets stills, never a clip."""
+    catalog, like `supports_vision`: an unconfirmed engine gets stills, never a clip. False
+    too once its engine has refused one (`refuse_video`)."""
     model = _BY_SERVED.get(served_model)
-    return model.supports_video if model else False
+    return bool(model and model.supports_video and served_model not in _VIDEO_REFUSED)
+
+
+def video_as_frames(served_model: str) -> bool:
+    """Whether a video goes to `served_model` as its frames rather than as a clip."""
+    model = _BY_SERVED.get(served_model)
+    return model.video_as_frames if model else False
 
 
 def watches_video(served_model: str) -> bool:
@@ -1297,7 +1321,7 @@ def watches_video(served_model: str) -> bool:
     model = _BY_SERVED.get(served_model)
     if model is None:
         return False
-    return model.supports_video or (model.supports_vision and model.watches_stills)
+    return supports_video(served_model) or (model.supports_vision and model.watches_stills)
 
 
 def tool_round_text_is_analysis(served_model: str) -> bool:

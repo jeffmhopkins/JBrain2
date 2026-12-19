@@ -1,6 +1,6 @@
 # The HIP-free tests deploy/Dockerfile.gufo runs before it builds the engine
 # (docs/plans/GUFO_ENGINE_PLAN.md G1): Gufo's own state-memory and qwen4exp tests, the
-# serving runner's, and the ones our patches add, built from the same patched checkout with
+# serving runner's and chat parser's, and the ones our patches add, built from the same patched checkout with
 # HIP off. They must pass for the image to build. The kernels and regions are HIP and are
 # checked on the box (G1's exit), not here.
 #
@@ -19,6 +19,8 @@ let
     "mem_remap_barrier_test"
     "mem_shared_cap_test"
     "text_model_runner_test"
+    # The chat parser's own test, which patch 0008 extends for `input_video` parts.
+    "chat_request_test"
   ];
 in
 checked.overrideAttrs (old: {
@@ -40,7 +42,7 @@ checked.overrideAttrs (old: {
     ctest --output-on-failure -j"$NIX_BUILD_CORES" \
       -L '^(mem|qwen4exp)$' 2>&1 | tee $out/ctest-mem-qwen4exp.log
     test "''${PIPESTATUS[0]}" -eq 0
-    ctest --output-on-failure -R '^text_model_runner_test$' 2>&1 \
+    ctest --output-on-failure -R '^(text_model_runner_test|chat_request_test)$' 2>&1 \
       | tee $out/ctest-text-model-runner.log
     test "''${PIPESTATUS[0]}" -eq 0
     runHook postInstall

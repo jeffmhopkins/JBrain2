@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-19 (a picture-only engine watches a span as pictures, §5) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-19 (Gufo takes a clip as its frames; pictures are its fallback, §5) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -337,10 +337,14 @@ two calls' worth and a chat 8 calls an hour. At 4 fps that is about 120 s at low
 medium and 7 s at full (3.7 s at 8 fps). A span over the budget is refused with what fits,
 and the result says how a frame (and a grid cell) maps back to the video's time.
 
-**On an engine that takes no clip** (owner, 2026-12-19: Jerv on Gufo said it could not watch
-its own render). Gufo's chat endpoint accepts text and image parts only, so its catalog
-entries set `watches_stills`: `watch_video` is offered there too, and the same ffmpeg chain
-writes its pictures as JPEG files (`media.watch_stills`) that ride the result as
+**On Gufo** (owner, 2026-12-19: Jerv on Gufo said it could not watch its own render). Gufo
+decodes no container, so our patch 0008 gives it an `input_video` part that carries the
+clip's frames, and the adapter sends the clip that way (`GUFO_ENGINE_PLAN.md` §6): the same
+clip, charge and budgets as above.
+
+**On an engine that takes no clip.** A model whose catalog entry sets `watches_stills` is
+offered `watch_video` while its engine takes no clip: today a Gufo image built before patch
+0008, once it has refused one. The same ffmpeg chain writes its pictures as JPEG files (`media.watch_stills`) that ride the result as
 `ToolOutput.images`. Nothing merges two pictures the way the engine merges a clip's frame
 pairs, so each is charged as an image: the same budgets hold about half the span (about 60 s
 at low, 15 s at medium, 3.7 s at full, at 4 fps). They are marked `images_this_turn_only`, so

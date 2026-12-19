@@ -7,6 +7,7 @@ docs/reference/ANALYSIS.md "Privacy routing".
 """
 
 import asyncio
+import base64
 import contextlib
 import json
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
@@ -15,12 +16,13 @@ from typing import Any, cast
 import httpx
 import structlog
 
-from jbrain.llm import live, local_catalog, pin_audit
+from jbrain.llm import live, local_catalog, mkv_frames, pin_audit, slot_roles
 from jbrain.llm.errors import (
     LlmBadResponseError,
     LlmStreamInterruptedError,
     LlmStreamTruncatedError,
     LlmToolArgumentsError,
+    LlmVideoRefusedError,
     LlmVideoUnsupportedError,
 )
 from jbrain.llm.retry import stream_sse
@@ -162,6 +164,47 @@ def _user_content(
     return parts
 
 
+def _rewrite_videos(
+    payload: dict[str, Any], rewrite: Callable[[dict[str, Any]], list[dict[str, Any]]]
+) -> dict[str, Any]:
+    """`payload` with each `input_video` part replaced by what `rewrite` makes of its body: a
+    copy, or `payload` itself when no message holds one."""
+    messages: list[Any] = []
+    changed = False
+    for message in payload.get("messages") or ():
+        content = message.get("content")
+        if isinstance(content, list) and any(p.get("type") == "input_video" for p in content):
+            parts: list[dict[str, Any]] = []
+            for part in content:
+                is_video = part.get("type") == "input_video"
+                parts.extend(rewrite(part["input_video"]) if is_video else [part])
+            message = {**message, "content": parts}
+            changed = True
+        messages.append(message)
+    return {**payload, "messages": messages} if changed else payload
+
+
+def _clip_as_frames(video: dict[str, Any]) -> list[dict[str, Any]]:
+    """A clip as Gufo takes one: its frames as pictures, at the rate every native clip is cut
+    at. Gufo pairs them into the model's video tokens and writes each pair's time itself."""
+    frames = mkv_frames.jpeg_frames(base64.b64decode(video["data"]))
+    urls = [f"data:image/jpeg;base64,{base64.b64encode(f).decode()}" for f in frames]
+    return [{"type": "input_video", "input_video": {"frames": urls, "fps": slot_roles.VIDEO_FPS}}]
+
+
+def _frames_as_pictures(video: dict[str, Any]) -> list[dict[str, Any]]:
+    """What a frames part becomes for an engine that refused it: the first frame of each
+    pair as a picture, after the time the engine would have written. One picture per pair is
+    what the call was charged, so the request cannot outgrow the room it was given."""
+    frames: list[str] = video["frames"]
+    parts: list[dict[str, Any]] = []
+    for first in range(0, len(frames), 2):
+        seconds = (first + 0.5 if first + 1 < len(frames) else first) / video["fps"]
+        parts.append({"type": "text", "text": f"<{seconds:.1f} seconds>"})
+        parts.append({"type": "image_url", "image_url": {"url": frames[first]}})
+    return parts
+
+
 def _openai_messages(
     system: str, messages: Sequence[LlmMessage], *, replay_model: str = ""
 ) -> list[dict[str, Any]]:
@@ -260,7 +303,7 @@ class OpenAiCompatClient:
         sampling: Sampling | None = None,
         id_slot: int | None = None,
     ) -> LlmResult:
-        # Only llama.cpp's server decodes `input_video`; xAI would 4xx it after the upload.
+        # Only the local engines take `input_video`; xAI would 4xx it after the upload.
         if videos and self.provider != local_catalog.LOCAL_PROVIDER:
             raise LlmVideoUnsupportedError(f"{self.provider}: video input is not supported")
         user_content: str | list[dict[str, Any]]
@@ -273,7 +316,8 @@ class OpenAiCompatClient:
                 for img in images
             ]
             # Raw base64, no data: URI — llama.cpp's server reads `input_video.data` as the
-            # clip's bytes and sniffs the container itself.
+            # clip's bytes and sniffs the container itself. Gufo's shape is written where the
+            # request is sent (`_stream_turn`).
             user_content.extend(
                 {"type": "input_video", "input_video": {"data": v.data}} for v in videos
             )
@@ -500,7 +544,32 @@ class OpenAiCompatClient:
 
     async def _stream_turn(self, payload: dict[str, Any], model: str) -> AsyncGenerator[StreamPart]:
         """The parts of one streamed request, ending in its turn: the one reader of this
-        adapter's SSE, whichever entry point asked."""
+        adapter's SSE, whichever entry point asked.
+
+        A model whose engine takes a video as its frames (`local_catalog.video_as_frames`) is
+        sent each clip that way. An engine image older than that (it refuses the part before
+        it streams anything) is sent the same request once more with the frames as pictures,
+        and is not offered a clip again."""
+        served = str(payload.get("model", model))
+        sent = payload
+        if self.provider == local_catalog.LOCAL_PROVIDER and local_catalog.video_as_frames(served):
+            sent = _rewrite_videos(payload, _clip_as_frames)
+        try:
+            async with contextlib.aclosing(self._stream_once(sent, model)) as parts:
+                async for part in parts:
+                    yield part
+        except LlmVideoRefusedError:
+            if sent is payload:
+                raise
+            local_catalog.refuse_video(served)
+            log.warning("llm.video_refused", provider=self.provider, model=served)
+            pictures = _rewrite_videos(sent, _frames_as_pictures)
+            async with contextlib.aclosing(self._stream_once(pictures, model)) as parts:
+                async for part in parts:
+                    yield part
+
+    async def _stream_once(self, payload: dict[str, Any], model: str) -> AsyncGenerator[StreamPart]:
+        """One request's parts, as the engine streamed them."""
         if self.provider == "local":
             await pin_audit.check(str(payload.get("model", model)), payload=payload)
         events = stream_sse(

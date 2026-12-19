@@ -23,6 +23,7 @@ from jbrain.llm.errors import (
     LlmRateLimitError,
     LlmStreamInterruptedError,
     LlmTransientError,
+    LlmVideoRefusedError,
 )
 
 log = structlog.get_logger()
@@ -30,6 +31,12 @@ log = structlog.get_logger()
 MAX_TRIES = 4
 BASE_DELAY_SECONDS = 0.5
 _NOT_FOUND_CHARS = 200
+
+
+# What Gufo answers a content part it does not know, as it stood before our video patch
+# (deploy/patches/gufo/0008-video-frames.patch), whose own wording names `input_video`. Matched
+# whole, so only that older engine reads as refusing video.
+_GUFO_NO_VIDEO = "message content parts must use text or image_url"
 
 
 def _looks_like_context_overflow(body_text: str) -> bool:
@@ -91,6 +98,8 @@ def _terminal_4xx(
         _rejected(provider, status_code, url, payload, said)
     if provider == "local" and _looks_like_context_overflow(body_text):
         return LlmContextOverflowError(f"{provider}: context window exceeded")
+    if provider == "local" and status_code == 400 and _GUFO_NO_VIDEO in body_text:
+        return LlmVideoRefusedError(f"{provider}: the engine takes no video part")
     if provider == "local" and status_code == 404:
         # llama-swap's and llama-server's 404s name what they could not find (a model, a
         # route) and carry no request content; capped anyway, since the base URL could point
