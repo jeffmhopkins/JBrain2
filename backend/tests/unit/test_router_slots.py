@@ -16,7 +16,7 @@ from jbrain.llm import engine as engines
 from jbrain.llm.errors import LlmStreamTruncatedError
 from jbrain.llm.kv_pool_guard import DEFAULT_WAIT_S, INTERACTIVE_WAIT_S, KvPoolGuard
 from jbrain.llm.openai_compat import OpenAiCompatClient
-from jbrain.llm.router import FILL_SLOT_MAX_TOKENS, context_window_for_spec
+from jbrain.llm.router import context_window_for_spec
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotCapError, SlotRole
 from jbrain.llm.types import (
     LlmMessage,
@@ -68,6 +68,11 @@ class _RolePlacer:
 
     async def release(self, served_model: str, slot: int) -> None:
         self.released.append(slot)
+
+
+def _fills_its_slot(sent: int, role: SlotRole = SlotRole.INTERACTIVE) -> bool:
+    """Whether `sent` is the room the role's cap leaves past a tiny prompt: no ceiling below it."""
+    return FLASH_NEXT_POOL.cap(role) - 2_000 < sent <= FLASH_NEXT_POOL.cap(role)
 
 
 def _at(role: SlotRole) -> int:
@@ -502,8 +507,8 @@ async def test_a_chat_turn_that_fills_its_slot_runs_past_the_base_to_the_ceiling
     await _router(fake, guard=_guard()).converse(
         "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384, fill_slot=True
     )
-    # Past the base budget, but not to the interactive slot's 256k: a runaway ends in minutes.
-    assert fake.converse_calls[0]["max_tokens"] == FILL_SLOT_MAX_TOKENS > 16_384
+    # To the slot's room, not a fixed ceiling: the loop watch and Stop end a runaway (2026-12-19).
+    assert _fills_its_slot(fake.converse_calls[0]["max_tokens"])
 
 
 async def test_a_slot_too_full_for_the_base_budget_clamps_as_before() -> None:
@@ -550,7 +555,7 @@ async def test_a_background_step_the_owner_watches_fills_its_slot_too() -> None:
         slot_role=SlotRole.SCHEDULED,
     ):
         pass
-    assert fake.stream_calls[0]["max_tokens"] == FILL_SLOT_MAX_TOKENS
+    assert _fills_its_slot(fake.stream_calls[0]["max_tokens"], SlotRole.SCHEDULED)
 
 
 async def test_a_route_without_a_pool_keeps_the_base_budget() -> None:
@@ -586,7 +591,7 @@ async def test_a_slot_filling_turn_books_only_the_base_ahead() -> None:
     await _router(_Peek(), guard=guard).converse(
         "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384, fill_slot=True
     )
-    assert fake.converse_calls[0]["max_tokens"] == FILL_SLOT_MAX_TOKENS
+    assert _fills_its_slot(fake.converse_calls[0]["max_tokens"])
     assert 16_384 <= seen[0] < 17_000
 
 

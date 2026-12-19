@@ -29,7 +29,6 @@ from jbrain.llm import (
 from jbrain.llm.kv_pool_guard import KvPoolGuard
 from jbrain.llm.local_gateway import LocalGatewayClient, LocalGatewayError
 from jbrain.llm.openai_slot_fit import pinned_request, strip_client_overrides
-from jbrain.llm.router import FILL_SLOT_MAX_TOKENS
 from jbrain.llm.slot_roles import WARM_ROLE, SlotCapError, SlotRole
 from tests.unit.streamed import whole_answer
 
@@ -225,7 +224,10 @@ async def test_a_watched_gufo_turn_fills_to_the_slot_budget_with_no_tender() -> 
     await router.converse(
         "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384, fill_slot=True
     )
-    assert fake.converse_calls[0]["max_tokens"] == FILL_SLOT_MAX_TOKENS
+    pool = local_catalog.pool_of(_served(GUFO))
+    assert pool is not None
+    cap = pool.cap(SlotRole.INTERACTIVE)
+    assert cap - 2_000 < fake.converse_calls[0]["max_tokens"] <= cap
 
 
 async def test_an_unwatched_gufo_call_keeps_the_base_budget() -> None:

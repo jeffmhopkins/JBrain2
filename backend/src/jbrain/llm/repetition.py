@@ -1,9 +1,9 @@
 """Spot a streamed generation stuck repeating itself.
 
-The owner's chat on a pooled local model runs past the base budget (`fill_slot`, up to the
-router's `FILL_SLOT_MAX_TOKENS`), so a model caught in a loop would otherwise generate until
-that ceiling, a quarter of an hour on the box, with the stuck-turn watchdog never firing
-because tokens keep arriving. Two signs of a loop are watched.
+The owner's chat on a pooled local model runs past the base budget (`fill_slot`, to its
+slot's room), so a model caught in a loop would otherwise generate until the slot is full,
+with the stuck-turn watchdog never firing because tokens keep arriving. This watch is the only
+thing besides the owner's Stop that ends one. Two signs of a loop are watched.
 
 An exact loop: the tail of the stream equals itself shifted by one period. Output that IS one
 block repeated is stopped whatever the intent: a blank base64 image, a table of identical empty
