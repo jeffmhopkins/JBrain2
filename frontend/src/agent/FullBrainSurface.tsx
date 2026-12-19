@@ -556,6 +556,12 @@ export function AgentTranscript({
             </CoderAskContext.Provider>
           ))}
           {fb.messages.length === 0 && <p className="fb-empty">{emptyText}</p>}
+          {/* A working helper's chat takes no message; this is its one control. */}
+          {fb.helperRunning && (
+            <button type="button" className="fb-helper-stop" onClick={fb.stop}>
+              Stop this helper
+            </button>
+          )}
         </main>
       ) : (
         <div className="fb-empty">{noSessionText}</div>

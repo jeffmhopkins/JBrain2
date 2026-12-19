@@ -21,6 +21,11 @@ const TOOL_WORD: Record<string, string> = {
   web_fetch: "Reading",
   news: "Checking news",
   current_time: "Checking the time",
+  // The crew talking: what it asked or shared, and what jerv told it.
+  ask_jerv: "Asked jerv",
+  report_progress: "Shared",
+  tell_helper: "Told a helper",
+  message_helper: "jerv says",
 };
 
 /** The newest thing a helper did, as one plain line: its last tool call, else the tail of

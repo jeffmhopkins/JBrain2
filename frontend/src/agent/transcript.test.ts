@@ -621,6 +621,34 @@ describe("applyEvent reducer", () => {
     expect(ms[0]?.tools).toEqual([]);
   });
 
+  it("folds jerv's direction into a helper's work, and leaves its own talk to its steps", () => {
+    let ms: TranscriptMessage[] = [streaming()];
+    ms = applyEvent(ms, { type: "tool_call", id: "c1", name: "spawn_subagent", arguments: {} });
+    ms = applyEvent(ms, {
+      type: "subagent_spawned",
+      tool_call_id: "c1",
+      child_id: "k1",
+      persona: "research",
+      label: "Pricing",
+      depth: 1,
+    });
+    const note = (kind: "message" | "question", text: string) =>
+      applyEvent(ms, {
+        type: "subagent_note",
+        tool_call_id: "c1",
+        child_id: "k1",
+        kind,
+        text,
+        to: "",
+      });
+    // Its question already arrived as its own `ask_jerv` step, so the note adds nothing.
+    expect(note("question", "Indoor?")[0]?.tools[0]?.fan?.children[0]?.liveTrace).toBeUndefined();
+    ms = note("message", "Outdoor only.");
+    expect(ms[0]?.tools[0]?.fan?.children[0]?.liveTrace).toEqual([
+      { kind: "tool", name: "message_helper", arg: "Outdoor only.", ok: true },
+    ]);
+  });
+
   it("folds a sub-agent fan onto its spawn tool call (spawned → progress → done)", () => {
     let ms: TranscriptMessage[] = [streaming()];
     ms = applyEvent(ms, { type: "tool_call", id: "c1", name: "spawn_subagent", arguments: {} });

@@ -22,7 +22,14 @@ export function findHelper(
   return null;
 }
 
-const ARG_KEY: Record<string, string> = { web_search: "query", web_fetch: "url" };
+const ARG_KEY: Record<string, string> = {
+  web_search: "query",
+  web_fetch: "url",
+  ask_jerv: "question",
+  report_progress: "note",
+  tell_helper: "text",
+  message_helper: "text",
+};
 
 /** The helper's turn as one assistant message: its thinking with each search or fetch
  * placed where it ran, then its answer (streaming while it works, the summary once done). */

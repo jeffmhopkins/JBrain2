@@ -287,6 +287,7 @@ export interface FullBrainDeps {
    * detached turn to reattach to and seeds its bubble before resuming the live stream. */
   sessionLiveRun: (sessionId: string) => Promise<LiveRun | null>;
   cancelChatRun: (runId: string) => Promise<void>;
+  stopChatHelper: (runId: string, childId: string) => Promise<void>;
   /** Every turn of the owner's that starts or ends, wherever it was started — how an open chat
    * attaches to a run it did not start (the desk panel's spoken turn). Optional: a view
    * without it keeps the poll and visibility refresh alone. */
@@ -312,6 +313,7 @@ const LIVE: FullBrainDeps = {
   chatResume: api.chatResume,
   sessionLiveRun: api.sessionLiveRun,
   cancelChatRun: api.cancelChatRun,
+  stopChatHelper: api.stopChatHelper,
   chatEvents: api.chatEvents,
   getTranscript: api.getTranscript,
   renameSession: api.renameSession,
@@ -492,6 +494,9 @@ export interface FullBrain {
    * other chat's turn running. A no-op when the open chat is idle; the
    * partial answer streamed so far stays on screen, settled as "Stopped". */
   stop: () => void;
+  /** The open chat is a helper still working beside its parent's turn: it can't take a
+   * message, and `stop` ends that helper alone. */
+  helperRunning: boolean;
   /** `appointmentId` rides a calendar handoff so the agent resolves that exact
    * appointment; the user bubble still shows only `text`. `files` are uploaded
    * first (in order) and ride the turn as attachments. */
@@ -597,7 +602,7 @@ export function useFullBrain(
    * answer too): the runner sets the agent's mode only on a turn that carries one. */
   coderMode?: CoderMode,
 ): FullBrain {
-  const { listSessions, createSession, chat, chatResume, cancelChatRun } = deps;
+  const { listSessions, createSession, chat, chatResume, cancelChatRun, stopChatHelper } = deps;
   const { sessionLiveRun, chatEvents } = deps;
   const { getTranscript } = deps;
   const { renameSession, deleteSession, archiveSession, unarchiveSession } = deps;
@@ -1629,6 +1634,13 @@ export function useFullBrain(
   // partial bubble "stopped"). The chat is released in the turn's finally. Only the OPEN
   // chat's turn stops — any other chat streaming meanwhile runs on.
   function stop(): void {
+    if (helperRunning && parentChat !== null && activeId !== null) {
+      // In a working helper's chat, Stop ends that helper alone: jerv gets what it had and
+      // the turn, with its other helpers, goes on.
+      const parent = turnsRef.current.get(parentChat);
+      if (parent?.runId) void stopChatHelper(parent.runId, activeId).catch(() => {});
+      return;
+    }
     const turn = activeId !== null ? turnsRef.current.get(activeId) : undefined;
     if (!turn) return;
     if (turn.runId) void cancelChatRun(turn.runId).catch(() => {});
@@ -1874,6 +1886,7 @@ export function useFullBrain(
     canSend: !busy && !helperRunning && active !== null && liveTurnIds.length < MAX_LIVE_TURNS,
     usage: displayUsage,
     stop,
+    helperRunning,
     supportsVision,
     canAnalyzeImages,
     // Resolves true once the turn is under way (files uploaded, stream started),

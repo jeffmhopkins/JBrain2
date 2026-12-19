@@ -38,6 +38,7 @@ function deps(over: Partial<FullBrainDeps> = {}): FullBrainDeps {
     chatResume: async function* () {},
     sessionLiveRun: vi.fn(async () => null),
     cancelChatRun: vi.fn(async () => {}),
+    stopChatHelper: vi.fn(async () => {}),
     getTranscript: vi.fn(async () => []),
     renameSession: vi.fn(async () => {}),
     deleteSession: vi.fn(async () => {}),
@@ -811,6 +812,84 @@ describe("FullBrainSurface", () => {
     await act(async () => release());
     await waitFor(() => expect(container.querySelector(".tv-syn")).not.toBeNull());
     expect(container.querySelector(".fb-hl")).toBeNull();
+  });
+
+  it("shows jerv's direction in a working helper's chat, and its Stop ends that helper alone", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "run", run_id: "run-7" };
+      yield { type: "tool_call", id: "sp1", name: "spawn_subagent", arguments: { tasks: [] } };
+      yield {
+        type: "subagent_spawned",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        persona: "research",
+        label: "100m world record",
+        depth: 1,
+      };
+      yield {
+        type: "tool_result",
+        tool_call_id: "sp1",
+        ok: true,
+        summary: "started",
+        result_brief: "1 helper started",
+      };
+      yield {
+        type: "subagent_delta",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        channel: "reasoning",
+        text: "Unclear brief; ask.",
+      };
+      yield {
+        type: "subagent_tool",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        name: "ask_jerv",
+        arg: "Indoor too?",
+        ok: true,
+      };
+      yield {
+        type: "subagent_note",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        kind: "message",
+        text: "Outdoor only.",
+        to: "",
+      };
+      await gate;
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const stopChatHelper = vi.fn(async () => {});
+    const cancelChatRun = vi.fn(async () => {});
+    const d = deps({
+      chat: answer,
+      stopChatHelper,
+      cancelChatRun,
+      listSessions: vi.fn(async () => [
+        session(),
+        session({ id: "k1", title: "100m world record", parent_session_id: "s1" }),
+      ]),
+    });
+    render(<Harness d={d} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "go" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    // Its lane shows the newest word: what jerv told it.
+    const lane = await screen.findByRole("button", { name: /100m world record.*Open its chat/ });
+    expect(lane).toHaveTextContent("jerv says · Outdoor only.");
+    fireEvent.click(lane);
+    expect((await screen.findAllByText("Indoor too?")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Outdoor only.").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Stop this helper" }));
+    await waitFor(() => expect(stopChatHelper).toHaveBeenCalledWith("run-7", "k1"));
+    // The parent's turn is not cancelled.
+    expect(cancelChatRun).not.toHaveBeenCalled();
+    await act(async () => release());
   });
 
   it("opens a helper's own chat from its lane, live, and back returns to the parent", async () => {

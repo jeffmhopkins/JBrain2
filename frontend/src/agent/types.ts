@@ -375,6 +375,19 @@ export interface SubagentDoneEvent {
   tree_budget: number;
 }
 
+/** Crew talk around a helper running beside jerv: jerv's direction to it ("message"), or
+ * its own question, finding, or word to another helper. The helper's own three also arrive
+ * as its `subagent_tool` steps, so only jerv's direction adds to what a lane shows.
+ * Ephemeral. */
+export interface SubagentNoteEvent {
+  type: "subagent_note";
+  tool_call_id: string;
+  child_id: string;
+  kind: "question" | "progress" | "told" | "message";
+  text: string;
+  to: string;
+}
+
 export type ChatEvent =
   | TextDelta
   | ReasoningDelta
@@ -400,7 +413,8 @@ export type ChatEvent =
   | SubagentUsageEvent
   | SubagentDeltaEvent
   | SubagentToolEvent
-  | SubagentDoneEvent;
+  | SubagentDoneEvent
+  | SubagentNoteEvent;
 
 /** A persisted conversation turn (GET /api/sessions/{id}/transcript) — replays a
  * session on reopen. Assistant turns carry their tool steps + note sources. */

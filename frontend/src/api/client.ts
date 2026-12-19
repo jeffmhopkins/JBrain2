@@ -9647,6 +9647,15 @@ export const api = {
     await request(`/api/chat/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
   },
 
+  /** Stop one helper of a live chat turn, from that helper's own chat: jerv gets what it
+   * had, and the turn and its other helpers go on. Idempotent on the server. */
+  async stopChatHelper(runId: string, childId: string): Promise<void> {
+    await request(
+      `/api/chat/runs/${encodeURIComponent(runId)}/helpers/${encodeURIComponent(childId)}/stop`,
+      { method: "POST" },
+    );
+  },
+
   /** Poll a deferred media analysis (the task_status card): its live progress, and — once
    * `status` is `done` — the finished result in the video_analysis card's data shape so
    * the card swaps to it (DEFERRED_TOOL_CALLS_PLAN.md P2/P3). */
