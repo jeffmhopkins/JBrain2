@@ -183,7 +183,8 @@ function useSeen(el: Element | null): boolean {
 }
 
 function origin(a: Artifact): string {
-  return isMine(a) ? "you attached" : "made in this chat";
+  if (isMine(a)) return "you attached";
+  return a.origin === "web" ? "saved from the web" : "made in this chat";
 }
 
 function RowIcon({ a }: { a: Artifact }): ReactNode {

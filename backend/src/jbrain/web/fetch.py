@@ -46,6 +46,7 @@ bounded stream, so an oversized response cannot be buffered whole into memory.
 
 from __future__ import annotations
 
+import asyncio
 import enum
 import ipaddress
 import json
@@ -124,6 +125,9 @@ _MAX_BYTES = 5_000_000
 # be buffered whole. The decoded-pixel cap (agent.chat_images) is the memory bound;
 # this bounds the encoded transfer.
 _MAX_IMAGE_BYTES = 10_000_000
+# The wall-clock bound on one `fetch_file` download. httpx's timeout is per read, so without
+# it a server dripping a byte a second could hold a tool call for days.
+_FILE_DEADLINE = 300.0
 # Cap the extracted text handed to the model — one page window. ~30k chars ≈ ~8k tokens,
 # a small enough slice that several fetches, history, and the model's own reasoning coexist
 # in the agent window AND the local model's prompt-processing stays fast (a big window tanks
@@ -176,6 +180,17 @@ BROWSER_HEADERS = {
     # those packages happen to be installed, and the capped reader refuses them.
     "Accept-Encoding": "gzip, deflate",
 }
+
+
+@dataclass(frozen=True)
+class FetchedFile:
+    """A downloaded body as `fetch_file` read it. `truncated` means the cap cut it."""
+
+    content_type: str
+    body: bytes
+    truncated: bool
+    final_url: str
+    disposition: str
 
 
 class WebFetchError(RuntimeError):
@@ -1283,6 +1298,37 @@ class WebFetcher:
             log.warning("web.fetch_bytes_failed", error=repr(exc), status=status)
             raise WebFetchError(_fetch_error_message(status), status=status) from exc
         return content_type, body
+
+    async def fetch_file(self, url: str, *, max_bytes: int, page_bytes: int) -> FetchedFile:
+        """Download a file a tool keeps (`save_file`): `fetch_bytes`' per-hop SSRF guard, but
+        an HTML answer is read only to `page_bytes` (the caller lists the page's media rather
+        than storing it), and the result says whether the cap cut the body, so a half file is
+        refused instead of stored. `_TIMEOUT` is per read, so a big file on a live connection
+        finishes; `_FILE_DEADLINE` bounds one that trickles."""
+        try:
+            async with asyncio.timeout(_FILE_DEADLINE):
+                async with httpx.AsyncClient(
+                    timeout=_TIMEOUT, transport=self._direct_transport(), follow_redirects=False
+                ) as client:
+                    resp = await self._get_following_safe_redirects(client, url)
+                    content_type = resp.headers.get("content-type", "")
+                    cap = page_bytes if "html" in content_type.lower() else max_bytes
+                    body, truncated = await _read_capped(resp, max_bytes=cap)
+                    return FetchedFile(
+                        content_type=content_type,
+                        body=body,
+                        truncated=truncated,
+                        final_url=str(resp.url),
+                        disposition=resp.headers.get("content-disposition", ""),
+                    )
+        except TimeoutError:
+            raise WebFetchError(
+                "the download took too long and was stopped", transient=True
+            ) from None
+        except httpx.HTTPError as exc:
+            status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+            log.warning("web.fetch_file_failed", error=repr(exc), status=status)
+            raise WebFetchError(_fetch_error_message(status), status=status) from exc
 
     async def _fetch_direct(
         self, url: str, *, offset: int = 0, find: str = "", find_regex: bool = False
