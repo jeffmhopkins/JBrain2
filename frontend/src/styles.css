@@ -27481,7 +27481,7 @@ button.task-band:active {
   align-items: center;
   gap: 12px;
 }
-/* With bands under the wave its column is taller: the play button stays level with the wave. */
+/* The song page puts its section strip under the wave: top-aligned, the play button stays level with the wave, not the taller column. */
 .muplayer.mubanded {
   align-items: flex-start;
 }
