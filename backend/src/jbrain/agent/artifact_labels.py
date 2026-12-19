@@ -628,7 +628,9 @@ def build_artifact_label_handlers(
             return None
         info = await attachments.get_by_prefix(label_ctx, ctx.agent_session_id, prefix)
         # Only a file not yet on a stored message: one that is, the fold already lists. It
-        # may be the owner's upload on the message being answered, so no origin is claimed.
+        # may as well be the owner's upload on the message being answered, and nothing here
+        # tells the two apart, so it is called neither: "made" is the origin `describe`
+        # says nothing about, where "upload" or "web" would each be wrong about the other.
         if info is None or info.turn_id is not None:
             return None
         return replace(_from_upload(info), origin="made")

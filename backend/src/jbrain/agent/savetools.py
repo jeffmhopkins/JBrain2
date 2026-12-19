@@ -59,6 +59,13 @@ MAX_SAVE_BYTES = 100 * 1024 * 1024
 # A page is read only to list what is on it; 5 MB holds a long Wikipedia article whole.
 _PAGE_BYTES = 5_000_000
 _MAX_LISTED = 30
+# A picture's encoded size cap. Above `fetch_image`'s 10 MB, since a Commons original runs
+# past it, but far under the file cap: every image tool and the video renderer re-read it.
+MAX_PICTURE_BYTES = 25 * 1024 * 1024
+# ISO-BMFF brands of still-image formats (AVIF, HEIC) that share MP4's `ftyp` box. No chat
+# image may hold them, and kept as a video they would only fail in every video tool.
+_STILL_BRANDS = frozenset({b"avif", b"avis", b"heic", b"heix", b"hevc", b"mif1", b"msf1"})
+_PAGE_START = (b"<!doctype", b"<html", b"<?xml", b"<head", b"<body")
 _MAX_NAME = 120
 _MAX_LABEL = 100
 
@@ -91,6 +98,9 @@ _TEXT_TYPES = {
     "text/csv": "text/csv",
     "application/json": "application/json",
 }
+# MPEG audio frame syncs (MPEG-1, 2 and 2.5, with and without CRC). Only trusted with an
+# audio content type, since two bytes alone collide with plenty of binary.
+_MP3_SYNC = frozenset({b"\xff\xfb", b"\xff\xfa", b"\xff\xf3", b"\xff\xf2", b"\xff\xe3"})
 _UNSAFE_NAME = re.compile(r"[\x00-\x1f\x7f/\\]+")
 
 
@@ -108,7 +118,7 @@ def sniff_file_type(data: bytes, content_type: str) -> str | None:
         return image
     if data.startswith(b"%PDF-"):
         return "application/pdf"
-    if data.startswith(b"ID3") or (audio and data[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2")):
+    if data.startswith(b"ID3") or (audio and data[:2] in _MP3_SYNC):
         return "audio/mpeg"
     if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
         return "audio/wav"
@@ -118,6 +128,8 @@ def sniff_file_type(data: bytes, content_type: str) -> str | None:
         return "audio/ogg"
     if data[4:8] == b"ftyp":
         brand = data[8:12]
+        if brand in _STILL_BRANDS:
+            return None
         if brand in (b"M4A ", b"M4B ") or audio:
             return "audio/mp4"
         return "video/quicktime" if brand == b"qt  " else "video/mp4"
@@ -140,6 +152,16 @@ def sniff_file_type(data: bytes, content_type: str) -> str | None:
         except ValueError:
             return None
     return text_type
+
+
+def is_page(data: bytes, content_type: str) -> bool:
+    """Whether a body is a web page to list rather than a file to keep: never when its bytes
+    are a known file, whatever the server called it; else when the server says HTML or the
+    body opens like markup."""
+    if sniff_file_type(data, content_type) is not None:
+        return False
+    head = data[:512].lstrip().lower()
+    return "html" in _base_type(content_type) or head.startswith(_PAGE_START)
 
 
 def _disposition_name(disposition: str) -> str:
@@ -233,14 +255,26 @@ def build_save_file_handlers(
         except WebFetchError as exc:
             return str(exc)
         source = (WebSource(url=url, title=url, read=True),)
-        if "html" in _base_type(got.content_type):
+        if is_page(got.body, got.content_type):
             html = got.body.decode("utf-8", errors="replace")
             listing = _page_listing(got.final_url or url, html)
             return ToolOutput(listing, web_sources=source, result_brief="a page · nothing saved")
+        if got.truncated and "html" in _base_type(got.content_type):
+            # A file the site labelled a web page is read only to the page cap.
+            return (
+                "That site sent the file as a web page and it ran past what a page may be, so"
+                " nothing was kept. Look for the file's own download link."
+            )
         if got.truncated:
             return f"That file is over {MAX_SAVE_BYTES // (1024 * 1024)} MB, too big to save."
 
         if sniff_image_media_type(got.body) is not None:
+            if len(got.body) > MAX_PICTURE_BYTES:
+                return (
+                    f"That picture is over {MAX_PICTURE_BYTES // (1024 * 1024)} MB, too big to"
+                    " keep. Look for a smaller size of it (a page's thumbnail links often name"
+                    " one)."
+                )
             try:
                 row = await persist_chat_image(
                     maker,

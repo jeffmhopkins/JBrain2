@@ -210,6 +210,7 @@ _MEDIA_EXTENSIONS = (
 _IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".gif", ".webp")
 # Below this a declared width or height is an icon, a spacer or a tracking pixel.
 _MIN_PICTURE_SIDE = 48
+_MAX_MEDIA_URL = 2048
 
 
 def _largest_srcset(srcset: str) -> str:
@@ -243,6 +244,10 @@ class _MediaCollector(HTMLParser):
 
     def _add(self, kind: str, raw: str, label: str) -> None:
         url = urldefrag(urljoin(self._base, raw.strip()))[0]
+        # A URL goes into the tool result unframed, so one carrying spaces or running long
+        # is a hostile page writing prose there, not an address: dropped.
+        if len(url) > _MAX_MEDIA_URL or any(c.isspace() or ord(c) < 32 for c in url):
+            return
         if urlparse(url).scheme in ("http", "https"):
             self.items.append((kind, url, " ".join(label.split())))
 
