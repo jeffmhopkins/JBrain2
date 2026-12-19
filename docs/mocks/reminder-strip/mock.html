@@ -1,0 +1,162 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>:root {
+  color-scheme: dark;
+  --bg: #0e0f11;
+  --surface: #17181b;
+  --surface-2: #1e2024;
+  --border: #26282c;
+  --text: #e6e7e9;
+  --text-2: #9a9da3;
+  --text-3: #5c5f66;
+  --surface-composer: #141518;
+  --scrim: rgba(14, 15, 17, 0.6);
+  --steel: #7fa7c9;
+  --steel-tint: rgba(127, 167, 201, 0.13);
+  --green: #8fbc9a;
+  --green-tint: rgba(143, 188, 154, 0.13);
+  --amber: #c9a36a;
+  --amber-tint: rgba(201, 163, 106, 0.13);
+  --rose: #cf8a8f;
+  --rose-tint: rgba(207, 138, 143, 0.13);
+  --violet: #a493c9;
+  --violet-tint: rgba(164, 147, 201, 0.13);
+  --accent: var(--steel);
+  --accent-tint: var(--steel-tint);
+  --ok: var(--green);
+  --warn: var(--amber);
+  --danger: var(--rose);
+  --danger-tint: var(--rose-tint);
+  --info: var(--steel);
+  --ok-text: var(--green);
+  --warn-text: var(--amber);
+  --danger-text: var(--rose);
+  --steel-text: var(--steel);
+  --violet-text: var(--violet);
+  --font-scale: 0.75;
+  --fs-micro: calc(12px * var(--font-scale));
+  --fs-head: calc(13px * var(--font-scale));
+  --fs-secondary: calc(14px * var(--font-scale));
+  --fs-note: calc(15px * var(--font-scale));
+  --fs-body: calc(16px * var(--font-scale));
+  --fs-title: calc(18px * var(--font-scale));
+  --fs-screen: calc(22px * var(--font-scale));
+  --fs-hero: calc(28px * var(--font-scale));
+  --r-input: 12px;
+  --r-seg: 14px;
+  --r-card: 16px;
+  --r-box: 16px;
+  --r-pill: 999px;
+  --shadow-card: none;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --surface-2: #f0f0ee;
+  --border: #e2e2df;
+  --text: #1a1b1e;
+  --text-2: #5c5f66;
+  --text-3: #9a9da3;
+  --surface-composer: #ffffff;
+  --scrim: rgba(247, 247, 245, 0.6);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --ok-text: color-mix(in srgb, var(--green) 46%, var(--text));
+  --warn-text: color-mix(in srgb, var(--amber) 50%, var(--text));
+  --danger-text: color-mix(in srgb, var(--rose) 54%, var(--text));
+  --steel-text: color-mix(in srgb, var(--steel) 52%, var(--text));
+  --violet-text: color-mix(in srgb, var(--violet) 52%, var(--text));
+}
+</style><style>
+* { box-sizing: border-box; }
+html,body{margin:0}
+body{background:#05070a;color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:28px;width:1340px}
+h1{color:#c9ccd1;font-size:24px;margin:0 0 4px 4px}
+.sub{color:#8a8e96;font-size:14px;margin:0 0 22px 4px;max-width:1200px}
+.cols{display:flex;gap:28px}
+.col{width:410px}
+.ttl{font-size:19px;font-weight:650;color:#dfe1e4;margin:0 0 4px 2px}
+.desc{font-size:13.5px;color:#8a8e96;margin:0 0 12px 2px;min-height:76px}
+.state{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:#6b7078;margin:16px 0 6px 4px}
+.phone{width:410px;height:610px;background:var(--bg);border:1px solid #1c1e22;border-radius:28px;overflow:hidden;display:flex;flex-direction:column;position:relative}
+.top{padding:18px 18px 8px;display:flex;align-items:center;justify-content:space-between}
+.top b{font-size:17px}
+.top span{color:var(--text-3);font-size:11px}
+.chat{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:0 12px 10px}
+.u{align-self:flex-end;max-width:82%;background:#1b2128;border:1px solid #262c33;border-radius:18px;padding:10px 14px;font-size:14.5px}
+.a{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:11px 14px 8px;font-size:14.5px}
+.meta{display:flex;gap:14px;color:var(--text-3);font-size:11px;border-top:1px solid var(--border);margin-top:9px;padding-top:7px}
+.meta i{font-style:normal;color:var(--text-2)}
+.comp{margin:0 10px 12px;border:1px solid var(--border);border-radius:18px;background:var(--surface-composer)}
+.tabs{display:flex;border-bottom:1px solid var(--border);font-size:13px;color:var(--text-2)}
+.tabs div{flex:1;text-align:center;padding:9px 0}
+.tabs .on{background:#29251d;color:var(--text)}
+.ph{color:var(--text-3);font-size:13.5px;padding:10px 14px 30px}
+svg{flex:none}
+.btn{border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:999px;padding:6px 12px;font-size:12.5px;display:inline-flex;align-items:center;gap:5px}
+.btn.q{background:transparent;color:var(--text-2)}
+.btn.pri{background:var(--amber-tint);border-color:rgba(201,163,106,.35);color:var(--amber)}
+.mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+
+/* A: reminder card inside the reply */
+.rc{margin-top:10px;border:1px solid rgba(201,163,106,.28);background:var(--amber-tint);border-radius:14px;padding:11px 12px;display:flex;gap:11px;align-items:center}
+.ring{width:46px;height:46px;position:relative}
+.ring .t{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--amber)}
+.rc .w{flex:1;min-width:0}
+.rc .m{font-size:14.5px;font-weight:600}
+.rc .s{font-size:12px;color:var(--text-2)}
+.rc .acts{display:flex;gap:6px;margin-top:9px}
+.rc.done{background:transparent;border-color:var(--border)}
+.rc.done .m{color:var(--text-2);text-decoration:line-through;text-decoration-color:var(--text-3)}
+.ringing{border-color:rgba(201,163,106,.6);box-shadow:0 0 0 3px rgba(201,163,106,.10)}
+
+/* B: chip in the step row */
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid rgba(201,163,106,.3);background:var(--amber-tint);color:var(--amber);border-radius:999px;padding:3px 9px 3px 7px;font-size:11.5px}
+.chip.off{background:transparent;border-color:var(--border);color:var(--text-3)}
+.pop{position:absolute;left:24px;right:24px;bottom:150px;background:var(--surface-2);border:1px solid #33363b;border-radius:16px;padding:12px;box-shadow:0 12px 32px rgba(0,0,0,.55)}
+.pop .m{font-weight:600;font-size:14.5px}
+.pop .s{color:var(--text-2);font-size:12px;margin-bottom:10px}
+.pop .acts{display:flex;gap:6px;flex-wrap:wrap}
+
+/* C: pinned strip under the title */
+.strip{margin:0 12px 6px;border:1px solid var(--border);background:var(--surface);border-radius:14px;padding:8px 10px;display:flex;align-items:center;gap:10px;font-size:13px}
+.strip .w{flex:1}
+.strip .n{color:var(--text-2);font-size:11.5px}
+.bar{height:3px;border-radius:3px;background:var(--border);margin-top:5px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--amber)}
+.list{margin:0 12px 6px;border:1px solid var(--border);background:var(--surface);border-radius:14px;overflow:hidden;font-size:13px}
+.list .r{display:flex;align-items:center;gap:10px;padding:9px 11px;border-top:1px solid var(--border)}
+.list .r:first-child{border-top:0}
+.list .r .w{flex:1}
+.list .r .n{color:var(--text-2);font-size:11.5px}
+.x{color:var(--text-3);font-size:16px;padding:0 4px}
+.sys{align-self:center;font-size:11.5px;color:var(--text-3);display:flex;align-items:center;gap:6px}
+.sys:before,.sys:after{content:"";width:46px;height:1px;background:var(--border)}
+.note{font-size:12px;color:#8a8e96;margin:8px 2px 0}
+</style>
+</head><body>
+<h1>Reminders in chat: three directions</h1><div class="sub">Same oven-timer chat as the screenshot, dark theme, real PWA tokens. Each option shows the reminder while it counts down (top) and a second state (bottom). Snooze (+5 min) and Edit are new; cancel already exists in the tool.</div>
+<div class="cols">
+<div class="col"><div class="ttl">A · Reminder card in the reply</div><div class="desc">A card lives inside jerv's reply: a countdown ring, the words, and quick actions. When it goes off, the card ticks over and jerv's follow-up turn carries a ringing card with Done / snooze.</div><div class="state">Counting down</div><div class="phone"><div class="top"><b>Oven Timer Reminder</b><span>0 %</span></div>
+<div class="chat"><div class="u">Remind me in two minutes to check the oven</div><div class="a">Set. I'll ping your phone, then check back in here.<div class="rc"><div class="ring"><svg width="46" height="46" viewBox="0 0 46 46"><circle cx="23" cy="23" r="19" stroke="var(--border)" stroke-width="3.5" fill="none"/><circle cx="23" cy="23" r="19" stroke="var(--amber)" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-dasharray="34.6 119.4" transform="rotate(-90 23 23)"/></svg><div class="t mono">1:25</div></div><div class="w"><div class="m">Check the oven</div><div class="s">3:33 PM · in 1 min 25 s · phone + chat</div>
+ <div class="acts"><span class="btn">+5 min</span><span class="btn">Edit</span><span class="btn q">Cancel</span></div></div></div><div class="meta"><span>⟨⟩ <i>Thought for 1s</i></span><span>✺ <i>Worked</i> · 1 step</span></div></div></div>
+<div class="comp"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="ph">Ask the web, or work a problem…</div></div></div><div class="state">Went off: jerv checks back</div><div class="phone"><div class="top"><b>Oven Timer Reminder</b><span>0 %</span></div>
+<div class="chat"><div class="u">Remind me in two minutes to check the oven</div><div class="a">Set. I'll ping your phone, then check back in here.<div class="rc done"><div class="ring" style="display:flex;align-items:center;justify-content:center;color:var(--text-3)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg></div><div class="w"><div class="m">Check the oven</div><div class="s">Went off at 3:33 PM</div></div></div><div class="meta"><span>⟨⟩ <i>Thought for 1s</i></span><span>✺ <i>Worked</i> · 1 step</span></div></div><div class="sys">3:33 PM</div><div class="a">Time to check the oven. Is it done, or should I give it a few more minutes?<div class="rc ringing"><div class="ring"><svg width="46" height="46" viewBox="0 0 46 46"><circle cx="23" cy="23" r="19" stroke="var(--border)" stroke-width="3.5" fill="none"/><circle cx="23" cy="23" r="19" stroke="var(--amber)" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-dasharray="119.4 119.4" transform="rotate(-90 23 23)"/></svg><div class="t mono"></div></div><div class="w"><div class="m" style="display:flex;gap:6px;align-items:center;color:var(--amber)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg> Check the oven</div><div class="s">Ringing now · 3:33 PM</div>
+ <div class="acts"><span class="btn pri">Done</span><span class="btn">+5 min</span><span class="btn">+10 min</span></div></div></div><div class="meta"><span>⟨⟩ <i>Thought for 1s</i></span><span>✺ <i>Worked</i> · 1 step</span></div></div></div>
+<div class="comp"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="ph">Ask the web, or work a problem…</div></div></div><div class="note">Most visible; the reply text can get shorter since the card says the time.</div></div>
+<div class="col"><div class="ttl">B · Chip in the step row</div><div class="desc">Lightest touch. The reply stays plain text; a live amber chip joins the “Thought / Worked” row. Tapping it opens a small sheet to snooze, retime, or cancel.</div><div class="state">Counting down</div><div class="phone"><div class="top"><b>Oven Timer Reminder</b><span>0 %</span></div>
+<div class="chat"><div class="u">Remind me in two minutes to check the oven</div><div class="a">Reminder set. Your phone will ping you at 3:33 PM to check the oven.<div class="meta" style="align-items:center"><span>⟨⟩ <i>Thought for 1s</i></span><span class="chip"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg> <span class="mono">3:33 PM · 1:25</span></span><span style="margin-left:auto">▸</span></div></div><div style="height:6px"></div></div>
+<div class="comp"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="ph">Ask the web, or work a problem…</div></div></div><div class="state">Chip tapped</div><div class="phone"><div class="top"><b>Oven Timer Reminder</b><span>0 %</span></div>
+<div class="chat" style="opacity:.45"><div class="u">Remind me in two minutes to check the oven</div><div class="a">Reminder set. Your phone will ping you at 3:33 PM to check the oven.<div class="meta" style="align-items:center"><span>⟨⟩ <i>Thought for 1s</i></span><span class="chip"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg> <span class="mono">3:33 PM · 1:25</span></span><span style="margin-left:auto">▸</span></div></div></div>
+<div class="pop"><div class="m" style="display:flex;gap:7px;align-items:center"><span style="color:var(--amber)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>Check the oven</div><div class="s">3:33 PM · in 1 min 25 s · jerv follows up in this chat</div>
+<div class="acts"><span class="btn">+5 min</span><span class="btn">+15 min</span><span class="btn">Change time</span><span class="btn q" style="color:var(--danger-text)">Cancel</span></div></div><div class="comp"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="ph">Ask the web, or work a problem…</div></div></div><div class="note">Least new UI; easy to miss while it counts down.</div></div>
+<div class="col"><div class="ttl">C · Pinned strip under the title</div><div class="desc">Reminders belong to the chat, not one message, so they pin under the title with a progress bar and stay put as you scroll. Tap to expand every reminder this chat has set.</div><div class="state">One reminder pending</div><div class="phone"><div class="top"><b>Oven Timer Reminder</b><span>0 %</span></div><div class="strip"><span style="color:var(--amber)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span><div class="w"><div>Check the oven <span class="n">· 3:33 PM</span></div><div class="bar"><i style="width:29%"></i></div></div><span class="mono" style="color:var(--amber)">1:25</span><span class="n">⌄</span></div>
+<div class="chat"><div class="u">Remind me in two minutes to check the oven</div><div class="a">Reminder set. Your phone will ping you at 3:33 PM to check the oven.<div class="meta"><span>⟨⟩ <i>Thought for 1s</i></span><span>✺ <i>Worked</i> · 1 step</span></div></div></div>
+<div class="comp"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="ph">Ask the web, or work a problem…</div></div></div><div class="state">Strip expanded: all of this chat's reminders</div><div class="phone"><div class="top"><b>Oven Timer Reminder</b><span>0 %</span></div><div class="list">
+<div class="r"><span style="color:var(--amber)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span><div class="w">Check the oven<div class="n">3:33 PM · in 1:25</div></div><span class="btn">+5</span><span class="x">✕</span></div>
+<div class="r"><span style="color:var(--text-2)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span><div class="w">Move laundry to the dryer<div class="n">4:10 PM · in 39 min</div></div><span class="btn">+5</span><span class="x">✕</span></div>
+<div class="r"><span style="color:var(--text-2)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span><div class="w">Pick up Quorra from practice<div class="n">Sat 20 Dec, 9:00 AM</div></div><span class="btn">+5</span><span class="x">✕</span></div>
+<div class="r" style="justify-content:center;color:var(--text-3);font-size:12px">3 set in this chat · tap one to change it</div></div>
+<div class="chat"><div class="u">Remind me in two minutes to check the oven</div><div class="a">Reminder set. Your phone will ping you at 3:33 PM to check the oven.<div class="meta"><span>⟨⟩ <i>Thought for 1s</i></span><span>✺ <i>Worked</i> · 1 step</span></div></div></div>
+<div class="comp"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="ph">Ask the web, or work a problem…</div></div></div><div class="note">Best when a chat holds several; pairs well with A's ringing card.</div></div>
+</div></body></html>

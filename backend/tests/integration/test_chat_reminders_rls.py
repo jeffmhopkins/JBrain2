@@ -155,3 +155,43 @@ async def test_jerv_chat_reminder_lifecycle(
     assert await repo.pending(ctx, session_id) == []
     # A canceled reminder never announces.
     assert mine(await repo.claim_notify(owner, now=NOW + timedelta(hours=2))) == []
+
+
+async def test_snooze_moves_a_pending_reminder_and_rearms_its_ping(
+    repo: ReminderRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("health",))
+    health = read_context(pid, ("health",))
+    due = await repo.create(
+        health, session_id, domain_code="health", message="m", fire_at=NOW - timedelta(minutes=1)
+    )
+    assert due.id in {r.id for r in await repo.claim_notify(owner, now=NOW)}
+
+    # Out of scope: the health reminder is invisible, so nothing moves.
+    assert (
+        await repo.snooze(read_context(pid, ("general",)), session_id, due.id, minutes=5, now=NOW)
+        is None
+    )
+
+    # Already due: five minutes from now, not from its passed time, and the phone pings again.
+    moved = await repo.snooze(health, session_id, due.id, minutes=5, now=NOW)
+    assert moved is not None
+    assert moved.fire_at == NOW + timedelta(minutes=5)
+    assert moved.notified_at is None
+    # A turn read as due before the snooze cannot start it early.
+    assert not await repo.claim_turn(owner, due.id, now=NOW)
+    later = await repo.snooze(health, session_id, due.id, minutes=5, now=NOW)
+    assert later is not None and later.fire_at == NOW + timedelta(minutes=10)
+
+    far = await repo.create(
+        health, session_id, domain_code="health", message="far", fire_at=NOW + timedelta(days=30)
+    )
+    with pytest.raises(ValueError):
+        await repo.snooze(health, session_id, far.id, minutes=5, now=NOW)
+
+    assert await repo.cancel(health, session_id, due.id)
+    assert await repo.snooze(health, session_id, due.id, minutes=5, now=NOW) is None

@@ -1244,6 +1244,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.tool_artifacts = ToolArtifactRepo(maker, AgentSessionRepo(maker))
         # Names, notes and Final / Source marks on a chat's artifacts (migrations 0316, 0320).
         app.state.artifact_labels = ArtifactLabelRepo(maker, AgentSessionRepo(maker))
+        # A chat's pending reminders, for the strip pinned under its title (migration 0329).
+        app.state.reminders = ReminderRepo(maker, AgentSessionRepo(maker))
         # The 24h paywall/bot-wall skip list (docs/archive/DOMAIN_HEALTH_PLAN.md): global SYSTEM
         # reference data (app.blocked_domains), so it needs only the sessionmaker — it reads and
         # records under SYSTEM_CTX. web_fetch short-circuits a listed host and records a fresh
