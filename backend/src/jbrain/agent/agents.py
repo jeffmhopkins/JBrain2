@@ -142,7 +142,15 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "make_loop",
         # Which lyric lines a sung track sang, and when (music/lyric_check.py).
         "track_lyrics",
-        # Which models the four above run on, read before researching how to prompt them.
+        # Change a stored song (YUE2_MUSIC_PLAN Y3/Y5/Y6): its score, words, style, one part,
+        # key, tempo or length re-rendered, or instruments taken out of the exact take; and its
+        # ABC score read first. Registered since Y3 but never allowlisted, so jerv could not
+        # call either (owner, 2026-12-19: "from agent chat I need to be able to tell it to
+        # remove drums").
+        "edit_music",
+        "track_score",
+        # Which models the music and image tools run on, read before researching how to
+        # prompt them.
         "generation_models",
         "transcribe",
         "analyze_video",

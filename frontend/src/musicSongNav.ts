@@ -16,3 +16,9 @@ export function openSongPage(musicId: string): boolean {
   opener(musicId);
   return true;
 }
+
+/** Whether anything can open a song's page here: a surface with no Music screen (a guest's
+ * app) shows no button that would do nothing. */
+export function canOpenSongPage(): boolean {
+  return opener !== null;
+}

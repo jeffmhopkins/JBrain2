@@ -268,7 +268,7 @@ export function TrackPlayerView({
   children?: ReactNode;
 }): ReactNode {
   return (
-    <div className="muplayer">
+    <div className={`muplayer${children ? " mubanded" : ""}`}>
       <TrackPlayButton track={track} player={player} small={small} />
       <TrackWave track={track} player={player} bars={bars}>
         {children}

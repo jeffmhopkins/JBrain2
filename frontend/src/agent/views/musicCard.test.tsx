@@ -208,6 +208,12 @@ describe("generated_music card", () => {
     }
   });
 
+  it("offers no song page where nothing can open one", () => {
+    show(card());
+    actions();
+    expect(screen.queryByRole("button", { name: "Song page" })).toBeNull();
+  });
+
   it("shows a track already added as in the library", async () => {
     vi.mocked(api.getGeneratedMusic).mockResolvedValue({ inLibrary: true } as never);
     show(card());

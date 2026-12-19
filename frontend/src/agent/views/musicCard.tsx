@@ -23,7 +23,7 @@ import {
   PlusIcon,
   RepeatIcon,
 } from "../../components/icons";
-import { openSongPage } from "../../musicSongNav";
+import { canOpenSongPage, openSongPage } from "../../musicSongNav";
 import {
   LyricCheckPanel,
   LyricWindow,
@@ -263,16 +263,18 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
         createPortal(
           <Sheet title={name} onClose={close}>
             <div className="tv-music-rows">
-              <button
-                type="button"
-                className="tv-music-act"
-                onClick={() => {
-                  close();
-                  openSongPage(track.id);
-                }}
-              >
-                <MusicIcon size={20} /> <span>Song page</span>
-              </button>
+              {canOpenSongPage() && (
+                <button
+                  type="button"
+                  className="tv-music-act"
+                  onClick={() => {
+                    close();
+                    openSongPage(track.id);
+                  }}
+                >
+                  <MusicIcon size={20} /> <span>Song page</span>
+                </button>
+              )}
               <button
                 type="button"
                 className={`tv-music-act${loop ? " on" : ""}`}
