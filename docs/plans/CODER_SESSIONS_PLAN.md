@@ -240,9 +240,12 @@ container.
      guard's prompt size is characters ÷ 3.7 (`llm/prefill.py`), which CJK, emoji or digit
      runs beat by 2–4×, and a pool that runs dry mid-decode makes llama-server fail every
      busy slot, jerv's live answer included (`kv_pool_guard.py`). So the prompt is sized by
-     an exact count (llama-server `/apply-template` then `/tokenize`, run under the lock
-     once `ensure_room` has the model resident, with a 2 s timeout, since tokenizing uses no
-     slot; if it fails the request is answered `busy`, never sized by the guess), Coder usage is never fed to
+     an exact count (llama-server `/apply-template` then `/tokenize`; on Gufo, whose
+     `/tokenize` refuses `add_special: true`, its own `/v1/chat/completions/input_tokens`;
+     run under the lock once `ensure_room` has the model resident, with a 2 s timeout, since
+     tokenizing uses no slot; if it fails the request is answered `busy`, never sized by the
+     guess, unless the engine refuses the count outright with a 4xx or 501, which no retry
+     clears and so is a plain 409 the owner sees, a 4xx so OpenCode does not retry it), Coder usage is never fed to
      `prefill.calibrate`, and `max_tokens` is capped at `CODER_MAX_TOKENS` (default 32,768)
      before the fit, as GrowBot caps its own, so one request cannot reserve the whole slot
      and wipe jerv's warm context on every call. Placement uses `wait_s=0`: the route never
