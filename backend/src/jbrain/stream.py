@@ -110,9 +110,12 @@ _RW_TIMEOUT_US = 20_000_000  # per-read socket timeout ffmpeg honors on a stalle
 _URL_PROTOCOLS = "https,http,tls,tcp,crypto,hls,httpproxy"
 
 # Prefer a single combined (audio+video) format at or below the height cap — one URL
-# ffmpeg reads for both frames and audio (YouTube VOD itag 22, live HLS variants).
-# The non-strict `<=?` never fails the match; the final `/best` is the last resort.
-_FORMAT = "best[height<=?{h}]/bestvideo[height<=?{h}]/best"
+# ffmpeg reads for both frames and audio (live HLS variants, the odd VOD that still has one).
+# YouTube VODs mostly offer no combined format any more, so the next choice is a separate
+# video and audio pair: with a video-only leg alone the audio pass found no stream to read and
+# every YouTube transcription came back empty. The non-strict `<=?` never fails the match;
+# the final `/best` is the last resort.
+_FORMAT = "best[height<=?{h}]/bestvideo[height<=?{h}]+bestaudio/bestvideo[height<=?{h}]/best"
 
 
 class StreamError(RuntimeError):
@@ -142,6 +145,10 @@ class ResolvedStream:
     # frame's tiny read often slips through, which is why single mode worked and window
     # didn't). Empty for a source that needs no special headers.
     http_headers: dict[str, str] = field(default_factory=dict)
+    # The audio leg when the selected format is a separate video + audio pair, with its own
+    # headers; empty when `media_url` carries the audio itself.
+    audio_url: str = ""
+    audio_headers: dict[str, str] = field(default_factory=dict)
     # The best provider caption track yt-dlp surfaced in the SAME info dict (human
     # `subtitles` or the provider's ASR `automatic_captions`), or None when the source
     # carries none. When present the pipeline can fetch + parse it as the transcript and
@@ -241,6 +248,8 @@ def resolve_stream(
 
     resolved = _select_media(info, fallback_url=url)
     guard_public_host_or_stream(resolved.media_url, skip_dns=skip_guard)
+    if resolved.audio_url:
+        guard_public_host_or_stream(resolved.audio_url, skip_dns=skip_guard)
     return resolved
 
 
@@ -452,12 +461,17 @@ def _select_media(info: Any, *, fallback_url: str) -> ResolvedStream:
 
     media_url = info.get("url")
     headers = info.get("http_headers") or {}
+    audio_url, audio_headers = "", {}
     if not media_url:
         formats = info.get("requested_formats") or []
         if formats and formats[0].get("url"):
             media_url = formats[0]["url"]
             # Prefer the selected format's own headers over the top-level ones.
             headers = formats[0].get("http_headers") or headers
+            audio = next((f for f in formats[1:] if _has_audio(f) and f.get("url")), None)
+            if audio is not None and not _has_audio(formats[0]):
+                audio_url = str(audio["url"])
+                audio_headers = audio.get("http_headers") or headers
     if not media_url:
         raise StreamError("that video had no directly-readable media URL")
 
@@ -481,12 +495,20 @@ def _select_media(info: Any, *, fallback_url: str) -> ResolvedStream:
         provider=str(info.get("extractor") or "").lower(),
         video_id=str(info.get("id") or ""),
         http_headers={str(k): str(v) for k, v in dict(headers).items()},
+        audio_url=audio_url,
+        audio_headers={str(k): str(v) for k, v in dict(audio_headers).items()},
         caption=caption,
         channel_id=str(info.get("channel_id") or info.get("uploader_id") or ""),
         channel_name=str(info.get("channel") or info.get("uploader") or ""),
         upload_date=str(info.get("upload_date") or ""),
         description=str(info.get("description") or ""),
     )
+
+
+def _has_audio(fmt: Any) -> bool:
+    """Whether a yt-dlp format dict carries an audio stream. yt-dlp writes "none" for a
+    video-only leg and may omit the field when it does not know."""
+    return isinstance(fmt, dict) and fmt.get("acodec") not in (None, "none")
 
 
 def _looks_black(frames: list[SampledFrame]) -> bool:
@@ -561,9 +583,7 @@ async def sample_stream(
         deduped = dedup_frames(sampled, distance=dedup_distance)
         audio = b""
         if want_audio:
-            audio = await _extract_audio(
-                resolved.media_url, tmpdir, window=window, seek=seek, headers=resolved.http_headers
-            )
+            audio = await _extract_audio(*_audio_source(resolved), tmpdir, window=window, seek=seek)
     return StreamSample(frames=deduped, audio_wav=audio)
 
 
@@ -626,11 +646,7 @@ async def sample_stream_full(
         audio = b""
         if want_audio and duration <= MAX_FULL_AUDIO_S:
             audio = await _extract_audio(
-                resolved.media_url,
-                tmpdir,
-                window=duration,
-                seek=0.0,
-                headers=resolved.http_headers,
+                *_audio_source(resolved), tmpdir, window=duration, seek=0.0
             )
     return StreamSample(frames=deduped, audio_wav=audio)
 
@@ -780,8 +796,15 @@ async def _extract_frames(
     return out
 
 
+def _audio_source(resolved: ResolvedStream) -> tuple[str, dict[str, str]]:
+    """The URL and headers the audio pass reads: the separate audio leg when there is one."""
+    if resolved.audio_url:
+        return resolved.audio_url, resolved.audio_headers
+    return resolved.media_url, resolved.http_headers
+
+
 async def _extract_audio(
-    media_url: str, tmpdir: Path, *, window: float, seek: float, headers: dict[str, str]
+    media_url: str, headers: dict[str, str], tmpdir: Path, *, window: float, seek: float
 ) -> bytes:
     """Best-effort: pull the window's audio as 16 kHz mono WAV (whisper's native shape)
     with a second bounded ffmpeg pass. Returns b"" when the media has no audio track or
@@ -809,12 +832,13 @@ async def _extract_audio(
         str(out),
     ]
     try:
-        rc, _, _ = await run_media_proc(cmd, timeout_s=int(window + _FFMPEG_SLACK_S))
+        rc, _, stderr = await run_media_proc(cmd, timeout_s=int(window + _FFMPEG_SLACK_S))
     except (OSError, TimeoutError) as exc:
         log.info("stream.audio_failed", error=str(exc))
         return b""
     if rc != 0:
-        log.info("stream.audio_failed", rc=rc)
+        # The code alone (234, EINVAL) does not say the input had no audio stream; stderr does.
+        log.info("stream.audio_failed", rc=rc, stderr=stderr.decode("utf-8", "replace")[-500:])
         return b""
     try:
         data = out.read_bytes()
