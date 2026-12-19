@@ -107,6 +107,7 @@ STEP_LABELS: dict[str, str] = {
     "current_location": "Checked your location",
     "current_time": "Checked the clock",
     "wait": "Waited",
+    "reminder": "Set a reminder",
     "calculate": "Worked out a number",
     "run_python": "Ran a computation",
     "location_history": "Read location history",
