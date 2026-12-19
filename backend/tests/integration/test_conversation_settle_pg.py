@@ -103,7 +103,7 @@ def _pipeline(maker) -> AnalysisPipeline:  # noqa: F811
     Built with NO settings store, which makes one part of the tail thinner here than in
     production: `_promote_corroborated` returns early without one, so nothing below
     covers the corroboration promotion. Everything else in `settle_tail` runs."""
-    return AnalysisPipeline(maker, LlmRouter({"xai": FakeLlmClient()}, {}))
+    return AnalysisPipeline(maker, LlmRouter({"local": FakeLlmClient()}, {}))
 
 
 def _note_info(note_id: str) -> NoteInfo:
@@ -381,7 +381,7 @@ async def test_the_settle_stamps_the_reading_and_never_blanks_a_title(
                 "INSERT INTO app.note_analysis (note_id, title, tags, extractor,"
                 " prompt_version, analyzed_at, domain_code)"
                 " VALUES (CAST(:n AS uuid), 'An older title', ARRAY['old'],"
-                " 'xai:grok-4.3', 'v1', now(), 'general')"
+                " 'local:test-model', 'v1', now(), 'general')"
             ),
             {"n": note_id},
         )

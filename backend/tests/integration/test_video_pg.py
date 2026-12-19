@@ -132,8 +132,8 @@ async def make_note_with_video(
 
 def video_router(fake: FakeLlmClient) -> LlmRouter:
     return LlmRouter(
-        {"xai": fake},
-        {"agent.vision": ("xai", "grok-4.3"), "video.summarize": ("xai", "grok-4.3")},
+        {"local": fake},
+        {"agent.vision": ("local", "test-model"), "video.summarize": ("local", "test-model")},
     )
 
 
@@ -195,7 +195,7 @@ async def test_video_analysis_extract_enforces_domain_firewall(
                 "INSERT INTO app.attachment_extracts"
                 " (id, attachment_id, kind, tool, text, confidence, analysis,"
                 "  source_anchor, domain_code)"
-                " VALUES (:id, :aid, 'video_analysis', 'xai:grok-4.3', 'a clinic visit clip',"
+                " VALUES (:id, :aid, 'video_analysis', 'local:test-model', 'a clinic visit clip',"
                 " 0.6, '{\"frames\": []}'::jsonb, 'walkthrough.mp4', 'health')"
             ),
             {"id": extract_id, "aid": attachment_id},
@@ -275,7 +275,7 @@ async def test_video_round_trip_blob_to_searchable_summary(
 
     row = await video_extract(maker, attachment_id)
     assert row is not None
-    assert row.tool == "xai:grok-4.3"
+    assert row.tool == "local:test-model"
     assert row.source_anchor == "walkthrough.mp4"
     assert row.text.startswith("A whiteboard walkthrough")
     assert row.confidence == pytest.approx(VIDEO_ANALYSIS_CONFIDENCE)  # the Guards cap

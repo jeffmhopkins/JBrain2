@@ -13,9 +13,8 @@ Two consumers read this:
   - scripts/local-llm-setup.sh reads `python -m jbrain.llm.local_catalog <ids>`
     for the JSON download manifest.
 
-Nothing here changes default routing — every default stays on the cloud
-providers (jbrain.llm.router.TASK_DEFAULTS). A model is reachable only after an
-operator enables local hosting and selects it.
+These are the only models there are (the cloud providers were removed, owner 2026-12-19).
+A model is reachable only after an operator enables local hosting and selects it.
 """
 
 import dataclasses
@@ -35,6 +34,19 @@ from jbrain.llm.types import Sampling
 # routes/loads on that name. Keep served names matching the llama-swap config the
 # setup script generates.
 LOCAL_PROVIDER = "local"
+
+# Providers this repo once routed and has since removed (owner, 2026-12-19: every model runs
+# on the box). A spec naming one is DROPPED wherever it is read — the env pins in
+# `/opt/jbrain2/.env`, the stored per-task picks, a chat's own model pick — never fatal: a
+# raise in `build_router` is a box that comes back from Ops -> Update dead, and its owner has
+# no terminal (CLAUDE.md #10).
+RETIRED_PROVIDERS: frozenset[str] = frozenset({"anthropic", "xai"})
+
+
+def retired_spec(spec: str) -> bool:
+    """Whether a "provider:model" spec names a RETIRED_PROVIDERS provider."""
+    return spec.partition(":")[0] in RETIRED_PROVIDERS
+
 
 # Qwen3.8's chat template accepts a `reasoning_effort` level (low / medium / xhigh) ON TOP OF
 # the `enable_thinking` toggle its predecessors had, and applies `xhigh` when given none. Our

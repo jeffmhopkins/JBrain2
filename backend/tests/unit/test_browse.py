@@ -66,7 +66,7 @@ def _agent(
     **kwargs: Any,
 ) -> tuple[BrowseAgent, FakeLlmClient, FakeBrowser]:
     fake = FakeLlmClient(turns=list(turns))
-    router = LlmRouter({"xai": fake}, {"browse.step": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": fake}, {"browse.step": ("local", "test-model")})
     browser = browser or FakeBrowser()
     mcp = McpHttpClient("http://browser:8931/mcp", transport=browser.transport())
     extra = {"clock": clock} if clock is not None else {}
@@ -195,7 +195,7 @@ async def test_finish_reads_the_answer_in_one_no_thinking_call() -> None:
     extraction prompt, the goal and the page's text — no tools, thinking off, a compact
     budget, in the browse slot — and never goes back to the model for another try."""
     agent, fake, _ = _agent(HAPPY)
-    await agent.run(GOAL, HOME, spec_override="xai:grok-other")
+    await agent.run(GOAL, HOME, spec_override="local:test-other")
 
     (extract,) = _extractions(fake)
     assert extract["system"] == browse._EXTRACT_PROMPT.body
@@ -832,7 +832,7 @@ async def test_a_hung_browser_is_cut_off_by_the_hard_timeout() -> None:
             await asyncio.sleep(5)
             return httpx.Response(200)
 
-    router = LlmRouter({"xai": FakeLlmClient()}, {"browse.step": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": FakeLlmClient()}, {"browse.step": ("local", "test-model")})
     agent = BrowseAgent(
         router, McpHttpClient("http://browser:8931/mcp", transport=Hung()), loop="b1"
     )
@@ -890,7 +890,7 @@ async def test_an_unreachable_browser_is_an_outcome_not_a_crash() -> None:
     def down(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused")
 
-    router = LlmRouter({"xai": FakeLlmClient()}, {"browse.step": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": FakeLlmClient()}, {"browse.step": ("local", "test-model")})
     agent = BrowseAgent(
         router, McpHttpClient("http://browser:8931/mcp", transport=httpx.MockTransport(down))
     )
@@ -990,9 +990,9 @@ async def test_the_browse_tool_runs_on_the_conversation_model() -> None:
 
     agent.run = spy  # type: ignore[method-assign]
     await build_browse_handlers(agent)["browse"](
-        {"goal": "g", "start_url": HOME}, _ctx(model="xai:grok-other")
+        {"goal": "g", "start_url": HOME}, _ctx(model="local:test-other")
     )
-    assert seen == ["xai:grok-other"]
+    assert seen == ["local:test-other"]
 
 
 def test_the_jerv_tool_sidecar_is_web_gated() -> None:

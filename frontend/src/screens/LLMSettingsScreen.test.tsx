@@ -51,10 +51,10 @@ function lm(over: Partial<LocalModelInfo> & Pick<LocalModelInfo, "id" | "label">
 function initialSettings(): LlmSettings {
   return {
     providers: [
-      { id: "grok", label: "Grok 4.3", supports_reasoning: true, supports_vision: true },
+      { id: "glm-4.5v", label: "GLM-4.5V", supports_reasoning: true, supports_vision: true },
       {
-        id: "claude",
-        label: "Claude Sonnet 4.6",
+        id: "qwen3-vl-235b",
+        label: "Qwen3-VL 235B",
         supports_reasoning: false,
         supports_vision: true,
       },
@@ -63,26 +63,26 @@ function initialSettings(): LlmSettings {
     reasoning_efforts: ["none", "low", "medium", "high"],
     reasoning_default: "low",
     tasks: [
-      { id: "agent.turn", label: "Agent turn", provider: "grok", reasoning_effort: "medium" },
+      { id: "agent.turn", label: "Agent turn", provider: "glm-4.5v", reasoning_effort: "medium" },
       {
         id: "integrate.note",
         label: "Integrate note",
-        provider: "grok",
+        provider: "glm-4.5v",
         reasoning_effort: "medium",
       },
       {
         id: "fact.adjudicate",
         label: "Fact adjudicate",
-        provider: "grok",
+        provider: "glm-4.5v",
         reasoning_effort: "medium",
       },
       {
         id: "entity.disambiguate",
         label: "Entity disambiguate",
-        provider: "grok",
+        provider: "glm-4.5v",
         reasoning_effort: "medium",
       },
-      { id: "note.extract", label: "Note extract", provider: "grok", reasoning_effort: "low" },
+      { id: "note.extract", label: "Note extract", provider: "glm-4.5v", reasoning_effort: "low" },
     ],
     local_hosting_enabled: false,
     local_models: [
@@ -518,20 +518,20 @@ describe("LLMSettingsScreen", () => {
     await waitFor(() => expect(jcodePlannerPuts).toContain("same"));
   });
 
-  it("hides reasoning and shows the Claude note when a tier moves off grok", async () => {
+  it("hides reasoning and shows the no-level note when a tier moves to a non-reasoner", async () => {
     render(<LLMSettingsScreen />);
     const high = await group("High reasoning");
-    // Reasoning segments present while on grok.
+    // Reasoning segments present while on the reasoning model.
     expect(within(high).getByRole("group", { name: /reasoning/i })).toBeInTheDocument();
 
     fireEvent.change(within(high).getByLabelText(/High reasoning provider/i), {
-      target: { value: "claude" },
+      target: { value: "qwen3-vl-235b" },
     });
 
     await waitFor(() =>
       expect(within(high).queryByRole("group", { name: /reasoning/i })).not.toBeInTheDocument(),
     );
-    expect(within(high).getByText("Claude manages thinking on its own.")).toBeInTheDocument();
+    expect(within(high).getByText("This model takes no reasoning level.")).toBeInTheDocument();
   });
 
   it("issues an update when a tier's reasoning effort changes", async () => {
@@ -542,18 +542,18 @@ describe("LLMSettingsScreen", () => {
 
     fireEvent.click(within(reasoning).getByRole("button", { name: "High" }));
 
-    // Every grok task in the tier gets the new level on the wire.
+    // Every task in the tier gets the new level on the wire.
     await waitFor(() => expect(puts.length).toBeGreaterThan(0));
     const lastPatch = puts[puts.length - 1]?.tasks ?? {};
-    expect(lastPatch["agent.turn"]).toEqual({ provider: "grok", reasoning_effort: "high" });
+    expect(lastPatch["agent.turn"]).toEqual({ provider: "glm-4.5v", reasoning_effort: "high" });
   });
 
   it("offers the reasoning control for a reasoning-capable local model", async () => {
     // A task pinned to a local gpt-oss (supports_reasoning) shows the segments and
-    // sends the chosen level — the control is capability-driven, not grok-only.
+    // sends the chosen level — the control is capability-driven, not a fixed id list.
     const s = initialSettings();
     s.providers = [
-      { id: "grok", label: "Grok 4.3", supports_reasoning: true, supports_vision: true },
+      { id: "glm-4.5v", label: "GLM-4.5V", supports_reasoning: true, supports_vision: true },
       {
         id: "gpt-oss-120b",
         label: "GPT-OSS 120B",
@@ -580,7 +580,7 @@ describe("LLMSettingsScreen", () => {
   it("drops the reasoning control for a non-reasoning local model", async () => {
     const s = initialSettings();
     s.providers = [
-      { id: "grok", label: "Grok 4.3", supports_reasoning: true, supports_vision: true },
+      { id: "glm-4.5v", label: "GLM-4.5V", supports_reasoning: true, supports_vision: true },
       { id: "qwen3-30b", label: "Qwen3 30B", supports_reasoning: false, supports_vision: false },
     ];
     s.tasks = [
@@ -596,13 +596,18 @@ describe("LLMSettingsScreen", () => {
   it("omits text-only local models from the Vision tier's choices", async () => {
     const s = initialSettings();
     s.providers = [
-      { id: "grok", label: "Grok 4.3", supports_reasoning: true, supports_vision: true },
+      { id: "glm-4.5v", label: "GLM-4.5V", supports_reasoning: true, supports_vision: true },
       { id: "qwen3-vl-30b", label: "Qwen3-VL", supports_reasoning: false, supports_vision: true },
       { id: "gpt-oss-120b", label: "GPT-OSS", supports_reasoning: false, supports_vision: false },
     ];
     s.tasks = [
-      { id: "vision.ocr", label: "Vision OCR", provider: "grok", reasoning_effort: null },
-      { id: "triage.classify", label: "Inbox triage", provider: "grok", reasoning_effort: "low" },
+      { id: "vision.ocr", label: "Vision OCR", provider: "glm-4.5v", reasoning_effort: null },
+      {
+        id: "triage.classify",
+        label: "Inbox triage",
+        provider: "glm-4.5v",
+        reasoning_effort: "low",
+      },
     ];
     vi.stubGlobal(
       "fetch",
@@ -2287,7 +2292,7 @@ describe("LLMSettingsScreen", () => {
     render(<LLMSettingsScreen />);
     const med = await group("Medium reasoning");
 
-    // Expand the per-task overrides, then move one task off grok.
+    // Expand the per-task overrides, then move one task off GLM-4.5V.
     fireEvent.click(within(med).getByRole("button", { name: /Per-task overrides/i }));
     const taskSelect = await within(med).findByLabelText(/Agent turn provider/i);
     fireEvent.change(taskSelect, { target: { value: "local" } });
@@ -2295,8 +2300,8 @@ describe("LLMSettingsScreen", () => {
     await waitFor(() =>
       expect(state.tasks.find((t) => t.id === "agent.turn")?.provider).toBe("local"),
     );
-    // The siblings stay on grok — the tier control now reflects "mixed".
-    expect(state.tasks.find((t) => t.id === "note.extract")?.provider).toBe("grok");
+    // The siblings stay on GLM-4.5V — the tier control now reflects "mixed".
+    expect(state.tasks.find((t) => t.id === "note.extract")?.provider).toBe("glm-4.5v");
     await waitFor(() =>
       expect(
         (within(med).getByLabelText(/Medium reasoning provider/i) as HTMLSelectElement).value,
@@ -2877,7 +2882,8 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     remap_note: active ? "→ Flash-Next (engine active)" : null,
   });
 
-  // Flash-Next serving: four local tasks remapped onto it, one cloud task left on Grok, and
+  // Flash-Next serving: four local tasks remapped onto it, one stale off-menu pick left where it
+  // is, and
   // Vision OCR already set to None. JPet's reply sits in the server's Low tier but in the tier
   // cards' synthesized Other group, as on a real box.
   function fxSeed(active = true): LlmSettings {
@@ -2888,9 +2894,9 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
       {
         id: "intake.materialize",
         label: "Intake materialize",
-        provider: "grok",
+        provider: "off-box:retired",
         reasoning_effort: "medium",
-        effective_spec: "grok:grok-4.3",
+        effective_spec: "off-box:retired",
       },
       localPick("vision.ocr", "Vision OCR", active),
       localPick("pet.turn", "JPet — reply", active),
@@ -3145,13 +3151,10 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     expect(within(fx).queryByRole("switch", { name: "Keep earlier thinking" })).toBeNull();
   });
 
-  it("says a cloud-routed task stays on its cloud model and offers it no level", async () => {
+  it("offers no level to a task whose pick names no on-box model", async () => {
     stubFx(fxSeed());
     render(<LLMSettingsScreen />);
     const fx = await openTier(/Medium reasoning/);
-    expect(
-      within(fx).getByText("Intake materialize stays on Grok 4.3 — not on Flash-Next."),
-    ).toBeInTheDocument();
     expect(within(fx).queryByLabelText("Intake materialize on Flash-Next")).toBeNull();
     // The tier counts only the task that moves.
     expect(within(fxRow(fx, "medium")).getByText("1 task")).toBeInTheDocument();

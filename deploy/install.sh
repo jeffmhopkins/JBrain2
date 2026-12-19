@@ -100,12 +100,13 @@ if [ ! -f .env ]; then
   # after the stack is up. Edit JBRAIN_LAN_ADDR in .env to rename or disable it.
   LAN_ADDR="https://jbrain.local"
 
-  read -rp "Anthropic API key (blank to skip): " ANTHROPIC_KEY
-  read -rp "xAI API key (blank to skip): " XAI_KEY
-  # Self-hosted local models are off by default; offer them only on capable
-  # hardware (AMD Strix Halo class GPU). Provisioning is deferred to after the
-  # stack is up because it downloads tens of GB of weights.
-  read -rp "Enable self-hosted local models? Needs an AMD GPU + lots of RAM [y/N]: " LOCAL_CHOICE
+  # Every model runs on the box — there is no cloud provider to fall back to — so
+  # on-box hosting is the default. It needs capable hardware (AMD Strix Halo class
+  # GPU); declining leaves a box with no LLM until local models are enabled.
+  # Provisioning is deferred to after the stack is up because it downloads tens of
+  # GB of weights.
+  read -rp "Enable on-box models? Needs an AMD GPU + lots of RAM [Y/n]: " LOCAL_CHOICE
+  LOCAL_CHOICE="${LOCAL_CHOICE:-y}"
 
   cat > .env <<EOF
 JBRAIN_DOMAIN=$DOMAIN
@@ -119,8 +120,6 @@ SUPERVISOR_TOKEN=$(openssl rand -hex 32)
 SEARXNG_SECRET=$(openssl rand -hex 32)
 JLAUNCH_TOKEN=$(openssl rand -hex 32)
 MINECRAFT_TOKEN=$(openssl rand -hex 32)
-ANTHROPIC_API_KEY=$ANTHROPIC_KEY
-XAI_API_KEY=$XAI_KEY
 EOF
   chmod 600 .env
 else

@@ -162,10 +162,10 @@ def handlers(
     """The worker's handler table with every LLM faked and embedding stubbed
     (a dead embed container must never block this flow in production either)."""
     vision = LlmRouter(
-        {"xai": FakeLlmClient(ocr_responses)},
-        {"vision.ocr": ("xai", "grok-4.3"), "vision.caption": ("xai", "grok-4.3")},
+        {"local": FakeLlmClient(ocr_responses)},
+        {"vision.ocr": ("local", "test-model"), "vision.caption": ("local", "test-model")},
     )
-    pipeline = AnalysisPipeline(maker, LlmRouter({"xai": FakeLlmClient([])}, {}))
+    pipeline = AnalysisPipeline(maker, LlmRouter({"local": FakeLlmClient([])}, {}))
 
     async def embed_noop(payload: dict[str, Any]) -> None:
         return None

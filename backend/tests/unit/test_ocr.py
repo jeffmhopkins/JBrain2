@@ -123,7 +123,7 @@ def test_build_extract_caps_confidence_per_guards_doctrine() -> None:
         filename="labs.png",
         kind="ocr",
         text="Glucose 92 mg/dL\n",
-        tool="xai:grok-4.3",
+        tool="local:test-model",
     )
     description = build_extract(
         attachment_id=uuid.uuid4(),
@@ -131,7 +131,7 @@ def test_build_extract_caps_confidence_per_guards_doctrine() -> None:
         filename="labs.png",
         kind="caption",
         text=" A printed lab report on a counter. ",
-        tool="xai:grok-4.3",
+        tool="local:test-model",
     )
     # OCR-derived text never claims more than the Guards cap; a description
     # (kind 'caption') sits lower still.
@@ -142,7 +142,7 @@ def test_build_extract_caps_confidence_per_guards_doctrine() -> None:
     # Anchor + tool provenance ride every row (provenanced segments).
     for row in (ocr, description):
         assert row.source_anchor == "labs.png"
-        assert row.tool == "xai:grok-4.3"
+        assert row.tool == "local:test-model"
         assert row.domain_code == "health"
 
 
@@ -155,7 +155,7 @@ def test_build_extract_keeps_empty_rows_at_zero_confidence() -> None:
         filename="blur.jpg",
         kind="ocr",
         text="   ",
-        tool="xai:grok-4.3",
+        tool="local:test-model",
     )
     assert row.text == ""
     assert row.confidence == 0.0

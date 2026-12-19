@@ -352,7 +352,7 @@ async def test_a_dual_engine_ocr_attachment_is_read_once_by_the_engine_that_chun
     from jbrain.ingest.extract import CachedExtract, image_segments
 
     rows = [
-        _ocr("Total: 41.20  VLM reading", tool="xai:grok-4.3", anchor="receipt.png"),
+        _ocr("Total: 41.20  VLM reading", tool="local:test-model", anchor="receipt.png"),
         _ocr("Total: 41.20 RAPIDOCR", tool="rapidocr", anchor="receipt.png"),
     ]
 
@@ -395,7 +395,7 @@ async def test_a_multi_page_dual_engine_scan_keeps_every_page_exactly_once() -> 
     from jbrain.analysis.converse import note_text
 
     # The order `ocr_pdf_rows` writes them in: every VLM page, then every RapidOCR page.
-    rows = [_ocr(f"VLM page {n}", tool="xai:grok-4.3", anchor=f"page {n}") for n in (1, 2, 3)]
+    rows = [_ocr(f"VLM page {n}", tool="local:test-model", anchor=f"page {n}") for n in (1, 2, 3)]
     rows += [_ocr(f"RAPID page {n}", tool="rapidocr", anchor=f"page {n}") for n in (1, 2, 3)]
 
     class _ScanRepo:

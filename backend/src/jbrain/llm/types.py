@@ -53,9 +53,8 @@ class LlmUsage:
 # ONLY the knobs its vendor actually recommends, never a value we invented. The
 # router fills these from the resolved model's recommended defaults
 # (jbrain.llm.model_sampling), a `.prompt` `config: sampling:` block overriding
-# per-task. Provider quirks (Anthropic rejecting temperature+top_p together, xAI's
-# reasoning models rejecting penalties, llama.cpp's non-OpenAI knob names) are the
-# CLIENT's job, not this bundle's — see each client's `_apply_sampling`.
+# per-task. Engine quirks (llama.cpp's non-OpenAI knob names) are the CLIENT's job, not
+# this bundle's — see `OpenAiCompatClient._apply_sampling`.
 _INT_KNOBS = frozenset({"top_k", "reasoning_budget"})
 
 
@@ -73,8 +72,8 @@ class Sampling:
     # A cap on THINKING tokens for one call, local-only: llama-server (from the Flash-Next
     # pin) counts the tokens after the template's think-start tag and, at the cap, forces
     # its think-end tag, so the reply goes on to its answer or tool call. It is a sampler
-    # there (`common/reasoning-budget.cpp`), so it lives with the others. Never sent to a
-    # cloud model; ignored by a server or template without a think tag.
+    # there (`common/reasoning-budget.cpp`), so it lives with the others. Ignored by a
+    # server or template without a think tag.
     reasoning_budget: int | None = None
 
     def merge(self, other: "Sampling | None") -> "Sampling":
@@ -152,8 +151,8 @@ class UsageRecorder(Protocol):
 # `complete` is single-shot text/JSON. The agent loop needs a multi-turn,
 # tool-aware surface: the model may answer or request tool calls, the loop runs
 # them and feeds the results back, repeating until the model stops. These types
-# are the provider-agnostic shape of that exchange; the per-provider clients map
-# them onto Anthropic content blocks / OpenAI tool_calls.
+# are the provider-agnostic shape of that exchange; the client maps them onto OpenAI
+# tool_calls.
 
 
 @dataclass(frozen=True)
@@ -168,8 +167,8 @@ class LlmTool:
 
 @dataclass(frozen=True)
 class ToolCall:
-    """A model request to invoke a tool (Anthropic `tool_use` / OpenAI
-    `tool_calls`). `id` ties the eventual result back to this request."""
+    """A model request to invoke a tool (OpenAI `tool_calls`). `id` ties the eventual result back to
+    this request."""
 
     id: str
     name: str
@@ -303,11 +302,10 @@ class ReasoningChunk:
 
 @dataclass(frozen=True)
 class ToolCallChunk:
-    """One fragment of a tool call's arguments as the model writes them. `index` tells one
-    call from the next in a turn (the provider's own number, which for Anthropic counts
-    content blocks, so not an ordinal), `name` is its tool once known ("" before). The
-    fragment is raw JSON text, not valid on its own: the parsed call still arrives only on
-    the closing LlmTurn. Streamed so a long argument (a hand-written page, a runaway) is
+    """One fragment of a tool call's arguments as the model writes them. `index` tells one call from
+    the next in a turn (the provider's own number, not an ordinal), `name` is its tool once known
+    ("" before). The fragment is raw JSON text, not valid on its own: the parsed call still arrives
+    only on the closing LlmTurn. Streamed so a long argument (a hand-written page, a runaway) is
     seen and counted as it is written instead of decoding unseen until the turn ends."""
 
     index: int

@@ -81,7 +81,7 @@ def test_status_and_report(debug_client: tuple[TestClient, str]) -> None:  # noq
     assert (
         "tool_review.read" in client.get("/api/debug/whoami", headers=_auth(key)).json()["scopes"]
     )
-    _install(client, repo, provider="xai")
+    _install(client, repo, provider="offbox")
     assert client.get(_BASE, headers=_auth(key)).json()["local_model"] is None
 
 

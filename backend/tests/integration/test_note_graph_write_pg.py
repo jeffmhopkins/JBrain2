@@ -82,7 +82,7 @@ async def _writer(
     read_scopes: tuple[str, ...] = ("general",),
     provenance: str = "human",
 ) -> NoteGraphWriter:
-    router = LlmRouter({"xai": FakeLlmClient()}, {"note.extract": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": FakeLlmClient()}, {"note.extract": ("local", "test-model")})
     async with scoped_session(maker, SYSTEM_CTX) as s:
         created = (await s.execute(select(Entity.id).where(Entity.id == uuid.UUID(int=0)))).first()
     assert created is None  # a sanity read that also proves the fixture DB is up

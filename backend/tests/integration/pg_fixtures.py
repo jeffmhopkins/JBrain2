@@ -462,7 +462,7 @@ class _DeterministicDriver:
         # predicate's literal value and takes the fact with it.
         pipeline = AnalysisPipeline(
             self._maker,
-            LlmRouter({"xai": FakeLlmClient([])}, {}, recorder=SqlUsageRecorder(self._maker)),
+            LlmRouter({"local": FakeLlmClient([])}, {}, recorder=SqlUsageRecorder(self._maker)),
             embedder=self._embedder,
             embed_model=self._embed_model,
         )

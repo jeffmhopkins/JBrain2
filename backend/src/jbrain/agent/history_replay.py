@@ -632,7 +632,7 @@ def build(
     sent — its own user-side messages included, on the user turn before it (or on itself when
     no user turn was stored, the deferred auto-resume), and the pictures its results showed the
     model, from `images` (base64 by digest, `image_digests`; none for a route that cannot see).
-    Off, every turn replays from its prose, the shape a cloud provider has always been sent."""
+    Off, every turn replays from its prose."""
     entries: list[Entry] = []
     for index, turn in enumerate(turns):
         nxt = turns[index + 1] if index + 1 < len(turns) else None

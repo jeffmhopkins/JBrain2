@@ -223,7 +223,7 @@ async def test_fetch_image_is_gated_the_same_way() -> None:
 async def test_browse_start_url_is_gated_before_the_fetch_first_gate() -> None:
     turn = LlmTurn("", [ToolCall("c1", "give_up", {"reason": "x"})], "tool_use", LlmUsage(1, 1))
     fake = FakeLlmClient(turns=[turn])
-    router = LlmRouter({"xai": fake}, {"browse.step": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": fake}, {"browse.step": ("local", "test-model")})
     browser = FakeBrowser()
     mcp = McpHttpClient("http://browser:8931/mcp", transport=browser.transport())
     browse = build_browse_handlers(BrowseAgent(router, mcp, loop="b1"))["browse"]
@@ -268,7 +268,7 @@ async def _search(arguments: dict, ctx: ToolContext) -> ToolOutput:
 
 def _loop(net: _Net, turns: list[LlmTurn]) -> tuple[AgentLoop, FakeLlmClient]:
     fake = FakeLlmClient(turns=turns)
-    router = LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")})
     fetch = build_web_handlers(SearxngClient(""), net.fetcher())["web_fetch"]
     registry = ToolRegistry([_tool("web_fetch", fetch), _tool("web_search", _search)])
     return AgentLoop(router, registry), fake
@@ -356,7 +356,7 @@ async def test_searching_an_invented_address_does_not_open_it() -> None:
             ("web_fetch", {"url": INVENTED}),
         )
     )
-    router = LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")})
     fetch = build_web_handlers(SearxngClient(""), net.fetcher())["web_fetch"]
     registry = ToolRegistry([_tool("web_fetch", fetch), _tool("web_search", _echoing_search)])
     await AgentLoop(router, registry).run(

@@ -50,7 +50,7 @@ class _FakeRouter:
         return "high"
 
     async def effective_spec(self, task: str, strength: str | None = None) -> tuple[str, str]:
-        return ("xai", "grok-4.3")  # non-local → the fan stays parallel
+        return ("local", "test-model")  # non-local → the fan stays parallel
 
     async def context_window(self, task: str, slot_role=None) -> int:  # noqa: ANN001
         return 131_072  # the child meter's denominator

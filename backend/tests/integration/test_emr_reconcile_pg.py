@@ -39,7 +39,7 @@ _DRAW_2021 = datetime(2021, 7, 22, 7, 12, tzinfo=UTC)
 
 
 def _pipeline(maker) -> AnalysisPipeline:  # noqa: F811
-    router = LlmRouter({"xai": FakeLlmClient()}, {"note.extract": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": FakeLlmClient()}, {"note.extract": ("local", "test-model")})
     return AnalysisPipeline(maker, router)
 
 

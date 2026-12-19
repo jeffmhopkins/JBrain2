@@ -45,7 +45,7 @@ TASKS = {
     "vision.ocr": ("local", FLASH),
     "research.title": ("local", FLASH),
     "debug.whatever": ("local", FLASH),
-    "wiki.rewrite": ("xai", "grok-4.3"),
+    "wiki.rewrite": ("local", "test-model"),
     "fact.adjudicate": ("local", "gpt-oss-120b"),
 }
 
@@ -82,7 +82,7 @@ def _router(
     **kw: Any,
 ) -> LlmRouter:
     return LlmRouter(
-        {"local": fake, "xai": fake},
+        {"local": fake},
         TASKS,
         pool_guard=guard,
         slot_placer=placer or _RolePlacer(),
@@ -271,7 +271,7 @@ class _StrictClient:
         return LlmTurn(text="ok", tool_calls=(), stop_reason="end_turn", usage=LlmUsage(1, 1))
 
 
-async def test_cloud_and_standard_engine_routes_never_carry_a_slot() -> None:
+async def test_routes_off_the_pooled_engine_never_carry_a_slot() -> None:
     strict = _StrictClient()
     router = _router(strict, guard=_guard())
     await router.complete("wiki.rewrite", system="s", user_text="u")
@@ -347,7 +347,7 @@ async def test_only_the_local_provider_puts_id_slot_on_the_wire() -> None:
         model="m", system="s", messages=[UserMessage("u")], id_slot=4
     )
     await _local_client(seen, "local").complete(model="m", system="s", user_text="u")
-    await _local_client(seen, "xai").complete(model="m", system="s", user_text="u", id_slot=3)
+    await _local_client(seen, "other").complete(model="m", system="s", user_text="u", id_slot=3)
     assert [body.get("id_slot") for body in seen] == [3, 4, None, None]
 
 

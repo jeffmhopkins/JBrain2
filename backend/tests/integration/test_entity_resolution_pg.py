@@ -563,8 +563,8 @@ def near_tie_embedder() -> FakeEmbed:
 
 
 BOTH_TASKS = {
-    "note.extract": ("xai", "grok-4.3"),
-    "entity.disambiguate": ("xai", "grok-4.3"),
+    "note.extract": ("local", "test-model"),
+    "entity.disambiguate": ("local", "test-model"),
 }
 
 

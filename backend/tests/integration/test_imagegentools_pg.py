@@ -121,7 +121,7 @@ def _router(answer: str = "an analysis of the image") -> LlmRouter:
     """A real router over a canned FakeLlmClient — analyze_image's `agent.vision` call
     routes to the default (xai) client and gets back `answer`. `llm` is exposed on the
     router (`._clients['xai']`) so a test can assert the vision call carried the image."""
-    return LlmRouter({"xai": FakeLlmClient(responses=[answer])}, resolve_tasks({}))
+    return LlmRouter({"local": FakeLlmClient(responses=[answer])}, resolve_tasks({}))
 
 
 class _FakeRapidOcr:
@@ -208,7 +208,7 @@ async def test_analyze_by_generated_id_returns_vision_answer(maker: async_sessio
     assert out.view is None
     assert out.result_brief == "7 words"
     # The vision route saw the question and the image bytes (one LlmImage).
-    call = router._clients["xai"].calls[0]  # type: ignore[attr-defined]
+    call = router._clients["local"].calls[0]  # type: ignore[attr-defined]
     assert call["user_text"] == "what is in this image?"
     assert len(call["images"]) == 1
 
@@ -331,7 +331,7 @@ async def test_analyze_orphan_source_blob_is_clean_error(maker: async_sessionmak
     )
     assert isinstance(out, str) and not isinstance(out, ToolOutput)
     assert "no longer available" in out.lower()  # clean message, no path/stack leaked
-    assert router._clients["xai"].calls == []  # type: ignore[attr-defined] - never spent
+    assert router._clients["local"].calls == []  # type: ignore[attr-defined] - never spent
 
 
 async def test_analyze_needs_a_prompt_and_one_source(maker: async_sessionmaker) -> None:
@@ -353,7 +353,7 @@ async def test_analyze_needs_a_prompt_and_one_source(maker: async_sessionmaker) 
     neither = await handlers["analyze_image"]({"prompt": "what is this"}, _ctx(owner))
     assert isinstance(neither, str) and "analyze_image" in neither
 
-    assert router._clients["xai"].calls == []  # type: ignore[attr-defined] - never spent
+    assert router._clients["local"].calls == []  # type: ignore[attr-defined] - never spent
 
 
 async def test_non_uuid_source_id_is_a_clean_miss_not_a_db_error(maker: async_sessionmaker) -> None:
@@ -370,7 +370,7 @@ async def test_non_uuid_source_id_is_a_clean_miss_not_a_db_error(maker: async_se
         {"prompt": "is the person female?", "source_attachment_id": "latest"}, ctx
     )
     assert analyzed == "No attached image with that id is in this chat."
-    assert router._clients["xai"].calls == []  # type: ignore[attr-defined] - never spent
+    assert router._clients["local"].calls == []  # type: ignore[attr-defined] - never spent
 
     # A non-uuid generated id is the same clean miss (no DB argument error).
     bad_gen = await handlers["analyze_image"]({"prompt": "describe", "source_image_id": "x"}, ctx)
@@ -389,7 +389,7 @@ async def test_unknown_generated_id_is_a_clean_miss(maker: async_sessionmaker) -
         _ctx(owner),
     )
     assert out == "No generated image with that id is in this chat."
-    assert router._clients["xai"].calls == []  # type: ignore[attr-defined] - never spent
+    assert router._clients["local"].calls == []  # type: ignore[attr-defined] - never spent
 
 
 async def test_analyze_appends_verbatim_markdown_when_text_detected(
@@ -402,7 +402,11 @@ async def test_analyze_appends_verbatim_markdown_when_text_detected(
 
     owner = await _owner(maker)
     router = LlmRouter(
-        {"xai": FakeLlmClient(["A one-page offering document.", "# Offering\n\n**Adopted** 2024"])},
+        {
+            "local": FakeLlmClient(
+                ["A one-page offering document.", "# Offering\n\n**Adopted** 2024"]
+            )
+        },
         resolve_tasks({}),
     )
     rapid = _FakeRapidOcr("offering document 2024")  # non-empty ⇒ "there is text"
@@ -418,7 +422,7 @@ async def test_analyze_appends_verbatim_markdown_when_text_detected(
         "--- Full text (verbatim) ---\n"
         "# Offering\n\n**Adopted** 2024"
     )
-    calls = router._clients["xai"].calls  # type: ignore[attr-defined]
+    calls = router._clients["local"].calls  # type: ignore[attr-defined]
     assert len(calls) == 2  # describe pass, then the verbatim-OCR pass
     assert calls[0]["user_text"] == "what is this document?"  # the describe pass
     assert "markdown" in calls[1]["system"].lower()  # the OCR pass carries the Markdown prompt
@@ -431,7 +435,7 @@ async def test_analyze_skips_ocr_pass_when_no_text_detected(maker: async_session
     pass never runs, so a photo doesn't pay for a transcription it has no text to produce."""
     owner = await _owner(maker)
     router = LlmRouter(
-        {"xai": FakeLlmClient(["A golden retriever on a beach."])}, resolve_tasks({})
+        {"local": FakeLlmClient(["A golden retriever on a beach."])}, resolve_tasks({})
     )
     rapid = _FakeRapidOcr("")  # no legible text
     handlers, blobs, repo, _, _ = _wired(maker, router=router, rapidocr=rapid)
@@ -442,7 +446,7 @@ async def test_analyze_skips_ocr_pass_when_no_text_detected(maker: async_session
     )
 
     assert out == "A golden retriever on a beach."  # description only, no verbatim block
-    assert len(router._clients["xai"].calls) == 1  # type: ignore[attr-defined] - OCR pass skipped
+    assert len(router._clients["local"].calls) == 1  # type: ignore[attr-defined] - OCR pass skipped
     assert len(rapid.calls) == 1  # the detector still ran
 
 
@@ -450,7 +454,7 @@ async def test_analyze_without_rapidocr_stays_description_only(maker: async_sess
     """No detector wired (rapidocr=None) ⇒ analyze_image is the pre-existing description-only
     read — the OCR augmentation needs the gate, and jerv still has the dedicated `ocr` tool."""
     owner = await _owner(maker)
-    router = LlmRouter({"xai": FakeLlmClient(["Just a description."])}, resolve_tasks({}))
+    router = LlmRouter({"local": FakeLlmClient(["Just a description."])}, resolve_tasks({}))
     handlers, blobs, repo, _, _ = _wired(maker, router=router)  # rapidocr=None
     source_id = await _seed_generated_image(maker, owner, blobs, repo)
 
@@ -459,7 +463,7 @@ async def test_analyze_without_rapidocr_stays_description_only(maker: async_sess
     )
 
     assert out == "Just a description."
-    assert len(router._clients["xai"].calls) == 1  # type: ignore[attr-defined] - no second pass
+    assert len(router._clients["local"].calls) == 1  # type: ignore[attr-defined] - no second pass
 
 
 async def test_analyze_runs_ocr_pass_when_detector_unavailable(maker: async_sessionmaker) -> None:
@@ -468,7 +472,7 @@ async def test_analyze_runs_ocr_pass_when_detector_unavailable(maker: async_sess
     text that is there."""
     owner = await _owner(maker)
     router = LlmRouter(
-        {"xai": FakeLlmClient(["A form.", "## Form\n\n| a | b |\n|---|---|"])}, resolve_tasks({})
+        {"local": FakeLlmClient(["A form.", "## Form\n\n| a | b |\n|---|---|"])}, resolve_tasks({})
     )
     rapid = _FakeRapidOcr(error=True)  # sidecar down ⇒ OcrServiceError
     handlers, blobs, repo, _, _ = _wired(maker, router=router, rapidocr=rapid)
@@ -479,4 +483,4 @@ async def test_analyze_runs_ocr_pass_when_detector_unavailable(maker: async_sess
     )
 
     assert out == "A form.\n\n--- Full text (verbatim) ---\n## Form\n\n| a | b |\n|---|---|"
-    assert len(router._clients["xai"].calls) == 2  # type: ignore[attr-defined] - OCR pass ran
+    assert len(router._clients["local"].calls) == 2  # type: ignore[attr-defined] - OCR pass ran

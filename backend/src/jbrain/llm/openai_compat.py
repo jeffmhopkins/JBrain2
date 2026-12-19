@@ -1,9 +1,8 @@
 """OpenAI-compatible chat-completions client over raw httpx.
 
-Serves two providers: xAI (https://api.x.ai/v1) and the local escape hatch
-(Ollama-style server at JBRAIN_LOCAL_LLM_URL). Keeping them on one client is
-what makes "go all-local" a config flip instead of a refactor — see
-docs/reference/ANALYSIS.md "Privacy routing".
+The one model client: the box's local gateway (llama-swap in front of llama.cpp, or Gufo for
+the Flash-Next engine) at JBRAIN_LOCAL_LLM_URL. Every model runs on the box — the cloud
+providers were removed (owner, 2026-12-19).
 """
 
 import asyncio
@@ -23,7 +22,6 @@ from jbrain.llm.errors import (
     LlmStreamTruncatedError,
     LlmToolArgumentsError,
     LlmVideoRefusedError,
-    LlmVideoUnsupportedError,
 )
 from jbrain.llm.retry import stream_sse
 from jbrain.llm.types import (
@@ -43,7 +41,6 @@ from jbrain.llm.types import (
     TextChunk,
     ToolCall,
     ToolCallChunk,
-    ToolResultMessage,
     UserMessage,
     parse_json_payload,
     replayed_steps,
@@ -303,9 +300,6 @@ class OpenAiCompatClient:
         sampling: Sampling | None = None,
         id_slot: int | None = None,
     ) -> LlmResult:
-        # Only the local engines take `input_video`; xAI would 4xx it after the upload.
-        if videos and self.provider != local_catalog.LOCAL_PROVIDER:
-            raise LlmVideoUnsupportedError(f"{self.provider}: video input is not supported")
         user_content: str | list[dict[str, Any]]
         if images or videos:
             user_content = [
@@ -348,36 +342,25 @@ class OpenAiCompatClient:
         return LlmResult(text=turn.text, parsed=parsed, usage=turn.usage, reasoning=turn.reasoning)
 
     def _apply_reasoning(self, payload: dict[str, Any], reasoning_effort: str | None) -> None:
-        # Put the routed reasoning setting on the wire. The ROUTER gates eligibility
-        # (it only sets a level for a reasoning-capable provider+model), so a
-        # non-reasoning local model never reaches here with a level set. xAI Grok takes
-        # the effort verbatim; the local families each have their own wire shape — see
-        # `apply_local_reasoning`, module-level because the gateway's load-time warm-up
-        # must render EXACTLY this too (the effort lands in the prompt's leading tokens,
-        # so a warm that omits it shares no cache with the turns it claims to warm).
-        if reasoning_effort is None or self.provider not in ("xai", "local"):
+        # Put the routed reasoning setting on the wire. The ROUTER gates eligibility (it only sets a
+        # level for a reasoning-capable provider+model), so a non-reasoning local model never
+        # reaches here with a level set. The local families each have their own wire shape — see
+        # `apply_local_reasoning`, module-level because the gateway's load-time warm-up must render
+        # EXACTLY this too (the effort lands in the prompt's leading tokens, so a warm that omits it
+        # shares no cache with the turns it claims to warm).
+        if reasoning_effort is None or self.provider != local_catalog.LOCAL_PROVIDER:
             return
-        if self.provider == "local":
-            apply_local_reasoning(payload, reasoning_effort)
-            return
-        payload["reasoning_effort"] = reasoning_effort
+        apply_local_reasoning(payload, reasoning_effort)
 
     def _apply_sampling(self, payload: dict[str, Any], sampling: Sampling | None) -> None:
-        # Put the resolved sampling on the wire, honoring each provider's param support.
-        # temperature/top_p are OpenAI-standard, so both providers take them. The rest are
-        # LOCAL-only: xAI's OpenAI-compatible API doesn't accept top_k/min_p, and its Grok 4.x
-        # reasoning models REJECT presence/frequency penalties (a 4xx). So a task override that
-        # sets a penalty (the vision.ocr near-greedy one, meant for the local VL model) lands
-        # correctly on local and is simply omitted for cloud Grok — no error, no config fork.
-        # llama.cpp names the repetition knob `repeat_penalty`; we map onto that here.
+        # Put the resolved sampling on the wire. llama.cpp names the repetition knob
+        # `repeat_penalty`; we map onto that here.
         if sampling is None or sampling.is_empty:
             return
         if sampling.temperature is not None:
             payload["temperature"] = sampling.temperature
         if sampling.top_p is not None:
             payload["top_p"] = sampling.top_p
-        if self.provider != "local":
-            return
         if sampling.top_k is not None:
             payload["top_k"] = sampling.top_k
         if sampling.min_p is not None:
@@ -411,12 +394,6 @@ class OpenAiCompatClient:
         # The router decides whether to replay (it may turn it off to fit a slot); the catalog
         # gate is re-checked here so no caller can put thinking on a wire that cannot take it.
         preserving = local_catalog.replays_reasoning(self.provider, model)
-        if self.provider != local_catalog.LOCAL_PROVIDER and any(
-            (isinstance(m, UserMessage) and m.videos)
-            or (isinstance(m, ToolResultMessage) and any(r.videos for r in m.results))
-            for m in messages
-        ):
-            raise LlmVideoUnsupportedError(f"{self.provider}: video input is not supported")
         payload: dict[str, Any] = {
             "model": model,
             "max_tokens": max_tokens,

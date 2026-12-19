@@ -1146,7 +1146,7 @@ class ModelCallGroupOut(BaseModel):
     model: str
     # Who set the work going when it was not the owner's own app ("debug token"), else empty.
     via: str
-    # On the box (it is on the GPU trace) or a cloud model (it is not).
+    # On the GPU trace (a local model) or not (a fake, or an old cloud row in the ledger).
     local: bool
     calls: int
     running: int

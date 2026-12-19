@@ -1197,7 +1197,9 @@ class SqlSettingsStore:
         Defensive on read — this feeds every LLM call, so a malformed stored
         value (wrong types, bad effort, junk keys) is dropped rather than allowed
         to crash a call. Only `spec` (str) and `reasoning_effort` (a known effort)
-        survive; a task entry with neither is omitted entirely."""
+        survive; a task entry with neither is omitted entirely. A spec of a removed cloud
+        provider is dropped too, so the task follows `agent.turn` and the settings screen
+        shows that instead of a model that no longer exists."""
         raw = await self.get(ctx, LLM_TASK_OVERRIDES_KEY, {})
         if not isinstance(raw, dict):
             return {}
@@ -1207,7 +1209,7 @@ class SqlSettingsStore:
                 continue
             sane: dict[str, str] = {}
             spec = entry.get("spec")
-            if isinstance(spec, str) and spec:
+            if isinstance(spec, str) and spec and not local_catalog.retired_spec(spec):
                 sane["spec"] = spec
             effort = entry.get("reasoning_effort")
             if effort in _VALID_REASONING_EFFORTS:

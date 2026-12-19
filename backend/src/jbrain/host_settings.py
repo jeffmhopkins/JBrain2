@@ -79,8 +79,8 @@ def _ttm_pages_limit(sys_path: Path, mem_total_gib: float | None) -> HostSetting
     inert, and that is the failure that matters. A value merely higher than we would choose
     is worth noting; a value that disables the mechanism is worth shouting about."""
     module = sys_path / "module" / "ttm"
-    # Only meaningful where ttm is loaded. A cloud-only box has no GPU and no ttm, and
-    # reporting that as a failure would train the owner to ignore this screen — which is the
+    # Only meaningful where ttm is loaded. A box with local hosting off may have no GPU and no ttm,
+    # and reporting that as a failure would train the owner to ignore this screen — which is the
     # opposite of why it exists.
     if not module.exists():
         return HostSetting(

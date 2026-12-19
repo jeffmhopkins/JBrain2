@@ -1132,8 +1132,8 @@ async def _disk_conversation_key(
 
 async def _exact_replay(router: LlmRouter, model_override: str | None) -> bool:
     """Whether this turn replays earlier turns exactly as they were sent: on the local route,
-    where the engine's cache reuses only an exact extension of the last prompt. A cloud
-    provider keeps the prose replay it has always been sent."""
+    where the engine's cache reuses only an exact extension of the last prompt. A turn whose
+    route can't be read keeps the prose replay."""
     try:
         provider, _model = await router.effective_spec("agent.turn", spec_override=model_override)
     except Exception:  # noqa: BLE001 - a routing hiccup keeps the prose replay
@@ -1690,8 +1690,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         already = set(body.attachment_ids)
         cap = carry_image_cap(context_window)
         if not await _exact_replay(router, model_override):
-            # A cloud provider gets the old shared ceiling: Anthropic refuses any image over
-            # 2000 px once a request holds more than 20, and uploads go at full size.
+            # A turn whose route can't be read gets the old shared ceiling.
             live_count = len(live_anchor[2]) if live_anchor is not None else 0
             cap = min(cap, max(0, MAX_IMAGES_PER_TURN - len(images) - live_count))
         recent = trim_carried(
@@ -2213,7 +2212,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                 # left the coder resident — either way the gateway reloaded only the
                 # model THIS turn named, so the other hot member is cold. Re-warm it now,
                 # in the background, so the next turn doesn't cold-load it mid-reply. A
-                # no-op on a cloud-only / opted-out box (empty hot set).
+                # no-op on a hosting-off / opted-out box (empty hot set).
                 residency = getattr(request.app.state, "residency", None)
                 if residency is not None:
                     residency.schedule_restore()

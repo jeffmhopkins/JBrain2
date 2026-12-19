@@ -1,6 +1,6 @@
 # One way in, one way out
 
-> **Status:** In progress · **Last verified:** 2026-08-23 · **Waves:** W0◻️ W1◻️ W2◻️ W3◻️ W4◻️
+> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** W0◻️ W1◻️ W2◻️ W3◻️ W4✅
 > (W0 and W2 are partially landed — each wave's "Landed so far" table is the item-level truth)
 
 > Reconciled with the root `CLAUDE.md` non-negotiables — every LLM call still goes through the
@@ -418,7 +418,29 @@ a rule-10 item: the owner cannot diagnose their box through a console that canno
 *Risk:* low-medium. *Test:* an image render's eviction and a whisper unload both appear at the
 gate; Kokoro's footprint is measured and recorded.
 
-### W4 — Delete the cloud providers ◻️
+### W4 — Delete the cloud providers ✅
+
+**Landed 2026-12-19** (owner: "I think we can also finally get rid of the cloud connections all
+together"), ahead of W1/W3 rather than last. What shipped, against the plan below:
+- `llm/anthropic.py` is deleted and `build_router` builds the one `local` client. Every
+  `TASK_DEFAULTS` / `TIER_DEFAULTS` entry is `local:local`; `build_router` swaps in the box's
+  served name (`box_default_model`: the first provisioned standard-engine model, else
+  `local_llm_model`), and the settings screen, the chat capabilities probe and the Context sheet
+  fall back to the same `box_default_spec`.
+- A task nobody routed follows `agent.turn` (`LlmRouter._follows_primary`), so the box loads one
+  model unless the operator picks more; a tier applies only when an operator routed it
+  (`pinned_tiers`), since an unrouted tier is just the box default again.
+- A retired provider's spec (`xai:`, `anthropic:`) is dropped with a warning wherever it can
+  appear — `JBRAIN_LLM_TASKS` / `JBRAIN_LLM_TIERS`, the stored `llm_task_overrides` (sanitized on
+  read), and a per-call pick — so an upgraded box with a stale pin boots instead of
+  crash-looping. Nothing persisted needed migrating, as the inventory found.
+- The two config keys, the compose env lines, the installer's key prompts and the `llm_prices`
+  seed are gone; `CONTEXT_WINDOWS` is gone (every window comes from the catalog).
+- **The hosting-off brick, as shipped:** the installer now offers on-box models with a default of
+  yes, and the settings screen's empty state says a hosting-off box has no models and names the
+  fix. That fix is still a host command (`jbrain enable-local-models`), so a live-settable
+  `local_llm_enabled` remains the rule-10 gap to design out. The owner's box already runs
+  hosting on, so no live box is stranded.
 
 Outright, code included. §D.5 is the manifest, with the exact reproducible commands (C1–C6):
 

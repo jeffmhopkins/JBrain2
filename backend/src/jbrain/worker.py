@@ -1189,13 +1189,12 @@ async def run() -> None:
         )
     )
     handlers = registry.dispatch_table(impls)
-    # Action preconditions (workflow.preconditions): named gates the worker evaluates
-    # before running a job. `reasoning_model_loaded` keeps the inbox-triage sweep from
-    # forcing a local model swap — it runs only when the model `triage.classify`
-    # resolves to is already resident (a cloud route, or local hosting off, is always
-    # met). The route is resolved the same way the triage handler resolves it (the task
-    # route + live override, no strength tier), so the gate matches what would actually
-    # run. The gateway admin client points at the LLM gateway (not whisper's).
+    # Action preconditions (workflow.preconditions): named gates the worker evaluates before running
+    # a job. `reasoning_model_loaded` keeps the inbox-triage sweep from forcing a local model swap —
+    # it runs only when the model `triage.classify` resolves to is already resident (local hosting
+    # off is always met). The route is resolved the same way the triage handler resolves it (the
+    # task route + live override, no strength tier), so the gate matches what would actually run.
+    # The gateway admin client points at the LLM gateway (not whisper's).
     preconditions: dict[str, Precondition] = {
         "reasoning_model_loaded": model_already_loaded(router, llm_gateway, task="triage.classify"),
     }

@@ -368,7 +368,7 @@ def _nudged(messages: Sequence[LlmMessage]) -> list[LlmMessage]:
 
 def _window(model: str, role: SlotRole) -> int:
     """The context window a call of `role` had on `model`: its slot's cap in the shared pool,
-    0 where there is no pool to read it from (a cloud model, a fake)."""
+    0 where there is no pool to read it from (an unpooled model, a fake)."""
     pool = local_catalog.pool_of(model) if model else None
     if pool is None:
         return 0

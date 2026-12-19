@@ -643,23 +643,23 @@ export function LLMSettingsScreen() {
   const efforts = settings.reasoning_efforts;
   const defaultEffort = settings.reasoning_default;
 
-  // Vision tasks may only run on vision-capable providers (the cloud models, or
-  // a vision local model) — a text-only local model can't read images.
+  // Vision tasks may only run on vision-capable models — a text-only model can't read
+  // images.
   const visionProviders = providers.filter((p) => p.supports_vision);
   const providersFor = (isVision: boolean) => (isVision ? visionProviders : providers);
   const isVisionTask = (taskId: string) =>
     taskId.startsWith("vision.") || taskId === "agent.vision";
   const byId = new Map(providers.map((p) => [p.id, p]));
-  // Reasoning is a per-provider capability (today only grok), read from the wire
-  // flag rather than a hardcoded id so a future reasoning-capable provider works.
+  // Reasoning is a per-model capability, read from the wire flag rather than a hardcoded
+  // id list so a newly installed reasoning model works.
   const reasonOn = (id: string) => byId.get(id)?.supports_reasoning ?? false;
   // Snapshot the tasks past the null guard so the wire-builder closure below
   // reads them without TS re-widening the `settings` state back to nullable.
   const currentTasks = settings.tasks;
 
   // Apply a patch optimistically, then PUT only the touched tasks and reconcile
-  // from the response. A task on a reasoning-capable provider (Grok or a local
-  // gpt-oss/GLM) carries its reasoning level; off one it drops.
+  // from the response. A task on a reasoning-capable model (gpt-oss, GLM, Qwen) carries its
+  // reasoning level; off one it drops.
   function applyTasks(updates: Map<string, LlmTaskPatchLocal>) {
     setSettings((prev) => {
       if (prev === null) return prev;
@@ -681,7 +681,8 @@ export function LLMSettingsScreen() {
       {};
     for (const [id, u] of updates) {
       const task = currentTasks.find((t) => t.id === id);
-      const provider = u.provider ?? task?.provider ?? "grok";
+      const provider = u.provider ?? task?.provider;
+      if (provider === undefined) continue;
       wire[id] = reasonOn(provider)
         ? {
             provider,
@@ -884,7 +885,6 @@ export function LLMSettingsScreen() {
           tasks={settings.tasks}
           codeEnabled={settings.jcode.enabled}
           modelLabel={info.model_label ? pooledModelName(info.model_label) : null}
-          providerLabel={(id) => byId.get(id)?.label ?? id}
           isLocalProvider={isLocalProvider}
           open={fxOpen[engine] ?? info.active}
           onToggle={() =>
@@ -913,14 +913,9 @@ export function LLMSettingsScreen() {
           // overwritten (mirrors the `mixed` handling).
           const optMissing =
             provider !== "mixed" && !providersFor(groupVision).some((p) => p.id === provider);
-          // Claude gets its own wording; any other non-reasoning provider (local
-          // models) shares the generic note; reasoning-capable or mixed → no note.
+          // A non-reasoning model gets the note; reasoning-capable or mixed → none.
           const naNote =
-            provider === "claude"
-              ? "Claude manages thinking on its own."
-              : reasoningOn || provider === "mixed"
-                ? null
-                : "This model takes no reasoning level.";
+            reasoningOn || provider === "mixed" ? null : "This model takes no reasoning level.";
 
           return (
             <section key={group.key} className={`llm-group llm-${group.accent}`}>
@@ -1143,8 +1138,8 @@ const fxRowId = (engine: string, tier: string) => `fx-${engine}-${tier}`;
 // The router's provider prefix for an on-box model (`local_catalog.LOCAL_PROVIDER`).
 const LOCAL_PROVIDER = "local";
 
-// Whether a task runs on the engine's model when it serves: only local picks move to it, a
-// cloud pick keeps its cloud model. While it serves the server says so outright (`applies`);
+// Whether a task runs on the engine's model when it serves: only local picks move to it, so a
+// pick that names no on-box model (a stale off-menu spec) does not. While it serves the server says so outright (`applies`);
 // otherwise read the route the task runs on now, or failing that its pick.
 function runsOnEngine(
   info: EngineEffortInfo,
@@ -1175,7 +1170,6 @@ interface FxTierRow {
   /** The tier's bucket default — the Standard level a task with no stored effort runs at. */
   standard: ReasoningEffort | null;
   local: EngineEffortTask[];
-  cloud: EngineEffortTask[];
 }
 
 function fxTierRows(
@@ -1190,12 +1184,6 @@ function fxTierRows(
     info.tasks.filter((t) => t.tier === tier).sort((a, b) => rank(a) - rank(b));
   const split = (ts: EngineEffortTask[]) => ({
     local: ts.filter((t) => runsOnEngine(info, t, byId.get(t.id), isLocalProvider, codeEnabled)),
-    // Code mode off: its roles run nowhere, so they are neither set here nor "on the cloud".
-    cloud: ts.filter(
-      (t) =>
-        t.tier !== CODE_TIER &&
-        !runsOnEngine(info, t, byId.get(t.id), isLocalProvider, codeEnabled),
-    ),
   });
   const rows: FxTierRow[] = info.tiers.map((tier) => ({
     id: tier.id,
@@ -1216,7 +1204,7 @@ function fxTierRows(
     standard: null,
     ...split(members(null)),
   });
-  // A tier with nothing local has nothing to set: every task in it stays on its cloud model.
+  // A tier with nothing local has nothing to set: every task in it stays where it runs.
   return rows.filter((r) => r.local.length > 0);
 }
 
@@ -1288,7 +1276,6 @@ function EngineEffortCard({
   tasks,
   codeEnabled,
   modelLabel,
-  providerLabel,
   isLocalProvider,
   open,
   onToggle,
@@ -1305,7 +1292,6 @@ function EngineEffortCard({
   tasks: LlmTask[];
   codeEnabled: boolean;
   modelLabel: string | null;
-  providerLabel: (id: string) => string;
   isLocalProvider: (id: string) => boolean;
   open: boolean;
   onToggle: () => void;
@@ -1344,26 +1330,6 @@ function EngineEffortCard({
     : replayOn
       ? `${subject} sees its own reasoning from earlier steps.`
       : "Off: earlier steps go back to the model without their thinking.";
-
-  const cloudLine = (cloud: EngineEffortTask[]) => {
-    if (cloud.length === 0) return null;
-    const names = cloud.map((t) => taskLabel(t.id)).join(", ");
-    const where = [...new Set(cloud.map((t) => providerLabel(picks.get(t.id)?.provider ?? "")))];
-    return (
-      <p className="llm-fx-res llm-fx-cloud">
-        <svg
-          className="llm-fx-cloud-icon"
-          width="13"
-          height="13"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path d="M7 18h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6 9.5 4.25 4.25 0 0 0 7 18z" />
-        </svg>{" "}
-        {names} {cloud.length > 1 ? "stay" : "stays"} on {where.join(" / ")} — not on {info.label}.
-      </p>
-    );
-  };
 
   return (
     <section className="llm-group llm-fxcard" aria-label={`${info.label} reasoning`}>
@@ -1538,7 +1504,6 @@ function EngineEffortCard({
                         </div>
                       );
                     })}
-                    {cloudLine(row.cloud)}
                     {row.level && overridden.length > 0 && (
                       <p className="llm-fx-res llm-fx-cloud">
                         <button
@@ -2332,7 +2297,8 @@ function OnBoxModelsCard({
           <div className="onbox-list">
             {!hostingEnabled && (
               <p className="llm-local-hint">
-                Self-hosting is off. Provision on the server with{" "}
+                Self-hosting is off, so this box has no models and no AI task can run (every model
+                runs on the box). Turn it on on the server with{" "}
                 <code>jbrain enable-local-models</code>; models you enable there become selectable
                 in the tiers above.
               </p>

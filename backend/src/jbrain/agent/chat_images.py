@@ -69,14 +69,14 @@ class ImageTooLarge(ValueError):
 
 
 async def vision_read_spec(router: LlmRouter, model_override: str | None) -> str | None:
-    """The model a vision read (`analyze_image`/`compare_images`, the `agent.vision` task)
-    should run on. When the owner steered this turn onto a vision-capable model (the omnibox
-    pick, `model_override`), reuse THAT model: routing `agent.vision` to a different served
-    model would force a residency swap on the memory-bound box (the cold-load the owner saw as
-    a slow analyze_image), and the picked model can already see. Returns None — so the
-    `agent.vision` route's own default applies (its configured local VL model or the multimodal
-    cloud model) — when no model was pinned, or the pinned one is text-only (it genuinely can't
-    see, so the separate vision route is the point)."""
+    """The model a vision read (`analyze_image`/`compare_images`, the `agent.vision` task) should
+    run on. When the owner steered this turn onto a vision-capable model (the omnibox pick,
+    `model_override`), reuse THAT model: routing `agent.vision` to a different served model would
+    force a residency swap on the memory-bound box (the cold-load the owner saw as a slow
+    analyze_image), and the picked model can already see. Returns None — so the `agent.vision`
+    route's own default applies (its configured local VL model, else the model agent.turn runs on) —
+    when no model was pinned, or the pinned one is text-only (it genuinely can't see, so the
+    separate vision route is the point)."""
     if model_override is None:
         return None
     if await router.supports_vision("agent.vision", spec_override=model_override):
@@ -319,8 +319,7 @@ def look_hint(image_id: object, *, can_see: bool) -> str:
 # The long side a tool's picture is shown to a vision-capable turn model at: the encoder's
 # own ceiling. The Qwen-VL projector spends one token per 32x32 patch between a floor of 2048
 # tokens and a ceiling of 4096 (`local_catalog`), so ~2000 px on the long side lands under the
-# ceiling for every aspect; 2000 rather than 2048 because a hosted Anthropic request holding
-# more than 20 pictures refuses any side over 2000. At the old 1280 a 4:3 picture was 1200 tokens of
+# ceiling for every aspect. At the old 1280 a 4:3 picture was 1200 tokens of
 # detail stretched to the 2048 floor: the model paid for 2048 and saw 1280. Each picture
 # costs the slot-fit estimate a flat image charge (4096 tokens) whatever its size, and rides
 # only the turn that made it, so tools still attach sparingly.

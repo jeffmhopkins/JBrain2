@@ -173,10 +173,10 @@ def test_local_activate_preserves_other_task_overrides(
     patched_store: FakeSettingsStore,
 ) -> None:
     # Re-pointing agent.turn must not clobber a stored override on another task.
-    patched_store.values["llm_task_overrides"] = {"note.extract": {"spec": "xai:grok-4.3"}}
+    patched_store.values["llm_task_overrides"] = {"note.extract": {"spec": "local:test-model"}}
     assert cli.main(["local-activate", "gpt-oss-120b"]) == 0
     overrides = _overrides(patched_store)
-    assert overrides["note.extract"] == {"spec": "xai:grok-4.3"}
+    assert overrides["note.extract"] == {"spec": "local:test-model"}
     assert overrides["agent.turn"]["spec"] == "local:gpt-oss-120b"
 
 

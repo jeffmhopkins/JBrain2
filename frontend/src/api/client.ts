@@ -2184,8 +2184,8 @@ export class EngineCancelUnsupported extends Error {
 // ----- Per-task LLM routing (GET/PUT /api/settings/llm) -----
 
 /**
- * "grok" | "claude" are always present; enabling local hosting adds one id per
- * provisioned catalog model, so the set is open — keep it a string.
+ * One id per provisioned on-box catalog model (or the generic "local" when none is
+ * provisioned), so the set is open — keep it a string.
  */
 export type LlmProviderId = string;
 export type ReasoningEffort = "none" | "low" | "medium" | "high";
@@ -2193,19 +2193,19 @@ export type ReasoningEffort = "none" | "low" | "medium" | "high";
 export interface LlmProvider {
   id: LlmProviderId;
   label: string;
-  /** Whether this provider/model honors a reasoning level (grok, or a local
-   * reasoning model like gpt-oss/GLM); the UI hides the control otherwise. */
+  /** Whether this model honors a reasoning level (a reasoning model like gpt-oss/GLM);
+   * the UI hides the control otherwise. */
   supports_reasoning: boolean;
-  /** Vision tasks only offer vision-capable providers (cloud, or VL local models). */
+  /** Vision tasks only offer vision-capable (VL) models. */
   supports_vision: boolean;
 }
 
-/** One routable task: which provider runs it, and (grok only) how hard it thinks. */
+/** One routable task: which model runs it, and (reasoning models only) how hard it thinks. */
 export interface LlmTask {
   id: string;
   label: string;
   provider: LlmProviderId;
-  /** null whenever provider !== "grok" — the wire mirrors the UI's disabling. */
+  /** null whenever the model takes no reasoning level — the wire mirrors the UI's disabling. */
   reasoning_effort: ReasoningEffort | null;
   /** The "provider:model" the task actually RUNS on with the active engine — equal to the
    * pick unless the engine remaps it. The pick itself is never rewritten. Absent from an

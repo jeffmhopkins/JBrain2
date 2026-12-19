@@ -462,7 +462,7 @@ async def test_editor_turn_files_a_correction_end_to_end(maker: async_sessionmak
             ),
         ]
     )
-    router = LlmRouter({"xai": fake}, {"agent.turn": ("xai", "m")})
+    router = LlmRouter({"local": fake}, {"agent.turn": ("local", "m")})
 
     reply = await run_editor_turn(
         router,

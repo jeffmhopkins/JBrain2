@@ -4,7 +4,6 @@ Application code uses LlmRouter via build_router; provider clients exist only
 behind it. Tests use FakeLlmClient.
 """
 
-from jbrain.llm.anthropic import AnthropicClient
 from jbrain.llm.errors import (
     LlmAuthError,
     LlmBadResponseError,
@@ -40,7 +39,6 @@ from jbrain.llm.types import (
 
 __all__ = [
     "TASK_DEFAULTS",
-    "AnthropicClient",
     "AssistantMessage",
     "FakeLlmClient",
     "LlmAuthError",

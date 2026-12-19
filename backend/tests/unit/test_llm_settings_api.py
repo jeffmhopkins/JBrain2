@@ -24,21 +24,16 @@ from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 pytestmark = pytest.mark.usefixtures("legacy_models")
 
 
-def _cloud_settings(**kw: Any) -> Settings:
-    """Settings with both cloud API keys present — the normal operating state.
-    provider_choices hides a keyless cloud provider, so tests that expect grok or
-    Claude to be offered must supply the keys (override with ``xai_api_key=""`` to
-    test the hidden case)."""
+def _settings(**kw: Any) -> Settings:
+    """Test settings off any database; local hosting stays off unless a test turns it on."""
     kw.setdefault("secure_cookies", False)
     kw.setdefault("database_url", "postgresql+asyncpg://nobody@localhost:1/none")
-    kw.setdefault("xai_api_key", "test-xai")
-    kw.setdefault("anthropic_api_key", "test-anthropic")
     return Settings(**kw)
 
 
 @pytest.fixture
 def client() -> Iterator[tuple[TestClient, FakeSettingsStore]]:
-    app = create_app(_cloud_settings())
+    app = create_app(_settings())
     auth_repo = FakeAuthRepo()
     store = FakeSettingsStore()
     with TestClient(app) as test_client:
@@ -64,23 +59,14 @@ def test_requires_auth() -> None:
         assert anon.get("/api/settings/llm").status_code == 401
 
 
-def test_get_defaults_grok_and_low_for_empty_store(
-    client: tuple[TestClient, FakeSettingsStore],
-) -> None:
-    c, _ = client
+def test_get_defaults_to_the_box_model_with_bucket_efforts_for_an_empty_store() -> None:
+    c, _ = _authed_client(_settings(local_llm_enabled=True, local_models=["gpt-oss-120b"]))
     body = c.get("/api/settings/llm").json()
     assert body["reasoning_efforts"] == ["none", "low", "medium", "high"]
     assert body["reasoning_default"] == "low"
-    # No memory meter when hosting is off.
-    assert body["host_memory"] is None
-    # Local hosting is off by default — only the two cloud providers are offered.
-    assert {p["id"] for p in body["providers"]} == {"grok", "claude"}
-    grok = next(p for p in body["providers"] if p["id"] == "grok")
-    assert grok["supports_reasoning"] is True
-    # Every routed task lists with the grok default. Effort now follows the task's
-    # reasoning bucket (right-by-default), not a single global level: the arbiters
-    # default high, the one-shots low, everything else medium; a vision task on a
-    # reasoning-capable cloud provider falls back to the global default.
+    # Only the box's own models are offered: there is no cloud provider to pick.
+    assert [p["id"] for p in body["providers"]] == ["gpt-oss-120b"]
+    assert body["providers"][0]["supports_reasoning"] is True
     # Every routed task lists EXCEPT the auto-title tasks, which are hidden from the
     # picker (they run on the chat's own model, not a separate route).
     assert {t["id"] for t in body["tasks"]} == set(TASK_DEFAULTS) - {
@@ -92,17 +78,27 @@ def test_get_defaults_grok_and_low_for_empty_store(
         "agent.script_repair",
         "agent.tool_review",
     }
+    # Nothing picked: every task runs on the box default, the first provisioned model.
+    # Effort follows the task's reasoning bucket: the arbiters default high, the one-shots
+    # low, everything else medium.
     effort = {t["id"]: t["reasoning_effort"] for t in body["tasks"]}
-    assert all(t["provider"] == "grok" for t in body["tasks"])
+    assert all(t["provider"] == "gpt-oss-120b" for t in body["tasks"])
+    assert all(t["effective_spec"] == "local:gpt-oss-120b" for t in body["tasks"])
     assert effort["fact.adjudicate"] == "high"
     assert effort["wiki.ground"] == "high"
     assert effort["agent.turn"] == "medium"
     assert effort["video.summarize"] == "medium"
     assert effort["entity.disambiguate"] == "low"
     assert effort["triage.classify"] == "low"
-    # Vision tasks have no bucket effort; on grok (reasoning-capable) they show the
-    # global fallback default.
-    assert effort["vision.ocr"] == "low"
+
+
+def test_no_memory_meter_and_no_models_when_hosting_is_off(
+    client: tuple[TestClient, FakeSettingsStore],
+) -> None:
+    c, _ = client
+    body = c.get("/api/settings/llm").json()
+    assert body["host_memory"] is None
+    assert body["providers"] == []
 
 
 def test_jcode_section_defaults_disabled(
@@ -128,7 +124,7 @@ def test_jcode_model_selector_lists_installed_tool_capable_and_round_trips() -> 
     # dropdown option; the default (qwen3.5-4b, not installed) is the effective
     # model until the owner picks one.
     c, _ = _authed_client(
-        _cloud_settings(jcode_enabled=True, local_llm_enabled=True, local_models=["qwen3.5-0.8b"])
+        _settings(jcode_enabled=True, local_llm_enabled=True, local_models=["qwen3.5-0.8b"])
     )
     jc = c.get("/api/settings/llm").json()["jcode"]
     assert jc["enabled"] is True
@@ -151,7 +147,7 @@ def test_jcode_planner_selector_round_trips_and_takes_the_same_sentinel() -> Non
     # The planner half of the card: it offers the same installed set plus the "same"
     # single-model sentinel, defaults to the config split planner, and round-trips.
     c, _ = _authed_client(
-        _cloud_settings(jcode_enabled=True, local_llm_enabled=True, local_models=["qwen3.5-0.8b"])
+        _settings(jcode_enabled=True, local_llm_enabled=True, local_models=["qwen3.5-0.8b"])
     )
     jc = c.get("/api/settings/llm").json()["jcode"]
     # No override yet → the config split default (even if not installed).
@@ -230,34 +226,35 @@ def test_free_ram_fraction_rejects_out_of_band_values(
     assert c.put("/api/settings/llm/free-ram-fraction", json={"fraction": 0.5}).status_code == 200
 
 
-def test_put_round_trips_effective_values(
-    client: tuple[TestClient, FakeSettingsStore],
-) -> None:
-    c, store = client
+def test_put_round_trips_effective_values() -> None:
+    settings = _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b", "gpt-oss-120b"])
+    c, store = _authed_client(settings)
     resp = c.put(
         "/api/settings/llm",
         json={
             "tasks": {
-                "agent.turn": {"provider": "grok", "reasoning_effort": "high"},
-                "correction_note.extract": {"provider": "claude", "reasoning_effort": "high"},
+                "agent.turn": {"provider": "gpt-oss-120b", "reasoning_effort": "high"},
+                "correction_note.extract": {"provider": "qwen3-vl-30b", "reasoning_effort": "high"},
             }
         },
     )
     assert resp.status_code == 200
     tasks = {t["id"]: t for t in resp.json()["tasks"]}
-    # grok keeps the stored effort; claude is non-reasoning so effort is null.
-    assert tasks["agent.turn"]["provider"] == "grok"
+    # gpt-oss keeps the stored effort; qwen3-vl is non-reasoning so effort is null.
+    assert tasks["agent.turn"]["provider"] == "gpt-oss-120b"
     assert tasks["agent.turn"]["reasoning_effort"] == "high"
-    assert tasks["correction_note.extract"]["provider"] == "claude"
+    assert tasks["correction_note.extract"]["provider"] == "qwen3-vl-30b"
     assert tasks["correction_note.extract"]["reasoning_effort"] is None
-    # Stored shape: claude drops reasoning_effort entirely.
+    # A task with no pick of its own follows the chat model.
+    assert tasks["wiki.rewrite"]["provider"] == "gpt-oss-120b"
+    # Stored shape: a non-reasoning model drops reasoning_effort entirely.
     stored = cast(dict[str, object], store.values["llm_task_overrides"])
-    assert stored["agent.turn"] == {"spec": "xai:grok-4.3", "reasoning_effort": "high"}
-    assert stored["correction_note.extract"] == {"spec": "anthropic:claude-sonnet-4-6"}
+    assert stored["agent.turn"] == {"spec": "local:gpt-oss-120b", "reasoning_effort": "high"}
+    assert stored["correction_note.extract"] == {"spec": "local:qwen3-vl-30b-a3b"}
     # GET reflects the same effective values.
     got = {t["id"]: t for t in c.get("/api/settings/llm").json()["tasks"]}
     assert got["agent.turn"]["reasoning_effort"] == "high"
-    assert got["correction_note.extract"]["provider"] == "claude"
+    assert got["correction_note.extract"]["provider"] == "qwen3-vl-30b"
 
 
 def test_put_rejects_unknown_task_provider_and_effort(
@@ -265,10 +262,11 @@ def test_put_rejects_unknown_task_provider_and_effort(
 ) -> None:
     c, store = client
     bad_bodies = [
-        {"tasks": {"nope.task": {"provider": "grok", "reasoning_effort": "low"}}},
-        {"tasks": {"agent.turn": {"provider": "gpt", "reasoning_effort": "low"}}},
-        {"tasks": {"agent.turn": {"provider": "grok", "reasoning_effort": "extreme"}}},
-        {"tasks": {"agent.turn": {"provider": "grok", "reasoning_effort": "low", "x": 1}}},
+        {"tasks": {"nope.task": {"provider": "gpt-oss-120b", "reasoning_effort": "low"}}},
+        {"tasks": {"agent.turn": {"provider": "grok", "reasoning_effort": "low"}}},
+        {"tasks": {"agent.turn": {"provider": "claude"}}},
+        {"tasks": {"agent.turn": {"provider": "gpt-oss-120b", "reasoning_effort": "extreme"}}},
+        {"tasks": {"agent.turn": {"provider": "gpt-oss-120b", "reasoning_effort": "low", "x": 1}}},
     ]
     for body in bad_bodies:
         assert c.put("/api/settings/llm", json=body).status_code == 422
@@ -324,13 +322,13 @@ def _authed_client(
 
 
 def test_local_models_offered_only_when_hosting_enabled() -> None:
-    settings = _cloud_settings(
+    settings = _settings(
         local_llm_enabled=True,
         local_models=["qwen3-vl-30b", "gpt-oss-120b"],
     )
     c, _ = _authed_client(settings)
     providers = {p["id"]: p for p in c.get("/api/settings/llm").json()["providers"]}
-    assert set(providers) == {"grok", "claude", "qwen3-vl-30b", "gpt-oss-120b"}
+    assert set(providers) == {"qwen3-vl-30b", "gpt-oss-120b"}
     # The vision model carries its capability; the text reasoner does not.
     assert providers["qwen3-vl-30b"]["supports_vision"] is True
     assert providers["gpt-oss-120b"]["supports_vision"] is False
@@ -342,26 +340,23 @@ def test_local_models_offered_only_when_hosting_enabled() -> None:
     assert models["qwen3-vl-30b"]["supports_reasoning"] is False
 
 
-def test_cloud_provider_hidden_without_its_api_key() -> None:
-    # No XAI key → grok is not offered; the Anthropic key is set → claude still is.
-    c, _ = _authed_client(_cloud_settings(xai_api_key=""))
-    assert {p["id"] for p in c.get("/api/settings/llm").json()["providers"]} == {"claude"}
-    # And the reverse.
-    c2, _ = _authed_client(_cloud_settings(anthropic_api_key=""))
-    assert {p["id"] for p in c2.get("/api/settings/llm").json()["providers"]} == {"grok"}
-    # Neither key, no local hosting → an empty provider list (the screen surfaces
-    # any stored override as unavailable rather than crashing).
-    c3, _ = _authed_client(_cloud_settings(xai_api_key="", anthropic_api_key=""))
-    assert c3.get("/api/settings/llm").json()["providers"] == []
+def test_a_stored_cloud_pick_reads_back_as_unavailable_not_a_crash() -> None:
+    # A box upgraded from the cloud era may still hold an xai/anthropic pick. The store drops
+    # it on read (`settings_store`); a raw one reaching the screen surfaces as its spec.
+    settings = _settings(local_llm_enabled=True, local_models=["gpt-oss-120b"])
+    c, store = _authed_client(settings)
+    store.values["llm_task_overrides"] = {"wiki.rewrite": {"spec": "anthropic:claude-x"}}
+    resp = c.get("/api/settings/llm")
+    assert resp.status_code == 200
+    tasks = {t["id"]: t for t in resp.json()["tasks"]}
+    assert tasks["wiki.rewrite"]["provider"] == "anthropic:claude-x"
 
 
-def test_put_rejects_a_keyless_cloud_provider() -> None:
-    # grok has no key → not a valid choice → 422, nothing stored.
-    c, store = _authed_client(_cloud_settings(xai_api_key=""))
-    assert (
-        c.put("/api/settings/llm", json={"tasks": {"agent.turn": {"provider": "grok"}}}).status_code
-        == 422
-    )
+def test_put_rejects_a_removed_cloud_provider() -> None:
+    c, store = _authed_client(_settings(local_llm_enabled=True, local_models=["gpt-oss-120b"]))
+    for provider in ("grok", "claude"):
+        body = {"tasks": {"agent.turn": {"provider": provider}}}
+        assert c.put("/api/settings/llm", json=body).status_code == 422
     assert "llm_task_overrides" not in store.values
 
 
@@ -389,14 +384,9 @@ def test_put_routes_a_task_to_an_enabled_local_model() -> None:
 def test_put_rejects_a_hidden_title_task() -> None:
     # The title tasks are hidden AND the router ignores their overrides; a direct PUT that
     # tries to pin one is refused (422) rather than silently stored and ignored.
-    settings = Settings(
-        secure_cookies=False,
-        database_url="postgresql+asyncpg://nobody@localhost:1/none",
-        xai_api_key="test-xai",
-        anthropic_api_key="test-anthropic",
-    )
-    c, _ = _authed_client(settings)
-    resp = c.put("/api/settings/llm", json={"tasks": {"session.title": {"provider": "grok"}}})
+    c, _ = _authed_client(_settings(local_llm_enabled=True, local_models=["gpt-oss-120b"]))
+    body = {"tasks": {"session.title": {"provider": "gpt-oss-120b"}}}
+    resp = c.put("/api/settings/llm", json=body)
     assert resp.status_code == 422
 
 
@@ -408,8 +398,6 @@ def test_title_tasks_are_hidden_from_the_picker() -> None:
     settings = Settings(
         secure_cookies=False,
         database_url="postgresql+asyncpg://nobody@localhost:1/none",
-        xai_api_key="test-xai",
-        anthropic_api_key="test-anthropic",
     )
     c, _ = _authed_client(settings)
     ids = {t["id"] for t in c.get("/api/settings/llm").json()["tasks"]}
@@ -418,38 +406,29 @@ def test_title_tasks_are_hidden_from_the_picker() -> None:
     assert "agent.turn" in ids  # the routable tasks are still offered
 
 
-def test_put_accepts_non_grok_provider_without_reasoning_effort() -> None:
-    # The screen sends just `{provider}` for non-reasoning providers (local
-    # models, Claude) — no reasoning_effort. The request model must accept that;
-    # requiring the field 422s every non-grok save before the handler runs.
-    settings = _cloud_settings(local_llm_enabled=True, local_models=["qwen3-vl-30b"])
+def test_put_accepts_a_provider_without_reasoning_effort() -> None:
+    # The screen sends just `{provider}` for non-reasoning models — no reasoning_effort. The
+    # request model must accept that; requiring the field 422s every such save before the
+    # handler runs.
+    settings = _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b", "gpt-oss-120b"])
     c, store = _authed_client(settings)
     # Local model with no effort (exactly the frontend's wire shape).
     resp = c.put("/api/settings/llm", json={"tasks": {"agent.turn": {"provider": "qwen3-vl-30b"}}})
     assert resp.status_code == 200, resp.text
     stored = cast(dict[str, object], store.values["llm_task_overrides"])
     assert stored["agent.turn"] == {"spec": "local:qwen3-vl-30b-a3b"}
-    # Claude with no effort persists too (the other non-grok provider).
-    assert (
-        c.put(
-            "/api/settings/llm", json={"tasks": {"correction_note.extract": {"provider": "claude"}}}
-        ).status_code
-        == 200
-    )
-    # Grok with no effort falls back to the default rather than storing null.
-    assert (
-        c.put("/api/settings/llm", json={"tasks": {"agent.turn": {"provider": "grok"}}}).status_code
-        == 200
-    )
+    # A reasoning model with no effort falls back to the default rather than storing null.
+    body = {"tasks": {"agent.turn": {"provider": "gpt-oss-120b"}}}
+    assert c.put("/api/settings/llm", json=body).status_code == 200
     stored = cast(dict[str, object], store.values["llm_task_overrides"])
-    assert stored["agent.turn"] == {"spec": "xai:grok-4.3", "reasoning_effort": "low"}
+    assert stored["agent.turn"] == {"spec": "local:gpt-oss-120b", "reasoning_effort": "low"}
 
 
 def test_put_persists_reasoning_effort_for_a_local_reasoning_model() -> None:
     # A reasoning-capable local model (gpt-oss) must keep its effort end to end —
     # stored, echoed in the effective task, and re-read — so the UI segment shows
     # selected and the router can send it. (Regression: this was grok-only.)
-    settings = _cloud_settings(local_llm_enabled=True, local_models=["gpt-oss-120b"])
+    settings = _settings(local_llm_enabled=True, local_models=["gpt-oss-120b"])
     c, store = _authed_client(settings)
     resp = c.put(
         "/api/settings/llm",
@@ -569,7 +548,7 @@ def test_get_surfaces_a_pinned_local_model_after_hosting_disabled() -> None:
 
 
 def _local_settings() -> Settings:
-    return _cloud_settings(local_llm_enabled=True, local_models=["qwen3-vl-30b", "gpt-oss-120b"])
+    return _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b", "gpt-oss-120b"])
 
 
 def test_loaded_status_reflects_the_gateway() -> None:
@@ -594,7 +573,7 @@ def test_disk_gb_reports_the_real_footprint_when_provisioned(tmp_path: Any) -> N
     # Sparse: the size is read from the inode, and a real 2 GiB write fills CI and dev disks.
     with (qwen / "model.gguf").open("wb") as f:
         f.truncate(2 * 1024**3)
-    settings = _cloud_settings(
+    settings = _settings(
         local_llm_enabled=True,
         local_models=["qwen3-vl-30b", "gpt-oss-120b"],
         local_models_dir=str(tmp_path),
@@ -608,7 +587,7 @@ def test_disk_gb_reports_the_real_footprint_when_provisioned(tmp_path: Any) -> N
 
 
 def test_disk_gb_is_null_when_hosting_disabled() -> None:
-    c, _ = _authed_client(_cloud_settings())  # hosting off → never touch the disk
+    c, _ = _authed_client(_settings())  # hosting off → never touch the disk
     assert all(m["disk_gb"] is None for m in c.get("/api/settings/llm").json()["local_models"])
 
 
@@ -639,7 +618,7 @@ def test_unload_unknown_or_unprovisioned_model_404() -> None:
 
 
 def test_unload_when_hosting_disabled_409() -> None:
-    c, _ = _authed_client(_cloud_settings())  # local hosting off
+    c, _ = _authed_client(_settings())  # local hosting off
     assert c.post("/api/settings/llm/local-models/qwen3-vl-30b/unload").status_code == 409
 
 
@@ -816,7 +795,7 @@ def test_set_context_window_404_and_409() -> None:
         == 404
     )
     # hosting off → 409
-    c2, _ = _authed_client(_cloud_settings())
+    c2, _ = _authed_client(_settings())
     assert (
         c2.put(
             "/api/settings/llm/local-models/gpt-oss-120b/context-window",
@@ -872,7 +851,7 @@ async def test_a_changed_config_waits_for_the_gateway_to_reload_before_loading(
             cfg.write_text("fresh\n")
 
     monkeypatch.setattr(llm_settings, "_try_regenerate", _fake_regen)
-    settings = _cloud_settings(
+    settings = _settings(
         local_llm_enabled=True,
         local_models=["qwen3-vl-30b", "gpt-oss-120b"],
         local_models_dir=str(tmp_path),
@@ -940,9 +919,7 @@ def test_plan_load_previews_the_eviction_without_touching_the_box(
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (128.0, 90.0)
     )
     gw = FakeLocalGateway(running={"gpt-oss-120b"})
-    settings = _cloud_settings(
-        local_llm_enabled=True, local_models=["qwen3-coder-next", "gpt-oss-120b"]
-    )
+    settings = _settings(local_llm_enabled=True, local_models=["qwen3-coder-next", "gpt-oss-120b"])
     c, _ = _authed_client(settings, gw)
     resp = c.post("/api/settings/llm/local-models/qwen3-coder-next/plan-load")
     assert resp.status_code == 200, resp.text
@@ -986,7 +963,7 @@ def test_plan_load_is_unmeasured_when_memory_unreadable(monkeypatch: pytest.Monk
 def test_plan_load_404_and_409() -> None:
     c, _ = _authed_client(_local_settings())
     assert c.post("/api/settings/llm/local-models/nope/plan-load").status_code == 404
-    c2, _ = _authed_client(_cloud_settings())
+    c2, _ = _authed_client(_settings())
     assert c2.post("/api/settings/llm/local-models/gpt-oss-120b/plan-load").status_code == 409
 
 
@@ -1014,7 +991,7 @@ def test_set_available_404_and_409() -> None:
     c, _ = _authed_client(_local_settings())
     unknown = c.put("/api/settings/llm/local-models/nope/available", json={"available": False})
     assert unknown.status_code == 404
-    c2, _ = _authed_client(_cloud_settings())
+    c2, _ = _authed_client(_settings())
     off = c2.put("/api/settings/llm/local-models/gpt-oss-120b/available", json={"available": False})
     assert off.status_code == 409
 
@@ -1025,7 +1002,7 @@ def test_plan_load_flags_an_over_box_model(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (20.0, 2.0)
     )
-    settings = _cloud_settings(local_llm_enabled=True, local_models=["gpt-oss-120b"])
+    settings = _settings(local_llm_enabled=True, local_models=["gpt-oss-120b"])
     c, _ = _authed_client(settings, FakeLocalGateway())
     body = c.post("/api/settings/llm/local-models/gpt-oss-120b/plan-load").json()
     assert body["over_box"] is True and body["measured"] is True
@@ -1038,7 +1015,7 @@ def test_load_refuses_an_over_box_model_with_409(monkeypatch: pytest.MonkeyPatch
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (20.0, 6.0)
     )
     gw = FakeLocalGateway(running={"qwen3.5-4b"})
-    settings = _cloud_settings(local_llm_enabled=True, local_models=["gpt-oss-120b", "qwen3.5-4b"])
+    settings = _settings(local_llm_enabled=True, local_models=["gpt-oss-120b", "qwen3.5-4b"])
     c, _ = _authed_client(settings, gw)
     resp = c.post("/api/settings/llm/local-models/gpt-oss-120b/load")
     assert resp.status_code == 409, resp.text
@@ -1053,9 +1030,7 @@ def test_load_evicts_to_fit_then_warms_the_model(monkeypatch: pytest.MonkeyPatch
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (128.0, 90.0)
     )
     gw = FakeLocalGateway(running={"gpt-oss-120b"})
-    settings = _cloud_settings(
-        local_llm_enabled=True, local_models=["qwen3-coder-next", "gpt-oss-120b"]
-    )
+    settings = _settings(local_llm_enabled=True, local_models=["qwen3-coder-next", "gpt-oss-120b"])
     c, _ = _authed_client(settings, gw)
     resp = c.post("/api/settings/llm/local-models/qwen3-coder-next/load")
     assert resp.status_code == 200, resp.text
@@ -1100,7 +1075,7 @@ def test_install_404_unknown_and_409_already_provisioned_or_hosting_off() -> Non
     # Already provisioned in this install → nothing to queue.
     assert c.post("/api/settings/llm/local-models/gpt-oss-120b/install").status_code == 409
     # Hosting off → the GPU/gateway env is a one-time host step the PWA can't bootstrap.
-    c2, _ = _authed_client(_cloud_settings())
+    c2, _ = _authed_client(_settings())
     assert (
         c2.post("/api/settings/llm/local-models/nemotron-3.5-lightning-30b/install").status_code
         == 409
@@ -1119,7 +1094,7 @@ def test_install_download_progress_climbs_with_on_disk_bytes(tmp_path: Any) -> N
     ):
         with (model_dir / name).open("wb") as f:
             f.truncate(size)
-    settings = _cloud_settings(
+    settings = _settings(
         local_llm_enabled=True,
         local_models=["qwen3-vl-30b", "gpt-oss-120b"],
         local_models_dir=str(tmp_path),
@@ -1159,7 +1134,7 @@ def test_uninstall_of_a_base_is_refused_while_its_linked_entry_stays() -> None:
     # The sync would keep q8e for the Gufo entry anyway; accepting the uninstall would be a
     # queued removal that silently never happens.
     gufo, base = "qwen4-35b-a3b-q8e-gufo", "qwen4-35b-a3b-q8e"
-    c, store = _authed_client(_cloud_settings(local_llm_enabled=True, local_models=[base, gufo]))
+    c, store = _authed_client(_settings(local_llm_enabled=True, local_models=[base, gufo]))
     resp = c.post(f"/api/settings/llm/local-models/{base}/uninstall")
     assert resp.status_code == 409
     assert gufo in resp.json()["detail"]
@@ -1174,7 +1149,7 @@ def test_uninstall_of_a_base_is_refused_while_its_linked_entry_stays() -> None:
 
 def test_install_of_a_linked_entry_cancels_its_base_s_removal(tmp_path: Any) -> None:
     gufo, base = "qwen4-35b-a3b-q8e-gufo", "qwen4-35b-a3b-q8e"
-    settings = _cloud_settings(
+    settings = _settings(
         local_llm_enabled=True, local_models=[base], local_models_dir=str(tmp_path)
     )
     c, store = _authed_client(settings)
@@ -1194,7 +1169,7 @@ def test_uninstall_404_unknown_and_409_unprovisioned_or_hosting_off() -> None:
         == 409
     )
     # Hosting off → no local roster to uninstall from.
-    c2, _ = _authed_client(_cloud_settings())
+    c2, _ = _authed_client(_settings())
     assert c2.post("/api/settings/llm/local-models/gpt-oss-120b/uninstall").status_code == 409
 
 
@@ -1206,7 +1181,7 @@ def test_uninstall_a_disabled_model_with_orphaned_weights_is_allowed(tmp_path: A
     orphan = tmp_path / "nemotron-3.5-lightning-30b"
     orphan.mkdir()
     (orphan / "model.gguf").write_bytes(b"\0" * (2 * 1024**3))
-    settings = _cloud_settings(
+    settings = _settings(
         local_llm_enabled=True,
         local_models=["gpt-oss-120b"],  # 235b intentionally absent from the roster
         local_models_dir=str(tmp_path),
@@ -1220,7 +1195,7 @@ def test_uninstall_a_disabled_model_with_orphaned_weights_is_allowed(tmp_path: A
 def test_uninstall_409_when_neither_enabled_nor_on_disk(tmp_path: Any) -> None:
     # An empty models dir → no orphaned weights, so a catalog id outside the roster has
     # nothing to remove and still 409s (the gate opens only for enabled OR on-disk).
-    settings = _cloud_settings(
+    settings = _settings(
         local_llm_enabled=True,
         local_models=["gpt-oss-120b"],
         local_models_dir=str(tmp_path),
@@ -1317,7 +1292,7 @@ def test_load_surfaces_a_gateway_failure_as_502(monkeypatch: pytest.MonkeyPatch)
 def test_load_404_and_409() -> None:
     c, _ = _authed_client(_local_settings())
     assert c.post("/api/settings/llm/local-models/nope/load").status_code == 404
-    c2, _ = _authed_client(_cloud_settings())
+    c2, _ = _authed_client(_settings())
     assert c2.post("/api/settings/llm/local-models/gpt-oss-120b/load").status_code == 409
 
 
@@ -1648,9 +1623,7 @@ def test_neither_deliberate_warm_records_a_displacement_nothing_drains(
     )
     from jbrain.api.llm_settings import _admit_or_409
 
-    settings = _cloud_settings(
-        local_llm_enabled=True, local_models=["qwen3-coder-next", "gpt-oss-120b"]
-    )
+    settings = _settings(local_llm_enabled=True, local_models=["qwen3-coder-next", "gpt-oss-120b"])
     for label in ("load", "prime"):
         gw = FakeLocalGateway(running={"gpt-oss-120b"})
         residency = ResidencyCoordinator(
@@ -1684,7 +1657,7 @@ def test_a_device_refusal_on_the_load_button_is_a_409_not_a_500(
                 "refusing to load gpt-oss-120b: needs ~68.5 GB but only 34.5 GB is safely available"
             )
 
-    settings = _cloud_settings(local_llm_enabled=True, local_models=["gpt-oss-120b"])
+    settings = _settings(local_llm_enabled=True, local_models=["gpt-oss-120b"])
     c, _ = _authed_client(settings, _RefusingGateway(running=set()))
     resp = c.post("/api/settings/llm/local-models/gpt-oss-120b/load")
 
@@ -1740,7 +1713,7 @@ async def test_prime_still_reports_when_the_counters_cannot_be_read() -> None:
     prompt-cache counters still gets a timed prime, just without the reuse line."""
     gw = FakeLocalGateway()
     gw.fail_metrics = True
-    settings = _cloud_settings(local_llm_enabled=True, local_models=["qwen3-vl-30b"])
+    settings = _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b"])
 
     out = await llm_settings.gateway_prime("qwen3-vl-30b", settings, cast(Any, gw), residency=None)
 
@@ -1763,7 +1736,7 @@ async def test_a_cold_prime_still_reports_reuse_from_a_zero_baseline() -> None:
     gw.metrics_readings = [
         "llamacpp:prompt_tokens_cached_total 30545\nllamacpp:prompt_tokens_total 1\n",
     ]
-    settings = _cloud_settings(local_llm_enabled=True, local_models=["qwen3-vl-30b"])
+    settings = _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b"])
 
     out = await llm_settings.gateway_prime("qwen3-vl-30b", settings, cast(Any, gw), residency=None)
 
@@ -1783,7 +1756,7 @@ async def test_a_warm_prime_subtracts_the_history_it_already_had() -> None:
         "llamacpp:prompt_tokens_cached_total 61080\nllamacpp:prompt_tokens_total 11\n",
         "llamacpp:prompt_tokens_cached_total 91625\nllamacpp:prompt_tokens_total 12\n",
     ]
-    settings = _cloud_settings(local_llm_enabled=True, local_models=["qwen3-vl-30b"])
+    settings = _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b"])
 
     out = await llm_settings.gateway_prime("qwen3-vl-30b", settings, cast(Any, gw), residency=None)
 
@@ -1871,7 +1844,7 @@ def test_an_unreadable_config_does_not_take_down_the_load_it_describes() -> None
 
 
 def _gufo_settings() -> Settings:
-    return _cloud_settings(
+    return _settings(
         local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e", "qwen4-35b-a3b-q8e-gufo"]
     )
 
@@ -1947,7 +1920,5 @@ def test_gufo_gets_a_reasoning_card_once_it_is_installed() -> None:
     assert tuple(card["levels"]) == engine_effort.levels_for("gufo") != ()
 
     # An opt-in engine nobody installed gets no card: its levels would set nothing that runs.
-    bare, _ = _authed_client(
-        _cloud_settings(local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e"])
-    )
+    bare, _ = _authed_client(_settings(local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e"]))
     assert "gufo" not in bare.get("/api/settings/llm").json()["engine_efforts"]

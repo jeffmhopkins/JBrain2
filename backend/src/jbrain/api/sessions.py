@@ -35,7 +35,7 @@ from jbrain.api.notes import ctx_for
 from jbrain.db.session import scoped_session
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_prefix, local_catalog, slot_roles
-from jbrain.llm.router import TASK_DEFAULTS, spec_on_engine
+from jbrain.llm.router import box_default_spec, spec_on_engine
 from jbrain.models.pad import PadEntry, PadError, PadRepo
 
 log = structlog.get_logger()
@@ -663,10 +663,11 @@ async def session_context(
     try:
         settings_store = state.settings_store
         overrides = await settings_store.llm_task_overrides(ctx)
-        spec = (overrides.get("agent.turn") or {}).get("spec") or TASK_DEFAULTS["agent.turn"]
+        default = box_default_spec(state.settings)
+        spec = (overrides.get("agent.turn") or {}).get("spec") or default
         live: engines.Engine = await settings_store.llm_local_engine_effective(ctx)
         engine = live
-        spec = spec_on_engine(spec, live, TASK_DEFAULTS["agent.turn"])
+        spec = spec_on_engine(spec, live, default)
         provider, _, model = spec.partition(":")
         effort: str | None = None
         with contextlib.suppress(Exception):

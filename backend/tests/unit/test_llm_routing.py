@@ -37,16 +37,30 @@ EXPECTED_TASKS = {
 }
 
 
-def test_every_task_defaults_to_xai_grok() -> None:
-    # OWNER DECISION: the default for EVERY task is "xai:grok-4.3".
+def test_every_task_defaults_to_the_box() -> None:
+    # Every model runs on the box: each task's static route is the local gateway.
     assert set(TASK_DEFAULTS) == EXPECTED_TASKS
-    assert resolve_tasks({}) == {task: ("xai", "grok-4.3") for task in EXPECTED_TASKS}
+    assert resolve_tasks({}) == {task: ("local", "local") for task in EXPECTED_TASKS}
+
+
+def test_the_default_runs_as_the_configured_served_name() -> None:
+    tasks = resolve_tasks({}, default_model="gpt-oss-120b")
+    assert set(tasks.values()) == {("local", "gpt-oss-120b")}
 
 
 def test_override_replaces_only_named_task() -> None:
-    tasks = resolve_tasks({"correction_note.extract": "anthropic:claude-sonnet-4-6"})
-    assert tasks["correction_note.extract"] == ("anthropic", "claude-sonnet-4-6")
-    assert tasks["fact.adjudicate"] == ("xai", "grok-4.3")
+    tasks = resolve_tasks({"correction_note.extract": "local:gpt-oss-120b"})
+    assert tasks["correction_note.extract"] == ("local", "gpt-oss-120b")
+    assert tasks["fact.adjudicate"] == ("local", "local")
+
+
+@pytest.mark.parametrize("spec", ["anthropic:claude-sonnet-4-6", "xai:grok-4.3", "xai:"])
+def test_a_removed_cloud_provider_pinned_in_the_env_is_dropped_not_fatal(spec: str) -> None:
+    """The cloud providers are gone, and a box whose `.env` still pins one must come back
+    from Ops -> Update booting: the owner has no terminal to edit /opt/jbrain2/.env."""
+    tasks = resolve_tasks({"correction_note.extract": spec, "vision.ocr": "local:llava"})
+    assert tasks["correction_note.extract"] == ("local", "local")
+    assert tasks["vision.ocr"] == ("local", "llava")
 
 
 def test_local_provider_is_routable() -> None:
@@ -56,7 +70,7 @@ def test_local_provider_is_routable() -> None:
 
 def test_unknown_task_in_overrides_raises() -> None:
     with pytest.raises(LlmError, match="unknown LLM task"):
-        resolve_tasks({"note.extrct": "xai:grok-4.3"})
+        resolve_tasks({"note.extrct": "local:test-model"})
 
 
 def test_a_retired_task_pinned_in_the_env_is_dropped_not_fatal() -> None:
@@ -68,7 +82,7 @@ def test_a_retired_task_pinned_in_the_env_is_dropped_not_fatal() -> None:
         {"note.extract": "local:gpt-oss-120b", "integrate.note": "local:gpt-oss-120b"}
     )
     assert set(tasks) == EXPECTED_TASKS  # dropped, and nothing else moved
-    assert tasks["fact.adjudicate"] == ("xai", "grok-4.3")
+    assert tasks["fact.adjudicate"] == ("local", "local")
 
 
 def test_a_retired_task_is_dropped_before_its_spec_is_validated() -> None:
@@ -84,20 +98,18 @@ def test_unknown_provider_raises() -> None:
 
 def test_malformed_spec_raises() -> None:
     with pytest.raises(LlmError, match="malformed"):
-        resolve_tasks({"correction_note.extract": "grok-4.3"})
+        resolve_tasks({"correction_note.extract": "test-model"})
     with pytest.raises(LlmError, match="malformed"):
-        resolve_tasks({"correction_note.extract": "xai:"})
+        resolve_tasks({"correction_note.extract": "local:"})
 
 
 def test_settings_parse_llm_tasks_env_json(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(
-        "JBRAIN_LLM_TASKS", '{"correction_note.extract": "anthropic:claude-sonnet-4-6"}'
-    )
+    monkeypatch.setenv("JBRAIN_LLM_TASKS", '{"correction_note.extract": "local:gpt-oss-120b"}')
     settings = Settings()
-    assert settings.llm_tasks == {"correction_note.extract": "anthropic:claude-sonnet-4-6"}
+    assert settings.llm_tasks == {"correction_note.extract": "local:gpt-oss-120b"}
     assert resolve_tasks(settings.llm_tasks)["correction_note.extract"] == (
-        "anthropic",
-        "claude-sonnet-4-6",
+        "local",
+        "gpt-oss-120b",
     )
 
 

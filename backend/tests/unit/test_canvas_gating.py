@@ -54,7 +54,7 @@ def test_qualified_models_keep_the_canvas(model: str) -> None:
         "gpt-oss-120b",  # text-only: canvas tools are useless without vision
         "gpt-oss-120b",  # text-only
         "qwen3-vl-30b-a3b",  # vision, but its base has not been measured
-        "xai:grok-4.3",  # cloud multimodal, different convention
+        "local:test-model",  # cloud multimodal, different convention
         None,  # unresolvable
     ],
 )

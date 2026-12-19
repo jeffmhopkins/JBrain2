@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-19 — A render that is short of room frees what ComfyUI and YuE2 hold before it is refused ("Memory"). Prior: Renders run beside Gufo full time on a kernel with the queue-eviction fixes, and pause again on an older one ("Image generation"). Prior: The box runs mainline 7.3.9 (the GPU queue-eviction fixes) with `ttm.pages_limit` at 105 GiB, and a watched render beside Gufo is opened from the debug API ("Image generation"). Prior: Gufo serves four models, each with its own pool, picked in the engine sheet ("Gufo"). Prior: The kernel, MES firmware and BIOS carve-out are checked on Ops, and `GET /api/debug/gpu` reads GPU queue evictions ("Image generation"). Prior: the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
+> **Status:** Living · **Last verified:** 2026-12-19 — The installer no longer asks for cloud keys, and offers on-box models by default. Prior: A render that is short of room frees what ComfyUI and YuE2 hold before it is refused ("Memory"). Prior: Renders run beside Gufo full time on a kernel with the queue-eviction fixes, and pause again on an older one ("Image generation"). Prior: The box runs mainline 7.3.9 (the GPU queue-eviction fixes) with `ttm.pages_limit` at 105 GiB, and a watched render beside Gufo is opened from the debug API ("Image generation"). Prior: Gufo serves four models, each with its own pool, picked in the engine sheet ("Gufo"). Prior: The kernel, MES firmware and BIOS carve-out are checked on Ops, and `GET /api/debug/gpu` reads GPU queue evictions ("Image generation"). Prior: the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -9,8 +9,8 @@ install → host tuning + reboot → enable local models → route in the UI.** 
 **26.04 LTS** the stock kernel already clears the Phase 2 floor, so it's **one
 reboot** (host tuning); an older release that needs a mainline kernel is two.
 
-Local hosting is opt-in; the stock deploy is cloud-only. Nothing here runs
-automatically — every step is a deliberate command.
+Every model runs on the box (there is no cloud provider), so a box needs local hosting
+to run any LLM task. Nothing here runs automatically — every step is a deliberate command.
 
 ---
 
@@ -108,9 +108,8 @@ Prompts:
   on a dynamic IP / behind CGNAT: no static IP, no port-forwarding; full
   walkthrough in `CLOUDFLARE_TUNNEL.md`) or **2) Direct** (the box has a public
   name resolving to it with inbound 80/443 open, and Caddy fetches Let's Encrypt).
-- **Anthropic / xAI keys** — paste, or leave blank to run fully local.
-- **"Enable self-hosted local models?"** → **N** for now (host tuning + reboot
-  comes first; you'll enable them in Phase 6).
+- **"Enable on-box models?"** (default **Y**) → answer **N** for now (host tuning +
+  reboot comes first; you'll enable them in Phase 6). Until then the box has no LLM.
 
 ✅ **Checkpoint:** `jbrain status` shows `api`/`db`/`proxy` healthy (plus
 `cloudflared` in tunnel mode). In direct mode the site loads as soon as DNS +
