@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-19 (renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4◻️ G5◻️ G6◻️ G7🟡
+> **Status:** In progress · **Last verified:** 2026-12-19 (patch 0007 makes the MTP ceiling and gates serve options, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4◻️ G5◻️ G6◻️ G7🟡
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -619,6 +619,22 @@ a few seconds; the startup log carries no `ram_budget_below_context` warning at 
 or the owner has accepted it.
 
 ### G5 — Speculation ◻️
+**MTP tuning (patch 0007, landed ahead of the wave).** Gufo sets MTP's draft length per
+model and ignores `--draft-tokens`: for Qwen4 and Flash-Next the ceiling is 7, and a
+confidence gate ends each chain at its first draft below 0.85 (greedy, sharing the pass),
+0.75 (greedy, alone), 0.95 on the proposal probability q (sampled, which is our traffic) or
+drops a planned batch's last proposal below 0.6. Upstream swept those on its own prompts,
+greedy with thinking off. Patch 0007 makes each a serve option (`--mtp-draft-max`,
+`--mtp-gate`, `--mtp-alone-gate`, `--mtp-sampled-gate`, `--mtp-batch-drop`; unset keeps
+upstream's value, so the shipped launch line is unchanged), and the Gufo allowlist takes them
+as extra args, so a sweep runs from the debug console: set one, let the entry reload, and
+compare decode tokens per second (not tokens per step) on the same prompts with our sampling
+and thinking on. The sampled gate is the one most likely to move, since upstream's 0.95 was
+chosen as "within noise" of 0.9-0.98. The disk cache's identity carries the ceiling, so each
+`--mtp-draft-max` change misses every cached chat (a clean miss, not a bad restore) and the next
+long chat re-prefills; sweep the gates first. Not reachable by the patch: the alone-drop
+threshold (`traits().MtpAloneDropProbability()`), still a constant.
+
 MTP is on from G2. This wave adds DFlash2: a second weight source on a catalog entry
 (downloader, `resolve_weight`, `weights_size_gb`, the renderer), the drafter at its pinned
 revision and its footprint, and an Ops switch between `mtp` and `dflash2`. **Exit:** both

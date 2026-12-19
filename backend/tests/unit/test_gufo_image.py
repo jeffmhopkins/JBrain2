@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+from jbrain.llm import launch_flags
+
 _DEPLOY = Path(__file__).resolve().parents[3] / "deploy"
 _DOCKERFILE = _DEPLOY / "Dockerfile.gufo"
 _PATCHES = _DEPLOY / "patches" / "gufo"
@@ -35,13 +37,14 @@ def test_the_patches_name_a_full_commit() -> None:
 
 def test_patches_are_numbered_and_carry_their_plan_names() -> None:
     names = sorted(p.name for p in _PATCHES.glob("*.patch"))
-    assert names[:6] == [
+    assert names[:7] == [
         "0001-shared-state-cap.patch",
         "0002-pooled-keys-and-vision-reservation.patch",
         "0003-ngram-table.patch",
         "0004-kv-q8.patch",
         "0005-kv-q8-fit-mix.patch",
         "0006-flash-next-options.patch",
+        "0007-mtp-tuning.patch",
     ]
     assert all(re.fullmatch(r"\d{4}-[a-z0-9-]+\.patch", n) for n in names), names
 
@@ -63,6 +66,20 @@ def test_flash_next_declares_the_pool_and_engram_options() -> None:
     assert "src/models/qwen38_flash_next/extension.json" in text
     for option in ("--shared-state-tokens", "--ngram-table"):
         assert f'+      "name": "{option}",' in text
+
+
+def test_mtp_tuning_is_declared_for_both_providers_and_tested() -> None:
+    """Patch 0007's options reach the shared qwen4exp runner only if each provider declares
+    them (Gufo refuses an undeclared flag), and its HIP-free test must be in the qwen4exp group
+    the image's test step runs. The allowlist offers exactly these names."""
+    text = (_PATCHES / "0007-mtp-tuning.patch").read_text()
+    options = sorted(o for o in launch_flags.GUFO_EXTRA_ARG_FLAGS if o.startswith("--mtp-"))
+    assert len(options) == 5
+    for model in ("qwen4_35b_a3b", "qwen38_flash_next"):
+        assert f"src/models/{model}/extension.json" in text
+    for option in options:
+        assert text.count(f'+      "name": "{option}",') == 2, option
+    assert "add_dependencies(qwen4exp_tests qwen4exp_mtp_tuning_test)" in text
 
 
 def test_base_images_are_pinned_by_digest() -> None:
