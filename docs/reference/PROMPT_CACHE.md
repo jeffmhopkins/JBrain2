@@ -534,12 +534,14 @@ measured on the box, four steps of a video plan left ~70k tokens that took 35 s 
 started, with the chat's first 112k still cached. Where the engine caches by content (a local
 route that takes no slot pins), a step instead sends the chat's exact replay
 (`agent/chat_replay.py`, the same build /chat uses) followed by its own blocks (the plan in force,
-held to `PLAN_RECORD_MAX_CHARS` as a chat turn's is, the clock, the seed), offers the on-request
-tools the chat's owner words revealed, and is recorded with those blocks as its input; the next
-turn then replays it exactly. Its size becomes the chat's meter headline. A slot-pinning engine
-keeps the brief, since there the step would re-read the chat into the scheduled slot every step;
-so does a chat with the owner's own picture or clip, which /chat anchors between a turn's
-messages and the step's prompt does not reproduce.
+held to `PLAN_RECORD_MAX_CHARS` as a chat turn's is, the clock, the seed), and is recorded with
+those blocks as its input; the next turn then replays it exactly. Its size becomes the chat's meter
+headline. The brief stays where running inside would cost more or differ: a slot-pinning engine,
+where the step would re-read the chat into the scheduled slot every step; a chat with the owner's
+own picture or clip, which /chat anchors between a turn's messages; a chat whose last owner turn
+ran on a per-chat model or effort pick (its run stamp says so); and a chat whose owner named
+JStream or JControl, whose tools /chat then offers but an unattended step must never be (JStream's
+confirm waits for a later turn, which a step would be).
 
 **Check it without a terminal:** `GET /api/debug/llm/kv-prefix` → `turn_reuse` lists the last 40
 agent-turn calls on the local engine with `input_tokens`, `cached_tokens` (llama-server's

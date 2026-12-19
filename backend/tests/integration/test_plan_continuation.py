@@ -1086,14 +1086,10 @@ class _InChat:
     async def applies(self, _ctx: object, _sid: str) -> bool:
         return self._applies
 
-    window = 1_048_576
-
-    async def prompt(
-        self, _ctx: object, _sid: str, own: list
-    ) -> tuple[list, frozenset, bool] | None:
+    async def prompt(self, _ctx: object, _sid: str, own: list) -> tuple[list, int, bool] | None:
         if not self._prompt_ok:
             return None
-        return [UserMessage(text="the chat so far"), *own], frozenset({"jcontrol"}), False
+        return [UserMessage(text="the chat so far"), *own], 1_048_576, False
 
     async def wire(self, _acc: object, own: list, **_kw: object) -> dict:
         self.wired.append([m.text for m in own])
@@ -1158,7 +1154,7 @@ async def test_on_gufo_a_step_runs_inside_its_chat_and_is_recorded(
     maker: async_sessionmaker,
 ) -> None:
     """Where the engine caches by content, the step is sent the chat's own prompt with its blocks
-    after it, offers the chat's revealed tools, is recorded as sent, and its size is the chat's
+    after it, is recorded as sent, and its size is the chat's
     headline: the owner's next message then extends it instead of reading the step's work."""
     in_chat = _InChat()
     executor, transcript, row = await _in_chat_run(maker, in_chat)
@@ -1166,7 +1162,7 @@ async def test_on_gufo_a_step_runs_inside_its_chat_and_is_recorded(
     conversation = call["conversation"]
     assert conversation[0] == UserMessage(text="the chat so far")  # type: ignore[index]
     assert conversation[-1].text.startswith("(System event — not owner input.")  # type: ignore[index]
-    assert call["reveal"] == frozenset({"jcontrol"})
+    assert "reveal" not in call  # an unattended step is never offered the on-request tools
     assert transcript.wires == [{"v": 1, "rounds": []}]
     assert in_chat.wired and in_chat.wired[0][0].startswith("(System note")
     assert row == (1500, 5000)
@@ -1182,7 +1178,6 @@ async def test_elsewhere_a_step_keeps_its_brief_and_goes_unrecorded(
     executor, transcript, row = await _in_chat_run(maker, in_chat)
     (call,) = executor.calls
     assert call["conversation"][0] != UserMessage(text="the chat so far")  # type: ignore[index]
-    assert call["reveal"] == frozenset()
     assert transcript.wires == [None]
     assert row == (9000, 8000)
 

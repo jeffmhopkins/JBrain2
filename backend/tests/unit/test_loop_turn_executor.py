@@ -39,7 +39,6 @@ class _FakeLoop:
 
     sees_video: bool | None = None
     sees_images: bool | None = None
-    revealed: frozenset[str] = frozenset()
 
     def __init__(self, *_a: object, **_k: object) -> None:
         _FakeLoop.init_kwargs = _k
@@ -49,9 +48,6 @@ class _FakeLoop:
 
     def see_tool_images(self, on: bool) -> None:
         _FakeLoop.sees_images = on
-
-    def reveal(self, names: object) -> None:
-        _FakeLoop.revealed = frozenset(names)  # type: ignore[arg-type]
 
     async def run_stream(self, **kwargs: object):  # type: ignore[no-untyped-def]
         _FakeLoop.seen_kwargs = kwargs
@@ -134,14 +130,11 @@ async def test_a_turn_offers_watch_video_exactly_when_chat_would(
     assert _FakeLoop.sees_video is video and _FakeLoop.sees_images is True
 
 
-@pytest.mark.parametrize("reveal", [(), ("jcontrol",)])
-async def test_a_turn_reveals_the_on_request_tools_it_is_handed(
-    monkeypatch: pytest.MonkeyPatch, reveal: tuple[str, ...]
-) -> None:
-    # A plan step inside its chat offers what that chat's turns revealed, so its tool array is
-    # theirs; a step handed nothing hides every on-request tool, as before.
+async def test_a_turns_rounds_reach_its_accumulator(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A plan step inside its chat is recorded from its rounds, so the chat's next turn replays it.
     monkeypatch.setattr(runner_mod, "AgentLoop", _FakeLoop)
     executor = LoopTurnExecutor(router=_router(), registry=object())  # type: ignore[arg-type]
+    acc = _FakeAcc()
     await executor.run_turn(
         profile=agent_for("jerv"),
         read_ctx=OWNER,
@@ -150,12 +143,9 @@ async def test_a_turn_reveals_the_on_request_tools_it_is_handed(
         timezone=None,
         recorder=object(),
         agent_session_id="sess-1",
-        acc=_FakeAcc(),  # type: ignore[arg-type]
-        reveal=reveal,
+        acc=acc,  # type: ignore[arg-type]
     )
-    assert frozenset(reveal) == _FakeLoop.revealed
-    # Its rounds reach the accumulator, which the step's exact record is built from.
-    assert _FakeLoop.seen_kwargs.get("on_round") is not None
+    assert _FakeLoop.seen_kwargs.get("on_round") == acc.record_round
 
 
 @pytest.mark.asyncio

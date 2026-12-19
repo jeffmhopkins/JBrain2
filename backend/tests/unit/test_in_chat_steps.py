@@ -153,11 +153,10 @@ async def test_the_chats_next_turn_extends_the_steps_prompt() -> None:
     own = [UserMessage(text="plan block"), UserMessage(text="[now]"), UserMessage(text="seed")]
     built = await steps.prompt(OWNER, "s", own)
     assert built is not None
-    prompt, reveal, compacted = built
-    assert compacted is False
+    prompt, window, compacted = built
+    assert window == 1_048_576 and compacted is False
     chat_before = history_messages(history_replay.build(transcript.turns, 0, exact=True))
     assert prompt == [*chat_before, *own]
-    assert reveal == frozenset()
 
     acc = TranscriptAccumulator()
     acc.feed(ToolCallEvent(id="c1", name="web_search", arguments={"q": "leo"}))
@@ -189,6 +188,26 @@ async def test_the_chats_next_turn_extends_the_steps_prompt() -> None:
     after = history_messages(history_replay.build(transcript.turns, 0, exact=True))
     assert after[: len(prompt)] == prompt
     assert len(after) > len(prompt)
+
+
+@pytest.mark.parametrize("words", ["stream it with JStream", "use jcontrol on my PC"])
+async def test_a_chat_that_named_an_on_request_tool_keeps_the_brief(words: str) -> None:
+    # /chat offers JStream or JControl once the owner names it, so the step's tools would not
+    # be the chat's; and an unattended step must not drive the studio or the owner's PCs.
+    turns = _owner_turn()
+    turns[0] = TurnRecord(role="user", content=words, seq=1)
+    turns[1] = TurnRecord(role="assistant", content="ok", seq=2)
+    assert await _steps(_Transcript(turns)).prompt(OWNER, "s", [UserMessage(text="x")]) is None
+
+
+async def test_a_routing_failure_keeps_the_brief() -> None:
+    async def broken(_task: str, slot_role: object = None) -> int:
+        raise RuntimeError("no route")
+
+    router = _router()
+    router.context_window = broken
+    steps = _steps(_Transcript(_owner_turn()), router)
+    assert await steps.prompt(OWNER, "s", [UserMessage(text="x")]) is None
 
 
 async def test_an_unreadable_history_keeps_the_brief() -> None:

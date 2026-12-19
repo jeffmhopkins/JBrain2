@@ -11,7 +11,7 @@ raises is recorded as an `error` run, never propagated to the scheduler tick.
 
 import asyncio
 import contextlib
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -97,7 +97,6 @@ class TurnExecutor(Protocol):
         supervised: bool = False,
         root_tree: bool = False,
         seen_sites: SeenSites | None = None,
-        reveal: Collection[str] = (),
     ) -> ExecutedTurn: ...
 
 
@@ -136,7 +135,6 @@ class LoopTurnExecutor:
         supervised: bool = False,
         root_tree: bool = False,
         seen_sites: SeenSites | None = None,
-        reveal: Collection[str] = (),
     ) -> ExecutedTurn:
         effort = await self.router.effective_reasoning_effort("agent.turn")
         # The context window the turn runs against — the meter's denominator, resolved exactly
@@ -176,9 +174,6 @@ class LoopTurnExecutor:
         # The same tool set /chat offers this model, so a plan step or task extends the prefix
         # the keeper primed (watch_video only for a model that takes video), and the pictures
         # and clips its tools return reach a model that can see them, as in chat.
-        # A plan step that runs inside its chat offers the on-request tools that chat's turns
-        # revealed, or its tool array would differ from theirs and re-read the whole chat.
-        loop.reveal(reveal)
         sees = await self.router.supports_vision("agent.turn")
         loop.see_tool_images(sees)
         loop.see_tool_videos(sees and await self.router.supports_video("agent.turn"))

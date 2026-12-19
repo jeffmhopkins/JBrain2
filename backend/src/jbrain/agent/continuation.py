@@ -193,8 +193,6 @@ class InChatSteps:
     transcript: AgentTranscript
     blobs: BlobStore
     settings_store: SqlSettingsStore | None = None
-    # The window the last `prompt` resolved, for a failed step's record (`full` near it).
-    window: int | None = None
 
     async def applies(self, owner_ctx: SessionContext, sid: str) -> bool:
         try:
@@ -242,45 +240,40 @@ class InChatSteps:
 
     async def prompt(
         self, owner_ctx: SessionContext, sid: str, own: Sequence[UserMessage]
-    ) -> tuple[list[LlmMessage], frozenset[str], bool] | None:
-        """The chat's replayed history followed by `own`, the on-request tools its owner's words
-        reveal (as /chat reveals them, so the tool array is the chat's), and whether this render
-        compacted the chat. None when the history can't be read."""
-        window = await self.router.context_window("agent.turn", slot_role=SlotRole.SCHEDULED)
-        self.window = window
-        override = None
-        if self.settings_store is not None:
-            with contextlib.suppress(Exception):
-                override = await self.settings_store.llm_compact_override(owner_ctx)
-        replay = await chat_replay.replayed_history(
-            self.transcript,
-            self.sessions,
-            self.blobs,
-            owner_ctx,
-            sid,
-            exact=True,
-            context_window=window,
-            pending_chars=sum(len(m.text) for m in own),
-            override=override,
-            can_see_images=await self.router.supports_vision("agent.turn"),
-        )
+    ) -> tuple[list[LlmMessage], int, bool] | None:
+        """The chat's replayed history followed by `own`, the window it was fitted to, and whether
+        this render compacted the chat. None keeps the brief: a history that can't be read, or a
+        chat whose owner named an on-request tool (JStream, JControl). /chat offers those once he
+        has, so the step's tool array would differ from the chat's, and an unattended step must
+        not be offered them: JStream's confirm waits for a later turn, which a step would be."""
+        try:
+            window = await self.router.context_window("agent.turn", slot_role=SlotRole.SCHEDULED)
+            override = None
+            if self.settings_store is not None:
+                with contextlib.suppress(Exception):
+                    override = await self.settings_store.llm_compact_override(owner_ctx)
+            replay = await chat_replay.replayed_history(
+                self.transcript,
+                self.sessions,
+                self.blobs,
+                owner_ctx,
+                sid,
+                exact=True,
+                context_window=window,
+                pending_chars=sum(len(m.text) for m in own),
+                override=override,
+                can_see_images=await self.router.supports_vision("agent.turn"),
+            )
+        except Exception:  # noqa: BLE001 - the brief always works
+            log.warning("plan.in_chat_prompt_failed", session_id=sid, exc_info=True)
+            return None
         if replay is None:
             return None
         entries, compacted = replay
         owner_texts = [e.text for e in entries if e.role == "user"]
-        reveal = jstreamtools.reveal_for(owner_texts)
-        if jcontroltools.mentions_jcontrol(owner_texts) and await self._jcontrol_on(owner_ctx):
-            reveal |= jcontroltools.reveal_for(owner_texts)
-        return [*chat_replay.history_messages(entries), *own], reveal, compacted
-
-    async def _jcontrol_on(self, owner_ctx: SessionContext) -> bool:
-        # As /chat: a failed read leaves it hidden.
-        if self.settings_store is None:
-            return False
-        try:
-            return await self.settings_store.jcontrol_enabled(owner_ctx)
-        except Exception:  # noqa: BLE001
-            return False
+        if jstreamtools.reveal_for(owner_texts) or jcontroltools.mentions_jcontrol(owner_texts):
+            return None
+        return [*chat_replay.history_messages(entries), *own], window, compacted
 
     async def wire(
         self,
@@ -478,7 +471,7 @@ class PlanContinuationRunner:
             turns = await self._turns(owner_ctx, sid)
             in_chat = self.in_chat if plan.tasks is not None else None
             own: list[UserMessage] = []
-            built: tuple[list[LlmMessage], frozenset[str], bool] | None = None
+            built: tuple[list[LlmMessage], int, bool] | None = None
             if in_chat is not None and await in_chat.applies(owner_ctx, sid):
                 own = _in_chat_blocks(plan)
                 built = await in_chat.prompt(owner_ctx, sid, own)
@@ -487,9 +480,9 @@ class PlanContinuationRunner:
                 conversation: list[LlmMessage] = list(
                     _continuation_conversation(plan, recent_work(turns))
                 )
-                reveal: frozenset[str] = frozenset()
+                step_window: int | None = None
             else:
-                conversation, reveal, compacted = built
+                conversation, step_window, compacted = built
                 if compacted:
                     # As /chat: the long prefill that follows is a compaction, and says so.
                     live.emit(f"data: {HistoryCompactedEvent().model_dump_json()}\n\n".encode())
@@ -542,7 +535,6 @@ class PlanContinuationRunner:
                         supervised=supervised,
                         root_tree=True,
                         seen_sites=transcript_sites(turns) if turns is not None else None,
-                        reveal=reveal,
                     )
                 )
             live.task = turn_task
@@ -618,7 +610,7 @@ class PlanContinuationRunner:
                                 own,
                                 stop_reason,
                                 acc.last_context_used,
-                                in_chat.window if in_chat is not None else None,
+                                step_window,
                             ),
                             continuation=continuation,
                         )
@@ -822,8 +814,8 @@ async def _step_wire(
 
 def _in_chat_blocks(plan: AgentSessionPlan) -> list[UserMessage]:
     """A step's own blocks when it runs inside its chat, placed as /chat places a turn's: the
-    plan in force (held to the recorded size like a chat turn's, since the chat above it already
-    holds every earlier step's work and notes), the clock, then the step's seed."""
+    plan in force (held to the recorded size like a chat turn's: the chat above it holds the
+    earlier steps' work, and `plan`'s read every note), the clock, then the step's seed."""
     head = (
         "(System note — data, not owner input. This is the plan in force now; a plan shown in"
         f" an earlier turn is history. {plan_sanction(plan)} Each task's result and the notes"
