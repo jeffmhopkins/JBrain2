@@ -1481,8 +1481,8 @@ function Bubble({
   // end of the thinking trace: a long argument is minutes of decoding that otherwise showed as
   // nothing at all, and it is the model's working, not its reply.
   const draft = message.streaming ? message.draftCall : undefined;
-  // A live turn with nothing above its foot yet (only reasoning or tool steps so far) holds a
-  // greyed "Thinking…" where the answer will land, so the bubble never reads as a bare empty
+  // A live turn with nothing above its foot yet (only reasoning or tool steps so far) holds
+  // ghost lines where the answer will land, so the bubble never reads as a bare empty
   // frame — once a thinking phase ends the foot says "Thought for …" and, without this line,
   // the bubble showed only a rule over that chip until the first token.
   const answerPending =
@@ -1667,9 +1667,15 @@ function Bubble({
       media: false,
       nodes: answerPending
         ? [
-            <p className="fb-answer-pending" key="pending">
-              Thinking…
-            </p>,
+            // Ghost lines where the answer will land, a slow sweep crossing them (owner's
+            // pick C of `docs/mocks/thinking-placeholder/`): a static word read as stalled.
+            // The word stays in the node, clipped from view, so a screen reader reading it finds it.
+            <output className="fb-ghost" key="pending">
+              <span className="fb-ghost-bar" aria-hidden="true" />
+              <span className="fb-ghost-bar" aria-hidden="true" />
+              <span className="fb-ghost-bar" aria-hidden="true" />
+              <span className="fb-ghost-label">Thinking…</span>
+            </output>,
           ]
         : wrotePlan
           ? [

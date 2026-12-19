@@ -11682,11 +11682,80 @@ button.small {
   /* leads a still-thinking bubble (no answer yet): flush to the top, no rule */
   margin-top: 0;
 }
-/* stands where the answer will land while a turn has only reasoning or steps so far */
+/* a settled turn whose only output was a plan says so in this quiet line */
 .fb-shell .fb-answer-pending {
   margin: 0;
   color: var(--text-3);
   font-style: italic;
+}
+/* Stands where the answer will land while a turn has only reasoning or steps so far: three
+   soft bars, a slow sweep crossing them one after another (docs/mocks/thinking-placeholder/,
+   pick C). Sized in em so the bars track the chat font scale. */
+.fb-shell .fb-ghost {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42em;
+  padding: 0.2em 0;
+  position: relative;
+  /* Its own width: the bubble shrinks to fit, and the bars' % widths would otherwise
+     measure the foot's short "Thinking" chip. */
+  width: 18em;
+  max-width: 100%;
+}
+.fb-shell .fb-ghost-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.fb-shell .fb-ghost-bar {
+  display: block;
+  height: 0.62em;
+  border-radius: 999px;
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text-3) 28%, transparent);
+}
+.fb-shell .fb-ghost-bar:nth-child(1) {
+  width: 92%;
+}
+.fb-shell .fb-ghost-bar:nth-child(2) {
+  width: 76%;
+}
+.fb-shell .fb-ghost-bar:nth-child(3) {
+  width: 48%;
+}
+.fb-shell .fb-ghost-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--text-2) 30%, transparent),
+    transparent
+  );
+  animation: fb-ghost-sweep 1.6s ease-in-out infinite;
+}
+.fb-shell .fb-ghost-bar:nth-child(2)::after {
+  animation-delay: 0.12s;
+}
+.fb-shell .fb-ghost-bar:nth-child(3)::after {
+  animation-delay: 0.24s;
+}
+@keyframes fb-ghost-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-shell .fb-ghost-bar::after {
+    animation: none;
+    display: none;
+  }
 }
 .fb-shell .fb-activity {
   display: flex;
