@@ -29,6 +29,7 @@ from jbrain.llm import (
 from jbrain.llm.kv_pool_guard import KvPoolGuard
 from jbrain.llm.local_gateway import LocalGatewayClient, LocalGatewayError
 from jbrain.llm.openai_slot_fit import pinned_request, strip_client_overrides
+from jbrain.llm.router import FILL_SLOT_MAX_TOKENS
 from jbrain.llm.slot_roles import WARM_ROLE, SlotCapError, SlotRole
 from tests.unit.streamed import whole_answer
 
@@ -211,7 +212,9 @@ async def test_the_router_still_holds_the_role_cap_on_gufo() -> None:
     assert fake.converse_calls == []
 
 
-async def test_a_watched_gufo_turn_keeps_the_base_budget_with_no_tender() -> None:
+async def test_a_watched_gufo_turn_fills_to_the_slot_budget_with_no_tender() -> None:
+    """Owner, 2026-12-19: a Research turn on Gufo was cut off mid-think at the base 16k, since
+    the fill was held back for want of a tender Gufo does not need."""
     fake = FakeLlmClient()
     router = LlmRouter(
         {"local": fake},
@@ -222,6 +225,18 @@ async def test_a_watched_gufo_turn_keeps_the_base_budget_with_no_tender() -> Non
     await router.converse(
         "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384, fill_slot=True
     )
+    assert fake.converse_calls[0]["max_tokens"] == FILL_SLOT_MAX_TOKENS
+
+
+async def test_an_unwatched_gufo_call_keeps_the_base_budget() -> None:
+    fake = FakeLlmClient()
+    router = LlmRouter(
+        {"local": fake},
+        {"agent.turn": ("local", _served(GUFO))},
+        pool_guard=_untouchable_guard(),
+        slot_placer=_NoPlacer(),  # type: ignore[arg-type]
+    )
+    await router.converse("agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384)
     assert fake.converse_calls[0]["max_tokens"] == 16_384
 
 
