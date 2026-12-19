@@ -54,6 +54,7 @@ from jbrain.agent.contracts import (
 from jbrain.agent.crew import (
     HELPER_TOOLS,
     NEVER_HELPER_TOOLS,
+    NOTE_MAX,
     HelperCrew,
     HelperLink,
     HelperStats,
@@ -227,16 +228,25 @@ def _crew_line(link: HelperLink, steps: int) -> str:
     )
 
 
+def _uncancel() -> None:
+    task = asyncio.current_task()
+    if task is not None:
+        task.uncancel()
+
+
 def _partial(stats: HelperStats | None, reason: str) -> str:
-    """A stopped helper's result: why, then what it had written or was thinking."""
+    """A stopped helper's result: why, then what it had written, else the end of its thinking.
+    Raw thinking quotes pages word for word, so it is cut short and kept on one line."""
     head = f"(stopped: {reason})"
     if stats is None:
         return head
-    body = stats.answer.strip() or stats.reasoning_tail.strip()
-    if not body:
-        return head + " It had not written anything yet."
-    kind = "Its answer so far" if stats.answer.strip() else "Its thinking so far"
-    return f"{head} {kind}:\n{body}"
+    if stats.answer.strip():
+        return f"{head} Its answer so far:\n{stats.answer.strip()}"
+    if stats.reasoning_tail.strip():
+        return f"{head} It had not written an answer; the end of its thinking: " + clip(
+            stats.reasoning_tail[-NOTE_MAX:]
+        )
+    return head + " It had not written anything yet."
 
 
 def _refuse(reason: str) -> str:
@@ -404,6 +414,7 @@ class SpawnService:
                 reason = crew.stop_requested(child.id)
                 if reason is None:
                     raise
+                _uncancel()
                 # Stopped while still queued (or before its run began), so `_run_child` had
                 # no run to hand back: it still ends as a stopped result jerv can read.
                 res = _ChildResult(
@@ -451,7 +462,7 @@ class SpawnService:
             return res
 
         for plan, child in minted:
-            crew.start(child.id, plan.label, _run(plan, child))
+            crew.start(child.id, plan.label, _run(plan, child), emit=_stamped)
         lines = "\n".join(f"- {child.id}: {plan.label}" for plan, child in minted)
         n = len(minted)
         return ToolOutput(
@@ -487,11 +498,14 @@ class SpawnService:
     ) -> ToolOutput | str:
         raw = args.get("ids")
         ids = None
-        if isinstance(raw, list):
+        if isinstance(raw, list) and raw:
             ids = [cid for r in raw if isinstance(r, str) and (cid := crew.resolve(r))]
+            if not ids:
+                return f"No helper {raw!r} in this turn; the helpers are: {_roster(crew)}."
         got = await crew.collect(ids, first=args.get("first") is True, wait_s=wait_s)
         results = [r for _cid, r in got if isinstance(r, _ChildResult)]
-        status = crew.status(ids)
+        # Every running helper, not only the named ones: "all read" must never hide one.
+        status = crew.status()
         tail = f"\n\nStill running:\n{status}" if status else ""
         if not results:
             if not status:
@@ -543,9 +557,11 @@ class SpawnService:
         refused = crew.send(cid, text, sender="jerv")
         if refused:
             return f"Not sent: {refused}."
-        _emit(ctx, SubagentNoteEvent(child_id=cid, kind="message", text=clip(text)))
+        # On the spawn's own stream: jerv's sink would stamp it with this call's id instead.
+        crew.emit_for(cid, SubagentNoteEvent(child_id=cid, kind="message", text=clip(text)))
         return ToolOutput(
-            f"Sent to {crew.label(cid)}; it reads it after its current step.",
+            f"Sent to {crew.label(cid)}; it reads it after its current step, unless it is "
+            "already writing its answer.",
             result_brief=f"sent to {crew.label(cid)}",
         )
 
@@ -565,7 +581,8 @@ class SpawnService:
         return ToolOutput(
             "Asked. Keep working on what you can meanwhile: jerv's answer will arrive with one "
             "of your next tool results. If none comes, go on with your best judgment and say in "
-            "your summary what you assumed.",
+            "your summary what you assumed. jerv gives research direction only, never the "
+            "owner's private details.",
             result_brief="asked jerv",
         )
 
@@ -576,7 +593,9 @@ class SpawnService:
             return "Nothing to report to: put it in your summary."
         if not isinstance(note, str) or not note.strip():
             return "Give the finding as non-empty `note` text."
-        link.crew.report(link.child_id, note)
+        refused = link.crew.report(link.child_id, note)
+        if refused:
+            return f"Not shared: {refused}. Put the rest in your summary."
         _emit_link(
             link, SubagentNoteEvent(child_id=link.child_id, kind="progress", text=clip(note))
         )
@@ -944,6 +963,8 @@ class SpawnService:
                     raise
                 # jerv (or the owner) stopped this one helper: the cancel was aimed at it
                 # alone, so it ends here with what it had, and the others keep going.
+                # The cancel was ours and is answered here, so the task is not cancelling.
+                _uncancel()
                 partial = _partial(stats, stop)
                 await _settle("error", "stopped")
                 _emit(

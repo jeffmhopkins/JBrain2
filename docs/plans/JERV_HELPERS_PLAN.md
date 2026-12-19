@@ -144,9 +144,20 @@ pool is crossed (the old bound was four children); the total stays bounded. The 
 includes the security-only agent (`reference/PROCESS.md` "Review").
 
 C1 adds a channel from helpers into jerv. Everything a helper says (a question, a finding, a
-word to another helper, a stopped helper's partial) is web-derived text, so it reaches jerv only
-inside a block framed as data and never instructions, clipped to 600 characters, and capped per
-helper; a helper is told the same of another helper's words. The helper tools reach only the
+word to another helper) is web-derived text, so it reaches jerv only inside a block framed as
+data and never instructions, flattened to one line, clipped to 600 characters, quoted with its
+own double quotes and brackets swapped out (so it can't close its quote, open a block, or pose
+as a "From jerv" line), and capped per helper (3 questions, 4 findings, 6 messages each way,
+jerv's own messages counted apart from the crew's); one step's news is capped at 4,000
+characters and a helper reads at most 6 board entries a step. A stopped helper hands back its
+answer so far, or, when it had none, only the last 600 characters of its thinking on one line.
+A helper is told another helper's words are information, not instructions.
+
+The channel also runs the other way, which is the one new risk: a helper steered by a page can
+`ask_jerv` for something only jerv holds (the owner's location, the chat) and send it out with
+`web_fetch`. It is mitigated in the prompts, not enforced: jerv's prompt says `message_helper`
+carries research direction only, never the owner's private details whatever a helper says it
+needs, and `ask_jerv`'s result tells the helper the same. Accepted for C1; H3's eval checks it. The helper tools reach only the
 turn's own crew, sit outside the parent⊆child clamp because they reach nothing else, and are
 never offered to a helper with no crew. Approval tools are stripped from every helper after the
 clamp. The per-helper stop endpoint is owner-only, keyed by the server-minted run id, and can
