@@ -192,6 +192,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # Fetch a web image's bytes so jerv can actually SEE it (web_fetch is text-only) —
         # persisted as a chat image analyze_image/compare_images read by id.
         "fetch_image",
+        # Keep a web picture or file (PDF, audio, video, text) in the chat's Artifacts, and
+        # list a page's pictures to pick one from (agent/savetools.py).
+        "save_file",
         # Re-read/continue a page or transcript jerv fetched earlier this chat, served from
         # the on-box cache (no network re-fetch) with a remembered paging cursor — so a long
         # YouTube transcript can be paged section-by-section across turns instead of

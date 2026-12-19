@@ -201,6 +201,7 @@ _AUTHORS_BRIEF = {
     "edit_image",
     "external_video",
     "fetch_image",
+    "save_file",
     "file_correction",
     "find_when_at",
     "generate_image",

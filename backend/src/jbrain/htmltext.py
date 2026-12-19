@@ -187,3 +187,116 @@ def html_to_markdown(html: str, *, base: str = "") -> str:
     parser = _Extractor(base)
     parser.feed(html)
     return parser.markdown()
+
+
+# File links worth listing beside a page's pictures: what `save_file` can keep. Matched on
+# the URL path's extension, since a link says nothing else about what it serves.
+_MEDIA_EXTENSIONS = (
+    ".pdf",
+    ".mp3",
+    ".wav",
+    ".m4a",
+    ".ogg",
+    ".flac",
+    ".mp4",
+    ".mov",
+    ".webm",
+    ".mkv",
+    ".csv",
+    ".json",
+    ".txt",
+    ".md",
+)
+_IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".gif", ".webp")
+# Below this a declared width or height is an icon, a spacer or a tracking pixel.
+_MIN_PICTURE_SIDE = 48
+
+
+def _largest_srcset(srcset: str) -> str:
+    """The widest candidate of a `srcset` ("a.jpg 320w, b.jpg 1280w"): the thumbnail in
+    `src` is often a fraction of the picture the page links."""
+    best, best_w = "", -1.0
+    for part in srcset.split(","):
+        bits = part.split()
+        if not bits:
+            continue
+        size = bits[1] if len(bits) > 1 else "1x"
+        try:
+            w = float(size[:-1]) if size[-1] in "wx" else 0.0
+        except ValueError:
+            w = 0.0
+        if w > best_w:
+            best, best_w = bits[0], w
+    return best
+
+
+class _MediaCollector(HTMLParser):
+    """A page's pictures (img, picture source, og:image) and its links to media files,
+    each with the alt text or link text that says what it is."""
+
+    def __init__(self, base: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self._base = base
+        self.items: list[tuple[str, str, str]] = []  # (kind, url, label)
+        self._link: str | None = None
+        self._link_text: list[str] = []
+
+    def _add(self, kind: str, raw: str, label: str) -> None:
+        url = urldefrag(urljoin(self._base, raw.strip()))[0]
+        if urlparse(url).scheme in ("http", "https"):
+            self.items.append((kind, url, " ".join(label.split())))
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = {n: v or "" for n, v in attrs}
+        if tag == "img":
+            for side in ("width", "height"):
+                if a.get(side, "").isdigit() and int(a[side]) < _MIN_PICTURE_SIDE:
+                    return
+            src = _largest_srcset(a.get("srcset", "")) or a.get("data-src") or a.get("src", "")
+            if src and not src.startswith("data:"):
+                self._add("image", src, a.get("alt", "") or a.get("title", ""))
+        elif tag == "source" and a.get("srcset"):
+            self._add("image", _largest_srcset(a["srcset"]), "")
+        elif tag in ("source", "video", "audio") and a.get("src"):
+            self._add("file", a["src"], a.get("title", ""))
+        elif tag == "meta" and (a.get("property") or a.get("name")) in (
+            "og:image",
+            "twitter:image",
+        ):
+            if a.get("content"):
+                self._add("image", a["content"], "the page's preview picture")
+        elif tag == "a" and a.get("href"):
+            self._link = a["href"]
+            self._link_text = []
+
+    def handle_data(self, data: str) -> None:
+        if self._link is not None:
+            self._link_text.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag != "a" or self._link is None:
+            return
+        href, self._link = self._link, None
+        path = urlparse(urljoin(self._base, href)).path.lower()
+        if path.endswith(_IMAGE_EXTENSIONS):
+            self._add("image", href, "".join(self._link_text))
+        elif path.endswith(_MEDIA_EXTENSIONS):
+            self._add("file", href, "".join(self._link_text))
+
+
+def page_media(html: str, *, base: str, limit: int) -> list[tuple[str, str, str]]:
+    """(kind, absolute url, label) for each picture and media file a page shows or links,
+    `kind` "image" or "file", in page order, each URL once, at most `limit`. A picture the
+    page linked is often bigger than the one it showed, so both are kept."""
+    parser = _MediaCollector(base)
+    parser.feed(html)
+    seen: set[str] = set()
+    out: list[tuple[str, str, str]] = []
+    for kind, url, label in parser.items:
+        if url in seen or urlparse(url).path.lower().endswith(".svg"):
+            continue
+        seen.add(url)
+        out.append((kind, url, label))
+        if len(out) >= limit:
+            break
+    return out

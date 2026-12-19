@@ -162,6 +162,17 @@ class TurnAttachmentRepo:
             return None
         return read_context(owner_ctx.principal_id, attachment_scopes(info.domain_scopes))
 
+    async def session_write_context(
+        self, owner_ctx: SessionContext, session_id: str
+    ) -> tuple[SessionContext, str] | None:
+        """`session_read_context` plus the domain a new file in this chat is stamped with,
+        for a tool that files one (`save_file`) the way the upload endpoint does."""
+        info = await self._sessions.get(owner_ctx, session_id)
+        if info is None:
+            return None
+        ctx = read_context(owner_ctx.principal_id, attachment_scopes(info.domain_scopes))
+        return ctx, domain_for_session(info.domain_scopes)
+
     async def add(
         self,
         ctx: SessionContext,
