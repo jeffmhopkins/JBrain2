@@ -146,6 +146,7 @@ STEP_LABELS: dict[str, str] = {
     "view_images": "Looked at images",
     "crop_regions": "Cropped image regions",
     "fetch_image": "Fetched an image",
+    "save_file": "Saved from the web",
     "grab_frame": "Grabbed a video frame",
     "ocr": "Read text off an image",
     # Retired 2026-12-16 with the aidetect sidecar; kept so old chats' steps still read well.

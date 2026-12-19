@@ -15243,6 +15243,21 @@ button.small {
   color: var(--text);
   overflow-wrap: anywhere;
 }
+/* jerv's save_file card (agent/views/savedFileCard.tsx): the document card's head row for a
+   file kept from the web, with its own player under it for a song or a clip. */
+.fb-shell .tv-saved-ic {
+  background: var(--steel-tint);
+  color: var(--steel);
+}
+.fb-shell .tv-saved-media {
+  display: block;
+  width: 100%;
+  margin-top: calc(10px * var(--font-scale));
+  border-radius: 10px;
+}
+.fb-shell .tv-saved .tv-doc-act {
+  text-decoration: none;
+}
 /* jerv's Markdown document (agent/views/documentCard.tsx): a titled card whose body reads like
    a reply. In the chat it previews its opening lines behind a fade; opened from Artifacts it
    reads in full under a row of labelled Share / Download / Copy buttons. */

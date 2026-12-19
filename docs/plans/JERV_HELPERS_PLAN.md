@@ -72,7 +72,7 @@ reads real helper sizes and brings a lower cap to the owner only if the pool is 
   loop makes for it: the summaries arrive as a tool result (data, never the owner's voice,
   framed exactly as the tool frames them, failures tagged), the round is recorded like any tool
   round so a reopened chat replays the whole answer, and jerv gets one more round. It needs a
-  step and budget left, and it is a safety net: the prompt (`agent-jerv-v99`) has jerv call
+  step and budget left, and it is a safety net: the prompt (`agent-jerv-v100`) has jerv call
   `wait_subagents` before answering.
 - **Closing.** `run_stream` closes any merged model stream, then the crew, in its `finally`;
   `/chat` and the task runner hold the stream in `aclosing`, so a consumer error ends the
@@ -82,7 +82,7 @@ reads real helper sizes and brings a lower cap to the owner only if the pool is 
 ## 5. Waves
 
 **H1 — the backend (built 2026-12-19).** The crew, non-blocking `spawn_subagent` v8,
-`wait_subagents` v1, the live merge, the join, Gufo-only helpers beside jerv, `agent-jerv-v99`.
+`wait_subagents` v1, the live merge, the join, Gufo-only helpers beside jerv, `agent-jerv-v100`.
 The PWA's existing fan accordion already shows each helper row from the `subagent_*` events.
 
 **H2 — the PWA crew.** The chosen mock: three compact lanes above jerv's own stream while
