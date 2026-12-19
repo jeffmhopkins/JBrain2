@@ -12762,7 +12762,7 @@ button.small {
   animation-delay: 0.3s;
 }
 /* Helpers beside jerv (JERV_HELPERS_PLAN H2): compact lanes in place of the accordion while
-   they run, and a dock pill above the composer. The same semantic colors as the fan. */
+   they run. The same semantic colors as the fan. */
 .fb-shell .fb-hl {
   margin-top: calc(8px * var(--font-scale));
 }
