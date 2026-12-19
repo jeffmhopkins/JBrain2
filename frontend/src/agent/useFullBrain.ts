@@ -3,11 +3,12 @@
 // omnibox — the universal composer — drives `send`. Lifting it here is what lets
 // the composer live apart from the conversation it feeds.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, type ReasoningEffort, api } from "../api/client";
 import { freshCoords } from "../location";
 import { isForeground } from "../visibility";
 import { type AskedQuestion, answerList, openAsk, openQuestions, ownerTurnText } from "./asked";
+import { findHelper, helperTranscript } from "./helperChat";
 import { endTurnRate, recordStreamedText } from "./tokenMeter";
 import {
   type TranscriptMessage,
@@ -564,6 +565,13 @@ export interface FullBrain {
    * the list if needed, and opens it once loaded — suppressing the mode's auto-open
    * of the latest chat in the meantime so the targeted session isn't clobbered. */
   requestOpen: (id: string) => void;
+  /** Open a helper's (or any spawned child's) own chat from inside this one, remembering
+   * this chat so back returns to it. */
+  openChild: (id: string) => void;
+  /** The chat a child chat was opened from, while one is open; back returns there. */
+  parentChat: string | null;
+  /** Return from a child chat to the chat it was opened from. False when none is open. */
+  backToParent: () => boolean;
   /** Re-read the active chat's stored transcript now — for a surface that learns from
    * somewhere else that a turn it could not watch has landed. */
   reloadTranscript: () => void;
@@ -685,7 +693,30 @@ export function useFullBrain(
   }, [activeId]);
   // The visible transcript: the active chat's buffer (empty until loaded). A stable
   // empty array keeps the reference steady across renders when there's nothing to show.
-  const messages = (activeId !== null ? messagesBySession[activeId] : undefined) ?? EMPTY_MESSAGES;
+  // Child chats opened from inside a chat, oldest parent first; `expectTrailRef` is the
+  // chat a trail move is opening, so any other open (the picker, a new chat) drops the trail.
+  const [chatTrail, setChatTrail] = useState<readonly string[]>([]);
+  const expectTrailRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (activeId === null || activeId === expectTrailRef.current) return;
+    expectTrailRef.current = null;
+    setChatTrail((t) => (t.length ? [] : t));
+  }, [activeId]);
+  const parentChat = chatTrail.at(-1) ?? null;
+  // A helper still held in its parent's buffer draws its chat from that fan child (live,
+  // see helperChat.ts); once the parent's buffer is gone, its stored transcript shows.
+  const liveHelper =
+    activeId !== null && parentChat !== null
+      ? findHelper(messagesBySession[parentChat], activeId)
+      : null;
+  const helperMessages = useMemo(
+    () => (liveHelper ? helperTranscript(liveHelper) : null),
+    [liveHelper],
+  );
+  const messages =
+    helperMessages ??
+    (activeId !== null ? messagesBySession[activeId] : undefined) ??
+    EMPTY_MESSAGES;
   const busy = activeId !== null && liveTurnIds.includes(activeId);
   const usage = (activeId !== null ? usageBySession[activeId] : undefined) ?? null;
   // Each live turn's session + what it's doing, recomputed as its buffer streams (so the
@@ -1645,6 +1676,24 @@ export function useFullBrain(
       .catch(() => {});
   }
 
+  function openChild(id: string): void {
+    const from = activeRef.current?.id;
+    if (from !== undefined && from !== id) {
+      expectTrailRef.current = id;
+      setChatTrail((t) => [...t, from]);
+    }
+    requestOpen(id);
+  }
+
+  function backToParent(): boolean {
+    const parent = chatTrail.at(-1);
+    if (parent === undefined) return false;
+    expectTrailRef.current = parent;
+    setChatTrail((t) => t.slice(0, -1));
+    requestOpen(parent);
+    return true;
+  }
+
   async function rename(id: string, title: string): Promise<void> {
     await renameSession(id, title);
     sessionsAppliedSeq.current = ++sessionsReloadSeq.current;
@@ -1822,6 +1871,9 @@ export function useFullBrain(
     startFresh,
     open,
     requestOpen,
+    openChild,
+    parentChat,
+    backToParent,
     reloadTranscript,
     close,
     rename: (id, title) => void rename(id, title).catch(() => {}),
