@@ -72,6 +72,7 @@ ToolHandler = Callable[..., Awaitable[Any]]
 NEVER_DEFAULT: frozenset[str] = frozenset(
     {
         "spawn_subagent",
+        "wait_subagents",
         "prefs_read",
         "prefs_write",
         "resolve_entity",

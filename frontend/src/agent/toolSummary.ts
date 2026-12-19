@@ -121,6 +121,7 @@ const STEP_LABELS: Record<string, string> = {
   show_research_report: "Showed a research report",
   remove_research_report: "Removed a research report",
   spawn_subagent: "Spawned sub-agents",
+  wait_subagents: "Read the helpers' results",
   queued: "Queued a job",
   // Gmail
   gmail_search: "Searched Gmail",
@@ -676,6 +677,7 @@ const NO_INLINE: ReadonlySet<string> = new Set([
   "transcribe",
   "moltbook_vote",
   "spawn_subagent",
+  "wait_subagents",
   "decompose_research",
   // Minecraft reads with no argument, or only a number (days, a limit, a goal number)
   "mc_server_status",

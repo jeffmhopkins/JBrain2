@@ -12761,6 +12761,180 @@ button.small {
 .fb-shell .fb-sa-g.run i:nth-child(3) {
   animation-delay: 0.3s;
 }
+/* Helpers beside jerv (JERV_HELPERS_PLAN H2): compact lanes in place of the accordion while
+   they run, and a dock pill above the composer. The same semantic colors as the fan. */
+.fb-shell .fb-hl {
+  margin-top: calc(8px * var(--font-scale));
+}
+.fb-shell .fb-hl-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.fb-shell .fb-hl-lanes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr));
+  gap: calc(6px * var(--font-scale));
+}
+.fb-shell .fb-hl-lane {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--font-scale));
+  min-width: 0;
+  min-height: 44px;
+  padding: calc(7px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: calc(10px * var(--font-scale));
+  background: var(--surface-2);
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+.fb-shell .fb-hl-lane.done {
+  border-color: color-mix(in srgb, var(--green) 40%, var(--border));
+}
+.fb-shell .fb-hl-lane.failed {
+  border-color: color-mix(in srgb, var(--rose) 40%, var(--border));
+}
+.fb-shell .fb-hl-lane:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: 2px;
+}
+.fb-shell .fb-hl-top {
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--font-scale));
+  min-width: 0;
+}
+.fb-shell .fb-hl-nm {
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fb-shell .fb-hl-tx {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.fb-shell .fb-hl-pr {
+  display: block;
+  height: calc(3px * var(--font-scale));
+  margin-top: auto;
+  border-radius: 2px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.fb-shell .fb-hl-pr i {
+  display: block;
+  height: 100%;
+  background: var(--steel);
+  transition: width 0.4s ease;
+}
+.fb-shell .fb-hl-lane.done .fb-hl-pr i {
+  background: var(--green);
+}
+.fb-shell .fb-hl-lane.failed .fb-hl-pr i {
+  background: var(--rose);
+}
+.fb-shell .fb-hl-g {
+  flex: none;
+  font-size: var(--fs-micro);
+}
+.fb-shell .fb-hl-g.done {
+  color: var(--green);
+}
+.fb-shell .fb-hl-g.bad {
+  color: var(--rose);
+}
+.fb-shell .fb-hl-g.live {
+  display: inline-flex;
+  gap: calc(2px * var(--font-scale));
+}
+.fb-shell .fb-hl-g.live i {
+  width: calc(4px * var(--font-scale));
+  height: calc(4px * var(--font-scale));
+  border-radius: 50%;
+  background: var(--steel);
+  animation: fb-sa-bounce 1s infinite;
+}
+.fb-shell .fb-hl-g.live i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.fb-shell .fb-hl-g.live i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+.fb-shell .fb-hl-less {
+  margin-top: calc(4px * var(--font-scale));
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--steel-text);
+  font: inherit;
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+.fb-shell .fb-hl-dock {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  margin: 0 calc(12px * var(--font-scale)) calc(6px * var(--font-scale));
+  padding: calc(4px * var(--font-scale)) calc(6px * var(--font-scale)) calc(4px * var(--font-scale))
+    calc(10px * var(--font-scale));
+  border: 1px solid color-mix(in srgb, var(--steel) 45%, transparent);
+  border-radius: 999px;
+  background: var(--steel-tint);
+  font-size: var(--fs-micro);
+}
+.fb-shell .fb-hl-dock-t {
+  flex: 1;
+  min-width: 0;
+}
+.fb-shell .fb-hl-marks {
+  display: inline-flex;
+  gap: calc(3px * var(--font-scale));
+}
+.fb-shell .fb-hl-marks i {
+  width: calc(14px * var(--font-scale));
+  height: calc(4px * var(--font-scale));
+  border-radius: 2px;
+  background: var(--steel);
+}
+.fb-shell .fb-hl-marks i.d {
+  background: var(--green);
+}
+.fb-shell .fb-hl-marks i.f {
+  background: var(--rose);
+}
+.fb-shell .fb-hl-stop {
+  min-height: 44px;
+  padding: 0 calc(10px * var(--font-scale));
+  border: 0;
+  border-radius: 999px;
+  background: var(--rose-tint);
+  color: var(--danger-text);
+  font: inherit;
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-shell .fb-hl-g.live i {
+    animation: none;
+    opacity: 0.85;
+  }
+  .fb-shell .fb-hl-pr i {
+    transition: none;
+  }
+}
 @keyframes fb-sa-bounce {
   0%,
   80%,

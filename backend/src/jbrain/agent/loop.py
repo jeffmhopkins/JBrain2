@@ -11,7 +11,8 @@ import asyncio
 import contextlib
 import json
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Sequence
+import uuid
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -42,6 +43,7 @@ from jbrain.agent.contracts import (
     ViewPayload,
     WebSource,
 )
+from jbrain.agent.crew import WAIT_TOOL, HelperCrew
 from jbrain.agent.prompt_capture import record_prompt
 from jbrain.agent.reflexion import (
     MAX_RETRIES,
@@ -431,6 +433,9 @@ class ToolContext:
     agent_tools: frozenset[str] = frozenset()
     tree: TreeState | None = None
     run_id: str | None = None
+    # The helpers a streaming root turn runs beside jerv (agent/crew.py). Unset off the
+    # streaming root turn, where a fan blocks as it always did.
+    crew: HelperCrew | None = None
     # Mid-execution progress sink, set only on the streaming path: a tool calls it with
     # (step, total, preview_data_uri | None, label | None) and the loop turns each call
     # into an ephemeral ToolProgressEvent on the turn's SSE. Image gen sends a step bar +
@@ -951,6 +956,63 @@ class _CutArgs:
                     yield part
             except LlmToolArgumentsError as exc:
                 self.error = exc
+
+
+@dataclass(frozen=True)
+class _Live:
+    """A helper's event, carried through a model round's stream (`_with_live`)."""
+
+    event: ChatEvent
+
+
+async def _with_live(
+    parts: AsyncIterator[StreamPart], live_q: "asyncio.Queue[Any]"
+) -> AsyncGenerator[StreamPart | _Live, None]:
+    """A model round's stream with the helpers' events merged in as they arrive. Only whole
+    ChatEvents travel this way: a progress tuple or a drain sentinel belongs to a dispatching
+    call, and none is dispatching while the model writes."""
+    it = parts.__aiter__()
+    nxt: asyncio.Future[Any] = asyncio.ensure_future(it.__anext__())
+    get: asyncio.Future[Any] | None = None
+    try:
+        while True:
+            if get is None:
+                get = asyncio.ensure_future(live_q.get())
+            done, _ = await asyncio.wait({nxt, get}, return_when=asyncio.FIRST_COMPLETED)
+            if get in done:
+                item = get.result()
+                get = None
+                if item is not None and not isinstance(item, tuple):
+                    yield _Live(item)
+            if nxt in done:
+                try:
+                    part = nxt.result()
+                except StopAsyncIteration:
+                    return
+                yield part
+                nxt = asyncio.ensure_future(it.__anext__())
+    finally:
+        # A helper event taken off the queue but not yet passed on goes back, so the next
+        # drain still delivers it. The getter is settled before anything else awaits, so it
+        # cannot take an item while the model stream is closing.
+        if get is not None:
+            if not get.done():
+                get.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await get
+            if get.done() and not get.cancelled():
+                live_q.put_nowait(get.result())
+        if not nxt.done():
+            nxt.cancel()
+            with contextlib.suppress(asyncio.CancelledError, StopAsyncIteration):
+                await nxt
+        elif not nxt.cancelled():
+            # Retrieved so a round that failed while a helper event was being passed on is not
+            # logged as an exception nobody read; the turn is ending either way.
+            nxt.exception()
+        closer = getattr(it, "aclose", None)
+        if closer is not None:
+            await closer()
 
 
 class AgentLoop:
@@ -1501,7 +1563,7 @@ class AgentLoop:
         on_round: Callable[[RoundRecord], None] | None = None,
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
-    ) -> AsyncIterator[ChatEvent]:
+    ) -> AsyncGenerator[ChatEvent, None]:
         """The streaming twin of `run`: the same turn loop and guardrails, but it
         yields ChatEvents as they happen — `text_delta` per streamed chunk,
         `tool_call`/`tool_result` at dispatch, and a terminal `done` carrying the
@@ -1531,7 +1593,78 @@ class AgentLoop:
 
         `context_window`, when given, drives a `UsageEvent` emitted after each model
         turn so the PWA can show a live context-usage meter (None suppresses it, so a
-        caller/test that doesn't care gets the byte-for-byte stream it always had)."""
+        caller/test that doesn't care gets the byte-for-byte stream it always had).
+
+        A streaming root turn (depth 0, a seeded tree, no buffer-retry) runs its helpers beside
+        jerv (docs/plans/JERV_HELPERS_PLAN.md); the crew is closed here whatever ends the turn,
+        so no helper outlives it."""
+        crew = HelperCrew() if depth == 0 and tree is not None and not buffer_retry else None
+        turn = self._run_stream_turn(
+            session=session,
+            scopes=scopes,
+            conversation=conversation,
+            timezone=timezone,
+            buffer_retry=buffer_retry,
+            agent_session_id=agent_session_id,
+            system=system,
+            tools_allow=tools_allow,
+            extra_tools=extra_tools,
+            general_knowledge_label=general_knowledge_label,
+            here=here,
+            here_as_of=here_as_of,
+            context_window=context_window,
+            context_seed=context_seed,
+            depth=depth,
+            tree=tree,
+            run_id=run_id,
+            cite_computations=cite_computations,
+            on_round=on_round,
+            seen_seed=seen_seed,
+            seen_sites=seen_sites,
+            crew=crew,
+        )
+        try:
+            # Closed explicitly, so a consumer that stops early still runs the body's own
+            # cleanup before the crew is cancelled.
+            async with contextlib.aclosing(turn):
+                async for ev in turn:
+                    yield ev
+        finally:
+            if crew is not None:
+                try:
+                    for merged in crew.streams:
+                        with contextlib.suppress(Exception):
+                            await merged.aclose()
+                finally:
+                    await crew.aclose()
+
+    async def _run_stream_turn(
+        self,
+        *,
+        session: SessionContext,
+        scopes: Sequence[str],
+        conversation: Sequence[LlmMessage],
+        timezone: str | None = None,
+        buffer_retry: bool = False,
+        agent_session_id: str | None = None,
+        system: str | None = None,
+        tools_allow: frozenset[str] | None = None,
+        extra_tools: frozenset[str] = frozenset(),
+        general_knowledge_label: bool = True,
+        here: tuple[float, float] | None = None,
+        here_as_of: datetime | None = None,
+        context_window: int | None = None,
+        context_seed: int = 0,
+        depth: int = 0,
+        tree: TreeState | None = None,
+        run_id: str | None = None,
+        cite_computations: bool = False,
+        on_round: Callable[[RoundRecord], None] | None = None,
+        seen_seed: Sequence[str] = (),
+        seen_sites: SeenSites | None = None,
+        crew: HelperCrew | None = None,
+    ) -> AsyncGenerator[ChatEvent, None]:
+        """The body of `run_stream`, with the turn's helper crew (None off the root turn)."""
         if buffer_retry:
             async for ev in self._run_stream_buffered(
                 session,
@@ -1587,6 +1720,7 @@ class AgentLoop:
             agent_tools=allowed,
             tree=tree,
             run_id=run_id,
+            crew=crew,
             emit_progress=lambda step, total, preview, label: live_q.put_nowait(
                 (step, total, preview, label)
             ),
@@ -1681,7 +1815,7 @@ class AgentLoop:
                 tools=[t.name for t in tools],
             )
             cut = _CutArgs()
-            async for part in cut.watch(
+            parts: AsyncIterator[StreamPart | _Live] = cut.watch(
                 self._router.converse_stream(
                     self._task,
                     system=system_prompt,
@@ -1697,7 +1831,19 @@ class AgentLoop:
                     **self._slot_pin,
                     **self._conversation,
                 )
-            ):
+            )
+            # While helpers run, their events reach the owner as jerv writes, not only when jerv
+            # next calls a tool.
+            if crew is not None and crew.running():
+                merged = _with_live(parts, live_q)
+                # Closed by `run_stream` if the turn ends mid-round: a Stop must release the
+                # router's stream (and its slot) now, not whenever a finalizer runs.
+                crew.streams.append(merged)
+                parts = merged
+            async for part in parts:
+                if isinstance(part, _Live):
+                    yield part.event
+                    continue
                 if isinstance(part, TextChunk):
                     # A stray wrong-language word is held back and repaired before it streams.
                     text = await guard.feed(prose.text(part.text)) if part.text else ""
@@ -1860,6 +2006,61 @@ class AgentLoop:
                 log.warning("agent.loop_retry", task=self._task, run_id=run_id)
                 nudge = _LOOP_NUDGE
                 continue
+            if (
+                (turn.stop_reason != "tool_use" or not turn.tool_calls)
+                and crew is not None
+                and crew.uncollected()
+                and turn.stop_reason != "repetition"
+                and _step < self._g.max_steps - 1
+                and cost < self._g.max_cost_tokens
+                and not self._tree_exhausted(tree, depth)
+            ):
+                # jerv answered with helpers still unread. Their work is the point of the turn,
+                # so the round becomes a `wait_subagents` call the loop makes for it: the
+                # results arrive as a tool result (data, never the owner's voice), the round is
+                # recorded like any tool round so a reopened chat replays the whole answer, and
+                # jerv gets one more round to fold them in.
+                # Unique across the chat's replayed rounds, and short and plain enough for every
+                # adapter's tool-call id rules.
+                wait_call = ToolCall(f"join_{uuid.uuid4().hex[:24]}", WAIT_TOOL, {})
+                turn = replace(turn, tool_calls=(wait_call,), stop_reason="tool_use")
+                messages.append(_step_message(turn))
+                yield ToolCallEvent(id=wait_call.id, name=wait_call.name, arguments={})
+                started = time.monotonic()
+                joined = asyncio.ensure_future(crew.collect())
+                joined.add_done_callback(lambda _t: live_q.put_nowait(None))
+                try:
+                    while (item := await live_q.get()) is not None:
+                        if not isinstance(item, tuple):
+                            yield item
+                except asyncio.CancelledError:
+                    joined.cancel()
+                    raise
+                content = (
+                    crew.describe([r for _cid, r in joined.result()])
+                    + "\n\n(You had started answering before these arrived: continue from where"
+                    " you stopped, without restating it.)"
+                )
+                seen_texts.append(content)
+                tool_results.append(content)
+                if tool_ctx.seen_sites is not None:
+                    tool_ctx.seen_sites.add_text(content)
+                yield ToolResultEvent(
+                    tool_call_id=wait_call.id,
+                    ok=True,
+                    summary=content,
+                    duration_ms=_ms_since(started),
+                )
+                messages.append(
+                    ToolResultMessage(
+                        results=[ToolResult(tool_call_id=wait_call.id, content=content)]
+                    )
+                )
+                if on_round is not None:
+                    on_round(RoundRecord.of(turn))
+                await self._record(idx, "tool", WAIT_TOOL, ok=True, cost_tokens=0)
+                idx += 1
+                continue
             if turn.stop_reason != "tool_use" or not turn.tool_calls:
                 if turn.stop_reason == "repetition":
                     yield LoopStoppedEvent(retrying=False)
@@ -1917,6 +2118,8 @@ class AgentLoop:
                 # live preview instead of blocking the turn silently. A sentinel put
                 # by the done-callback ends the drain once the tool returns; tools
                 # that report nothing just yield no progress (unchanged behavior).
+                if crew is not None:
+                    crew.call_id = call.id
                 task = asyncio.ensure_future(
                     self._dispatch(call, tool_ctx, allowed, held=halt_seen in HOLDING_HALTS)
                 )

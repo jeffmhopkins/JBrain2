@@ -29,6 +29,7 @@ gathered children.
 
 import asyncio
 import contextlib
+import dataclasses
 from dataclasses import dataclass
 
 import structlog
@@ -48,6 +49,7 @@ from jbrain.agent.contracts import (
     ViewPayload,
     WebSource,
 )
+from jbrain.agent.crew import HelperCrew
 from jbrain.agent.loop import AgentLoop, Guardrails, ToolContext, ToolOutput
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, read_context
@@ -63,6 +65,7 @@ from jbrain.agent.tree import (
 )
 from jbrain.db.session import SessionContext
 from jbrain.llm import LlmRouter, UserMessage
+from jbrain.llm import engine as engines
 from jbrain.llm.providers import REASONING_EFFORTS
 from jbrain.llm.slot_roles import SlotRole
 
@@ -75,6 +78,8 @@ _CHILD_TASK = "agent.turn"
 # Children run on the research slot: a fan of them in the interactive slot
 # would evict the jerv prefix the parent turn is about to reuse for its synthesis.
 _CHILD_SLOT_ROLE = SlotRole.RESEARCH
+# Local engines that decode several requests together, so a parallel fan finishes sooner.
+_BATCHING_ENGINES = frozenset({engines.GUFO})
 
 # A child's brief can run long. The call stamp only needs enough to recognize which
 # child a row is; the full brief stays in the child's own transcript.
@@ -284,6 +289,10 @@ class SpawnService:
         tree.admit(len(plans))
 
         max_parallel = await self._effective_max_parallel(args.get("max_parallel"))
+        # A helper beside jerv is a second stream on the device; on an engine that cannot
+        # decode two at once it only slows both, so there the fan blocks as it always did.
+        if ctx.crew is not None and await self._streams_together():
+            return await self._start_helpers(ctx, ctx.crew, tree, plans)
         results = await self._execute_fan(ctx, tree, plans, max_parallel=max_parallel)
         # The text observation is what the parent synthesizes from; the view is the
         # UI's structured render of the same fan result (the registered
@@ -294,27 +303,102 @@ class SpawnService:
             result_brief=f"{len(results)} agent{'' if len(results) == 1 else 's'}",
         )
 
-    async def _execute_fan(
-        self,
-        ctx: ToolContext,
-        tree: TreeState,
-        plans: list[_ChildPlan],
-        *,
-        max_parallel: int,
-    ) -> list[_ChildResult]:
-        """Mint, launch, and await one flat fan of pre-validated, already-admitted
-        plans; return the structured results in plan order. This is the single fan
-        execution path, so the parent⊆child clamp, the
-        `no_memory` / no-location sandbox, and the lineage all apply identically. The
-        caller owns validation, admission (`tree.admit`), and folding the results into an
-        observation/view."""
-        owner_ctx = SessionContext(principal_id=ctx.session.principal_id, principal_kind="owner")
-        sem = asyncio.Semaphore(max_parallel)
+    async def _start_helpers(
+        self, ctx: ToolContext, crew: HelperCrew, tree: TreeState, plans: list[_ChildPlan]
+    ) -> ToolOutput:
+        """Start an admitted fan beside the turn and return at once
+        (docs/plans/JERV_HELPERS_PLAN.md). The children run under the crew's one semaphore, so
+        the parallel cap holds across every fan of the turn, and jerv reads them with
+        `wait_subagents`. Each child's events carry this spawn call's id, since they keep
+        arriving while later calls run."""
+        if crew.semaphore is None:
+            crew.semaphore = asyncio.Semaphore(MAX_PARALLEL)
+            crew.describe = _observation
+        sem = crew.semaphore
+        spawn_call = crew.call_id
+        sink = ctx.emit_event
 
-        # Mint and announce EVERY child up front (before the semaphore gates execution),
-        # so the whole roster shows immediately — the not-yet-started ones as "queued" —
-        # even when the fan runs serially. Each child flips to its working phase only when
-        # it actually starts (inside _run_child's semaphore block).
+        def _stamped(event: ChatEvent) -> None:
+            if sink is None:
+                return
+            if getattr(event, "tool_call_id", None) == "":
+                event = event.model_copy(update={"tool_call_id": spawn_call})
+            sink(event)
+
+        child_ctx = dataclasses.replace(ctx, emit_event=_stamped)
+        owner_ctx = SessionContext(principal_id=ctx.session.principal_id, principal_kind="owner")
+        minted = await self._mint(child_ctx, owner_ctx, plans)
+        settled: list[_ChildResult] = []
+
+        async def _run(plan: _ChildPlan, child: AgentSessionInfo) -> _ChildResult:
+            try:
+                with _about_child(plan, child):
+                    res = await self._run_child(child_ctx, owner_ctx, tree, sem, plan, child)
+            except Exception as exc:  # noqa: BLE001 — a helper failing outside its run degrades
+                # `_run_child` degrades a failed run itself; this catches what fails around it
+                # (a router read, the run row), which would otherwise surface when jerv waits
+                # and take the results already read in that wait down with it.
+                log.warning("subagent.helper_failed", label=plan.label, error=repr(exc))
+                res = _ChildResult(
+                    plan.label, plan.persona, f"ERROR: {exc}", ok=False, session_id=child.id
+                )
+                _emit(
+                    child_ctx,
+                    SubagentDoneEvent(
+                        child_id=child.id,
+                        ok=False,
+                        stop_reason="error",
+                        summary=res.summary,
+                        tree_spent=tree.spent,
+                        tree_budget=tree.children_budget(),
+                    ),
+                )
+            settled.append(res)
+            _stamped(ToolViewEvent(tool_call_id="", view=_synthesis_view(settled)))
+            return res
+
+        for plan, child in minted:
+            crew.start(child.id, plan.label, _run(plan, child))
+        lines = "\n".join(f"- {child.id}: {plan.label}" for plan, child in minted)
+        n = len(minted)
+        return ToolOutput(
+            f"Started {n} helper{'' if n == 1 else 's'} (at most {MAX_PARALLEL} run at once):\n"
+            f"{lines}\n\nThey work while you do. Get on with your own part, then call "
+            "`wait_subagents` to read their results before you answer.",
+            result_brief=f"{n} helper{'' if n == 1 else 's'} started",
+        )
+
+    async def wait_helpers(self, ctx: ToolContext, args: dict) -> ToolOutput | str:
+        """`wait_subagents`: block until the named helpers (every unread one by default) are
+        done, or with `first` until any one is, and return each finished one's summary once."""
+        crew = ctx.crew
+        if crew is None or not crew.helpers:
+            return "No helpers were started in this turn, so there is nothing to wait for."
+        raw = args.get("ids")
+        ids = [i for i in raw if isinstance(i, str)] if isinstance(raw, list) else None
+        got = await crew.collect(ids, first=args.get("first") is True)
+        results = [r for _cid, r in got if isinstance(r, _ChildResult)]
+        running = crew.running()
+        tail = (
+            "\n\nStill running: " + ", ".join(f"{cid} ({crew.label(cid)})" for cid in running)
+            if running
+            else ""
+        )
+        if not results:
+            return "No unread helper results." + tail
+        n = len(results)
+        # No view: the spawn call already carries the roster card, kept current as each
+        # helper settles, so a second card here would show the same helpers twice.
+        return ToolOutput(
+            _observation(results) + tail,
+            result_brief=f"{n} helper{'' if n == 1 else 's'} read",
+        )
+
+    async def _mint(
+        self, ctx: ToolContext, owner_ctx: SessionContext, plans: list[_ChildPlan]
+    ) -> list[tuple[_ChildPlan, AgentSessionInfo]]:
+        """Create and announce every child up front, so the whole roster shows at once, the
+        not-yet-started ones as "queued", even when the fan runs serially."""
         minted: list[tuple[_ChildPlan, AgentSessionInfo]] = []
         for plan in plans:
             child = await self._sessions.create(
@@ -333,6 +417,28 @@ class SpawnService:
                 ),
             )
             minted.append((plan, child))
+        return minted
+
+    async def _execute_fan(
+        self,
+        ctx: ToolContext,
+        tree: TreeState,
+        plans: list[_ChildPlan],
+        *,
+        max_parallel: int,
+    ) -> list[_ChildResult]:
+        """Mint, launch, and await one flat fan of pre-validated, already-admitted
+        plans; return the structured results in plan order. This is the single fan
+        execution path, so the parent⊆child clamp, the
+        `no_memory` / no-location sandbox, and the lineage all apply identically. The
+        caller owns validation, admission (`tree.admit`), and folding the results into an
+        observation/view."""
+        owner_ctx = SessionContext(principal_id=ctx.session.principal_id, principal_kind="owner")
+        sem = asyncio.Semaphore(max_parallel)
+
+        # Each child flips from "queued" to its working phase only when it actually starts
+        # (inside _run_child's semaphore block).
+        minted = await self._mint(ctx, owner_ctx, plans)
 
         # Collect results in PLAN order as each child settles, and re-emit the
         # roster-so-far as the spawn step's view at every settle. A fan cut short (Stop,
@@ -363,17 +469,21 @@ class SpawnService:
             *(_run_and_collect(i, plan, child) for i, (plan, child) in enumerate(minted))
         )
 
-    async def _effective_max_parallel(self, requested: object) -> int:
-        """How many children may run at once. The model-requested value is clamped to
-        MAX_PARALLEL — but on a LOCAL route it is forced to 1. A single-GPU local model
-        serializes every call, so a "parallel" fan just splits the device N ways: each
-        child runs at ~1/N throughput and is far likelier to hit its wall-clock. Serial
-        gives each child the whole device (so it finishes in time) at ~the same total
-        wall-clock, since generation serializes either way."""
-        n = requested if isinstance(requested, int) and requested >= 1 else MAX_PARALLEL
-        n = min(n, MAX_PARALLEL)
+    async def _streams_together(self) -> bool:
+        """Whether the route decodes several requests at once: a cloud route, or a local
+        engine that batches."""
         provider, _model = await self._router.effective_spec(_CHILD_TASK)
-        return 1 if provider == "local" else n
+        return provider != "local" or await self._router.active_engine() in _BATCHING_ENGINES
+
+    async def _effective_max_parallel(self, requested: object) -> int:
+        """How many children may run at once: the model's request clamped to MAX_PARALLEL, or
+        1 on a local route whose engine does not batch. On the old single-GPU engine two
+        children decoded at ~8 tok/s each against ~17-27 alone (2026-06-29), so parallel only
+        pushed both past their wall clock. Gufo batches: four streams decode ~208 tok/s
+        together against ~117 for one (GUFO_ENGINE_PLAN G0). The Pooled engine has never
+        measured multi-user decode on Qwen4, so it stays serial until it does."""
+        n = requested if isinstance(requested, int) and requested >= 1 else MAX_PARALLEL
+        return min(n, MAX_PARALLEL) if await self._streams_together() else 1
 
     async def _run_child(
         self,
@@ -791,3 +901,9 @@ class SpawnRef:
         if self.service is None:
             return _refuse("sub-agent spawning is not available in this configuration.")
         return await self.service.spawn_fan(ctx, args)
+
+    async def wait(self, args: dict, ctx: ToolContext) -> str:
+        """The `wait_subagents` handler, bound through the same late ref."""
+        if self.service is None:
+            return "No helpers were started in this turn, so there is nothing to wait for."
+        return await self.service.wait_helpers(ctx, args)
