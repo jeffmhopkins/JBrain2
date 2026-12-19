@@ -11998,6 +11998,14 @@ button.small {
   color: var(--text-2);
   white-space: pre-wrap;
 }
+/* Streaming text keeps one line of runway under it, so a box following it by the pixel
+   (footFollow.ts) always has its newest line in view. */
+[data-stream-live]::after,
+[data-stream-runway]::after {
+  content: "";
+  display: block;
+  height: 1lh;
+}
 /* The reasoning and its tool marks, as one fade surface apart from the draft below them. */
 .fb-shell .fb-trace-flow {
   display: contents;

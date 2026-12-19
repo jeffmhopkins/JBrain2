@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { liveMarkdownIn, useFootFollow } from "../footFollow";
 import { useStreamFade } from "../streamFade";
 import { BrainGlyph } from "./glyphs";
 import { Markdown } from "./markdown";
@@ -48,12 +49,9 @@ function ChildTrace({
       setOpen(false);
     }
   }, [answering]);
-  // Follow the newest line while it streams (only while open + live). `items` is the
-  // intentional trigger — each appended chunk re-runs the scroll-to-bottom.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `items` drives the re-scroll
-  useEffect(() => {
-    if (open && live && ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-  }, [items, open, live]);
+  // Follow the newest line while it streams (only while open + live), by the pixel of the
+  // reasoning as it is written (footFollow.ts).
+  useFootFollow(ref, ref, open && live, items);
   const toolCount = items.reduce((n, it) => n + (it.kind === "tool" ? 1 : 0), 0);
   const thinking = live && !answering;
   return (
@@ -77,7 +75,7 @@ function ChildTrace({
         )}
       </button>
       {open && (
-        <div className="fb-sa-trace" ref={ref}>
+        <div className="fb-sa-trace" ref={ref} data-stream-runway={live ? "" : undefined}>
           {items.map((it, i) =>
             it.kind === "reasoning" ? (
               // biome-ignore lint/suspicious/noArrayIndexKey: trace items append in order
@@ -108,14 +106,11 @@ function ChildTrace({
 
 // A child's final answer: the SAME rich Markdown the main answer renders (headings,
 // lists, bold, `[^n]` citations), boxed into a bounded scroll area like the trace so a
-// long report doesn't push the whole fan open. Auto-scrolls to the newest line while the
+// long report doesn't push the whole fan open. Follows the newest line by the pixel while the
 // answer is still streaming, exactly like ChildTrace.
 function ChildAnswer({ text, live }: { text: string; live: boolean }): ReactNode {
   const ref = useRef<HTMLDivElement | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `text` drives the re-scroll
-  useEffect(() => {
-    if (live && ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-  }, [text, live]);
+  useFootFollow(ref, liveMarkdownIn(ref), live, text);
   return (
     <div className="fb-sa-sum" ref={ref}>
       <Markdown text={text} streaming={live} />

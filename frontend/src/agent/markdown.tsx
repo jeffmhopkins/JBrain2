@@ -1372,7 +1372,9 @@ export function Markdown({
       flagIndex.byNorm.get(normalizeClaim(f.claim))?.id === f.id,
   );
   return (
-    <div className="md" ref={root}>
+    // While it streams, the text is followed by the pixel and keeps a line of runway under it
+    // (footFollow.ts): the attribute is both the follow's mark and the runway's.
+    <div className="md" ref={root} data-stream-live={streaming ? "" : undefined}>
       {rendered}
       {stranded.length > 0 && (
         <p className="md-flag-fallback">
