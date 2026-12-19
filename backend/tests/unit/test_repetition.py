@@ -154,3 +154,17 @@ def test_one_long_looping_line_with_no_newlines_is_still_caught() -> None:
     assert "\n" not in text
     assert not repetition.periodic(text[-(WINDOW_CHARS + repetition.MAX_PERIOD) :])
     assert _fed(text)
+
+
+def test_a_dropped_streams_prompt_estimate_leaves_out_image_bytes() -> None:
+    payload = {
+        "system": "abcd",
+        "messages": [
+            {"role": "user", "content": [{"type": "image_url", "image_url": {"url": "x" * 9_000}}]},
+            {"role": "user", "content": [{"type": "text", "text": "hello"}]},
+        ],
+    }
+    # Every string but the picture: the system, the roles, the part types and the text.
+    assert repetition.prompt_chars(payload) == len(
+        "abcd" + "user" * 2 + "image_url" + "text" + "hello"
+    )
