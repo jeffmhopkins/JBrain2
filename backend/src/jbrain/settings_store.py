@@ -532,6 +532,12 @@ IMAGE_KEEP_WARM_DEFAULT = 300
 IMAGE_KEEP_WARM_FOREVER = -1
 IMAGE_KEEP_WARM_MAX = 24 * 3600
 
+# The generation models the owner switched off in Settings (owner, 2026-12-20: "an enabled
+# disabled toggle ... for these three models"), by catalog id. Off is a choice kept apart from
+# installed: the weights stay, no render uses the model, and jerv's `generation_models` says so.
+# Every model is on until switched off. Applied live.
+GEN_MODELS_OFF_KEY = "gen_models_off"
+
 # How long a pooled engine's conversation slot may sit idle, in minutes, before the keeper saves
 # it (when dirty) and frees it for other work (docs/plans/WARM_SLOT_POOL_PLAN.md §2; owner,
 # 2026-12-06). Warm role prefixes never time out. Applied live.
@@ -1514,6 +1520,48 @@ class SqlSettingsStore:
         """Store the keep-warm time. Bounds are the API's job, as everywhere else here."""
         await self.upsert(ctx, IMAGE_KEEP_WARM_KEY, seconds)
         return seconds
+
+    async def gen_models_off(self, ctx: SessionContext) -> frozenset[str]:
+        """The catalog ids switched off; anything but a list of strings reads as none off."""
+        stored = await self.get(ctx, GEN_MODELS_OFF_KEY, [])
+        if not isinstance(stored, list):
+            return frozenset()
+        return frozenset(v for v in stored if isinstance(v, str))
+
+    async def set_gen_model_off(
+        self, ctx: SessionContext, model_id: str, off: bool
+    ) -> frozenset[str]:
+        """Switch one model off (or back on) and return the whole set. One statement, so two
+        rows flipped at once (two requests) both land: the conflict update locks the row and
+        works on its latest value, where a read-then-write would drop one. A stored value that
+        isn't a list starts over from none off. Ids are the API's job."""
+        async with scoped_session(self._maker, ctx) as session:
+            raw = (
+                await session.execute(
+                    text(
+                        "INSERT INTO app.settings (key, value)"
+                        " VALUES (:key, CAST(:add AS jsonb))"
+                        " ON CONFLICT (key) DO UPDATE SET value = ("
+                        "   SELECT coalesce(jsonb_agg(DISTINCT e ORDER BY e), '[]'::jsonb)"
+                        "   FROM jsonb_array_elements_text("
+                        "     CASE WHEN jsonb_typeof(app.settings.value) = 'array'"
+                        "     THEN app.settings.value ELSE '[]'::jsonb END"
+                        "     || CAST(:add AS jsonb)"
+                        "   ) AS e"
+                        "   WHERE CAST(:off AS boolean) OR e <> CAST(:id AS text)"
+                        " ), updated_at = now()"
+                        " RETURNING value::text"
+                    ),
+                    {
+                        "key": GEN_MODELS_OFF_KEY,
+                        "add": json.dumps([model_id] if off else []),
+                        "id": model_id,
+                        "off": off,
+                    },
+                )
+            ).scalar_one()
+        stored = json.loads(raw)
+        return frozenset(v for v in stored if isinstance(v, str))
 
     async def set_llm_slot_idle_timeout_min(self, ctx: SessionContext, minutes: int) -> int:
         """Store the timeout. Bounds are the API's job, as everywhere else here."""

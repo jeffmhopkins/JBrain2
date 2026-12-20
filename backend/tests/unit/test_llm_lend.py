@@ -234,8 +234,16 @@ async def test_residency_refuses_a_load_during_the_render_and_says_why() -> None
 
 
 class _Render:
-    def __init__(self) -> None:
+    def __init__(self, off: frozenset[str] = frozenset()) -> None:
         self.calls: list[str] = []
+        self.off = off
+
+    async def music_model(self, model: str | None) -> str:
+        from jbrain.image_gen.render import RenderValidationError
+
+        if model in self.off:
+            raise RenderValidationError(f"{model} is switched off in Settings")
+        return model or "ace-step-1.5-turbo"
 
     async def music(self, *_: object, **__: object) -> str:
         self.calls.append("music")
@@ -401,5 +409,23 @@ async def test_a_probe_only_model_is_refused_before_the_language_model_is_lent(
         prompt="ambient", duration_s=None, model="yue2-3b", free_llm=True
     )
     with pytest.raises(RenderValidationError, match="isn't offered yet"):
+        await music_render._render_row(body, object(), request, None)  # type: ignore[arg-type]
+    assert gw.unloaded == [] and render.calls == []
+
+
+async def test_a_model_switched_off_is_refused_before_the_language_model_is_lent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.image_gen.render import RenderValidationError
+
+    render = _Render(off=frozenset({"ace-step-1.5-xl-turbo"}))
+    store, gw = FakeSettingsStore(), FakeLocalGateway(running={"qwen"})
+    request = _request(gw, store, render)
+    monkeypatch.setattr(music_render, "_render", lambda _r: render)
+    monkeypatch.setattr(music_render, "ctx_for", lambda _o: None)
+    body = music_render.GenerateMusicRequest(
+        prompt="ambient", duration_s=60, model="ace-step-1.5-xl-turbo", free_llm=True
+    )
+    with pytest.raises(RenderValidationError, match="switched off in Settings"):
         await music_render._render_row(body, object(), request, None)  # type: ignore[arg-type]
     assert gw.unloaded == [] and render.calls == []

@@ -20,6 +20,7 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from jbrain import queue
 from jbrain.api.deps import OwnerDep, SettingsDep, owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.config import Settings
@@ -74,6 +75,11 @@ class ImageModelInfo(BaseModel):
     # YuE2 only: a stretch of a song can be re-rendered and spliced in, once Y1 has checked
     # that its beat holds; the song page hides *Redo this part* until then.
     redo_part: bool = False
+    # Switched off by the owner in Settings: installed or not, no render uses it, and the Music
+    # screen and jerv pass it over. Music models only, for now (`SWITCHABLE_KINDS`).
+    off: bool = False
+    # Whether the owner may switch it off here.
+    switchable: bool = False
 
 
 class ImageMemory(BaseModel):
@@ -100,7 +106,14 @@ def _enabled(settings: Settings) -> bool:
     return bool(settings.comfyui_url)
 
 
-def _model_info(settings: Settings, m: catalog.ImageModel) -> ImageModelInfo:
+# The kinds the owner can switch off: the music models (owner, 2026-12-20). An image model off
+# would need a fallback for every picture caller (covers, the RPG, avatars) first.
+SWITCHABLE_KINDS = frozenset({"music"})
+
+
+def _model_info(
+    settings: Settings, m: catalog.ImageModel, off: frozenset[str] = frozenset()
+) -> ImageModelInfo:
     enabled = _enabled(settings) and weights.is_provisioned(settings.comfyui_models_dir, m)
     disk = weights.weights_size_gb(settings.comfyui_models_dir, m) if _enabled(settings) else None
     return ImageModelInfo(
@@ -115,11 +128,16 @@ def _model_info(settings: Settings, m: catalog.ImageModel) -> ImageModelInfo:
         note=m.note,
         probe_only=m.probe_only,
         redo_part=m.id == YUE2_MODEL and YUE2_BEAT_CHECKED,
+        off=m.id in off,
+        switchable=m.kind in SWITCHABLE_KINDS,
     )
 
 
-async def _snapshot(settings: Settings, gateway: ComfyUiGatewayClient | None) -> ImageSettingsOut:
+async def _snapshot(
+    settings: Settings, gateway: ComfyUiGatewayClient | None, request: Request
+) -> ImageSettingsOut:
     status = await gateway.status() if (gateway and _enabled(settings)) else None
+    off = await _models_off(request)
     memory = (
         ImageMemory(total_gb=status.vram_total_gb, free_gb=status.vram_free_gb)
         if status and status.vram_total_gb is not None and status.vram_free_gb is not None
@@ -128,14 +146,26 @@ async def _snapshot(settings: Settings, gateway: ComfyUiGatewayClient | None) ->
     return ImageSettingsOut(
         enabled=_enabled(settings),
         reachable=bool(status and status.reachable),
-        models=[_model_info(settings, m) for m in catalog.CATALOG],
+        models=[_model_info(settings, m, off) for m in catalog.CATALOG],
         memory=memory,
     )
 
 
+async def _models_off(request: Request) -> frozenset[str]:
+    """The switched-off set; unreadable, every model reads as on, so the drawer still loads and
+    shows its service and downloads (the render core fails open the same way)."""
+    try:
+        return await _settings_store(request).gen_models_off(queue.SYSTEM_CTX)
+    except Exception:
+        log.warning("image_settings.models_off_unreadable", exc_info=True)
+        return frozenset()
+
+
 @router.get("")
-async def read_image_settings(settings: SettingsDep, gateway: GatewayDep) -> ImageSettingsOut:
-    return await _snapshot(settings, gateway)
+async def read_image_settings(
+    request: Request, settings: SettingsDep, gateway: GatewayDep
+) -> ImageSettingsOut:
+    return await _snapshot(settings, gateway, request)
 
 
 @router.post("/free")
@@ -159,7 +189,7 @@ async def free_image_memory(
     # the next render must budget for a full load again.
     if render is not None:
         render.mark_cold()
-    return await _snapshot(settings, gateway)
+    return await _snapshot(settings, gateway, request)
 
 
 @router.post("/interrupt", status_code=202)
@@ -382,6 +412,33 @@ async def remove_image_model(
 ) -> dict[str, object]:
     """Delete one opt-in model's files. Poll `GET /provision/status`."""
     return await change_opt_in_model(request, settings, model_id, remove=True)
+
+
+class ModelSwitchIn(BaseModel):
+    on: bool
+
+
+class ModelSwitchOut(BaseModel):
+    id: str
+    off: bool
+
+
+@router.put("/models/{model_id}/switch")
+async def switch_image_model(
+    model_id: str, request: Request, principal: OwnerDep, body: ModelSwitchIn
+) -> ModelSwitchOut:
+    """Switch one music model on or off. Off keeps its weights and stops every render with it
+    from the next request (the render core reads the set per request); a song already
+    rendering finishes. 404 unknown, 409 a kind that can't be switched off."""
+    model = catalog.get(model_id)
+    if model is None:
+        raise HTTPException(status_code=404, detail=f"no image model {model_id!r}")
+    if model.kind not in SWITCHABLE_KINDS:
+        raise HTTPException(status_code=409, detail=f"{model.label} can't be switched off")
+    off = await _settings_store(request).set_gen_model_off(
+        ctx_for(principal), model_id, not body.on
+    )
+    return ModelSwitchOut(id=model_id, off=model_id in off)
 
 
 @router.post("/service/start", status_code=202)

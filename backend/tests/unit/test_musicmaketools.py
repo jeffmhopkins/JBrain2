@@ -50,10 +50,20 @@ def _row(**over: Any) -> GeneratedMusic:
 class _Render:
     """The shared render core: records each call, replays a scripted outcome."""
 
-    def __init__(self, error: Exception | None = None, row: GeneratedMusic | None = None) -> None:
+    def __init__(
+        self,
+        error: Exception | None = None,
+        row: GeneratedMusic | None = None,
+        usable: list[str] | None = None,
+    ) -> None:
         self.error = error
         self.row = row
+        # None usable leaves a blank model to the core, as a box with nothing switched on does.
+        self.usable = usable or []
         self.calls: list[dict] = []
+
+    async def usable_music_models(self) -> list[str]:
+        return list(self.usable)
 
     async def music(self, ctx: SessionContext, **kw: Any) -> GeneratedMusic:
         self.calls.append(kw)
@@ -365,7 +375,12 @@ async def test_a_capped_yue2_song_still_reports_progress_as_a_share() -> None:
     render = _Render(row=_row(model="yue2-3b", finish="complete"))
     said: list[str] = []
     await _tool(render)(
-        {"prompt": "warm piano pop", "model": "yue2", "seconds": 120},
+        {
+            "prompt": "warm piano pop",
+            "lyrics": "[Verse]\nhello there",
+            "model": "yue2",
+            "seconds": 120,
+        },
         _ctx(emit_progress=lambda *a: said.append(a[3])),
     )
     assert render.calls[0]["duration_s"] == 120
@@ -376,8 +391,8 @@ async def test_a_capped_yue2_song_still_reports_progress_as_a_share() -> None:
 @pytest.mark.parametrize(
     ("args", "words"),
     [
-        ({"language": "ja"}, "English (en) and Chinese (zh) only"),
-        ({"seconds": 400}, "between 10 and 360"),
+        ({"language": "ja", "lyrics": "[Verse]\nhello"}, "English (en) and Chinese (zh) only"),
+        ({"seconds": 400, "lyrics": "[Verse]\nhello"}, "between 10 and 360"),
         ({"seconds": 12, "lyrics": "\n".join(["one two three four five six"] * 20)}, "trim"),
     ],
 )
@@ -390,7 +405,7 @@ async def test_what_yue2_cant_take_is_refused_in_words(args: dict, words: str) -
 @pytest.mark.asyncio
 async def test_a_yue2_song_cut_short_says_so() -> None:
     render = _Render(row=_row(model="yue2-3b", finish="truncated"))
-    out = await _tool(render)({"prompt": "p", "model": "yue2"}, _ctx())
+    out = await _tool(render)({"prompt": "p", "lyrics": "[Verse]\nhello", "model": "yue2"}, _ctx())
     assert isinstance(out, ToolOutput) and "ended the song early" in out
     assert out.view is not None and out.view.data["finish"] == "truncated"
 
@@ -399,3 +414,71 @@ async def test_a_yue2_song_cut_short_says_so() -> None:
 async def test_an_unknown_model_names_all_three() -> None:
     out = await _tool(_Render())({"prompt": "p", "model": "big"}, _ctx())
     assert out == "`model` must be standard, xl or yue2."
+
+
+_ALL = ["ace-step-1.5-turbo", "ace-step-1.5-xl-turbo", "yue2-3b"]
+_SONG = "[Verse]\nThe kettle sings\n[Chorus]\nStay a while"
+
+
+@pytest.mark.parametrize(
+    ("usable", "args", "model"),
+    [
+        # Owner, 2026-12-20: ACE-Step by default, YuE2 for any dedicated song with lyrics.
+        (_ALL, {}, "ace-step-1.5-turbo"),
+        (_ALL, {"lyrics": _SONG}, "yue2-3b"),
+        (_ALL, {"lyrics": _SONG, "language": "zh"}, "yue2-3b"),
+        # Section tags alone are no song: still an instrumental.
+        (_ALL, {"lyrics": "[Intro]\n[Outro]"}, "ace-step-1.5-turbo"),
+        # What YuE2 can't take goes to ACE-Step rather than being refused.
+        (_ALL, {"lyrics": _SONG, "language": "es"}, "ace-step-1.5-turbo"),
+        (_ALL, {"lyrics": _SONG, "seconds": 420}, "ace-step-1.5-turbo"),
+        (_ALL, {"lyrics": _SONG, "time_signature": "3"}, "ace-step-1.5-turbo"),
+        # YuE2 not installed or switched off: songs stay on ACE-Step.
+        (_ALL[:2], {"lyrics": _SONG}, "ace-step-1.5-turbo"),
+        # Standard switched off: XL is ACE-Step's next.
+        (["ace-step-1.5-xl-turbo", "yue2-3b"], {}, "ace-step-1.5-xl-turbo"),
+        # Only YuE2 on: a song still goes to it.
+        (["yue2-3b"], {"lyrics": _SONG}, "yue2-3b"),
+        # ... but what it can't take leaves the core to say ACE-Step is switched off.
+        (["yue2-3b"], {"lyrics": _SONG, "language": "es"}, None),
+        # Lyrics that only say there are none are an instrumental.
+        (_ALL, {"lyrics": "instrumental"}, "ace-step-1.5-turbo"),
+        (_ALL, {"lyrics": "(No vocals)"}, "ace-step-1.5-turbo"),
+        (_ALL, {"lyrics": "[Intro]\nnone\n[Outro]"}, "ace-step-1.5-turbo"),
+        # Nothing on: the core refuses with its reason.
+        ([], {"lyrics": _SONG}, None),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_blank_model_picks_by_the_ask_and_the_switches(
+    usable: list[str], args: dict, model: str | None
+) -> None:
+    render = _Render(usable=usable, row=_row(model=model or "ace-step-1.5-turbo"))
+    await _tool(render)({"prompt": "warm piano pop", **args}, _ctx())
+    assert render.calls[0]["model"] == model
+
+
+@pytest.mark.asyncio
+async def test_a_named_model_wins_over_the_default() -> None:
+    """An ACE-Step take the owner isn't happy with is redone on YuE2 by naming it, and a song
+    can be kept on ACE-Step the same way."""
+    render = _Render(usable=_ALL, row=_row(model="yue2-3b", finish="complete"))
+    await _tool(render)({"prompt": "lofi", "lyrics": _SONG, "model": "yue2"}, _ctx())
+    await _tool(render)({"prompt": "pop", "lyrics": _SONG, "model": "standard"}, _ctx())
+    assert [c["model"] for c in render.calls] == ["yue2-3b", "ace-step-1.5-turbo"]
+
+
+@pytest.mark.parametrize("usable", [_ALL, ["yue2-3b"]])
+@pytest.mark.parametrize("lyrics", [None, "[Intro]\n[Outro]"])
+@pytest.mark.asyncio
+async def test_yue2_never_takes_an_instrumental(usable: list[str], lyrics: str | None) -> None:
+    """YuE2 sang over beds asked for with no words (owner, 2026-12-20): an instrumental never
+    defaults to it, and naming it for one is refused before any render."""
+    render = _Render(usable=usable)
+    args = {"prompt": "ambient, calm pads"} | ({"lyrics": lyrics} if lyrics else {})
+    await _tool(render)(args, _ctx())
+    named = await _tool(render)({**args, "model": "yue2"}, _ctx())
+    assert [c["model"] for c in render.calls] == (
+        ["ace-step-1.5-turbo"] if len(usable) > 1 else [None]
+    )
+    assert "only for songs with lyrics" in named

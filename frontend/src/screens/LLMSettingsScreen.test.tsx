@@ -1732,6 +1732,78 @@ describe("LLMSettingsScreen", () => {
     expect(await screen.findByRole("button", { name: "Download" })).toBeInTheDocument();
   });
 
+  it("switches a music model off and on from its row, and puts it back when the save fails", async () => {
+    const s = initialSettings();
+    s.local_hosting_enabled = true;
+    s.host_memory = { total_gb: 128, used_gb: 0 };
+    let off = false;
+    let fail = false;
+    const sent: unknown[] = [];
+    const ace = () => ({
+      id: "ace-step-1.5-turbo",
+      label: "ACE-Step 1.5 · music",
+      kind: "music",
+      enabled: true,
+      recommended: true,
+      size_gb: 9.3,
+      disk_gb: 9.3,
+      vram_gb: 6,
+      note: "",
+      off,
+      switchable: true,
+    });
+    const klein = {
+      id: "flux2-klein-4b",
+      label: "FLUX.2 [klein] 4B · generate",
+      kind: "generate",
+      enabled: true,
+      recommended: true,
+      size_gb: 16,
+      disk_gb: 16.2,
+      vram_gb: 17,
+      note: "",
+      switchable: false,
+    };
+    const resp = (o: unknown, status = 200) =>
+      new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input, init) => {
+        const path = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (path === "/api/ops/llm-usage") return resp(USAGE);
+        if (path === "/api/settings/llm") return resp(s);
+        if (path === "/api/settings/image" && method === "GET")
+          return resp({ enabled: true, reachable: true, models: [klein, ace()], memory: null });
+        if (path === "/api/settings/image/keep-warm") return resp({ seconds: 300 });
+        if (path === "/api/settings/image/provision/status")
+          return resp({ state: "none", exit_code: null, log_tail: "", target: "" });
+        if (path === "/api/settings/image/models/ace-step-1.5-turbo/switch" && method === "PUT") {
+          const body = JSON.parse(String(init?.body)) as { on: boolean };
+          sent.push(body);
+          if (fail) return resp({ detail: "boom" }, 500);
+          off = !body.on;
+          return resp({ id: "ace-step-1.5-turbo", off });
+        }
+        throw new Error(`Unexpected fetch: ${path}`);
+      }),
+    );
+    render(<LLMSettingsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Image models/i }));
+    const toggle = await screen.findByRole("switch", { name: "Use ACE-Step 1.5" });
+    // Only the music models have a switch.
+    expect(screen.queryByRole("switch", { name: /FLUX/ })).toBeNull();
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(sent).toEqual([{ on: false }]));
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "false"));
+    expect(await screen.findByText(/switched off/)).toBeInTheDocument();
+    fail = true;
+    fireEvent.click(toggle);
+    expect(await screen.findByText("Couldn't save that; try again.")).toBeInTheDocument();
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+  });
+
   it("keeps an opt-in model's row apart from another run, and offers Remove for a partial one", async () => {
     // A whole-set download is running: YuE2's row stays its own (not busy, not disabled).
     // Half its files are on disk from a cut-off run, so Remove is what frees them.

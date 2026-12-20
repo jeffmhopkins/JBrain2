@@ -1423,6 +1423,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # render drops their page-cache copy so it never counts against the budget.
                 models_dir=settings.comfyui_models_dir,
                 keep_warm_loader=lambda: settings_store.image_keep_warm_s(SYSTEM_CTX),
+                models_off_loader=lambda: settings_store.gen_models_off(SYSTEM_CTX),
                 music_repo=app.state.generated_music_repo,
                 # On Gufo, memory its pool was promised but has not touched yet reads as free.
                 ledger_room=gufo_ledger_room(
