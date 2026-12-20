@@ -266,7 +266,7 @@ export interface VitalsHistorySample {
   /** The box-wide prefill speed that second; null while nothing reads a prompt, and absent
    *  on the host history's downsampled points. */
   prefill?: number | null;
-  /** Each writing model's decode speed that second, the mean over its streams; null while
+  /** Each writing model's decode speed that second, its streams summed; null while
    *  nothing writes, absent on downsampled points and from an older box. */
   decode?: Record<string, number> | null;
   /** The whole box's decode speed that second, every writing slot summed; null while nothing
@@ -2700,6 +2700,11 @@ export interface ImageModelInfo {
   probe_only?: boolean;
   /** YuE2 only: one stretch of a song can be re-rendered and cut in (its beat is checked). */
   redo_part?: boolean;
+  /** Switched off by the owner in Settings: no render uses it, installed or not. Absent from an
+   * older api, which has no switch. */
+  off?: boolean;
+  /** Whether Settings offers its on/off switch (the music models). */
+  switchable?: boolean;
 }
 
 /** The ComfyUI image service's state — its catalog models, reachability, and the
@@ -7933,6 +7938,15 @@ export const api = {
   async downloadImageModel(id: string): Promise<void> {
     await request(`/api/settings/image/models/${encodeURIComponent(id)}/download`, {
       method: "POST",
+    });
+  },
+
+  /** Switch one music model on or off. Off keeps its weights; every render refuses it. */
+  async switchImageModel(id: string, on: boolean): Promise<void> {
+    await request(`/api/settings/image/models/${encodeURIComponent(id)}/switch`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ on }),
     });
   },
 

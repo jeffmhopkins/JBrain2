@@ -3256,6 +3256,51 @@ function optInAction(m: ImageModelInfo, own: ImageProvisionStatus | null): Provi
       };
 }
 
+// A music model's on/off switch (owner, 2026-12-20). Off keeps the weights; the Music screen and
+// jerv pass the model over and every render refuses it. Shown as switched at once; the drawer's
+// reload only moves it when the stored value itself changes, so a saved flip never snaps back
+// while that reload is on its way. A failed save puts it back.
+function ModelSwitch({ model, onDone }: { model: ImageModelInfo; onDone: () => void }) {
+  const [on, setOn] = useState(!model.off);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setOn(!model.off);
+  }, [model.off]);
+  const name = model.label.split(" · ")[0];
+  async function flip(): Promise<void> {
+    const next = !on;
+    setOn(next);
+    setSaving(true);
+    setError("");
+    try {
+      await api.switchImageModel(model.id, next);
+      onDone();
+    } catch {
+      setOn(!next);
+      setError("Couldn't save that; try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <span className="llm-img-switch">
+      {error && <span className="llm-img-download-note bad">{error}</span>}
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label={`Use ${name}`}
+        className={`settings-switch${on ? " on" : ""}`}
+        disabled={saving}
+        onClick={() => void flip()}
+      >
+        <span className="knob" />
+      </button>
+    </span>
+  );
+}
+
 function imageRow(m: ImageModelInfo, hosting: boolean, onRefresh: () => void) {
   const footprint = m.disk_gb ?? m.size_gb;
   const sizeText = `${m.disk_gb == null ? "~" : ""}${footprint} GB`;
@@ -3272,7 +3317,9 @@ function imageRow(m: ImageModelInfo, hosting: boolean, onRefresh: () => void) {
       <div className="llm-img-meta">
         {sizeText} · {m.disk_gb != null ? "provisioned" : "not provisioned"}
         {m.disk_gb != null ? ` · ~${m.vram_gb} GB resident` : ""}
+        {m.switchable && m.off ? " · switched off" : ""}
       </div>
+      {m.switchable && <ModelSwitch model={m} onDone={onRefresh} />}
       {hosting && !m.recommended && (
         <ImageDownloadRow
           onDone={onRefresh}

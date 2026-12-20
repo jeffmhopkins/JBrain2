@@ -15,15 +15,19 @@ from jbrain.image_gen.render import ImageRenderService
 
 
 class _Render:
-    def __init__(self, installed: set[str]) -> None:
+    def __init__(self, installed: set[str], off: frozenset[str] = frozenset()) -> None:
         self._installed = installed
+        self.off = off
 
     def installed(self, model_id: str) -> bool:
         return model_id in self._installed
 
+    async def models_off(self) -> frozenset[str]:
+        return self.off
 
-def _report(installed: set[str]) -> str:
-    return report(cast(ImageRenderService, _Render(installed)))
+
+def _report(installed: set[str], off: frozenset[str] = frozenset()) -> str:
+    return report(cast(ImageRenderService, _Render(installed)), off)
 
 
 def test_every_catalog_model_has_prompting_notes() -> None:
@@ -54,7 +58,8 @@ def test_a_probe_only_model_is_never_named_to_jerv(monkeypatch: pytest.MonkeyPat
 
 def test_yue2_is_named_to_jerv_once_offered() -> None:
     text = _report({m.id for m in catalog.CATALOG})
-    assert "(id yue2-3b; installed)" in text and "model=yue2." in text
+    assert "(id yue2-3b; installed)" in text
+    assert "model=yue2 (the default for songs with lyrics)." in text
 
 
 def test_report_names_each_model_with_its_rendered_settings() -> None:
@@ -67,7 +72,7 @@ def test_report_names_each_model_with_its_rendered_settings() -> None:
     music = "8 steps, CFG 1, euler sampler, simple scheduler, planner CFG 2, temperature 0.85"
     assert music in text
     assert "model=xl." in text
-    assert "model=standard (the default)." in text
+    assert "model=standard (the default for instrumentals)." in text
     assert "FLUX.2 klein prompt guide" in text
     assert "NOT installed" not in text
 
@@ -87,6 +92,32 @@ async def test_handler_returns_the_report() -> None:
     out: Any = await handler({}, cast(ToolContext, None))
     assert out == report(render)
     assert out.result_brief == "FLUX.2 klein, ACE-Step 1.5, YuE2"
+
+
+def test_report_says_which_models_the_owner_switched_off() -> None:
+    every = {m.id for m in catalog.CATALOG}
+    text = _report(every, frozenset({"yue2-3b"}))
+    line = next(x for x in text.splitlines() if "(id yue2-3b;" in x)
+    assert "SWITCHED OFF by the owner in Settings" in line
+    other = next(x for x in text.splitlines() if "(id ace-step-1.5-turbo;" in x)
+    assert "SWITCHED OFF" not in other
+
+
+def test_xl_is_named_the_instrumental_default_while_standard_is_off() -> None:
+    text = _report({m.id for m in catalog.CATALOG}, frozenset({"ace-step-1.5-turbo"}))
+    assert "model=xl (the default for instrumentals while standard is off)." in text
+    assert "model=standard." in text
+
+
+async def test_handler_reads_the_switches_on_every_call() -> None:
+    """A switch flipped in Settings shows on jerv's very next call, with no restart."""
+    fake = _Render({m.id for m in catalog.CATALOG})
+    handler = build_generation_model_handlers(cast(ImageRenderService, fake))["generation_models"]
+    before: Any = await handler({}, cast(ToolContext, None))
+    fake.off = frozenset({"ace-step-1.5-xl-turbo"})
+    after: Any = await handler({}, cast(ToolContext, None))
+    assert "SWITCHED OFF" not in str(before)
+    assert "(id ace-step-1.5-xl-turbo; installed; SWITCHED OFF" in str(after)
 
 
 def test_music_arguments_match_the_tool() -> None:
