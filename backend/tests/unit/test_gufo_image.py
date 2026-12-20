@@ -105,7 +105,7 @@ def test_list_arguments_stream_and_the_image_tests_the_parser_corpus() -> None:
     in the generation parser's corpus, which the image's test step must run."""
     text = (_PATCHES / "0009-stream-list-arguments.patch").read_text()
     assert "+pub fn partial_json(" in text
-    assert "if container_only(root, property) =>" in text
+    assert "if container_only(root, property)? =>" in text
     tests = (_DEPLOY / "gufo" / "tests.nix").read_text()
     assert '"generation_parse_test"' in tests and "|generation_parse_.*_test)$" in tests
 

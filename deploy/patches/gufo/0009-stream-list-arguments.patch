@@ -20,14 +20,14 @@ rewrites, say) stops the prefix there and leaves the rest to the final
 parse. The corpus's assembled arguments are unchanged; only where its
 stream deltas split moves.
 ---
- .../generation_parse/src/args/json_out.rs     | 134 ++++++++++++++
- .../text/generation_parse/src/args/schema.rs  |   9 +
- .../text/generation_parse/src/markup/qwen.rs  |  26 +--
- .../text/generation_parse/src/tests.rs        | 165 +++++++++++++++++-
+ .../generation_parse/src/args/json_out.rs     | 134 +++++++++++++
+ .../text/generation_parse/src/args/schema.rs  |  12 ++
+ .../text/generation_parse/src/markup/qwen.rs  |  26 ++-
+ .../text/generation_parse/src/tests.rs        | 182 +++++++++++++++++-
  .../generation_parse/expected/mutations.json  |   6 +-
  .../expected/trace-flash-next-q4.json         |   2 +-
  .../expected/trace-qwen27-q4.json             |   4 +-
- 7 files changed, 328 insertions(+), 18 deletions(-)
+ 7 files changed, 348 insertions(+), 18 deletions(-)
 
 diff --git a/src/serving/text/generation_parse/src/args/json_out.rs b/src/serving/text/generation_parse/src/args/json_out.rs
 index 92f6e59..5d92e5e 100644
@@ -172,27 +172,30 @@ index 92f6e59..5d92e5e 100644
 +    char::from_u32(0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00)).map(|c| (c, 10))
 +}
 diff --git a/src/serving/text/generation_parse/src/args/schema.rs b/src/serving/text/generation_parse/src/args/schema.rs
-index 947e326..6783178 100644
+index 947e326..e28e357 100644
 --- a/src/serving/text/generation_parse/src/args/schema.rs
 +++ b/src/serving/text/generation_parse/src/args/schema.rs
-@@ -200,6 +200,15 @@ fn accepts_at(
+@@ -200,6 +200,18 @@ fn accepts_at(
  /// not string-only.
  const STRING_ONLY_DEPTH: usize = 32;
  
 +/// Whether `schema` admits only arrays or only objects, so that no value
-+/// written for it is ever read as text.
-+pub fn container_only(root: &Value, schema: &Value) -> bool {
-+    matches!(
++/// written for it is ever read as text. `accepts` judges a value by its kind
++/// alone, and checks `const` and `enum` before `type`, so it is asked as
++/// `interpret` asks it: `{"type":"array","enum":["a"]}` keeps text.
++pub fn container_only(root: &Value, schema: &Value) -> Result<bool, Error> {
++    let container = matches!(
 +        resolve(root, schema).and_then(|schema| schema.get("type")),
 +        Some(Value::String(kind)) if kind == "array" || kind == "object"
-+    )
++    );
++    Ok(container && !accepts(root, schema, &Value::String(String::new()))?)
 +}
 +
  /// `schema` admits only strings.
  pub fn string_only(root: &Value, schema: &Value) -> Result<bool, Error> {
      string_only_at(root, schema, 0, &mut Memo::new())
 diff --git a/src/serving/text/generation_parse/src/markup/qwen.rs b/src/serving/text/generation_parse/src/markup/qwen.rs
-index 1310ce4..d46843a 100644
+index 1310ce4..6b2f19b 100644
 --- a/src/serving/text/generation_parse/src/markup/qwen.rs
 +++ b/src/serving/text/generation_parse/src/markup/qwen.rs
 @@ -1,8 +1,8 @@
@@ -226,7 +229,7 @@ index 1310ce4..d46843a 100644
 +                        // JSON being written is already its value: a long
 +                        // `edits` or `ops` list streams instead of arriving
 +                        // whole when its parameter closes.
-+                        (Some(property), Some(root)) if container_only(root, property) => {
++                        (Some(property), Some(root)) if container_only(root, property)? => {
 +                            partial_json(&mut call, &name, &utf8(&unfinished.value)?)?
 +                        }
 +                        _ => {}
@@ -237,7 +240,7 @@ index 1310ce4..d46843a 100644
              }
          } else if syntax.complete
 diff --git a/src/serving/text/generation_parse/src/tests.rs b/src/serving/text/generation_parse/src/tests.rs
-index 6dfd1f9..b21102e 100644
+index 6dfd1f9..ca0c2f6 100644
 --- a/src/serving/text/generation_parse/src/tests.rs
 +++ b/src/serving/text/generation_parse/src/tests.rs
 @@ -2,8 +2,8 @@
@@ -251,7 +254,7 @@ index 6dfd1f9..b21102e 100644
  };
  use crate::events::Event;
  use crate::stream::Stream;
-@@ -948,3 +948,164 @@ fn dialect_strings_outside_their_schema_take_its_json_type() {
+@@ -948,3 +948,181 @@ fn dialect_strings_outside_their_schema_take_its_json_type() {
          assert_eq!(streamed, whole);
      }
  }
@@ -414,6 +417,23 @@ index 6dfd1f9..b21102e 100644
 +    for at in 1..text.len() {
 +        let pieces = [&text.as_bytes()[..at], &text.as_bytes()[at..]];
 +        assert_eq!(run_with(&mut Native, &config, &pieces, false), whole, "split {at}");
++    }
++}
++
++#[test]
++fn a_list_schema_that_also_admits_text_streams_nothing_early() {
++    // `const` and `enum` decide before `type`, so this value is read as text; streaming it as
++    // a list would publish arguments the final parse then contradicts.
++    for property in [r#"{"type":"array","enum":["a"]}"#, r#"{"type":"object","const":"x"}"#] {
++        let mut config = canvas_config();
++        let schema = format!(
++            r#"{{"type":"object","properties":{{"p":{property},"q":{{"type":"string"}}}}}}"#
++        );
++        config.tools = vec![Tool::new("t".to_owned(), schema.as_bytes()).unwrap()];
++        let text = "<tool_call>\n<function=t>\n<parameter=p>\n[\"a\"]\n</parameter>\n<parameter=q>\nhi\n</parameter>\n</function>\n</tool_call>";
++        let (seen, error) = published(&config, text);
++        assert_eq!(error, None, "{property}");
++        assert_eq!(seen.last().map(String::as_str), Some(r#"{"p":"[\"a\"]","q":"hi"}"#));
 +    }
 +}
 diff --git a/tests/fixtures/generation_parse/expected/mutations.json b/tests/fixtures/generation_parse/expected/mutations.json
