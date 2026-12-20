@@ -17,8 +17,9 @@ paste a note body, a lab result, a location fix or an email. It has no way to fe
 itself, so the only way owner data reaches it is if a caller puts it there — which is why the
 handler (`jbrain.agent.pythontools`) passes the model's snippet and, when the model asks, the
 chat's pad: files the model itself wrote, the same text it could have typed into the snippet;
-and, by music_id, tracks the box itself rendered (`audio/`), decoded to WAV for the stdlib's
-`wave`: jerv's own output, not a note, a lab value or a message.
+by music_id, tracks the box itself rendered (`audio/`), decoded to WAV; and by artifact key, the
+chat's own pictures, tracks, videos and uploads (`artifacts/`), read under the chat's scope, so
+nothing reaches it that the chat does not already hold.
 """
 
 from __future__ import annotations
@@ -56,7 +57,7 @@ MAX_TIMEOUT_SECONDS = 60.0
 SANDBOX_SEALS: tuple[str, ...] = (
     "no network",
     "scratch only",
-    "stdlib only",
+    "pinned libraries",
     "no root",
 )
 
@@ -110,11 +111,13 @@ class PySandboxClient:
         files: dict[str, str] | None = None,
         versions: dict[str, str] | None = None,
         audio: dict[str, bytes] | None = None,
+        artifacts: dict[str, bytes] | None = None,
     ) -> Ran:
         """Execute `code` in the sandbox and return what it produced. `files` (the chat's pad)
         start in its working folder, and the ones it made or changed come back; `versions` (earlier
         versions of them, keyed `name@n`) sit read-only under `versions/`, and `audio` (WAVs by
-        file name) under `audio/`."""
+        file name) under `audio/`, and `artifacts` (the chat's files as stored) under
+        `artifacts/`."""
         if not self._base_url:
             raise PySandboxError("the Python sandbox is not configured on this instance")
         if not code.strip():
@@ -131,8 +134,9 @@ class PySandboxClient:
             payload["files"] = files
         if versions:
             payload["versions"] = versions
-        if audio:
-            payload["audio"] = {k: base64.b64encode(v).decode("ascii") for k, v in audio.items()}
+        for field, named in (("audio", audio), ("artifacts", artifacts)):
+            if named:
+                payload[field] = {k: base64.b64encode(v).decode("ascii") for k, v in named.items()}
         try:
             async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client:
                 response = await client.post(f"{self._base_url}/run", json=payload)

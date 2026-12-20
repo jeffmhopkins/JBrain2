@@ -13,11 +13,13 @@ image.
 
 **What the api may send, and what it may never send.** Code, a timeout and, when the model
 asks, the chat's pad files: text the model itself wrote into the pad, which reaches the
-scratch directory as files and leaves with it; and tracks it names (`audio/`), WAVs the api
-decoded from the music the box itself rendered. Never owner content a handler fetched: a note
-body, a lab result, a location fix or an email is not something to paste into a sandbox,
-and the tool's handler is written so it cannot. The model composes a snippet (and its pad)
-from what it already has in context; the sandbox has no way to fetch anything else.
+scratch directory as files and leaves with it; tracks it names (`audio/`), WAVs the api
+decoded from music the box rendered; and artifacts of the chat it names (`artifacts/`): the
+pictures, tracks and videos the box made and the files uploaded into that chat, read under
+the chat's own scope, so a domain the chat cannot see stays out. Never owner content from
+beyond what the chat already holds: a note body, a lab result, a location fix or an email the
+chat never had is not something to paste into a sandbox, and the handler is written so it
+cannot. The sandbox has no way to fetch anything itself.
 
 **One process per call, and it is killed, not asked to stop.** Each request gets a fresh
 scratch directory under the tmpfs, a child started in its own session with rlimits applied
@@ -62,7 +64,22 @@ MAX_TIMEOUT_SECONDS = float(os.environ.get("PYSANDBOX_MAX_TIMEOUT_SECONDS", "60"
 # Address space per child. Deliberately well under the container's own `mem_limit`: hitting
 # this raises MemoryError inside the child, which the model sees as an error it can fix,
 # whereas hitting the container limit is an OOM kill that reads as an unexplained crash.
-MEMORY_LIMIT_MB = int(os.environ.get("PYSANDBOX_MEMORY_LIMIT_MB", "512"))
+MEMORY_LIMIT_MB = int(os.environ.get("PYSANDBOX_MEMORY_LIMIT_MB", "1024"))
+# numpy's BLAS and OpenCV start a thread per core at import, and every thread counts against
+# RLIMIT_NPROC: one thread each keeps a snippet inside PROCESS_LIMIT on a many-core box.
+_ONE_THREAD = {
+    name: "1"
+    for name in (
+        "OMP_NUM_THREADS",
+        "OPENBLAS_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "NUMEXPR_NUM_THREADS",
+        "OPENCV_FOR_THREADS_NUM",
+        # OpenCV's FFmpeg decoder threads apart from its own pool: without it a video decode
+        # past the process limit opens nothing and reads as an empty video.
+        "OPENCV_FFMPEG_THREADS",
+    )
+}
 # CPU seconds — the backstop for the case the wall clock cannot cover, a child that has
 # somehow escaped the parent's supervision. Sized above the wall clock so the wall clock is
 # normally what fires and the error message is the specific one.
@@ -116,11 +133,16 @@ PAD_QUEUE_TIMEOUT_SECONDS = 30.0
 _pad_lock = asyncio.Lock()
 MAX_PAD_FILES = 24
 MAX_PAD_FILE_BYTES = 1_000_000
-# Tracks the api decoded for `run_python`'s `audio` (16-bit mono WAV), under `audio/`: a few
-# minutes each at 22 kHz. Bytes the api made from jerv's own renders, never fetched by the code.
-MAX_AUDIO_FILES = 4
-MAX_AUDIO_BYTES = 48_000_000
-AUDIO_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.wav")
+# Files the api put in for `run_python`, by folder: `audio/` the tracks it decoded to 16-bit
+# mono WAV, `artifacts/` the chat's artifacts as stored (pictures, tracks, videos, uploads).
+# Bytes the api read under the owner's own scope, never fetched by the code. One cap on the
+# lot, in files and bytes.
+MAX_INPUT_FILES = 16
+MAX_INPUT_BYTES = 64_000_000
+INPUT_NAMES = {
+    "audio": re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.wav"),
+    "artifacts": re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}(\.[A-Za-z0-9]{1,8})?"),
+}
 
 
 class RunRequest(BaseModel):
@@ -128,8 +150,9 @@ class RunRequest(BaseModel):
     timeout_seconds: float = Field(default=DEFAULT_TIMEOUT_SECONDS, gt=0)
     files: dict[str, str] | None = None
     versions: dict[str, str] | None = None
-    # name -> base64 WAV.
+    # name -> base64, by the folder they land in (INPUT_NAMES).
     audio: dict[str, str] | None = None
+    artifacts: dict[str, str] | None = None
 
 
 class RunResponse(BaseModel):
@@ -193,19 +216,20 @@ async def run(request: RunRequest) -> RunResponse:
         )
     if (refused := _refuse_files(request.files) or _refuse_versions(request.versions)) is not None:
         return RunResponse(error=refused)
-    if (refused := _refuse_audio(request.audio)) is not None:
+    sent = _inputs_of(request)
+    if (refused := _refuse_inputs(sent)) is not None:
         return RunResponse(error=refused)
     timeout = min(request.timeout_seconds, MAX_TIMEOUT_SECONDS)
-    alone = request.files is not None or bool(request.versions) or bool(request.audio)
+    alone = request.files is not None or bool(request.versions) or bool(sent)
     held = await _take_slots(MAX_CONCURRENT if alone else 1)
     if held == 0:
         return RunResponse(error="BusyError: the sandbox is busy — try again in a moment")
     try:
         # Decoded only once the slots are held: queued runs keep their base64, not a copy.
-        audio = _decoded_audio(request.audio)
-        if isinstance(audio, str):
-            return RunResponse(error=audio)
-        return await _execute(request.code, timeout, request.files, request.versions, audio)
+        inputs = _decoded_inputs(sent)
+        if isinstance(inputs, str):
+            return RunResponse(error=inputs)
+        return await _execute(request.code, timeout, request.files, request.versions, inputs)
     finally:
         for _ in range(held):
             _slots.release()
@@ -294,8 +318,8 @@ def sweep(proc: str = "/proc", kill=os.kill) -> int:  # type: ignore[no-untyped-
 
 
 def _clear_tmp() -> None:
-    """Everything in the temp folder, before a pad run makes its scratch: a folder an earlier
-    run left there is a place to stash what it read for a later run to print."""
+    """Everything in the temp folder, before a pad run makes its scratch and after it ends: a
+    folder a run left there is a place to stash what it read for a later run to print."""
     root = tempfile.gettempdir()
     for entry in os.listdir(root):
         path = os.path.join(root, entry)
@@ -312,41 +336,48 @@ def _refuse_files(files: dict[str, str] | None) -> str | None:
     if len(files) > MAX_PAD_FILES:
         return f"ValueError: at most {MAX_PAD_FILES} files"
     for name, text in files.items():
-        if not PAD_NAME.fullmatch(name) or name in ("versions", "audio"):
+        if not PAD_NAME.fullmatch(name) or name in ("versions", *INPUT_NAMES):
             return f"ValueError: {name!r} is not a plain file name"
         if len(text.encode("utf-8")) > MAX_PAD_FILE_BYTES:
             return f"ValueError: {name} is over {MAX_PAD_FILE_BYTES // 1_000_000} MB"
     return None
 
 
-def _refuse_audio(audio: dict[str, str] | None) -> str | None:
-    """Why the tracks are refused, checked on their names and base64 length alone."""
-    if not audio:
-        return None
-    if len(audio) > MAX_AUDIO_FILES:
-        return f"ValueError: at most {MAX_AUDIO_FILES} audio files"
-    for name in audio:
-        if not AUDIO_NAME.fullmatch(name):
-            return f"ValueError: {name!r} is not an audio file name"
-    if sum(len(v) for v in audio.values()) * 3 // 4 > MAX_AUDIO_BYTES:
-        return f"ValueError: the audio is over {MAX_AUDIO_BYTES // 1_000_000} MB in all"
+def _inputs_of(request: RunRequest) -> dict[str, dict[str, str]]:
+    return {
+        folder: names
+        for folder, names in (("audio", request.audio), ("artifacts", request.artifacts))
+        if names
+    }
+
+
+def _refuse_inputs(inputs: dict[str, dict[str, str]]) -> str | None:
+    """Why the input files are refused, checked on their names and base64 length alone."""
+    names = [(folder, name) for folder, files in inputs.items() for name in files]
+    if len(names) > MAX_INPUT_FILES:
+        return f"ValueError: at most {MAX_INPUT_FILES} input files"
+    for folder, name in names:
+        if not INPUT_NAMES[folder].fullmatch(name):
+            return f"ValueError: {name!r} is not a file name {folder}/ takes"
+    size = sum(len(v) for files in inputs.values() for v in files.values()) * 3 // 4
+    if size > MAX_INPUT_BYTES:
+        return f"ValueError: the input files are over {MAX_INPUT_BYTES // 1_000_000} MB in all"
     return None
 
 
-def _decoded_audio(audio: dict[str, str] | None) -> dict[str, bytes] | str:
-    """The tracks as bytes, or the one line saying why they are refused."""
-    if not audio:
-        return {}
-    if (refused := _refuse_audio(audio)) is not None:
+def _decoded_inputs(inputs: dict[str, dict[str, str]]) -> dict[str, dict[str, bytes]] | str:
+    """The input files as bytes by folder, or the one line saying why they are refused."""
+    if (refused := _refuse_inputs(inputs)) is not None:
         return refused
-    out: dict[str, bytes] = {}
-    for name, data in audio.items():
-        try:
-            out[name] = base64.b64decode(data, validate=True)
-        except ValueError:
-            return f"ValueError: {name} is not base64"
-    if sum(len(b) for b in out.values()) > MAX_AUDIO_BYTES:
-        return f"ValueError: the audio is over {MAX_AUDIO_BYTES // 1_000_000} MB in all"
+    out: dict[str, dict[str, bytes]] = {}
+    for folder, files in inputs.items():
+        for name, data in files.items():
+            try:
+                out.setdefault(folder, {})[name] = base64.b64decode(data, validate=True)
+            except ValueError:
+                return f"ValueError: {name} is not base64"
+    if sum(len(b) for files in out.values() for b in files.values()) > MAX_INPUT_BYTES:
+        return f"ValueError: the input files are over {MAX_INPUT_BYTES // 1_000_000} MB in all"
     return out
 
 
@@ -402,10 +433,10 @@ async def _execute(
     timeout: float,
     files: dict[str, str] | None = None,
     versions: dict[str, str] | None = None,
-    audio: dict[str, bytes] | None = None,
+    inputs: dict[str, dict[str, bytes]] | None = None,
 ) -> RunResponse:
     started = time.monotonic()
-    pad = files is not None or bool(versions) or bool(audio)
+    pad = files is not None or bool(versions) or bool(inputs)
     # Swept and cleared before the scratch exists: a stray still alive when it was made could
     # plant a link in it, named like a pad file, for the files to be written through.
     if pad and SWEEP:
@@ -416,7 +447,7 @@ async def _execute(
     # snippet cannot overwrite the envelope that reports on it.
     result_path = f"{scratch}.json"
     try:
-        _place(scratch, files, versions, audio)
+        _place(scratch, files, versions, inputs)
         process = await asyncio.create_subprocess_exec(
             # -I: isolated mode — no user site-packages, no PYTHON* environment, no cwd on
             # sys.path. The last of those matters most: without it a file the snippet wrote
@@ -430,7 +461,7 @@ async def _execute(
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
             cwd=scratch,
-            env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": scratch},
+            env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": scratch, **_ONE_THREAD},
             preexec_fn=_apply_limits,  # noqa: PLW1509 — the point is that it runs pre-exec
         )
         try:
@@ -454,13 +485,19 @@ async def _execute(
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
         Path(result_path).unlink(missing_ok=True)
+        if pad and SWEEP:
+            # After as well as before: a run handed a chat's uploads could copy them anywhere
+            # in /tmp (layer 3 never covered `io.open`), where the next plain run, which
+            # clears nothing, would find them.
+            sweep()
+            _clear_tmp()
 
 
 def _place(
     scratch: str,
     files: dict[str, str] | None,
     versions: dict[str, str] | None,
-    audio: dict[str, bytes] | None = None,
+    inputs: dict[str, dict[str, bytes]] | None = None,
 ) -> None:
     for name, text in (files or {}).items():
         Path(scratch, name).write_bytes(text.encode("utf-8"))
@@ -470,11 +507,11 @@ def _place(
         Path(scratch, "versions").mkdir(exist_ok=True)
         for name, text in versions.items():
             Path(scratch, "versions", name).write_bytes(text.encode("utf-8"))
-    if audio:
-        # A folder, so `_changed_files` (plain names only) never reads a track back.
-        Path(scratch, "audio").mkdir(exist_ok=True)
-        for name, data in audio.items():
-            Path(scratch, "audio", name).write_bytes(data)
+    for folder, named in (inputs or {}).items():
+        # A folder, so `_changed_files` (plain names only) never reads an input back.
+        Path(scratch, folder).mkdir(exist_ok=True)
+        for name, data in named.items():
+            Path(scratch, folder, name).write_bytes(data)
 
 
 def _read_result(result_path: str, returncode: int | None, started: float) -> RunResponse:

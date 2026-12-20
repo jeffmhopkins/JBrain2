@@ -1378,10 +1378,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v2: checks are asserts, and a failed check means the numbers are not reported.
         # v3: `pad` and `versions`, the chat's pad files in the working folder.
         # v4: `audio`, music tracks as WAVs under audio/ (owner, 2026-12-20).
+        # v5: `artifacts`, any of the chat's artifacts under artifacts/, and the analysis
+        # libraries (numpy, scipy, pandas, Pillow, soundfile, OpenCV) in the sandbox.
         "run_python.tool": (
             "run_python",
-            4,
-            "86134061d99b8ed20e20f0a1a9e2f9e670684e895bacd8edb446067c8afb63c4",
+            5,
+            "631fe5edf648ab29dfedb9ade40ffdab3b86f34422b7c259da6772be058dcd15",
         ),
         # The chat's pad (agent/padtools.py): text files kept, read by line, edited in
         # place and versioned, so long work is never retyped from memory.
