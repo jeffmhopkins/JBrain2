@@ -524,7 +524,9 @@ describe("ContextSheet", () => {
     };
     render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => gufo} />);
     fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
-    expect(await screen.findByText(/keeps its prompt prefixes in its own RAM cache/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/keeps its prompt prefixes in its own RAM cache/),
+    ).toBeInTheDocument();
     expect(screen.getByText(/41.0 GB left by the Pooled engine/)).toBeInTheDocument();
     expect(document.querySelector(".ctxs-total")).toBeNull();
     expect(screen.getByRole("list", { name: "Prompt prefixes" })).toBeInTheDocument();
