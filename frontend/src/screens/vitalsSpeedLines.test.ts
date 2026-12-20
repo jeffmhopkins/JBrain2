@@ -211,13 +211,23 @@ describe("buildSpeedLines", () => {
 });
 
 describe("speedDuring", () => {
-  it("finds the newest call reading and the newest writing in a column", () => {
+  it("finds the calls reading and writing in a column", () => {
     const points = [pt(0, 25_000, 400, 40), pt(15_000, 18_000, 500, 30)];
-    expect(speedDuring(points, 10_000, 20_000)?.decode_tps).toBe(30);
+    // Both ran at once there, so the tip adds them, as the line does.
+    expect(speedDuring(points, 10_000, 20_000)?.decode_tps).toBe(70);
     expect(speedDuring(points, 20_000, 30_000)?.decode_tps).toBe(40);
     expect(speedDuring(points, 40_000, 50_000)).toBeNull();
     // A call that ended on the column's left edge did not run in it.
     expect(speedDuring([pt(0, 10_000, 400, 40)], 10_000, 20_000)).toBeNull();
+  });
+
+  it("adds the calls running beside the newest, but not one that ran before it", () => {
+    const tip = speedDuring(
+      [pt(0, 2000, null, 90), pt(3000, 9000, null, 40), pt(4000, 9000, null, 45)],
+      0,
+      10_000,
+    );
+    expect(tip?.decode_tps).toBe(85);
   });
 
   it("reads each speed only over its own phase", () => {

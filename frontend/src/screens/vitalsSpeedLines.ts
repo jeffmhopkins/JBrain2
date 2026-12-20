@@ -191,23 +191,33 @@ function phase(
 }
 
 /** For the graph's scrub tip: the newest call reading in [t0, t1) and the newest writing
- *  in it, each by its own phase, as the lines draw them. */
+ *  in it, each by its own phase, as the lines draw them, with the calls running beside it
+ *  added in, so the tip says what the line says (owner, 2026-12-20). */
 export function speedDuring(
   points: SpeedPoint[],
   t0: number,
   t1: number,
 ): { prefill_tps: number | null; decode_tps: number | null } | null {
-  const newest = (kind: "prefill" | "decode"): number | null => {
-    for (let i = points.length - 1; i >= 0; i--) {
-      const p = points[i];
-      const v = p === undefined ? null : kind === "prefill" ? p.prefill_tps : p.decode_tps;
-      if (p === undefined || v === null) continue;
+  const total = (kind: "prefill" | "decode"): number | null => {
+    const spans: { at: number; end: number; v: number }[] = [];
+    for (const p of points) {
+      const v = kind === "prefill" ? p.prefill_tps : p.decode_tps;
+      if (v === null) continue;
       const [at, end] = phase(kind, p.at_ms, p.first_token_ms, p.end_ms);
-      if (at < t1 && end > t0) return v;
+      if (at < t1 && end > t0) spans.push({ at, end, v });
     }
-    return null;
+    const newest = spans.reduce<(typeof spans)[number] | null>(
+      (x, s) => (x === null || s.at >= x.at ? s : x),
+      null,
+    );
+    if (newest === null) return null;
+    // Only the calls running while the newest did: one that finished before it began ran
+    // after another, not beside it.
+    return spans
+      .filter((s) => s === newest || (s.at < newest.end && s.end > newest.at))
+      .reduce((x, s) => x + s.v, 0);
   };
-  const prefill = newest("prefill");
-  const decode = newest("decode");
+  const prefill = total("prefill");
+  const decode = total("decode");
   return prefill === null && decode === null ? null : { prefill_tps: prefill, decode_tps: decode };
 }
