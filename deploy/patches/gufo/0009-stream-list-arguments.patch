@@ -1,0 +1,484 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 17:19:00 +0000
+Subject: [PATCH] feat(parse): stream a Qwen list or object argument as it is
+ written
+
+A native Qwen call streamed a parameter only when its schema admits nothing
+but text. Any other value waited for its closer, so a call whose bulk sits in
+an array (an `ops` list carrying a page's markup, an `edits` list of
+replacements) published "{" and then nothing until the whole list was
+written, minutes later on a long page.
+
+A parameter whose schema admits only arrays or only objects can never be
+read as text, so the JSON being written is already its value. Its prefix
+now streams as the finished value will be spelled (`dump`, compact, numbers
+as parsed): whitespace dropped, strings decoded and re-escaped, and a
+number, literal or escape held until the byte after it ends it, so the
+deltas only grow. A byte it cannot place (a Python literal the final parse
+rewrites, say) stops the prefix there and leaves the rest to the final
+parse. The corpus's assembled arguments are unchanged; only where its
+stream deltas split moves.
+---
+ .../generation_parse/src/args/json_out.rs     | 134 ++++++++++++++
+ .../text/generation_parse/src/args/schema.rs  |   9 +
+ .../text/generation_parse/src/markup/qwen.rs  |  26 +--
+ .../text/generation_parse/src/tests.rs        | 165 +++++++++++++++++-
+ .../generation_parse/expected/mutations.json  |   6 +-
+ .../expected/trace-flash-next-q4.json         |   2 +-
+ .../expected/trace-qwen27-q4.json             |   4 +-
+ 7 files changed, 328 insertions(+), 18 deletions(-)
+
+diff --git a/src/serving/text/generation_parse/src/args/json_out.rs b/src/serving/text/generation_parse/src/args/json_out.rs
+index 92f6e59..5d92e5e 100644
+--- a/src/serving/text/generation_parse/src/args/json_out.rs
++++ b/src/serving/text/generation_parse/src/args/json_out.rs
+@@ -60,3 +60,137 @@ pub fn partial_string(call: &mut Call, name: &str, value: &str) -> Result<(), Er
+     call.partial_arguments = Some(out);
+     Ok(())
+ }
++
++/// The complete arguments followed by the still-open JSON `value` of `name`,
++/// an array or object being written, as far as its finished spelling is
++/// already known. `dump` will spell the whole value compactly, so the prefix
++/// drops whitespace, re-escapes strings, and holds back a number, a literal
++/// or an escape until it ends; the deltas then only grow. As in
++/// `partial_string`, a name already present adds nothing.
++pub fn partial_json(call: &mut Call, name: &str, value: &str) -> Result<(), Error> {
++    if call.arguments.iter().any(|argument| argument.name == name) {
++        return Ok(());
++    }
++    let mut out = prefix(call)?;
++    if !call.arguments.is_empty() {
++        out.push(',');
++    }
++    out.push_str(&dump(&Value::String(name.to_owned()), Numbers::Canonical)?);
++    out.push(':');
++    json_prefix(value, &mut out)?;
++    call.partial_arguments = Some(out);
++    Ok(())
++}
++
++/// Appends to `out` the part of `dump(parse(text + any ending))` that `text`
++/// already fixes. It stops at the first byte it cannot place: the grammar
++/// admits only valid JSON here, and a stop only delays the rest to the final
++/// parse.
++fn json_prefix(text: &str, out: &mut String) -> Result<(), Error> {
++    let bytes = text.as_bytes();
++    let mut at = 0;
++    while let Some(&byte) = bytes.get(at) {
++        match byte {
++            b' ' | b'\t' | b'\n' | b'\r' => at += 1,
++            b'[' | b']' | b'{' | b'}' | b',' | b':' => {
++                out.try_reserve(1)?;
++                out.push(char::from(byte));
++                at += 1;
++            }
++            b'"' => {
++                let (decoded, end) = open_string(&text[at + 1..]);
++                let mut quoted = dump(&Value::String(decoded), Numbers::Canonical)?;
++                let Some(end) = end else {
++                    quoted.pop();
++                    out.try_reserve(quoted.len())?;
++                    out.push_str(&quoted);
++                    return Ok(());
++                };
++                out.try_reserve(quoted.len())?;
++                out.push_str(&quoted);
++                at += 1 + end;
++            }
++            b'-' | b'0'..=b'9' | b't' | b'f' | b'n' => {
++                // AsParsed keeps a number's own spelling; a token is placed
++                // once the byte after it shows it ended.
++                let token = bytes[at..]
++                    .iter()
++                    .position(
++                        |b| !matches!(b, b'0'..=b'9' | b'a'..=b'z' | b'E' | b'+' | b'-' | b'.'),
++                    )
++                    .map(|len| &text[at..at + len]);
++                let Some(token) = token else {
++                    return Ok(());
++                };
++                out.try_reserve(token.len())?;
++                out.push_str(token);
++                at += token.len();
++            }
++            _ => return Ok(()),
++        }
++    }
++    Ok(())
++}
++
++/// The decoded text of a JSON string whose opening quote came before `text`,
++/// and the byte length through its closing quote when it closed. An escape
++/// still being written, or one the parser would refuse, ends the text there.
++fn open_string(text: &str) -> (String, Option<usize>) {
++    let mut decoded = String::new();
++    let mut chars = text.char_indices();
++    while let Some((at, c)) = chars.next() {
++        match c {
++            '"' => return (decoded, Some(at + 1)),
++            '\\' => {
++                let Some((_, escape)) = chars.next() else {
++                    return (decoded, None);
++                };
++                let named = match escape {
++                    '"' => '"',
++                    '\\' => '\\',
++                    '/' => '/',
++                    'b' => '\u{8}',
++                    'f' => '\u{c}',
++                    'n' => '\n',
++                    'r' => '\r',
++                    't' => '\t',
++                    'u' => {
++                        let Some((c, used)) = unicode_escape(&text[at + 2..]) else {
++                            return (decoded, None);
++                        };
++                        decoded.push(c);
++                        for _ in 0..used {
++                            chars.next();
++                        }
++                        continue;
++                    }
++                    _ => return (decoded, None),
++                };
++                decoded.push(named);
++            }
++            '\u{0}'..='\u{1f}' => return (decoded, None),
++            c => decoded.push(c),
++        }
++    }
++    (decoded, None)
++}
++
++/// The character of a `\u` escape whose hex digits begin `text`, and how
++/// many bytes of `text` it used: a surrogate pair as one character. `None`
++/// while it is unfinished or when it names no character.
++fn unicode_escape(text: &str) -> Option<(char, usize)> {
++    let hex = |at: usize| {
++        text.get(at..at + 4)
++            .filter(|digits| digits.bytes().all(|b| b.is_ascii_hexdigit()))
++            .and_then(|digits| u32::from_str_radix(digits, 16).ok())
++    };
++    let first = hex(0)?;
++    if !(0xd800..0xdc00).contains(&first) {
++        return char::from_u32(first).map(|c| (c, 4));
++    }
++    if text.get(4..6) != Some("\\u") {
++        return None;
++    }
++    let second = hex(6).filter(|low| (0xdc00..0xe000).contains(low))?;
++    char::from_u32(0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00)).map(|c| (c, 10))
++}
+diff --git a/src/serving/text/generation_parse/src/args/schema.rs b/src/serving/text/generation_parse/src/args/schema.rs
+index 947e326..6783178 100644
+--- a/src/serving/text/generation_parse/src/args/schema.rs
++++ b/src/serving/text/generation_parse/src/args/schema.rs
+@@ -200,6 +200,15 @@ fn accepts_at(
+ /// not string-only.
+ const STRING_ONLY_DEPTH: usize = 32;
+ 
++/// Whether `schema` admits only arrays or only objects, so that no value
++/// written for it is ever read as text.
++pub fn container_only(root: &Value, schema: &Value) -> bool {
++    matches!(
++        resolve(root, schema).and_then(|schema| schema.get("type")),
++        Some(Value::String(kind)) if kind == "array" || kind == "object"
++    )
++}
++
+ /// `schema` admits only strings.
+ pub fn string_only(root: &Value, schema: &Value) -> Result<bool, Error> {
+     string_only_at(root, schema, 0, &mut Memo::new())
+diff --git a/src/serving/text/generation_parse/src/markup/qwen.rs b/src/serving/text/generation_parse/src/markup/qwen.rs
+index 1310ce4..d46843a 100644
+--- a/src/serving/text/generation_parse/src/markup/qwen.rs
++++ b/src/serving/text/generation_parse/src/markup/qwen.rs
+@@ -1,8 +1,8 @@
+ //! Qwen calls, interpreted against the advertised schemas.
+ 
+-use crate::args::json_out::{arguments_json, partial_string, prefix};
++use crate::args::json_out::{arguments_json, partial_json, partial_string, prefix};
+ use crate::args::python_literals;
+-use crate::args::schema::{accepts, resolve, string_only};
++use crate::args::schema::{accepts, container_only, resolve, string_only};
+ use crate::args::{Argument, Call};
+ use crate::config::{Error, Host, QwenParameter, Tool};
+ use crate::quote::QuoteTracker;
+@@ -182,15 +182,21 @@ pub fn parse_calls(
+             {
+                 let name = parameter_name(properties, &unfinished.name)?;
+                 let property = properties.and_then(|properties| properties.get(&name));
+-                if unfinished.framed
+-                    && !name.is_empty()
+-                    && match (property, schema) {
+-                        (None, _) => true,
+-                        (Some(property), Some(root)) => string_only(root, property)?,
+-                        (Some(_), None) => false,
++                if unfinished.framed && !name.is_empty() {
++                    match (property, schema) {
++                        (None, _) => partial_string(&mut call, &name, &utf8(&unfinished.value)?)?,
++                        (Some(property), Some(root)) if string_only(root, property)? => {
++                            partial_string(&mut call, &name, &utf8(&unfinished.value)?)?
++                        }
++                        // A list or object can never be read as text, so the
++                        // JSON being written is already its value: a long
++                        // `edits` or `ops` list streams instead of arriving
++                        // whole when its parameter closes.
++                        (Some(property), Some(root)) if container_only(root, property) => {
++                            partial_json(&mut call, &name, &utf8(&unfinished.value)?)?
++                        }
++                        _ => {}
+                     }
+-                {
+-                    partial_string(&mut call, &name, &utf8(&unfinished.value)?)?;
+                 }
+             }
+         } else if syntax.complete
+diff --git a/src/serving/text/generation_parse/src/tests.rs b/src/serving/text/generation_parse/src/tests.rs
+index 6dfd1f9..b21102e 100644
+--- a/src/serving/text/generation_parse/src/tests.rs
++++ b/src/serving/text/generation_parse/src/tests.rs
+@@ -2,8 +2,8 @@
+ //! scanners standing in for the C++ host.
+ 
+ use crate::config::{
+-    Config, DialectScan, Envelope, Error, Host, Initial, Markup, Mode, QwenCall, QwenScan,
+-    Reasoning, ScannedArgument, ScannedCall, Tool, ToolChoice, Unsatisfied,
++    Config, DialectScan, Envelope, Error, Host, Initial, Markup, Mode, QwenCall, QwenParameter,
++    QwenScan, Reasoning, ScannedArgument, ScannedCall, Tool, ToolChoice, Unsatisfied,
+ };
+ use crate::events::Event;
+ use crate::stream::Stream;
+@@ -948,3 +948,164 @@ fn dialect_strings_outside_their_schema_take_its_json_type() {
+         assert_eq!(streamed, whole);
+     }
+ }
++
++/// The native Qwen form, "<tool_call>\n<function=NAME>\n<parameter=K>\nV\n
++/// </parameter>\n...</function>\n</tool_call>", scanned as the C++ host does
++/// for canonical calls: an unclosed value is reported unfinished, without a
++/// closer that may be arriving.
++struct Native;
++
++impl Host for Native {
++    fn qwen_scan(&mut self, text: &[u8]) -> Result<QwenScan, Error> {
++        let head = b"<tool_call>\n<function=";
++        if !b"<tool_call>".iter().zip(text).all(|(a, b)| a == b) {
++            return Ok(QwenScan::default());
++        }
++        let mut scan = QwenScan { matched: true, progress: text.len(), ..QwenScan::default() };
++        if !text.starts_with(head) {
++            return Ok(scan);
++        }
++        let name_end = find(text, b">\n", head.len());
++        if name_end == NPOS {
++            return Ok(scan);
++        }
++        let mut call = QwenCall {
++            name: text[head.len()..name_end].to_vec(),
++            native: true,
++            canonical_header: true,
++            ..QwenCall::default()
++        };
++        let mut at = name_end + 2;
++        loop {
++            let rest = &text[at..];
++            let close = b"</function>\n</tool_call>";
++            if rest.starts_with(close) {
++                call.complete = true;
++                scan.end = at + close.len();
++                scan.progress = scan.end;
++                break;
++            }
++            let open = b"<parameter=";
++            if !rest.starts_with(open) {
++                break;
++            }
++            let key_end = find(text, b">\n", at + open.len());
++            if key_end == NPOS {
++                break;
++            }
++            let name = text[at + open.len()..key_end].to_vec();
++            let value_begin = key_end + 2;
++            let closer = b"\n</parameter>\n";
++            let value_end = find(text, closer, value_begin);
++            if value_end == NPOS {
++                let mut value = &text[value_begin..];
++                for size in (1..=closer.len().min(value.len())).rev() {
++                    if closer.starts_with(&value[value.len() - size..]) {
++                        value = &value[..value.len() - size];
++                        break;
++                    }
++                }
++                call.unfinished = Some(QwenParameter {
++                    name,
++                    value: value.to_vec(),
++                    framed: true,
++                    progress: text.len(),
++                });
++                break;
++            }
++            at = value_end + closer.len();
++            call.parameters.push(QwenParameter {
++                name,
++                value: text[value_begin..value_end].to_vec(),
++                framed: true,
++                progress: at,
++            });
++        }
++        scan.call = Some(call);
++        Ok(scan)
++    }
++
++    fn dialect_scan(
++        &mut self,
++        text: &[u8],
++        markers: &[&[u8]],
++        partial: bool,
++    ) -> Result<DialectScan, Error> {
++        Stub.dialect_scan(text, markers, partial)
++    }
++
++    fn grammar_accepts(&mut self, _tool: usize, _arguments: &[u8]) -> Result<bool, Error> {
++        Ok(true)
++    }
++}
++
++/// Every argument string the stream published for call 0, one byte fed at a
++/// time, in order.
++fn published(config: &Config, text: &str) -> (Vec<String>, Option<Error>) {
++    let mut stream = Stream::new(config.clone());
++    let mut seen = Vec::new();
++    let mut arguments = String::new();
++    let mut sink = |event: Event<'_>| {
++        if let Event::ToolDelta { arguments: delta, .. } = event {
++            arguments.push_str(std::str::from_utf8(delta).unwrap());
++            seen.push(arguments.clone());
++        }
++        true
++    };
++    for byte in text.as_bytes().chunks(1) {
++        if let Err(error) = stream.feed(byte, &mut Native, &mut sink) {
++            return (seen, Some(error));
++        }
++    }
++    let result = stream.finish(true, false, &mut Native, &mut sink);
++    (seen, result.err())
++}
++
++fn canvas_config() -> Config {
++    let mut config = config(Initial::Content, ToolChoice::Auto, false);
++    config.markup.native = true;
++    config.tools = vec![
++        Tool::new(
++            "canvas".to_owned(),
++            br#"{"type":"object","properties":{"show":{"type":"boolean"},"caption":{"type":"string"},"ops":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string"},"w":{"type":"number"},"html":{"type":"string"}},"required":["op"]}}}}"#,
++        )
++        .unwrap(),
++    ];
++    config
++}
++
++#[test]
++fn a_native_list_argument_streams_as_it_is_written() {
++    // A page's markup lives inside `ops`. It used to stream nothing past "{"
++    // until the whole list closed, minutes of output later.
++    let text = "<tool_call>\n<function=canvas>\n<parameter=show>\ntrue\n</parameter>\n<parameter=ops>\n[\n  {\"op\": \"html\", \"w\": 1.50, \"html\": \"<h2 style=\\\"m\\\">Plans</h2>\\n\\u00e9\\ud83d\\ude80\\/\"}, {\"op\":\"x\"}\n]\n</parameter>\n<parameter=caption>\nPlans\n</parameter>\n</function>\n</tool_call>";
++    let (seen, error) = published(&canvas_config(), text);
++    assert_eq!(error, None);
++    let whole = r#"{"show":true,"ops":[{"op":"html","w":1.50,"html":"<h2 style=\"m\">Plans</h2>\né🚀/"},{"op":"x"}],"caption":"Plans"}"#;
++    assert_eq!(seen.last().map(String::as_str), Some(whole));
++    // The markup arrives a piece at a time, before the list closes.
++    let html_at = |prefix: &str| seen.iter().any(|s| s.ends_with(prefix));
++    assert!(html_at(r#""html":"<h2"#), "{seen:#?}");
++    assert!(html_at(r#""html":"<h2 style=\"m\">Pl"#), "{seen:#?}");
++    // A number waits for the byte that ends it: 1.5 must not become 1.50.
++    assert!(!seen.iter().any(|s| s.ends_with(r#""w":1.5"#)), "{seen:#?}");
++    assert!(html_at(r#""w":1.50,"#), "{seen:#?}");
++}
++
++#[test]
++fn a_list_argument_streams_the_same_for_any_split() {
++    let config = canvas_config();
++    let text = "<tool_call>\n<function=canvas>\n<parameter=ops>\n[{\"op\": \"html\", \"html\": \"a\\\\b \\\"q\\\" \\u0001\"}, {\"op\": \"t\", \"w\": -2e3}]\n</parameter>\n</function>\n</tool_call>";
++    let whole = run_with(&mut Native, &config, &[text.as_bytes()], false);
++    assert_eq!(whole.1, None);
++    assert_eq!(
++        whole.0[2],
++        r#"tools [("canvas", "{\"ops\":[{\"op\":\"html\",\"html\":\"a\\\\b \\\"q\\\" \\u0001\"},{\"op\":\"t\",\"w\":-2e3}]}", true)]"#
++    );
++    let bytes: Vec<&[u8]> = text.as_bytes().chunks(1).collect();
++    assert_eq!(run_with(&mut Native, &config, &bytes, false), whole);
++    for at in 1..text.len() {
++        let pieces = [&text.as_bytes()[..at], &text.as_bytes()[at..]];
++        assert_eq!(run_with(&mut Native, &config, &pieces, false), whole, "split {at}");
++    }
++}
+diff --git a/tests/fixtures/generation_parse/expected/mutations.json b/tests/fixtures/generation_parse/expected/mutations.json
+index 0d501f4..025f679 100644
+--- a/tests/fixtures/generation_parse/expected/mutations.json
++++ b/tests/fixtures/generation_parse/expected/mutations.json
+@@ -15,7 +15,7 @@
+   "parse": [["final_reasoning",""],["final_content",""],["final_end","hide"]],
+   "split_dependence": {}},
+  {"name": "python literals",
+-  "stream": [["tool",0,"f","{","begin"],["tool",0,"","\"flag\":true"],["tool",0,"",",\"none\":null"],["tool",0,"",",\"list\":[true,null,\"False\"]"],["tool",0,"","}","complete"],["final_reasoning",""],["final_content",""],["final_call",0,"f","{\"flag\":true,\"none\":null,\"list\":[true,null,\"False\"]}"],["final_end","hide"]],
++  "stream": [["tool",0,"f","{","begin"],["tool",0,"","\"flag\":true"],["tool",0,"",",\"none\":null"],["tool",0,"",",\"list\":["],["tool",0,"","true,null,\"False\"]"],["tool",0,"","}","complete"],["final_reasoning",""],["final_content",""],["final_call",0,"f","{\"flag\":true,\"none\":null,\"list\":[true,null,\"False\"]}"],["final_end","hide"]],
+   "buffered": [["tool",0,"f","{\"flag\":true,\"none\":null,\"list\":[true,null,\"False\"]}","begin","complete"],["final_reasoning",""],["final_content",""],["final_call",0,"f","{\"flag\":true,\"none\":null,\"list\":[true,null,\"False\"]}"],["final_end","hide"]],
+   "parse": [["final_reasoning",""],["final_content",""],["final_call",0,"f","{\"flag\":true,\"none\":null,\"list\":[true,null,\"False\"]}"],["final_end","hide"]],
+   "split_dependence": {}},
+@@ -25,12 +25,12 @@
+   "parse": [["final_reasoning",""],["final_content",""],["final_call",0,"f","{\"s\":\"True\"}"],["final_end","hide"]],
+   "split_dependence": {}},
+  {"name": "recursive refs",
+-  "stream": [["tool",0,"f","{","begin"],["tool",0,"","\"tree\":{\"next\":{\"next\":{}}}"],["tool",0,"",",\"self\":{\"tree\":1}"],["tool",0,"",",\"loop\":7"],["tool",0,"",",\"bad\":\"x\""],["tool",0,"","}","complete"],["final_reasoning",""],["final_content",""],["final_call",0,"f","{\"tree\":{\"next\":{\"next\":{}}},\"self\":{\"tree\":1},\"loop\":7,\"bad\":\"x\"}"],["final_end","hide"]],
++  "stream": [["tool",0,"f","{","begin"],["tool",0,"","\"tree\":{\"n"],["tool",0,"","ext\":"],["tool",0,"","{\"ne"],["tool",0,"","xt\":"],["tool",0,"","{}}}"],["tool",0,"",",\"self\":{\"tree\":1}"],["tool",0,"",",\"loop\":7"],["tool",0,"",",\"bad\":\"x\""],["tool",0,"","}","complete"],["final_reasoning",""],["final_content",""],["final_call",0,"f","{\"tree\":{\"next\":{\"next\":{}}},\"self\":{\"tree\":1},\"loop\":7,\"bad\":\"x\"}"],["final_end","hide"]],
+   "buffered": [["tool",0,"f","{\"tree\":{\"next\":{\"next\":{}}},\"self\":{\"tree\":1},\"loop\":7,\"bad\":\"x\"}","begin","complete"],["final_reasoning",""],["final_content",""],["final_call",0,"f","{\"tree\":{\"next\":{\"next\":{}}},\"self\":{\"tree\":1},\"loop\":7,\"bad\":\"x\"}"],["final_end","hide"]],
+   "parse": [["final_reasoning",""],["final_content",""],["final_call",0,"f","{\"tree\":{\"next\":{\"next\":{}}},\"self\":{\"tree\":1},\"loop\":7,\"bad\":\"x\"}"],["final_end","hide"]],
+   "split_dependence": {}},
+  {"name": "recursive refs streamed partially",
+-  "stream": [["tool",0,"f","{","begin"],["tool",0,"","\"tree\":{\"next\":{}}"],["final_reasoning",""],["final_content",""],["final_end","hide"]],
++  "stream": [["tool",0,"f","{","begin"],["tool",0,"","\"tree\":{\"n"],["tool",0,"","ext\":"],["tool",0,"","{}}"],["final_reasoning",""],["final_content",""],["final_end","hide"]],
+   "buffered": [["final_reasoning",""],["final_content",""],["final_end","hide"]],
+   "parse": [["final_reasoning",""],["final_content",""],["final_end","hide"]],
+   "split_dependence": {}},
+diff --git a/tests/fixtures/generation_parse/expected/trace-flash-next-q4.json b/tests/fixtures/generation_parse/expected/trace-flash-next-q4.json
+index f58f541..f4fd0c7 100644
+--- a/tests/fixtures/generation_parse/expected/trace-flash-next-q4.json
++++ b/tests/fixtures/generation_parse/expected/trace-flash-next-q4.json
+@@ -95,7 +95,7 @@
+   "parse": [["final_reasoning","The user asks 4 + 5, wants only the digit, no tool use. The answer is 9.\n"],["final_content","9"],["final_end","show"]],
+   "split_dependence": {}},
+  {"name": "0233",
+-  "stream": [["reasoning","The"],["reasoning"," user"],["reasoning"," wants"],["reasoning"," me"],["reasoning"," to"],["reasoning"," call"],["reasoning"," the"],["reasoning"," `"],["reasoning","record"],["reasoning","`"],["reasoning"," function"],["reasoning"," exactly"],["reasoning"," once"],["reasoning"," with"],["reasoning"," the"],["reasoning"," exact"],["reasoning"," values"],["reasoning"," from"],["reasoning"," the"],["reasoning"," schema"],["reasoning"," constants"],["reasoning","."],["reasoning"," Let"],["reasoning"," me"],["reasoning"," carefully"],["reasoning"," copy"],["reasoning"," them"],["reasoning",":"],["reasoning","\n\n"],["reasoning","1"],["reasoning","."],["reasoning"," `"],["reasoning","text"],["reasoning","`"],["reasoning"," -"],["reasoning"," must"],["reasoning"," be"],["reasoning"," exactly"],["reasoning"," the"],["reasoning"," const"],["reasoning"," value"],["reasoning",":"],["reasoning","\n"],["reasoning","```"],["reasoning","\n"],["reasoning","First"],["reasoning"," line"],["reasoning",":"],["reasoning"," preserve"],["reasoning"," \""],["reasoning","quotes"],["reasoning","\","],["reasoning"," back"],["reasoning","slashes"],["reasoning"," \\\\"],["reasoning",","],["reasoning"," and"],["reasoning"," café"],["reasoning","."],["reasoning","\n"],["reasoning","Literal"],["reasoning"," "],["reasoning","<tool_call>,"],["reasoning"," "],["reasoning","</parameter"],["reasoning",">"],["reasoning"," is"],["reasoning"," data"],["reasoning",","],["reasoning"," "],["reasoning","\n\n\n"],["tool",0,"record","{","begin"],["tool",0,"","\"text\":\"First"],["tool",0,""," line"],["tool",0,"",":"],["tool",0,""," preserve"],["tool",0,""," \\\""],["tool",0,"","quotes"],["tool",0,"","\\\","],["tool",0,""," back"],["tool",0,"","slashes"],["tool",0,""," \\\\"],["tool",0,"",","],["tool",0,""," and"],["tool",0,""," café"],["tool",0,"","."],["tool",0,"","\\nLiteral"],["tool",0,""," <tool_call>"],["tool",0,"",","],["tool",0,""," </"],["tool",0,"","parameter"],["tool",0,"",">"],["tool",0,""," is"],["tool",0,""," data"],["tool",0,"",","],["tool",0,""," <"],["tool",0,"","|"],["tool",0,"","im"],["tool",0,"","_"],["tool",0,"","end"],["tool",0,"","|"],["tool",0,"",">,"],["tool",0,""," and"],["tool",0,""," </think>"],["tool",0,"","."],["tool",0,"","\\nalpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," STOP"],["tool",0,"","_HERE"],["tool",0,"","\\nThe"],["tool",0,""," final"],["tool",0,""," line"],["tool",0,"","."],["tool",0,"","\""],["tool",0,"",",\"count\":42"],["tool",0,"",",\"values\":[true,null,{\"key\":\"value\"}]"],["tool",0,"","}","complete"],["final_reasoning","The user wants me to call the `record` function exactly once with the exact values from the schema constants. Let me carefully copy them:\n\n1. `text` - must be exactly the const value:\n```\nFirst line: preserve \"quotes\", backslashes \\\\, and café.\nLiteral <tool_call>, </parameter> is data, \n\n\n"],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
++  "stream": [["reasoning","The"],["reasoning"," user"],["reasoning"," wants"],["reasoning"," me"],["reasoning"," to"],["reasoning"," call"],["reasoning"," the"],["reasoning"," `"],["reasoning","record"],["reasoning","`"],["reasoning"," function"],["reasoning"," exactly"],["reasoning"," once"],["reasoning"," with"],["reasoning"," the"],["reasoning"," exact"],["reasoning"," values"],["reasoning"," from"],["reasoning"," the"],["reasoning"," schema"],["reasoning"," constants"],["reasoning","."],["reasoning"," Let"],["reasoning"," me"],["reasoning"," carefully"],["reasoning"," copy"],["reasoning"," them"],["reasoning",":"],["reasoning","\n\n"],["reasoning","1"],["reasoning","."],["reasoning"," `"],["reasoning","text"],["reasoning","`"],["reasoning"," -"],["reasoning"," must"],["reasoning"," be"],["reasoning"," exactly"],["reasoning"," the"],["reasoning"," const"],["reasoning"," value"],["reasoning",":"],["reasoning","\n"],["reasoning","```"],["reasoning","\n"],["reasoning","First"],["reasoning"," line"],["reasoning",":"],["reasoning"," preserve"],["reasoning"," \""],["reasoning","quotes"],["reasoning","\","],["reasoning"," back"],["reasoning","slashes"],["reasoning"," \\\\"],["reasoning",","],["reasoning"," and"],["reasoning"," café"],["reasoning","."],["reasoning","\n"],["reasoning","Literal"],["reasoning"," "],["reasoning","<tool_call>,"],["reasoning"," "],["reasoning","</parameter"],["reasoning",">"],["reasoning"," is"],["reasoning"," data"],["reasoning",","],["reasoning"," "],["reasoning","\n\n\n"],["tool",0,"record","{","begin"],["tool",0,"","\"text\":\"First"],["tool",0,""," line"],["tool",0,"",":"],["tool",0,""," preserve"],["tool",0,""," \\\""],["tool",0,"","quotes"],["tool",0,"","\\\","],["tool",0,""," back"],["tool",0,"","slashes"],["tool",0,""," \\\\"],["tool",0,"",","],["tool",0,""," and"],["tool",0,""," café"],["tool",0,"","."],["tool",0,"","\\nLiteral"],["tool",0,""," <tool_call>"],["tool",0,"",","],["tool",0,""," </"],["tool",0,"","parameter"],["tool",0,"",">"],["tool",0,""," is"],["tool",0,""," data"],["tool",0,"",","],["tool",0,""," <"],["tool",0,"","|"],["tool",0,"","im"],["tool",0,"","_"],["tool",0,"","end"],["tool",0,"","|"],["tool",0,"",">,"],["tool",0,""," and"],["tool",0,""," </think>"],["tool",0,"","."],["tool",0,"","\\nalpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," STOP"],["tool",0,"","_HERE"],["tool",0,"","\\nThe"],["tool",0,""," final"],["tool",0,""," line"],["tool",0,"","."],["tool",0,"","\""],["tool",0,"",",\"count\":42"],["tool",0,"",",\"values\":["],["tool",0,"","true,"],["tool",0,"","null,"],["tool",0,"","{\""],["tool",0,"","key"],["tool",0,"","\":"],["tool",0,"","\""],["tool",0,"","value"],["tool",0,"","\"}"],["tool",0,"","]"],["tool",0,"","}","complete"],["final_reasoning","The user wants me to call the `record` function exactly once with the exact values from the schema constants. Let me carefully copy them:\n\n1. `text` - must be exactly the const value:\n```\nFirst line: preserve \"quotes\", backslashes \\\\, and café.\nLiteral <tool_call>, </parameter> is data, \n\n\n"],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
+   "buffered": [["reasoning","The"],["reasoning"," user"],["reasoning"," wants"],["reasoning"," me"],["reasoning"," to"],["reasoning"," call"],["reasoning"," the"],["reasoning"," `"],["reasoning","record"],["reasoning","`"],["reasoning"," function"],["reasoning"," exactly"],["reasoning"," once"],["reasoning"," with"],["reasoning"," the"],["reasoning"," exact"],["reasoning"," values"],["reasoning"," from"],["reasoning"," the"],["reasoning"," schema"],["reasoning"," constants"],["reasoning","."],["reasoning"," Let"],["reasoning"," me"],["reasoning"," carefully"],["reasoning"," copy"],["reasoning"," them"],["reasoning",":"],["reasoning","\n\n"],["reasoning","1"],["reasoning","."],["reasoning"," `"],["reasoning","text"],["reasoning","`"],["reasoning"," -"],["reasoning"," must"],["reasoning"," be"],["reasoning"," exactly"],["reasoning"," the"],["reasoning"," const"],["reasoning"," value"],["reasoning",":"],["reasoning","\n"],["reasoning","```"],["reasoning","\n"],["reasoning","First"],["reasoning"," line"],["reasoning",":"],["reasoning"," preserve"],["reasoning"," \""],["reasoning","quotes"],["reasoning","\","],["reasoning"," back"],["reasoning","slashes"],["reasoning"," \\\\"],["reasoning",","],["reasoning"," and"],["reasoning"," café"],["reasoning","."],["reasoning","\n"],["reasoning","Literal"],["reasoning"," "],["reasoning","<tool_call>,"],["reasoning"," "],["reasoning","</parameter"],["reasoning",">"],["reasoning"," is"],["reasoning"," data"],["reasoning",","],["reasoning"," "],["reasoning","\n\n\n"],["tool",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}","begin","complete"],["final_reasoning","The user wants me to call the `record` function exactly once with the exact values from the schema constants. Let me carefully copy them:\n\n1. `text` - must be exactly the const value:\n```\nFirst line: preserve \"quotes\", backslashes \\\\, and café.\nLiteral <tool_call>, </parameter> is data, \n\n\n"],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
+   "parse": [["final_reasoning","The user wants me to call the `record` function exactly once with the exact values from the schema constants. Let me carefully copy them:\n\n1. `text` - must be exactly the const value:\n```\nFirst line: preserve \"quotes\", backslashes \\\\, and café.\nLiteral <tool_call>, </parameter> is data, \n\n\n"],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
+   "split_dependence": {}},
+diff --git a/tests/fixtures/generation_parse/expected/trace-qwen27-q4.json b/tests/fixtures/generation_parse/expected/trace-qwen27-q4.json
+index 930c648..a778a00 100644
+--- a/tests/fixtures/generation_parse/expected/trace-qwen27-q4.json
++++ b/tests/fixtures/generation_parse/expected/trace-qwen27-q4.json
+@@ -20,7 +20,7 @@
+   "parse": [["final_reasoning",""],["final_content",""],["final_call",0,"record","{\"value\":\"blue\"}"],["final_end","hide"]],
+   "split_dependence": {}},
+  {"name": "0028",
+-  "stream": [["tool",0,"record","{","begin"],["tool",0,"","\"text\":\"First"],["tool",0,""," line"],["tool",0,"",":"],["tool",0,""," preserve"],["tool",0,""," \\\""],["tool",0,"","quotes"],["tool",0,"","\\\","],["tool",0,""," back"],["tool",0,"","slashes"],["tool",0,""," \\\\"],["tool",0,"",","],["tool",0,""," and"],["tool",0,""," café"],["tool",0,"","."],["tool",0,"","\\nLiteral"],["tool",0,""," <tool_call>"],["tool",0,"",","],["tool",0,""," </"],["tool",0,"","parameter"],["tool",0,"",">"],["tool",0,""," is"],["tool",0,""," data"],["tool",0,"",","],["tool",0,""," <"],["tool",0,"","|"],["tool",0,"","im"],["tool",0,"","_end"],["tool",0,"","|"],["tool",0,"",">,"],["tool",0,""," and"],["tool",0,""," </think>"],["tool",0,"","."],["tool",0,"","\\nalpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," STOP"],["tool",0,"","_HERE"],["tool",0,"","\\nThe"],["tool",0,""," final"],["tool",0,""," line"],["tool",0,"","."],["tool",0,"","\""],["tool",0,"",",\"count\":42"],["tool",0,"",",\"values\":[true,null,{\"key\":\"value\"}]"],["tool",0,"","}","complete"],["final_reasoning",""],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
++  "stream": [["tool",0,"record","{","begin"],["tool",0,"","\"text\":\"First"],["tool",0,""," line"],["tool",0,"",":"],["tool",0,""," preserve"],["tool",0,""," \\\""],["tool",0,"","quotes"],["tool",0,"","\\\","],["tool",0,""," back"],["tool",0,"","slashes"],["tool",0,""," \\\\"],["tool",0,"",","],["tool",0,""," and"],["tool",0,""," café"],["tool",0,"","."],["tool",0,"","\\nLiteral"],["tool",0,""," <tool_call>"],["tool",0,"",","],["tool",0,""," </"],["tool",0,"","parameter"],["tool",0,"",">"],["tool",0,""," is"],["tool",0,""," data"],["tool",0,"",","],["tool",0,""," <"],["tool",0,"","|"],["tool",0,"","im"],["tool",0,"","_end"],["tool",0,"","|"],["tool",0,"",">,"],["tool",0,""," and"],["tool",0,""," </think>"],["tool",0,"","."],["tool",0,"","\\nalpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," STOP"],["tool",0,"","_HERE"],["tool",0,"","\\nThe"],["tool",0,""," final"],["tool",0,""," line"],["tool",0,"","."],["tool",0,"","\""],["tool",0,"",",\"count\":42"],["tool",0,"",",\"values\":["],["tool",0,"","true,"],["tool",0,"","null,"],["tool",0,"","{\""],["tool",0,"","key"],["tool",0,"","\":"],["tool",0,"","\""],["tool",0,"","value"],["tool",0,"","\"}"],["tool",0,"","]"],["tool",0,"","}","complete"],["final_reasoning",""],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
+   "buffered": [["tool",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}","begin","complete"],["final_reasoning",""],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
+   "parse": [["final_reasoning",""],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
+   "split_dependence": {"failed as the whole response did":100}},
+@@ -55,7 +55,7 @@
+   "parse": [["final_reasoning","The user is asking me to reply with the single word \"Hello\" and not call any tools. This is straightforward.\n"],["final_content","Hello"],["final_end","show"]],
+   "split_dependence": {}},
+  {"name": "0038",
+-  "stream": [["reasoning","The"],["reasoning"," user"],["reasoning"," wants"],["reasoning"," me"],["reasoning"," to"],["reasoning"," call"],["reasoning"," the"],["reasoning"," `"],["reasoning","record"],["reasoning","`"],["reasoning"," function"],["reasoning"," exactly"],["reasoning"," once"],["reasoning",","],["reasoning"," copying"],["reasoning"," the"],["reasoning"," constant"],["reasoning"," values"],["reasoning"," from"],["reasoning"," its"],["reasoning"," schema"],["reasoning"," exactly"],["reasoning","."],["reasoning"," Let"],["reasoning"," me"],["reasoning"," extract"],["reasoning"," them"],["reasoning",":"],["reasoning","\n\n"],["reasoning","-"],["reasoning"," `"],["reasoning","text"],["reasoning","`:"],["reasoning"," \""],["reasoning","First"],["reasoning"," line"],["reasoning",":"],["reasoning"," preserve"],["reasoning"," \\\""],["reasoning","quotes"],["reasoning","\\\","],["reasoning"," back"],["reasoning","slashes"],["reasoning"," \\\\"],["reasoning",","],["reasoning"," and"],["reasoning"," café"],["reasoning",".\\"],["reasoning","n"],["reasoning","Literal"],["reasoning"," "],["reasoning","<tool_call>,"],["reasoning"," "],["reasoning","</parameter"],["reasoning",">"],["reasoning"," is"],["reasoning"," data"],["reasoning",","],["reasoning"," "],["tool",0,"record","{","begin"],["tool",0,"","\"text\":\"First"],["tool",0,""," line"],["tool",0,"",":"],["tool",0,""," preserve"],["tool",0,""," \\\""],["tool",0,"","quotes"],["tool",0,"","\\\","],["tool",0,""," back"],["tool",0,"","slashes"],["tool",0,""," \\\\"],["tool",0,"",","],["tool",0,""," and"],["tool",0,""," café"],["tool",0,"","."],["tool",0,"","\\nLiteral"],["tool",0,""," <tool_call>"],["tool",0,"",","],["tool",0,""," </"],["tool",0,"","parameter"],["tool",0,"",">"],["tool",0,""," is"],["tool",0,""," data"],["tool",0,"",","],["tool",0,""," <"],["tool",0,"","|"],["tool",0,"","im"],["tool",0,"","_end"],["tool",0,"","|"],["tool",0,"",">"],["tool",0,"",","],["tool",0,""," and"],["tool",0,""," </think>"],["tool",0,"","."],["tool",0,"","\\nalpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," STOP"],["tool",0,"","_HERE"],["tool",0,"","\\nThe"],["tool",0,""," final"],["tool",0,""," line"],["tool",0,"","."],["tool",0,"","\""],["tool",0,"",",\"count\":42"],["tool",0,"",",\"values\":[true,null,{\"key\":\"value\"}]"],["tool",0,"","}","complete"],["final_reasoning","The user wants me to call the `record` function exactly once, copying the constant values from its schema exactly. Let me extract them:\n\n- `text`: \"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, "],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
++  "stream": [["reasoning","The"],["reasoning"," user"],["reasoning"," wants"],["reasoning"," me"],["reasoning"," to"],["reasoning"," call"],["reasoning"," the"],["reasoning"," `"],["reasoning","record"],["reasoning","`"],["reasoning"," function"],["reasoning"," exactly"],["reasoning"," once"],["reasoning",","],["reasoning"," copying"],["reasoning"," the"],["reasoning"," constant"],["reasoning"," values"],["reasoning"," from"],["reasoning"," its"],["reasoning"," schema"],["reasoning"," exactly"],["reasoning","."],["reasoning"," Let"],["reasoning"," me"],["reasoning"," extract"],["reasoning"," them"],["reasoning",":"],["reasoning","\n\n"],["reasoning","-"],["reasoning"," `"],["reasoning","text"],["reasoning","`:"],["reasoning"," \""],["reasoning","First"],["reasoning"," line"],["reasoning",":"],["reasoning"," preserve"],["reasoning"," \\\""],["reasoning","quotes"],["reasoning","\\\","],["reasoning"," back"],["reasoning","slashes"],["reasoning"," \\\\"],["reasoning",","],["reasoning"," and"],["reasoning"," café"],["reasoning",".\\"],["reasoning","n"],["reasoning","Literal"],["reasoning"," "],["reasoning","<tool_call>,"],["reasoning"," "],["reasoning","</parameter"],["reasoning",">"],["reasoning"," is"],["reasoning"," data"],["reasoning",","],["reasoning"," "],["tool",0,"record","{","begin"],["tool",0,"","\"text\":\"First"],["tool",0,""," line"],["tool",0,"",":"],["tool",0,""," preserve"],["tool",0,""," \\\""],["tool",0,"","quotes"],["tool",0,"","\\\","],["tool",0,""," back"],["tool",0,"","slashes"],["tool",0,""," \\\\"],["tool",0,"",","],["tool",0,""," and"],["tool",0,""," café"],["tool",0,"","."],["tool",0,"","\\nLiteral"],["tool",0,""," <tool_call>"],["tool",0,"",","],["tool",0,""," </"],["tool",0,"","parameter"],["tool",0,"",">"],["tool",0,""," is"],["tool",0,""," data"],["tool",0,"",","],["tool",0,""," <"],["tool",0,"","|"],["tool",0,"","im"],["tool",0,"","_end"],["tool",0,"","|"],["tool",0,"",">"],["tool",0,"",","],["tool",0,""," and"],["tool",0,""," </think>"],["tool",0,"","."],["tool",0,"","\\nalpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," alpha"],["tool",0,""," beta"],["tool",0,""," gamma"],["tool",0,""," delta"],["tool",0,"",";"],["tool",0,""," STOP"],["tool",0,"","_HERE"],["tool",0,"","\\nThe"],["tool",0,""," final"],["tool",0,""," line"],["tool",0,"","."],["tool",0,"","\""],["tool",0,"",",\"count\":42"],["tool",0,"",",\"values\":["],["tool",0,"","true,"],["tool",0,"","null,"],["tool",0,"","{\""],["tool",0,"","key"],["tool",0,"","\":"],["tool",0,"","\""],["tool",0,"","value"],["tool",0,"","\"}"],["tool",0,"","]"],["tool",0,"","}","complete"],["final_reasoning","The user wants me to call the `record` function exactly once, copying the constant values from its schema exactly. Let me extract them:\n\n- `text`: \"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, "],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
+   "buffered": [["reasoning","The"],["reasoning"," user"],["reasoning"," wants"],["reasoning"," me"],["reasoning"," to"],["reasoning"," call"],["reasoning"," the"],["reasoning"," `"],["reasoning","record"],["reasoning","`"],["reasoning"," function"],["reasoning"," exactly"],["reasoning"," once"],["reasoning",","],["reasoning"," copying"],["reasoning"," the"],["reasoning"," constant"],["reasoning"," values"],["reasoning"," from"],["reasoning"," its"],["reasoning"," schema"],["reasoning"," exactly"],["reasoning","."],["reasoning"," Let"],["reasoning"," me"],["reasoning"," extract"],["reasoning"," them"],["reasoning",":"],["reasoning","\n\n"],["reasoning","-"],["reasoning"," `"],["reasoning","text"],["reasoning","`:"],["reasoning"," \""],["reasoning","First"],["reasoning"," line"],["reasoning",":"],["reasoning"," preserve"],["reasoning"," \\\""],["reasoning","quotes"],["reasoning","\\\","],["reasoning"," back"],["reasoning","slashes"],["reasoning"," \\\\"],["reasoning",","],["reasoning"," and"],["reasoning"," café"],["reasoning",".\\"],["reasoning","n"],["reasoning","Literal"],["reasoning"," "],["reasoning","<tool_call>,"],["reasoning"," "],["reasoning","</parameter"],["reasoning",">"],["reasoning"," is"],["reasoning"," data"],["reasoning",","],["reasoning"," "],["tool",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}","begin","complete"],["final_reasoning","The user wants me to call the `record` function exactly once, copying the constant values from its schema exactly. Let me extract them:\n\n- `text`: \"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, "],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
+   "parse": [["final_reasoning","The user wants me to call the `record` function exactly once, copying the constant values from its schema exactly. Let me extract them:\n\n- `text`: \"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, "],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
+   "split_dependence": {}},
+-- 
+2.43.0
+

@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-19 (patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007 makes the MTP ceiling and gates serve options, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4◻️ G5◻️ G6◻️ G7🟡
+> **Status:** In progress · **Last verified:** 2026-12-20 (patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007 makes the MTP ceiling and gates serve options, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4◻️ G5◻️ G6◻️ G7🟡
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -786,6 +786,24 @@ GTT is within 15% of its booking (else the overhead and cache figures move to th
     update, have Jerv watch a span of a video with visible motion on Gufo and on the Pooled
     engine and compare what each reports; `llm.video_refused` in the api log means the image
     did not take the patch.
+
+- **A long list argument used to stream nothing until it closed.** Stock Gufo streams a native
+  Qwen parameter only when its schema admits nothing but text
+  (`gufo:src/serving/text/generation_parse/src/markup/qwen.rs`, read at the pin on
+  2026-12-20). A `canvas` call keeps its page's markup in `ops`, an array, so the PWA's
+  "Writing canvas" block sat at "1 chars" (the `{`) for the whole page, a minute or more,
+  and then the call landed at once (owner 2026-12-20: "pauses when writing a tool at the
+  first character"); `check_video` and `pad_edit` `edits` and `plan` `tasks` waited the same
+  way. **Patch 0009** streams a parameter whose schema admits only arrays or only objects as
+  the finished value will be spelled: whitespace dropped, strings re-escaped, and a number,
+  literal or escape held until the byte after it, so the deltas only grow and add up to the
+  final arguments. A byte it cannot place (a Python `True` the final parse rewrites) stops the
+  prefix there. *Checked:* the parser's Rust tests (a canvas-shaped call fed a byte at a time
+  and split at every byte) and the C++ corpus with the real Qwen scanner and grammar pass on
+  the patched tree; the corpus's assembled arguments are unchanged and only where its deltas
+  split moves, and the corpus now runs in the image build (`deploy/gufo/tests.nix`). *Not
+  checked:* the llama.cpp engines, whose own Qwen parser this does not touch. **Box check
+  owed:** after an update, a canvas card on Gufo should count its characters up as it writes.
 
 ## 7. Not in this plan
 
