@@ -7,6 +7,7 @@
 
 import { type ReactNode, type TouchEvent, useEffect, useRef } from "react";
 import { useBackLayer } from "../backLayers";
+import { useOverlayRoot } from "./overlayRoot";
 
 const SWIPE_DOWN_PX = 96;
 
@@ -19,6 +20,7 @@ interface SheetProps {
 export function Sheet({ title, onClose, children }: SheetProps) {
   const panelRef = useRef<HTMLDialogElement>(null);
   const touchStartY = useRef<number | null>(null);
+  const inRoot = useOverlayRoot();
 
   // Back gesture pops this sheet before the screen under it (App reads the stack).
   useBackLayer(onClose);
@@ -68,7 +70,7 @@ export function Sheet({ title, onClose, children }: SheetProps) {
     }
   }
 
-  return (
+  return inRoot(
     // biome-ignore lint/a11y/useKeyWithClickEvents: scrim tap is a pointer enhancement; Escape is the keyboard path.
     <div
       className="sheet-scrim"
@@ -93,6 +95,6 @@ export function Sheet({ title, onClose, children }: SheetProps) {
         <h2 className="sheet-title">{title}</h2>
         {children}
       </dialog>
-    </div>
+    </div>,
   );
 }

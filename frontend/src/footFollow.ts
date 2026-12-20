@@ -416,7 +416,8 @@ export class FootFollower {
  *  `fine`), to the nearest device pixel so its text stays sharp; null takes the shift off.
  *  A shift of nothing is still written while the follow runs: a box that gained and lost its
  *  transform from frame to frame would be re-layered each time. While shifted the box is what
- *  its `position: fixed` descendants are placed against, so a host with any open passes null. */
+ *  anything `position: fixed` inside it is placed against, so a host mounts its overlays
+ *  outside the box (components/overlayRoot.tsx). */
 export function shiftBySubpixel(box: HTMLElement, px: number | null): void {
   const dpr = window.devicePixelRatio || 1;
   const snapped = px === null ? 0 : Math.round(px * dpr) / dpr;

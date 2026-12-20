@@ -24,6 +24,7 @@ import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/clien
 import { TakeControlButton } from "../coder/JervDesktopSheet";
 import { FadeIn } from "../components/FadeIn";
 import { FileIcon, ImageIcon } from "../components/icons";
+import { OverlayRootContext } from "../components/overlayRoot";
 import {
   FootFollower,
   LiveRunway,
@@ -296,17 +297,11 @@ export function AgentTranscript({
   const follower = useRef<FootFollower | null>(null);
   const runway = useRef<LiveRunway | null>(null);
   runway.current ??= new LiveRunway();
-  // The sub-pixel shift is off from the reader's first click or key in the chat until the next
-  // turn is added. Either may open something `position: fixed` inside the chat (a computation's
-  // popover, a card's sheet), which stays open as the reply streams on, and the shift's
-  // transform would place it against the chat instead of the screen. A drag to scroll is not a
-  // click, so it keeps the shift.
-  const shiftHeld = useRef(false);
-  const turns = useRef(fb.messages.length);
-  if (turns.current !== fb.messages.length) {
-    turns.current = fb.messages.length;
-    shiftHeld.current = false;
-  }
+  // Overlays opened from a turn (a computation's popover, a sheet, a confirm) mount here,
+  // beside the chat rather than inside it: the chat is shifted by part of a pixel while a reply
+  // streams, and a transformed chat would place anything `position: fixed` inside it against
+  // itself instead of the screen (components/overlayRoot.tsx).
+  const [overlayRoot, setOverlayRoot] = useState<HTMLElement | null>(null);
   const followFoot = useCallback((el: HTMLElement, now = false) => {
     if (follower.current?.box !== el) {
       follower.current?.cancel();
@@ -325,15 +320,11 @@ export function AgentTranscript({
           runway.current?.jump(md);
           return null;
         },
-        (px) => shiftBySubpixel(el, shiftHeld.current ? null : px),
+        (px) => shiftBySubpixel(el, px),
       );
     }
     if (now) follower.current.snap();
     else follower.current.request();
-  }, []);
-  const holdShift = useCallback(() => {
-    shiftHeld.current = true;
-    if (chatRef.current) shiftBySubpixel(chatRef.current, null);
   }, []);
   const followedSession = useRef<string | undefined>(undefined);
   function onChatScroll(): void {
@@ -521,85 +512,84 @@ export function AgentTranscript({
     : null;
 
   return (
-    <div className="fullbrain">
-      {fb.active ? (
-        <main
-          className="fb-chat"
-          aria-label="Conversation"
-          ref={attachChat}
-          onScroll={onChatScroll}
-          onClickCapture={holdShift}
-          onContextMenuCapture={holdShift}
-          onKeyDownCapture={holdShift}
-        >
-          {fb.messages.map((m, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
-            <CoderAskContext.Provider key={i} value={askState(fb, i)}>
-              {m.continuation ? <PlanContinueDivider continuation={m.continuation} /> : null}
-              <Bubble
-                // Transcript is append-only; the positional key is stable.
-                // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
-                key={i}
-                message={m}
-                // A turn that ended on `ask_owner` carries its question block. It is LIVE
-                // only while it is the last turn — a reply after it is what settles the
-                // set, live and on reopen alike (§3b I8/I9) — and a settled block reads
-                // its answers back out of that reply's own Q/A rendering, so nothing the
-                // owner answered lives only in a component.
-                ask={ask(fb.messages, i, fb.answers, fb.setAnswer)}
-                noteDomainCode={threadDomain}
-                onOpenNote={onOpenNote}
-                onOpenEntity={onOpenEntity}
-                onOpenProposal={fb.setOpenProposal}
-                onProposalEnacted={onProposalEnacted}
-                onProposalOutcome={(outcome) => fb.send(outcome, { proposalOutcome: true })}
-                onDeferredComplete={(msg) => {
-                  void fb.send(msg, { deferredOutcome: true });
-                }}
-                onPlanChanged={fb.reloadSessions}
-                chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
-                onStop={fb.stop}
-                // Every session a turn links to (a helper's lane, the roster card's rows) is
-                // a child of this chat, so it opens with this chat to return to.
-                onOpenSession={fb.openChild}
-                // The positional key doubles as the read-aloud turn key (append-only,
-                // so it stays put for the turn's lifetime).
-                audio={
-                  readAloud
-                    ? {
-                        playing: readAloud.playing === String(i),
-                        autoPlay: readAloud.autoPlay,
-                        onToggle: () => readAloud.onToggle(String(i), m.text),
-                        onToggleAuto: readAloud.onToggleAuto,
-                      }
-                    : undefined
-                }
-                // The raw keyed capability (not the turn-bound `audio`) so a card inside the
-                // turn — the deep-research report — can play its own text under its own key.
-                readAloud={
-                  readAloud
-                    ? {
-                        playing: readAloud.playing,
-                        onToggle: readAloud.onToggle,
-                        playSections: readAloud.playSections,
-                        progress: readAloud.progress,
-                      }
-                    : undefined
-                }
-              />
-            </CoderAskContext.Provider>
-          ))}
-          {fb.messages.length === 0 && <p className="fb-empty">{emptyText}</p>}
-          {/* A working helper's chat takes no message; this is its one control. */}
-          {fb.helperRunning && (
-            <button type="button" className="fb-helper-stop" onClick={fb.stop}>
-              Stop this helper
-            </button>
-          )}
-        </main>
-      ) : (
-        <div className="fb-empty">{noSessionText}</div>
-      )}
+    <div className="fullbrain" ref={setOverlayRoot}>
+      <OverlayRootContext.Provider value={overlayRoot}>
+        {fb.active ? (
+          <main
+            className="fb-chat"
+            aria-label="Conversation"
+            ref={attachChat}
+            onScroll={onChatScroll}
+          >
+            {fb.messages.map((m, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
+              <CoderAskContext.Provider key={i} value={askState(fb, i)}>
+                {m.continuation ? <PlanContinueDivider continuation={m.continuation} /> : null}
+                <Bubble
+                  // Transcript is append-only; the positional key is stable.
+                  // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
+                  key={i}
+                  message={m}
+                  // A turn that ended on `ask_owner` carries its question block. It is LIVE
+                  // only while it is the last turn — a reply after it is what settles the
+                  // set, live and on reopen alike (§3b I8/I9) — and a settled block reads
+                  // its answers back out of that reply's own Q/A rendering, so nothing the
+                  // owner answered lives only in a component.
+                  ask={ask(fb.messages, i, fb.answers, fb.setAnswer)}
+                  noteDomainCode={threadDomain}
+                  onOpenNote={onOpenNote}
+                  onOpenEntity={onOpenEntity}
+                  onOpenProposal={fb.setOpenProposal}
+                  onProposalEnacted={onProposalEnacted}
+                  onProposalOutcome={(outcome) => fb.send(outcome, { proposalOutcome: true })}
+                  onDeferredComplete={(msg) => {
+                    void fb.send(msg, { deferredOutcome: true });
+                  }}
+                  onPlanChanged={fb.reloadSessions}
+                  chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
+                  onStop={fb.stop}
+                  // Every session a turn links to (a helper's lane, the roster card's rows) is
+                  // a child of this chat, so it opens with this chat to return to.
+                  onOpenSession={fb.openChild}
+                  // The positional key doubles as the read-aloud turn key (append-only,
+                  // so it stays put for the turn's lifetime).
+                  audio={
+                    readAloud
+                      ? {
+                          playing: readAloud.playing === String(i),
+                          autoPlay: readAloud.autoPlay,
+                          onToggle: () => readAloud.onToggle(String(i), m.text),
+                          onToggleAuto: readAloud.onToggleAuto,
+                        }
+                      : undefined
+                  }
+                  // The raw keyed capability (not the turn-bound `audio`) so a card inside the
+                  // turn — the deep-research report — can play its own text under its own key.
+                  readAloud={
+                    readAloud
+                      ? {
+                          playing: readAloud.playing,
+                          onToggle: readAloud.onToggle,
+                          playSections: readAloud.playSections,
+                          progress: readAloud.progress,
+                        }
+                      : undefined
+                  }
+                />
+              </CoderAskContext.Provider>
+            ))}
+            {fb.messages.length === 0 && <p className="fb-empty">{emptyText}</p>}
+            {/* A working helper's chat takes no message; this is its one control. */}
+            {fb.helperRunning && (
+              <button type="button" className="fb-helper-stop" onClick={fb.stop}>
+                Stop this helper
+              </button>
+            )}
+          </main>
+        ) : (
+          <div className="fb-empty">{noSessionText}</div>
+        )}
+      </OverlayRootContext.Provider>
 
       {/* The live status sits at the surface's bottom edge, just above the
           composer — replacing the old in-bubble "…". A live turn (thinking / a

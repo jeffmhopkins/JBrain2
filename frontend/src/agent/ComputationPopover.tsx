@@ -22,6 +22,7 @@
 
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { XIcon } from "../components/icons";
+import { useOverlayRoot } from "../components/overlayRoot";
 import type { CalcTarget } from "./markdown";
 import { ToolView } from "./views/registry";
 
@@ -82,6 +83,7 @@ export function ComputationPopover({
   onClose: () => void;
 }): ReactNode {
   const [placement, setPlacement] = useState<Placement | null>(null);
+  const inRoot = useOverlayRoot();
   const panel = useRef<HTMLDialogElement>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
   const lastRect = useRef<DOMRect | null>(null);
@@ -143,7 +145,7 @@ export function ComputationPopover({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  return (
+  return inRoot(
     <>
       {/* Tap-anywhere-to-close, transparent: the popover is a glance, not a mode. */}
       <button type="button" className="fb-calc-scrim" aria-label="close" onClick={onClose} />
@@ -180,6 +182,6 @@ export function ComputationPopover({
           <ToolView payload={target.payload} />
         </div>
       </dialog>
-    </>
+    </>,
   );
 }

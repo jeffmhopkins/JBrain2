@@ -159,23 +159,6 @@ describe("FullBrainSurface", () => {
     expect(getTranscript).toHaveBeenCalledWith("s1");
   });
 
-  it("takes the chat's sub-pixel shift off on a click or key, which may open an overlay", async () => {
-    const getTranscript = vi.fn(
-      async (): Promise<TranscriptTurn[]> => [{ role: "assistant", content: "Recap.", tools: [] }],
-    );
-    render(<Harness d={deps({ getTranscript })} />);
-    const chat = await waitFor(() => screen.getByLabelText("Conversation"));
-    await waitFor(() => expect(screen.getByText("Recap.")).toBeInTheDocument());
-    // The shift is a transform, and a transformed chat is what a `position: fixed` popover
-    // inside it would be placed against.
-    chat.style.translate = "0 0.5px";
-    fireEvent.click(screen.getByText("Recap."));
-    expect(chat.style.translate).toBe("");
-    chat.style.translate = "0 0.5px";
-    fireEvent.keyDown(chat, { key: "Enter" });
-    expect(chat.style.translate).toBe("");
-  });
-
   it("draws the continuing-plan divider above an auto-continued step only", async () => {
     const getTranscript = vi.fn(
       async (): Promise<TranscriptTurn[]> => [
@@ -3675,6 +3658,18 @@ describe("FullBrainSurface", () => {
     const panel = await screen.findByRole("dialog", { name: "how this number was worked out" });
     expect(panel.textContent).toContain("date(2026, 12, 25)");
     expect(panel.textContent).not.toContain("christmas - today");
+  });
+
+  it("mounts a computation's popover beside the chat, not inside it", async () => {
+    // The chat is transformed while a reply streams (its sub-pixel shift), and anything
+    // `position: fixed` inside a transformed box is placed against that box, not the screen.
+    render(<Harness d={deps({ getTranscript: christmasTurn(1, "[=1]") })} />);
+    const chat = await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.click(await screen.findByRole("button", { name: /show the working/ }));
+    const panel = await screen.findByRole("dialog", { name: "how this number was worked out" });
+    expect(chat.contains(panel)).toBe(false);
+    expect(chat.querySelector(".fb-calc-scrim")).toBeNull();
+    expect(panel.closest(".fullbrain")).toBe(chat.closest(".fullbrain"));
   });
 
   it("keeps the count-every-call numbering on an older turn with no stamped index", async () => {
