@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 import httpx
 import structlog
 from cachetools import TTLCache
+from tld import get_fld
 
 from jbrain.web.tavily_health import TavilyHealth
 
@@ -270,6 +271,16 @@ class ImageHit:
     source: str = ""
     resolution: str = ""
     engine: str = ""
+    filesize: str = ""
+
+    @property
+    def site(self) -> str:
+        """The site that serves the file: its registrable domain, so Commons and Wikipedia rows
+        both read as wikimedia.org, the host a rate limit actually comes from."""
+        host = _host_of(self.image_url)
+        if not host:
+            return ""
+        return get_fld("http://" + host, fail_silently=True) or host
 
 
 def _host_of(url: str) -> str:
@@ -279,13 +290,27 @@ def _host_of(url: str) -> str:
         return ""
 
 
+# Formats no picture tool can take (fetch_image and save_file keep PNG, JPEG, GIF and WebP):
+# Commons answers with SVG drawings and TIFF/PDF/DjVu originals, each a dead lead whose
+# refusal ("didn't return an image") points the model at the wrong cause.
+_UNUSABLE_FORMATS = ("svg", "tif", "tiff", "pdf", "djvu", "xcf")
+
+
+def _unusable_format(image_url: str, declared: str) -> bool:
+    ext = urlsplit(image_url).path.rsplit(".", 1)[-1].lower() if "." in image_url else ""
+    words = declared.lower().replace("/", " ").replace("+", " ").split()
+    return ext in _UNUSABLE_FORMATS or any(w in _UNUSABLE_FORMATS for w in words)
+
+
 def _spread_by_site(hits: list[ImageHit]) -> list[ImageHit]:
-    """`hits` re-ordered round-robin across the sites they sit on, keeping each site's own
-    order. One prolific index (Commons answers every animal query with dozens of rows) used to
-    fill the whole list, so a rate limit on that one host left nothing else to try."""
+    """`hits` re-ordered round-robin across the sites that serve their files, keeping each
+    site's own order. One prolific index (Commons answers every animal query with dozens of
+    rows) used to fill the whole list, so a rate limit on that one host left nothing else to
+    try. Grouped by the file's site, not the page's: a Wikipedia page and a Commons page both
+    serve from upload.wikimedia.org, and that is where a 429 comes from."""
     by_site: dict[str, list[ImageHit]] = {}
     for hit in hits:
-        by_site.setdefault(_host_of(hit.page_url) or _host_of(hit.image_url), []).append(hit)
+        by_site.setdefault(hit.site, []).append(hit)
     spread: list[ImageHit] = []
     queues = list(by_site.values())
     while queues:
@@ -1140,7 +1165,7 @@ class SearxngClient:
         *,
         exclude_domains: tuple[str, ...] = (),
     ) -> list[ImageHit]:
-        """Search SearXNG's IMAGES category — Google/Bing/Brave/Qwant images, Openverse, Flickr,
+        """Search SearXNG's IMAGES category — Google/Brave/Qwant images, Openverse, Flickr,
         Unsplash and Wikimedia Commons (deploy/searxng/settings.yml) — and return each picture's
         direct address with the page it came from. Without it the only way to a real photo was a
         page that names its own image files, which in practice meant Commons alone, and one
@@ -1165,6 +1190,8 @@ class SearxngClient:
                 image_url = "https:" + image_url
             if not image_url.startswith(("http://", "https://")) or image_url in seen:
                 continue
+            if _unusable_format(image_url, str(r.get("img_format") or "")):
+                continue
             page_url = str(r.get("url") or "").strip() or image_url
             if not (drop.admits(page_url) and drop.admits(image_url)):
                 continue
@@ -1179,6 +1206,7 @@ class SearxngClient:
                     source=str(r.get("source") or "").strip(),
                     resolution=str(r.get("resolution") or "").strip(),
                     engine=str(r.get("engine") or "").strip(),
+                    filesize=str(r.get("filesize") or "").strip(),
                 )
             )
         hits = _spread_by_site(found)[: max(limit, 0)]

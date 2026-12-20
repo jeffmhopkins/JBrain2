@@ -1430,7 +1430,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "image_search.tool": (
             "image_search",
             1,
-            "437dd8b55b1a6058dcb0c0804de4456d2c77e2c45e596d9c260d7c53803fc5f2",
+            "337b9b89ddfd844de32ea1fbcd67f86e1390dd3a9379c9ee52e558673f39fca0",
         ),
         "moltbook.tool": (
             "moltbook",

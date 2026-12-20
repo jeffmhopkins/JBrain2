@@ -19,7 +19,7 @@ params:
   required: [query]
 ---
 Search the web for real pictures and get each one's DIRECT image address. The results come
-from many image indexes at once (Google, Bing, Brave and Qwant images, Openverse, Flickr,
+from many image indexes at once (Google, Brave and Qwant images, Openverse, Flickr,
 Unsplash, Wikimedia Commons) and are spread across the sites they sit on, so you get several
 sources, not one. Each result has an `image:` address that goes straight to `fetch_image`
 (to look at it) or `save_file` (to keep it for a video, a canvas or the owner), and a

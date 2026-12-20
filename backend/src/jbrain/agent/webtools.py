@@ -837,16 +837,18 @@ def build_web_handlers(
             )
         lines = []
         for h in hits:
-            site = h.source or normalize_host(h.page_url) or normalize_host(h.image_url)
-            meta = " · ".join(p for p in (site, h.resolution) if p)
-            lines.append(f"- {h.title}  [{meta}]\n  image: {h.image_url}\n  page: {h.page_url}")
-        sites = {normalize_host(h.image_url) for h in hits}
+            # One line per field: a caption with its own newlines must not forge an address.
+            title = " ".join(h.title.split())
+            meta = " · ".join(p for p in (h.source or h.site, h.resolution, h.filesize) if p)
+            lines.append(f"- {title}  [{meta}]\n  image: {h.image_url}\n  page: {h.page_url}")
+        sites = {h.site for h in hits}
         header = (
-            f"Image results from {len(sites)} site(s). Each `image:` address goes straight to"
-            " fetch_image (to look) or save_file (to keep); `page:` is where it was published,"
-            " the citation. A caption is a lead, not proof of what the picture shows: look at it"
-            " before you use it. If one site refuses or rate-limits, take a result from another"
-            " site instead of retrying it:"
+            f"Image results from {len(sites)} site(s) — UNVERIFIED LEADS (a caption is NOT proof"
+            " of what the picture shows: look at it before you use or describe it). Each"
+            " `image:` address goes straight to fetch_image (to look; up to 10 MB, so prefer a"
+            " smaller file for a huge original) or save_file (to keep); `page:` is where it was"
+            " published, the citation. If one site refuses or rate-limits, take a result from"
+            " another site instead of retrying it:"
         )
         web_sources = tuple(WebSource(url=h.page_url, title=h.title) for h in hits)
         return ToolOutput(header + "\n" + "\n".join(lines), web_sources=web_sources)

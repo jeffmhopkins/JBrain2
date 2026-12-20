@@ -4505,6 +4505,7 @@ _SEARX_IMAGES = {
             source="Wikimedia Commons",
             resolution="2048 x 1365",
             engine="wikicommons.images",
+            filesize="1.2 MB",
         ),
         _img("https://commons.wikimedia.org/wiki/File:B.jpg", "https://upload.wikimedia.org/b.jpg"),
         _img("https://commons.wikimedia.org/wiki/File:C.jpg", "https://upload.wikimedia.org/c.jpg"),
@@ -4593,10 +4594,10 @@ async def test_image_search_tool_lists_addresses_to_fetch_and_cites_the_pages() 
     out = await handlers["image_search"]({"query": "sheepshead", "limit": 3}, CTX)
     assert isinstance(out, ToolOutput)
     text = str(out)
-    assert text.startswith("Image results from 3 site(s).")
+    assert text.startswith("Image results from 3 site(s) — UNVERIFIED LEADS")
     assert "  image: https://upload.wikimedia.org/a.jpg" in text
     assert "  page: https://commons.wikimedia.org/wiki/File:A.jpg" in text
-    assert "[Wikimedia Commons · 2048 x 1365]" in text
+    assert "[Wikimedia Commons · 2048 x 1365 · 1.2 MB]" in text
     assert "take a result from another site instead of retrying" in text
     assert [s.url for s in out.web_sources] == [
         "https://commons.wikimedia.org/wiki/File:A.jpg",
@@ -4627,3 +4628,52 @@ async def test_image_search_tool_needs_a_query_and_reports_a_search_error() -> N
     handlers = build_web_handlers(_searx(lambda r: httpx.Response(502)), WebFetcher())
     assert "needs a `query`" in str(await handlers["image_search"]({"query": " "}, CTX))
     assert "unavailable" in str(await handlers["image_search"]({"query": "pier"}, CTX))
+
+
+async def test_search_images_drops_files_no_picture_tool_can_take() -> None:
+    body = {
+        "results": [
+            _img(
+                "https://commons.wikimedia.org/wiki/File:Map.svg",
+                "https://upload.wikimedia.org/Map.svg",
+            ),
+            _img(
+                "https://commons.wikimedia.org/wiki/File:Scan.tif",
+                "https://upload.wikimedia.org/Scan.tif",
+            ),
+            _img(
+                "https://commons.wikimedia.org/wiki/File:Plate",
+                "https://upload.wikimedia.org/x",
+                img_format="image/svg+xml",
+            ),
+            _img(
+                "https://commons.wikimedia.org/wiki/File:Fish.jpg",
+                "https://upload.wikimedia.org/Fish.jpg",
+                img_format="JPEG 800 x 600",
+            ),
+        ]
+    }
+    hits = await _searx(lambda r: httpx.Response(200, json=body)).search_images("q")
+    assert [h.image_url for h in hits] == ["https://upload.wikimedia.org/Fish.jpg"]
+
+
+async def test_search_images_spreads_by_the_site_that_serves_the_file() -> None:
+    # A Wikipedia page and a Commons page both serve from upload.wikimedia.org, the host a
+    # 429 comes from, so they count as one site.
+    body = {
+        "results": [
+            _img("https://en.wikipedia.org/wiki/Sheepshead", "https://upload.wikimedia.org/1.jpg"),
+            _img(
+                "https://commons.wikimedia.org/wiki/File:2.jpg",
+                "https://upload.wikimedia.org/2.jpg",
+            ),
+            _img("https://myfwc.com/fish", "https://myfwc.com/3.jpg"),
+        ]
+    }
+    hits = await _searx(lambda r: httpx.Response(200, json=body)).search_images("q")
+    assert [h.image_url for h in hits] == [
+        "https://upload.wikimedia.org/1.jpg",
+        "https://myfwc.com/3.jpg",
+        "https://upload.wikimedia.org/2.jpg",
+    ]
+    assert hits[0].site == "wikimedia.org"
