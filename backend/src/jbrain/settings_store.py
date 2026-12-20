@@ -609,12 +609,13 @@ LLM_KV_CONVERSATION_EXCLUDED_MAX = 20_000
 # substitution before forwarding a clip to the box (jbrain.api.brain) — engine-agnostic (it helps
 # Kokoro on misaki OR espeak, and needs no phonemes to author), distinct from the box's misaki-only
 # KOKORO_LEXICON phoneme overrides. Bounded so the row can't bloat: at most
-# PRONUNCIATION_LEXICON_MAX entries, each a non-blank word (<= _WORD_MAX chars) to a respelling
-# (<= _SAY_MAX chars); anything else is dropped on read. Absent = empty = today's behavior.
+# PRONUNCIATION_LEXICON_MAX entries, each a non-blank word (<= PRONUNCIATION_WORD_MAX chars) to a
+# respelling (<= PRONUNCIATION_SAY_MAX chars); anything else is dropped on read. Absent = empty =
+# today's behavior. Written from Settings and by jerv's `pronunciation` tool.
 PRONUNCIATION_LEXICON_KEY = "pronunciation_lexicon"
 PRONUNCIATION_LEXICON_MAX = 200
-_PRON_WORD_MAX = 64
-_PRON_SAY_MAX = 128
+PRONUNCIATION_WORD_MAX = 64
+PRONUNCIATION_SAY_MAX = 128
 
 
 def _sanitize_pronunciation_lexicon(raw: object) -> dict[str, str]:
@@ -631,7 +632,7 @@ def _sanitize_pronunciation_lexicon(raw: object) -> dict[str, str]:
             continue
         w = word.strip()
         s = say.strip()
-        if w and s and len(w) <= _PRON_WORD_MAX and len(s) <= _PRON_SAY_MAX:
+        if w and s and len(w) <= PRONUNCIATION_WORD_MAX and len(s) <= PRONUNCIATION_SAY_MAX:
             clean[w] = s
     return clean
 

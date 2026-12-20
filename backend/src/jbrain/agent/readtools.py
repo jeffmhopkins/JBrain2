@@ -63,6 +63,7 @@ from jbrain.agent.paneltools import OPTIONAL_PANEL_TOOL
 from jbrain.agent.plantools import build_plan_handlers
 from jbrain.agent.prefstools import build_owner_prefs_handlers
 from jbrain.agent.presencetools import build_presence_handlers
+from jbrain.agent.pronunciationtools import build_pronunciation_handlers, lexicon_store
 from jbrain.agent.proposals import ProposalRepo
 from jbrain.agent.proposaltools import build_intake_link_handlers, build_proposal_handlers
 from jbrain.agent.remindertools import ReminderRepo, build_reminder_handlers
@@ -1436,6 +1437,8 @@ def build_registry(
             ),
             # `write_document`: a Markdown document the owner keeps, as a chat artifact.
             **build_document_handlers(),
+            # `pronunciation`: the owner teaches the read-aloud voice a word by talking.
+            **build_pronunciation_handlers(settings or lexicon_store(maker)),
             # `reminder`: a timer or reminder that outlives the turn, fired by main's loop.
             **build_reminder_handlers(ReminderRepo(maker, AgentSessionRepo(maker))),
             # The sub-agent spawn primitive (docs/archive/SUBAGENT_SPAWNING_PLAN.md). A

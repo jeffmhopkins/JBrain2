@@ -936,6 +936,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "save_report",
         # write_document is `web`-classed (jerv-only): a Markdown document as a chat artifact.
         "write_document",
+        # pronunciation is `web`-classed (jerv-only): the owner's read-aloud word list.
+        "pronunciation",
         "news_briefing",
         # reminder is `web`-classed (jerv-only): it starts a turn in the chat when it goes off.
         "reminder",
@@ -1907,6 +1909,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "write_document",
             2,
             "819c7f8841057d5f6735ad5221501967e0da6750df08d5cb180abb772218bfda",
+        ),
+        "pronunciation.tool": (
+            "pronunciation",
+            1,
+            "e55e3b2efe309ad14e149e64c245ca2be645efae6de0936bdf1c2a44768731d8",
         ),
         "reminder.tool": (
             "reminder",

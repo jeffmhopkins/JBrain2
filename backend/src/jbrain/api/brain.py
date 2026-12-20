@@ -42,7 +42,13 @@ def apply_pronunciation(text: str, lexicon: dict[str, str]) -> str:
     ville"). Plain text, so it fixes a word on Kokoro's misaki OR espeak path. No-op when empty."""
     if not lexicon:
         return text
-    pattern = re.compile(r"\b(?:" + "|".join(re.escape(w) for w in lexicon) + r")\b", re.IGNORECASE)
+    # Longest first: an alternation takes the first word that matches, so "Merritt" listed
+    # before "Merritt Island" would otherwise respell only half the name.
+    words = sorted(lexicon, key=len, reverse=True)
+    # Lookarounds, not \b: a word that ends in a symbol ("C++") still matches, the same rule the
+    # device applies for the phone's own voice (frontend agent/pronounce.ts).
+    alternation = "|".join(re.escape(w) for w in words)
+    pattern = re.compile(rf"(?<!\w)(?:{alternation})(?!\w)", re.IGNORECASE)
     lower = {w.lower(): s for w, s in lexicon.items()}
     return pattern.sub(lambda m: lower.get(m.group(0).lower(), m.group(0)), text)
 
