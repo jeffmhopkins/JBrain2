@@ -1231,6 +1231,12 @@ def _lyrics(params: dict[str, object], assets: _Assets, f: _Frame) -> tuple[str,
     js: list[str] = []
     if pictures:
         kind_count = len(pictures)
+        if kind_count * MIN_SHOT_S > length + 0.05:
+            raise RecipeError(
+                f"{kind_count} backgrounds need at least {kind_count * MIN_SHOT_S:g} s at "
+                f"{MIN_SHOT_S:g} s each, longer than this {length:g} s video; use at most "
+                f"{int(length // MIN_SHOT_S)}."
+            )
         starts_bg = _cuts(kind_count, length, grid, MIN_SHOT_S) if kind_count > 1 else [0.0]
         xf = 1.2
         for i, name in enumerate(pictures):

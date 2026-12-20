@@ -30,7 +30,7 @@ from jbrain.agent.readtools import TOOLS_DIR
 from jbrain.agent.toolfile import load_tool
 from jbrain.api import panel_agent
 from jbrain.db.session import SessionContext
-from jbrain.video import recipes
+from jbrain.video import narration, recipes, render
 from jbrain.video.audio_data import AudioAnalysis, AudioDataError
 
 CHAT = "11111111-1111-4111-8111-111111111111"
@@ -522,6 +522,11 @@ async def test_nothing_given_lists_the_chats_pages_videos_and_script(env: _Env) 
     # A call that gathers something answers about what it saved, not the chat's history.
     out = await env.call(narration=["And finally."])
     assert "draft_id" not in out and '"And finally."' not in out
+
+
+def test_the_per_kind_caps_fit_under_the_render_cap() -> None:
+    total = vat.MAX_PICTURES + vat.MAX_CLIPS + narration.MAX_LINES + 1
+    assert total <= render.MAX_ENTRIES
 
 
 async def test_57_pictures_fit_in_one_video(env: _Env) -> None:
