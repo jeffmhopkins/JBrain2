@@ -64,20 +64,23 @@ describe("the reminder strip", () => {
     expect(screen.getByText("2 set in this chat")).toBeInTheDocument();
   });
 
-  it("snoozes and cancels from the open list, then reads the list again", async () => {
+  it("snoozes and cancels from the open list, then reads the list again and tells the host", async () => {
     const list = vi
       .spyOn(api, "listReminders")
       .mockResolvedValueOnce([oven, laundry])
       .mockResolvedValue([laundry]);
     const snooze = vi.spyOn(api, "snoozeReminder").mockResolvedValue(oven);
     const cancel = vi.spyOn(api, "cancelReminder").mockResolvedValue();
-    render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+    const changed = vi.fn();
+    render(<ReminderStrip sessionId="s1" refreshKey="0" onChanged={changed} />);
     fireEvent.click(await screen.findByRole("button", { expanded: false }));
     fireEvent.click(screen.getByLabelText("Snooze Check the oven five minutes"));
     await waitFor(() => expect(snooze).toHaveBeenCalledWith("s1", "r1", 5));
     fireEvent.click(screen.getByLabelText("Cancel Move the laundry"));
     await waitFor(() => expect(cancel).toHaveBeenCalledWith("s1", "r2"));
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThanOrEqual(3));
+    // The Chats list's timer chip re-reads after each one.
+    await waitFor(() => expect(changed).toHaveBeenCalledTimes(2));
   });
 
   it("says so when a cancel fails, and keeps the reminder", async () => {

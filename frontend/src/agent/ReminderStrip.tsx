@@ -11,6 +11,8 @@ interface Props {
   sessionId: string;
   /** Changes whenever a turn may have set, run or canceled a reminder, so the list re-reads. */
   refreshKey: string;
+  /** After a snooze or cancel, so the Chats list's timer chip follows the strip. */
+  onChanged?: () => void;
 }
 
 /** A due reminder whose turn has not started yet: read again this soon, since the turn starts
@@ -52,7 +54,7 @@ export function progress(r: ChatReminder, now: number): number {
   return Math.min(1, Math.max(0, (now - start) / (end - start)));
 }
 
-export function ReminderStrip({ sessionId, refreshKey }: Props): ReactNode {
+export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): ReactNode {
   const [items, setItems] = useState<ChatReminder[]>([]);
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -136,6 +138,7 @@ export function ReminderStrip({ sessionId, refreshKey }: Props): ReactNode {
         return next;
       });
       await load();
+      onChanged?.();
     }
   };
 

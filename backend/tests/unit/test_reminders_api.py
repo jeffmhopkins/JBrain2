@@ -48,6 +48,13 @@ class FakeReminderRepo:
     async def pending(self, ctx: SessionContext, session_id: str) -> list[Reminder]:
         return [r for r in self.rows.values() if r.session_id == session_id]
 
+    async def summary(self, ctx: SessionContext) -> dict[str, tuple[int, datetime]]:
+        out: dict[str, tuple[int, datetime]] = {}
+        for r in self.rows.values():
+            n, at = out.get(r.session_id, (0, r.fire_at))
+            out[r.session_id] = (n + 1, min(at, r.fire_at))
+        return out
+
     async def cancel(self, ctx: SessionContext, session_id: str, reminder_id: str) -> bool:
         self.calls.append(("cancel", reminder_id))
         return self.rows.pop(reminder_id, None) is not None
@@ -100,6 +107,26 @@ def test_lists_a_chats_pending_reminders(
     assert row["message"] == "Check the oven"
     assert row["notified"] is False
     assert datetime.fromisoformat(row["fire_at"]) == FIRE
+
+
+def test_the_chats_list_carries_each_chats_timer_count_and_soonest(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    reminders: FakeReminderRepo,
+) -> None:
+    login(client, repo)
+    timed = client.post("/api/sessions", json={"agent": "jerv"}).json()["id"]
+    quiet = client.post("/api/sessions", json={"agent": "jerv"}).json()["id"]
+    later = FIRE + timedelta(hours=1)
+    reminders.rows = {
+        "a": Reminder(id="a", session_id=timed, message="hourly", fire_at=later),
+        "b": Reminder(id="b", session_id=timed, message="hourly", fire_at=FIRE),
+    }
+    rows = {s["id"]: s for s in client.get("/api/sessions").json()}
+    assert rows[timed]["reminder_count"] == 2
+    assert datetime.fromisoformat(rows[timed]["next_reminder_at"]) == FIRE
+    assert rows[quiet]["reminder_count"] == 0
+    assert rows[quiet]["next_reminder_at"] is None
 
 
 def test_an_unknown_or_malformed_chat_is_not_found(

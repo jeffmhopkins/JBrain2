@@ -96,6 +96,10 @@ class SessionOut(BaseModel):
     plan_status: str | None = None
     # A live public share link points at this chat (the Chats row's link glyph).
     shared: bool = False
+    # Reminders still to run here and the soonest one's time: the Chats row's and the top
+    # bar's timer chip (list view only).
+    reminder_count: int = 0
+    next_reminder_at: datetime | None = None
 
 
 def session_out(info: AgentSessionInfo) -> SessionOut:
@@ -146,7 +150,13 @@ async def create_session(
 @router.get("")
 async def list_sessions(request: Request, principal: PrincipalDep) -> list[SessionOut]:
     repo = get_agent_sessions(request)
-    return [session_out(i) for i in await repo.list(ctx_for(principal))]
+    ctx = ctx_for(principal)
+    out = [session_out(i) for i in await repo.list(ctx)]
+    timers = await _reminders(request).summary(ctx)
+    for s in out:
+        if s.id in timers:
+            s.reminder_count, s.next_reminder_at = timers[s.id]
+    return out
 
 
 class SessionRename(BaseModel):
