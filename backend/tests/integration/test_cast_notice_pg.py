@@ -443,6 +443,8 @@ def test_jervs_cast_waits_on_the_owners_card_and_this_chat_frees_that_tv(box: Bo
     casts the frame it shows, and "This chat" frees that one TV in that chat."""
     from jbrain.agent.casttools import build_cast_handlers
     from jbrain.agent.loop import ToolContext
+    from jbrain.agent.proposals import ProposalRepo
+    from jbrain.settings_store import SqlSettingsStore
 
     state = box.client.app.state  # type: ignore[attr-defined]
 
@@ -450,7 +452,9 @@ def test_jervs_cast_waits_on_the_owners_card_and_this_chat_frees_that_tv(box: Bo
 
     async def owner_with_a_chat() -> str:
         async with scoped_session(box.maker, SessionContext(principal_kind="owner")) as s:
-            got = await s.execute(text("SELECT id FROM app.principals WHERE kind = 'owner'"))
+            got = await s.execute(
+                text("SELECT id FROM app.principals WHERE kind = 'owner' AND revoked_at IS NULL")
+            )
             pid = str(got.scalar_one())
         owner = SessionContext(principal_id=pid, principal_kind="owner")
         async with scoped_session(box.maker, owner) as s:
@@ -480,9 +484,11 @@ def test_jervs_cast_waits_on_the_owners_card_and_this_chat_frees_that_tv(box: Bo
         blobs=state.blob_store,
         images=state.agent_image_repo,
         attachments=state.turn_attachments,
-        granted=state.settings_store.cast_granted,
+        # On the test's own NullPool maker: the app's pooled engine belongs to the client's
+        # loop, and these run under asyncio.run (test_images_render_pg says the same).
+        granted=SqlSettingsStore(box.maker).cast_granted,
         meta=meta,
-        proposals=state.agent_proposals,
+        proposals=ProposalRepo(box.maker),
     )["cast_to_tv"]
     ctx = ToolContext(
         session=SessionContext(principal_id=pid, principal_kind="owner"),

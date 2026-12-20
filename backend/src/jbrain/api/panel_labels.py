@@ -244,6 +244,7 @@ ING: dict[str, str] = {
     "Asked": "Asking",
     "Broke": "Breaking",
     "Browsed": "Browsing",
+    "Cast": "Casting",
     "Charted": "Charting",
     "Checked": "Checking",
     "Commented": "Commenting",
