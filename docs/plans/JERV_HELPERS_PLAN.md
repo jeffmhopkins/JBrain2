@@ -145,8 +145,9 @@ written.
   `spawn_subagent` makes. It says what happens (beside jerv, up to three; or one at a time and
   the call does not return until all are done) and never names an engine, so it holds for a
   cloud route and when `_BATCHING_ENGINES` changes. A failed read says one at a time. A plan
-  hop and a reminder turn carry no line; the prompt has jerv start helpers there only when the
-  plan or the owner calls for them.
+  hop and a reminder turn add no line of their own (an in-chat hop still replays earlier
+  turns' lines, which the prompt calls history: only the line just before the owner's current
+  message counts), and there jerv starts helpers only when the plan or the owner calls for them.
 - **The prompt (`agent-jerv-v103`).** The passage is reordered as decide, start, work, finish.
   Decide asks for all four of the decisions-table conditions. "Three or more parts" stays: on
   Gufo two equal jobs together take 76% of the serial time and four take 56% (G0), so one helper

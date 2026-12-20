@@ -25,8 +25,8 @@ params:
             description: >-
               A self-contained task. The helper sees only this text, never the
               conversation. Give the question in full, what to bring back, where this
-              part ends, and any dates or names it needs. Never include the owner's
-              location, personal facts or notes.
+              part ends, and any dates or subject names it needs. Never include the
+              owner's location, personal facts, notes, or what they said about themselves.
           label:
             type: string
             description: A short display name for this child (e.g. "HNSW tuning").
@@ -45,7 +45,8 @@ params:
       type: integer
       description: >-
         How many children may run at once when the fan blocks (default 3, capped at 3).
-        Ignored in a chat, where every helper of the turn shares one cap of 3.
+        Ignored when helpers run beside you, where every helper of the turn shares one
+        cap of 3, and when they run one at a time.
   required: [tasks]
 examples:
   - tasks:
@@ -58,8 +59,9 @@ each needing about five or more searches or page reads, each doable from its bri
 alone. The "[helpers this turn …]" line in the chat says how they run. Beside you: this
 call returns right away with their ids, you keep working on your own part, then call
 `wait_subagents` to read what they found and compose the answer yourself. One at a
-time: this call does not return until every helper is done, so use it only when the
-owner asks for helpers. Each helper runs on its own fresh context with the
+time: this call does not return until every helper is done and its result holds every
+summary (no `wait_subagents` needed), so use it only when the owner or an approved plan
+calls for helpers. Each helper runs on its own fresh context with the
 same web tools you have (no knowledge base, no location, no memory) and returns ONLY a
 summary as data: you cite and synthesize it.
 

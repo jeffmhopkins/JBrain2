@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from collections.abc import AsyncIterator, Iterator, Sequence
 from typing import Any, cast
 
@@ -414,3 +415,13 @@ def test_usage_route_reads_on_a_read_only_owner_session(
     assert seen["ctx"].principal_kind == "owner"
     assert seen["statements"] == ["SET TRANSACTION READ ONLY"]
     assert client.get("/api/debug/tool-usage?days=0", headers=_auth(key)).status_code == 422
+
+
+def test_a_misspelt_helper_mode_fails_the_load(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = {"name": "n", "probe": "p", "avoid": ["spawn_subagent"], "tests": "t"}
+    (tmp_path / "jerv.json").write_text(json.dumps([{**case, "helpers": "besides"}]))
+    monkeypatch.setattr(ts, "CASES_DIR", tmp_path)
+    with pytest.raises(ValueError, match="unknown helpers mode"):
+        ts.load_cases()

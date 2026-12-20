@@ -228,6 +228,10 @@ class SelectionCase:
 def load_cases(persona: str = "jerv") -> list[SelectionCase]:
     """The persona's fixture, in file order."""
     raw = json.loads((CASES_DIR / f"{persona}.json").read_text())
+    for c in raw:
+        # A misspelt mode would be sent as the other line and score the wrong rule.
+        if c.get("helpers") not in (None, "beside", "serial"):
+            raise ValueError(f"case {c['name']}: unknown helpers mode {c['helpers']!r}")
     return [
         SelectionCase(
             name=c["name"],
