@@ -7,6 +7,7 @@
 // another round. Once a pick lands the card reads as a receipt with Undo.
 //
 // `pronunciation_saved`: the receipt for a word jerv saved from a spoken pick, with Undo.
+// `pronunciation_removed`: the receipt for a word jerv forgot, with Put back.
 //
 // Both read the list fresh on mount, so a card reopened later shows what is saved now, not
 // what was saved when it was made. Samples play in the voice the owner reads aloud with: the
@@ -141,8 +142,13 @@ function useSampler() {
       const utt = new SpeechSynthesisUtterance(applyPronunciation(text, saved ?? {}));
       utt.rate = Math.max(0.1, Math.min(10, voice.speed));
       utt.pitch = Math.max(0, Math.min(2, 2 ** (voice.pitch / 12)));
-      utt.onend = done;
-      utt.onerror = done;
+      // Finished on its own: closing the card later must not cancel someone else's speech.
+      const end = () => {
+        if (reqRef.current === req) nativeRef.current = false;
+        done();
+      };
+      utt.onend = end;
+      utt.onerror = end;
       window.speechSynthesis.speak(utt);
       return;
     }
@@ -466,6 +472,37 @@ export function PronunciationSavedCard({ data }: { data: Record<string, unknown>
         busy={s.saving}
         onUndo={() => s.write(word, previous)}
       />
+      {s.error ? <p className="tv-pron-err">{s.error}</p> : null}
+    </section>
+  );
+}
+
+export function PronunciationRemovedCard({ data }: { data: Record<string, unknown> }): ReactNode {
+  const word = typeof data.word === "string" ? data.word.trim() : "";
+  const previous = typeof data.previous === "string" ? data.previous.trim() : "";
+  const s = useSampler();
+  if (!word || !previous) return null;
+  const key = s.saved ? savedKey(s.saved, word) : undefined;
+  const back = key !== undefined && s.saved?.[key] === previous;
+  return (
+    <section className="tv-pron" aria-label={`Pronunciation of ${word}`}>
+      <Head word={word} badge={back ? "Saved" : "Removed"} ok={back} />
+      <div className="tv-pron-row now">
+        <span className="tv-pron-say">
+          <span className="tv-pron-w">{previous}</span>
+          <span className="tv-pron-hint">{back ? "back in use" : "no longer used"}</span>
+        </span>
+        {back ? null : (
+          <button
+            type="button"
+            className="tv-pron-use"
+            disabled={s.saved === null || s.saving}
+            onClick={() => s.write(word, previous)}
+          >
+            Put back
+          </button>
+        )}
+      </div>
       {s.error ? <p className="tv-pron-err">{s.error}</p> : null}
     </section>
   );

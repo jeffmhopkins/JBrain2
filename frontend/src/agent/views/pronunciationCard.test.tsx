@@ -235,6 +235,18 @@ describe("pronunciation_saved", () => {
   });
 });
 
+describe("pronunciation_removed", () => {
+  it("puts a forgotten word back", async () => {
+    lexicon = { Ybor: "Ee bore" };
+    show("pronunciation_removed", { word: "Titusville", previous: "Tytus vil" });
+    const put = (await screen.findByRole("button", { name: "Put back" })) as HTMLButtonElement;
+    await waitFor(() => expect(put.disabled).toBe(false));
+    await act(async () => fireEvent.click(put));
+    expect(lexicon).toEqual({ Ybor: "Ee bore", Titusville: "Tytus vil" });
+    expect(await screen.findByText("back in use")).toBeTruthy();
+  });
+});
+
 describe("parsing", () => {
   it("drops a picker with no word or options", () => {
     expect(parsePicker({ word: "", options: PICKER.options })).toBeNull();

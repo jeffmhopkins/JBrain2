@@ -72,7 +72,11 @@ import { type InlineMapHandle, type TrailLegData, renderPlace, renderTrail } fro
 import { MinecraftMapCard } from "./minecraftMapCard";
 import { GeneratedMusicCard } from "./musicCard";
 import { NarrationCard } from "./narrationCard";
-import { PronunciationPickerCard, PronunciationSavedCard } from "./pronunciationCard";
+import {
+  PronunciationPickerCard,
+  PronunciationRemovedCard,
+  PronunciationSavedCard,
+} from "./pronunciationCard";
 import { SavedFileCard } from "./savedFileCard";
 import { GeneratedVideoCard } from "./videoCard";
 
@@ -4567,6 +4571,7 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   // jerv's pronunciation tool: ways to say a word, played and picked (pronunciationCard.tsx).
   pronunciation_picker: PronunciationPickerCard,
   pronunciation_saved: PronunciationSavedCard,
+  pronunciation_removed: PronunciationRemovedCard,
   transcript: Transcript,
   video_analysis: VideoAnalysisView,
   task_status: TaskStatusView,

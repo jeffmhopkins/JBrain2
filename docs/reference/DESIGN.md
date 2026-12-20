@@ -3801,7 +3801,9 @@ and **Undo** (which restores what the word was when the card was made), over tag
 it applies (*Chat read-aloud · Video narration · Panel · Notices*). Both views read the list
 fresh on mount, so a reopened chat shows what is saved now. `pronunciation_saved`
 `{word, say, previous}` is the same receipt for a pick jerv saved from a spoken answer; undone,
-it reads *Not in use* with **Use again**. A share withholds both ("Pronunciation not included in
+it reads *Not in use* with **Use again**. `pronunciation_removed` `{word, previous}` is the
+receipt for a word jerv forgot: *Removed*, the old respelling with *no longer used* and **Put
+back** (*back in use* once it is). A share withholds all three ("Pronunciation not included in
 shared chats").
 
 ### `markdown_document` tool-view

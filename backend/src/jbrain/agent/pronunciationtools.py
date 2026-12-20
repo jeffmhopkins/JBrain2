@@ -11,7 +11,9 @@ didn't mean is one tap to take back. Every failure is text for the model, never 
 
 `save` and `remove` change every clip the box speaks from then on, so they run only for a word
 the owner wrote in this chat (`ToolContext.owner_words`, empty on a turn the owner didn't
-start): a page, file or note jerv read can't plant a respelling or delete one.
+start), and each shows a receipt with Undo. A narrowing, not a proof: text jerv read in a chat
+where the owner typed the word could still steer a save, which is why the receipt is always
+shown and the respelling is bounded.
 """
 
 from __future__ import annotations
@@ -170,8 +172,15 @@ def build_pronunciation_handlers(store: LexiconStore) -> dict[str, ToolHandler]:
             return f"“{word}” isn't in the saved words, so there was nothing to remove."
         said = lexicon.pop(key)
         await store.set_pronunciation_lexicon(ctx.session, lexicon)
+        view = ViewPayload(
+            view="pronunciation_removed",
+            surface="inline",
+            data={"word": key, "previous": said},
+        )
         return ToolOutput(
-            f"Removed “{key}” (it was said as “{said}”). The voice says it its own way again.",
+            f"Removed “{key}” (it was said as “{said}”). The voice says it its own way again."
+            " The owner sees a receipt with Put back.",
+            view=view,
             result_brief=f"forgot {key}",
         )
 

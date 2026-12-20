@@ -157,6 +157,10 @@ async def test_remove_and_list() -> None:
     assert "- Titusville → Tytus vil" in listed
     gone = await tool({"action": "remove", "word": "titusville"}, CTX)
     assert "Removed “Titusville”" in gone
+    assert isinstance(gone, ToolOutput)
+    assert gone.view is not None
+    assert gone.view.view == "pronunciation_removed"
+    assert gone.view.data == {"word": "Titusville", "previous": "Tytus vil"}
     assert store.lexicon == {"Ybor": "Ee bore"}
     absent = await tool({"action": "remove", "word": "Orlando"}, CTX)
     assert "nothing to remove" in absent
