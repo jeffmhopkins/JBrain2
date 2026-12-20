@@ -161,6 +161,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "query_server_metrics",
             # A notice on the owner's desk panel (JPANEL_C6_PLAN.md §2), jerv-only.
             "panel_notify",
+            # A picture on one of the house's TVs, on the owner's card (agent/casttools.py).
+            "cast_to_tv",
             "plan",
             "update_task",
             "save_report",

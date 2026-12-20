@@ -294,6 +294,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # (JPANEL_C6_PLAN.md §2). `web`-gated for the gate, not for egress: it reaches only the
         # owner's own panel, and the panel's own switches and night hours can refuse it.
         "panel_notify",
+        # A picture on one of the house's TVs (agent/casttools.py). `web`-gated for the gate:
+        # each cast waits on the owner's card unless he allowed that TV for the chat.
+        "cast_to_tv",
         # Per-conversation plans as tasks (JERV_PLANS_AND_TASKS_PLAN.md P1): `plan` writes the
         # whole task list (sub-tasks, statuses, one-line results), `update_task` moves one task
         # (status, a progress line, new sub-tasks) and with a `note` appends its findings, and

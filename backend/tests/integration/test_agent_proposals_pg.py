@@ -510,10 +510,10 @@ async def test_a_jcontrol_card_from_an_unscoped_chat_can_be_staged(
 ) -> None:
     """Jerv's ordinary chat holds no scopes, and an owner-scoped context with none passes
     no domain's check: its JControl cards broke the proposals policy on the box. The tool
-    stages them under `general` alone (jcontroltools._card_scope)."""
+    stages them under `general` alone (jcontroltools.card_scope)."""
     from dataclasses import replace
 
-    from jbrain.agent.jcontroltools import _card_scope
+    from jbrain.agent.jcontroltools import card_scope
     from jbrain.agent.loop import ToolContext
 
     pid = await _owner_principal(maker)
@@ -527,7 +527,7 @@ async def test_a_jcontrol_card_from_an_unscoped_chat_can_be_staged(
     )
     with pytest.raises(Exception, match="row-level security"):
         await repo.stage(chat, principal_id=pid, spec=spec)
-    domain, stager = _card_scope(ToolContext(session=chat, scopes=()))
+    domain, stager = card_scope(ToolContext(session=chat, scopes=()))
     spec = replace(spec, domain=domain)
     prop_id = await repo.stage(stager, principal_id=pid, spec=spec)
     proposal, _ = await repo.load(OWNER, prop_id)

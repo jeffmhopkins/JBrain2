@@ -14,8 +14,9 @@ from __future__ import annotations
 import asyncio
 import base64
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import structlog
 from fastapi import HTTPException
@@ -36,6 +37,16 @@ KEEP_S = 7 * 24 * 3600
 TITLE_MAX = 120
 BODY_MAX = 600
 SECONDS_MIN, SECONDS_MAX = 5, 300
+#: How the top line of the frame names a sender (the mock: "Dad · via jbrain").
+SENDER_LABELS = {"owner": "Dad", "jerv": "Jerv", "ops": "Ops", "debug": "jbrain test"}
+
+
+async def meta_line(settings_store: Any, sender: str) -> str:
+    """The frame's top line: who it is from and the house's time."""
+    zone = await settings_store.owner_timezone(_OWNER)
+    now = datetime.now(ZoneInfo(zone) if zone else UTC)
+    who = SENDER_LABELS.get(sender, sender.removeprefix("workflow:"))
+    return f"{who} · via jbrain · {now:%H:%M}"
 
 
 class CastRefused(Exception):

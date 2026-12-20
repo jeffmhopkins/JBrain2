@@ -682,6 +682,8 @@ export type ProposalKind =
   | "intake-submission"
   // Something Jerv wants to type or press on the owner's PC (JControl).
   | "jcontrol"
+  // A picture Jerv wants to cast to one of the house's TVs.
+  | "cast"
   // One-leaf removals jerv stages, a Minecraft server change, and a change to the
   // owner's standing instructions (prefs_write).
   | "remove-library-video"

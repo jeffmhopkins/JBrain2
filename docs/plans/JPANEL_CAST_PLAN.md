@@ -1,6 +1,6 @@
 # jpanel Cast — notices on the house's Chromecast TVs
 
-> **Status:** In progress · **Last verified:** 2026-10-15 · **Waves:** K0✅ K1◻️ K2◻️ K3◻️
+> **Status:** In progress · **Last verified:** 2026-12-20 · **Waves:** K0✅ K1◻️ K2◻️ K3◻️
 
 The owner's ask (2026-10-14): *"I don't want an app. I want the ability to just cast. We'd check
 to make sure the TV wasn't in use … I'd be okay to also cast to a TV that is off if it turns it
@@ -74,8 +74,19 @@ What that settles, and what it corrects:
 
 **Still to do in K1:** an `unknown` TV holds the notice and retries until it expires instead of
 being skipped; quiet hours (a house default of 21:00–07:00, per-TV override, "held for quiet
-hours"); per-TV settings (notices on/off, allow waking) and their routes. Jerv's tool comes
-later, if wanted.
+hours"); per-TV settings (notices on/off, allow waking) and their routes.
+**Jerv's tool (shipped 2026-12-20).** The owner asked for it after Jerv said it couldn't reach
+a TV: *"'cast this image to my parents TV' should be all I have to say, and the approval
+process should be a one-time or for the length of the conversation approval for casting to
+that specific television."* `cast_to_tv` (`agent/casttools.py`) is a thin handler over the same
+`CastService.send`. It names the TV from the owner's words, refuses a TV that is in use or not
+reachable before it asks anything, draws the frame at once (a picture alone fills the screen,
+held by `frame.take`; with a title it uses the box's layouts above) and keeps it as a chat image.
+Each cast waits on a `cast` approval card (migration 0330) showing that frame and, for an off
+TV, that it will wake and stay on. The card's foot is **Just once** or **This chat**. This chat
+(`POST /api/cast/grant`) lets that chat cast to that one TV without a card for a week,
+per chat and per TV (`cast_tv_grants` in the settings store). Approving casts the kept frame,
+and a TV that turned busy since holds the card instead of reporting it cast.
 
 ## K2 ◻️ — the PWA
 

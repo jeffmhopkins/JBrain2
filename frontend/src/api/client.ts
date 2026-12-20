@@ -7505,6 +7505,15 @@ export const api = {
     });
   },
 
+  /** From a cast approval card: Jerv may cast to that card's TV in its chat without asking. */
+  async grantCast(proposalId: string): Promise<void> {
+    await request("/api/cast/grant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ proposal_id: proposalId }),
+    });
+  },
+
   async findJControlPcs(): Promise<Offering> {
     const response = await request("/api/jcontrol/discover", { method: "POST" });
     return (await response.json()) as Offering;

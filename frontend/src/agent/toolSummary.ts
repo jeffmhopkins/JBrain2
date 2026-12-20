@@ -195,6 +195,7 @@ const STEP_LABELS: Record<string, string> = {
   device_status: "Checked device status",
   query_server_metrics: "Checked server metrics",
   panel_notify: "Posted to your panel",
+  cast_to_tv: "Cast to a TV",
   // Weather
   weather: "Checked the weather",
   weather_history: "Checked past weather",
@@ -568,6 +569,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   geocode_reverse: ["latitude", "longitude"],
   query_server_metrics: ["range"],
   panel_notify: ["title"],
+  cast_to_tv: ["tv"],
   weather: ["location", "when"],
   weather_history: ["location", "start_date"],
   hurricane: ["location"],

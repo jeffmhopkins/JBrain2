@@ -298,6 +298,7 @@ _AUTHORS_BRIEF = {
     "propose_correction",
     "propose_merge",
     "panel_notify",
+    "cast_to_tv",
     "query_server_metrics",
     "read_appointment",
     "read_appointments",

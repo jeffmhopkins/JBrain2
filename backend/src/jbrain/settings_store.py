@@ -402,6 +402,10 @@ JCONTROL_GRANTS_KEY = "jcontrol_text_grants"
 # "This chat" lasts this long: a chat isn't closed by anything the store sees, and an
 # expiry is what lets the map drop it.
 JCONTROL_CHAT_GRANT_S = 7 * 24 * 3600
+# {chat id: {TV id: wall-clock expiry}}, from a cast card's "This chat": Jerv may cast to that
+# one TV in that chat without asking again (owner, 2026-12-20). Per TV, so a grant for the
+# parents' TV never reaches the twins'.
+CAST_GRANTS_KEY = "cast_tv_grants"
 BRAIN_LLM_STREAM_KEY = "brain_llm_stream"
 BRAIN_LLM_STREAM_DEFAULT = False
 
@@ -1384,6 +1388,33 @@ class SqlSettingsStore:
         }
         kept[chat_id] = now + (JCONTROL_CHAT_GRANT_S if minutes is None else minutes * 60)
         await self.upsert(ctx, JCONTROL_GRANTS_KEY, kept)
+
+    async def cast_granted(self, ctx: SessionContext, chat_id: str | None, tv_id: str) -> bool:
+        """Whether the owner let Jerv cast to `tv_id` in this chat without a card."""
+        if not chat_id:
+            return False
+        grants = await self.get(ctx, CAST_GRANTS_KEY, {})
+        chat = grants.get(chat_id) if isinstance(grants, dict) else None
+        until = chat.get(tv_id) if isinstance(chat, dict) else None
+        return isinstance(until, int | float) and _is_time(until) and until > time.time()
+
+    async def grant_cast(self, ctx: SessionContext, chat_id: str, tv_id: str) -> None:
+        """Let this chat cast to `tv_id` without a card for the rest of it (as long as
+        JCONTROL_CHAT_GRANT_S, for the reason that names). Expired and junk entries are
+        dropped here, so the map stays as small as the live grants."""
+        now = time.time()
+        grants = await self.get(ctx, CAST_GRANTS_KEY, {})
+        kept: dict[str, dict[str, float]] = {}
+        for chat, tvs in grants.items() if isinstance(grants, dict) else []:
+            live = {
+                str(t): v
+                for t, v in (tvs.items() if isinstance(tvs, dict) else [])
+                if _is_time(v) and v > now
+            }
+            if live:
+                kept[str(chat)] = live
+        kept.setdefault(chat_id, {})[tv_id] = now + JCONTROL_CHAT_GRANT_S
+        await self.upsert(ctx, CAST_GRANTS_KEY, kept)
 
     async def brain_llm_stream(self, ctx: SessionContext) -> bool:
         """Whether real LLM prompt/answer text is streamed to the on-box wall display.

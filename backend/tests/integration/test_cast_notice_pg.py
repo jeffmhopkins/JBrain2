@@ -14,6 +14,7 @@ import asyncio
 import base64
 import io
 import json
+import uuid
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -78,7 +79,10 @@ class FakeSidecar:
         assert request.headers["Authorization"] == "Bearer cast-tok"
         path = request.url.path
         if path == "/tvs":
-            tvs = [{"id": k, "name": v, "state": "idle"} for k, v in NAMES.items()]
+            tvs = [
+                {"id": k, "name": v, "state": "standby" if k == OFF else "idle"}
+                for k, v in NAMES.items()
+            ]
             return httpx.Response(200, json={"tvs": tvs, "ignored": []})
         tv, leaf = path.removeprefix("/tvs/").split("/")
         body = json.loads(request.content)
@@ -432,3 +436,89 @@ async def test_no_one_but_the_owner_reads_or_writes_a_notice(
     async with scoped_session(maker, OWNER) as s:
         assert (await s.execute(text("SELECT count(*) FROM app.cast_notice"))).scalar_one() == 1
         assert (await s.execute(text("SELECT count(*) FROM app.cast_notice_tv"))).scalar_one() == 1
+
+
+def test_jervs_cast_waits_on_the_owners_card_and_this_chat_frees_that_tv(box: Box) -> None:
+    """agent/casttools.py end to end: the card is staged under the real CHECK, enacting it
+    casts the frame it shows, and "This chat" frees that one TV in that chat."""
+    from jbrain.agent.casttools import build_cast_handlers
+    from jbrain.agent.loop import ToolContext
+
+    state = box.client.app.state  # type: ignore[attr-defined]
+
+    chat = str(uuid.uuid4())
+
+    async def owner_with_a_chat() -> str:
+        async with scoped_session(box.maker, SessionContext(principal_kind="owner")) as s:
+            got = await s.execute(text("SELECT id FROM app.principals WHERE kind = 'owner'"))
+            pid = str(got.scalar_one())
+        owner = SessionContext(principal_id=pid, principal_kind="owner")
+        async with scoped_session(box.maker, owner) as s:
+            await s.execute(
+                text(
+                    "INSERT INTO app.agent_sessions (id, principal_id, agent, domain_scopes)"
+                    " VALUES (:id, :pid, 'jerv', '{}')"
+                ),
+                {"id": chat, "pid": pid},
+            )
+            await s.commit()
+        return pid
+
+    async def meta() -> str:
+        return "Jerv · via jbrain · 13:05"
+
+    def call(args: dict[str, Any]) -> Any:
+        async def go() -> Any:
+            return await tool(args, ctx)
+
+        return asyncio.run(go())
+
+    pid = asyncio.run(owner_with_a_chat())
+    tool = build_cast_handlers(
+        state.cast_notices,
+        maker=box.maker,
+        blobs=state.blob_store,
+        images=state.agent_image_repo,
+        attachments=state.turn_attachments,
+        granted=state.settings_store.cast_granted,
+        meta=meta,
+        proposals=state.agent_proposals,
+    )["cast_to_tv"]
+    ctx = ToolContext(
+        session=SessionContext(principal_id=pid, principal_kind="owner"),
+        scopes=(),
+        agent_session_id=chat,
+    )
+
+    out = call({"tv": "parents TV", "title": "Dinner is ready"})
+    card = out.proposal  # type: ignore[attr-defined]
+    assert card is not None and card.kind == "cast" and box.sidecar.casts == []
+    owner = box.as_owner()
+    tree = owner.get(f"/api/proposals/{card.proposal_id}").json()
+    (leaf,) = [n for n in tree["nodes"] if n["type"] == "leaf"]
+    assert leaf["preview"]["tv_id"] == OFF and leaf["preview"]["woke"] is True
+
+    resp = owner.post(
+        f"/api/proposals/{card.proposal_id}/nodes/{leaf['id']}/decision",
+        json={"decision": "approve"},
+    )
+    assert resp.status_code == 204, resp.text
+    enacted = owner.post(f"/api/proposals/{card.proposal_id}/enact").json()
+    assert enacted["enacted"] == [leaf["id"]], enacted
+    (cast,) = box.sidecar.casts
+    assert cast["tv"] == OFF and cast["title"] == "Dinner is ready"
+    # A settled card grants nothing.
+    late = owner.post("/api/cast/grant", json={"proposal_id": card.proposal_id})
+    assert late.status_code == 409
+
+    # "This chat" on a waiting card for Big TV: the next cast there goes straight out.
+    out = call({"tv": "Big TV", "title": "Lunch"})
+    second = out.proposal  # type: ignore[attr-defined]
+    resp = owner.post("/api/cast/grant", json={"proposal_id": second.proposal_id})
+    assert resp.status_code == 204, resp.text
+    out = call({"tv": "Big TV", "title": "Lunch"})
+    assert out.proposal is None and "showing on Big TV" in out  # type: ignore[attr-defined]
+    assert [c["tv"] for c in box.sidecar.casts] == [OFF, IDLE]
+    # Parents was cast through a card, never granted: it still asks.
+    out = call({"tv": "Parents", "title": "Again"})
+    assert out.proposal is not None  # type: ignore[attr-defined]
