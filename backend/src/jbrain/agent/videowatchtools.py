@@ -9,9 +9,12 @@ asked fps, tiles consecutive small frames into one picture (`low` puts 16 in a 4
 engine lands on each one. A whole video at low size is then cheap and a few seconds at full
 size cost what they must; the model is told the arithmetic so it can choose.
 
-The clip rides the call's result (`ToolOutput.videos`) for this turn only, like a tool's
-pictures, and each call, each turn and each chat's hour are bounded. Every failure is a
-sentence for the model.
+The clip rides the call's result (`ToolOutput.videos`) for this turn only, and each call, each
+turn and each chat's hour are bounded. Every failure is a sentence for the model.
+
+A model that sees pictures but whose engine takes no clip (`local_catalog.watches_stills`) gets
+the same pictures as images, from the same ffmpeg chain. Nothing merges two of them there, so
+each is charged as an image and a watch holds about half the span.
 """
 
 from __future__ import annotations
@@ -37,7 +40,7 @@ from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.videomaketools import StillsLog, find_chat_video
 from jbrain.db.session import scoped_session
 from jbrain.ingest.video import build_timeline, transcribe_audio
-from jbrain.llm import LlmVideo, slot_roles
+from jbrain.llm import LlmImage, LlmVideo, slot_roles
 from jbrain.models.video import GeneratedVideoRepo
 from jbrain.storage import BlobStore
 
@@ -70,6 +73,7 @@ _NO_VIDEO = "No video with that id is in this chat."
 _TOO_LARGE = "That video is too large to watch (over 500 MB)."
 
 Transcoder = Callable[..., Awaitable[media.NativeClip]]
+StillsCutter = Callable[..., Awaitable[list[bytes]]]
 
 
 class _Invalid(ValueError):
@@ -87,22 +91,34 @@ def clip_seconds(seconds: float, fps: int, size: str) -> int:
     return math.ceil(frames_in(seconds, fps) / (grid * grid))
 
 
-def watch_tokens(seconds: float, fps: int, size: str) -> int:
-    return slot_roles.video_tokens_charge(clip_seconds(seconds, fps, size))
+def tiles_charge(tiles: int, *, stills: bool = False) -> int:
+    """What `tiles` pictures cost: in a clip the engine merges each two into one image's
+    tokens; sent as pictures (`stills`) each is an image of its own."""
+    if stills:
+        return tiles * slot_roles.IMAGE_TOKENS_CHARGE
+    return slot_roles.video_tokens_charge(tiles)
 
 
-def fits_seconds(fps: int, size: str, budget: int = CALL_BUDGET_TOKENS) -> float:
+def watch_tokens(seconds: float, fps: int, size: str, *, stills: bool = False) -> int:
+    return tiles_charge(clip_seconds(seconds, fps, size), stills=stills)
+
+
+def fits_seconds(
+    fps: int, size: str, budget: int = CALL_BUDGET_TOKENS, *, stills: bool = False
+) -> float:
     """The longest span `budget` holds at this rate and size, to a tenth of a second."""
     pairs = budget // slot_roles.IMAGE_TOKENS_CHARGE
     grid = SIZES[size][1]
     # video_tokens_charge books ceil((tiles + 1) / 2) pairs; the span's frames fill the tiles.
-    tiles = 2 * pairs - 1
+    tiles = pairs if stills else 2 * pairs - 1
     return max(0.0, math.floor((tiles * grid * grid - 1) / fps * 10) / 10)
 
 
-def over_budget(seconds: float, fps: int, size: str, budget: int) -> str | None:
+def over_budget(
+    seconds: float, fps: int, size: str, budget: int, *, stills: bool = False
+) -> str | None:
     """None when the span fits `budget`, else the refusal that names what does."""
-    tokens = watch_tokens(seconds, fps, size)
+    tokens = watch_tokens(seconds, fps, size, stills=stills)
     if tokens <= budget:
         return None
     if budget < CALL_BUDGET_TOKENS:
@@ -117,25 +133,28 @@ def over_budget(seconds: float, fps: int, size: str, budget: int) -> str | None:
         )
     options = ((size, fps), (size, MIN_FPS), ("low", DEFAULT_FPS), ("full", DEFAULT_FPS))
     fit = ", ".join(
-        f"{s} at {r} fps {fits_seconds(r, s, budget):g} s" for s, r in dict.fromkeys(options)
+        f"{s} at {r} fps {fits_seconds(r, s, budget, stills=stills):g} s"
+        for s, r in dict.fromkeys(options)
     )
     return f"{head}; nothing was watched. What fits: {fit}. Ask for a shorter span or less."
 
 
-def timing_note(start_s: float, fps: int, size: str, tiles: int) -> str:
-    """How a frame of the clip maps back to the video's own time."""
+def timing_note(start_s: float, fps: int, size: str, tiles: int, *, stills: bool = False) -> str:
+    """How a frame of the clip (or, for `stills`, a picture) maps back to the video's own
+    time."""
     grid = SIZES[size][1]
+    if stills:
+        head, one = f"There are {tiles} pictures, in order.", "picture"
+    else:
+        head = f"The clip has {tiles} frames, one per second of clip; ignore its own timestamps."
+        one = "frame"
     if grid == 1:
-        return (
-            f"The clip has {tiles} frames, one per second of clip; ignore its own timestamps."
-            f" Frame k (from 0) is at {start_s:g} + k/{fps} s of the video."
-        )
+        return f"{head} {one.capitalize()} k (from 0) is at {start_s:g} + k/{fps} s of the video."
     per = grid * grid
     return (
-        f"The clip has {tiles} frames, one per second of clip; ignore its own timestamps. Each"
-        f" frame is a {grid}x{grid} grid of {per} consecutive moments, read left to right, top"
-        f" to bottom: cell c (from 0) of frame k is at {start_s:g} + (k*{per} + c)/{fps} s of"
-        " the video. Black cells after the last moment are padding."
+        f"{head} Each {one} is a {grid}x{grid} grid of {per} consecutive moments, read left to"
+        f" right, top to bottom: cell c (from 0) of {one} k is at {start_s:g} + (k*{per} + c)/{fps}"
+        " s of the video. Black cells after the last moment are padding."
     )
 
 
@@ -202,6 +221,7 @@ def build_video_watch_handlers(
     maker: async_sessionmaker[AsyncSession] | None,
     videos: GeneratedVideoRepo | None,
     transcode: Transcoder = media.transcode_watch_clip,
+    cut_stills: StillsCutter = media.watch_stills,
     probe: Callable[[Path], Awaitable[float | None]] = media.probe_duration_s,
     clock: Callable[[], float] = time.monotonic,
     hear: Hear | None = None,
@@ -272,11 +292,13 @@ def build_video_watch_handlers(
         chat = _video_chat(ctx)
         if chat is None:
             return _NO_CHAT
-        if not ctx.can_see_video:
+        if not (ctx.can_see_video or ctx.can_watch_stills):
             return (
                 "This model cannot watch video, so nothing was watched. For an attached video"
                 " use analyze_video; for a render, check_video's stills."
             )
+        # A picture-only engine gets the clip's pictures themselves.
+        stills = not ctx.can_see_video
         video_id = str(arguments.get("video_id") or "").strip().lower()
         attachment_id = str(arguments.get("source_attachment_id") or "").strip()
         if bool(video_id) == bool(attachment_id):
@@ -311,46 +333,70 @@ def build_video_watch_handlers(
                 return str(exc)
             seconds = end - start
             # Clips attached to or carried into this turn ride every step alongside the watches.
+            # Pictures riding it are not counted: the budget is a share of a window that an
+            # engine opting in to pictures (`watches_stills`) must have room beside.
             left = TURN_BUDGET_TOKENS - ctx.riding_video_tokens - sum(ctx.watched_video_tokens)
-            refusal = over_budget(seconds, fps, size, min(CALL_BUDGET_TOKENS, left))
+            budget = min(CALL_BUDGET_TOKENS, left)
+            refusal = over_budget(seconds, fps, size, budget, stills=stills)
             if refusal is not None:
                 return refusal
             edge, grid = SIZES[size]
+            # The charge comes from what ffmpeg makes: never more frames than were checked.
+            cut = {
+                "start_s": start,
+                "seconds": seconds,
+                "fps": fps,
+                "max_edge": edge,
+                "grid": grid,
+                "max_frames": clip_seconds(seconds, fps, size),
+            }
+            pictures: list[bytes] = []
+            clip_data, clip_len = b"", None
             try:
-                # The charge comes from the clip ffmpeg makes: never more frames than were checked.
-                clip = await transcode(
-                    path,
-                    start_s=start,
-                    seconds=seconds,
-                    fps=fps,
-                    max_edge=edge,
-                    grid=grid,
-                    max_frames=clip_seconds(seconds, fps, size),
-                )
+                if stills:
+                    pictures = await cut_stills(path, **cut)
+                else:
+                    clip = await transcode(path, **cut)
+                    clip_data, clip_len = clip.data or b"", clip.seconds
             except media.TranscodeError as exc:
                 log.warning("agent.watch_video.transcode_failed", error=str(exc))
                 return f"{source.label} could not be cut for watching ({exc})."
-        if clip.data is None:
+        if not (pictures if stills else clip_data):
             return f"{source.label} could not be cut for watching."
-        tiles = round(clip.seconds) if clip.seconds else clip_seconds(seconds, fps, size)
-        tokens = slot_roles.video_tokens_charge(tiles)
+        if stills:
+            tiles = len(pictures)
+        else:
+            tiles = round(clip_len) if clip_len else clip_seconds(seconds, fps, size)
+        tokens = tiles_charge(tiles, stills=stills)
         ctx.watched_video_tokens.append(tokens)
         watches.add(chat)
         sound = _sound_note(await words_of(source), start, end)
+        shown, held = (
+            (f"the span is attached as {tiles} pictures, look at them", "The pictures stay")
+            if stills
+            else ("the clip is attached, look at it", "The clip stays")
+        )
         text = (
             f"Watching {source.label} from {start:g} to {end:g} s of its {duration:g} s, at {fps}"
-            f" fps and {size} size, about {tokens} tokens: the clip is attached, look at it."
-            f" {timing_note(start, fps, size, tiles)} {sound}"
-            " The clip stays in view for the rest of this turn only, so say what you saw in your"
+            f" fps and {size} size, about {tokens} tokens: {shown}."
+            f" {timing_note(start, fps, size, tiles, stills=stills)} {sound}"
+            f" {held} in view for the rest of this turn only, so say what you saw in your"
             f" answer. To look closer, watch a few seconds again at full size or a higher fps (at"
-            f" full and 4 fps {fits_seconds(DEFAULT_FPS, 'full'):g} s fit one watch)."
-        )
-        video = LlmVideo(
-            media_type=media.NATIVE_VIDEO_MEDIA_TYPE,
-            data=base64.b64encode(clip.data).decode("ascii"),
-            seconds=float(tiles),
+            f" full and 4 fps {fits_seconds(DEFAULT_FPS, 'full', stills=stills):g} s fit one"
+            " watch)."
         )
         brief = f"{start:g}-{end:g} s · {size} · {fps} fps"
+        if stills:
+            images = tuple(
+                LlmImage(media_type="image/jpeg", data=base64.b64encode(jpeg).decode("ascii"))
+                for jpeg in pictures
+            )
+            return ToolOutput(text, result_brief=brief, images=images, images_this_turn_only=True)
+        video = LlmVideo(
+            media_type=media.NATIVE_VIDEO_MEDIA_TYPE,
+            data=base64.b64encode(clip_data).decode("ascii"),
+            seconds=float(tiles),
+        )
         return ToolOutput(text, result_brief=brief, videos=(video,))
 
     return {"watch_video": watch_video_tool}

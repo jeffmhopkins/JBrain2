@@ -27,7 +27,9 @@ Errors on a row are one short sentence per kind of failure; the sidecar's own de
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
+import io
 import re
 import time
 import uuid
@@ -37,6 +39,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import structlog
+from PIL import Image, UnidentifiedImageError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain import blob_refs
@@ -59,6 +62,7 @@ from jbrain.video.audio_data import (
 from jbrain.video.recipes import with_track
 from jbrain.videorender import (
     MAX_PROJECT_BYTES,
+    MAX_SNAPSHOTS,
     QUALITIES,
     RenderJob,
     VideoRenderClient,
@@ -72,7 +76,9 @@ log = structlog.get_logger(__name__)
 MAX_HTML_BYTES = 2 * 1024 * 1024
 # Per audio or video file (plan §7); pictures are held to 40 MP where they are taken in.
 MAX_ASSET_BYTES = 100 * 1024 * 1024
-MAX_ENTRIES = 64
+# Every picture, clip, narration line and the track together fit under this, so it binds only
+# if one of those caps is raised; the sidecar's own ceiling is 2,000 files.
+MAX_ENTRIES = 256
 # Renders this process holds at once: the one on the renderer and one waiting.
 MAX_LIVE = 2
 QUEUE_WAIT_S = 600.0
@@ -104,6 +110,18 @@ CANCELLED = "the render was cancelled"
 CRASHED = "the render stopped on an unexpected error"
 QUEUE_FULL = "two videos are already rendering or waiting; ask again once one is done"
 ALREADY = "a full-quality copy of this video is already rendering"
+
+# The live progress card's filmstrip: stills of the page at evenly spaced times, taken by the
+# sidecar's snapshot command beside the render. The render streams its frames straight into
+# FFmpeg, so there is no rendered frame on disk to show; the page is deterministic, so a
+# snapshot at a time is the frame the render makes there. One snapshot call, at its ceiling.
+STRIP_STILLS = MAX_SNAPSHOTS
+STRIP_WIDTH = 384
+STRIP_QUALITY = 70
+# The snapshot call holds the packed project in the api until it answers (seconds, at most the
+# sidecar's 240 s) and unpacks a second copy on the sidecar's scratch disk; past this a strip
+# is not worth that, and the render goes on without one.
+STRIP_MAX_PROJECT_BYTES = 64 * 1024 * 1024
 
 _SCRIPTS = f'<script src="{AUDIO_DATA_PATH}"></script><script src="{JB_AUDIO_PATH}"></script>'
 
@@ -181,16 +199,49 @@ def inject_audio_scripts(html: str) -> str:
     return html[:at] + _SCRIPTS + html[at:]
 
 
-def follow_limit_for(html: str) -> float:
-    """How long the api follows a render of `html` before giving it up."""
+def declared_seconds(html: str) -> float:
+    """The page's declared length, read as the sidecar reads it, capped as it caps it."""
     seconds = SIDECAR_DEFAULT_VIDEO_S
     for pattern in _DURATION:
         if (match := pattern.search(html)) is not None:
             with contextlib.suppress(ValueError):
                 seconds = float(match.group(1))
             break
-    seconds = min(seconds, SIDECAR_MAX_VIDEO_S)
-    return SIDECAR_BASE_S + SIDECAR_S_PER_VIDEO_S * seconds + FOLLOW_MARGIN_S
+    return min(seconds, SIDECAR_MAX_VIDEO_S)
+
+
+def follow_limit_for(html: str) -> float:
+    """How long the api follows a render of `html` before giving it up."""
+    return SIDECAR_BASE_S + SIDECAR_S_PER_VIDEO_S * declared_seconds(html) + FOLLOW_MARGIN_S
+
+
+def strip_times(seconds: float, count: int = STRIP_STILLS) -> list[float]:
+    """The middle of each of `count` equal spans: a still at 0 s is often a blank first frame,
+    and one at the very end can fall past the last frame the page draws."""
+    if seconds <= 0:
+        return []
+    return [round((k + 0.5) * seconds / count, 3) for k in range(count)]
+
+
+def strip_thumb(png: bytes) -> str | None:
+    """A snapshot as a small JPEG data URI for the chat; None for bytes that are no picture."""
+    try:
+        with Image.open(io.BytesIO(png)) as image:
+            image.thumbnail((STRIP_WIDTH, STRIP_WIDTH))
+            out = io.BytesIO()
+            image.convert("RGB").save(out, "JPEG", quality=STRIP_QUALITY)
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError):
+        return None
+    return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii")
+
+
+@dataclass(frozen=True)
+class RenderStrip:
+    """What the progress card shows beside the frame count: the render's frame rate, so it can
+    say where in the video the render is, and the stills taken so far, by time."""
+
+    fps: int
+    stills: tuple[tuple[float, str], ...] = ()
 
 
 def expand_shots(html: str, manifest: dict[str, Any] | None) -> str:
@@ -437,6 +488,11 @@ class _Live:
     job_id: str | None = None
     queued: bool = True
     cancelled: bool = False
+    strip: tuple[tuple[float, str], ...] = ()
+    # The snapshot call filling `strip`: it holds the packed project, so it is cancelled when
+    # the render ends. That frees the api's copy; the sidecar's snapshot runs on to its own end
+    # in the spare slot it was given, so it never stands in check_video's way.
+    strip_task: asyncio.Task[None] | None = field(default=None, repr=False)
 
 
 def _row_message(exc: BaseException) -> str:
@@ -515,6 +571,14 @@ class VideoRenderService:
         if live is None:
             return None
         return {"queued": live.queued, "job_id": live.job_id, "notify": live.notify}
+
+    def strip(self, video_id: uuid.UUID) -> RenderStrip | None:
+        """The live card's frame rate and filmstrip, while this process is following the
+        render; None once it is not."""
+        live = self._live.get(video_id)
+        if live is None:
+            return None
+        return RenderStrip(fps=live.fps, stills=live.strip)
 
     async def _manifest(
         self, session: AsyncSession, manifest_id: uuid.UUID | None, chat: uuid.UUID | None
@@ -753,9 +817,9 @@ class VideoRenderService:
                     raise
             await asyncio.sleep(self._poll_s)
 
-    async def _pack(self, live: _Live) -> tuple[bytes, float]:
-        """The project, fetched now that this render holds the renderer, and how long to
-        follow it."""
+    async def _pack(self, live: _Live) -> tuple[bytes, float, float]:
+        """The project, fetched now that this render holds the renderer, how long to follow
+        it, and the video's declared length."""
         html = await self._read_page(live.html_sha256)
         files = await build_project(
             html, live.manifest, self._blobs, jb_audio=self._jb_audio, depth=self.depth
@@ -765,7 +829,23 @@ class VideoRenderService:
         except VideoRenderError as exc:
             raise VideoProjectError(str(exc)) from exc
         limit = self._follow_limit_s if self._follow_limit_s is not None else follow_limit_for(html)
-        return packed, limit
+        return packed, limit, declared_seconds(html)
+
+    async def _take_strip(self, live: _Live, project: bytes, seconds: float) -> None:
+        """Fill the live card's filmstrip. A nicety beside the render: any failure here only
+        leaves the card without pictures."""
+        times = strip_times(seconds)
+        if not times or len(project) > STRIP_MAX_PROJECT_BYTES:
+            return
+        try:
+            # `spare`: the sidecar refuses it unless a check slot stays free, so check_video's
+            # lint and stills never wait on a picture for the progress card.
+            stills = await self._client.snapshots(project, times, spare=True)
+            thumbs = await asyncio.to_thread(lambda: [(t, strip_thumb(png)) for t, png in stills])
+        except Exception as exc:  # noqa: BLE001 - a nicety: no failure here reaches the render
+            log.info("video.strip_skipped", error=str(exc))
+            return
+        live.strip = tuple(sorted((t, uri) for t, uri in thumbs if uri is not None))
 
     async def _run(self, video_id: uuid.UUID, live: _Live) -> None:
         deadline = time.monotonic() + self._queue_wait_s
@@ -787,12 +867,17 @@ class VideoRenderService:
                 if live.cancelled:
                     await self._ended(video_id, live, ok=False)
                     return
-                project, limit_s = await self._pack(live)
+                project, limit_s, seconds = await self._pack(live)
                 job = await self._start_job(project, live, deadline=deadline)
+                # Started first, so the stills never hold back the render itself.
+                live.strip_task = asyncio.create_task(self._take_strip(live, project, seconds))
                 del project
                 live.job_id, live.queued = job.id, False
                 await self._drive(video_id, live, job, until=time.monotonic() + limit_s)
             finally:
+                # Also on shutdown, which cancels this task past `_ended`.
+                if live.strip_task is not None:
+                    live.strip_task.cancel()
                 self._lock.release()
         except Exception as exc:  # noqa: BLE001 - a render that dies must not read as running
             await self._failed(live, video_id, exc)
@@ -993,6 +1078,8 @@ class VideoRenderService:
     async def _ended(self, video_id: uuid.UUID, live: _Live, *, ok: bool) -> None:
         live.done.set()
         self._live.pop(video_id, None)
+        if live.strip_task is not None:
+            live.strip_task.cancel()
         if not live.notify:
             return
         title, ref = "", ""
@@ -1050,7 +1137,14 @@ class VideoRenderService:
                             size_bytes=None,
                         )
             # The tool that asked is long gone, so a re-attached render notifies.
-            live = _Live(done=asyncio.Event(), ctx=ctx, notify=True, job_id=None, queued=False)
+            live = _Live(
+                done=asyncio.Event(),
+                ctx=ctx,
+                notify=True,
+                job_id=None,
+                queued=False,
+                fps=row.fps or 30,
+            )
             if job is None or job.state not in ("running", "done"):
                 live.notify = False
                 message = RESTARTED

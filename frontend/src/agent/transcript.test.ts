@@ -615,10 +615,67 @@ describe("applyEvent reducer", () => {
     });
   });
 
+  it("keeps a render's filmstrip across ticks that leave it out", () => {
+    const strip = [{ t: 3, src: "data:image/jpeg;base64,AAA" }];
+    let ms: TranscriptMessage[] = [streaming()];
+    ms = applyEvent(ms, { type: "tool_call", id: "m1", name: "make_video", arguments: {} });
+    ms = applyEvent(ms, {
+      type: "tool_progress",
+      tool_call_id: "m1",
+      step: 10,
+      total: 900,
+      label: "frames",
+      fps: 30,
+      strip,
+    });
+    ms = applyEvent(ms, {
+      type: "tool_progress",
+      tool_call_id: "m1",
+      step: 40,
+      total: 900,
+      label: "frames",
+    });
+    expect(ms[0]?.tools[0]?.progress).toEqual({
+      step: 40,
+      total: 900,
+      label: "frames",
+      fps: 30,
+      strip,
+    });
+  });
+
   it("ignores progress for an unknown tool call", () => {
     let ms: TranscriptMessage[] = [streaming()];
     ms = applyEvent(ms, { type: "tool_progress", tool_call_id: "ghost", step: 1, total: 4 });
     expect(ms[0]?.tools).toEqual([]);
+  });
+
+  it("folds jerv's direction into a helper's work, and leaves its own talk to its steps", () => {
+    let ms: TranscriptMessage[] = [streaming()];
+    ms = applyEvent(ms, { type: "tool_call", id: "c1", name: "spawn_subagent", arguments: {} });
+    ms = applyEvent(ms, {
+      type: "subagent_spawned",
+      tool_call_id: "c1",
+      child_id: "k1",
+      persona: "research",
+      label: "Pricing",
+      depth: 1,
+    });
+    const note = (kind: "message" | "question", text: string) =>
+      applyEvent(ms, {
+        type: "subagent_note",
+        tool_call_id: "c1",
+        child_id: "k1",
+        kind,
+        text,
+        to: "",
+      });
+    // Its question already arrived as its own `ask_jerv` step, so the note adds nothing.
+    expect(note("question", "Indoor?")[0]?.tools[0]?.fan?.children[0]?.liveTrace).toBeUndefined();
+    ms = note("message", "Outdoor only.");
+    expect(ms[0]?.tools[0]?.fan?.children[0]?.liveTrace).toEqual([
+      { kind: "tool", name: "message_helper", arg: "Outdoor only.", ok: true },
+    ]);
   });
 
   it("folds a sub-agent fan onto its spawn tool call (spawned → progress → done)", () => {

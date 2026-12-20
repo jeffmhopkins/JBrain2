@@ -3,11 +3,12 @@
 // omnibox — the universal composer — drives `send`. Lifting it here is what lets
 // the composer live apart from the conversation it feeds.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, type ReasoningEffort, api } from "../api/client";
 import { freshCoords } from "../location";
 import { isForeground } from "../visibility";
 import { type AskedQuestion, answerList, openAsk, openQuestions, ownerTurnText } from "./asked";
+import { findHelper, helperTranscript } from "./helperChat";
 import { endTurnRate, recordStreamedText } from "./tokenMeter";
 import {
   type TranscriptMessage,
@@ -106,15 +107,39 @@ export interface SlotFill {
  * with a short brief instead of the chat, so its usage (or a headline a step stored before the
  * server stopped writing one) read 70k on a chat whose own slot held 226k. When the chat's own
  * slot fill is known, a figure from any other slot, or the stored headline, gives way to it.
- * Every chat turn files that slot, so it is never older than the headline. */
+ * Every chat turn files that slot, so it is never older than the headline.
+ *
+ * What a step writes and reads is recorded with it and replayed on the chat's next turn, so
+ * `grown`, every plan step's growth past its own first prompt since the chat's last turn of its
+ * own (`stepGrowth`), is added on top of the chat's fill: the meter moves while a step streams
+ * (it sat still for the whole of a three-minute step) instead of jumping when the next turn
+ * reads it. The growth is this app session's view only: the server files none, so a reload
+ * shows the chat's own fill until its next turn. */
 export function chatHeadline(
   live: ContextUsage | null,
   own: SlotFill | undefined,
   restored: ContextUsage | null,
+  grown = 0,
 ): ContextUsage | null {
   if (!own) return live ?? restored;
-  const mine = { used: own.used, base: own.used, window: own.window, slot: "interactive" };
-  return live && (!live.slot || live.slot === "interactive") ? live : mine;
+  if (live && (!live.slot || live.slot === "interactive")) return live;
+  return { used: own.used + grown, base: own.used, window: own.window, slot: "interactive" };
+}
+
+/** Per chat: the chat's own fill the growth was counted over, and each plan-step run's most. */
+export interface StepGrowth {
+  own: number | undefined;
+  runs: Record<string, number>;
+}
+
+/** The growth the chat's plan steps have added, summed over the runs seen. Each run keeps the
+ * most it was seen to add, so a reattach partway through a step (whose first usage after the
+ * resume is a later, larger prompt) never takes back what was already counted. Once the chat's
+ * own fill has moved from the one it was counted over (its own turn ran where this app did not
+ * see it, on another device or before a reopen), that fill holds the steps' work: none is added. */
+export function stepGrowth(g: StepGrowth | undefined, own: number | undefined): number {
+  if (!g || g.own !== own) return 0;
+  return Object.values(g.runs).reduce((a, n) => a + n, 0);
 }
 
 /** Thrown when a chat-attachment upload fails mid-send: the turn is aborted
@@ -262,6 +287,7 @@ export interface FullBrainDeps {
    * detached turn to reattach to and seeds its bubble before resuming the live stream. */
   sessionLiveRun: (sessionId: string) => Promise<LiveRun | null>;
   cancelChatRun: (runId: string) => Promise<void>;
+  stopChatHelper: (runId: string, childId: string) => Promise<void>;
   /** Every turn of the owner's that starts or ends, wherever it was started — how an open chat
    * attaches to a run it did not start (the desk panel's spoken turn). Optional: a view
    * without it keeps the poll and visibility refresh alone. */
@@ -287,6 +313,7 @@ const LIVE: FullBrainDeps = {
   chatResume: api.chatResume,
   sessionLiveRun: api.sessionLiveRun,
   cancelChatRun: api.cancelChatRun,
+  stopChatHelper: api.stopChatHelper,
   chatEvents: api.chatEvents,
   getTranscript: api.getTranscript,
   renameSession: api.renameSession,
@@ -467,6 +494,9 @@ export interface FullBrain {
    * other chat's turn running. A no-op when the open chat is idle; the
    * partial answer streamed so far stays on screen, settled as "Stopped". */
   stop: () => void;
+  /** The open chat is a helper still working beside its parent's turn: it can't take a
+   * message, and `stop` ends that helper alone. */
+  helperRunning: boolean;
   /** `appointmentId` rides a calendar handoff so the agent resolves that exact
    * appointment; the user bubble still shows only `text`. `files` are uploaded
    * first (in order) and ride the turn as attachments. */
@@ -540,6 +570,13 @@ export interface FullBrain {
    * the list if needed, and opens it once loaded — suppressing the mode's auto-open
    * of the latest chat in the meantime so the targeted session isn't clobbered. */
   requestOpen: (id: string) => void;
+  /** Open a helper's (or any spawned child's) own chat from inside this one, remembering
+   * this chat so back returns to it. */
+  openChild: (id: string) => void;
+  /** The chat a child chat was opened from, while one is open; back returns there. */
+  parentChat: string | null;
+  /** Return from a child chat to the chat it was opened from. False when none is open. */
+  backToParent: () => boolean;
   /** Re-read the active chat's stored transcript now — for a surface that learns from
    * somewhere else that a turn it could not watch has landed. */
   reloadTranscript: () => void;
@@ -565,7 +602,7 @@ export function useFullBrain(
    * answer too): the runner sets the agent's mode only on a turn that carries one. */
   coderMode?: CoderMode,
 ): FullBrain {
-  const { listSessions, createSession, chat, chatResume, cancelChatRun } = deps;
+  const { listSessions, createSession, chat, chatResume, cancelChatRun, stopChatHelper } = deps;
   const { sessionLiveRun, chatEvents } = deps;
   const { getTranscript } = deps;
   const { renameSession, deleteSession, archiveSession, unarchiveSession } = deps;
@@ -605,6 +642,10 @@ export function useFullBrain(
   // streaming side by side each meter their own context. A chat's entry is dropped when
   // it is reopened idle, so its persisted fill shows instead of a stale live figure.
   const [usageBySession, setUsageBySession] = useState<Record<string, ContextUsage>>({});
+  // Per chat, each plan-step run's growth past its first prompt (`chatHeadline`). Cleared by
+  // the chat's own next turn, whose real prompt includes it; kept across chat switches, since
+  // the stored fill a reopened chat meters from does not.
+  const [stepGrowthBySession, setStepGrowthBySession] = useState<Record<string, StepGrowth>>({});
   // Each chat's per-slot fill seen live, laid over that session's stored map; keyed by
   // session for the same reason as usage, and dropped with it when the chat reopens idle.
   const [liveSlotsBySession, setLiveSlotsBySession] = useState<
@@ -657,8 +698,40 @@ export function useFullBrain(
   }, [activeId]);
   // The visible transcript: the active chat's buffer (empty until loaded). A stable
   // empty array keeps the reference steady across renders when there's nothing to show.
-  const messages = (activeId !== null ? messagesBySession[activeId] : undefined) ?? EMPTY_MESSAGES;
+  // Child chats opened from inside a chat, oldest parent first; `expectTrailRef` is the
+  // chat a trail move is opening, so any other open (the picker, a new chat) drops the trail.
+  const [chatTrail, setChatTrail] = useState<readonly { parent: string; child: string }[]>([]);
+  const expectTrailRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (activeId === null || activeId === expectTrailRef.current) return;
+    expectTrailRef.current = null;
+    setChatTrail((t) => (t.length ? [] : t));
+  }, [activeId]);
+  // Only while the trail's child is the chat open: any other view keeps no back step.
+  const trailTop = chatTrail.at(-1);
+  const parentChat = trailTop && trailTop.child === activeId ? trailTop.parent : null;
   const busy = activeId !== null && liveTurnIds.includes(activeId);
+  // A helper still WORKING draws its chat from the parent's fan child (live, see
+  // helperChat.ts): nothing of it is stored until it settles. Once it settles, its own
+  // stored transcript is read and shown, so it carries the brief and all it stored.
+  const fanChild =
+    activeId !== null && parentChat !== null
+      ? findHelper(messagesBySession[parentChat], activeId)
+      : null;
+  const liveHelper = fanChild?.status === "running" && !busy ? fanChild : null;
+  const helperRunning = liveHelper !== null;
+  const helperMessages = useMemo(
+    () => (liveHelper ? helperTranscript(liveHelper) : null),
+    [liveHelper],
+  );
+  const stored = activeId !== null ? messagesBySession[activeId] : undefined;
+  // A settled helper whose turn isn't readable yet (it is written just after it reports
+  // done) or was never stored (a parent stopped mid-run) keeps its fan child's view.
+  const settledHelper = useMemo(
+    () => (fanChild && !helperRunning && !stored?.length ? helperTranscript(fanChild) : null),
+    [fanChild, helperRunning, stored],
+  );
+  const messages = helperMessages ?? settledHelper ?? stored ?? EMPTY_MESSAGES;
   const usage = (activeId !== null ? usageBySession[activeId] : undefined) ?? null;
   // Each live turn's session + what it's doing, recomputed as its buffer streams (so the
   // glyph flips thinking → rendering when an image tool starts).
@@ -830,6 +903,9 @@ export function useFullBrain(
       .catch(() => {});
   }, [listSessions]);
 
+  // Reads of the active chat's stored transcript overlap (open, a settled helper's re-reads):
+  // only the newest one applies, so an early empty answer can't land over a later full one.
+  const transcriptReadSeq = useRef(0);
   // Replay the active session's stored transcript on open/switch (keyed on id, so
   // a live turn's own setMessages never triggers a reload). A failure just leaves
   // the conversation empty.
@@ -853,9 +929,11 @@ export function useFullBrain(
       const { [activeId]: _old, ...rest } = prev;
       return rest;
     });
+    const seq = ++transcriptReadSeq.current;
     getTranscript(activeId)
       .then((turns) => {
-        if (!stale) setSessionMessages(activeId, () => turns.map(fromTurn));
+        if (!stale && seq === transcriptReadSeq.current)
+          setSessionMessages(activeId, () => turns.map(fromTurn));
       })
       .catch(() => {});
     return () => {
@@ -877,10 +955,27 @@ export function useFullBrain(
   const reloadTranscript = useCallback(() => {
     if (!enabled || activeId === null) return;
     if (turnsRef.current.has(activeId)) return;
+    const seq = ++transcriptReadSeq.current;
     getTranscript(activeId)
-      .then((turns) => setSessionMessages(activeId, () => turns.map(fromTurn)))
+      .then((turns) => {
+        if (seq === transcriptReadSeq.current)
+          setSessionMessages(activeId, () => turns.map(fromTurn));
+      })
       .catch(() => {});
   }, [enabled, activeId, getTranscript, setSessionMessages]);
+
+  // The helper on screen just settled: its turn is stored now (it was empty when opened),
+  // so read it in place of the live view.
+  const helperWasRunning = useRef(false);
+  useEffect(() => {
+    const settled = helperWasRunning.current && !helperRunning;
+    helperWasRunning.current = helperRunning;
+    if (!settled) return;
+    reloadTranscript();
+    // Its turn is written just after it reports done, so read once more a moment later.
+    const again = setTimeout(reloadTranscript, 2000);
+    return () => clearTimeout(again);
+  }, [helperRunning, reloadTranscript]);
 
   // Reconcile the active chat on RESUME from the background. A PWA that was backgrounded
   // mid-plan doesn't remount and its `activeId` doesn't change, so the id-keyed reload above
@@ -1212,6 +1307,24 @@ export function useFullBrain(
           ...(event.slot ? { slot: event.slot } : {}),
         };
         setUsageBySession((prev) => ({ ...prev, [turnSessionId]: fill }));
+        const run = turn.runId;
+        if (event.slot === "interactive") {
+          setStepGrowthBySession((prev) => {
+            if (!(turnSessionId in prev)) return prev;
+            const { [turnSessionId]: _spent, ...rest } = prev;
+            return rest;
+          });
+        } else if (event.slot && run) {
+          const grown = Math.max(fill.used - fill.base, 0);
+          const own = sessionsRef.current.find((x) => x.id === turnSessionId)?.context_slots
+            ?.interactive?.used;
+          setStepGrowthBySession((prev) => {
+            const was = prev[turnSessionId];
+            const runs = was && was.own === own ? was.runs : {};
+            if (was && was.own === own && grown <= (runs[run] ?? 0)) return prev;
+            return { ...prev, [turnSessionId]: { own, runs: { ...runs, [run]: grown } } };
+          });
+        }
         // Keep the seed window current with what the model actually ran against, so a
         // later fresh chat meters against the live figure rather than the probe's.
         setWindowHint(event.context_window);
@@ -1521,6 +1634,13 @@ export function useFullBrain(
   // partial bubble "stopped"). The chat is released in the turn's finally. Only the OPEN
   // chat's turn stops — any other chat streaming meanwhile runs on.
   function stop(): void {
+    if (helperRunning && parentChat !== null && activeId !== null) {
+      // In a working helper's chat, Stop ends that helper alone: jerv gets what it had and
+      // the turn, with its other helpers, goes on.
+      const parent = turnsRef.current.get(parentChat);
+      if (parent?.runId) void stopChatHelper(parent.runId, activeId).catch(() => {});
+      return;
+    }
     const turn = activeId !== null ? turnsRef.current.get(activeId) : undefined;
     if (!turn) return;
     if (turn.runId) void cancelChatRun(turn.runId).catch(() => {});
@@ -1599,6 +1719,24 @@ export function useFullBrain(
       .catch(() => {});
   }
 
+  function openChild(id: string): void {
+    const from = activeRef.current?.id;
+    if (from !== undefined && from !== id) {
+      expectTrailRef.current = id;
+      setChatTrail((t) => [...t, { parent: from, child: id }]);
+    }
+    requestOpen(id);
+  }
+
+  function backToParent(): boolean {
+    const parent = parentChat;
+    if (parent === null) return false;
+    expectTrailRef.current = parent;
+    setChatTrail((t) => t.slice(0, -1));
+    requestOpen(parent);
+    return true;
+  }
+
   async function rename(id: string, title: string): Promise<void> {
     await renameSession(id, title);
     sessionsAppliedSeq.current = ++sessionsReloadSeq.current;
@@ -1671,7 +1809,11 @@ export function useFullBrain(
     ...(active?.context_slots ?? {}),
     ...(activeId !== null ? liveSlotsBySession[activeId] : undefined),
   };
-  const headline = chatHeadline(usage, slots.interactive, restored) ?? freshSeed;
+  const grown =
+    activeId !== null
+      ? stepGrowth(stepGrowthBySession[activeId], active?.context_slots?.interactive?.used)
+      : 0;
+  const headline = chatHeadline(usage, slots.interactive, restored, grown) ?? freshSeed;
   const displayUsage: ContextUsage | null = headline ? { ...headline, slots } : null;
 
   // The active chat's model pick (or null for the default route); scoped to the open
@@ -1740,9 +1882,11 @@ export function useFullBrain(
     messages,
     busy,
     activeTurns,
-    canSend: !busy && active !== null && liveTurnIds.length < MAX_LIVE_TURNS,
+    // A helper still working is not a chat to send into: its own loop owns the session.
+    canSend: !busy && !helperRunning && active !== null && liveTurnIds.length < MAX_LIVE_TURNS,
     usage: displayUsage,
     stop,
+    helperRunning,
     supportsVision,
     canAnalyzeImages,
     // Resolves true once the turn is under way (files uploaded, stream started),
@@ -1772,6 +1916,9 @@ export function useFullBrain(
     startFresh,
     open,
     requestOpen,
+    openChild,
+    parentChat,
+    backToParent,
     reloadTranscript,
     close,
     rename: (id, title) => void rename(id, title).catch(() => {}),

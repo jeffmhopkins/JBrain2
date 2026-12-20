@@ -11,6 +11,7 @@ from jbrain.llm import engine as engines
 from jbrain.llm import gpu_guard, local_catalog
 from jbrain.llm.providers import active_local_override, provider_choices
 from jbrain.llm.router import PROVIDERS, _split_spec
+from tests.conftest import FAKE_SERVED_MODELS
 
 
 def test_catalog_entries_are_well_formed() -> None:
@@ -31,7 +32,8 @@ def test_reasoning_served_models_are_exactly_the_reasoning_capable_ones() -> Non
     # The router's gating set is derived from the catalog flag. Every model the box keeps
     # reasons; a non-reasoning one would be absent.
     expected = {m.served_model for m in local_catalog.CATALOG if m.supports_reasoning}
-    assert expected == local_catalog.REASONING_SERVED_MODELS
+    # The suite's fake served models (`tests/conftest.py`) join the set; they are not catalog.
+    assert expected == local_catalog.REASONING_SERVED_MODELS - FAKE_SERVED_MODELS
     assert "qwen3.5-4b" in local_catalog.REASONING_SERVED_MODELS
     plain = dataclasses.replace(local_catalog.CATALOG[0], supports_reasoning=False)
     assert plain.served_model not in {m.served_model for m in (plain,) if m.supports_reasoning}
@@ -330,10 +332,6 @@ def test_get_by_served_maps_served_name_to_catalog_entry() -> None:
 
 
 def _settings(**kw: Any) -> Settings:
-    # Both cloud keys present — provider_choices hides a keyless cloud provider, so
-    # tests that expect grok/claude to be offered must supply the keys.
-    kw.setdefault("xai_api_key", "test-xai")
-    kw.setdefault("anthropic_api_key", "test-anthropic")
     return Settings(database_url="postgresql+asyncpg://nobody@localhost:1/none", **kw)
 
 
@@ -348,9 +346,8 @@ def test_active_local_override_gates_reasoning_effort() -> None:
     assert active_local_override(vl) == {"spec": "local:qwen3-vl-30b-a3b"}
 
 
-def test_choices_are_cloud_only_when_local_hosting_off() -> None:
-    ids = [c.id for c in provider_choices(_settings())]
-    assert ids == ["grok", "claude"]
+def test_there_are_no_choices_when_local_hosting_off() -> None:
+    assert provider_choices(_settings()) == ()
 
 
 @pytest.mark.usefixtures("legacy_models")
@@ -359,7 +356,7 @@ def test_choices_add_selected_local_models_when_enabled() -> None:
         _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b", "gpt-oss-120b"])
     )
     by_id = {c.id: c for c in choices}
-    assert set(by_id) == {"grok", "claude", "qwen3-vl-30b", "gpt-oss-120b"}
+    assert set(by_id) == {"qwen3-vl-30b", "gpt-oss-120b"}
     assert by_id["qwen3-vl-30b"].spec == "local:qwen3-vl-30b-a3b"
     assert by_id["qwen3-vl-30b"].supports_vision is True
     assert by_id["gpt-oss-120b"].supports_vision is False
@@ -384,6 +381,10 @@ def test_qwen38_hybrids_publish_an_effort_level_map_and_older_hybrids_do_not() -
         "qwen4-35b-a3b",
         "qwen4-35b-a3b-q8e",
         "qwen4-35b-a3b-q8e-gufo",
+        "qwen4-35b-a3b-q8-gufo",
+        # Flash-Next on Gufo keeps Flash-Next's own levels: the template is the same.
+        "qwen3.8-flash-next-gufo",
+        "qwen3.8-flash-next-q8e-gufo",
     }
     for model_id in mapped:
         model = local_catalog.get(model_id)
@@ -788,7 +789,10 @@ def test_only_the_engines_sent_video_set_a_video_sampling_rate() -> None:
     from jbrain.llm import slot_roles
 
     carriers = [m.id for m in local_catalog.CATALOG if "--video-fps" in m.extra_server_args]
-    assert carriers == [m.id for m in local_catalog.CATALOG if m.supports_video]
+    # Gufo takes a clip as frames JBrain cuts at that rate, and has no such flag.
+    assert carriers == [
+        m.id for m in local_catalog.CATALOG if m.supports_video and not m.video_as_frames
+    ]
     for model_id in carriers:
         model = local_catalog.get(model_id)
         assert model is not None

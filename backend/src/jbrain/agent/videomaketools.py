@@ -25,11 +25,13 @@ import time
 import uuid
 from collections import deque
 from collections.abc import Callable
+from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Any
 
 import structlog
 
 from jbrain.agent.chat_images import model_view
+from jbrain.agent.contracts import StripStill, ToolProgressEvent
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.padtools import EditError, apply_edits, has_pad
 from jbrain.db.session import scoped_session
@@ -316,6 +318,73 @@ def gl_cut_hint(page: str) -> str | None:
     )
 
 
+_VOID = frozenset(
+    "area base br col embed hr img input link meta source track wbr".split()  # noqa: SIM905
+)
+_PICTURE = frozenset(("img", "video", "canvas"))
+
+
+class _PictureClips(HTMLParser):
+    """The page's timed `class="clip"` elements that hold a picture: (id, start, end)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.clips: list[tuple[str, float, float]] = []
+        self._open: list[tuple[str, tuple[str, float, float] | None, list[bool]]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = {k: v or "" for k, v in attrs}
+        if tag in _PICTURE:
+            for _, clip, seen in self._open:
+                if clip:
+                    seen[0] = True
+        if tag in _VOID:
+            return
+        clip = None
+        if "clip" in a.get("class", "").split() and "data-composition-id" not in a:
+            try:
+                start, dur = float(a["data-start"]), float(a["data-duration"])
+                clip = (a.get("id") or tag, start, start + dur)
+            except (KeyError, ValueError):
+                pass
+        self._open.append((tag, clip, [False]))
+
+    def handle_endtag(self, tag: str) -> None:
+        # `<br/>` arrives as a start and an end tag, and a stray `</b>` matches nothing: either
+        # would otherwise pop every open clip before its picture is seen.
+        if tag in _VOID or all(t != tag for t, _, _ in self._open):
+            return
+        while self._open:
+            open_tag, clip, seen = self._open.pop()
+            if clip and seen[0]:
+                self.clips.append(clip)
+            if open_tag == tag:
+                return
+
+
+def crossfade_gap_hint(page: str) -> str | None:
+    """A line for a page whose picture clips meet end to end: a clip hides at the end of its
+    window, so a next picture fading in from 0 there shows the backdrop, a dip to black."""
+    if not re.search(r"(?:opacity|autoAlpha)\s*:\s*0(?![.\d])", page):
+        return None
+    parser = _PictureClips()
+    parser.feed(page)
+    parser.close()
+    clips = sorted(parser.clips, key=lambda c: c[1])
+    meets = [
+        b[0] for a, b in zip(clips, clips[1:], strict=False) if a[2] - 0.02 <= b[1] < a[2] + 0.5
+    ]
+    if not meets:
+        return None
+    shown = ", ".join(f"#{n}" for n in meets[:3]) + (" and more" if len(meets) > 3 else "")
+    return (
+        f"Hint (not an error): picture clips meet end to end ({shown} starts as the one before"
+        " it ends). A clip disappears at the end of its window, so if the next picture fades"
+        " in there the cut dips to the backdrop. For a crossfade, run each clip's window on"
+        " to the next one's start + fade, or let JBFX.slides time the shots."
+    )
+
+
 def _names(manifest: dict[str, Any] | None) -> list[str]:
     manifest = manifest or {}
     names = []
@@ -456,14 +525,37 @@ def build_video_make_handlers(
         async with scoped_session(maker, ctx.session) as session:
             return await videos.get(session, video_id)
 
+    def tick(ctx: ToolContext, row: GeneratedVideo, sent: list[int]) -> None:
+        """One progress tick. `sent` holds how many stills last went out: the strip is a few
+        hundred KB, so a tick carries it only when it has changed (a page that reconnects
+        mid-render gets it from the turn's replay)."""
+        done, total = row.frames_done or 0, row.frames_total or 0
+        strip = service.strip(row.id)
+        if ctx.emit_event is None or strip is None:
+            if ctx.emit_progress is not None:
+                ctx.emit_progress(done, total, None, "frames")
+            return
+        fresh = len(strip.stills) != sent[0]
+        sent[0] = len(strip.stills)
+        ctx.emit_event(
+            ToolProgressEvent(
+                tool_call_id="",
+                step=done,
+                total=total,
+                label="frames",
+                fps=strip.fps,
+                strip=[StripStill(t=t, src=src) for t, src in strip.stills] if fresh else None,
+            )
+        )
+
     async def follow(ctx: ToolContext, row: GeneratedVideo) -> GeneratedVideo:
         deadline = time.monotonic() + wait_s
+        sent = [0]
         while (remaining := deadline - time.monotonic()) > 0:
             if await service.wait(row.id, min(progress_s, remaining)):
                 break
             row = await reload(ctx, row.id) or row
-            if ctx.emit_progress is not None:
-                ctx.emit_progress(row.frames_done or 0, row.frames_total or 0, None, "frames")
+            tick(ctx, row, sent)
         return await reload(ctx, row.id) or row
 
     async def make_video_tool(arguments: dict, ctx: ToolContext) -> str:
@@ -663,7 +755,7 @@ def build_video_make_handlers(
             parts.append(f"Lint: {errors} error(s), {warnings} warning(s):\n" + "\n".join(lines))
         else:
             parts.append("Lint is clean.")
-        for hint in (jbfx_hint(page), gl_cut_hint(page)):
+        for hint in (jbfx_hint(page), gl_cut_hint(page), crossfade_gap_hint(page)):
             if hint:
                 parts.append(hint)
         images: list = []

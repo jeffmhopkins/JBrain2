@@ -39,7 +39,7 @@ _ATHENA_FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "emr" / "at
 
 
 def _pipeline(maker) -> AnalysisPipeline:  # noqa: F811
-    router = LlmRouter({"xai": FakeLlmClient()}, {"note.extract": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": FakeLlmClient()}, {"note.extract": ("local", "test-model")})
     return AnalysisPipeline(maker, router)
 
 
@@ -246,9 +246,9 @@ def _pathology_pipeline(maker, payload: object) -> AnalysisPipeline:  # noqa: F8
     returning a scripted Final-Diagnosis payload."""
     fake = FakeLlmClient(responses=(json.dumps(payload),))
     router = LlmRouter(
-        {"xai": fake},
-        {"note.extract": ("xai", "grok-4.3"), PATHOLOGY_TASK: ("xai", "grok")},
-        tiers={"low": ("xai", "grok")},
+        {"local": fake},
+        {"note.extract": ("local", "test-model"), PATHOLOGY_TASK: ("local", "grok")},
+        tiers={"low": ("local", "grok")},
     )
     return AnalysisPipeline(maker, router)
 

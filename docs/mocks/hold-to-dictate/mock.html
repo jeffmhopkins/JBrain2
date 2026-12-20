@@ -1,0 +1,141 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="shared.css">
+<style>
+body{width:2560px}
+.row5{display:flex;gap:26px;align-items:flex-start}
+.chat{flex:1;padding:14px;display:flex;flex-direction:column;gap:12px;overflow:hidden;justify-content:flex-end}
+.you{align-self:flex-end;max-width:80%;background:var(--surface-2);border-radius:16px 16px 4px 16px;padding:9px 12px;font-size:var(--fs-body)}
+.jerv{font-size:var(--fs-body);line-height:1.5;color:var(--text)}
+.jerv .fresh{opacity:.45}
+.thinking{font-size:var(--fs-secondary);color:var(--text-3);font-style:italic}
+.cwrap{padding:0 10px 14px;position:relative}
+.comp{background:var(--surface-composer);border:1px solid var(--border);border-radius:var(--r-box);padding:10px 12px 8px}
+.comp.live{border-color:var(--steel);box-shadow:0 0 0 3px var(--steel-tint)}
+.segrow{display:flex;gap:6px;margin-bottom:8px}
+.segrow span{font-size:var(--fs-secondary);padding:3px 10px;border-radius:999px;color:var(--text-2)}
+.segrow span.on{background:var(--steel-tint);color:var(--steel-text)}
+.ta{min-height:40px;font-size:var(--fs-body);line-height:1.45;color:var(--text)}
+.ta.ph{color:var(--text-3)}
+.pend{color:var(--text-3);font-style:italic}
+.caret{display:inline-block;width:1.5px;height:1em;background:var(--steel);vertical-align:-2px;margin-left:1px}
+.foot{display:flex;align-items:center;gap:8px;padding-top:8px;color:var(--text-2);font-size:var(--fs-secondary)}
+.meter{flex:1;display:flex;align-items:center;gap:8px;font-size:var(--fs-micro);color:var(--text-3)}
+.meter .bar{flex:1;height:3px;background:var(--surface-2);border-radius:2px;overflow:hidden}
+.meter .bar i{display:block;width:28%;height:100%;background:var(--text-3)}
+.ib{width:28px;height:28px;display:grid;place-items:center;color:var(--steel);position:relative;margin-left:10px}
+.ib.g{color:var(--text-2)}
+.ib svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.ring{position:absolute;inset:-9px;border-radius:50%}
+.ring svg{width:46px;height:46px;stroke-width:2.5}
+.micon{width:40px;height:40px;margin:-6px -6px -6px 4px;border-radius:50%;background:var(--steel);color:var(--bg);display:grid;place-items:center;position:relative}
+.micon svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round}
+.micon::after{content:"";position:absolute;inset:-6px;border-radius:50%;border:2px solid var(--steel);opacity:.35}
+.strip{display:flex;align-items:center;gap:8px;font-size:var(--fs-secondary);color:var(--text-2);padding:0 2px 8px;border-bottom:1px solid var(--border);margin-bottom:8px}
+.lv{display:flex;align-items:center;gap:2px;height:16px}
+.lv i{width:3px;border-radius:2px;background:var(--steel)}
+.strip .sp{flex:1}
+.strip .k{color:var(--text-3);font-size:var(--fs-micro)}
+.quote-k{color:var(--steel-text)}
+.sendbar{height:3px;border-radius:2px;background:var(--surface-2);overflow:hidden;margin:-4px 2px 8px}
+.sendbar i{display:block;height:100%;background:var(--steel)}
+.qpill{margin:0 0 8px;border:1px solid var(--steel);display:flex;align-items:center;gap:8px;background:var(--steel-tint);color:var(--steel-text);border-radius:var(--r-input);padding:6px 10px;font-size:var(--fs-secondary)}
+.qpill .sp{flex:1}
+.linkb{color:var(--steel-text);font-size:var(--fs-secondary);font-weight:500}
+.finger{position:absolute;width:54px;height:54px;border-radius:50%;background:rgba(230,231,233,.14);border:1px solid rgba(230,231,233,.35);right:4px;bottom:2px}
+.note{margin-top:10px;color:#8a8e96;font-size:13px;line-height:1.5;max-width:390px}
+.note b{color:#c9ccd1;font-weight:600}
+</style></head><body>
+<p class="dir">Hold-to-dictate in the composer</p>
+<p class="dirsub">Tap send works exactly as today. Hold it for half a second and the composer latches into listening (you can let go). Speech is transcribed on the box by Parakeet, a phrase at a time: each phrase lands in the box about half a second after you pause. Four spoken commands, each counted only when said alone between ~3 s silences: <b style="color:#c9ccd1">send</b>, <b style="color:#c9ccd1">pause</b>, <b style="color:#c9ccd1">resume</b>, <b style="color:#c9ccd1">clear</b>. Listening keeps going across turns, including while jerv is still answering, until you tap the mic off.</p>
+<div class="row5">
+
+<!-- 1 hold -->
+<div><p class="cap">1 · Hold send ½ s to start</p><div class="phone">
+<div class="topbar"><span class="ttl">Garden plan</span></div>
+<div class="chat"><div class="you">What should I plant along the north fence?</div>
+<div class="jerv">Shade-tolerant perennials do best there. Hostas, ferns and astilbe all handle four hours of light or less, and bleeding heart gives you spring color before the hostas fill in.</div></div>
+<div class="cwrap"><div class="comp"><div class="segrow"><span>Entry</span><span class="on">Full Brain</span></div>
+<div class="ta ph">Ask jerv…</div>
+<div class="foot"><span class="meter"><span class="bar"><i></i></span>36k / 128k</span>
+<span class="ib g"><svg viewBox="0 0 24 24"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></span>
+<span class="ib"><svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+<span class="ring"><svg viewBox="0 0 46 46"><circle cx="23" cy="23" r="20" stroke="var(--surface-2)"/><circle cx="23" cy="23" r="20" stroke="var(--steel)" stroke-dasharray="125.6" stroke-dashoffset="44" transform="rotate(-90 23 23)"/></svg></span></span>
+</div></div><span class="finger"></span></div>
+</div><p class="note">A ring fills around send while you hold. Let go early and it’s an ordinary tap. When the ring closes the phone gives a short buzz and the composer turns into listening. The send button stays live with an empty box, only for the hold.</p></div>
+
+<!-- 2 listening -->
+<div><p class="cap">2 · Listening: text fills in phrase by phrase</p><div class="phone">
+<div class="topbar"><span class="ttl">Garden plan</span></div>
+<div class="chat"><div class="you">What should I plant along the north fence?</div>
+<div class="jerv">Shade-tolerant perennials do best there. Hostas, ferns and astilbe all handle four hours of light or less, and bleeding heart gives you spring color before the hostas fill in.</div></div>
+<div class="cwrap"><div class="comp live">
+<div class="strip"><span class="lv"><i style="height:5px"></i><i style="height:11px"></i><i style="height:16px"></i><i style="height:9px"></i><i style="height:13px"></i><i style="height:6px"></i><i style="height:4px"></i></span><span>Listening</span><span class="sp"></span><span class="k"><span class="quote-k">send · pause · clear</span></span></div>
+<div class="ta">Okay, hostas and ferns sound good. Which of those will deer leave alone? <span class="pend">and how far apart</span><span class="caret"></span></div>
+<div class="foot"><span class="meter"><span class="bar"><i></i></span>36k / 128k</span>
+<span class="ib g"><svg viewBox="0 0 24 24"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></span>
+<span class="micon"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v4"/></svg></span>
+</div></div></div>
+</div><p class="note">The box gets a steel edge and a live level meter. Finished phrases are normal text; the phrase still being transcribed shows grey italic until the box answers. <b>You can type and edit while it listens</b>: new phrases always land at the end. The send slot is a filled mic: tap it to stop listening (the text stays, nothing is sent).</p></div>
+
+<!-- 3 send heard -->
+<div><p class="cap">3 · “send” heard between pauses</p><div class="phone">
+<div class="topbar"><span class="ttl">Garden plan</span></div>
+<div class="chat"><div class="you">What should I plant along the north fence?</div>
+<div class="jerv">Shade-tolerant perennials do best there. Hostas, ferns and astilbe all handle four hours of light or less, and bleeding heart gives you spring color before the hostas fill in.</div></div>
+<div class="cwrap"><div class="comp live">
+<div class="strip"><span class="lv"><i style="height:3px"></i><i style="height:3px"></i><i style="height:3px"></i><i style="height:3px"></i><i style="height:3px"></i><i style="height:3px"></i><i style="height:3px"></i></span><span>Heard <span class="quote-k">“send”</span>, sending…</span><span class="sp"></span><span class="linkb">Cancel</span></div>
+<div class="sendbar"><i style="width:62%"></i></div>
+<div class="ta">Okay, hostas and ferns sound good. Which of those will deer leave alone? And how far apart should I space them?</div>
+<div class="foot"><span class="meter"><span class="bar"><i></i></span>36k / 128k</span>
+<span class="ib g"><svg viewBox="0 0 24 24"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></span>
+<span class="micon"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v4"/></svg></span>
+</div></div></div>
+</div><p class="note">The rule you described: ~3 s quiet, the word <b>“send”</b> alone, then ~3 s quiet. The trailing 3 s is the bar draining, so it doubles as an undo: tap Cancel or just start talking again, and nothing goes (“send” is not added to your text). “Send it to Mom” in the middle of a sentence is never a command, because it isn’t alone between pauses.</p></div>
+
+<!-- 4 while jerv types -->
+<div><p class="cap">4 · Dictating while jerv is still answering</p><div class="phone">
+<div class="topbar"><span class="ttl">Garden plan</span></div>
+<div class="chat">
+<div class="you">Okay, hostas and ferns sound good. Which of those will deer leave alone? And how far apart should I space them?</div>
+<div class="jerv">Ferns are the safe bet: deer almost never touch them. Hostas are close to deer candy, so put them nearer the house or skip them. For spacing, give ferns about 18 inches and <span class="fresh">astilbe</span></div></div>
+<div class="cwrap"><div class="comp live">
+<div class="strip"><span class="lv"><i style="height:6px"></i><i style="height:12px"></i><i style="height:8px"></i><i style="height:15px"></i><i style="height:10px"></i><i style="height:5px"></i><i style="height:3px"></i></span><span>Listening</span><span class="sp"></span><span class="k">jerv is answering</span></div>
+<div class="ta">Skip the hostas then. What about lungwort? <span class="pend">does it spread</span><span class="caret"></span></div>
+<div class="foot"><span class="meter"><span class="bar"><i></i></span>38k / 128k</span>
+<span class="ib"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg></span>
+<span class="micon"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v4"/></svg></span>
+</div></div></div>
+</div><p class="note">Listening carried over from the turn you just sent, so you can keep talking while jerv writes. While both are going, <b>Stop sits beside the mic</b> (Stop ends jerv’s turn, mic ends listening). If you weren’t listening yet, holding Stop starts it; a tap on Stop still stops, as now.</p></div>
+
+<!-- 5 queued -->
+<div><p class="cap">5 · “send” while jerv is busy → queued</p><div class="phone">
+<div class="topbar"><span class="ttl">Garden plan</span></div>
+<div class="chat">
+<div class="you">Okay, hostas and ferns sound good. Which of those will deer leave alone? And how far apart should I space them?</div>
+<div class="jerv">Ferns are the safe bet: deer almost never touch them. Hostas are close to deer candy, so put them nearer the house or skip them. For spacing, give ferns about 18 inches and astilbe about 15, and stagger the rows so the <span class="fresh">gaps</span></div></div>
+<div class="cwrap"><div class="qpill"><span>◷</span><span class="sp">Queued · sends when jerv finishes</span><span class="linkb">Send now</span><span class="linkb" style="margin-left:6px">✕</span></div>
+<div class="comp live">
+<div class="strip"><span class="lv"><i style="height:3px"></i><i style="height:4px"></i><i style="height:3px"></i><i style="height:3px"></i><i style="height:3px"></i><i style="height:4px"></i><i style="height:3px"></i></span><span>Listening</span><span class="sp"></span><span class="k"><span class="quote-k">send · pause · clear</span></span></div>
+<div class="ta ph">Skip the hostas then. What about lungwort? Does it spread much?</div>
+<div class="foot"><span class="meter"><span class="bar"><i></i></span>38k / 128k</span>
+<span class="ib"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></svg></span>
+<span class="micon"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v4"/></svg></span>
+</div></div></div>
+</div><p class="note">A turn can’t start while jerv is mid-answer, so a spoken “send” queues it: the text dims in the box and a pill says it will go the moment jerv finishes. <b>Send now</b> stops jerv’s turn and sends at once; ✕ unqueues it and the text stays to edit. Listening turns itself off after 2 minutes of silence.</p></div>
+
+
+<!-- 6 paused / clear -->
+<div><p class="cap">6 · “pause” / “resume” and “clear”</p><div class="phone">
+<div class="topbar"><span class="ttl">Garden plan</span></div>
+<div class="chat"><div class="you">What should I plant along the north fence?</div>
+<div class="jerv">Shade-tolerant perennials do best there. Hostas, ferns and astilbe all handle four hours of light or less, and bleeding heart gives you spring color before the hostas fill in.</div></div>
+<div class="cwrap">
+<div class="qpill" style="background:var(--surface-2);border-color:var(--border);color:var(--text-2)"><span class="sp">Cleared 2 lines</span><span class="linkb">Undo</span></div>
+<div class="comp" style="border-color:var(--amber);box-shadow:0 0 0 3px var(--amber-tint)">
+<div class="strip"><span class="dot" style="background:var(--amber)"></span><span class="warn-t">Paused · not writing anything down</span><span class="sp"></span><span class="k">say <span class="quote-k">“resume”</span></span></div>
+<div class="ta ph">Ask jerv…</div>
+<div class="foot"><span class="meter"><span class="bar"><i></i></span>36k / 128k</span>
+<span class="ib g"><svg viewBox="0 0 24 24"><path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></span>
+<span class="micon" style="background:var(--amber)"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v4"/></svg></span>
+</div></div></div>
+</div><p class="note"><b>pause</b> stops writing (talk to someone in the room) but keeps listening for one word, <b>resume</b>; the box goes amber, and tapping the mic resumes too. <b>clear</b> empties the box once the trailing quiet passes, then offers Undo for 10 s. <b>pause</b> and <b>resume</b> act the moment the word is heard, so you never lose your first words back. Listening shuts off on its own after 2 min paused or silent.</p></div>
+</div></body></html>

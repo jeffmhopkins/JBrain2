@@ -23,8 +23,9 @@ from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 # Emit an SSE keepalive when the turn streams nothing for this long, so an idle proxy
 # (Cloudflare's ~100s cap over the tunnel) can't drop the connection during a long
 # blocking tool — an image render's cold model-load gap (minutes with no events)
-# especially, now that we free ComfyUI between renders.
-_SSE_HEARTBEAT_SECONDS = 20.0
+# especially, now that we free ComfyUI between renders. Short enough, too, that the PWA can
+# read three missed in a row as a dead socket and reconnect (`LIVE_TURN_IDLE_MS`, chat.ts).
+_SSE_HEARTBEAT_SECONDS = 10.0
 
 _TURN_DONE = object()  # per-subscriber sentinel: the turn finished, no more frames
 
@@ -80,6 +81,10 @@ class _LiveTurn:
         # runner, C3). Coder turns have their own budget and never count toward jerv's
         # concurrent-turn cap (`counts_toward_agent_cap`).
         self.kind = "agent"
+        # The turn's helpers, once its loop made a crew: the helper chat's Stop reaches one
+        # helper through it (`POST /chat/runs/{id}/helpers/{child}/stop`). Untyped here, as
+        # the accumulator is, to keep this module free of the agent loop's imports.
+        self.crew: Any = None
 
     @property
     def frame_index(self) -> int:

@@ -158,6 +158,12 @@ def _replayable(step: dict[str, Any]) -> bool:
     return bool(step.get("id")) and bool(step.get("name"))
 
 
+def replayed_error(step: dict[str, Any]) -> bool:
+    """Whether a stored step goes back to the model as an error: as it went the first time,
+    so a `failed` step (shown failed, read as a plain result) keeps the cached prefix."""
+    return step.get("ok") is False and not step.get("failed")
+
+
 def result_text(step: dict[str, Any]) -> str:
     summary = str(step.get("summary") or "")
     if len(summary) > MAX_RESULT_CHARS:
@@ -448,7 +454,7 @@ def _assistant_messages(turn: TurnRecord, *, full: bool) -> tuple[LlmMessage, ..
                         content=(
                             result_text(s) if full and s.get("name") not in NEVER_REPLAYED else STUB
                         ),
-                        is_error=s.get("ok") is False,
+                        is_error=replayed_error(s),
                     )
                     for s in round_steps
                 )
@@ -547,7 +553,7 @@ def _exact_messages(
                             if c.name in NEVER_REPLAYED
                             else str(steps[c.id].get("summary") or "") + str(suffixes.get(c.id, ""))
                         ),
-                        is_error=steps[c.id].get("ok") is False,
+                        is_error=replayed_error(steps[c.id]),
                         images=(
                             () if c.name in NEVER_REPLAYED else _shown(pictures.get(c.id), images)
                         ),
@@ -632,15 +638,21 @@ def build(
     sent — its own user-side messages included, on the user turn before it (or on itself when
     no user turn was stored, the deferred auto-resume), and the pictures its results showed the
     model, from `images` (base64 by digest, `image_digests`; none for a route that cannot see).
-    Off, every turn replays from its prose, the shape a cloud provider has always been sent."""
+    Off, every turn replays from its prose."""
     entries: list[Entry] = []
     for index, turn in enumerate(turns):
         nxt = turns[index + 1] if index + 1 < len(turns) else None
         if turn.role == "user":
             text = _user_text(turn)
+            # A plan step after it is not its reply (a turn that failed before it stored one):
+            # the step carries its own input, and the owner's words keep theirs.
             own = (
                 _input(_wire(nxt))
-                if exact and nxt is not None and nxt.role == "assistant" and nxt.seq >= floor
+                if exact
+                and nxt is not None
+                and nxt.role == "assistant"
+                and nxt.continuation is None
+                and nxt.seq >= floor
                 else None
             )
             if own is None:
@@ -654,7 +666,9 @@ def build(
             else:
                 messages = _exact_messages(turn, wire, images or {})
                 own = _input(wire)
-                if own is not None and (index == 0 or turns[index - 1].role != "user"):
+                if own is not None and (
+                    index == 0 or turns[index - 1].role != "user" or turn.continuation is not None
+                ):
                     messages = (*_users(own[0]), *_users(own[1]), *messages)
             entries.append(Entry("assistant", turn.content, messages, provenance=_provenance(turn)))
     return entries

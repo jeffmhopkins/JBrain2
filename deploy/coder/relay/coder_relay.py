@@ -27,7 +27,10 @@ child sessions, which OpenCode's ACP never forwards (`_jbrain/subagent` notifica
 In a desktop session (`CODER_DESKTOP=1`, C6b) the relay also keeps the desktop launcher
 running, hands the agent the config overlay that adds the desktop's MCP server, and serves
 `GET /vnc`: a WebSocket onto the desktop's loopback VNC port, byte for byte, for the
-owner's viewer. Without the desktop `/vnc` is a 404.
+owner's viewer, and `POST /desktop`: one of the desktop MCP server's tools, run for the api
+(Jerv's `desktop` tool, docs/plans/JERV_DESKTOP_PLAN.md D1) by starting `coder-desktop-mcp`
+for that one call, so every argument meets the validation the Coder agent's own calls meet.
+Without the desktop both are a 404.
 
 Standard library only: the sandbox image carries no pip packages, so the WebSocket
 server framing (RFC 6455) is implemented here, minimal and with a 1 MiB message cap.
@@ -116,6 +119,14 @@ DESKTOP_STABLE_S = 60.0
 DESKTOP_BACKOFF_S = (2.0, 5.0, 15.0, 30.0, 60.0)
 # Past the launcher's own shutdown (half a second to notice, five for its children).
 DESKTOP_STOP_S = 10.0
+# `POST /desktop`: the desktop MCP server, started for one call; the tools it serves
+# (checked here too, so a typo is a 400 rather than an MCP error); how long a call may
+# take; and the most its answer may be (a screenshot is at most 2 MiB of PNG, by the
+# server's own cap, then base64 and JSON).
+DESKTOP_MCP_ARGV = ("/usr/local/bin/coder-desktop-mcp",)
+DESKTOP_TOOLS = frozenset({"screenshot", "click", "drag", "scroll", "type", "key"})
+DESKTOP_CALL_S = 30.0
+DESKTOP_ANSWER_LIMIT = 4 * 1024 * 1024
 # x11vnc's port, bound to the sandbox's loopback by the launcher (coder_desktop.py).
 VNC_ADDR = ("127.0.0.1", 5900)
 VNC_CONNECT_TIMEOUT_S = 10.0
@@ -154,6 +165,7 @@ REASONS = {
     413: "Content Too Large",
     500: "Internal Server Error",
     502: "Bad Gateway",
+    504: "Gateway Timeout",
     507: "Insufficient Storage",
 }
 
@@ -177,6 +189,7 @@ class Config:
     # Empty without the desktop; `main` sets both from CODER_DESKTOP.
     desktop: tuple[str, ...] = ()
     desktop_config: str = DESKTOP_CONFIG
+    desktop_mcp: tuple[str, ...] = DESKTOP_MCP_ARGV
     # The session model and its window for OpenCode; no window keeps the image config's.
     model: str = ""
     context: int | None = None
@@ -275,6 +288,84 @@ async def _tail(stream: asyncio.StreamReader) -> str:
         kept += chunk
         del kept[:-TAIL_BYTES]
     return kept.decode("utf-8", "replace")
+
+
+def validate_desktop(body: object) -> tuple[str, dict[str, Any]]:
+    """A desktop call's tool and arguments; what the arguments may hold is the MCP
+    server's to check."""
+    if not isinstance(body, dict):
+        raise HttpError(400, "body must be an object")
+    extra = set(body) - {"tool", "arguments"}
+    if extra:
+        raise HttpError(400, f"unknown field {sorted(extra)[0]}")
+    tool = body.get("tool")
+    if not isinstance(tool, str) or tool not in DESKTOP_TOOLS:
+        raise HttpError(400, "tool must be one of " + ", ".join(sorted(DESKTOP_TOOLS)))
+    arguments = body.get("arguments", {})
+    if not isinstance(arguments, dict):
+        raise HttpError(400, "arguments must be an object")
+    return tool, arguments
+
+
+def _rpc(msg_id: int | None, method: str, params: dict[str, Any]) -> bytes:
+    msg: dict[str, Any] = {"jsonrpc": "2.0", "method": method, "params": params}
+    if msg_id is not None:
+        msg["id"] = msg_id
+    return json.dumps(msg).encode() + b"\n"
+
+
+async def run_desktop_tool(
+    argv: Sequence[str], tool: str, arguments: dict[str, Any], timeout: float
+) -> dict[str, Any]:
+    """One `tools/call` on a fresh desktop MCP server: its result (`content`, `isError`).
+    The requests go in at once and stdin closes, so the server answers and exits; a
+    server that hangs is killed at `timeout`."""
+    proc = await asyncio.create_subprocess_exec(
+        *argv,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+        limit=DESKTOP_ANSWER_LIMIT,
+        start_new_session=True,
+    )
+    assert proc.stdin is not None and proc.stdout is not None
+    stdout = proc.stdout
+
+    async def answer() -> dict[str, Any]:
+        while line := await stdout.readline():
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(msg, dict) and msg.get("id") == 2:
+                result = msg.get("result")
+                if isinstance(result, dict):
+                    return result
+                error = msg.get("error")
+                why = error.get("message") if isinstance(error, dict) else None
+                raise HttpError(502, f"the desktop refused the call: {str(why)[:200]}")
+        raise HttpError(502, "the desktop's tool server ended without answering")
+
+    try:
+        proc.stdin.write(
+            _rpc(1, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+            + _rpc(None, "notifications/initialized", {})
+            + _rpc(2, "tools/call", {"name": tool, "arguments": arguments})
+        )
+        with contextlib.suppress(ConnectionError):
+            await proc.stdin.drain()
+        proc.stdin.close()
+        return await asyncio.wait_for(answer(), timeout)
+    except TimeoutError:
+        raise HttpError(504, "the desktop took too long to answer") from None
+    except ValueError:
+        # A line past the reader's limit: no screenshot the server may send is that big.
+        raise HttpError(502, "the desktop's answer was too big") from None
+    finally:
+        if proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+        await proc.wait()
 
 
 async def run_cmd(argv: list[str], cwd: str, timeout: int, config: Config) -> dict:
@@ -1162,6 +1253,7 @@ class Relay:
         self.config = config
         self.server: asyncio.Server | None = None
         self.cmd_busy = False
+        self.desktop_busy = False
         self.clients: set[asyncio.StreamWriter] = set()
         self.agent = Agent(config)
         self.desktop = Desktop(config.desktop) if config.desktop else None
@@ -1235,6 +1327,7 @@ class Relay:
         }
         if self.desktop is not None:
             routes["/vnc"] = "GET"
+            routes["/desktop"] = "POST"
         if target not in routes:
             raise HttpError(404, "not found")
         if method != routes[target]:
@@ -1245,6 +1338,8 @@ class Relay:
             writer.write(await self.cmd(reader, headers))
         elif target == "/upload":
             writer.write(await self.upload(reader, headers))
+        elif target == "/desktop":
+            writer.write(await self.desktop_call(reader, headers))
         elif target == "/relay":
             await self.acp(reader, writer, headers)
         elif target == "/vnc":
@@ -1273,6 +1368,35 @@ class Relay:
             raise HttpError(500, "command failed to start") from exc
         finally:
             self.cmd_busy = False
+        return response(200, result)
+
+    async def desktop_call(
+        self, reader: asyncio.StreamReader, headers: dict[str, str]
+    ) -> bytes:
+        """One desktop tool for the api: the MCP result as the answer. One at a time, as a
+        second caller's clicks would land between the first one's."""
+        length = headers.get("content-length", "")
+        if "transfer-encoding" in headers or not length.isdigit():
+            raise HttpError(400, "content-length required")
+        if int(length) > BODY_LIMIT:
+            raise HttpError(413, "body too large")
+        try:
+            body = json.loads(await reader.readexactly(int(length)))
+        except ValueError as exc:
+            raise HttpError(400, "body is not json") from exc
+        tool, arguments = validate_desktop(body)
+        if self.desktop_busy:
+            raise HttpError(409, "a desktop call is already running")
+        self.desktop_busy = True
+        try:
+            result = await run_desktop_tool(
+                self.config.desktop_mcp, tool, arguments, DESKTOP_CALL_S
+            )
+        except OSError as exc:
+            log.error("desktop tool failed to start: %s", exc)
+            raise HttpError(500, "the desktop's tool server failed to start") from exc
+        finally:
+            self.desktop_busy = False
         return response(200, result)
 
     async def upload(self, reader: asyncio.StreamReader, headers: dict[str, str]) -> bytes:

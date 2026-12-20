@@ -31,7 +31,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain.agent.attachments import AttachmentInfo
+from jbrain.agent.attachments import AttachmentInfo, TurnAttachmentRepo
 from jbrain.agent.chat_images import id_prefix
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.session import AgentSessionRepo, read_context
@@ -63,7 +63,7 @@ class ChatArtifact:
     key: str
     kind: str  # image | audio | video | report | document | plan | file
     title: str
-    origin: str  # made | upload
+    origin: str  # made | upload | web (saved from the web by `save_file`)
     # The plan whose step made it (`plan:<id>`), as the panel ties a plan's work to its tile.
     plan: str = ""
 
@@ -111,6 +111,7 @@ _IMAGE_ORIGIN = {
     "compare": "Side-by-side",
     "jstream": "From JStream",
     "jcontrol": "From JControl",
+    "desktop": "From Jerv's desktop",
 }
 
 
@@ -216,6 +217,19 @@ def _from_view(view: dict[str, Any]) -> ChatArtifact | None:
             if not pid:
                 return None
             return ChatArtifact(f"plan:{pid}", "plan", _plan_title(d), "made")
+        case "saved_file":
+            aid = _str(d.get("attachment_id"))
+            if not aid:
+                return None
+            info = AttachmentInfo(
+                id=aid,
+                filename=_str(d.get("filename")),
+                media_type=_str(d.get("media_type")),
+                size_bytes=0,
+                sha256="",
+                domain_code="",
+            )
+            return replace(_from_upload(info), origin="web")
         case "image_set":
             sid = _str(d.get("source_id"))
             crops = d.get("crops")
@@ -270,7 +284,7 @@ def chat_artifacts(turns: Sequence[TurnRecord]) -> list[ChatArtifact]:
             add(_from_upload(att))
     # An uploaded video and its analysis are one thing, as on the panel.
     return [
-        replace(a, plan=plan_of[a.key]) if a.key in plan_of and a.origin == "made" else a
+        replace(a, plan=plan_of[a.key]) if a.key in plan_of and a.origin != "upload" else a
         for a in out
         if not (a.origin == "upload" and a.kind == "video" and f"video:{a.key[4:]}" in seen)
     ]
@@ -478,6 +492,8 @@ def describe(a: ChatArtifact | None, key: str, label: Label | None) -> str:
         parts.append(f"({_one_line(a.title)})")
     if a and a.origin == "upload":
         parts.append("· the owner attached it")
+    elif a and a.origin == "web":
+        parts.append("· saved from the web")
     if a and a.plan:
         parts.append(f"· made for {a.plan}")
     line = " ".join(parts)
@@ -580,8 +596,15 @@ def _role_arg(arguments: dict[str, Any]) -> str | None:
 
 
 def build_artifact_label_handlers(
-    labels: ArtifactLabelRepo, transcript: AgentTranscript, find_made: ArtifactFinder
+    labels: ArtifactLabelRepo,
+    transcript: AgentTranscript,
+    find_made: ArtifactFinder,
+    attachments: TurnAttachmentRepo | None = None,
 ) -> dict[str, ToolHandler]:
+    """`attachments`, if given, finds a file `save_file` kept earlier in THIS turn by its
+    attachment id, which the stored transcript doesn't hold yet (as `find_made` does for a
+    render)."""
+
     async def _catalog(
         ctx: ToolContext,
     ) -> tuple[SessionContext, str, list[ChatArtifact], dict[str, Label]] | str:
@@ -595,14 +618,34 @@ def build_artifact_label_handlers(
         rows = await labels.list(label_ctx, ctx.agent_session_id)
         return label_ctx, domain, chat_artifacts(turns), {lb.key: lb for lb in rows}
 
+    async def _this_turns_file(
+        label_ctx: SessionContext, ctx: ToolContext, ref: str
+    ) -> ChatArtifact | None:
+        kind, _, raw = ref.strip().rpartition(":")
+        prefix = id_prefix(raw)
+        if attachments is None or not ctx.agent_session_id or prefix is None:
+            return None
+        if kind not in ("", "att"):
+            return None
+        info = await attachments.get_by_prefix(label_ctx, ctx.agent_session_id, prefix)
+        # Only a file not yet on a stored message: one that is, the fold already lists. It
+        # may as well be the owner's upload on the message being answered, and nothing here
+        # tells the two apart, so it is called neither: "made" is the origin `describe`
+        # says nothing about, where "upload" or "web" would each be wrong about the other.
+        if info is None or info.turn_id is not None:
+            return None
+        return replace(_from_upload(info), origin="made")
+
     async def _resolve(
-        ctx: ToolContext, ref: str, artifacts: list[ChatArtifact]
+        ctx: ToolContext, ref: str, artifacts: list[ChatArtifact], label_ctx: SessionContext
     ) -> ChatArtifact | str:
         hits = match_artifact(ref, artifacts)
         if len(hits) > 1:
             keys = ", ".join(a.key for a in hits[:5])
             return f"{ref!r} matches more than one artifact ({keys}); pass the whole key."
         target = hits[0] if hits else await find_made(ctx.session, ref)
+        if target is None:
+            target = await _this_turns_file(label_ctx, ctx, ref)
         if target is None:
             return (
                 f"No artifact {ref!r} in this chat. Call find_artifacts to list them with"
@@ -629,12 +672,12 @@ def build_artifact_label_handlers(
         if isinstance(got, str):
             return got
         label_ctx, domain, artifacts, by_key = got
-        target = await _resolve(ctx, ref, artifacts)
+        target = await _resolve(ctx, ref, artifacts, label_ctx)
         if isinstance(target, str):
             return target
         final_key: str | None = None if feeds_ref is None else ""
         if feeds_ref:
-            final = await _resolve(ctx, feeds_ref, artifacts)
+            final = await _resolve(ctx, feeds_ref, artifacts, label_ctx)
             if isinstance(final, str):
                 return f"source_for: {final}"
             if final.key == target.key:
@@ -677,7 +720,7 @@ def build_artifact_label_handlers(
         got = await _catalog(ctx)
         if isinstance(got, str):
             return got
-        _, _, artifacts, by_key = got
+        label_ctx, _, artifacts, by_key = got
         whole_chat = artifacts
         plan_ref = str(arguments.get("plan", "")).strip()
         plan_key = ""
@@ -699,7 +742,7 @@ def build_artifact_label_handlers(
                 return "source_for lists a final's sources; it can't go with role=final."
             # The final is looked up in the whole chat (a plan filter narrows only what is
             # listed), and as name_artifact links one: a thing made this turn too.
-            final = await _resolve(ctx, feeds_ref, whole_chat)
+            final = await _resolve(ctx, feeds_ref, whole_chat, label_ctx)
             if isinstance(final, str):
                 return f"source_for: {final}"
             final_key = final.key

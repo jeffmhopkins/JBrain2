@@ -9,7 +9,7 @@
 // development process"). The flag is a build-time constant and the mock
 // module loads via dynamic import, so fixtures never ship in real builds.
 
-import { parseChatStream } from "../agent/chat";
+import { LIVE_TURN_IDLE_MS, parseChatStream } from "../agent/chat";
 import type {
   AgentSession,
   ChatAttachment,
@@ -86,6 +86,17 @@ export interface ArtifactLabel {
   note: string;
   role: ArtifactRole;
   source_for: string;
+}
+
+/** One of a chat's reminders whose turn has not run (agent/remindertools.py), for the strip
+ * pinned under the chat's title. `notified`: the phone has pinged and jerv's turn waits for the
+ * chat to be free. */
+export interface ChatReminder {
+  id: string;
+  message: string;
+  fire_at: string;
+  created_at: string | null;
+  notified: boolean;
 }
 
 /** One of a chat's pad files (agent/padtools.py): text the agent keeps and edits in place.
@@ -257,6 +268,9 @@ export interface VitalsHistorySample {
   /** Each writing model's decode speed that second, the mean over its streams; null while
    *  nothing writes, absent on downsampled points and from an older box. */
   decode?: Record<string, number> | null;
+  /** The whole box's decode speed that second, every writing slot summed; null while nothing
+   *  writes, absent on downsampled points and from an older box. */
+  output?: number | null;
 }
 
 /** One thing the box DID that the GPU trace can be read against — a model load, the
@@ -1657,6 +1671,9 @@ export interface AppSettings {
   // Kokoro, falls back to the device's native voice when the box is unreachable) or
   // "native" (always the browser's own Web Speech voice).
   brain_read_aloud_engine: "piper" | "native";
+  // Which on-box engine transcribes speech: "parakeet" (NVIDIA Parakeet on the CPU, English,
+  // the default) or "whisper" (whisper.cpp). A Parakeet failure falls back to whisper per call.
+  stt_engine?: "parakeet" | "whisper";
   // Read-aloud voice effects (applied to the PWA read-aloud AND the wall display). speed is
   // Kokoro's native rate (0.5–2.0×); pitch (semitones, ±12) + chorus + robot are post-render
   // ffmpeg effects on the box (a native-voice read maps speed/pitch onto the Web Speech utterance).
@@ -2164,8 +2181,9 @@ export interface EngineState {
    * predates model selection. */
   flash_model?: string | null | undefined;
   flash_models?: FlashModel[] | undefined;
-  /** Every model the Gufo engine can serve; it serves its first installed one. Absent from a
-   * server that predates it. */
+  /** The model the Gufo engine serves (its selection, else its first installed one), and every
+   * model it can. Absent from a server that predates them. */
+  gufo_model?: string | null | undefined;
   gufo_models?: FlashModel[] | undefined;
 }
 
@@ -2180,8 +2198,8 @@ export class EngineCancelUnsupported extends Error {
 // ----- Per-task LLM routing (GET/PUT /api/settings/llm) -----
 
 /**
- * "grok" | "claude" are always present; enabling local hosting adds one id per
- * provisioned catalog model, so the set is open — keep it a string.
+ * One id per provisioned on-box catalog model (or the generic "local" when none is
+ * provisioned), so the set is open — keep it a string.
  */
 export type LlmProviderId = string;
 export type ReasoningEffort = "none" | "low" | "medium" | "high";
@@ -2189,19 +2207,19 @@ export type ReasoningEffort = "none" | "low" | "medium" | "high";
 export interface LlmProvider {
   id: LlmProviderId;
   label: string;
-  /** Whether this provider/model honors a reasoning level (grok, or a local
-   * reasoning model like gpt-oss/GLM); the UI hides the control otherwise. */
+  /** Whether this model honors a reasoning level (a reasoning model like gpt-oss/GLM);
+   * the UI hides the control otherwise. */
   supports_reasoning: boolean;
-  /** Vision tasks only offer vision-capable providers (cloud, or VL local models). */
+  /** Vision tasks only offer vision-capable (VL) models. */
   supports_vision: boolean;
 }
 
-/** One routable task: which provider runs it, and (grok only) how hard it thinks. */
+/** One routable task: which model runs it, and (reasoning models only) how hard it thinks. */
 export interface LlmTask {
   id: string;
   label: string;
   provider: LlmProviderId;
-  /** null whenever provider !== "grok" — the wire mirrors the UI's disabling. */
+  /** null whenever the model takes no reasoning level — the wire mirrors the UI's disabling. */
   reasoning_effort: ReasoningEffort | null;
   /** The "provider:model" the task actually RUNS on with the active engine — equal to the
    * pick unless the engine remaps it. The pick itself is never rewritten. Absent from an
@@ -2348,6 +2366,41 @@ export interface ContextPool {
   idle_timeout_s?: number | null;
   /** The server's clock when read, which `last_used` is on. */
   now?: number;
+  /** False on an engine whose sessions float (Gufo): no slot is this chat's, kept warm or
+   * released on idle. Absent from an older server, which always pinned. */
+  pins_slots?: boolean;
+  /** On a floating engine only: every stream that ran on it in the last hour, from the box's
+   * record of its model calls. Absent from an older server. */
+  streams?: ContextStream[];
+  /** On a floating engine only: its own K/V pool and prompt cache, from its `/metrics`. */
+  engine_cache?: EngineCache | null;
+}
+
+/** One stream on an engine whose sessions float: a chat, a helper, a creature or a job. */
+export interface ContextStream {
+  whose: "this chat" | "helper" | "other";
+  title: string;
+  kind: string;
+  /** The newest call's prompt, and how much of it the engine's prompt cache served. */
+  prompt: number | null;
+  cached: number | null;
+  calls: number;
+  running: boolean;
+  /** Server wall-clock seconds of its last call. */
+  last_used: number;
+}
+
+/** Gufo's own pool and cache. Its sessions share one block of K/V memory, and an idle session
+ * keeps its prompt there until a new request needs the room. Null where the build exports no
+ * such gauge. */
+export interface EngineCache {
+  shared_bytes: number | null;
+  held_bytes: number | null;
+  idle_bytes: number | null;
+  ram_bytes: number | null;
+  reused_tokens: number | null;
+  prompt_tokens: number | null;
+  disk_tier: boolean;
 }
 
 /** One prompt cache file on the SSD: a saved conversation (named by its chat) or a prefix. */
@@ -2409,6 +2462,9 @@ export interface SessionContextView {
   model: { label: string; engine: string | null; reasoning_effort: string | null } | null;
   pool: ContextPool | null;
   disk: {
+    /** False when this chat's engine saves nothing to the SSD (Gufo today): every file is
+     * another engine's. Absent from an older server. */
+    engine_disk_tier?: boolean;
     total_bytes: number;
     budget_bytes: number;
     engines: DiskEngine[];
@@ -2638,6 +2694,11 @@ export interface ImageModelInfo {
   /** Resident unified-memory footprint estimate — the RAM-budget reservation. */
   vram_gb: number;
   note: string;
+  /** Rendered only by the debug probe until it is measured (YuE2 before Y1); the Music screen
+   * doesn't offer it. Absent from an older api. */
+  probe_only?: boolean;
+  /** YuE2 only: one stretch of a song can be re-rendered and cut in (its beat is checked). */
+  redo_part?: boolean;
 }
 
 /** The ComfyUI image service's state — its catalog models, reachability, and the
@@ -4050,6 +4111,12 @@ function getTransport(): Promise<typeof fetch> {
   return transportPromise;
 }
 
+function abortAfter(ms: number): AbortSignal {
+  const ctl = new AbortController();
+  setTimeout(() => ctl.abort(), ms);
+  return ctl.signal;
+}
+
 async function request(path: string, init?: RequestInit): Promise<Response> {
   const transport = await getTransport();
   const response = await transport(path, { credentials: "same-origin", ...init });
@@ -4361,6 +4428,8 @@ export interface ImageAssistRequest {
 export const MUSIC_MODEL_ID = "ace-step-1.5-turbo";
 /** The larger music model, a per-render switch in the Music form (owner, 2026-12-13). */
 export const MUSIC_XL_MODEL_ID = "ace-step-1.5-xl-turbo";
+/** YuE2 on Gufo (docs/plans/YUE2_MUSIC_PLAN.md): songs with a score, English and Chinese. */
+export const MUSIC_YUE2_MODEL_ID = "yue2-3b";
 
 /** Time signature as the API spells it: the beats per bar ("6" is 6/8). */
 export type MusicTimeSignature = "2" | "3" | "4" | "6";
@@ -4419,6 +4488,34 @@ export interface GeneratedMusicOut {
   /** The lyric check's summary, without its heard words (`getMusicLyrics` has those); null
    *  for a track never checked. */
   lyricCheck?: LyricCheck | null;
+  /** YuE2's "complete", or "truncated" (shown as ended early); null for ACE-Step. Absent from an
+   * older api. */
+  finish?: string | null;
+  /** Whether a score was kept (YuE2). */
+  hasScore?: boolean;
+  /** The version it was made from (a re-render, a part redone, a loop); null for an original.
+   * Absent from an older api. */
+  sourceId?: string | null;
+  /** The stretch a part-redo re-rendered, in seconds; null when the whole song was. */
+  windowStartS?: number | null;
+  windowEndS?: number | null;
+  /** Whether the take is split into stems (YUE2_MUSIC_PLAN §6b): the Stems tab mixes them. */
+  stems?: boolean;
+}
+
+/** The four stems a take splits into (music/stems.py `STEMS`). */
+export const MUSIC_STEMS = ["vocals", "drums", "bass", "other"] as const;
+export type MusicStem = (typeof MUSIC_STEMS)[number];
+
+/** A split in the background (`POST /api/music/generated/{id}/stems`). */
+export interface StemJobOut {
+  id: string;
+  state: string;
+  /** How much of the split is done, 0-100. */
+  done: number;
+  errorStatus: number | null;
+  error: string | null;
+  track: GeneratedMusicOut | null;
 }
 
 /** One lyric line and what became of it in the render (music/lyric_check.py). Times are ms
@@ -4500,7 +4597,8 @@ export interface MusicAssistRequest {
  * `seed` lets the server pick (90 BPM, D minor, random). Blank `lyrics` is an instrumental. */
 export interface GenerateMusicRequest {
   prompt: string;
-  durationS: number;
+  /** YuE2's maximum, and null lets it choose; ACE-Step reads null as a minute. */
+  durationS: number | null;
   bpm?: number | null;
   keyscale?: string | null;
   timesignature?: MusicTimeSignature;
@@ -4511,6 +4609,70 @@ export interface GenerateMusicRequest {
   model?: string | null;
   /** The owner said yes to unloading the language model for this render; it reloads after. */
   freeLlm?: boolean;
+  /** YuE2 only (YUE2_MUSIC_PLAN Y3): an edited ABC score to render from, the track it came
+   *  from, and the stretch of that track to re-render (both ends, in seconds, or neither). */
+  score?: string | null;
+  sourceId?: string | null;
+  windowStartS?: number | null;
+  windowEndS?: number | null;
+  /** YuE2 Y6, make it longer: keep the source up to this second (a bar line), and the new
+   *  take, a longer score, from there on. */
+  extendFromS?: number | null;
+}
+
+/** A YuE2 score with no audio (`POST /api/music/sketches`): the plan a render would sing,
+ *  in seconds instead of minutes, with what its header says. */
+export interface MusicSketch {
+  score: string;
+  seed: number;
+  bpm: number | null;
+  keyscale: string | null;
+  timesignature: string | null;
+}
+
+export interface MusicSketchRequest {
+  prompt: string;
+  lyrics: string;
+  bpm: number | null;
+  keyscale: string | null;
+  language: string | null;
+  seed: number | null;
+  model: string;
+}
+
+interface MusicSketchJobOut {
+  id: string;
+  state: string;
+  errorStatus: number | null;
+  error: string | null;
+  sketch: MusicSketch | null;
+}
+
+/** The song page's ask bar plan (`POST /api/music/generated/{id}/ask`): what the edit does,
+ *  and the request fields to apply it with, a section already turned into its window. */
+export interface MusicEditPlan {
+  steps: string[];
+  refusal: string | null;
+  prompt: string;
+  lyrics: string;
+  score: string;
+  windowStartS: number | null;
+  windowEndS: number | null;
+  section: string | null;
+  /** A stems edit: the stems to take out of the exact take, or the only ones to keep. Applied
+   *  with `mixMusicStems`, not a render. Absent from an older api. */
+  remove?: string[];
+  keep?: string[];
+  /** A longer song (Y6): the second its new bars are cut on at; the rest is the exact take. */
+  extendFromS: number | null;
+}
+
+/** The song page's key, tempo and longer (`POST /api/music/generated/{id}/reshape`): a key
+ *  as a name ("E minor") or semitones ("+2"), quarter-note BPM, and bars to add at the end. */
+export interface MusicReshape {
+  key?: string | null;
+  tempo?: number | null;
+  longer?: number | null;
 }
 
 // No `bin_hz`: the width of a bin is `rate / N` off the band table's capture ladder,
@@ -7553,7 +7715,8 @@ export const api = {
    * with the reason as the ApiError message — while a switch or one-shot runs, inside the
    * nightly window without `force`, or when the target isn't installed. */
   async switchEngine(engine: EngineId, force = false, model?: string): Promise<EngineSwitchStatus> {
-    // `model` changes the Pooled engine's model (the same switch: drain, load, smoke, roll back).
+    // `model` changes the Pooled or Gufo engine's model (the same switch: drain, load, smoke,
+    // roll back).
     const body = model === undefined ? { engine, force } : { engine, force, model };
     const response = await request("/api/settings/llm/engine", jsonInit("POST", body));
     return (await response.json()) as EngineSwitchStatus;
@@ -7765,7 +7928,7 @@ export const api = {
     });
   },
 
-  /** Delete one opt-in model's files. YuE2 never loads in ComfyUI, so nothing is freed. */
+  /** Delete one opt-in model's files; a song in flight is stopped and YuE2 unloaded first. */
   async removeImageModel(id: string): Promise<void> {
     await request(`/api/settings/image/models/${encodeURIComponent(id)}/remove`, {
       method: "POST",
@@ -9339,6 +9502,24 @@ export const api = {
     return (await (await request(path, jsonInit("PUT", change))).json()) as ArtifactLabel;
   },
 
+  /** This chat's pending reminders, soonest first. */
+  async listReminders(sessionId: string): Promise<ChatReminder[]> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/reminders`;
+    return (await (await request(path)).json()) as ChatReminder[];
+  },
+
+  /** Push a pending reminder `minutes` later (from now, when it is already due). */
+  async snoozeReminder(sessionId: string, id: string, minutes = 5): Promise<ChatReminder> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/reminders/${encodeURIComponent(id)}/snooze`;
+    return (await (await request(path, jsonInit("POST", { minutes }))).json()) as ChatReminder;
+  },
+
+  /** Take back a reminder before its turn runs. */
+  async cancelReminder(sessionId: string, id: string): Promise<void> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/reminders/${encodeURIComponent(id)}`;
+    await request(path, { method: "DELETE" });
+  },
+
   /** The chat's pad files, by name. */
   async listPad(sessionId: string): Promise<PadFile[]> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/pad`;
@@ -9460,7 +9641,7 @@ export const api = {
     const runId = response.headers.get("X-Run-Id");
     if (runId) yield { type: "run", run_id: runId };
     if (!response.body) return;
-    yield* parseChatStream(response.body);
+    yield* parseChatStream(response.body, { idleMs: LIVE_TURN_IDLE_MS });
   },
 
   /** Reconnect to an in-flight turn whose stream dropped (a backgrounded socket) and
@@ -9474,7 +9655,7 @@ export const api = {
       { ...(signal ? { signal } : {}) },
     );
     if (!response.body) return;
-    yield* parseChatStream(response.body);
+    yield* parseChatStream(response.body, { idleMs: LIVE_TURN_IDLE_MS });
   },
 
   /** Every turn of this owner's that starts or ends, wherever it was started (GET
@@ -9528,6 +9709,15 @@ export const api = {
    * explicit signal does. Best-effort/idempotent on the server. */
   async cancelChatRun(runId: string): Promise<void> {
     await request(`/api/chat/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
+  },
+
+  /** Stop one helper of a live chat turn, from that helper's own chat: jerv gets what it
+   * had, and the turn and its other helpers go on. Idempotent on the server. */
+  async stopChatHelper(runId: string, childId: string): Promise<void> {
+    await request(
+      `/api/chat/runs/${encodeURIComponent(runId)}/helpers/${encodeURIComponent(childId)}/stop`,
+      { method: "POST" },
+    );
   },
 
   /** Poll a deferred media analysis (the task_status card): its live progress, and — once
@@ -9635,6 +9825,18 @@ export const api = {
     const path = `/api/coder/sessions/${encodeURIComponent(sid)}/vnc-ticket`;
     const body: { ticket: string } = await (await request(path, { method: "POST" })).json();
     return body.ticket;
+  },
+
+  /** The desktop session the owner gave Jerv as its browser (JERV_DESKTOP_PLAN), or nulls. */
+  async coderJervDesktop(): Promise<{ sid: string | null; session: CoderSession | null }> {
+    return (await request("/api/coder/jerv-desktop")).json();
+  },
+
+  /** Give Jerv this desktop session (null takes it back). 409 for one without its desktop. */
+  async coderGiveJervDesktop(
+    sid: string | null,
+  ): Promise<{ sid: string | null; session: CoderSession | null }> {
+    return (await request("/api/coder/jerv-desktop", jsonInit("PUT", { sid }))).json();
   },
 
   async coderStop(sid: string): Promise<CoderSession> {
@@ -10196,6 +10398,96 @@ export const api = {
       throw new ApiError(job.errorStatus ?? 502, job.error ?? "the music model did not respond");
     }
     return job.track;
+  },
+
+  /** Every version of a song, linked through what each was made from, oldest first. */
+  async getMusicVersions(id: string): Promise<GeneratedMusicOut[]> {
+    const response = await request(`/api/music/generated/${encodeURIComponent(id)}/versions`);
+    return response.json() as Promise<GeneratedMusicOut[]>;
+  },
+
+  /** The ABC score a YuE2 track was written from (`text/vnd.abc`). */
+  async getMusicScore(id: string): Promise<string> {
+    const response = await request(`/api/music/generated/${encodeURIComponent(id)}/score`);
+    return response.text();
+  },
+
+  /** Sketch a YuE2 score as a polled job: a cold model load outlives the tunnel's timeout. */
+  async sketchMusic(req: MusicSketchRequest, signal?: AbortSignal): Promise<MusicSketch> {
+    const started = await request("/api/music/sketches", jsonInit("POST", req));
+    let job = (await started.json()) as MusicSketchJobOut;
+    while (job.state === "running") {
+      await new Promise((resolve) => setTimeout(resolve, MUSIC_POLL_MS));
+      if (signal?.aborted) throw new ApiError(499, "stopped waiting for the sketch");
+      const res = await request(`/api/music/sketches/${encodeURIComponent(job.id)}`);
+      job = (await res.json()) as MusicSketchJobOut;
+    }
+    if (job.state === "failed" || !job.sketch) {
+      throw new ApiError(job.errorStatus ?? 502, job.error ?? "the music model did not respond");
+    }
+    return job.sketch;
+  },
+
+  /** The owner's words about a YuE2 song, planned by the agent's model into one edit. */
+  async askMusicEdit(id: string, text: string): Promise<MusicEditPlan> {
+    const response = await request(
+      `/api/music/generated/${encodeURIComponent(id)}/ask`,
+      jsonInit("POST", { text }),
+    );
+    return (await response.json()) as MusicEditPlan;
+  },
+
+  /** Split a track into its four stems as a polled job (about a minute on the box's CPU); a
+   * track already split comes back at once. `onDone` hears the share done, 0-100. */
+  async splitMusicStems(
+    id: string,
+    opts: { onDone?: (done: number) => void; signal?: AbortSignal } = {},
+  ): Promise<GeneratedMusicOut> {
+    const started = await request(
+      `/api/music/generated/${encodeURIComponent(id)}/stems`,
+      jsonInit("POST", {}),
+    );
+    let job = (await started.json()) as StemJobOut;
+    while (job.state === "running") {
+      opts.onDone?.(job.done);
+      await new Promise((resolve) => setTimeout(resolve, MUSIC_POLL_MS));
+      if (opts.signal?.aborted) throw new ApiError(499, "stopped waiting for the split");
+      const res = await request(`/api/music/stem-jobs/${encodeURIComponent(job.id)}`);
+      job = (await res.json()) as StemJobOut;
+    }
+    if (job.state === "failed" || !job.track) {
+      throw new ApiError(job.errorStatus ?? 502, job.error ?? "the split failed on the box");
+    }
+    return job.track;
+  },
+
+  /** One stem as an MP3, for the Stems tab's live mix. */
+  async fetchMusicStem(id: string, stem: MusicStem): Promise<Blob> {
+    const response = await request(`/api/music/generated/${encodeURIComponent(id)}/stems/${stem}`);
+    return response.blob();
+  },
+
+  /** Keep a mix of a split track as a new version of the same take. A stem left out of
+   * `gains` keeps its own level; 0 is off, 1 as played, up to 1.5. */
+  async mixMusicStems(
+    id: string,
+    gains: Partial<Record<MusicStem, number>>,
+  ): Promise<GeneratedMusicOut> {
+    const response = await request(
+      `/api/music/generated/${encodeURIComponent(id)}/mix`,
+      jsonInit("POST", { gains }),
+    );
+    return (await response.json()) as GeneratedMusicOut;
+  },
+
+  /** A YuE2 song's key, tempo or length changed in its score in code, with no model: the
+   *  plan to show, applied like the ask bar's. */
+  async reshapeMusic(id: string, change: MusicReshape): Promise<MusicEditPlan> {
+    const response = await request(
+      `/api/music/generated/${encodeURIComponent(id)}/reshape`,
+      jsonInit("POST", change),
+    );
+    return (await response.json()) as MusicEditPlan;
   },
 
   /** Cut a seamless loop of whole bars from a stored track, stored as its own FLAC row (the
@@ -10770,6 +11062,21 @@ export const api = {
       },
     );
     return (await response.json()) as JpanelMessage;
+  },
+
+  // Hold-to-dictate: one phrase the composer heard, as raw 16 kHz mono s16, and the words the
+  // box's own speech-to-text made of it (`dictation.ts` says why the box and not the browser).
+  async dictate(pcm: ArrayBuffer): Promise<string> {
+    const response = await request("/api/dictate", {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: pcm,
+      // Phrases are delivered in order, so one hung request would hold every later phrase
+      // and command behind it; past the box's own 20 s limit it is given up as unheard.
+      // A controller, not `AbortSignal.timeout`, which Safari before 16 lacks.
+      signal: abortAfter(25_000),
+    });
+    return ((await response.json()) as { text: string }).text;
   },
 
   // NAME A PANEL, WITH NO CABLE. A panel's name lives on the box — `/flash` writes

@@ -205,14 +205,14 @@ def test_the_nsfw_edit_is_the_hd_edit_plus_the_same_lora() -> None:
     assert graph["20"]["inputs"]["model"] == ["1", 0]
 
 
-def test_yue2_is_an_opt_in_probe_only_gufo_model_in_gufos_layout() -> None:
-    """Opt-in (Update never fetches it unasked), rendered only by the probe until measured, and
+def test_yue2_is_an_opt_in_gufo_model_in_gufos_layout() -> None:
+    """Opt-in (Update never fetches it unasked), offered since Y1 measured it on the box, and
     laid out as Gufo reads it: the model folder, its decoder in `vae/` inside it, every file
     pinned to the revision Gufo v0.43.0 locks."""
     model = catalog.get("yue2-3b")
     assert model is not None and model.kind == "music" and model.backend == "gufo"
-    assert not model.recommended and model.probe_only and not model.workflow
-    assert catalog.probe_only_ids() == frozenset({"yue2-3b"})
+    assert not model.recommended and not model.probe_only and not model.workflow
+    assert catalog.probe_only_ids() == frozenset()
     folders = {f.dest_subdir for f in model.files}
     assert folders == {catalog.YUE2_DIR, f"{catalog.YUE2_DIR}/vae"}
     assert all(f.revision for f in model.files)

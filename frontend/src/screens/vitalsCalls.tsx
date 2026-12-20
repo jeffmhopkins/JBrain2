@@ -12,6 +12,7 @@ import {
   api,
 } from "../api/client";
 import { ChevronLeftIcon, ChevronRightIcon } from "../components/icons";
+import { useFootFollow } from "../footFollow";
 import { vitalsClockOffset } from "../hostVitals";
 import { useStreamFade } from "../streamFade";
 
@@ -172,6 +173,11 @@ export function LiveLine({ text, lines }: { text: string; lines?: number }) {
     last.current = flat;
   }
   const box = useRef<HTMLSpanElement>(null);
+  // The four-line view eases each new line in rather than pushing a whole line in one frame
+  // (footFollow.ts); four lines leave no room for a runway, so it follows the foot itself.
+  const lineBox = useRef<HTMLDivElement>(null);
+  const noRunway = useRef<HTMLElement | null>(null);
+  useFootFollow(lineBox, noRunway, lines !== undefined, flat);
   useStreamFade(box, true, flat, {
     total: written.current,
     fadeExisting: false,
@@ -180,6 +186,7 @@ export function LiveLine({ text, lines }: { text: string; lines?: number }) {
   if (lines !== undefined) {
     return (
       <div
+        ref={lineBox}
         className="vc-live-lines"
         style={{ "--vc-lines": lines } as CSSProperties}
         aria-label={`writing: ${flat}`}

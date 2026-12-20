@@ -54,9 +54,9 @@ def _blank_pdf(pages: int) -> bytes:
 def _ocr_pipeline(maker, page_texts: list[str]) -> tuple[AnalysisPipeline, FakeLlmClient]:  # noqa: F811
     fake = FakeLlmClient(responses=page_texts)
     router = LlmRouter(
-        {"xai": fake},
-        {"note.extract": ("xai", "grok-4.3"), "vision.ocr": ("xai", "grok-vision")},
-        tiers={"vision": ("xai", "grok-vision")},
+        {"local": fake},
+        {"note.extract": ("local", "test-model"), "vision.ocr": ("local", "grok-vision")},
+        tiers={"vision": ("local", "grok-vision")},
     )
     return AnalysisPipeline(maker, router), fake
 

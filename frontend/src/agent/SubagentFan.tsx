@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { liveMarkdownIn, useFootFollow, useStickToFoot } from "../footFollow";
 import { useStreamFade } from "../streamFade";
 import { BrainGlyph } from "./glyphs";
 import { Markdown } from "./markdown";
@@ -48,12 +49,9 @@ function ChildTrace({
       setOpen(false);
     }
   }, [answering]);
-  // Follow the newest line while it streams (only while open + live). `items` is the
-  // intentional trigger — each appended chunk re-runs the scroll-to-bottom.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `items` drives the re-scroll
-  useEffect(() => {
-    if (open && live && ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-  }, [items, open, live]);
+  // Follow the newest line while it streams (only while open + live), by the pixel of the
+  // reasoning as it is written (footFollow.ts).
+  useFootFollow(ref, ref, open && live, items);
   const toolCount = items.reduce((n, it) => n + (it.kind === "tool" ? 1 : 0), 0);
   const thinking = live && !answering;
   return (
@@ -77,7 +75,7 @@ function ChildTrace({
         )}
       </button>
       {open && (
-        <div className="fb-sa-trace" ref={ref}>
+        <div className="fb-sa-trace" ref={ref} data-stream-runway={live ? "" : undefined}>
           {items.map((it, i) =>
             it.kind === "reasoning" ? (
               // biome-ignore lint/suspicious/noArrayIndexKey: trace items append in order
@@ -108,14 +106,11 @@ function ChildTrace({
 
 // A child's final answer: the SAME rich Markdown the main answer renders (headings,
 // lists, bold, `[^n]` citations), boxed into a bounded scroll area like the trace so a
-// long report doesn't push the whole fan open. Auto-scrolls to the newest line while the
+// long report doesn't push the whole fan open. Follows the newest line by the pixel while the
 // answer is still streaming, exactly like ChildTrace.
 function ChildAnswer({ text, live }: { text: string; live: boolean }): ReactNode {
   const ref = useRef<HTMLDivElement | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `text` drives the re-scroll
-  useEffect(() => {
-    if (live && ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-  }, [text, live]);
+  useFootFollow(ref, liveMarkdownIn(ref), live, text);
   return (
     <div className="fb-sa-sum" ref={ref}>
       <Markdown text={text} streaming={live} />
@@ -268,16 +263,14 @@ export function SubagentFan({
   // of the user having to hunt for it. A manual scroll-up releases the pin (`stick`) so we
   // never yank someone reading an earlier child; scrolling back to the bottom re-arms it.
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const stick = useRef(true);
+  const { stick, onScroll } = useStickToFoot(48);
   const tail = fan.children.reduce(
     (n, c) => n + (c.liveTrace?.length ?? 0) + (c.liveText?.length ?? 0),
     fan.children.length,
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `tail` is the intentional trigger
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [tail]);
+  // Eased there, never jumped (footFollow.ts); each child's own boxes follow their text.
+  const noText = useRef<HTMLElement | null>(null);
+  useFootFollow(scrollRef, noText, true, tail, stick);
 
   const children = fan.children;
   if (children.length === 0) return null;
@@ -296,13 +289,6 @@ export function SubagentFan({
       else next.add(id);
       return next;
     });
-  }
-
-  // Re-evaluate the bottom-pin on every manual scroll: stuck only while the viewport is
-  // within a small threshold of the bottom, so a deliberate scroll-up stops the follow.
-  function onScroll(): void {
-    const el = scrollRef.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
   }
 
   // A staged (feeding-waves) fan groups its rows by wave and draws feed edges live; a

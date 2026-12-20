@@ -22,18 +22,25 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.db.session import scoped_session
+from jbrain.image_gen import catalog
 from jbrain.image_gen.comfyui import (
     ImageGenError,
     ImageGenInterrupted,
     ImageGenUnsupported,
     OnProgress,
+)
+from jbrain.image_gen.gufo_music import (
+    YUE2_BEAT_CHECKED,
+    YUE2_LANGUAGES,
+    YUE2_MAX_S,
+    YUE2_MODEL,
 )
 from jbrain.image_gen.render import (
     MUSIC_BPM_RANGE,
@@ -50,8 +57,8 @@ from jbrain.image_gen.render import (
     RenderValidationError,
 )
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
+from jbrain.music import abc_reshape, edit_plan, loop_store, lyric_fit, splice, stems
 from jbrain.music import loop as looper
-from jbrain.music import loop_store, lyric_fit
 from jbrain.music.lyric_checker import LyricChecker
 from jbrain.music.title import clean_title
 from jbrain.storage import BlobStore
@@ -65,11 +72,14 @@ log = structlog.get_logger()
 # so the model knows when its words would not all have reached the encoder.
 _PROMPT_MAX_CHARS = 2000
 _LYRICS_MAX_CHARS = 4000
+# The API's own `SCORE_MAX`: an edited six-minute score with room to spare.
+_SCORE_MAX_CHARS = 20000
 _DEFAULT_SECONDS = 60.0
 # The launcher's shortest "auto" length for a song.
 _SONG_MIN_S = 30.0
-# The tool's plain words for the two catalog sizes; the ids stay the render core's.
-_MODELS = {"standard": MUSIC_MODEL, "xl": "ace-step-1.5-xl-turbo"}
+# The tool's plain words for the music models; the ids stay the render core's. YuE2 is Gufo's
+# (docs/plans/YUE2_MUSIC_PLAN.md), refused by the core while it is probe-only.
+_MODELS = {"standard": MUSIC_MODEL, "xl": "ace-step-1.5-xl-turbo", "yue2": YUE2_MODEL}
 # "6" is compound 6/8 everywhere a person reads it (the launcher, the card).
 _METRE_LABELS = {"2": "2/4", "3": "3/4", "4": "4/4", "6": "6/8"}
 # Game music wants long loops, minutes not seconds (owner, 2026-12-14: "don't cut it all
@@ -89,37 +99,181 @@ def build_music_make_handlers(
     maker: async_sessionmaker[AsyncSession],
     *,
     lyric_checker: LyricChecker | None = None,
+    stems_client: stems.StemsClient | None = None,
 ) -> dict[str, ToolHandler]:
     """Wire the handlers to the shared render core (main.py builds these only when the ComfyUI
     gate built `render`, so a box without on-box generation drops these tools). `track_lyrics`
-    is wired only with a lyric checker, which needs the box's whisper."""
+    is wired only with a lyric checker, which needs the box's whisper; `edit_music`'s `remove`
+    only with the stems sidecar."""
+    yue2 = catalog.get(YUE2_MODEL)
+    yue2_offered = yue2 is not None and not yue2.probe_only
+
+    async def _find(ctx: ToolContext, music_id: str) -> GeneratedMusic | str:
+        """The track by id, or by its library name when the owner named a song made on the
+        Music screen, which no result in this chat ever gave an id for. A miss is the words
+        to hand back."""
+        async with scoped_session(maker, ctx.session) as session:
+            if re.fullmatch(r"[0-9a-fA-F-]{8,36}", music_id):
+                found = await repo.get(session, music_id) or await repo.get_by_prefix(
+                    session, music_id.lower()
+                )
+                if found is not None:
+                    return found
+            named = await repo.find_by_title(session, music_id)
+        exact = [r for r in named if r.title.strip().lower() == music_id.lower()]
+        if exact:
+            return exact[0]
+        if len(named) == 1:
+            return named[0]
+        if named:
+            names = "; ".join(f"{r.title} ({str(r.id)[:8]})" for r in named)
+            return f"Several songs match {music_id!r}: {names}. Pass the one meant by its id."
+        return (
+            f"No track {music_id}. Use a music_id a generate_music or edit_music result gave,"
+            " or the song's name as the Music screen shows it."
+        )
 
     async def generate_music_tool(arguments: dict, ctx: ToolContext) -> str:
         try:
-            prompt = _prompt(arguments)
-            bpm = _bpm(arguments)
-            seed = _seed(arguments)
-            lyrics = _lyrics(arguments)
-            seconds = _sung_seconds(arguments, lyrics, bpm)
-            language = _language(arguments)
-            model = _model(arguments)
+            kw = _fresh(arguments)
         except _Invalid as exc:
             return str(exc)
+        return await _render_and_show(kw, ctx)
+
+    async def edit_music_tool(arguments: dict, ctx: ToolContext) -> str:
+        music_id = str(arguments.get("music_id") or "").strip()
+        source = await _find(ctx, music_id)
+        if isinstance(source, str):
+            return source
+        if arguments.get("remove") or arguments.get("keep") or arguments.get("levels"):
+            return await _remix(arguments, source, ctx)
+        if not yue2_offered:
+            return (
+                "Only `remove`, `keep` and `levels` work on this box yet: YuE2 isn't offered,"
+                " so a song can't be rendered again from its score."
+            )
+        if not source.score_abc:
+            return (
+                "That track has no score, so only `remove`, `keep` and `levels` can change it:"
+                " only a YuE2 song is written from one. For any other change make a new one"
+                " with generate_music."
+            )
+        try:
+            kw = _edit(arguments, source)
+        except _Invalid as exc:
+            return str(exc)
+        return await _render_and_show(kw, ctx)
+
+    async def _remix(arguments: dict, source: GeneratedMusic, ctx: ToolContext) -> str:
+        """The exact take without (or with only) the named stems (YUE2_MUSIC_PLAN §6b)."""
+        mixed_with = [k for k in _RENDER_FIELDS if arguments.get(k) not in (None, "")]
+        if mixed_with:
+            return (
+                "`remove`, `keep` and `levels` change the mix of the take as it is, so they go"
+                f" in a call of their own, without {', '.join(f'`{k}`' for k in mixed_with)}."
+            )
+        if stems_client is None or not stems_client.configured:
+            return "Stems aren't set up on this box, so a take's instruments can't be remixed."
+        try:
+            gains = stems.check_gains(_gains(arguments))
+        except stems.StemsError as exc:
+            return str(exc)
+        emit = ctx.emit_progress
+
+        def on_split(done: float) -> None:
+            if emit is not None:
+                pct = round(done * 100)
+                emit(pct, 100, None, f"Splitting the song into stems, {pct}% done")
+
+        if emit is not None and not source.stems:
+            emit(0, 100, None, "Splitting the song into stems")
+        try:
+            split = await stems.split_track(
+                source,
+                ctx=ctx.session,
+                client=stems_client,
+                blob_store=blob_store,
+                repo=repo,
+                maker=maker,
+                on_split=on_split,
+            )
+            if emit is not None:
+                emit(0, 0, None, "Mixing the stems")
+            row = await stems.store_mix(
+                split,
+                gains,
+                ctx=ctx.session,
+                blob_store=blob_store,
+                repo=repo,
+                maker=maker,
+                in_library=False,
+            )
+        except stems.StemsError as exc:
+            return str(exc)
+        return _shown_mix(row, stems.mix_label(gains))
+
+    async def track_score_tool(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
+        music_id = str(arguments.get("music_id") or "").strip()
+        row = await _find(ctx, music_id)
+        if isinstance(row, str):
+            return row
+        if not row.score_abc:
+            return "That track has no score: only a YuE2 song is written from one."
+        return ToolOutput(
+            f"The ABC score of {row.title or 'this song'} ({row.bpm} BPM, {row.keyscale},"
+            f" {row.timesignature} beats a bar). To change notes or chords, edit only what was"
+            f" asked and pass the whole score to edit_music.\n\n{row.score_abc}",
+            result_brief=f"{row.bpm} BPM · {row.keyscale}",
+        )
+
+    async def song_versions_tool(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
+        """The song's Versions tab from chat: list them, play one (`show`), keep one (`keep`)."""
+        music_id = str(arguments.get("music_id") or "").strip()
+        song = await _find(ctx, music_id)
+        if isinstance(song, str):
+            return song
+        async with scoped_session(maker, ctx.session) as session:
+            family = await repo.family(session, str(song.id), limit=_VERSIONS_CAP)
+        tags = {str(r.id): f"v{i + 1}" for i, r in enumerate(family)}
+        show = str(arguments.get("show") or "").strip()
+        keep = str(arguments.get("keep") or "").strip()
+        if show and keep:
+            return "`show` plays a version and `keep` keeps one: one of the two in a call."
+        picked = _version_of(family, tags, show or keep) if show or keep else None
+        if (show or keep) and picked is None:
+            return f"No version {show or keep} of this song. {versions_list(family, tags, song)}"
+        if picked is not None and show:
+            return ToolOutput(
+                f"{tags[str(picked.id)]} of {song.title or 'the song'} shown (music_id"
+                f" {picked.id}: {version_what(picked, family)}). The owner plays it from the"
+                " card. Do not paste a link.",
+                view=music_view(picked),
+                result_brief=tags[str(picked.id)],
+            )
+        if picked is not None:
+            async with scoped_session(maker, ctx.session) as session:
+                kept = await repo.file(session, str(picked.id), starred=True, in_library=True)
+            if kept is None:
+                return "That version was deleted."
+            family = [kept if r.id == kept.id else r for r in family]
+            note = f"{tags[str(kept.id)]} is starred and in the owner's songs.\n\n"
+            return ToolOutput(
+                note + versions_list(family, tags, song), result_brief=f"kept {tags[str(kept.id)]}"
+            )
+        return ToolOutput(versions_list(family, tags, song), result_brief=f"{len(family)} versions")
+
+    async def _render_and_show(kw: dict[str, Any], ctx: ToolContext) -> str:
+        model, seconds = kw["model"], kw["duration_s"]
         try:
             row = await render.music(
                 ctx.session,
-                prompt=prompt,
-                duration_s=seconds,
-                bpm=bpm,
-                keyscale=_key(arguments),
-                timesignature=_metre(arguments),
-                seed=seed,
-                lyrics=lyrics,
-                language=language,
-                model=model,
-                on_progress=_progress(ctx, seconds),
+                **kw,
+                on_progress=(
+                    _song_progress(ctx)
+                    if model == YUE2_MODEL or seconds is None
+                    else _progress(ctx, seconds)
+                ),
                 in_library=False,
-                title=clean_title(str(arguments.get("title") or "")),
             )
         except _RENDER_ERRORS as exc:
             return _failure(exc)
@@ -162,6 +316,11 @@ def build_music_make_handlers(
                 return (
                     f"No track {source_id}. Use a music_id a generate_music or make_loop result"
                     " gave in this chat, or pass a prompt to make a new one."
+                )
+            if source.model == YUE2_MODEL:
+                return (
+                    "make_loop can't loop a YuE2 song yet: its beat isn't checked against its"
+                    " score. Use a standard or xl track, or a new prompt."
                 )
             if source.loop_bars is not None:
                 return (
@@ -254,14 +413,101 @@ def build_music_make_handlers(
     handlers: dict[str, ToolHandler] = {
         "generate_music": generate_music_tool,
         "make_loop": make_loop_tool,
+        "song_versions": song_versions_tool,
     }
+    # A score edit only once YuE2 is offered (Y1 lifts `probe_only`), so jerv is never handed a
+    # tool that can only refuse; `remove` works on any track wherever the stems sidecar is.
+    if yue2_offered:
+        handlers["edit_music"] = edit_music_tool
+        handlers["track_score"] = track_score_tool
+    elif stems_client is not None and stems_client.configured:
+        handlers["edit_music"] = edit_music_tool
     if lyric_checker is not None:
         handlers["track_lyrics"] = track_lyrics_tool
     return handlers
 
 
+# The Versions tab's own cap: a song's versions are dozens at most in use.
+_VERSIONS_CAP = 100
+
+
+def _version_of(
+    family: list[GeneratedMusic], tags: dict[str, str], ref: str
+) -> GeneratedMusic | None:
+    """A version by its tag ("v3", as the list names it) or its id or first 8 characters."""
+    ref = ref.strip().lower()
+    for row in family:
+        rid = str(row.id)
+        if tags[rid] == ref or (len(ref) >= 8 and rid.startswith(ref)):
+            return row
+    return None
+
+
+def version_what(row: GeneratedMusic, family: list[GeneratedMusic]) -> str:
+    """What a version is, in the Versions tab's own words (SongVersions.tsx `describeVersions`),
+    so chat and the tab read alike."""
+    source = next((r for r in family if r.id == row.source_id), None)
+    if row.loop_bars is not None:
+        return f"Loop · {row.loop_bars} bars"
+    if source is None:
+        return "Original"
+    if row.render_seconds == 0:
+        # A mix renders nothing; store_mix names it "<song> (<mix label>)" or the label alone.
+        said = re.search(r"\(([^)]+)\)\s*$", row.title)
+        label = said.group(1) if said else row.title.strip().lower()
+        return f"Mix · {label}" if label else "Mix"
+    if row.window_start_s is not None and row.window_end_s is not None:
+        return f"Part redone · {_secs(row.window_start_s)}–{_secs(row.window_end_s)}"
+    parts = [
+        name
+        for name, a, b in (
+            ("style", row.prompt, source.prompt),
+            ("words", row.lyrics, source.lyrics),
+        )
+        if a.strip() != b.strip()
+    ]
+    if parts:
+        said = " and ".join(parts)
+        return f"{said[0].upper()}{said[1:]} changed"
+    if row.seed != source.seed:
+        return "New take"
+    return "Score edited" if row.score_abc else "Rendered again"
+
+
+def _secs(seconds: float) -> str:
+    s = round(seconds)
+    return f"{s // 60}:{s % 60:02d}"
+
+
+def versions_list(family: list[GeneratedMusic], tags: dict[str, str], song: GeneratedMusic) -> str:
+    """Every version, oldest first, as lines jerv can read back and name by tag."""
+    by_id = {r.id: r for r in family}
+    lines = []
+    for row in family:
+        src = by_id.get(row.source_id) if row.source_id else None
+        marks = [
+            "this one" if row.id == song.id else "",
+            "starred" if row.starred else "",
+            "in the owner's songs" if row.in_library else "not in the owner's songs",
+        ]
+        lines.append(
+            f"{tags[str(row.id)]} (music_id {row.id}): {version_what(row, family)}"
+            f"{f', from {tags[str(src.id)]}' if src else ''} · {_secs(row.duration_s)} · "
+            + ", ".join(m for m in marks if m)
+        )
+    return (
+        f"{len(family)} version{'s' if len(family) != 1 else ''} of"
+        f" {song.title or 'the song'}, oldest first:\n"
+        + "\n".join(lines)
+        + "\n\nPass `show` with a tag to play one in the chat, or `keep` to star it and put it"
+        " in the owner's songs."
+    )
+
+
 # A tool call holds the turn; past this the model is told to ask again.
 _LYRICS_WAIT_S = 90.0
+# The arguments that make a new take, which a stems mix of the take as it is can't carry.
+_RENDER_FIELDS = ("style", "score", "lyrics", "section", "start", "end", "key", "tempo", "longer")
 # Skipped lines named in generate_music's result; the rest are counted.
 _VERDICT_LINES = 6
 # An 8 min song is a couple of thousand words; more than this is a transcript gone wild.
@@ -393,6 +639,8 @@ _loop_seconds = looper.least_render_seconds
 
 
 def _loop_render(arguments: dict, bars: int | None) -> _LoopRender:
+    # The model first: a yue2 loop is refused whatever else is wrong with the ask.
+    model = _loop_model(arguments)
     prompt = _prompt(arguments)
     bpm = _bpm(arguments)
     metre = _metre(arguments)
@@ -430,7 +678,7 @@ def _loop_render(arguments: dict, bars: int | None) -> _LoopRender:
         bpm=bpm,
         metre=metre,
         seed=_seed(arguments),
-        model=_model(arguments),
+        model=model,
         bars=fits,
     )
 
@@ -471,8 +719,157 @@ def _model(arguments: dict) -> str | None:
     if not value:
         return None
     if value not in _MODELS:
-        raise _Invalid("`model` must be standard or xl.")
+        raise _Invalid("`model` must be standard, xl or yue2.")
     return _MODELS[value]
+
+
+def _loop_model(arguments: dict) -> str | None:
+    model = _model(arguments)
+    if model == YUE2_MODEL:
+        raise _Invalid("make_loop can't use yue2 yet: use standard or xl.")
+    return model
+
+
+def _yue2_language(arguments: dict) -> str | None:
+    value = str(arguments.get("language") or "").strip().lower()
+    if value and value not in YUE2_LANGUAGES:
+        raise _Invalid(
+            "YuE2 sings English (en) and Chinese (zh) only. For another language use standard"
+            " or xl."
+        )
+    return value or None
+
+
+def _fresh(arguments: dict) -> dict[str, Any]:
+    """A new track's render arguments."""
+    prompt = _prompt(arguments)
+    bpm = _bpm(arguments)
+    seed = _seed(arguments)
+    lyrics = _lyrics(arguments)
+    model = _model(arguments)
+    if model == YUE2_MODEL:
+        seconds: float | None = _yue2_seconds(arguments, lyrics, bpm)
+        language = _yue2_language(arguments)
+    else:
+        seconds = _sung_seconds(arguments, lyrics, bpm)
+        language = _language(arguments)
+    return {
+        "prompt": prompt,
+        "duration_s": seconds,
+        "bpm": bpm,
+        "keyscale": _key(arguments),
+        "timesignature": _metre(arguments),
+        "seed": seed,
+        "lyrics": lyrics,
+        "language": language,
+        "model": model,
+        "title": clean_title(str(arguments.get("title") or "")),
+    }
+
+
+def _edit(arguments: dict, source: GeneratedMusic) -> dict[str, Any]:
+    """One call's whole change to a YuE2 song (YUE2_MUSIC_PLAN Y3), as the render core's
+    arguments: a new version from the song's score, with what the call changes (the style, the
+    notes, the words) and the rest as it was, including the seed, so the take stays close. A
+    `section` or a `start`/`end` window re-renders only that stretch and cuts it into the song on
+    its bar lines; without one the whole song is rendered again. A `key` or `tempo` (Y6) is
+    done to the score in code (`music/abc_reshape.py`) and the whole song rendered again; a
+    `longer` keeps the song up to its old end and cuts the new bars on after it."""
+    style = str(arguments.get("style") or "").strip() or source.prompt
+    asked = str(arguments.get("score") or "").strip()
+    if len(asked) > _SCORE_MAX_CHARS:
+        raise _Invalid(f"The `score` is too long: at most {_SCORE_MAX_CHARS} characters.")
+    score = asked or (source.score_abc or "")
+    lyrics = _lyrics(arguments) if arguments.get("lyrics") else source.lyrics or None
+    window = _edit_window(arguments, source)
+    extend_from = None
+    key = _text(arguments, "key")
+    tempo, longer = _whole(arguments, "tempo"), _whole(arguments, "longer")
+    if key is not None or tempo is not None or longer is not None:
+        if window is not None:
+            raise _Invalid(
+                "`key`, `tempo` and `longer` change the whole song: leave out `section`,"
+                " `start` and `end`."
+            )
+        if longer is not None and (arguments.get("style") or arguments.get("lyrics")):
+            raise _Invalid(
+                "`longer` keeps the song as it is up to its end, so the new bars must sound and"
+                " sing like it: leave out `style` and `lyrics`, or change those first."
+            )
+        try:
+            shaped = edit_plan.reshape_song(
+                source, score=asked or None, key=key, tempo=tempo, longer=longer
+            )
+        except (abc_reshape.ReshapeError, splice.SpliceError) as exc:
+            raise _Invalid(str(exc)) from exc
+        if len(shaped.score) > _SCORE_MAX_CHARS:
+            raise _Invalid("The longer score is past the longest a song can carry.")
+        score, extend_from = shaped.score, shaped.extend_from_s
+        if extend_from is not None and not YUE2_BEAT_CHECKED:
+            raise _Invalid(
+                "Making a song longer waits until YuE2's beat is checked on the box. A `key`"
+                " or `tempo` change renders the whole song and works now."
+            )
+    return {
+        "prompt": _prompt({"prompt": style}),
+        "duration_s": None,
+        "seed": source.seed,
+        "lyrics": lyrics,
+        "language": source.language,
+        "model": YUE2_MODEL,
+        "title": source.title,
+        "score": score,
+        "source_id": source.id,
+        "window": window,
+        "extend_from": extend_from,
+    }
+
+
+def _edit_window(arguments: dict, source: GeneratedMusic) -> tuple[float, float] | None:
+    section = str(arguments.get("section") or "").strip()
+    start, end = _number(arguments, "start"), _number(arguments, "end")
+    if section and (start is not None or end is not None):
+        raise _Invalid("Give a `section` or a `start` and `end`, not both.")
+    if section:
+        nth = _number(arguments, "occurrence") or 1
+        try:
+            return splice.section_window(source.lyric_check, section, int(nth))
+        except splice.SpliceError as exc:
+            raise _Invalid(str(exc)) from exc
+    if (start is None) != (end is None):
+        raise _Invalid("Give both `start` and `end` (seconds), or neither.")
+    return (start, end) if start is not None and end is not None else None
+
+
+def _yue2_seconds(arguments: dict, lyrics: str | None, bpm: int | None) -> float | None:
+    """YuE2's cap, or None to let it choose its length (plan §5, "Lyric fit"). A cap too short
+    for the lyrics is refused with ACE's sentence, since the song would end before its words."""
+    seconds = _number(arguments, "seconds")
+    if seconds is None:
+        return None
+    if not MUSIC_MIN_S <= seconds <= YUE2_MAX_S:
+        raise _Invalid(f"YuE2's `seconds` must be between {MUSIC_MIN_S:g} and {YUE2_MAX_S:g}.")
+    if not lyrics or lyric_fit.counts(lyrics)[0] == 0:
+        return seconds
+    tempo = bpm or MUSIC_DEFAULT_BPM
+    found = lyric_fit.fit(lyrics, seconds, tempo, MUSIC_DEFAULT_METRE)
+    if found.fits:
+        return seconds
+    keep = lyric_fit.lines_that_fit(lyrics, seconds, tempo, MUSIC_DEFAULT_METRE)
+    raise _Invalid(
+        f"These {found.sung_lines} sung lines need about {math.ceil(found.needed_s):g} seconds "
+        f"at {tempo} BPM, and {seconds:g} seconds holds about {keep}. Leave `seconds` out and"
+        f" YuE2 sizes the song to the words, or trim the lyrics to {keep} lines."
+    )
+
+
+def _whole(arguments: dict, name: str) -> int | None:
+    value = _number(arguments, name)
+    if value is None:
+        return None
+    if not value.is_integer():
+        raise _Invalid(f"`{name}` must be a whole number.")
+    return int(value)
 
 
 def _number(arguments: dict, name: str) -> float | None:
@@ -606,6 +1003,18 @@ def _progress(ctx: ToolContext, seconds: float) -> OnProgress | None:
     return on_progress
 
 
+def _song_progress(ctx: ToolContext) -> OnProgress | None:
+    """YuE2 reports a share done, not sampler steps, and its length is its own until it ends."""
+    emit = ctx.emit_progress
+    if emit is None:
+        return None
+
+    def on_progress(done: int, total: int, _preview: bytes | None) -> None:
+        emit(done, total, None, f"Composing a song with YuE2, {done}% done")
+
+    return on_progress
+
+
 def music_view(row: GeneratedMusic) -> ViewPayload:
     """The `generated_music` card: the row's musical frame only. No URL (invariant #9): the
     card builds the audio fetch from `music_id`."""
@@ -627,6 +1036,7 @@ def music_view(row: GeneratedMusic) -> ViewPayload:
             "language": row.language,
             "media_type": row.media_type,
             "loop_bars": row.loop_bars,
+            "finish": row.finish,
         },
     )
 
@@ -643,6 +1053,11 @@ def _shown(row: GeneratedMusic, *, checking: bool = False, check: dict | None = 
         " generate_music again with the same seed and a changed prompt, or a new seed for a"
         " different take."
     )
+    if row.finish == "truncated":
+        summary += (
+            " YuE2 ended the song early (its length ran out before its plan did); it plays as"
+            " it is. Say so, and offer a take with shorter lyrics or no `seconds` cap."
+        )
     if checking:
         summary += (
             " The box is listening to the track to check it sang every lyric line (about a"
@@ -712,6 +1127,59 @@ def _shown_loop(row: GeneratedMusic, score: looper.SeamScore, start_s: float) ->
         view=music_view(row),
         result_brief=f"{row.loop_bars} bars · {'clean' if score.ok else 'check the join'}",
     )
+
+
+def _stem_names(arguments: dict, name: str) -> list[str] | None:
+    """A list argument the model may also send as one comma-separated string."""
+    raw = arguments.get(name)
+    if raw in (None, "", []):
+        return None
+    items = raw.split(",") if isinstance(raw, str) else raw if isinstance(raw, list) else [raw]
+    return [str(item).strip() for item in items if str(item).strip()]
+
+
+def _gains(arguments: dict) -> dict[str, float]:
+    """The mix asked for: `remove` or `keep` sets whole stems on or off, and `levels` (percent,
+    as the owner says it: "drums at 50%") sets one stem's level on top of that."""
+    remove, keep = _stem_names(arguments, "remove"), _stem_names(arguments, "keep")
+    gains = stems.gains_for(remove=remove, keep=keep) if remove or keep else {}
+    off = {name for name, gain in gains.items() if gain == 0.0}
+    raw = arguments.get("levels")
+    if raw in (None, "", {}):
+        return gains
+    if not isinstance(raw, dict):
+        raise stems.StemsError(
+            'Give `levels` as stems and percents, like {"drums": 50, "vocals": 120}.'
+        )
+    for name, pct in raw.items():
+        stem = str(name).strip().lower()
+        if stem in off:
+            raise stems.StemsError(
+                f"{stem} is taken out by `remove` or `keep`, so it has no level to set."
+            )
+        try:
+            if isinstance(pct, bool):
+                raise TypeError
+            level = float(pct)
+        except (TypeError, ValueError):
+            raise stems.StemsError(f"The level for {name!r} is a percent, like 50.") from None
+        if not 0 <= level <= stems.GAIN_MAX * 100:
+            raise stems.StemsError(
+                f"A stem's level runs from 0 to {stems.GAIN_MAX * 100:g}%: {name} was {pct}."
+            )
+        gains[stem] = level / 100
+    return gains
+
+
+def _shown_mix(row: GeneratedMusic, label: str) -> ToolOutput:
+    summary = (
+        f"Mix made and shown (music_id {row.id}, {label}, from the exact take of track"
+        f" {row.source_id}: every other note is as it was played). The owner can play it,"
+        " download it and add it to the Music library from the card; the original stays."
+        " Stems are pulled apart by a model, so a faint trace of what was taken out can"
+        " remain in loud passages. Do not paste a link."
+    )
+    return ToolOutput(summary, view=music_view(row), result_brief=label)
 
 
 def _seam_words(score: looper.SeamScore) -> str:

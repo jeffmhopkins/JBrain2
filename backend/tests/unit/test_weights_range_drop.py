@@ -205,7 +205,7 @@ def test_a_model_with_no_mapped_tensors_gets_the_whole_file_drop(
 ) -> None:
     seen: list[str] = []
     monkeypatch.setattr(
-        local_weights, "_drop_page_cache", lambda root, _s: seen.append(root) or 1.0
+        local_weights, "_drop_page_cache", lambda root, _s, _k=(): seen.append(root) or 1.0
     )
     assert local_weights.drop_weights_page_cache_except_mapped(str(tmp_path), "gpt-oss-120b") == 1.0
     assert seen == [str(tmp_path / "gpt-oss-120b")]

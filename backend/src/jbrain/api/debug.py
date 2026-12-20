@@ -26,6 +26,7 @@ import tempfile
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
 
@@ -55,6 +56,7 @@ from jbrain.agent.grounding import (
 from jbrain.agent.loop import SYSTEM_STRENGTH, TURN_MAX_TOKENS
 from jbrain.agent.priming import prime_inputs
 from jbrain.agent.session import AgentSessionInfo
+from jbrain.agent.spawn import helpers_block, streams_together
 from jbrain.agent.tool_usage import MAX_DAYS as TOOL_USAGE_MAX_DAYS
 from jbrain.agent.tool_usage import tool_usage
 from jbrain.agent.toolregistry import ToolRegistry
@@ -65,8 +67,10 @@ from jbrain.api import sdr as sdr_api
 from jbrain.api.debug_expiry import token_expiry
 from jbrain.api.deps import AuthRepoDep, DebugDep, SettingsDep
 from jbrain.api.llm_settings import LlmSettingsOut, LlmSettingsPut, LoadedModelsOut
+from jbrain.api.ops import gpu_sharing
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.service import PrincipalInfo
+from jbrain.coder import desktop as coder_desktop
 from jbrain.coder import registry as coder_registry
 from jbrain.coder import runner as coder_runner
 from jbrain.coder import sessions as coder_sessions
@@ -74,6 +78,8 @@ from jbrain.coder import smoke as coder_smoke
 from jbrain.coder import supervisor as coder_sup
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.evals import tool_selection
+from jbrain.host_settings import check_host_settings
+from jbrain.image_gen.render import BesideGufoWindow
 from jbrain.ingest.imageprep import downscale_for_vision
 from jbrain.ingest.ocr import (
     DESCRIPTION_MAX_TOKENS,
@@ -309,8 +315,10 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # Coder sessions (`POST /coder/sessions`, `POST /coder/sessions/{sid}/start`,
             # `POST /coder/sessions/{sid}/stop`, `DELETE /coder/sessions/{sid}`, each a
             # job, and `PATCH /coder/sessions/{sid}`,
-            # the network mode): a sandbox's lifecycle, signed off on the box before the PWA
-            # has screens for it. `coder.read` is the read-only `GET /coder/sandboxes`.
+            # the network mode, and `PUT /coder/jerv-desktop`, the session Jerv may use as its
+            # browser): a sandbox's lifecycle, signed off on the box before the PWA
+            # has screens for it. `coder.read` is the read-only `GET /coder/sandboxes` and
+            # `GET /coder/jerv-desktop`.
             # Listed for the same reason as the rest.
             "coder.read",
             "coder.write",
@@ -327,6 +335,9 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # A track rendered unstored, reporting its memory and real-time factor
             # (`POST /image/music-probe`, and `/music-probe/start` in the background).
             "image.music_probe",
+            # A self-closing window in which renders run beside a loaded Gufo, for a watched
+            # test of the GPU queue-eviction fixes (`/image/beside-gufo`).
+            "image.beside_gufo",
         ],
     )
 
@@ -773,6 +784,8 @@ class ToolEvalRequest(BaseModel):
 class ToolEvalCaseOut(BaseModel):
     name: str
     expect: list[str]
+    # Wrong first moves, for a case with no `expect`: any other pick passed.
+    avoid: list[str] = Field(default_factory=list)
     passes: int
     runs: int
     # Every first pick and how often, so a near-miss reads differently from a scatter.
@@ -1796,8 +1809,8 @@ async def _run_tool_eval(
     warm-prefix system prompt and tool list (`priming.prime_inputs`), the turn's date line and
     its strength tier, and the turn's own output cap. What it leaves out is per-chat: history,
     and presence. The tool
-    gates (vision, video) are answered from the local catalog, so a hosted route is measured
-    with the text-only picture tools; the result's `provider` says which route ran."""
+    gates (vision, video) are answered from the local catalog; the result's `provider` says
+    which route ran."""
     task = "agent.turn"
     provider, model = await router_.effective_spec(task, SYSTEM_STRENGTH)
     served = model if provider == "local" else None
@@ -1809,14 +1822,23 @@ async def _run_tool_eval(
     skipped = [c.name for c in cases if not tool_selection.offered_case(c, offered)]
     cases = [c for c in cases if c.name not in skipped]
     date_line = UserMessage(text=now_block(None))
+    # A case that fixes no helper mode is sent what a chat turn on this box would carry.
+    box_beside = "spawn_subagent" in offered and await streams_together(router_)
 
     async def converse(
-        sys_prompt: str, offered_tools: Sequence[LlmTool], user_text: str
+        sys_prompt: str,
+        offered_tools: Sequence[LlmTool],
+        user_text: str,
+        helpers: tool_selection.HelperMode | None,
     ) -> tuple[list[tuple[str, dict[str, Any]]], int]:
+        lead = [date_line]
+        if "spawn_subagent" in offered:
+            beside = box_beside if helpers is None else helpers == "beside"
+            lead.append(UserMessage(text=helpers_block(beside)))
         turn = await router_.converse(
             task,
             system=sys_prompt,
-            messages=[date_line, UserMessage(text=user_text)],
+            messages=[*lead, UserMessage(text=user_text)],
             tools=offered_tools,
             max_tokens=TURN_MAX_TOKENS,
             strength=SYSTEM_STRENGTH,
@@ -1845,6 +1867,7 @@ async def _run_tool_eval(
             ToolEvalCaseOut(
                 name=r.name,
                 expect=list(r.expect),
+                avoid=list(r.avoid),
                 passes=r.passes,
                 runs=r.runs,
                 picks=r.pick_counts(),
@@ -1857,11 +1880,11 @@ async def _run_tool_eval(
     )
 
 
-# One eval at a time: a run is hundreds of calls, and two at once would hold two of the
-# workshop slots the box's own note and wiki work runs in (or, on a hosted route, double the
-# bill). Set when a run is accepted and cleared by the job however it ends, including a
-# failure while it builds the prompt, since a guard left set would 409 every later run until
-# a restart the owner can't do. Job tasks are only cancelled at process exit, which resets it.
+# One eval at a time: a run is hundreds of calls, and two at once would hold two of the workshop
+# slots the box's own note and wiki work runs in. Set when a run is accepted and cleared by the job
+# however it ends, including a failure while it builds the prompt, since a guard left set would 409
+# every later run until a restart the owner can't do. Job tasks are only cancelled at process exit,
+# which resets it.
 _TOOL_EVAL_RUNNING = asyncio.Event()
 
 
@@ -4041,6 +4064,33 @@ async def coder_session_network(
     return CoderSessionNetworkOut(**out.model_dump(), tunnels_cut=cut)
 
 
+class JervDesktopIn(BaseModel):
+    sid: str | None = Field(default=None, max_length=64)
+
+
+@router.get("/coder/jerv-desktop")
+async def coder_jerv_desktop(request: Request, _p: DebugDep) -> dict[str, Any]:
+    """**Which Coder desktop session Jerv may use** (`coder.read`;
+    docs/plans/JERV_DESKTOP_PLAN.md): `{sid, session}`, nulls when none is named."""
+    ctx = coder_sessions.owner_ctx(await _coder_owner(request))
+    return await coder_desktop.jerv_state(_coder_deps(request), _store(request), ctx)
+
+
+@router.put("/coder/jerv-desktop")
+async def coder_give_jerv_desktop(
+    body: JervDesktopIn, request: Request, _p: DebugDep
+) -> dict[str, Any]:
+    """**Give Jerv a Coder desktop session, or take it back** (`coder.write`): `{"sid": ...}`
+    or `{"sid": null}`. 404 for no such session, 409 for one without its desktop. Naming it
+    is the owner's whole allowance: Jerv's `desktop` tool then runs with no approval card."""
+    request.state.debug_detail = f"jerv desktop {body.sid or 'none'}"
+    ctx = coder_sessions.owner_ctx(await _coder_owner(request))
+    try:
+        return await coder_desktop.give_jerv(_coder_deps(request), _store(request), ctx, body.sid)
+    except coder_sessions.CoderRefused as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from None
+
+
 @router.post("/coder/sessions/{sid}/start", status_code=202)
 async def coder_session_start(
     request: Request, sid: str, _p: DebugDep, body: CoderSessionStart | None = None
@@ -4631,6 +4681,61 @@ async def host(request: Request, settings: SettingsDep, _p: DebugDep) -> HostMet
         p["command"] = str(p.get("command", ""))[:_CMD_MAX]
     data["processes"] = sorted(procs, key=lambda p: p["rss_bytes"], reverse=True)
     return HostMetricsOut(**data)
+
+
+@router.get("/gpu")
+async def gpu(request: Request, _p: DebugDep) -> dict[str, object]:
+    """GPU-sharing health without a shell: the kernel, GPU firmware and BIOS carve-out rows of
+    the host-settings check, KFD's per-process queue-eviction time and queue count, and free
+    memory in 2 MiB blocks. Read before and after a render beside Gufo: a process whose
+    `evicted_ms` climbs was evicted by compaction (docs/runbooks/STRIX_HALO_SETUP.md)."""
+    request.state.debug_detail = "gpu sharing"
+    rows = [
+        asdict(c)
+        for c in check_host_settings()
+        if c.key == "kernel" or c.key.startswith("gpu.") or c.key == "ttm.pages_limit"
+    ]
+    return {"settings": rows, **gpu_sharing()}
+
+
+class BesideGufoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    minutes: int = Field(ge=1, le=BesideGufoWindow.MAX_MINUTES)
+
+
+def _beside_gufo(request: Request) -> BesideGufoWindow:
+    window = getattr(request.app.state, "beside_gufo", None)
+    if window is None:
+        raise HTTPException(status_code=409, detail="ComfyUI is not enabled on this box")
+    return cast(BesideGufoWindow, window)
+
+
+@router.get("/image/beside-gufo")
+async def beside_gufo_state(request: Request, _p: DebugDep) -> dict[str, object]:
+    """Whether renders may run beside a loaded Gufo right now, and for how many more seconds."""
+    request.state.debug_detail = "beside gufo state"
+    return {"remaining_s": round(_beside_gufo(request).remaining_s())}
+
+
+@router.post("/image/beside-gufo")
+async def beside_gufo_open(body: BesideGufoIn, request: Request, _p: DebugDep) -> dict[str, object]:
+    """Let renders run beside a loaded Gufo for `minutes` (at most an hour), for a watched test
+    of whether a kernel with the eviction fixes ends the hang (STRIX_HALO_SETUP.md). It closes
+    on its own and on an api restart; read `GET /gpu` before and after the render."""
+    window = _beside_gufo(request)
+    window.open(body.minutes)
+    request.state.debug_detail = f"beside gufo open {body.minutes}m"
+    log.warning("debug.beside_gufo_open", minutes=body.minutes)
+    return {"remaining_s": round(window.remaining_s())}
+
+
+@router.delete("/image/beside-gufo")
+async def beside_gufo_close(request: Request, _p: DebugDep) -> dict[str, object]:
+    """Close the window now: renders on Gufo are refused again unless lent the model."""
+    _beside_gufo(request).close()
+    request.state.debug_detail = "beside gufo close"
+    return {"remaining_s": 0}
 
 
 # A cold `/disk` runs `docker system df` (which walks every volume) and a `du` of the

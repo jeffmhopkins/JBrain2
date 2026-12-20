@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-20 · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-20 (`check_video` sets no count of revisions, drafts or stills, §5; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -241,7 +241,9 @@ They are wired at startup when `videorender_url` is set (default
 to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
 
 1. **`video_assets`**: gathers the material. It takes:
-   - pictures: chat image ids, attachment ids, or 8-character prefixes
+   - pictures: chat image ids, attachment ids, or 8-character prefixes, up to 200 (40 was
+     too few for a music video, owner 2026-12-20; the sidecar's 1 GB and 2,000 files per
+     project are the real ceiling)
    - video clips: attachment ids
    - audio: an attachment or a `generated_music` id
    - narration lines
@@ -255,7 +257,7 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
      recipe of another length (a `seconds`, or a clip slideshow shorter than its default)
      places the lines again over its own length on the same beats and bars, and refuses only
      when the lines one after another cannot fit: a line is never dropped or trimmed.
-   - at most 64 assets in all, the render's limit, checked before any speech is made
+   - at most 256 assets in all, the render's limit, checked before any speech is made
 
    The manifest is stored per chat (`app.video_assets`). Called with nothing, it also lists
    the chat's last three pages (`draft_id`), its last three videos
@@ -284,8 +286,16 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    `looks` (CRF 16), `draft` its `draft` (x264 ultrafast, CRF 28), which saves the encode but
    not the frame capture. A draft page renders at the `data-width`/`data-height` its root
    declares, whatever `aspect` says. It reports
-   `frames n of N` as a tool step and waits up to 4 minutes. A longer render returns the
-   card while it is still running.
+   its progress live and waits up to 4 minutes. A longer render returns the card while it
+   is still running. The live card (`VideoRenderStatus`) is a one-line pill: the frame the
+   render has reached, where that is in the video (`0:14 of 0:53`), a bar and a time left.
+   Tapped, it opens into a monitor over a filmstrip of the whole video that fills in as the
+   render passes each still. The stills are 8 sidecar snapshots of the page (384 px JPEGs)
+   the api takes beside the render once it starts, since HyperFrames pipes its frames
+   straight into FFmpeg and none sits on disk to show; a deterministic page's still at a time
+   is the frame the render makes there. They ride `tool_progress` as `strip` (with `fps`),
+   sent only when they change; a project over 64 MB, or a snapshot that fails or finds no
+   spare check slot on the sidecar, renders with a plain bar.
 3. **`check_video`**: stores a free-form page as a draft and answers with its `draft_id`, the
    lint findings, and 3–8 snapshot stills at chosen times. The stills go to the model as
    pictures on a seeing model, or are described on a text-only one. An edit is
@@ -324,8 +334,9 @@ funky and then zoom in for 3 seconds at full resolution"). `watch_video`
 (`agent/videowatchtools.py`) puts a span of a render or of an attached video in Jerv's own
 context as a clip, on the result's new `ToolOutput.videos` / `ToolResult.videos`, which the
 adapter sends as an `input_video` part beside the tool messages, as it already does for a
-tool's pictures. It is offered only on a loop whose model takes video natively
-(`toolregistry.VIDEO_ONLY`). The engine samples every clip at 1 fps and scales each frame
+tool's pictures. It is offered only on a loop whose model watches video
+(`toolregistry.VIDEO_ONLY`, `LlmRouter.watches_video`): one that takes a clip, or a
+picture-only one that opts in, below. The engine samples every clip at 1 fps and scales each frame
 pair up to its image token floor, so neither a rate nor a smaller size can be asked of it:
 ffmpeg makes both in the clip. It samples the span at 1 to 8 fps, tiles consecutive frames
 into one picture (`low`, the default, puts 16 frames of 480 px in a 4x4 grid; `medium` 4 of
@@ -335,6 +346,20 @@ into one picture (`low`, the default, puts 16 frames of 480 px in a 4x4 grid; `m
 two calls' worth and a chat 8 calls an hour. At 4 fps that is about 120 s at low, 30 s at
 medium and 7 s at full (3.7 s at 8 fps). A span over the budget is refused with what fits,
 and the result says how a frame (and a grid cell) maps back to the video's time.
+
+**On Gufo** (owner, 2026-12-19: Jerv on Gufo said it could not watch its own render). Gufo
+decodes no container, so our patch 0008 gives it an `input_video` part that carries the
+clip's frames, and the adapter sends the clip that way (`GUFO_ENGINE_PLAN.md` §6): the same
+clip, charge and budgets as above.
+
+**On an engine that takes no clip.** A model whose catalog entry sets `watches_stills` is
+offered `watch_video` while its engine takes no clip: today a Gufo image built before patch
+0008, once it has refused one. The same ffmpeg chain writes its pictures as JPEG files (`media.watch_stills`) that ride the result as
+`ToolOutput.images`. Nothing merges two pictures the way the engine merges a clip's frame
+pairs, so each is charged as an image: the same budgets hold about half the span (about 60 s
+at low, 15 s at medium, 3.7 s at full, at 4 fps). They are marked `images_this_turn_only`, so
+a later turn's replay shows the result without them, as it does a clip. `analyze_video` is
+hidden on such a model, as on one that takes video.
 
 ## 6. Storage, the card, and sharing
 
@@ -609,6 +634,11 @@ for a name not listed, the cut is a crossfade, and `check_video` hints at the un
 612 ms a frame, so a 0.8 s cut adds 1 to 15 s of render; `check_video` lists each one's
 cost. Effects that keep state between frames (Milkdrop/Butterchurn feedback, particle sims)
 stay out, since frames render in parallel and in any order.
+A crossfade fades the shot on top in while the one under it stays opaque until the last 30%
+of the blend: fading both from the start let the backdrop through mid-cut, a dip toward black
+(2026-12-19). For the same reason `check_video` hints when a hand-timed page's picture clips
+meet end to end, since a clip vanishes at the end of its window and a fade-in there starts
+from the backdrop.
 
 **Shader looks (2026-12-17).** `JBFX.shaderLook(shots, tl, {look, on, at, band, amount})`
 redraws each shot's picture through one of our own fragment shaders on a WebGL canvas inside

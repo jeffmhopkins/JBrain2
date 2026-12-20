@@ -1,6 +1,6 @@
 # The Gufo package deploy/Dockerfile.gufo ships: the flake's `default` package, built from the
-# patched checkout (deploy/patches/gufo), with only the Qwen4 extension unless told otherwise
-# (docs/plans/GUFO_ENGINE_PLAN.md §2 "Image").
+# patched checkout (deploy/patches/gufo), with only the Qwen4 and Flash-Next extensions unless
+# told otherwise (docs/plans/GUFO_ENGINE_PLAN.md §2 "Image", G7).
 #
 # Built with `nix build --impure -f package.nix --argstr src <checkout>`: --impure because
 # getFlake reads a local checkout whose patch commit has no lock entry anywhere.
@@ -9,7 +9,8 @@
   # "*" builds every extension: the G1 throwaway build that shows whether a patch broke a
   # model sharing the patched code (Flash-Next, Qwen3.8 27B). It keeps upstream's install
   # check, which expects every extension's licence file.
-  extensions ? "qwen4_35b_a3b",
+  # A CMake list: the extensions the engine serves.
+  extensions ? "qwen4_35b_a3b;qwen38_flash_next",
 }:
 let
   flake = builtins.getFlake "git+file://${src}";
@@ -34,6 +35,7 @@ else
       grep -Fx "Extension selection: explicit" version.txt
       $out/bin/gufo diagnose --section extensions --json > extensions.json
       grep -Fq '"qwen4_35b_a3b"' extensions.json
+      grep -Fq '"qwen38_flash_next"' extensions.json
       $out/bin/gufo --help >/dev/null
       $out/bin/gufo-server --version > server-version.txt
       case "$(head -n 1 server-version.txt)" in "gufo version "*) ;; *) echo "unexpected: $(head -n 1 server-version.txt)" >&2; exit 1 ;; esac

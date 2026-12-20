@@ -9,6 +9,9 @@
 #   0003  --ngram-table: the n-gram table from another GGUF, the Q8_0 engram (P3)
 #   0004  --kv-type q8_0: the K/V cache as Q8_0 (P4)
 #   0005  --kv-type q8_fit, q8_mix, q8_mix_fit: q8_0's row with less rounding noise
+#   0006  Flash-Next takes 0001's --shared-state-tokens and 0003's --ngram-table (G7)
+#   0007  --mtp-draft-max and the MTP chain gates as serve options, to sweep on the box
+#   0008  input_video chat parts: a video as its frames, paired into Qwen's video tokens
 #
 # Unlike apply-llama-patches.sh these are whole-file git patches, not anchors: they touch
 # C++ and HIP across a dozen files, and `git apply` refuses any hunk that no longer matches,

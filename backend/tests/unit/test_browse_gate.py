@@ -45,7 +45,7 @@ def _fetch_handler(pages: dict[str, bytes]) -> ToolHandler:
 
 
 def _browse(fake: FakeLlmClient) -> tuple[ToolHandler, FakeBrowser]:
-    router = LlmRouter({"xai": fake}, {"browse.step": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": fake}, {"browse.step": ("local", "test-model")})
     browser = FakeBrowser()
     mcp = McpHttpClient("http://browser:8931/mcp", transport=browser.transport())
     return build_browse_handlers(BrowseAgent(router, mcp, loop="b1"))["browse"], browser

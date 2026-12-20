@@ -234,6 +234,16 @@ export interface ToolProgressEvent {
    * its `<think>` trace here) — so a long think shows the model working, not a frozen empty pane.
    * Display-only, ephemeral, never the answer; absent for non-reasoning phases. */
   reasoning?: string | null;
+  /** make_video's render: its frame rate, so the card can say where in the video it is. */
+  fps?: number | null;
+  /** make_video's filmstrip: stills of the page by time (backend-authored JPEG data URIs).
+   * Sent only when it changes; a tick without it keeps the last one. */
+  strip?: StripStill[] | null;
+}
+/** One still of a rendering video's filmstrip, `t` seconds into the video. */
+export interface StripStill {
+  t: number;
+  src: string;
 }
 export interface JobEnqueuedEvent {
   type: "job_enqueued";
@@ -375,6 +385,19 @@ export interface SubagentDoneEvent {
   tree_budget: number;
 }
 
+/** Crew talk around a helper running beside jerv: jerv's direction to it ("message"), or
+ * its own question, finding, or word to another helper. The helper's own three also arrive
+ * as its `subagent_tool` steps, so only jerv's direction adds to what a lane shows.
+ * Ephemeral. */
+export interface SubagentNoteEvent {
+  type: "subagent_note";
+  tool_call_id: string;
+  child_id: string;
+  kind: "question" | "progress" | "told" | "message";
+  text: string;
+  to: string;
+}
+
 export type ChatEvent =
   | TextDelta
   | ReasoningDelta
@@ -400,7 +423,8 @@ export type ChatEvent =
   | SubagentUsageEvent
   | SubagentDeltaEvent
   | SubagentToolEvent
-  | SubagentDoneEvent;
+  | SubagentDoneEvent
+  | SubagentNoteEvent;
 
 /** A persisted conversation turn (GET /api/sessions/{id}/transcript) — replays a
  * session on reopen. Assistant turns carry their tool steps + note sources. */

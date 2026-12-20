@@ -38,7 +38,8 @@ AGENT_LOOP_ROLES = {
 # LoopTurnExecutor defaults to the scheduled slot; a site that is not a scheduled-style
 # background turn names its own.
 EXECUTOR_ROLES = {
-    "main.py": [None, None, None, "SlotRole.WORKSHOP"],
+    # The fourth is the reminder runner's: a reminder's turn is background work, like a plan step.
+    "main.py": [None, None, None, None, "SlotRole.WORKSHOP"],
     "analysis/converse.py": ["SlotRole.WORKSHOP", "SlotRole.WORKSHOP"],
     # A crisis drill is a headless background run like a task; named so the slot is a choice.
     "drill/runner.py": ["SlotRole.SCHEDULED"],
@@ -163,7 +164,7 @@ def test_the_executor_default_is_the_scheduled_slot() -> None:
 def _spied_router() -> tuple[LlmRouter, list[tuple[str, object]]]:
     turn = LlmTurn(text="hi", tool_calls=(), stop_reason="end_turn", usage=LlmUsage(1, 1))
     router = LlmRouter(
-        {"xai": FakeLlmClient(turns=[turn, turn, turn])}, {"agent.turn": ("xai", "grok-4.3")}
+        {"local": FakeLlmClient(turns=[turn, turn, turn])}, {"agent.turn": ("local", "test-model")}
     )
     seen: list[tuple[str, object]] = []
     converse = router.converse

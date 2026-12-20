@@ -14,12 +14,10 @@ never copied note bodies.
 """
 
 import asyncio
-import base64
 import contextlib
 import json
 import time
 import uuid
-from bisect import bisect_left
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
@@ -31,7 +29,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from jbrain import model_calls
-from jbrain.agent import history_replay, jcontroltools, jstreamtools
+from jbrain.agent import chat_replay, desktoptools, history_replay, jcontroltools, jstreamtools
 from jbrain.agent.agents import (
     CITES_COMPUTATIONS,
     MINECRAFT_DAVE_AGENT,
@@ -53,7 +51,6 @@ from jbrain.agent.attachment_content import (
     decorated_history_text,
 )
 from jbrain.agent.attachments import (
-    AttachmentInfo,
     TurnAttachmentRepo,
     attachment_scopes,
     is_video_media_type,
@@ -69,7 +66,6 @@ from jbrain.agent.inline_video import (
     INLINE_VIDEO_BUDGET_TOKENS,
     InlineClip,
     InlineVideos,
-    carry_video_budget,
     clip_note,
 )
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
@@ -77,7 +73,7 @@ from jbrain.agent.loop import AgentLoop, guardrails_for_effort
 from jbrain.agent.media_results import MediaResults
 from jbrain.agent.memory import MemoryService
 from jbrain.agent.minecrafttools import chat_intro as minecraft_chat_intro
-from jbrain.agent.plantools import plan_feed_text, plan_sanction
+from jbrain.agent.plantools import PLAN_RECORD_MAX_CHARS, plan_feed_text, plan_sanction
 from jbrain.agent.prefstools import with_standing_instructions
 from jbrain.agent.readtools import (
     canvas_hidden_tools,
@@ -88,14 +84,13 @@ from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, is_unnamed, read_context
 from jbrain.agent.slot_usage import SlotUsageTally
+from jbrain.agent.spawn import helpers_block, streams_together
 from jbrain.agent.tool_artifacts import CANVAS_KIND, ToolArtifactRepo
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 from jbrain.agent.transcript_store import (
     AgentTranscript,
     carry_image_cap,
-    chunked_cut,
-    trim_carried,
 )
 from jbrain.agent.tree import TreeState
 from jbrain.analysis.clarify import (
@@ -198,12 +193,6 @@ _THINK_FLUSH_S = 0.7
 # effectively a global cap; `live_turns` counts only parent /chat turns (children run inside
 # a parent, headless Task runs never register here).
 _MAX_CONCURRENT_TURNS = 4
-# A turn whose last prompt came within this of the window replays cut, not whole (`_wire_record`):
-# the follow-up's own messages and the answer must still fit.
-FULL_HEADROOM_TOKENS = 32_768
-# The per-turn replay record's ceiling. It holds thinking, arguments and the turn's own blocks (the
-# results stay in `tools`); a turn past this replays from its prose.
-MAX_WIRE_CHARS = 2_000_000
 
 
 class ChatMessageIn(BaseModel):
@@ -339,6 +328,17 @@ async def _jcontrol_on(request: Request, owner_ctx: SessionContext) -> bool:
         return False
 
 
+async def _desktop_usable(request: Request, owner_ctx: SessionContext) -> bool:
+    """Whether this box can give Jerv a desktop; a failed read leaves the tool hidden."""
+    desktop = getattr(request.app.state, "jerv_desktop", None)
+    if desktop is None:
+        return False
+    try:
+        return await desktop.usable(owner_ctx)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 async def _minecraft_intro(request: Request, owner_ctx: SessionContext, session_id: str) -> str:
     """Minecraft_Dave's chat intro, or a line pointing at `mc_player` if it can't be read —
     never a failed turn, since the tools read the same data on demand."""
@@ -447,6 +447,17 @@ def get_agent_registry(request: Request) -> ToolRegistry:
 
 def get_llm_router(request: Request) -> LlmRouter:
     return cast(LlmRouter, request.app.state.llm_router)
+
+
+async def _helpers_block(request: Request) -> str:
+    """How helpers run this turn, read by the check `spawn_subagent` itself makes. A failed
+    read says one at a time: jerv then does the work itself, which is never wrong."""
+    try:
+        beside = await streams_together(get_llm_router(request))
+    except Exception:
+        log.warning("agent.helpers_block_failed", exc_info=True)
+        beside = False
+    return helpers_block(beside)
 
 
 def get_agent_memory(request: Request) -> MemoryService:
@@ -751,7 +762,19 @@ async def _artifact_label_blocks(
 
 # Tools whose holder never gets reflexion's buffer-then-retry: a retry re-produces the whole
 # turn, so each would run again (see the guard in the /chat turn).
-_NO_REPLAY_TOOLS = frozenset({SPAWN_TOOL, "plan", "update_task", "save_report", "news_briefing"})
+_NO_REPLAY_TOOLS = frozenset(
+    {
+        SPAWN_TOOL,
+        "wait_subagents",
+        "check_helpers",
+        "stop_helper",
+        "message_helper",
+        "plan",
+        "update_task",
+        "save_report",
+        "news_briefing",
+    }
+)
 
 
 # Sent when the plan can't be read this turn, for the same reason.
@@ -761,12 +784,6 @@ PLAN_STATE_UNKNOWN_BLOCK = (
     " working it.)"
 )
 
-# The plan block's size, and a block longer than this is sent but not recorded: every recorded
-# copy replays in each later turn. `_plan_blocks` fits the block under it by sending only the
-# newest notes (`plantools.plan_feed_text`): the whole notes ran to ~14k characters in the
-# Replicant video chat, so every turn went unrecorded and each answer to a question re-read the
-# chat from the turn before it (24.8k tokens, measured on the box 2026-12-17).
-PLAN_RECORD_MAX_CHARS = 8_000
 
 # Sent in place of the plan when the chat's plan is a draft again, because earlier turns replay
 # the operating plan they were given.
@@ -1075,56 +1092,16 @@ async def _wire_record(
     context_window: int | None,
     exact: bool = True,
 ) -> dict[str, Any] | None:
-    """The turn as the model was sent it, for the exact replay — kept only for the persona
-    whose history replays it (jerv), and only within `MAX_WIRE_CHARS`. A turn that ended at
-    the slot's ceiling (overflowed, or within `FULL_HEADROOM_TOKENS` of the window) is marked
-    `full`: replayed whole it would overflow every follow-up, so the replay cuts it instead.
-    The pictures its results showed the model go to the blob store, which the wire names by
-    digest, so the next turn shows them again; only on the `exact` (local) route, the one
-    that replays them: a cloud turn's pictures are neither kept nor named."""
-    if agent != "jerv":
-        return None
-    wire = acc.wire(turn_input)
-    if wire is None:
-        return None
-    if not exact:
-        wire.pop("images", None)
-    near_full = (
-        context_used is not None
-        and context_window is not None
-        and context_used >= context_window - FULL_HEADROOM_TOKENS
+    return await chat_replay.wire_record(
+        get_blob_store(request),
+        acc,
+        turn_input,
+        agent=agent,
+        stop_reason=stop_reason,
+        context_used=context_used,
+        context_window=context_window,
+        exact=exact,
     )
-    if stop_reason == "context_overflow" or near_full:
-        wire["full"] = True
-    if len(json.dumps(wire)) > MAX_WIRE_CHARS:
-        return None
-    blobs = get_blob_store(request)
-    for data in acc.tool_image_blobs().values() if "images" in wire else ():
-        try:
-            await blobs.put(data)
-        except Exception:  # noqa: BLE001 - the replay shows a result whose picture is gone without it
-            log.warning("agent.tool_image_unstored", exc_info=True)
-    return wire
-
-
-async def _tool_images(
-    request: Request, digests: set[str], *, can_see_images: bool
-) -> dict[str, str]:
-    """The stored tool pictures an exact replay shows again, base64 by digest. None for a route that
-    cannot see: it was never shown them. One that cannot be read is left out, and its result
-    replays without its pictures."""
-    if not can_see_images or not digests:
-        return {}
-    blobs = get_blob_store(request)
-    out: dict[str, str] = {}
-    for sha in sorted(digests):
-        try:
-            data = await blobs.get(sha)
-        except Exception:  # noqa: BLE001 - a missing picture costs one re-read, not the turn
-            log.warning("agent.tool_image_unread", sha=sha, exc_info=True)
-            continue
-        out[sha] = base64.b64encode(data).decode()
-    return out
 
 
 async def _disk_conversation_key(
@@ -1172,8 +1149,8 @@ async def _disk_conversation_key(
 
 async def _exact_replay(router: LlmRouter, model_override: str | None) -> bool:
     """Whether this turn replays earlier turns exactly as they were sent: on the local route,
-    where the engine's cache reuses only an exact extension of the last prompt. A cloud
-    provider keeps the prose replay it has always been sent."""
+    where the engine's cache reuses only an exact extension of the last prompt. A turn whose
+    route can't be read keeps the prose replay."""
     try:
         provider, _model = await router.effective_spec("agent.turn", spec_override=model_override)
     except Exception:  # noqa: BLE001 - a routing hiccup keeps the prose replay
@@ -1202,43 +1179,21 @@ async def _replayed_history(
     override: CompactOverride | None = None,
     can_see_images: bool = False,
 ) -> tuple[list[history_replay.Entry], bool] | None:
-    """The transcript-built history, with the replay boundary moved (and stored) first so
-    every render after this one agrees on it, and whether this render moved it. None when
-    anything can't be read: the turn then runs on the client's text history rather than
-    failing. `exact` (a local route) replays each recorded turn exactly as it was sent
-    (`history_replay.build`) and compacts against `context_window`, the turn's slot cap;
-    `pending_chars` is the owner's new message, which the stored rows do not hold yet;
-    `compact_now` is the owner's Compact now; `override` the owner's own levels;
-    `can_see_images` whether the turn model is shown the pictures earlier results returned."""
-    try:
-        turns = await get_agent_transcript(request).load(ctx, session_id, with_wire=True)
-        sessions = get_agent_sessions(request)
-        floor = await sessions.replay_floor(ctx, session_id)
-        moved = history_replay.advance_floor(
-            turns,
-            floor,
-            exact=exact,
-            context_window=context_window,
-            pending_chars=pending_chars,
-            compact_now=compact_now,
-            override=override,
-        )
-        if moved != floor:
-            await sessions.advance_replay_floor(ctx, session_id, moved)
-            log.info("agent.replay_floor_advanced", session=session_id, floor=moved)
-        images = (
-            await _tool_images(
-                request,
-                history_replay.image_digests(turns, moved),
-                can_see_images=can_see_images,
-            )
-            if exact
-            else {}
-        )
-        return history_replay.build(turns, moved, exact=exact, images=images), moved != floor
-    except Exception:  # noqa: BLE001 - the owner's turn must never fail on its history
-        log.warning("agent.history_replay_unread", session=session_id, exc_info=True)
-        return None
+    """`chat_replay.replayed_history` for this request: None falls back to the client's text
+    history. `pending_chars` is the owner's new message."""
+    return await chat_replay.replayed_history(
+        get_agent_transcript(request),
+        get_agent_sessions(request),
+        get_blob_store(request),
+        ctx,
+        session_id,
+        exact=exact,
+        context_window=context_window,
+        pending_chars=pending_chars,
+        compact_now=compact_now,
+        override=override,
+        can_see_images=can_see_images,
+    )
 
 
 async def _coder_chat(
@@ -1590,8 +1545,12 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # A picture a tool returns (a JControl screenshot) goes to a model that can see it, beside
     # the call's result, rather than through analyze_image's separate vision call.
     loop.see_tool_images(can_see_images)
-    # A clip (watch_video, offered only then) goes only to a model that takes video.
-    loop.see_tool_videos(model_sees_video)
+    # A clip goes only to a model that takes video; watch_video is offered to that one, and to
+    # a picture-only one that watches a span as pictures.
+    model_watches_video = can_see_images and await router.watches_video(
+        "agent.turn", spec_override=model_override
+    )
+    loop.see_tool_videos(model_sees_video, stills=model_watches_video and not model_sees_video)
     # Record WHAT this turn was asked to do, now that the route is resolved — the run
     # row was opened before any of it was known. This is the provenance the vitals
     # detail surface reads to answer "which model is answering, set up how". Wrapped
@@ -1662,6 +1621,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # JControl off in Settings keeps its pairings but leaves the tool unseen.
         if jcontroltools.mentions_jcontrol(owner_texts) and await _jcontrol_on(request, owner_ctx):
             reveal |= jcontroltools.reveal_for(owner_texts)
+        # Jerv's desktop: only on a box that can run a Coder sandbox.
+        if desktoptools.mentions_desktop(owner_texts) and await _desktop_usable(request, owner_ctx):
+            reveal |= desktoptools.reveal_for(owner_texts)
         loop.reveal(reveal)
     content = await build_attachment_content(
         get_turn_attachments(request),
@@ -1673,7 +1635,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         transcribe_enabled="transcribe" in get_agent_registry(request),
         can_see_images=can_see_images,
         video_enabled="analyze_video" in get_agent_registry(request),
-        watch_video=model_sees_video and "watch_video" in get_agent_registry(request),
+        watch_video=model_watches_video and "watch_video" in get_agent_registry(request),
         inline_video_ids=frozenset(c.info.id for c in live_clips),
     )
     attach_text = content.extra_text
@@ -1740,135 +1702,31 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # the client-supplied history falls back to that tail injection so the image is never
     # silently dropped. Excludes ids already attached THIS turn, and only runs for a
     # vision-capable turn (a text-only model would just drop the bytes).
-    anchored: dict[int, tuple[str, tuple[LlmImage, ...], tuple[LlmVideo, ...]]] = {}
+    anchored: dict[int, chat_replay.Anchor] = {}
     if can_see_images:
-        already = set(body.attachment_ids)
         cap = carry_image_cap(context_window)
         if not await _exact_replay(router, model_override):
-            # A cloud provider gets the old shared ceiling: Anthropic refuses any image over
-            # 2000 px once a request holds more than 20, and uploads go at full size.
+            # A turn whose route can't be read gets the old shared ceiling.
             live_count = len(live_anchor[2]) if live_anchor is not None else 0
             cap = min(cap, max(0, MAX_IMAGES_PER_TURN - len(images) - live_count))
-        recent = trim_carried(
-            await get_agent_transcript(request).recent_image_turns(attachment_ctx, body.session_id),
-            cap,
-        )
         # On the local route its own budget, not what this turn's attachments left of
         # MAX_IMAGES_PER_TURN: that varies turn to turn, and a carried image falling off it
         # mid-history would force the full re-read that `trim_carried` exists to ration.
-        image_budget = cap
-        unanchored: list[AttachmentInfo] = []
-        # The transcript stores the owner's raw message, but the PWA's history entry for
-        # an image turn carries an id-reference suffix appended client-side (useFullBrain
-        # historyContent) — so exact equality would miss precisely the turns that have
-        # images, including a caption-less photo send whose raw text is "". Index the
-        # history ONCE (the arrays are client-sized) under both keys: the text before the
-        # marker for a decorated entry, and the verbatim text for any entry. Lookups are
-        # then O(log n) per window turn, so a large or adversarial history can't turn the
-        # matching into an event-loop-stalling scan (review, 2026-08-23).
-        marker = "\n\n[Images the owner attached this turn"
-        decorated_index: dict[str, list[int]] = {}
-        exact_index: dict[str, list[int]] = {}
-        for i, m in enumerate(history_text):
-            if m.role != "user":
-                continue
-            at = m.content.find(marker)
-            if at >= 0:
-                decorated_index.setdefault(m.content[:at], []).append(i)
-            exact_index.setdefault(m.content, []).append(i)
-
-        def _claim(content: str, floor: int) -> int | None:
-            # The first UNCLAIMED occurrence at/after the floor, preferring a decorated
-            # (image-bearing) entry over a plain one with the same text — so an image
-            # binds to its true turn, not to an image-less repeat of the same words.
-            for index_map in (decorated_index, exact_index):
-                positions = index_map.get(content)
-                if positions:
-                    at = bisect_left(positions, floor)
-                    if at < len(positions):
-                        return positions[at]
-            return None
-
-        # Claim OLDEST-first with a forward floor: the oldest matching occurrence never
-        # moves as the conversation grows, so an anchor keeps its position render-over-
-        # render — matching newest-first would drift the anchor onto each new repeat of
-        # the same text and re-break the cache (review, 2026-08-23). A window turn whose
-        # images are all excluded still consumes its claimed entry, so an older same-text
-        # turn can't be mis-attributed to it.
-        floor = 0
-        for content, infos in recent:  # oldest-first
-            claimed = _claim(content, floor)
-            if claimed is not None:
-                floor = claimed + 1
-            infos = [info for info in infos if info.id not in already]
-            if not infos:
-                continue
-            if claimed is None:
-                unanchored.extend(infos)
-                continue
-            anchor_images, anchor_note = await anchored_image_content(
-                get_blob_store(request), infos, image_budget=image_budget
-            )
-            if len(anchor_images) < len(infos):
-                # The shared budget starved this anchor (a heavy-attachment current turn).
-                # Route the overflow through the tail fallback rather than dropping it
-                # silently — the fallback shares the same budget, so this only ever helps —
-                # and say so, since a budget-starved anchor also changes bytes between
-                # renders (one extra re-encode when the budget recovers).
-                unanchored.extend(infos[len(anchor_images) :])
-                log.info(
-                    "chat.anchor_budget_starved",
-                    anchored=len(anchor_images),
-                    dropped_to_fallback=len(infos) - len(anchor_images),
-                )
-            if not anchor_images:
-                continue
-            image_budget -= len(anchor_images)
-            anchored[claimed] = (anchor_note, tuple(anchor_images), ())
-        if inline_videos is not None and can_see_video:
-            # An earlier turn's clip stays in view at its own turn, as its images do, under
-            # its own budget scaled to the context (not what this turn's clips left of
-            # INLINE_VIDEO_BUDGET_TOKENS, which varies turn to turn). Turns are matched
-            # oldest-first so an anchor keeps its place as the chat grows, and past the budget
-            # the oldest clips go in chunks (`chunked_cut`), never one per turn. A clip whose
-            # turn cannot be matched is not carried — on the volatile tail it would be re-read
-            # every turn; its id is still in the history text.
-            video_floor = 0
-            matched: list[tuple[int, AttachmentInfo, int]] = []
-            for content_text, video_infos in await get_agent_transcript(request).recent_video_turns(
-                attachment_ctx, body.session_id
-            ):
-                claimed = _claim(content_text, video_floor)
-                if claimed is None:
-                    continue
-                video_floor = claimed + 1
-                for info in video_infos:
-                    if info.id in already:
-                        continue
-                    # Budgeted on the cached charge, so a long chat never fetches the clips the
-                    # cut would throw away; a clip never built at its own turn is not carried.
-                    tokens = await inline_videos.built_tokens(attachment_ctx, info)
-                    if tokens is not None:
-                        matched.append((claimed, info, tokens))
-            # Halves, not quarters: one clip can be a quarter of the budget on its own, and
-            # quarter chunks would then cut on nearly every new clip.
-            cut = chunked_cut(
-                [tokens for _, _, tokens in matched], carry_video_budget(context_window), chunks=2
-            )
-            placed: dict[int, list[InlineClip]] = {}
-            for claimed, info, _tokens in matched[cut:]:
-                clip = await inline_videos.clip(
-                    attachment_ctx, info, budget=INLINE_VIDEO_BUDGET_TOKENS
-                )
-                if clip is not None:
-                    placed.setdefault(claimed, []).append(clip)
-            for claimed, clips in placed.items():
-                note, anchor_images, anchor_videos = anchored.get(claimed, ("", (), ()))
-                anchored[claimed] = (
-                    "\n\n".join(p for p in (note, clip_note(clips)) if p),
-                    anchor_images,
-                    (*anchor_videos, *(c.video for c in clips)),
-                )
+        carried_media = await chat_replay.carried_media(
+            get_agent_transcript(request),
+            get_blob_store(request),
+            inline_videos,
+            attachment_ctx,
+            body.session_id,
+            [(m.role, m.content) for m in history_text],
+            cap=cap,
+            context_window=context_window,
+            can_see_video=can_see_video,
+            already=frozenset(body.attachment_ids),
+        )
+        anchored = carried_media.anchored
+        unanchored = carried_media.unanchored
+        image_budget = carried_media.image_budget
         if unanchored:
             carried, carried_notes = await carry_forward_content(
                 get_blob_store(request), unanchored, image_budget=image_budget
@@ -1921,6 +1779,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         volatile.append(UserMessage(text=presence))
         unrecorded.append(volatile[-1])
     volatile.append(UserMessage(text=now_block(owner_tz)))
+    if profile.tools is not None and "spawn_subagent" in profile.tools:
+        volatile.append(UserMessage(text=await _helpers_block(request)))
     if body.spoken:
         volatile.append(UserMessage(text=SPOKEN_TURN_BLOCK))
     # Backstop the deferred auto-resume: fold in any finished-but-unclaimed analysis
@@ -2140,6 +2000,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             run_id=run_id,
             # Each round as the model was sent it, for the exact replay on later turns.
             on_round=acc.record_round,
+            on_crew=lambda crew: setattr(live, "crew", crew),
             # Earlier turns' stored results, so the URL provenance gate still knows the sites
             # a compacted turn found (its replay carries only a stub).
             seen_seed=[t for e in replayed or () for t in e.provenance],
@@ -2166,7 +2027,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             #     (which either streams or times out itself) can never false-trip it.
             _loop_time = asyncio.get_running_loop().time
             async with asyncio.timeout(_MAX_TURN_WALL_CLOCK_S):
-                async with asyncio.timeout(_TURN_IDLE_S) as _idle:
+                # Closed explicitly, so a consumer error still ends the turn's helpers at once.
+                async with asyncio.timeout(_TURN_IDLE_S) as _idle, contextlib.aclosing(stream):
                     async for event in stream:
                         # A frame can land in the same tick the watchdog fires; rescheduling an
                         # expiring timeout raises RuntimeError and threw away a whole turn.
@@ -2267,7 +2129,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                 # left the coder resident — either way the gateway reloaded only the
                 # model THIS turn named, so the other hot member is cold. Re-warm it now,
                 # in the background, so the next turn doesn't cold-load it mid-reply. A
-                # no-op on a cloud-only / opted-out box (empty hot set).
+                # no-op on a hosting-off / opted-out box (empty hot set).
                 residency = getattr(request.app.state, "residency", None)
                 if residency is not None:
                     residency.schedule_restore()
@@ -2510,6 +2372,18 @@ async def cancel_chat_run(request: Request, run_id: str) -> None:
     live = request.app.state.live_turns.get(run_id)
     if live is not None:
         live.cancel()
+
+
+@router.post("/chat/runs/{run_id}/helpers/{child_id}/stop", status_code=204)
+async def stop_chat_helper(request: Request, run_id: str, child_id: str) -> None:
+    """Stop one helper of the owner's in-flight turn, from that helper's own chat: it hands
+    jerv what it had, marked stopped, and the turn and the other helpers keep going.
+    Idempotent: an unknown run or helper, or one already finished, is a no-op. Keyed like
+    the turn's own cancel (a server-minted run id, owner-only)."""
+    live = request.app.state.live_turns.get(run_id)
+    crew = getattr(live, "crew", None) if live is not None else None
+    if crew is not None and child_id in crew.helpers:
+        crew.stop(child_id, "the owner stopped it")
 
 
 class DeferredResultOut(BaseModel):

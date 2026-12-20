@@ -1,14 +1,14 @@
-"""Token streaming (converse_stream): SSE wire parsing per provider via
+"""Token streaming (converse_stream): SSE wire parsing via
 MockTransport byte streams, the fake's scripted chunks, router usage recording,
 retry-before-first-byte, and the mid-stream hard-fail (no replay)."""
 
 import json
+from collections.abc import AsyncIterator
 
 import httpx
 import pytest
 
 from jbrain.llm import (
-    AnthropicClient,
     FakeLlmClient,
     LlmRouter,
     LlmTool,
@@ -47,75 +47,6 @@ async def collect(client: object, **kw: object) -> list[StreamPart]:
     return [part async for part in client.converse_stream(**kw)]  # type: ignore[attr-defined]
 
 
-# --- Anthropic ---------------------------------------------------------------
-
-ANTHROPIC_TOOL_STREAM = sse(
-    'data: {"type":"message_start","message":{"usage":{"input_tokens":12,"output_tokens":1}}}',
-    'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}',
-    'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"let me "}}',
-    'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"check"}}',
-    'data: {"type":"content_block_stop","index":0}',
-    'data: {"type":"content_block_start","index":1,"content_block":'
-    '{"type":"tool_use","id":"tu_1","name":"search","input":{}}}',
-    'data: {"type":"content_block_delta","index":1,"delta":'
-    '{"type":"input_json_delta","partial_json":"{\\"q\\":"}}',
-    'data: {"type":"content_block_delta","index":1,"delta":'
-    '{"type":"input_json_delta","partial_json":" \\"x\\"}"}}',
-    'data: {"type":"content_block_stop","index":1}',
-    'data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":7}}',
-    'data: {"type":"message_stop"}',
-)
-
-
-async def test_anthropic_stream_text_chunks_then_assembled_tool_turn() -> None:
-    seen: list[httpx.Request] = []
-    client = AnthropicClient("k", transport=stream_transport(ANTHROPIC_TOOL_STREAM, seen))
-    parts = await collect(
-        client, model="m", system="s", messages=[UserMessage(text="hi")], tools=[TOOL]
-    )
-
-    # The request asked to stream and carried the tool.
-    import json
-
-    body = json.loads(seen[0].content)
-    assert body["stream"] is True
-    assert body["tools"][0]["name"] == "search"
-
-    chunks = [p for p in parts if isinstance(p, TextChunk)]
-    assert [c.text for c in chunks] == ["let me ", "check"]
-    # The arguments stream as they are written, named and indexed, before the parsed call.
-    assert [p for p in parts if isinstance(p, ToolCallChunk)] == [
-        ToolCallChunk(index=1, name="search", text='{"q":'),
-        ToolCallChunk(index=1, name="search", text=' "x"}'),
-    ]
-
-    *_, final = parts
-    assert isinstance(final, LlmTurn)
-    assert final.text == "let me check"
-    assert final.stop_reason == "tool_use"
-    assert final.tool_calls == (ToolCall(id="tu_1", name="search", arguments={"q": "x"}),)
-    assert (final.usage.input_tokens, final.usage.output_tokens) == (12, 7)
-
-
-async def test_anthropic_stream_plain_text_end_turn() -> None:
-    body = sse(
-        'data: {"type":"message_start","message":{"usage":{"input_tokens":3,"output_tokens":0}}}',
-        'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}',
-        'data: {"type":"content_block_delta","index":0,"delta":'
-        '{"type":"text_delta","text":"done"}}',
-        'data: {"type":"content_block_stop","index":0}',
-        'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},'
-        '"usage":{"output_tokens":1}}',
-        'data: {"type":"message_stop"}',
-    )
-    client = AnthropicClient("k", transport=stream_transport(body))
-    parts = await collect(client, model="m", system="s", messages=[UserMessage(text="hi")])
-    assert [p.text for p in parts if isinstance(p, TextChunk)] == ["done"]
-    final = parts[-1]
-    assert isinstance(final, LlmTurn)
-    assert final.text == "done" and final.stop_reason == "end_turn" and not final.tool_calls
-
-
 # --- OpenAI-compatible -------------------------------------------------------
 
 OPENAI_TOOL_STREAM = sse(
@@ -136,9 +67,9 @@ OPENAI_TOOL_STREAM = sse(
 async def test_openai_stream_text_chunks_then_assembled_tool_turn() -> None:
     seen: list[httpx.Request] = []
     client = OpenAiCompatClient(
-        "https://api.x.ai/v1",
-        "k",
-        provider="xai",
+        "http://gw/v1",
+        "",
+        provider="local",
         transport=stream_transport(OPENAI_TOOL_STREAM, seen),
     )
     parts = await collect(
@@ -226,11 +157,9 @@ class SleepRecorder:
 
 async def test_stream_retries_before_first_byte_then_succeeds() -> None:
     body = sse(
-        'data: {"type":"message_start","message":{"usage":{"input_tokens":1,"output_tokens":0}}}',
-        'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}',
-        'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}',
-        'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},'
-        '"usage":{"output_tokens":1}}',
+        'data: {"choices":[{"delta":{"content":"ok"}}]}',
+        'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+        "data: [DONE]",
     )
     calls = {"n": 0}
 
@@ -241,7 +170,9 @@ async def test_stream_retries_before_first_byte_then_succeeds() -> None:
         return httpx.Response(200, content=body, headers={"content-type": "text/event-stream"})
 
     sleep = SleepRecorder()
-    client = AnthropicClient("k", transport=httpx.MockTransport(handle), sleep=sleep)
+    client = OpenAiCompatClient(
+        "http://gw/v1", "", provider="local", transport=httpx.MockTransport(handle), sleep=sleep
+    )
     parts = await collect(client, model="m", system="s", messages=[UserMessage(text="hi")])
     assert [p.text for p in parts if isinstance(p, TextChunk)] == ["ok"]
     assert calls["n"] == 2
@@ -265,12 +196,7 @@ class _RaisingStream(httpx.AsyncByteStream):
 
 
 async def test_stream_failure_after_first_byte_does_not_replay() -> None:
-    first = (
-        b'data: {"type":"content_block_start","index":0,'
-        b'"content_block":{"type":"text","text":""}}\n\n'
-        b'data: {"type":"content_block_delta","index":0,'
-        b'"delta":{"type":"text_delta","text":"partial"}}\n\n'
-    )
+    first = b'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n'
     calls = {"n": 0}
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -282,7 +208,9 @@ async def test_stream_failure_after_first_byte_does_not_replay() -> None:
         )
 
     sleep = SleepRecorder()
-    client = AnthropicClient("k", transport=httpx.MockTransport(handle), sleep=sleep)
+    client = OpenAiCompatClient(
+        "http://gw/v1", "", provider="local", transport=httpx.MockTransport(handle), sleep=sleep
+    )
     seen: list[StreamPart] = []
     with pytest.raises(LlmStreamInterruptedError, match="stream interrupted"):
         async for part in client.converse_stream(
@@ -329,7 +257,9 @@ async def test_router_converse_stream_records_usage_from_final_turn() -> None:
 
     turn = LlmTurn(text="hi", tool_calls=(), stop_reason="end_turn", usage=LlmUsage(5, 9))
     fake = FakeLlmClient(turns=[turn], stream_chunks=[["h", "i"]])
-    router = LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")}, recorder=Recorder())
+    router = LlmRouter(
+        {"local": fake}, {"agent.turn": ("local", "test-model")}, recorder=Recorder()
+    )
 
     parts = [
         p
@@ -338,7 +268,7 @@ async def test_router_converse_stream_records_usage_from_final_turn() -> None:
     assert [p.text for p in parts if isinstance(p, TextChunk)] == ["h", "i"]
     # Usage recorded exactly once, from the closing turn — chunks carry none.
     assert records == [("agent.turn", 5, 9)]
-    assert fake.stream_calls[0]["model"] == "grok-4.3"
+    assert fake.stream_calls[0]["model"] == "test-model"
 
 
 # --- Truncated streams -------------------------------------------------------
@@ -389,49 +319,6 @@ async def test_openai_stream_truncated_mid_tool_call_raises() -> None:
     client = OpenAiCompatClient(
         "http://localhost:11434/v1", "", provider="local", transport=stream_transport(body)
     )
-    with pytest.raises(LlmStreamTruncatedError):
-        async for _ in client.converse_stream(
-            model="m", system="s", messages=[UserMessage(text="hi")], tools=[TOOL]
-        ):
-            pass
-
-
-async def test_anthropic_stream_truncated_before_stop_reason_raises() -> None:
-    # The SAME failure, on the route that had no guard. `stop` is initialized to
-    # `"end_turn"` and was yielded unconditionally, so a body that ended at a clean event
-    # boundary before `message_delta` handed back a well-formed turn carrying a fragment,
-    # `stop_reason="end_turn"` and zero output tokens. Every caller reads that as "the
-    # model chose to stop" — and for a note conversation that is `settled`, the one state
-    # its whole-note sweep fires on (docs/plans/SETTLE_OWNERSHIP.md). A config toggle away
-    # from live on a box that runs local-only today, which is not the same as safe.
-    body = sse(
-        'data: {"type":"message_start","message":{"usage":{"input_tokens":3,"output_tokens":0}}}',
-        'data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}',
-        'data: {"type":"content_block_delta","index":0,"delta":'
-        '{"type":"text_delta","text":"half a sen"}}',
-    )
-    client = AnthropicClient("k", transport=stream_transport(body))
-    parts: list[StreamPart] = []
-    with pytest.raises(LlmStreamTruncatedError):
-        async for part in client.converse_stream(
-            model="m", system="s", messages=[UserMessage(text="hi")]
-        ):
-            parts.append(part)
-    # What arrived still streamed; what never arrived is not invented. No LlmTurn, so no
-    # caller can mistake the fragment for a completed turn.
-    assert [p.text for p in parts if isinstance(p, TextChunk)] == ["half a sen"]
-    assert not any(isinstance(p, LlmTurn) for p in parts)
-
-
-async def test_anthropic_stream_truncated_mid_tool_call_raises() -> None:
-    # The block start arrived and the argument deltas did not — the same half-built call
-    # the openai-compatible route already refuses.
-    body = sse(
-        'data: {"type":"message_start","message":{"usage":{"input_tokens":3,"output_tokens":0}}}',
-        'data: {"type":"content_block_start","index":0,"content_block":'
-        '{"type":"tool_use","id":"tu_1","name":"search"}}',
-    )
-    client = AnthropicClient("k", transport=stream_transport(body))
     with pytest.raises(LlmStreamTruncatedError):
         async for _ in client.converse_stream(
             model="m", system="s", messages=[UserMessage(text="hi")], tools=[TOOL]
@@ -503,7 +390,7 @@ async def test_router_recovers_a_truncated_stream_non_streaming() -> None:
         reasoning="We need to list files.",
     )
     client = _TruncatingClient(recovered)
-    router = LlmRouter({"xai": client}, {"agent.turn": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": client}, {"agent.turn": ("local", "test-model")})
 
     parts = [
         p
@@ -525,7 +412,7 @@ async def test_router_does_not_retry_once_answer_text_has_streamed() -> None:
         LlmTurn(text="whole answer", tool_calls=(), stop_reason="end_turn", usage=LlmUsage(1, 1)),
         stream_text="partial ans",
     )
-    router = LlmRouter({"xai": client}, {"agent.turn": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": client}, {"agent.turn": ("local", "test-model")})
 
     with pytest.raises(LlmStreamTruncatedError):
         async for _ in router.converse_stream(
@@ -547,7 +434,9 @@ async def test_router_records_usage_from_a_recovered_turn() -> None:
     client = _TruncatingClient(
         LlmTurn(text="done", tool_calls=(), stop_reason="end_turn", usage=LlmUsage(11, 22))
     )
-    router = LlmRouter({"xai": client}, {"agent.turn": ("xai", "grok-4.3")}, recorder=Recorder())
+    router = LlmRouter(
+        {"local": client}, {"agent.turn": ("local", "test-model")}, recorder=Recorder()
+    )
     async for _ in router.converse_stream("agent.turn", system="s", messages=[UserMessage("u")]):
         pass
 
@@ -565,7 +454,7 @@ async def test_a_recovered_turn_does_not_replay_reasoning_already_streamed() -> 
         reasoning="We need to list files.",  # the stream already sent this exact prefix
     )
     client = _TruncatingClient(recovered)
-    router = LlmRouter({"xai": client}, {"agent.turn": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": client}, {"agent.turn": ("local", "test-model")})
 
     parts = [
         p
@@ -656,23 +545,6 @@ async def test_a_cut_whole_answer_recovers_on_the_second_ask() -> None:
     assert turn.text == '{"a": 1}' and not bodies
 
 
-async def test_anthropic_complete_streams_too() -> None:
-    body = sse(
-        'data: {"type":"message_start","message":{"usage":{"input_tokens":5}}}',
-        'data: {"type":"content_block_start","index":0,"content_block":{"type":"text"}}',
-        'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}',
-        'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},'
-        '"usage":{"output_tokens":1}}',
-    )
-    seen: list[httpx.Request] = []
-    client = AnthropicClient("k", transport=stream_transport(body, seen))
-    result, heard = await _heard_by(client.complete(model="m", system="s", user_text="u"))
-    assert isinstance(result, LlmResult) and result.text == "hi"
-    assert (result.usage.input_tokens, result.usage.output_tokens) == (5, 1)
-    assert heard == [TextChunk(text="hi")]
-    assert json.loads(seen[0].content)["stream"] is True
-
-
 async def test_a_dropped_whole_answer_is_asked_again() -> None:
     """A connection lost after the server accepted the request is the stream's own error, and
     a whole-answer call, which showed nobody anything, asks again rather than failing."""
@@ -694,3 +566,67 @@ async def test_a_dropped_whole_answer_is_asked_again() -> None:
     )
     turn = await client.converse(model="m", system="s", messages=[UserMessage(text="u")])
     assert turn.text == '{"a": 1}' and asks["n"] == 2
+
+
+# --- the loop watch, on every call -------------------------------------------
+
+_LOOP = "Let me move caption 2 top-right. Wait, the star is there. "
+
+
+def _openai_loop() -> bytes:
+    delta = json.dumps({"choices": [{"delta": {"content": _LOOP}, "finish_reason": None}]})
+    return sse(*[f"data: {delta}"] * 400, 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}')
+
+
+def _loop_clients() -> list[OpenAiCompatClient]:
+    return [
+        OpenAiCompatClient(
+            "http://gw/v1", "", provider="local", transport=stream_transport(_openai_loop())
+        ),
+    ]
+
+
+async def test_a_whole_answer_call_caught_in_a_loop_is_stopped() -> None:
+    """Owner, 2026-12-19: every call is watched, not only a streamed chat step. A whole-answer
+    `converse` (RPG, music, one-shots) reads the same stream, so it is cut on a loop too."""
+    for client in _loop_clients():
+        turn = await client.converse(model="m", system="s" * 400, messages=[UserMessage("hi")])
+        assert turn.stop_reason == "repetition", client.provider
+        assert turn.text.startswith(_LOOP) and len(turn.text) < 200 * len(_LOOP)
+        # No usage arrives on a dropped stream: ~4 characters a token, prompt included.
+        assert turn.usage.input_tokens >= 100 and turn.usage.output_tokens > 1_000
+
+
+async def test_a_streamed_call_caught_in_a_loop_ends_on_a_repetition_turn() -> None:
+    for client in _loop_clients():
+        parts = await collect(client, model="m", system="s", messages=[UserMessage("hi")])
+        assert isinstance(parts[-1], LlmTurn) and parts[-1].stop_reason == "repetition"
+        assert sum(isinstance(p, TextChunk) for p in parts) < 200
+
+
+async def test_a_one_shot_caught_in_a_loop_is_stopped_too() -> None:
+    for client in _loop_clients():
+        result = await client.complete(model="m", system="s", user_text="hi")
+        assert result.text.startswith(_LOOP) and len(result.text) < 200 * len(_LOOP)
+
+
+async def test_a_loop_closes_the_request_before_its_turn_is_handed_over() -> None:
+    from jbrain.llm import repetition
+
+    closed: list[bool] = []
+
+    async def looping() -> AsyncIterator[StreamPart]:
+        try:
+            while True:
+                yield TextChunk(text=_LOOP)
+        finally:
+            closed.append(True)
+
+    parts = repetition.watched(looping(), prompt_chars=0, provider="local", model="m")
+    async for part in parts:
+        if isinstance(part, LlmTurn):
+            # A consumer that stops here, never pulling again, must not leave it generating.
+            assert closed == [True] and part.stop_reason == "repetition"
+            break
+    else:
+        raise AssertionError("no turn")

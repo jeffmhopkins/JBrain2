@@ -110,7 +110,7 @@ def _router(
         return EngineEfforts(dict(rows or {}))
 
     router = LlmRouter(
-        {"local": local, "xai": cloud, "anthropic": cloud},
+        {"local": local},
         resolve_tasks({}),
         tiers=resolve_tiers({}),
         overrides_loader=_overrides,
@@ -165,14 +165,6 @@ async def test_standard_never_reads_the_levels_and_routes_exactly_as_before() ->
     assert local.calls == bare_local.calls
     assert [c["reasoning_effort"] for c in local.calls] == ["high", None]
     assert reads == []
-
-
-@pytest.mark.asyncio
-async def test_a_cloud_route_on_flash_next_keeps_its_own_effort() -> None:
-    rows = {(FLASH, "task", "agent.turn"): "none"}
-    router, local, cloud = _router({"engine": FLASH}, rows)
-    await router.complete("agent.turn", system="s", user_text="u")
-    assert local.calls == [] and cloud.calls[-1]["reasoning_effort"] is None
 
 
 @pytest.mark.asyncio
@@ -370,8 +362,6 @@ def box(tmp_path: Path) -> Iterator[tuple[TestClient, FakeSettingsStore, str]]:
     settings = Settings(
         secure_cookies=False,
         database_url=_DB,
-        xai_api_key="test-xai",
-        anthropic_api_key="test-anthropic",
         debug_access_enabled=True,
         local_models_dir=str(tmp_path),
         local_llm_enabled=True,
@@ -417,7 +407,7 @@ def test_the_snapshot_reports_levels_tiers_and_tasks(
         "medium": (None, None),  # medium is sent as no level: the model's own default
         "low": (None, "low"),
         "vision": (None, None),
-        "code": (None, None),  # grok's own level, or the model's, absent a row
+        "code": (None, None),  # the coder CLI's own level, or the model's, absent a row
     }
     assert flash["tiers"][-1]["label"] == "Code mode"
     tasks = {t["id"]: t for t in flash["tasks"]}
@@ -439,7 +429,7 @@ def test_the_snapshot_reports_levels_tiers_and_tasks(
     tasks = {t["id"]: t for t in flash["tasks"]}
     assert flash["active"] is True
     assert tasks["agent.turn"]["applies"] is True  # local, remapped onto Flash-Next
-    assert tasks["fact.adjudicate"]["applies"] is False  # grok: never reads these levels
+    assert tasks["fact.adjudicate"]["applies"] is True  # follows the chat model onto it
 
 
 def test_the_snapshot_names_the_model_the_engine_serves(

@@ -102,7 +102,10 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
         | {
             "news",
             "science_search",
+            "image_search",
             "current_time",
+            "wait",
+            "reminder",
             "current_location",
             "weather",
             "analyze_image",
@@ -111,6 +114,9 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "generate_music",
             "make_loop",
             "track_lyrics",
+            "edit_music",
+            "track_score",
+            "song_versions",
             "generation_models",
             "transcribe",
             "analyze_video",
@@ -129,6 +135,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "aprs_recent",
             "grab_frame",
             "fetch_image",
+            "save_file",
             "compare_images",
             "view_images",
             "canvas",
@@ -159,12 +166,18 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "news_briefing",
             "ask_owner",
             "spawn_subagent",
+            "wait_subagents",
+            "check_helpers",
+            "stop_helper",
+            "message_helper",
             "research_report",
             "remove_research_report",
             # The owner's JStream studio; ON_REQUEST too, so offered only when asked for.
             "jstream",
             # A look at the owner's PCs through JControl; ON_REQUEST like jstream.
             "jcontrol",
+            # Jerv's own desktop browser; ON_REQUEST like jcontrol.
+            "desktop",
         }
     )
     assert jerv.reads_knowledge_base is False
@@ -786,16 +799,16 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v97",
-            "62599dc82251255b3e4a103098d4d95915c558773664eff7ef8be53e6bfa04a5",
+            "agent-jerv-v104",
+            "e3ddc131e0ce6f1619a1883414bc3221dc9c61f459020894f7fdcb7efaa94b22",
         ),
         "archivist": (
             "agent-archivist-v16",
             "34858bbdbff9aae808d0c5d3b425b5678e4774db7df73a5f156486d41820949c",
         ),
         "research": (
-            "agent-research-v21",
-            "7c3af9e91230db5b2783b6e32f93f9c461e2cc1dfe6f61136370ebb9b2debcea",
+            "agent-research-v22",
+            "d5621284e59701c79d09d2a65ca07705dfbaf877b3c1b2c8578f22822d9e7640",
         ),
         "intake": (
             "agent-intake-v2",

@@ -22,8 +22,13 @@ from jbrain.agent.brainevents import (
 )
 from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
-from jbrain.agent.continuation import PlanContinuationRunner, run_plan_continuation_loop
+from jbrain.agent.continuation import (
+    InChatSteps,
+    PlanContinuationRunner,
+    run_plan_continuation_loop,
+)
 from jbrain.agent.croptools import build_crop_handlers
+from jbrain.agent.desktoptools import JervDesktop, build_desktop_handlers
 from jbrain.agent.drawtools import build_canvas_handlers
 from jbrain.agent.externaltools import build_external_handlers
 from jbrain.agent.fetchtools import build_fetch_image_handlers
@@ -66,10 +71,13 @@ from jbrain.agent.proposals import ProposalRepo
 from jbrain.agent.publicrecordstools import build_public_records_handlers
 from jbrain.agent.pythontools import build_python_handlers
 from jbrain.agent.readtools import build_registry
+from jbrain.agent.reminder_turns import ReminderRunner, run_reminder_loop
+from jbrain.agent.remindertools import ReminderRepo
 from jbrain.agent.researchtools import build_research_report_handlers
 from jbrain.agent.rpgtools import RulesPrompt
 from jbrain.agent.run_bus import RunBus
 from jbrain.agent.runlog import AgentRunLog, RunLogReader, reap_stranded_loop
+from jbrain.agent.savetools import build_save_file_handlers
 from jbrain.agent.sdrtools import build_sdr_handlers
 from jbrain.agent.session import AgentSessionRepo
 from jbrain.agent.streamtools import build_stream_handlers
@@ -182,6 +190,7 @@ from jbrain.api import (
 )
 from jbrain.api import brave_settings as brave_settings_api
 from jbrain.api import client_ip as client_ip_api
+from jbrain.api import dictate as dictate_api
 from jbrain.api import drills as drills_api
 from jbrain.api import (
     endpoint as endpoint_api,
@@ -261,12 +270,15 @@ from jbrain.growbot.repo import SqlGrowbotRepo
 from jbrain.growbot.upstream import MAX_COMPARE_BYTES as GROWBOT_COMPARE_MAX_BYTES
 from jbrain.growbot.upstream import NOTIFY_KIND as GROWBOT_UPSTREAM_NOTIFY_KIND
 from jbrain.growbot.upstream import UpstreamWatch, read_pin, run_upstream_loop
+from jbrain.host_settings import kernel_has_eviction_fixes
 from jbrain.htmlrender import HtmlRenderClient
 from jbrain.image_gen import catalog as image_catalog
 from jbrain.image_gen.comfyui import ComfyUiImageGen
 from jbrain.image_gen.gateway import ComfyUiGatewayClient
+from jbrain.image_gen.gufo_music import GufoMusicGen, GufoMusicMemory, GufoMusicMemoryError
 from jbrain.image_gen.llm_lend import lent_here
 from jbrain.image_gen.render import (
+    BesideGufoWindow,
     ImageRenderService,
     gufo_ledger_room,
     gufo_render_pause,
@@ -315,6 +327,7 @@ from jbrain.models.music import GeneratedMusicRepo
 from jbrain.models.telemetry import DeployHistoryRepo
 from jbrain.models.video import GeneratedVideoRepo, VideoAssetsRepo, VideoDraftRepo
 from jbrain.music.lyric_checker import LyricChecker
+from jbrain.music.stems import StemsClient
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.owner_tunnel.devices import SqlOwnerDeviceRepo
@@ -340,6 +353,7 @@ from jbrain.sdr.roles import Choice
 from jbrain.search.repo import SqlSearchRepo
 from jbrain.search.service import SearchService
 from jbrain.settings_store import (
+    JERV_DESKTOP_SID_KEY,
     LLM_KV_CONVERSATION_CACHE_DEFAULT,
     LLM_KV_PREFIX_BUDGET_GB_DEFAULT,
     LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT,
@@ -356,7 +370,12 @@ from jbrain.toolreview.announce import run_announce_loop
 from jbrain.toolreview.nightly import REPORT_SPEC as TOOL_REVIEW_REPORT_SPEC
 from jbrain.toolreview.nightly import REVIEW_SPEC as TOOL_REVIEW_SPEC
 from jbrain.toolreview.repo import ToolReviewRepo
-from jbrain.transcribe import WhisperCppClient
+from jbrain.transcribe import (
+    SttRoute,
+    WhisperCppClient,
+    install_stt_route,
+    tts_stt_parakeet_url,
+)
 from jbrain.usage import SqlUsageRecorder
 from jbrain.video.render import VideoRenderService
 from jbrain.videorender import VideoRenderClient
@@ -785,6 +804,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.embed_client = TeiEmbedClient(settings.embed_url)
         settings_store = SqlSettingsStore(maker)
         app.state.settings_store = settings_store
+        # Which engine transcribes (Settings → Speech-to-text): every WhisperCppClient this
+        # process builds consults it per call, so the flip needs no rewiring.
+        install_stt_route(
+            SttRoute(
+                lambda: settings_store.stt_engine(SYSTEM_CTX),
+                tts_stt_parakeet_url(settings.brain_tts_url),
+            )
+        )
         # Clear any stranded code-mode box reservation at startup. The flag is persisted, but a
         # crash/reboot mid-code-session (e.g. earlyoom killing a process — the very incident this
         # guards) would otherwise leave it set with no code session running, wedging the box:
@@ -862,7 +889,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # free_room does the same for the settings screen's deliberate load, plan_load previews
         # an eviction without touching the box, and schedule_restore puts back whatever a
         # transient displacement (image render, code session) removed at end of turn instead of
-        # cold-loading it. Inert on a cloud-only box (enabled off).
+        # cold-loading it. Inert with local hosting off.
         #
         # The active on-box engine, one TTL-cached read shared by residency's admission gate,
         # the kv-prefix store and the jcode proxy so they agree on which gateway is running,
@@ -1166,6 +1193,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # app.state so the ingest cross-validation, the jerv `ocr` tool, and the jcode `ocr`
         # bridge all reach the one pinned instance. Empty url ⇒ degrade to VLM-only OCR.
         app.state.rapidocr = RapidOcrClient(settings.rapidocr_url)
+        # The stems sidecar (YUE2_MUSIC_PLAN §6b): the song page's Stems tab and edit_music's
+        # `remove` split a take through it.
+        app.state.stems = StemsClient(settings.stems_url)
         # The HTML -> PNG renderer (docs/plans/AGENT_CANVAS_PLAN.md §3b): shared on
         # app.state so the canvas `html` op — and any later tool wanting a flowchart,
         # table, or report card — reaches the one pinned, egress-free instance rather
@@ -1214,6 +1244,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.tool_artifacts = ToolArtifactRepo(maker, AgentSessionRepo(maker))
         # Names, notes and Final / Source marks on a chat's artifacts (migrations 0316, 0320).
         app.state.artifact_labels = ArtifactLabelRepo(maker, AgentSessionRepo(maker))
+        # A chat's pending reminders, for the strip pinned under its title (migration 0329).
+        app.state.reminders = ReminderRepo(maker, AgentSessionRepo(maker))
         # The 24h paywall/bot-wall skip list (docs/archive/DOMAIN_HEALTH_PLAN.md): global SYSTEM
         # reference data (app.blocked_domains), so it needs only the sessionmaker — it reads and
         # records under SYSTEM_CTX. web_fetch short-circuits a listed host and records a fresh
@@ -1358,6 +1390,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # The management client (status/free) for the owner image-settings surface
             # — the sibling of app.state.local_gateway, wired on the same gate.
             app.state.comfyui_gateway = ComfyUiGatewayClient(settings.comfyui_url)
+            # YuE2's songs (docs/plans/YUE2_MUSIC_PLAN.md): the driver and the unload, both
+            # through the `gufo-music` service's llama-swap. Compose sets the URL on every box;
+            # one without the service just finds it unreachable.
+            gufo_music = gufo_memory = None
+            if settings.gufo_music_url:
+                gufo_music = GufoMusicGen(settings.gufo_music_url, image_gen_client)
+                gufo_memory = GufoMusicMemory(settings.gufo_music_url, image_gen_client)
+                # A song process outlives an api restart, and nothing here holds it warm any
+                # more: unload it now rather than leave its memory with no timer.
+                try:
+                    await asyncio.wait_for(gufo_memory.unload_if_running(), 15.0)
+                except (TimeoutError, GufoMusicMemoryError):
+                    structlog.get_logger().warning(
+                        "image_gen.boot_gufo_unload_failed", exc_info=True
+                    )
+            # Opened only by `POST /debug/image/beside-gufo`, for a watched test render.
+            app.state.beside_gufo = BesideGufoWindow()
             # The render core (Wave L2): the Images launcher (api/images_render) and jerv's
             # generate_image/edit_image (agent/imagemaketools) both drive this one path, an
             # "API" any feature can call (owner, 2026-12-13). It owns the co-load budget
@@ -1379,18 +1428,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     app.state.active_engine,
                     lambda: getattr(app.state, "reservation_ledger", None),
                 ),
-                # A render beside Gufo hung the box (2026-12-18); none run beside it until the
-                # cause is known.
+                # A render beside Gufo hung the box on kernel 7.0 (2026-12-18); renders run
+                # beside it only on a kernel with the GPU queue-eviction fixes.
                 render_pause=gufo_render_pause(
                     app.state.active_engine,
                     lambda: getattr(app.state, "reservation_ledger", None),
                     lent_here,
+                    app.state.beside_gufo,
+                    kernel_has_eviction_fixes,
                 ),
+                gufo_music=gufo_music,
+                gufo_memory=gufo_memory,
             )
         else:
             app.state.image_gen = None
             app.state.comfyui_gateway = None
             app.state.image_render = None
+            app.state.beside_gufo = None
             app.state.lyric_checker = None
         # analyze_image needs the vision router and the attachment store, NOT ComfyUI, so
         # it is wired unconditionally (generate/edit join it below on the ComfyUI gate):
@@ -1449,6 +1503,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.generated_music_repo,
                 maker,
                 lyric_checker=app.state.lyric_checker,
+                stems_client=app.state.stems,
             )
             # Which models those four run on, so jerv's prompt research names the real ones.
             image_handlers |= build_generation_model_handlers(app.state.image_render)
@@ -1650,6 +1705,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             maker,
             emit=brain_emit,
         )
+        # `save_file` rides the same sidecar set: a web picture or file kept in the chat's
+        # Artifacts (agent/savetools.py), on the same fetcher and storage.
+        fetch_image_handlers |= build_save_file_handlers(
+            web_fetcher,
+            app.state.blob_store,
+            app.state.agent_image_repo,
+            app.state.turn_attachments,
+            maker,
+            emit=brain_emit,
+        )
         # jerv's multi-image compare (VIDEO_IMAGE_TOOLS_PLAN.md): compare N chat images with
         # the vision model and show the owner a side-by-side. Router-gated (a vision read
         # needs no ComfyUI); always wired here since the router always exists.
@@ -1724,6 +1789,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             if jcontrol_sidecar.configured
             else None
+        )
+        # jerv's `desktop` tool (agent/desktoptools.py): its own Chromium on the Coder desktop
+        # session the owner names in Settings. The Coder deps are read per call, since the
+        # Coder background work sets them after this registry is built.
+        app.state.jerv_desktop = JervDesktop(
+            lambda: getattr(app.state, "coder_deps", None),
+            app.state.settings_store.jerv_desktop_sid,
+            lambda ctx, sid: app.state.settings_store.upsert(ctx, JERV_DESKTOP_SID_KEY, sid),
+        )
+        desktop_handlers = build_desktop_handlers(
+            app.state.jerv_desktop,
+            maker=maker,
+            blobs=app.state.blob_store,
+            images=app.state.agent_image_repo,
         )
         # jerv's one figure tool (docs/plans/FIGURE_TOOL_PLAN.md): a page rendered by the
         # egress-free htmlrender sidecar, or marks over the owner's photo composited here,
@@ -1814,6 +1893,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             browse_handlers=browse_handlers,
             jstream_handlers=jstream_handlers,
             jcontrol_handlers=jcontrol_handlers,
+            desktop_handlers=desktop_handlers,
             canvas_handlers=canvas_handlers,
             crop_handlers=crop_handlers,
             panel_handlers=panel_handlers,
@@ -1880,6 +1960,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     prefill=getattr(getattr(app.state, "prefill_meter", None), "reading", None),
                     decode=getattr(
                         getattr(app.state, "prefill_meter", None), "decode_reading", None
+                    ),
+                    output=getattr(
+                        getattr(app.state, "prefill_meter", None), "output_reading", None
                     ),
                 )
             )
@@ -2166,10 +2249,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             sessions=app.state.agent_sessions,
             # Yield the box to jmolt's night: no background plan step while the night hold is set.
             settings_store=app.state.settings_store,
+            # On Gufo a step runs inside its chat, so the owner's next message stays cached.
+            in_chat=InChatSteps(
+                maker=maker,
+                router=app.state.llm_router,
+                sessions=app.state.agent_sessions,
+                transcript=app.state.agent_transcript,
+                blobs=app.state.blob_store,
+                settings_store=app.state.settings_store,
+                inline_videos=getattr(app.state, "inline_videos", None),
+            ),
         )
         plan_continuation_task = asyncio.create_task(
             run_plan_continuation_loop(app.state.plan_continuation_runner)
         )
+        # jerv's timers and reminders: the phone notification when one comes due (the feed is
+        # this process's bus), then a turn in its chat once no turn is running there.
+        app.state.reminder_runner = ReminderRunner(
+            repo=ReminderRepo(maker, app.state.agent_sessions),
+            sessions=app.state.agent_sessions,
+            executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
+            runlog=app.state.agent_runlog,
+            transcript=app.state.agent_transcript,
+            live_turns=app.state.live_turns,
+            owner_principal_id=lambda: _owner_principal_id(maker),
+            turn_starting=app.state.turn_starting,
+            max_concurrent=agent._MAX_CONCURRENT_TURNS,
+            notify=app.state.notify_bus,
+            runs=app.state.run_bus,
+            settings_store=app.state.settings_store,
+        )
+        reminder_task = asyncio.create_task(run_reminder_loop(app.state.reminder_runner))
         # The guided-intake reaper: abandons stale drafting intake sessions (§6), under the
         # full-owner system context so it can sweep every link's sessions.
         intake_reaper_task = asyncio.create_task(
@@ -2302,6 +2412,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await coder_web.fetcher.aclose()
         # The settings read stops reading this app's slot map once it is torn down.
         set_process_store(None)
+        # Nor does transcription keep reading this app's settings store.
+        install_stt_route(None)
         # Finalize a recording that is still running, before anything else is torn down.
         # An Ops → Update while the tape deck is going would otherwise take the clip's
         # spool file with the container — and an interrupted recording is still a
@@ -2343,6 +2455,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         intake_reaper_task.cancel()
         jpanel_retention_task.cancel()
         tool_review_task.cancel()
+        reminder_task.cancel()
+        await app.state.reminder_runner.drain()
         stranded_reaper_task.cancel()
         if vitals_sampler_task is not None:
             vitals_sampler_task.cancel()
@@ -2528,6 +2642,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(minecraft_api.router, prefix="/api")
     app.include_router(engine_api.router, prefix="/api")
     app.include_router(jpanel_api.router, prefix="/api")
+    app.include_router(dictate_api.router, prefix="/api")
     app.include_router(panel_ws_api.router, prefix="/api")
     app.include_router(family.router, prefix="/api")
     app.include_router(feed.router, prefix="/api")

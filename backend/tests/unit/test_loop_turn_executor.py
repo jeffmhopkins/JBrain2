@@ -38,13 +38,15 @@ class _FakeLoop:
     init_kwargs: dict = {}
 
     sees_video: bool | None = None
+    watches_stills: bool | None = None
     sees_images: bool | None = None
 
     def __init__(self, *_a: object, **_k: object) -> None:
         _FakeLoop.init_kwargs = _k
 
-    def see_tool_videos(self, on: bool) -> None:
+    def see_tool_videos(self, on: bool, *, stills: bool = False) -> None:
         _FakeLoop.sees_video = on
+        _FakeLoop.watches_stills = stills
 
     def see_tool_images(self, on: bool) -> None:
         _FakeLoop.sees_images = on
@@ -76,6 +78,9 @@ class _FakeAcc:
     def tool_steps(self) -> list[dict]:
         return []
 
+    def record_round(self, _round: object) -> None:
+        return None
+
 
 async def _effort(_key: str) -> str:
     return "medium"
@@ -97,23 +102,25 @@ async def _no_video(_key: str) -> bool:
     return False
 
 
-def _router(video: bool = False) -> SimpleNamespace:
+def _router(video: bool = False, watches: bool | None = None) -> SimpleNamespace:
+    watches = video if watches is None else watches
     return SimpleNamespace(
         effective_reasoning_effort=_effort,
         context_window=_window,
         supports_vision=_sees,
         supports_video=_sees if video else _no_video,
+        watches_video=_sees if watches else _no_video,
     )
 
 
-@pytest.mark.parametrize("video", [False, True])
+@pytest.mark.parametrize(("video", "watches"), [(False, False), (True, True), (False, True)])
 async def test_a_turn_offers_watch_video_exactly_when_chat_would(
-    monkeypatch: pytest.MonkeyPatch, video: bool
+    monkeypatch: pytest.MonkeyPatch, video: bool, watches: bool
 ) -> None:
     # The keeper primes the tools /chat offers that model: a plan step that hid watch_video on
     # a video model (or showed it elsewhere) would diverge from the prime inside the tools.
     monkeypatch.setattr(runner_mod, "AgentLoop", _FakeLoop)
-    executor = LoopTurnExecutor(router=_router(video), registry=object())  # type: ignore[arg-type]
+    executor = LoopTurnExecutor(router=_router(video, watches), registry=object())  # type: ignore[arg-type]
     await executor.run_turn(
         profile=agent_for("jerv"),
         read_ctx=OWNER,
@@ -125,6 +132,26 @@ async def test_a_turn_offers_watch_video_exactly_when_chat_would(
         acc=_FakeAcc(),  # type: ignore[arg-type]
     )
     assert _FakeLoop.sees_video is video and _FakeLoop.sees_images is True
+    # A picture-only model that watches a span as pictures is offered the tool too.
+    assert _FakeLoop.watches_stills is (watches and not video)
+
+
+async def test_a_turns_rounds_reach_its_accumulator(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A plan step inside its chat is recorded from its rounds, so the chat's next turn replays it.
+    monkeypatch.setattr(runner_mod, "AgentLoop", _FakeLoop)
+    executor = LoopTurnExecutor(router=_router(), registry=object())  # type: ignore[arg-type]
+    acc = _FakeAcc()
+    await executor.run_turn(
+        profile=agent_for("jerv"),
+        read_ctx=OWNER,
+        read_scopes=(),
+        conversation=[],
+        timezone=None,
+        recorder=object(),
+        agent_session_id="sess-1",
+        acc=acc,  # type: ignore[arg-type]
+    )
+    assert _FakeLoop.seen_kwargs.get("on_round") == acc.record_round
 
 
 @pytest.mark.asyncio

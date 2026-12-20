@@ -1,6 +1,6 @@
 # Prompt evals
 
-> **Status:** Living · **Last verified:** 2026-09-11
+> **Status:** Living · **Last verified:** 2026-12-19
 
 **R4 deleted the `note.extract` loop this directory was built around** — the prompt, its
 schema, the curated case corpus (`jbrain/evals/cases/*.json`), the scorer
@@ -26,8 +26,9 @@ The deterministic harness (`../tests/harness/`) scripts a perfect model and exer
 write path; it explicitly **cannot test the prompt** — only a live model does. That gap is
 what this directory exists for, and R5 is what fills it again.
 
-> **Keys are never committed.** Provider keys come from the env via `Settings`
-> (`JBRAIN_XAI_API_KEY`, etc.); pass one inline at call time, never in the repo.
+> **Tokens are never committed.** The box evals authenticate with a debug token minted for
+> the run; pass it inline at call time, never in the repo. (There are no cloud provider keys:
+> every model runs on the box.)
 
 ## `shape_probe.py` — does the model FILL this tool schema?
 

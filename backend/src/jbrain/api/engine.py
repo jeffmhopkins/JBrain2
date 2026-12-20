@@ -46,9 +46,9 @@ class EngineIn(BaseModel):
     # Switch even inside the nightly window or while a workflow run executes. Never overrides
     # a supervisor one-shot or a switch already in flight — those are not judgment calls.
     force: bool = False
-    # Which Pooled-engine model to serve (a catalog id; FLASH_ENGINE_QWEN4_MTP_PLAN §3.2). With
-    # the Pooled engine already serving it is a model change on the running engine; null keeps
-    # the model that engine serves now.
+    # Which model the target engine serves (a catalog id among the Pooled engine's or Gufo's;
+    # FLASH_ENGINE_QWEN4_MTP_PLAN §3.2, GUFO_ENGINE_PLAN G7). With that engine already serving
+    # it is a model change on the running engine; null keeps the model it serves now.
     model: str | None = Field(default=None, max_length=64)
 
 
@@ -177,8 +177,9 @@ class EngineStateOut(BaseModel):
     # The model the Pooled engine serves (catalog id) and every model it can serve.
     flash_model: str | None = None
     flash_models: list[FlashModelOut] = []
-    # Every model the Gufo engine can serve. It serves its first installed entry (one today, so
-    # it has no selection setting yet; `local_catalog.gufo_model`).
+    # The model the Gufo engine serves (catalog id; its selection, else its first installed
+    # entry) and every model it can serve, each with its own saved pool and K/V type.
+    gufo_model: str | None = None
     gufo_models: list[FlashModelOut] = []
     # When the effective engine last became effective (ISO), wherever that was written — a
     # switch, or the update's deploy/local-engine.sh. Null before the first record.
@@ -455,15 +456,26 @@ async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
         memory=await _memory(request),
         guard=guard,
         switch=SwitchStatusOut.model_validate(last) if last is not None else None,
-        flash_model=_served_id(await store.llm_local_flash_model(ctx), list(deps.local_models)),
+        flash_model=_served_id(
+            engines.FLASH_NEXT,
+            await store.llm_local_engine_model(ctx, engines.FLASH_NEXT),
+            list(deps.local_models),
+        ),
+        gufo_model=_served_id(
+            engines.GUFO,
+            await store.llm_local_engine_model(ctx, engines.GUFO),
+            list(deps.local_models),
+        ),
         flash_models=await _engine_models(request, ctx, installed, engines.FLASH_NEXT),
         gufo_models=await _engine_models(request, ctx, installed, engines.GUFO),
     )
 
 
-def _served_id(selection: str, local_models: list[str]) -> str | None:
-    """The model the Pooled engine serves — the selection unless it was uninstalled."""
-    served = local_catalog.served_flash_model(selection, local_models)
+def _served_id(
+    engine: engines.Engine, selection: str | None, local_models: list[str]
+) -> str | None:
+    """The model a sole-model engine serves — the selection unless it was uninstalled."""
+    served = local_catalog.served_engine_model(engine, selection, local_models)
     return served.id if served is not None else None
 
 

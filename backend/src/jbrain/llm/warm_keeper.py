@@ -214,7 +214,7 @@ class WarmKeeper:
         run loop reads that as 'retry soon'."""
         served = await self._router.primary_local_served_model()
         if served is None:
-            return True  # cloud route or local hosting off — nothing to keep warm
+            return True  # local hosting off — nothing to keep warm
         try:
             held = set(await self._hold_loader() or ())
         except Exception:  # noqa: BLE001 — a settings read hiccup must not wedge the keeper

@@ -63,7 +63,6 @@ from jbrain.llm.providers import (
 )
 from jbrain.llm.residency import ResidencyCoordinator, ResidencyError
 from jbrain.llm.router import (
-    _FOLLOW_PRIMARY_MODEL,
     _PRIMARY_MODEL_TASK,
     CODE_TASKS,
     CODE_TIER,
@@ -225,8 +224,8 @@ class TaskInfo(BaseModel):
     label: str
     # The effective provider id; falls back to the raw spec when it is off-menu.
     provider: str
-    # Effort for a reasoning-capable provider (Grok or a local gpt-oss/GLM); null
-    # for non-reasoning providers.
+    # Effort for a reasoning-capable provider (a local gpt-oss/GLM/Qwen); null
+    # for non-reasoning models.
     reasoning_effort: str | None
     # The "provider:model" the task actually RUNS on with the active engine. Equal to the pick
     # unless the engine remaps it (FLASH_NEXT_ENGINE_PLAN §4c): every local pick runs on
@@ -283,8 +282,7 @@ class EngineEffortTaskOut(BaseModel):
     # override (an agent turn's picked level still wins).
     effective: str | None
     # Whether the task runs on this engine right now (it is active and the task's effective
-    # route is local; for code mode's roles, code mode is enabled). A cloud-routed task never
-    # reads these levels.
+    # route is local; for code mode's roles, code mode is enabled).
     applies: bool
 
 
@@ -682,8 +680,8 @@ class TaskOverrideIn(BaseModel):
     # Validated against the live provider choices in update_llm_settings (an
     # unknown id 422s there) — the set is dynamic once local hosting is on.
     provider: str
-    # Only reasoning-capable providers (Grok, local gpt-oss/GLM) carry an effort;
-    # Claude and non-reasoning local models legitimately omit it (the screen sends
+    # Only reasoning-capable models (local gpt-oss/GLM/Qwen) carry an effort;
+    # non-reasoning models legitimately omit it (the screen sends
     # just `{provider}`), and the handler drops it for them anyway. Required-here
     # would 422 every non-reasoning save before the handler runs.
     reasoning_effort: ReasoningEffort | None = None
@@ -718,35 +716,40 @@ def _effective(
     over the task default — the same precedence the router applies — plus the model it
     actually runs on with `engine` serving (the router's per-call remap)."""
     info = _picked(settings, task, overrides)
-    pick = _picked_spec(task, overrides)
-    runs = llm_router.spec_on_engine(pick, engine, TASK_DEFAULTS[task])
+    default = llm_router.box_default_spec(settings)
+    pick = _picked_spec(settings, task, overrides, default)
+    runs = llm_router.spec_on_engine(pick, engine, default)
     note = _remap_note(pick, runs, engine)
     return info.model_copy(
         update={"effective_spec": runs, "remapped": note is not None, "remap_note": note}
     )
 
 
-def _picked_spec(task: str, overrides: dict[str, dict[str, str]]) -> str:
+def _picked_spec(
+    settings: Settings, task: str, overrides: dict[str, dict[str, str]], default: str
+) -> str:
     entry = overrides.get(task) or {}
     spec = entry.get("spec")
-    if spec is None and task in _FOLLOW_PRIMARY_MODEL:
+    if spec is None and task != _PRIMARY_MODEL_TASK:
         agent_entry = overrides.get(_PRIMARY_MODEL_TASK) or {}
-        spec = agent_entry.get("spec") or TASK_DEFAULTS[_PRIMARY_MODEL_TASK]
-    return spec or TASK_DEFAULTS[task]
+        spec = llm_router.follow_spec(task, agent_entry.get("spec") or default, settings)
+    return spec or default
 
 
 def _picked(settings: Settings, task: str, overrides: dict[str, dict[str, str]]) -> TaskInfo:
     """The pick itself (provider id + effort), as stored."""
     entry = overrides.get(task) or {}
     spec = entry.get("spec")
-    if spec is None and task in _FOLLOW_PRIMARY_MODEL:
-        # A title with no override of its own FOLLOWS the primary chat model (agent.turn) at the
-        # router, so the screen shows THAT route, not the raw title default — otherwise it would
-        # claim the title runs somewhere it doesn't. An explicit title override (handled above)
-        # still wins. (Env pins aren't reflected here, the same simplification every task has.)
+    if spec is None and task != _PRIMARY_MODEL_TASK:
+        # A task with no override of its own FOLLOWS the primary chat model (agent.turn) at the
+        # router (`LlmRouter._follows_primary`), so the screen shows THAT route, not the raw default
+        # — otherwise it would claim the task runs somewhere it doesn't. An explicit override
+        # (handled above) still wins. (Env pins aren't reflected here, the same simplification every
+        # task has.)
         agent_entry = overrides.get(_PRIMARY_MODEL_TASK) or {}
-        spec = agent_entry.get("spec") or TASK_DEFAULTS[_PRIMARY_MODEL_TASK]
-    spec = spec or TASK_DEFAULTS[task]
+        agent_spec = agent_entry.get("spec") or llm_router.box_default_spec(settings)
+        spec = llm_router.follow_spec(task, agent_spec, settings)
+    spec = spec or llm_router.box_default_spec(settings)
     provider_id = id_for_spec(settings, spec)
     # Off-menu spec (e.g. an env pin to a model the UI doesn't list): surface the
     # provider half so the screen shows something truthful rather than crashing.
@@ -761,7 +764,7 @@ def _picked(settings: Settings, task: str, overrides: dict[str, dict[str, str]])
         )
     # Effective effort for the screen: a stored override wins; else the task's bucket
     # default (high/medium/low); else the global fallback for a task with no bucket
-    # (the vision tasks, when routed to a reasoning-capable cloud provider).
+    # (the vision tasks, when routed to a reasoning-capable model).
     effort = (
         (entry.get("reasoning_effort") or TASK_REASONING_BUCKET.get(task) or REASONING_DEFAULT)
         if supports_reasoning(settings, provider_id)
@@ -1238,9 +1241,19 @@ async def _regen_gateway_config(settings: Settings, store: SqlSettingsStore) -> 
     # read can re-stamp that with an older value inside this coroutine's awaits, and the file
     # would then name a different model from the one about to load.
     flash = await store.llm_local_flash_model(queue.SYSTEM_CTX)
+    gufo = await store.llm_local_gufo_model(queue.SYSTEM_CTX)
     path = Path(settings.local_models_dir or ".") / engines.CONFIG_FILE[engine]
     before_text = path.read_text() if path.exists() else None
-    _try_regenerate(settings, windows, slots, extra, floors, engine=engine, flash_model=flash)
+    _try_regenerate(
+        settings,
+        windows,
+        slots,
+        extra,
+        floors,
+        engine=engine,
+        flash_model=flash,
+        gufo_model=gufo,
+    )
     after_text = path.read_text() if path.exists() else None
 
     if before_text != after_text:
@@ -1326,6 +1339,7 @@ def _try_regenerate(
     *,
     engine: engines.Engine,
     flash_model: str | None = None,
+    gufo_model: str | None = None,
 ) -> None:
     """Re-stamp `engine`'s llama-swap config with the current per-model windows AND slot counts
     so the gateway (run with --watch-config) reloads at the configured `-c`/`-np`. Every model is a
@@ -1346,6 +1360,7 @@ def _try_regenerate(
             engine=engine,
             rejected=rejected,
             flash_model=flash_model,
+            gufo_model=gufo_model,
         )
         # Written, but a model's stored flags were dropped: say which and why on the settings
         # screen (and in the log), rather than letting it serve without them silently.
@@ -1431,6 +1446,7 @@ async def reconcile_gateway_config(
     image_min_tokens: Mapping[str, int] | None = None,
     engine: engines.Engine = engines.STANDARD,
     flash_model: str | None = None,
+    gufo_model: str | None = None,
 ) -> bool:
     """Re-stamp llama-swap.yaml with the operator's SAVED per-model overrides — context window,
     `-np` slots, extra launch flags and the image floor — and
@@ -1469,6 +1485,7 @@ async def reconcile_gateway_config(
             engine=engine,
             rejected=rejected,
             flash_model=flash_model,
+            gufo_model=gufo_model,
         )
     except Exception as exc:  # noqa: BLE001 — a missing weight/glob must never fail boot
         log.warning("llm_settings.gateway_reconcile_render_failed", error=str(exc))
@@ -1489,6 +1506,7 @@ async def reconcile_gateway_config(
         image_min_tokens=image_min_tokens,
         engine=engine,
         flash_model=flash_model,
+        gufo_model=gufo_model,
     )
     log.info("llm_settings.gateway_config_reconciled")
     # The served `-c` changed under a possibly-resident gateway (an app restart with the gateway
@@ -1525,6 +1543,7 @@ async def reconcile_gateway_windows_on_boot(
         manifest = [asdict(m) for m in local_catalog.selected(settings.local_models)]
         engine = await store.llm_local_engine_effective(ctx)
         flash = await store.llm_local_flash_model(ctx)
+        gufo = await store.llm_local_gufo_model(ctx)
     except Exception as exc:  # noqa: BLE001 — never fail boot on a reconcile-setup hiccup
         log.warning("llm_settings.gateway_reconcile_load_failed", error=str(exc))
         return False
@@ -1538,6 +1557,7 @@ async def reconcile_gateway_windows_on_boot(
         image_min_tokens=floors,
         engine=engine,
         flash_model=flash,
+        gufo_model=gufo,
     )
 
 
@@ -2390,8 +2410,8 @@ async def apply_overrides(
                 detail=f"{choice.provider} cannot serve vision task {task}",
             )
         entry: dict[str, str] = {"spec": picked.spec}
-        # reasoning_effort is meaningful only for a reasoning-capable provider (Grok
-        # or a local gpt-oss/GLM); drop it otherwise so the stored shape stays clean
+        # reasoning_effort is meaningful only for a reasoning-capable model (a local
+        # gpt-oss/GLM/Qwen); drop it otherwise so the stored shape stays clean
         # and the router never misapplies it to a model with no thinking channel.
         if picked.supports_reasoning:
             entry["reasoning_effort"] = choice.reasoning_effort or REASONING_DEFAULT
@@ -2554,7 +2574,7 @@ async def _admit_or_409(residency: ResidencyCoordinator | None, served_model: st
     A model that cannot fit even after evicting everything is refused and nothing is
     evicted.
 
-    A `None` coordinator (cloud-only box, or a test that wires none) admits — there is no
+    A `None` coordinator (local hosting off, or a test that wires none) admits — there is no
     budget to hold. That is the one permissive branch left, and it is explicit."""
     if residency is None:
         return

@@ -752,118 +752,80 @@
   border: 0;
   background: var(--bg);
 }
-/* The row over the composer: the Build | Plan toggle and the plan's progress chip share one
-   line, so a phone keeps its transcript; on a stopped session the chip stands alone. */
+/* A stopped session has no composer to hold the plan pill, so it stands on a row of its own. */
 .coder-modebar {
   flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 10px;
+  padding: 8px 10px;
   border-top: 1px solid var(--border);
   background: var(--bg);
 }
-.coder-modeseg {
+/* The Build | Plan tabs are a fieldset for their group label; shed its UA chrome so they read
+   as the home box's segment row. */
+.omnibox > .seg-row.coder-modetabs {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.coder-plansheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.coder-plansheet-text {
+  max-height: 50vh;
+  overflow-y: auto;
+  font-size: var(--fs-secondary);
+  color: var(--text);
+}
+/* Jerv's desktop opened from the chat (coder/JervDesktopSheet.tsx): over the whole app, the
+   same Desktop pane the Coder session's tab shows. */
+.jerv-desktop-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+.jerv-desktop-head {
   flex: none;
   display: flex;
-  gap: 2px;
-  margin: 0;
-  padding: 2px;
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
 }
-.coder-modeseg button {
-  min-height: 44px;
-  min-width: 58px;
+.jerv-desktop-title {
+  color: var(--text);
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.jerv-take-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  margin-top: 8px;
   padding: 0 12px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text-2);
+  border-radius: 999px;
+  border: 1px solid var(--steel);
+  background: var(--steel-tint);
+  color: var(--steel-text);
   font-size: var(--fs-secondary);
   font-weight: 500;
   cursor: pointer;
 }
-.coder-modeseg button.on {
-  background: var(--steel-tint);
-  border-color: var(--steel);
-  color: var(--steel-text);
-}
-/* Plan is the read-only agent, and read-only is amber (DESIGN.md mode coding). */
-.coder-modeseg button.on.plan {
-  background: var(--amber-tint);
-  border-color: var(--amber);
-  color: var(--warn-text);
-}
-.coder-modehint {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fs-micro);
-  line-height: 1.35;
-  color: var(--text-2);
-}
-.coder-buildplan {
-  flex: 1;
-  min-width: 0;
-}
-.coder-planline {
-  flex: 1;
-  min-width: 0;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 0 12px 0 10px;
-  font: inherit;
-  font-size: var(--fs-secondary);
-  color: var(--text);
-  text-align: left;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  cursor: pointer;
-}
-.coder-planring {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  transform: rotate(-90deg);
+.jerv-take-control svg {
+  width: 16px;
+  height: 16px;
   fill: none;
-  stroke-width: 2.2;
-  stroke-linecap: round;
+  stroke: currentColor;
+  stroke-width: 2;
   stroke-linejoin: round;
-}
-.coder-planring .trk {
-  stroke: var(--border);
-}
-.coder-planring .arc {
-  stroke: var(--green);
-}
-.coder-planring.all {
-  transform: none;
-}
-.coder-planring.all .arc {
-  fill: var(--green);
-}
-.coder-planring path {
-  stroke: var(--surface);
-  stroke-width: 1.8;
-}
-.coder-planline-now {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.coder-planline-now.all {
-  color: var(--text-2);
-}
-.coder-planline-n {
-  flex: none;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
 }

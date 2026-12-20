@@ -321,6 +321,16 @@ def test_checks_beside_a_render_are_capped(
     assert client.post("/lint", content=_project()).status_code == 409
 
 
+def test_spare_snapshots_leave_a_slot_for_checks(
+    client: TestClient, server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server, "_one_shots", server.MAX_ONE_SHOTS - 1)
+    assert client.post("/snapshots?at=1&spare=1", content=_project()).status_code == 409
+    assert client.post("/snapshots?at=1", content=_project()).status_code == 200
+    monkeypatch.setattr(server, "_one_shots", 0)
+    assert client.post("/snapshots?at=1&spare=1", content=_project()).status_code == 200
+
+
 def test_the_check_counter_comes_back_after_refusals_and_timeouts(
     client: TestClient, server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:

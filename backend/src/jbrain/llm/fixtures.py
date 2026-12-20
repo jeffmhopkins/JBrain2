@@ -16,8 +16,8 @@ How it earns its keep:
   this way records turn 1 (author the tool call), the loop runs the tool, the
   next `converse` is a new prompt → a new miss → author turn 2, and so on.
 
-The seam is the `LlmClient` protocol, so swapping this for the real xAI client
-later is a config change, not a code change.
+The seam is the `LlmClient` protocol, so swapping this for the real client is a
+config change, not a code change.
 """
 
 from __future__ import annotations

@@ -16,27 +16,35 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/client";
+import { TakeControlButton } from "../coder/JervDesktopSheet";
+import { FadeIn } from "../components/FadeIn";
 import { FileIcon, ImageIcon } from "../components/icons";
+import { FootFollower, lineFill, lineHeight, useFootFollow, useStickToFoot } from "../footFollow";
+import { useHeightGlide } from "../heightGlide";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
-import { useStreamFade } from "../streamFade";
+import { TOOL_FADE_MS, useStreamFade } from "../streamFade";
 import { ArtifactsPanel } from "./ArtifactsPanel";
 import { CoderAskContext, type CoderAskState } from "./CoderAskCard";
 import { CoderPlanCard } from "./CoderPlanCard";
 import { ComputationPopover } from "./ComputationPopover";
 import { DeepResearchProgress, DeepestRunCard } from "./DeepResearchProgress";
 import { EntityWrites } from "./EntityWrites";
+import { HelperLanes, isCrewFan } from "./HelperLanes";
 import { INLINE_KINDS, InlineProposal } from "./InlineProposal";
 import { MUSIC_TOOL_NAMES, MusicComposeStatus } from "./MusicComposeStatus";
 import { ProposalTree } from "./ProposalTree";
 import { QuestionBlock } from "./QuestionBlock";
+import { ReminderStrip } from "./ReminderStrip";
 import type { ReportReadAloud } from "./ReportPlayer";
 import { SessionsPanel } from "./SessionsPanel";
 import { SubagentFan } from "./SubagentFan";
+import { VIDEO_RENDER_TOOL_NAMES, VideoRenderStatus } from "./VideoRenderStatus";
 import { type Anchored, type AnswerRun, answerRuns } from "./answerRuns";
 import {
   type AskedQuestion,
@@ -231,11 +239,26 @@ interface Props {
   modelLoad?: ModelLoad | null | undefined;
 }
 
-// Our own snap is the baseline the next scroll is measured from, so a reader's move up
-// reads as one even when the browser coalesced the snap's own scroll event away.
-function snapToFoot(el: HTMLElement, lastTop: { current: number }): void {
-  el.scrollTop = el.scrollHeight;
-  lastTop.current = el.scrollTop;
+// Boxes inside the chat that scroll and follow their own streaming text: their text is theirs.
+const OWN_FOLLOW = ".fb-sa-sum, .fb-sa-trace, .fb-drp-report, .fb-thinking-trace";
+
+// The answer streaming at the chat's end, which the chat follows by the pixel (footFollow.ts).
+// The chat itself pins to its foot; the pixel follow lives in the answer's runway
+// (`--fb-live-fill`, styles.css), which is as tall as its newest line is written. The card then
+// grows by the pixel and the wrap's new line takes back what the runway gave, so its bottom sits
+// still at the chat's bottom. A fixed line of runway with the view easing through it sent the
+// card's bottom up and down a line at every wrap (owner 2026-12-19: "kept jumping up and down
+// one line at a time vs being fluidly at the bottom").
+function liveAnswer(el: HTMLElement): HTMLElement | null {
+  const live = [...el.querySelectorAll<HTMLElement>(".md[data-stream-live]")].filter(
+    (md) => !md.closest(OWN_FOLLOW),
+  );
+  const md = live[live.length - 1] ?? null;
+  const fill = md ? `${lineFill(md) * lineHeight(md)}px` : "0px";
+  // Written only on a change: an unchanged one still invalidates the chat's style every frame.
+  if (el.style.getPropertyValue("--fb-live-fill") !== fill)
+    el.style.setProperty("--fb-live-fill", fill);
+  return md;
 }
 
 /** The transcript itself — the scrolling column of turns plus the live status line
@@ -267,6 +290,28 @@ export function AgentTranscript({
   // sub-pixel rounding and the programmatic snap below (which lands ~0 here).
   const stickRef = useRef(true);
   const lastTopRef = useRef(0);
+  // Our own scroll is the baseline the next one is measured from, so a reader's move up reads
+  // as one even when the browser coalesced the follow's own scroll event away.
+  const follower = useRef<FootFollower | null>(null);
+  const followFoot = useCallback((el: HTMLElement, now = false) => {
+    if (follower.current?.box !== el) {
+      follower.current?.cancel();
+      follower.current = new FootFollower(
+        el,
+        // Not handed over as live text: the answer's runway already holds the unwritten part
+        // of its line, so the chat's target is its foot.
+        () => null,
+        (top) => {
+          lastTopRef.current = top;
+        },
+        () => stickRef.current,
+        () => liveAnswer(el) !== null,
+      );
+    }
+    if (now) follower.current.snap();
+    else follower.current.request();
+  }, []);
+  const followedSession = useRef<string | undefined>(undefined);
   function onChatScroll(): void {
     const el = chatRef.current;
     if (!el) return;
@@ -298,7 +343,14 @@ export function AgentTranscript({
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run per transcript change; the effect reads the DOM.
   useLayoutEffect(() => {
     const el = chatRef.current;
-    if (el && stickRef.current) snapToFoot(el, lastTopRef);
+    // Sized here too, not only by the follow: the commit paints with this delta's runway before
+    // the follow's next frame, and a reader scrolled up stops the follow but still reads the text.
+    if (el) liveAnswer(el);
+    if (!el || !stickRef.current) return;
+    // A chat just opened lands on its newest turn at once; a growing one is followed.
+    const opened = followedSession.current !== fb.active?.id;
+    followedSession.current = fb.active?.id;
+    followFoot(el, opened);
   }, [fb.messages]);
 
   // The status line below the chat (AgentStatusLine) appears, swaps, and hides on
@@ -323,45 +375,42 @@ export function AgentTranscript({
   // whole left the view behind while its reveal ran on (owner, 2026-12-13). Any change
   // inside the box re-snaps, once per frame, while the reader is at the foot.
   const chatMutations = useRef<MutationObserver | null>(null);
-  const attachChat = useCallback((el: HTMLElement | null) => {
-    chatRef.current = el;
-    chatResizeRo.current?.disconnect();
-    chatResizeRo.current = null;
-    chatMutations.current?.disconnect();
-    chatMutations.current = null;
-    // Each turn is observed too, not just the box: a Thought or Worked body opens by
-    // transitioning its height, an image swaps its placeholder for the picture, and a
-    // retried render re-lays its card. None of that is a DOM mutation past the first
-    // frame, so the view stopped short of the trace's foot (owner, 2026-12-15).
-    let ro: ResizeObserver | null = null;
-    if (el && typeof ResizeObserver !== "undefined") {
-      ro = new ResizeObserver(() => {
-        if (stickRef.current) snapToFoot(el, lastTopRef);
-      });
-      ro.observe(el);
-      for (const child of el.children) ro.observe(child);
-      chatResizeRo.current = ro;
-    }
-    if (el && typeof MutationObserver !== "undefined") {
-      let queued = false;
-      const mo = new MutationObserver((records) => {
-        for (const r of records) {
-          if (r.target !== el) continue;
-          for (const n of r.addedNodes) if (n instanceof Element) ro?.observe(n);
-          // An observer holds what it watches: a swapped-out turn would stay in memory.
-          for (const n of r.removedNodes) if (n instanceof Element) ro?.unobserve(n);
-        }
-        if (queued || !stickRef.current) return;
-        queued = true;
-        requestAnimationFrame(() => {
-          queued = false;
-          if (stickRef.current) snapToFoot(el, lastTopRef);
+  const attachChat = useCallback(
+    (el: HTMLElement | null) => {
+      chatRef.current = el;
+      chatResizeRo.current?.disconnect();
+      chatResizeRo.current = null;
+      chatMutations.current?.disconnect();
+      chatMutations.current = null;
+      // Each turn is observed too, not just the box: a Thought or Worked body opens by
+      // transitioning its height, an image swaps its placeholder for the picture, and a
+      // retried render re-lays its card. None of that is a DOM mutation past the first
+      // frame, so the view stopped short of the trace's foot (owner, 2026-12-15).
+      let ro: ResizeObserver | null = null;
+      if (el && typeof ResizeObserver !== "undefined") {
+        ro = new ResizeObserver(() => {
+          if (stickRef.current) followFoot(el);
         });
-      });
-      mo.observe(el, { childList: true, subtree: true, characterData: true });
-      chatMutations.current = mo;
-    }
-  }, []);
+        ro.observe(el);
+        for (const child of el.children) ro.observe(child);
+        chatResizeRo.current = ro;
+      }
+      if (el && typeof MutationObserver !== "undefined") {
+        const mo = new MutationObserver((records) => {
+          for (const r of records) {
+            if (r.target !== el) continue;
+            for (const n of r.addedNodes) if (n instanceof Element) ro?.observe(n);
+            // An observer holds what it watches: a swapped-out turn would stay in memory.
+            for (const n of r.removedNodes) if (n instanceof Element) ro?.unobserve(n);
+          }
+          if (stickRef.current) followFoot(el);
+        });
+        mo.observe(el, { childList: true, subtree: true, characterData: true });
+        chatMutations.current = mo;
+      }
+    },
+    [followFoot],
+  );
 
   // Keep a text selection penned inside the single bubble it started in. On mobile
   // Chrome the long-press text toolbar's "Select all" expands the selection to the
@@ -479,7 +528,9 @@ export function AgentTranscript({
                 onPlanChanged={fb.reloadSessions}
                 chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
                 onStop={fb.stop}
-                onOpenSession={fb.requestOpen}
+                // Every session a turn links to (a helper's lane, the roster card's rows) is
+                // a child of this chat, so it opens with this chat to return to.
+                onOpenSession={fb.openChild}
                 // The positional key doubles as the read-aloud turn key (append-only,
                 // so it stays put for the turn's lifetime).
                 audio={
@@ -508,6 +559,12 @@ export function AgentTranscript({
             </CoderAskContext.Provider>
           ))}
           {fb.messages.length === 0 && <p className="fb-empty">{emptyText}</p>}
+          {/* A working helper's chat takes no message; this is its one control. */}
+          {fb.helperRunning && (
+            <button type="button" className="fb-helper-stop" onClick={fb.stop}>
+              Stop this helper
+            </button>
+          )}
         </main>
       ) : (
         <div className="fb-empty">{noSessionText}</div>
@@ -546,6 +603,13 @@ export function FullBrainSurface({
   // a swipe away on the omnibox — right for Sessions, left for Artifacts.
   return (
     <div className="fb-shell">
+      {fb.active ? (
+        <ReminderStrip
+          key={fb.active.id}
+          sessionId={fb.active.id}
+          refreshKey={`${fb.messages.length}:${fb.busy ? 1 : 0}`}
+        />
+      ) : null}
       <AgentTranscript
         fb={fb}
         onOpenNote={onOpenNote}
@@ -1275,7 +1339,18 @@ function Bubble({
     .filter((t) => t.fan && (liveFanActive || t.name.startsWith("coder.")))
     .map(
       (t) =>
-        t.fan && (
+        t.fan &&
+        // Helpers running beside jerv (their spawn already returned) show as lanes, so
+        // jerv's own stream stays the thing to read (JERV_HELPERS_PLAN H2).
+        (isCrewFan(t) ? (
+          <HelperLanes
+            key={t.id}
+            fan={t.fan}
+            running={message.streaming}
+            onStop={onStop}
+            onOpen={onOpenSession}
+          />
+        ) : (
           <SubagentFan
             key={t.id}
             fan={t.fan}
@@ -1285,7 +1360,7 @@ function Bubble({
             // jerv sessions: there is nothing here to open.
             onOpen={t.name.startsWith("coder.") ? undefined : onOpenSession}
           />
-        ),
+        )),
     );
   // A deep_research turn owns BOTH the phase checklist and the fan it spawns: nest the fan
   // inside the active stage's slot (DeepResearchProgress) instead of dropping it below the
@@ -1334,7 +1409,6 @@ function Bubble({
   ];
   const runs = answerRuns(shownText, anchored, spot);
   const calcMarkers = (shownText.match(/\[=\d+\]/g) ?? []).length;
-  const lastText = runs.findLastIndex((r) => r.kind === "text");
   const renderRun = (r: AnswerRun<AnswerItem>, i: number) => {
     if (r.kind === "text") {
       return (
@@ -1359,7 +1433,10 @@ function Bubble({
                 bubble?.querySelector(`[data-calc="${n}"]`) ?? (el.isConnected ? el : null),
             });
           }}
-          streaming={message.streaming && i === lastText}
+          // Only while nothing has landed after it: text written later starts a run of its own
+          // past the card, so prose above a card is done, and a live runway there was a blank
+          // line over the card.
+          streaming={message.streaming && i === runs.length - 1}
           calcMarkers={calcMarkers}
           marks={markNodes(r.base, r.text.length)}
         />
@@ -1376,6 +1453,8 @@ function Bubble({
         />
       ) : MUSIC_TOOL_NAMES.has(it.tool.name) ? (
         <MusicComposeStatus key={it.key} tool={it.tool} />
+      ) : VIDEO_RENDER_TOOL_NAMES.has(it.tool.name) ? (
+        <VideoRenderStatus key={it.key} tool={it.tool} />
       ) : (
         <LiveToolStatus key={it.key} tool={it.tool} />
       );
@@ -1445,8 +1524,8 @@ function Bubble({
   // end of the thinking trace: a long argument is minutes of decoding that otherwise showed as
   // nothing at all, and it is the model's working, not its reply.
   const draft = message.streaming ? message.draftCall : undefined;
-  // A live turn with nothing above its foot yet (only reasoning or tool steps so far) holds a
-  // greyed "Thinking…" where the answer will land, so the bubble never reads as a bare empty
+  // A live turn with nothing above its foot yet (only reasoning or tool steps so far) holds
+  // ghost lines where the answer will land, so the bubble never reads as a bare empty
   // frame — once a thinking phase ends the foot says "Thought for …" and, without this line,
   // the bubble showed only a rule over that chip until the first token.
   const answerPending =
@@ -1606,8 +1685,12 @@ function Bubble({
     else if (open && !open.media) open.nodes.push(node);
     else groups.push({ media: false, nodes: [node] });
   });
+  // A turn that used Jerv's browser carries the way onto it, so signing in to the page it
+  // opened is one tap from the answer (owner, 2026-12-19).
+  const usedDesktop = !shared && message.tools.some((t) => t.name === "desktop");
   const foot = (
     <>
+      {usedDesktop && <TakeControlButton />}
       {stagedAffordance}
       {interruptedSpawn && <InterruptedSubagentsNote />}
       {generalKnowledge && <GeneralKnowledgeNote />}
@@ -1621,6 +1704,7 @@ function Bubble({
   // lands the foot moves to the bubble after it, and remounts there, as it always did.)
   const last = groups.at(-1);
   const hasFoot =
+    usedDesktop ||
     stagedAffordance !== null ||
     interruptedSpawn ||
     generalKnowledge ||
@@ -1631,9 +1715,15 @@ function Bubble({
       media: false,
       nodes: answerPending
         ? [
-            <p className="fb-answer-pending" key="pending">
-              Thinking…
-            </p>,
+            // Ghost lines where the answer will land, a slow sweep crossing them (owner's
+            // pick C of `docs/mocks/thinking-placeholder/`): a static word read as stalled.
+            // The word stays in the node, clipped from view, so a screen reader reading it finds it.
+            <output className="fb-ghost" key="pending">
+              <span className="fb-ghost-bar" aria-hidden="true" />
+              <span className="fb-ghost-bar" aria-hidden="true" />
+              <span className="fb-ghost-bar" aria-hidden="true" />
+              <span className="fb-ghost-label">Thinking…</span>
+            </output>,
           ]
         : wrotePlan
           ? [
@@ -1697,12 +1787,13 @@ function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
   const tail = useRef<HTMLSpanElement>(null);
   // The kept tail's front is trimmed as it grows, so the fade counts the argument's characters,
   // as shown: escapes undone are fewer characters than the raw count.
-  useStreamFade(tail, true, preview, { total: draft.typed - draft.tail.length + preview.length });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-pin on every new chunk (the effect reads the DOM, not `preview`).
-  useLayoutEffect(() => {
-    const el = tail.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [preview]);
+  useStreamFade(tail, true, preview, {
+    total: draft.typed - draft.tail.length + preview.length,
+    fadeMs: TOOL_FADE_MS,
+  });
+  // Eased to its newest line on every slice rather than snapped (footFollow.ts).
+  const noText = useRef<HTMLElement | null>(null);
+  useFootFollow(tail, noText, true, preview);
   return (
     <>
       <span className="fb-think-tool live">
@@ -1865,6 +1956,19 @@ function ActivityLine({
   useStreamFade(flowRef, streaming, reasoning);
   const stepsRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
+  // Thought, Worked and closed swap in one panel; it glides between their heights so the
+  // chat above moves by the pixel, not by the whole difference (heightGlide.ts).
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  useHeightGlide(bodyRef, open);
+  // The view last shown stays laid out under a closed panel (clipped to nothing there), so
+  // closing glides shut over what was showing rather than an emptied box; inert while closed,
+  // so focus, a screen reader and find-in-page skip it as they did a hidden view.
+  const lastView = useRef<FootSection>(open);
+  if (open !== "none") lastView.current = open;
+  // React 18 has no `inert` prop: passed through as a plain attribute.
+  const closedView = open === "none" ? { inert: "" } : {};
+  const viewClass = (v: FootSection) =>
+    `fb-act-view${open === v ? " show" : open === "none" && lastView.current === v ? " was" : ""}`;
 
   const signal = (s: FootSignal) => {
     const target = nextAutoSection(autoRef.current, s);
@@ -1945,25 +2049,37 @@ function ActivityLine({
     if (added && streaming && !thinking && answerLength > 0) signal("tool");
   }, [tools.length]);
 
-  // Follow the newest line while it streams, so a long trace stays readable without
-  // the owner chasing the scrollbar (only while live and open). `reasoning` and the
-  // tool count are the intentional triggers — a new reasoning slice OR an interleaved
-  // tool re-runs the scroll-to-bottom, even though the body reads the ref's height.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reasoning, tool count and draft growth drive the re-scroll
-  useEffect(() => {
-    if ((thinking || drafting) && open === "think" && traceRef.current) {
-      traceRef.current.scrollTop = traceRef.current.scrollHeight;
-    }
-  }, [reasoning, tools.length, draft?.chars, thinking, drafting, open]);
+  // Follow the newest line while it streams, so a long trace stays readable without the owner
+  // chasing the scrollbar (only while live and open), by the pixel of the reasoning as it is
+  // written (footFollow.ts); a draft being written is eased to instead, its own window below.
+  // The reasoning, tool count and draft growth are the triggers.
+  const drafted = useRef(drafting);
+  drafted.current = drafting;
+  const traceLive = useMemo(
+    () => ({
+      get current() {
+        return drafted.current ? null : flowRef.current;
+      },
+    }),
+    [],
+  );
+  const followTrace = (thinking || drafting) && open === "think";
+  useFootFollow(
+    traceRef,
+    traceLive,
+    followTrace,
+    `${reasoning.length}:${tools.length}:${draft?.chars}`,
+  );
 
   // The Worked list is capped and scrolls like the trace, so a long run of calls never
-  // pushes the answer off screen; while live it follows the newest step.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new tool call drives the re-scroll
-  useEffect(() => {
-    if (streaming && open === "work" && stepsRef.current) {
-      stepsRef.current.scrollTop = stepsRef.current.scrollHeight;
-    }
-  }, [tools.length, streaming, open]);
+  // pushes the answer off screen; while live it eases to the newest step, whose words fade in
+  // (footFollow.ts, streamFade.ts).
+  const followSteps = streaming && open === "work";
+  const stepsKey = tools
+    .map((t) => `${t.name}${t.result?.length ?? 0}${t.progress?.label ?? ""}`)
+    .join("|");
+  const noText = useRef<HTMLElement | null>(null);
+  useFootFollow(stepsRef, noText, followSteps, stepsKey);
 
   const hasReasoning = reasoning !== "" || draft !== undefined;
   const steps = tools.map(toolStep);
@@ -1972,6 +2088,26 @@ function ActivityLine({
   const failCount = steps.filter(stepFailed).length;
   const writeSummary = turnWriteSummary(steps);
   const ledger = ledgerRows(steps);
+  // Each row that lands while the list is followed fades in whole (FadeIn); rows already there
+  // when it opened don't. Per row rather than the list's end: a row rewritten in place (a
+  // group's count, a parallel call's result) sits mid-list, where an end-of-list fade lands on
+  // the wrong words. Decided once per row key, by whether its first step was ever on screen:
+  // calls folding into a group remount it under a new key, but its words are already shown.
+  const stepItems = groupSteps(steps);
+  const shownSteps = useRef(new Set<string>());
+  const rowFade = useRef(new Map<string, boolean>());
+  if (!followSteps) for (const k of rowFade.current.keys()) rowFade.current.set(k, false);
+  const rowFresh = (key: string, firstId: string) => {
+    let fresh = rowFade.current.get(key);
+    if (fresh === undefined) {
+      fresh = followSteps && !shownSteps.current.has(firstId);
+      rowFade.current.set(key, fresh);
+    }
+    return fresh;
+  };
+  useEffect(() => {
+    for (const st of steps) shownSteps.current.add(st.id);
+  });
   // Settled: the whole turn's time. Live: the reasoning time so far (the status line carries
   // the running turn total meanwhile).
   const shownMs = thinking ? null : !streaming && turnMs !== undefined ? turnMs : ms;
@@ -2065,11 +2201,17 @@ function ActivityLine({
         {copyText && <CopyButton text={copyText} compact={audio !== undefined} />}
       </div>
       {(hasReasoning || tools.length > 0) && (
-        <div className={`fb-act-body${open !== "none" ? " open" : ""}`}>
+        <div className={`fb-act-body${open !== "none" ? " open" : ""}`} ref={bodyRef}>
           <div className="fb-act-inner">
             {hasReasoning && (
-              <div className={`fb-act-view${open === "think" ? " show" : ""}`}>
-                <div className="fb-thinking-trace" ref={traceRef}>
+              <div className={viewClass("think")} {...closedView}>
+                <div
+                  className="fb-thinking-trace"
+                  ref={traceRef}
+                  // Kept through a tool draft too: dropping it as the draft began shrank the
+                  // trace a line under the follow.
+                  data-stream-runway={followTrace ? "" : undefined}
+                >
                   {/* Its own fade, apart from the draft's: the draft's text is trimmed. */}
                   <div className="fb-trace-flow" ref={flowRef}>
                     {thinkingTrace(reasoning, tools).map((it, i) =>
@@ -2087,31 +2229,33 @@ function ActivityLine({
               </div>
             )}
             {tools.length > 0 && (
-              <div className={`fb-act-view${open === "work" ? " show" : ""}`}>
+              <div className={viewClass("work")} {...closedView}>
                 <div className="fb-steps" ref={stepsRef}>
-                  {groupSteps(steps).map((item) =>
+                  {stepItems.map((item) =>
                     item.kind === "step" ? (
-                      <StepRow
-                        key={item.step.id}
-                        step={item.step}
-                        onOpenNote={onOpenNote}
-                        onOpenEntity={onOpenEntity}
-                        focusNonce={focus?.ids.includes(item.step.id) ? focus.nonce : undefined}
-                        scrollOnFocus={focus?.ids[0] === item.step.id}
-                      />
+                      <FadeIn key={item.step.id} fresh={rowFresh(item.step.id, item.step.id)}>
+                        <StepRow
+                          step={item.step}
+                          onOpenNote={onOpenNote}
+                          onOpenEntity={onOpenEntity}
+                          focusNonce={focus?.ids.includes(item.step.id) ? focus.nonce : undefined}
+                          scrollOnFocus={focus?.ids[0] === item.step.id}
+                        />
+                      </FadeIn>
                     ) : (
-                      <StepGroup
-                        key={item.id}
-                        name={item.name}
-                        label={item.label}
-                        arg={item.arg}
-                        result={item.result}
-                        steps={item.steps}
-                        live={streaming}
-                        onOpenNote={onOpenNote}
-                        onOpenEntity={onOpenEntity}
-                        focus={focus}
-                      />
+                      <FadeIn key={item.id} fresh={rowFresh(item.id, item.steps[0]?.id ?? item.id)}>
+                        <StepGroup
+                          name={item.name}
+                          label={item.label}
+                          arg={item.arg}
+                          result={item.result}
+                          steps={item.steps}
+                          live={streaming}
+                          onOpenNote={onOpenNote}
+                          onOpenEntity={onOpenEntity}
+                          focus={focus}
+                        />
+                      </FadeIn>
                     ),
                   )}
                 </div>
@@ -3067,43 +3211,52 @@ export function CoderTerminal({ steps }: { steps: readonly ToolStep[] }): ReactN
   // A terminal shows its newest output (owner, 2026-12-15): the block opens at the bottom
   // and follows what a running command prints, until the reader scrolls up to read back.
   const boxRef = useRef<HTMLDivElement | null>(null);
-  const stick = useRef(true);
+  const { stick, onScroll } = useStickToFoot(16);
+  // While a command runs, what it prints fades in and is followed by the pixel like any other
+  // streamed text (streamFade.ts, footFollow.ts); a finished block just opens at its bottom.
+  // Both read the runs alone, not the "show all" under them.
+  const runsRef = useRef<HTMLDivElement | null>(null);
+  const running = steps.some((s) => s.ok === undefined);
+  const printed = steps.reduce((n, s) => n + (s.summary?.length ?? 0) + 1, 0);
+  useStreamFade(runsRef, running, printed, { fadeExisting: false, fadeMs: TOOL_FADE_MS });
+  useFootFollow(boxRef, runsRef, running, printed, stick);
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-pin per output change; the effect reads the DOM.
   useLayoutEffect(() => {
     const el = boxRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (el && stick.current && !running) el.scrollTop = el.scrollHeight;
   }, [steps, full]);
   return (
     <div
       ref={boxRef}
       className={`fb-term${full ? " full" : ""}`}
+      data-stream-runway={running ? "" : undefined}
       role="log"
       aria-label="Commands"
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 16;
-      }}
+      onScroll={onScroll}
     >
-      {steps.map((s) => {
-        const command = typeof s.args?.title === "string" ? s.args.title : s.inline;
-        const out = s.summary?.replace(/<\/?mark>/g, "").replace(/\s+$/, "");
-        const state = s.ok === false || stepFailed(s) ? " bad" : s.ok === undefined ? " live" : "";
-        return (
-          <div key={s.id} className={`fb-term-run${state}`}>
-            <div className="fb-term-cmd">
-              <span className="fb-term-ps" aria-hidden="true">
-                $
-              </span>
-              {command || s.label}
+      <div className="fb-term-runs" ref={runsRef} style={{ display: "contents" }}>
+        {steps.map((s) => {
+          const command = typeof s.args?.title === "string" ? s.args.title : s.inline;
+          const out = s.summary?.replace(/<\/?mark>/g, "").replace(/\s+$/, "");
+          const state =
+            s.ok === false || stepFailed(s) ? " bad" : s.ok === undefined ? " live" : "";
+          return (
+            <div key={s.id} className={`fb-term-run${state}`}>
+              <div className="fb-term-cmd">
+                <span className="fb-term-ps" aria-hidden="true">
+                  $
+                </span>
+                {command || s.label}
+              </div>
+              {out ? (
+                <pre className="fb-term-out">{out}</pre>
+              ) : s.ok === undefined ? (
+                <span className="fb-term-cursor" aria-label="running" />
+              ) : null}
             </div>
-            {out ? (
-              <pre className="fb-term-out">{out}</pre>
-            ) : s.ok === undefined ? (
-              <span className="fb-term-cursor" aria-label="running" />
-            ) : null}
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
       {!full && lines > TERM_LINES && (
         <button type="button" className="fb-term-more" onClick={() => setFull(true)}>
           show all

@@ -36,15 +36,11 @@ def _router(spec: str) -> LlmRouter:
     # Bake the triage route straight into the task table so effective_spec resolves it
     # without a live DB override loader (the unit-test equivalent of an operator's
     # per-task routing choice).
-    return LlmRouter(clients={}, tasks=resolve_tasks({"triage.classify": spec}))
-
-
-async def test_cloud_route_is_always_met() -> None:
-    # A cloud model loads nothing on the box, so there is nothing to gate — met even
-    # with an empty gateway.
-    check = model_already_loaded(_router("xai:grok-4.3"), FakeGateway(), task="triage.classify")
-    result = await check()
-    assert result.met
+    return LlmRouter(
+        clients={},
+        tasks=resolve_tasks({"triage.classify": spec}),
+        pinned=frozenset({"triage.classify"}),
+    )
 
 
 async def test_local_route_met_only_when_the_model_is_resident() -> None:

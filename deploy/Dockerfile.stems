@@ -1,0 +1,41 @@
+# The `stems` sidecar: splits a song into vocals, drums, bass and other with Demucs
+# `htdemucs` on the CPU, for the song page's Stems tab and edit_music's `remove`
+# (docs/plans/YUE2_MUSIC_PLAN.md §6b, Y5). Internal-only; the api is the sole caller. The
+# model lazy-loads on the first split and idle-unloads (server.py).
+FROM python:3.12-slim
+
+# CPU PyTorch from its own index: the CUDA wheels are gigabytes this box would never use, and
+# the GPU is the render models' (the plan's §4 on a second ROCm process). Every package, the
+# transitive ones too, is pinned in requirements.txt; `pip check` fails the build on a conflict.
+COPY deploy/stems/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu \
+      -r /tmp/requirements.txt \
+ && pip check
+
+# htdemucs's weights (MIT code; the weights are the research release, used here privately),
+# baked in at build so Ops → Update brings the service up with nothing to download later.
+# Pinned by checksum: Demucs names the file by its sha256 prefix, and a moved file fails the
+# build instead of shipping another net. The bag's yaml beside it makes the folder a local repo.
+ADD --checksum=sha256:8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4 \
+    https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th \
+    /app/models/955717e8-8726e21a.th
+# A URL ADD lands 0600 and root's, and the server runs as nobody below: every split died on
+# "Permission denied" opening the weights until they were made world-readable here.
+RUN python -c "import demucs, shutil, pathlib; shutil.copy(pathlib.Path(demucs.__file__).parent / 'remote' / 'htdemucs.yaml', '/app/models/htdemucs.yaml')" \
+ && chmod 0755 /app/models \
+ && chmod 0444 /app/models/*
+
+WORKDIR /app
+COPY deploy/stems/server.py ./server.py
+
+# torch writes small caches under $HOME; the root filesystem is read-only in compose. No
+# root at run time: the process needs nothing but its port and /tmp.
+ENV HOME=/tmp STEMS_MODEL_DIR=/app/models
+USER 65534:65534
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).status == 200 else 1)"]
+
+CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -1,6 +1,6 @@
 # GUI gate: fade-in for fast streaming text
 
-> **Status:** Plan · **Last verified:** 2026-12-18 — **Decided 2026-12-18: A, word fade** (`a-word-fade.html`) is the binding spec, built as `frontend/src/streamFade.ts` (DESIGN.md "Motion"); B and C are kept as the rivals. Three mocks for one fade-in effect that every streaming surface on the box shares, replacing today's three typewriter reveals (owner 2026-12-18: "a fade in effect that can handle the speed and still be realtime … the existing ones on box are no good and should be scrapped … refactored to a single show effect for all streaming text").
+> **Status:** Plan · **Last verified:** 2026-12-18 — **Decided 2026-12-18: A, word fade** (`a-word-fade.html`) is the binding spec, built as `frontend/src/streamFade.ts` (DESIGN.md "Motion"), its fade since lengthened to 400 ms (`../stream-scroll/`, 2026-12-19); B and C are kept as the rivals. Three mocks for one fade-in effect that every streaming surface on the box shares, replacing today's three typewriter reveals (owner 2026-12-18: "a fade in effect that can handle the speed and still be realtime … the existing ones on box are no good and should be scrapped … refactored to a single show effect for all streaming text").
 
 Each mock streams a fake Gufo turn (thinking trace, then answer) into a dark and a light phone,
 plus the Vitals one-line ticker and a running call's four-line page, all driven by one shared

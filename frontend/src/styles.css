@@ -1112,6 +1112,194 @@ button.chip-ask {
   color: var(--mode);
 }
 
+/* ===== Hold-to-dictate (docs/mocks/hold-to-dictate/) =====
+   Send and Stop take a hold as well as a tap, so neither may select text or raise the
+   long-press menu; the ring fills while held and closes when listening latches on. */
+.send-btn,
+.stop-btn {
+  position: relative;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.send-btn[aria-disabled="true"] {
+  opacity: 0.4;
+}
+
+.send-btn.holding::after,
+.stop-btn.holding::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--steel);
+  animation: dictate-hold 500ms linear forwards;
+}
+
+@keyframes dictate-hold {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.mic-btn {
+  position: relative;
+  isolation: isolate;
+  color: var(--bg);
+}
+
+.mic-btn::before {
+  content: "";
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--steel);
+  box-shadow: 0 0 0 4px var(--steel-tint);
+  z-index: -1;
+}
+
+.mic-btn.paused::before {
+  background: var(--amber);
+  box-shadow: 0 0 0 4px var(--amber-tint);
+}
+
+.omnibox.dictating {
+  border-color: var(--steel);
+  box-shadow: 0 0 0 3px var(--steel-tint);
+}
+
+.omnibox.dictating-paused {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 3px var(--amber-tint);
+}
+
+.dictate-strip {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  padding: calc(8px * var(--font-scale)) 2px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+
+.dictate-strip q {
+  color: var(--steel-text);
+}
+
+.dictate-sp {
+  flex: 1;
+  min-width: 0;
+}
+
+.dictate-hint {
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+
+.dictate-hint q {
+  color: var(--steel-text);
+}
+
+.dictate-paused .dictate-sp {
+  color: var(--warn-text);
+}
+
+.dictate-error .dictate-sp,
+.dictate-hint.dictate-error-t {
+  color: var(--danger-text);
+}
+
+.dictate-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+  flex: none;
+}
+
+.dictate-level {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+  flex: none;
+}
+
+.dictate-level i {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--steel);
+  transition: height 80ms linear;
+}
+
+.dictate-link {
+  background: none;
+  border: none;
+  padding: 4px 6px;
+  min-height: 32px;
+  color: var(--steel-text);
+  font: inherit;
+  font-weight: 500;
+}
+
+/* The trailing quiet of a spoken send or clear, draining: speak or tap Cancel before it
+   empties and nothing happens. */
+.dictate-countdown {
+  display: block;
+  height: 3px;
+  margin: 0 2px;
+  border-radius: 2px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.dictate-countdown i {
+  display: block;
+  height: 100%;
+  background: var(--steel);
+  animation: dictate-drain linear forwards;
+}
+
+@keyframes dictate-drain {
+  from {
+    width: 100%;
+  }
+  to {
+    width: 0;
+  }
+}
+
+.dictate-pill {
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--font-scale));
+  margin-top: calc(8px * var(--font-scale));
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--steel);
+  border-radius: var(--r-input);
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  font-size: var(--fs-secondary);
+}
+
+/* A queued turn's words, dimmed: they are already on their way. */
+.composer-input.composer-queued {
+  color: var(--text-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dictate-level i {
+    transition: none;
+  }
+}
+
 /* The live context-usage meter in the composer foot: a thin two-tone fill bar + a
    terse "used/window · %%". The solid segment is the carried-forward floor; the
    dimmer segment over it is the turn's transient tool I/O. It spans the foot's
@@ -10586,6 +10774,163 @@ button.small {
   flex: 1;
   min-height: 0;
 }
+/* A chat's pending reminders, pinned under its title (owner's pick C of
+   docs/mocks/reminder-strip/): the soonest one's countdown and how far along it is, a tap away
+   from every one with +5 min and cancel. Amber is the reminder's own colour across the chat. */
+.fb-shell .rem-strip {
+  flex: none;
+  margin: calc(6px * var(--font-scale)) calc(12px * var(--font-scale)) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.fb-shell .rem-head {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  width: 100%;
+  min-height: 44px;
+  padding: calc(8px * var(--font-scale)) calc(12px * var(--font-scale));
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-note);
+  text-align: left;
+  cursor: pointer;
+}
+.fb-shell .rem-bell {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-2);
+}
+.fb-shell .rem-head .rem-bell,
+.fb-shell .rem-bell.ringing {
+  color: var(--warn-text);
+}
+.fb-shell .rem-bell.ringing {
+  animation: rem-ring 1.6s ease-in-out infinite;
+}
+@keyframes rem-ring {
+  0%,
+  60%,
+  100% {
+    transform: rotate(0);
+  }
+  10%,
+  30%,
+  50% {
+    transform: rotate(-12deg);
+  }
+  20%,
+  40% {
+    transform: rotate(12deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-shell .rem-bell.ringing {
+    animation: none;
+  }
+}
+.fb-shell .rem-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.fb-shell .rem-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fb-shell .rem-at,
+.fb-shell .rem-sub,
+.fb-shell .rem-more {
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+.fb-shell .rem-bar {
+  display: block;
+  height: calc(3px * var(--font-scale));
+  margin-top: calc(5px * var(--font-scale));
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.fb-shell .rem-bar i {
+  display: block;
+  height: 100%;
+  background: var(--warn);
+  transition: width 1s linear;
+}
+.fb-shell .rem-count {
+  flex: none;
+  color: var(--warn-text);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.fb-shell .rem-chev {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-3);
+  transform: rotate(90deg);
+  transition: transform 0.15s ease;
+}
+.fb-shell .rem-strip.open .rem-chev {
+  transform: rotate(-90deg);
+}
+.fb-shell .rem-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.fb-shell .rem-row {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  padding: calc(2px * var(--font-scale)) calc(4px * var(--font-scale)) calc(2px * var(--font-scale))
+    calc(12px * var(--font-scale));
+  border-bottom: 1px solid var(--border);
+  font-size: var(--fs-note);
+}
+.fb-shell .rem-row .rem-msg {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fb-shell .rem-snooze,
+.fb-shell .rem-cancel {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+.fb-shell .rem-snooze {
+  color: var(--text);
+}
+.fb-shell .rem-snooze:disabled,
+.fb-shell .rem-cancel:disabled {
+  opacity: 0.5;
+}
+.fb-shell .rem-foot {
+  padding: calc(8px * var(--font-scale)) calc(12px * var(--font-scale));
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  text-align: center;
+}
 .fb-shell .fb-empty,
 .fb-shell .panel-empty {
   margin: auto;
@@ -10658,6 +11003,15 @@ button.small {
   gap: calc(10px * var(--font-scale));
   min-height: 0;
 }
+/* The live answer's runway grows as its newest line fills (FullBrainSurface.tsx `liveAnswer`),
+   so the turn's card grows by the pixel and its foot stays pinned at the chat's bottom: the
+   wrap's new line takes back what the runway gave. A whole line of runway, under the answer or
+   at the chat's end, sent the card's bottom up and down a line at every wrap (owner 2026-12-19). */
+.fb-shell
+  .fb-chat
+  .md[data-stream-live]:not(:is(.fb-sa-sum, .fb-sa-trace, .fb-drp-report) *)::after {
+  height: var(--fb-live-fill, 0);
+}
 /* Pins a short thread to the bottom, the way `.stream-inner` pins a short stream —
    `margin-top: auto` on the first child rather than `justify-content: flex-end` on the
    scroller, which breaks scrolling back up. Without it the notes list hung its content
@@ -10666,6 +11020,12 @@ button.small {
    picking a note should feel like picking another conversation. */
 .fb-shell .fb-chat > *:first-child {
   margin-top: auto;
+}
+/* Nothing in the scroller may shrink to fit it: the column scrolls instead. A flex item
+   with `overflow: hidden` (the question block, for one) has a min-height of 0, so a long
+   thread squeezed it to its 2px border and the owner saw a line where his question was. */
+.fb-shell .fb-chat > * {
+  flex-shrink: 0;
 }
 .fb-shell .bubble {
   max-width: 80%;
@@ -11663,11 +12023,90 @@ button.small {
   /* leads a still-thinking bubble (no answer yet): flush to the top, no rule */
   margin-top: 0;
 }
-/* stands where the answer will land while a turn has only reasoning or steps so far */
+/* leads a bubble of its own, most often the one after a turn's closing picture while the
+   next step runs: with no answer above it, the rule only drew a blank band over the chips.
+   The bubble's own border is the break, so it sits flush like the still-thinking line. */
+.fb-shell .bubble.ai > .fb-act-foot:first-child {
+  margin-top: 0;
+}
+.fb-shell .bubble.ai > .fb-act-foot:first-child:not(.has-ledger) .fb-activity {
+  border-top: none;
+  padding-top: calc(2px * var(--font-scale));
+}
+/* a settled turn whose only output was a plan says so in this quiet line */
 .fb-shell .fb-answer-pending {
   margin: 0;
   color: var(--text-3);
   font-style: italic;
+}
+/* Stands where the answer will land while a turn has only reasoning or steps so far: three
+   soft bars, a slow sweep crossing them one after another (docs/mocks/thinking-placeholder/,
+   pick C). Sized in em so the bars track the chat font scale. */
+.fb-shell .fb-ghost {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42em;
+  padding: 0.2em 0;
+  position: relative;
+  /* Its own width: the bubble shrinks to fit, and the bars' % widths would otherwise
+     measure the foot's short "Thinking" chip. */
+  width: 18em;
+  max-width: 100%;
+}
+.fb-shell .fb-ghost-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.fb-shell .fb-ghost-bar {
+  display: block;
+  height: 0.62em;
+  border-radius: 999px;
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text-3) 28%, transparent);
+}
+.fb-shell .fb-ghost-bar:nth-child(1) {
+  width: 92%;
+}
+.fb-shell .fb-ghost-bar:nth-child(2) {
+  width: 76%;
+}
+.fb-shell .fb-ghost-bar:nth-child(3) {
+  width: 48%;
+}
+.fb-shell .fb-ghost-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--text-2) 30%, transparent),
+    transparent
+  );
+  animation: fb-ghost-sweep 1.6s ease-in-out infinite;
+}
+.fb-shell .fb-ghost-bar:nth-child(2)::after {
+  animation-delay: 0.12s;
+}
+.fb-shell .fb-ghost-bar:nth-child(3)::after {
+  animation-delay: 0.24s;
+}
+@keyframes fb-ghost-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-shell .fb-ghost-bar::after {
+    animation: none;
+    display: none;
+  }
 }
 .fb-shell .fb-activity {
   display: flex;
@@ -11955,10 +12394,10 @@ button.small {
     box-shadow: 0 0 0 0 rgba(164, 147, 201, 0);
   }
 }
+/* Opening, closing and swapping views glide in script (heightGlide.ts), one motion for all. */
 .fb-shell .fb-act-body {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 0.18s ease-out;
 }
 .fb-shell .fb-act-body.open {
   grid-template-rows: 1fr;
@@ -11973,6 +12412,15 @@ button.small {
 }
 .fb-shell .fb-act-view.show {
   display: block;
+  animation: fb-view-in 0.32s ease-out;
+}
+.fb-shell .fb-act-view.was {
+  display: block;
+}
+@keyframes fb-view-in {
+  from {
+    opacity: 0;
+  }
 }
 .fb-shell .fb-thinking-trace {
   margin: calc(2px * var(--font-scale)) 0 calc(6px * var(--font-scale));
@@ -11984,6 +12432,14 @@ button.small {
   font: calc(12.5px * var(--font-scale)) / 1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--text-2);
   white-space: pre-wrap;
+}
+/* Streaming text keeps one line of runway under it, so a box following it by the pixel
+   (footFollow.ts) always has its newest line in view. */
+[data-stream-live]::after,
+[data-stream-runway]::after {
+  content: "";
+  display: block;
+  height: 1lh;
 }
 /* The reasoning and its tool marks, as one fade surface apart from the draft below them. */
 .fb-shell .fb-trace-flow {
@@ -12467,6 +12923,151 @@ button.small {
 }
 .fb-shell .fb-sa-g.run i:nth-child(3) {
   animation-delay: 0.3s;
+}
+/* Helpers beside jerv (JERV_HELPERS_PLAN H2): compact lanes in place of the accordion while
+   they run. The same semantic colors as the fan. */
+.fb-shell .fb-hl {
+  margin-top: calc(8px * var(--font-scale));
+}
+.fb-shell .fb-hl-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.fb-shell .fb-hl-lanes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr));
+  gap: calc(6px * var(--font-scale));
+}
+.fb-shell .fb-hl-lane {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--font-scale));
+  min-width: 0;
+  min-height: 44px;
+  padding: calc(7px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: calc(10px * var(--font-scale));
+  background: var(--surface-2);
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+.fb-shell .fb-hl-lane.done {
+  border-color: color-mix(in srgb, var(--green) 40%, var(--border));
+}
+.fb-shell .fb-hl-lane.failed {
+  border-color: color-mix(in srgb, var(--rose) 40%, var(--border));
+}
+.fb-shell .fb-hl-lane:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: 2px;
+}
+.fb-shell .fb-hl-top {
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--font-scale));
+  min-width: 0;
+}
+.fb-shell .fb-hl-nm {
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fb-shell .fb-hl-tx {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.fb-shell .fb-hl-pr {
+  display: block;
+  height: calc(3px * var(--font-scale));
+  margin-top: auto;
+  border-radius: 2px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.fb-shell .fb-hl-pr i {
+  display: block;
+  height: 100%;
+  background: var(--steel);
+  transition: width 0.4s ease;
+}
+.fb-shell .fb-hl-lane.done .fb-hl-pr i {
+  background: var(--green);
+}
+.fb-shell .fb-hl-lane.failed .fb-hl-pr i {
+  background: var(--rose);
+}
+.fb-shell .fb-hl-g {
+  flex: none;
+  font-size: var(--fs-micro);
+}
+.fb-shell .fb-hl-g.done {
+  color: var(--green);
+}
+.fb-shell .fb-hl-g.bad {
+  color: var(--rose);
+}
+.fb-shell .fb-hl-g.live {
+  display: inline-flex;
+  gap: calc(2px * var(--font-scale));
+}
+.fb-shell .fb-hl-g.live i {
+  width: calc(4px * var(--font-scale));
+  height: calc(4px * var(--font-scale));
+  border-radius: 50%;
+  background: var(--steel);
+  animation: fb-sa-bounce 1s infinite;
+}
+.fb-shell .fb-hl-g.live i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.fb-shell .fb-hl-g.live i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+/* A working helper's chat: its one control, ending that helper alone. */
+.fb-shell .fb-helper-stop {
+  display: block;
+  margin: calc(8px * var(--font-scale)) auto 0;
+  min-height: 44px;
+  padding: 0 calc(16px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--rose);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+}
+.fb-shell .fb-hl-less {
+  margin-top: calc(4px * var(--font-scale));
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--steel-text);
+  font: inherit;
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-shell .fb-hl-g.live i {
+    animation: none;
+    opacity: 0.85;
+  }
+  .fb-shell .fb-hl-pr i {
+    transition: none;
+  }
 }
 @keyframes fb-sa-bounce {
   0%,
@@ -13577,6 +14178,9 @@ button.small {
   margin: 0 calc(4px * var(--font-scale));
 }
 @media (prefers-reduced-motion: reduce) {
+  .fb-shell .fb-act-view.show {
+    animation: none;
+  }
   .fb-shell .fb-act-body,
   .fb-shell .fb-act-chip,
   .fb-shell .fb-step-detail,
@@ -15135,6 +15739,21 @@ button.small {
   color: var(--text);
   overflow-wrap: anywhere;
 }
+/* jerv's save_file card (agent/views/savedFileCard.tsx): the document card's head row for a
+   file kept from the web, with its own player under it for a song or a clip. */
+.fb-shell .tv-saved-ic {
+  background: var(--steel-tint);
+  color: var(--steel);
+}
+.fb-shell .tv-saved-media {
+  display: block;
+  width: 100%;
+  margin-top: calc(10px * var(--font-scale));
+  border-radius: 10px;
+}
+.fb-shell .tv-saved .tv-doc-act {
+  text-decoration: none;
+}
 /* jerv's Markdown document (agent/views/documentCard.tsx): a titled card whose body reads like
    a reply. In the chat it previews its opening lines behind a fade; opened from Artifacts it
    reads in full under a row of labelled Share / Download / Copy buttons. */
@@ -16566,6 +17185,226 @@ button.small {
   background: var(--steel);
   border-radius: var(--r-pill);
   transition: width 200ms ease-out;
+}
+/* make_video's live card (VideoRenderStatus): a one-line pill with the frame the render has
+   reached, which opens into a monitor over a filmstrip of the whole video. */
+.fb-shell .fb-vrender {
+  position: relative;
+  margin: calc(6px * var(--font-scale)) 0 calc(2px * var(--font-scale));
+}
+.fb-shell .fb-vrender-pill {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  width: 100%;
+  padding: calc(5px * var(--font-scale)) calc(14px * var(--font-scale))
+    calc(5px * var(--font-scale)) calc(5px * var(--font-scale));
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.fb-shell .fb-vrender-thumb {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: calc(56px * var(--font-scale));
+  height: calc(32px * var(--font-scale));
+  border-radius: var(--r-pill) calc(6px * var(--font-scale)) calc(6px * var(--font-scale))
+    var(--r-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.fb-shell .fb-vrender-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.fb-shell .fb-vrender-spin {
+  width: calc(14px * var(--font-scale));
+  height: calc(14px * var(--font-scale));
+  border-radius: var(--r-pill);
+  border: 2px solid var(--steel-tint);
+  border-top-color: var(--steel);
+  animation: spin-rot 0.8s linear infinite;
+}
+.fb-shell .fb-vrender-mid {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(5px * var(--font-scale));
+}
+.fb-shell .fb-vrender-line {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(8px * var(--font-scale));
+  white-space: nowrap;
+}
+.fb-shell .fb-vrender-line b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.fb-shell .fb-vrender-left {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.fb-shell .fb-vrender-bar {
+  display: block;
+  position: relative;
+  height: calc(4px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.fb-shell .fb-vrender-fill {
+  display: block;
+  height: 100%;
+  background: var(--steel);
+  border-radius: var(--r-pill);
+  transition: width 200ms ease-out;
+}
+.fb-shell .fb-vrender-bar.is-indeterminate .fb-vrender-fill {
+  width: 30%;
+  animation: fb-vrender-sweep 1.4s ease-in-out infinite;
+}
+@keyframes fb-vrender-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+.fb-shell .fb-vrender-mon {
+  position: relative;
+  margin: calc(6px * var(--font-scale)) 0 calc(2px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  overflow: hidden;
+  font-size: var(--fs-secondary);
+}
+.fb-shell .fb-vrender-screen {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0;
+  background: var(--bg);
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.fb-shell .fb-vrender-screen img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.fb-shell .fb-vrender-badge,
+.fb-shell .fb-vrender-tc {
+  position: absolute;
+  top: calc(8px * var(--font-scale));
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--font-scale));
+  padding: calc(2px * var(--font-scale)) calc(9px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--scrim);
+  backdrop-filter: blur(4px);
+  color: var(--text);
+  font-size: var(--fs-micro);
+}
+.fb-shell .fb-vrender-badge {
+  left: calc(8px * var(--font-scale));
+}
+.fb-shell .fb-vrender-dot {
+  width: calc(7px * var(--font-scale));
+  height: calc(7px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--rose);
+  animation: fb-vrender-blink 1.4s ease-in-out infinite;
+}
+@keyframes fb-vrender-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+.fb-shell .fb-vrender-tc {
+  right: calc(8px * var(--font-scale));
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.fb-shell .fb-vrender-strip {
+  --pad: calc(4px * var(--font-scale));
+  position: relative;
+  display: flex;
+  gap: 1px;
+  height: calc(34px * var(--font-scale));
+  padding: var(--pad);
+}
+.fb-shell .fb-vrender-strip > span:not(.fb-vrender-head) {
+  flex: 1;
+  min-width: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.fb-shell .fb-vrender-strip img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  filter: grayscale(1) brightness(0.35);
+  transition: filter 400ms ease-out;
+}
+.fb-shell .fb-vrender-strip .is-done img {
+  filter: none;
+}
+.fb-shell .fb-vrender-head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--pad) + var(--at, 0) * (100% - 2 * var(--pad)) - 1px * var(--font-scale));
+  width: calc(2px * var(--font-scale));
+  background: var(--steel);
+  box-shadow: 0 0 0 3px var(--steel-tint);
+  transition: left 200ms ease-out;
+}
+.fb-shell .fb-vrender-mon > .fb-vrender-bar {
+  margin: calc(8px * var(--font-scale)) calc(12px * var(--font-scale)) 0;
+}
+.fb-shell .fb-vrender-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(8px * var(--font-scale));
+  padding: calc(8px * var(--font-scale)) calc(12px * var(--font-scale));
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+/* Said, not shown: the card's own text changes every tick, so a screen reader follows this. */
+.fb-shell .fb-vrender-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-shell .fb-vrender-dot,
+  .fb-shell .fb-vrender-spin,
+  .fb-shell .fb-vrender-bar.is-indeterminate .fb-vrender-fill {
+    animation: none;
+  }
 }
 /* deep_research phase checklist + live report pane (DeepResearchProgress). Gives the
    "dark" orchestration stages a visible position, and streams the report while it's
@@ -27373,6 +28212,10 @@ button.task-band:active {
   align-items: center;
   gap: 12px;
 }
+/* The song page puts its section strip under the wave: top-aligned, the play button stays level with the wave, not the taller column. */
+.muplayer.mubanded {
+  align-items: flex-start;
+}
 .mupp {
   flex: none;
   width: 52px;
@@ -30147,13 +30990,11 @@ button.task-band:active {
    oldest up and out under the fade. */
 .vc-live-lines {
   --vc-lh: 1.45em;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
+  display: block;
   height: calc(var(--vc-lines, 4) * var(--vc-lh));
-  /* clip, not hidden: overflow past the top is never a scroll position that could show
-     the oldest lines instead. */
-  overflow: clip;
+  /* Hidden, not clip: the box is scrolled (by the follow, never the reader) so a new line
+     eases in instead of pushing the old up a whole line in one frame (footFollow.ts). */
+  overflow: hidden;
   font-size: var(--fs-secondary);
   line-height: var(--vc-lh);
   color: var(--text);
@@ -30162,9 +31003,12 @@ button.task-band:active {
   margin-top: 2px;
   mask-image: linear-gradient(to bottom, transparent, #000 0.6em);
 }
-
-.vc-live-lines > span {
-  flex: none;
+/* A box-tall spacer ahead of the text, so the newest line sits at the bottom even before
+   there are four lines to fill it. */
+.vc-live-lines::before {
+  content: "";
+  display: block;
+  height: calc(var(--vc-lines, 4) * var(--vc-lh));
 }
 
 .vc-live > span::after,
@@ -34951,14 +35795,6 @@ button.wf-sigpill {
   align-items: center;
   gap: 10px;
   padding: 9px 16px 9px 27px;
-}
-.llm-fx-cloud-icon {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vertical-align: -2px;
 }
 .llm-fx-setnote {
   color: var(--steel);
@@ -40871,4 +41707,423 @@ button.lyc-pill {
   font-size: var(--fs-micro);
   line-height: 1.5;
   white-space: pre;
+}
+
+/* The song page (YUE2_MUSIC_PLAN Y3; mock docs/mocks/music-reimagined/ A with B's ask bar):
+   sections as bands under the waveform, an ask bar, and tool tabs. */
+.musections {
+  position: relative;
+  height: 24px;
+  margin: 4px 0 10px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.musection {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding: 0 2px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 10.5px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.musection.on {
+  border-color: var(--amber);
+  color: var(--amber);
+  background: var(--amber-tint, rgba(230, 160, 40, 0.14));
+}
+.musectionctx {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  margin: 0 0 10px;
+  border: 1px solid var(--amber);
+  border-radius: 12px;
+}
+.musectionctx b {
+  flex-basis: 100%;
+  font-size: 13px;
+}
+.muask {
+  margin: 0 0 12px;
+}
+.muaskrow {
+  display: flex;
+  gap: 8px;
+}
+.muaskbox {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--mu);
+  border-radius: 22px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.muasksend {
+  flex: none;
+  /* .mubtn is a full-width block; beside the ask box it would take the row and crush it. */
+  width: auto;
+  border-radius: 22px;
+  padding: 0 16px;
+}
+.muplan {
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.muplan ol {
+  margin: 0 0 8px;
+  padding-left: 20px;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.muplanacts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.mureshape {
+  margin: 16px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--border);
+}
+.mureshaperow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 6px 0 10px;
+}
+.mureshaperow label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--text-2, var(--text));
+}
+.mureshaperow select,
+.mureshaperow input {
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+}
+.mureshaperow input {
+  width: 5.5em;
+}
+.musongtabs {
+  margin: 14px 0 10px;
+}
+.musongtabs .seg-on {
+  color: var(--text);
+  background: var(--mu-tint);
+  box-shadow: inset 0 0 0 1px var(--mu);
+}
+/* Notation reads as paper in both themes: abcjs draws in currentColor on a light sheet. */
+.munotation {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fbfaf6;
+  color: #1b1c1e;
+}
+.muscoretext,
+.muscorestyle {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13px;
+}
+.muscoretext {
+  min-height: 180px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  line-height: 1.55;
+}
+.muscorestyle {
+  min-height: 56px;
+  font: inherit;
+  font-size: 13px;
+}
+.muback {
+  display: inline-block;
+  margin: 0 0 10px;
+}
+.musketch {
+  margin: 12px 0 0;
+}
+.musketch > .mubtn {
+  width: 100%;
+}
+.musketch .muscore {
+  margin-top: 12px;
+}
+/* The Versions tab (YUE2_MUSIC_PLAN Y6): the A/B card over a list of takes, each indented
+   under the one it was made from. */
+.muab {
+  margin: 0 0 12px;
+  padding: 10px;
+  border: 1px solid var(--mu);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.muabswitch .seg {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.muabswitch .seg-on {
+  color: var(--text);
+  background: var(--mu-tint);
+  box-shadow: inset 0 0 0 1px var(--mu);
+}
+.muabrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+}
+.muabacts {
+  display: flex;
+  gap: 8px;
+}
+.muversionlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.muversion {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  margin: 0 0 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.muversion.mine {
+  border-color: var(--mu);
+}
+.muversion.on {
+  background: var(--mu-tint);
+  border-color: var(--mu);
+}
+.muvtag {
+  flex: none;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  color: var(--text-2);
+}
+.muvwhat {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.muvwhat small {
+  flex-basis: 100%;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+.muvab {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mu);
+}
+.muexport .muacts {
+  margin-bottom: 8px;
+}
+/* Print or PDF: only the score sheet prints, black on white. */
+.muprintsheet {
+  display: none;
+}
+@media print {
+  body.muprinting > :not(.muprintsheet) {
+    display: none !important;
+  }
+  body.muprinting > .muprintsheet {
+    display: block;
+    color: #000;
+    background: #fff;
+  }
+  .muprintsheet h1 {
+    font: 600 18pt / 1.2 serif;
+    margin: 0 0 12pt;
+  }
+}
+/* The song page's Stems tab (YUE2_MUSIC_PLAN §6b, mock A of docs/mocks/yue2-stems/). */
+.mustemsplit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  margin: 0 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.mustemsplit .munote {
+  margin: 0;
+}
+.mustembar {
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--border);
+  accent-color: var(--mu);
+  overflow: hidden;
+}
+.mustembar::-webkit-progress-bar {
+  background: var(--border);
+}
+.mustembar::-webkit-progress-value {
+  background: var(--mu);
+}
+.mustembar::-moz-progress-bar {
+  background: var(--mu);
+}
+.mustempresets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.mustempresets button {
+  padding: 7px 0;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+}
+.mustempresets button.on {
+  border-color: var(--mu);
+  background: var(--mu-tint);
+  color: var(--text);
+  font-weight: 600;
+}
+.mustempresets button:disabled:not(.on) {
+  opacity: 0.6;
+}
+.mustemrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--border);
+}
+.mustemdot {
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  flex: none;
+}
+.mustem-vocals {
+  background: var(--green);
+}
+.mustem-drums {
+  background: var(--amber);
+}
+.mustem-bass {
+  background: var(--steel);
+}
+.mustem-other {
+  background: var(--text-3);
+}
+.mustemname {
+  width: 52px;
+  flex: none;
+  font-size: 13.5px;
+}
+.mustemrow.off .mustemname {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.mustemmute,
+.mustemsolo {
+  width: 32px;
+  height: 30px;
+  flex: none;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+.mustemmute.on {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--bg);
+}
+.mustemsolo.on {
+  background: var(--steel);
+  border-color: var(--steel);
+  color: var(--bg);
+}
+.mustemlevel {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--mu);
+}
+.mustempct {
+  width: 36px;
+  flex: none;
+  text-align: right;
+  font-size: 12px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.mustemacts {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+.mustemacts .mubtn small {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  opacity: 0.8;
 }

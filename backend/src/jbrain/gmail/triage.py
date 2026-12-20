@@ -111,7 +111,7 @@ TRIAGE_INBOX_SPEC = ActionSpec(
     # makes one local LLM call per email, so firing while that model is cold would
     # swap out whatever the owner is actively using (a code model, an image session).
     # When unmet the run defers (5m, no attempt burned); the scheduler coalesces
-    # re-fires so deferred runs never pile up. Inert on a cloud route (always met).
+    # re-fires so deferred runs never pile up. Inert with hosting off (always met).
     precondition="reasoning_model_loaded",
 )
 

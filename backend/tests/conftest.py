@@ -33,6 +33,8 @@ if TYPE_CHECKING:
 
     from testcontainers.postgres import PostgresContainer
 
+    from jbrain.llm.local_catalog import LocalModel
+
 
 def docker_available() -> bool:
     """Integration tests need a daemon; Claude Code web sessions lack one."""
@@ -161,11 +163,15 @@ def legacy_models(monkeypatch: pytest.MonkeyPatch) -> "Iterator[None]":
     catalog = head + tuple(m for m in local_catalog.CATALOG if m.id not in _ORDER)
     monkeypatch.setattr(local_catalog, "CATALOG", catalog)
     monkeypatch.setattr(local_catalog, "_BY_ID", {m.id: m for m in catalog})
-    monkeypatch.setattr(local_catalog, "_BY_SERVED", {m.served_model: m for m in catalog})
+    monkeypatch.setattr(
+        local_catalog,
+        "_BY_SERVED",
+        {**{m.served_model: m for m in catalog}, **{m.served_model: m for m in _fake_models()}},
+    )
     monkeypatch.setattr(
         local_catalog,
         "REASONING_SERVED_MODELS",
-        frozenset(m.served_model for m in catalog if m.supports_reasoning),
+        frozenset(m.served_model for m in catalog if m.supports_reasoning) | FAKE_SERVED_MODELS,
     )
     monkeypatch.setattr(
         local_catalog,
@@ -174,3 +180,75 @@ def legacy_models(monkeypatch: pytest.MonkeyPatch) -> "Iterator[None]":
     )
     monkeypatch.setattr(llm_settings, "_SERVED_TO_ID", {m.served_model: m.id for m in catalog})
     yield
+
+
+# The served names the suite's fake routes use (`local:test-model`): a multimodal reasoning model
+# that splits its thinking, with a 256k window and no shared pool, known by served name only, so it
+# is never offered as a settings choice. A routed effort and an image reach the fake the way they
+# reach a real model on the box; a test of those gates names a catalog model, or one outside this
+# set.
+FAKE_SERVED_MODELS = frozenset({"test-model", "test-other"})
+
+
+def _fake_models() -> "tuple[LocalModel, ...]":
+    from jbrain.llm.local_catalog import LocalModel
+
+    return tuple(
+        LocalModel(
+            id=name,
+            label=name,
+            served_model=name,
+            tiers=("high", "low", "vision"),
+            supports_vision=True,
+            supports_tools=True,
+            recommended=False,
+            hf_repo="",
+            gguf_include="",
+            mmproj_include=None,
+            quant="",
+            size_gb=0.0,
+            supports_reasoning=True,
+            # Its thinking comes back on its own channel, so a tool round's text is narration.
+            reasoning_format="deepseek",
+            context_window=256_000,
+        )
+        for name in sorted(FAKE_SERVED_MODELS)
+    )
+
+
+@pytest.fixture(autouse=True)
+def _fake_served_models(monkeypatch: pytest.MonkeyPatch) -> None:
+    from jbrain.llm import local_catalog
+
+    by_served = {**local_catalog._BY_SERVED, **{m.served_model: m for m in _fake_models()}}
+    monkeypatch.setattr(local_catalog, "_BY_SERVED", by_served)
+    monkeypatch.setattr(
+        local_catalog,
+        "REASONING_SERVED_MODELS",
+        local_catalog.REASONING_SERVED_MODELS | FAKE_SERVED_MODELS,
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_stt_route() -> "Iterator[None]":
+    """An app built by one test installs a process-wide speech-to-text route (Parakeet first);
+    a test whose app was never shut down would otherwise send the next test's whisper requests
+    to Parakeet. Every test starts and ends with none."""
+    from jbrain.transcribe import install_stt_route
+
+    install_stt_route(None)
+    yield
+    install_stt_route(None)
+
+
+@pytest.fixture
+def yue2_probe_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """YuE2 as it stood before YUE2_MUSIC_PLAN Y1 measured it: probe-only. The gate stays for
+    the next model measured the same way, and these tests keep it covered."""
+    import dataclasses
+
+    from jbrain.image_gen import catalog
+
+    yue2 = catalog.get("yue2-3b")
+    assert yue2 is not None
+    monkeypatch.setitem(catalog._BY_ID, "yue2-3b", dataclasses.replace(yue2, probe_only=True))  # pyright: ignore[reportPrivateUsage]

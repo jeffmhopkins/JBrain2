@@ -147,7 +147,7 @@ async def deferred_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
 
 def router_with(turns: list[LlmTurn]) -> tuple[LlmRouter, FakeLlmClient]:
     fake = FakeLlmClient(turns=turns)
-    return LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")}), fake
+    return LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")}), fake
 
 
 def registry_with(*tools: RegisteredTool) -> ToolRegistry:
@@ -633,6 +633,32 @@ async def test_consecutive_tool_errors_guardrail() -> None:
     assert result.stop_reason == "too_many_errors"
 
 
+async def failing_quietly(arguments: dict, ctx: ToolContext) -> ToolOutput:
+    return ToolOutput("the site said 429", failed=True, result_brief="nothing saved")
+
+
+async def test_a_failed_output_shows_failed_but_is_not_an_error() -> None:
+    # A save the site refused: the owner's row must not tick, but a run of retries is the
+    # model working the problem, not a broken tool, so it must not stop the turn.
+    turns = [
+        LlmTurn("", (ToolCall("c1", "save", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("", (ToolCall("c2", "save", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("gave up", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = stream_router_with(turns)
+    loop = AgentLoop(
+        router,
+        registry_with(make_tool("save", failing_quietly)),
+        guardrails=Guardrails(max_consecutive_tool_errors=2),
+    )
+    events = await collect(loop)
+    results = [e for e in events if isinstance(e, ToolResultEvent)]
+    assert [r.ok for r in results] == [False, False]
+    assert results[0].result_brief == "nothing saved" and results[0].failed
+    done = [e for e in events if isinstance(e, DoneEvent)]
+    assert done and done[0].stop_reason == "end_turn"
+
+
 async def test_cost_budget_guardrail() -> None:
     forever = [LlmTurn("", (ToolCall("c", "search", {}),), "tool_use", LlmUsage(10, 10))]
     router, _ = router_with(forever)
@@ -714,7 +740,7 @@ def stream_router_with(
     turns: list[LlmTurn], stream_chunks: list[list[str]] | None = None
 ) -> tuple[LlmRouter, FakeLlmClient]:
     fake = FakeLlmClient(turns=turns, stream_chunks=stream_chunks or [])
-    return LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")}), fake
+    return LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")}), fake
 
 
 def stream_router_local(
@@ -1337,34 +1363,6 @@ async def test_run_routes_a_leaked_tool_round_analysis_to_reasoning_on_the_local
     assert "Now search the follow-up" not in "".join(text)
     # … and it is folded into the persisted reasoning trace so the child's transcript matches.
     assert "Now search the follow-up" in result.reasoning
-
-
-async def test_run_streams_content_to_answer_on_a_hosted_route() -> None:
-    # The reclassification is local-route only: a hosted model (Grok/Claude) that legitimately
-    # narrates before a tool call keeps that content on the answer channel, untouched.
-    turns = [
-        LlmTurn(
-            "Let me check that.",
-            (ToolCall("c1", "search", {"q": "x"}),),
-            "tool_use",
-            LlmUsage(10, 5),
-        ),
-        LlmTurn("the answer", (), "end_turn", LlmUsage(8, 3)),
-    ]
-    router, _ = stream_router_with(turns, stream_chunks=[["Let me check that."], ["the answer"]])
-    loop = AgentLoop(router, registry_with(make_tool("search", search)))
-    text: list[str] = []
-    reasoning: list[str] = []
-    await loop.run(
-        session=OWNER,
-        scopes=("general",),
-        conversation=[UserMessage(text="q")],
-        on_text=text.append,
-        on_reasoning=reasoning.append,
-    )
-    # On a hosted route the tool-round preamble stays in the answer stream, not thinking.
-    assert "Let me check that." in "".join(text)
-    assert "".join(reasoning) == ""
 
 
 async def test_run_stream_tool_result_carries_structured_sources() -> None:
@@ -2604,7 +2602,7 @@ async def test_a_folded_tool_round_is_not_replayed_as_reasoning_twice() -> None:
 async def test_each_step_names_the_model_that_thought_it() -> None:
     router, fake = router_with(_thinking_tool_turns())
     await run(AgentLoop(router, registry_with(make_tool("search", search))))
-    assert fake.converse_calls[1]["messages"][1].reasoning_model == "grok-4.3"
+    assert fake.converse_calls[1]["messages"][1].reasoning_model == "test-model"
 
 
 async def test_reasoning_that_merely_ends_with_the_text_is_kept_whole() -> None:
@@ -3001,6 +2999,48 @@ async def test_a_tools_pictures_reach_the_model_only_when_it_can_see(can_see: bo
     assert len(fed_back.images) == (1 if can_see else 0)
 
 
+async def test_pictures_for_this_turn_only_are_shown_but_not_kept_for_replay() -> None:
+    # watch_video's pictures on a picture-only engine: seen by this turn's later steps, and
+    # left out of the round a later turn replays, as a clip is.
+    async def watch(args: dict, ctx: ToolContext) -> ToolOutput:
+        picture = (LlmImage("image/jpeg", "aGk="),)
+        return ToolOutput("watched", images=picture, images_this_turn_only=True)
+
+    turns = [
+        LlmTurn(
+            "",
+            (ToolCall("c1", "shot", {}), ToolCall("c2", "peek", {})),
+            "tool_use",
+            LlmUsage(1, 1),
+        ),
+        LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, fake = stream_router_with(turns)
+    loop = AgentLoop(router, registry_with(_picture_tool(), make_tool("peek", watch)))
+    loop.see_tool_images(True)
+    rounds: list[Any] = []
+    async for _ in loop.run_stream(
+        session=OWNER,
+        scopes=("general",),
+        conversation=[UserMessage(text="look")],
+        on_round=rounds.append,
+    ):
+        pass
+    kept, watched = fake.stream_calls[1]["messages"][-1].results
+    assert len(kept.images) == 1 and not kept.images_this_turn_only
+    assert len(watched.images) == 1 and watched.images_this_turn_only
+    assert set(rounds[0].images) == {"c1"}
+
+
+async def test_watch_video_is_offered_to_a_route_that_watches_as_pictures() -> None:
+    router, _ = router_with([])
+    loop = AgentLoop(router, registry_with())
+    assert "watch_video" in await loop._hidden()
+    loop.see_tool_videos(False, stills=True)
+    hidden = await loop._hidden()
+    assert "watch_video" not in hidden and "analyze_video" in hidden
+
+
 @pytest.mark.parametrize("can_watch", [True, False])
 async def test_a_tools_clip_reaches_the_model_only_when_it_takes_video(can_watch: bool) -> None:
     async def clip(args: dict, ctx: ToolContext) -> ToolOutput:
@@ -3090,7 +3130,7 @@ class _CutArgsClient(FakeLlmClient):
 
 def _cut_router(cuts: int, turns: list[LlmTurn]) -> tuple[LlmRouter, _CutArgsClient]:
     fake = _CutArgsClient(cuts, turns=turns)
-    return LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")}), fake
+    return LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")}), fake
 
 
 async def test_a_round_cut_off_inside_a_tool_call_is_retried_with_a_note() -> None:
@@ -3248,3 +3288,29 @@ async def test_a_loop_with_no_room_to_retry_ends_the_turn(guardrails: Guardrails
     ]
     assert DoneEvent(stop_reason="repetition") in events
     assert len(fake.stream_calls) == 1
+
+
+async def test_a_sub_agent_round_cut_on_a_loop_lands_on_the_forced_final() -> None:
+    # Every call is watched now (#2433), so a whole-answer child round can end on a loop; its
+    # text is the loop, never the child's answer.
+    turns = [
+        LlmTurn("wait wait wait", (), "repetition", LlmUsage(1, 1)),
+        LlmTurn("synthesized", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = router_with(turns)
+    result = await AgentLoop(router, registry_with()).run(
+        session=OWNER,
+        scopes=("general",),
+        conversation=[UserMessage(text="q")],
+        force_final_answer=True,
+    )
+    assert result.text == "synthesized"
+
+
+async def test_a_buffered_round_cut_on_a_loop_is_thinking_not_the_answer() -> None:
+    router, _ = stream_router_with(
+        [LlmTurn("wait wait wait", (), "repetition", LlmUsage(1, 1))],
+    )
+    events = await collect_buffered(AgentLoop(router, registry_with()))
+    assert not any(isinstance(e, TextDelta) for e in events)
+    assert any(isinstance(e, ReasoningDelta) and e.text == "wait wait wait" for e in events)

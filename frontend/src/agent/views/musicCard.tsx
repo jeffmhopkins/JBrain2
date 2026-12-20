@@ -1,12 +1,12 @@
 // generated_music — jerv's generate_music card. Since the owner's pick G (2026-12-15) it is a
 // slim strip: play (wearing the cover once there is one), the title with the length, tempo and
-// the lyric check's badge, and a ⋯ that opens a sheet of everything else: Loop, Download, Add to
-// library (jerv's tracks stay out of the Music library until then), Make cover, the lyric
+// the lyric check's badge, and a ⋯ that opens a sheet of everything else: Song page (the Music
+// screen's full page, in the library or not), Loop, Download, Add to library (jerv's tracks stay out of the Music library until then), Make cover, the lyric
 // check's sheet and the prompt, frame, seed, model and render time. Under the strip the
 // seekable waveform, and for a sung track a three-line lyric window that rolls with the song
 // (pick G2). The earlier player-row card is mock A of docs/mocks/music-chat-card.
 // Data-only slots {music_id, title, prompt, duration_s, bpm, keyscale, timesignature, seed,
-// model, render_seconds, lyrics, language, media_type, loop_bars}:
+// model, render_seconds, lyrics, language, media_type, loop_bars, finish}:
 // the bytes come from the owner-only audio route by id (invariant #9, never a model URL).
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -19,9 +19,11 @@ import {
   DownloadIcon,
   ImageIcon,
   MoreIcon,
+  MusicIcon,
   PlusIcon,
   RepeatIcon,
 } from "../../components/icons";
+import { canOpenSongPage, openSongPage } from "../../musicSongNav";
 import {
   LyricCheckPanel,
   LyricWindow,
@@ -54,6 +56,7 @@ function trackOf(data: Record<string, unknown>): GeneratedMusicOut | null {
     language: str(data.language),
     mediaType: str(data.media_type) || "audio/mpeg",
     loopBars: typeof data.loop_bars === "number" && data.loop_bars > 0 ? data.loop_bars : null,
+    finish: typeof data.finish === "string" ? data.finish : null,
     // The name jerv gave it when the tool ran (an older card has none). The other slots are
     // written then too; whether it was added since is asked of the server (see `added` below).
     title: str(data.title),
@@ -230,6 +233,11 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
           <div className="tv-music-meta">
             {track.loopBars ? <span>seamless loop · {track.loopBars} bars</span> : null}
             <b>{time}</b>
+            {track.finish === "truncated" ? (
+              <span title="YuE2 ran out of length before its plan did; it plays as it is">
+                ended early
+              </span>
+            ) : null}
             {track.bpm > 0 && <span>{track.bpm} BPM</span>}
             {badge}
           </div>
@@ -255,6 +263,18 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
         createPortal(
           <Sheet title={name} onClose={close}>
             <div className="tv-music-rows">
+              {canOpenSongPage() && (
+                <button
+                  type="button"
+                  className="tv-music-act"
+                  onClick={() => {
+                    close();
+                    openSongPage(track.id);
+                  }}
+                >
+                  <MusicIcon size={20} /> <span>Song page</span>
+                </button>
+              )}
               <button
                 type="button"
                 className={`tv-music-act${loop ? " on" : ""}`}

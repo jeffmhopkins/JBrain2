@@ -1,0 +1,152 @@
+"""The chat's reminder-strip routes, with the repo faked (its RLS is
+`test_chat_reminders_rls`)."""
+
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from jbrain.agent.remindertools import Reminder
+from jbrain.db.session import SessionContext
+from tests.unit.test_agent_api import (  # noqa: F401
+    FakeAgentSessions,
+    FakeAuthRepo,
+    FakeTranscript,
+    chat_attachments,
+    chat_blobs,
+    client,
+    login,
+    repo,
+    runlog,
+    sessions_store,
+    transcript,
+)
+
+SID = "6f1c1f9e-0000-4000-8000-000000000001"
+RID = "6f1c1f9e-0000-4000-8000-0000000000aa"
+FIRE = datetime(2026, 12, 19, 21, 33, tzinfo=UTC)
+
+
+class FakeReminderRepo:
+    def __init__(self) -> None:
+        self.rows = {
+            RID: Reminder(
+                id=RID,
+                session_id=SID,
+                message="Check the oven",
+                fire_at=FIRE,
+                created_at=FIRE - timedelta(minutes=2),
+            )
+        }
+        self.calls: list[tuple[str, Any]] = []
+
+    async def session_context(self, ctx: SessionContext, session_id: str):  # type: ignore[no-untyped-def]
+        return None if session_id != SID else (ctx, "general")
+
+    async def pending(self, ctx: SessionContext, session_id: str) -> list[Reminder]:
+        return [r for r in self.rows.values() if r.session_id == session_id]
+
+    async def cancel(self, ctx: SessionContext, session_id: str, reminder_id: str) -> bool:
+        self.calls.append(("cancel", reminder_id))
+        return self.rows.pop(reminder_id, None) is not None
+
+    async def snooze(  # type: ignore[no-untyped-def]
+        self, ctx, session_id, reminder_id, *, minutes, now
+    ):
+        self.calls.append(("snooze", minutes))
+        cur = self.rows.get(reminder_id)
+        if cur is None:
+            return None
+        if minutes == 60 and cur.message == "far":
+            raise ValueError("a reminder can be at most 30 days ahead")
+        moved = replace(cur, fire_at=max(cur.fire_at, now) + timedelta(minutes=minutes))
+        self.rows[reminder_id] = moved
+        return moved
+
+
+@pytest.fixture
+def reminders(client: TestClient) -> FakeReminderRepo:  # noqa: F811
+    fake = FakeReminderRepo()
+    client.app.state.reminders = fake  # type: ignore[attr-defined]
+    return fake
+
+
+def _base() -> str:
+    return f"/api/sessions/{SID}/reminders"
+
+
+def test_reminder_routes_require_the_owner(
+    client: TestClient,  # noqa: F811
+    reminders: FakeReminderRepo,
+) -> None:
+    assert client.get(_base()).status_code == 401
+    assert client.post(f"{_base()}/{RID}/snooze").status_code == 401
+    assert client.delete(f"{_base()}/{RID}").status_code == 401
+    assert reminders.calls == []
+
+
+def test_lists_a_chats_pending_reminders(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    reminders: FakeReminderRepo,
+) -> None:
+    login(client, repo)
+    got = client.get(_base())
+    assert got.status_code == 200
+    [row] = got.json()
+    assert row["id"] == RID
+    assert row["message"] == "Check the oven"
+    assert row["notified"] is False
+    assert datetime.fromisoformat(row["fire_at"]) == FIRE
+
+
+def test_an_unknown_or_malformed_chat_is_not_found(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    reminders: FakeReminderRepo,
+) -> None:
+    login(client, repo)
+    assert client.get("/api/sessions/not-a-uuid/reminders").status_code == 404
+    other = "6f1c1f9e-0000-4000-8000-0000000000ff"
+    assert client.get(f"/api/sessions/{other}/reminders").status_code == 404
+    assert client.delete(f"{_base()}/not-a-uuid").status_code == 404
+    assert reminders.calls == []
+
+
+def test_snooze_moves_it_later(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    reminders: FakeReminderRepo,
+) -> None:
+    login(client, repo)
+    got = client.post(f"{_base()}/{RID}/snooze")
+    assert got.status_code == 200
+    assert reminders.calls == [("snooze", 5)]
+    assert datetime.fromisoformat(got.json()["fire_at"]) >= FIRE + timedelta(minutes=5)
+    assert client.post(f"{_base()}/{RID}/snooze", json={"minutes": 61}).status_code == 422
+    assert client.post(f"{_base()}/{RID}/snooze", json={"minutes": 0}).status_code == 422
+
+
+def test_snooze_past_the_limit_or_of_a_gone_reminder(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    reminders: FakeReminderRepo,
+) -> None:
+    login(client, repo)
+    reminders.rows[RID] = replace(reminders.rows[RID], message="far")
+    assert client.post(f"{_base()}/{RID}/snooze", json={"minutes": 60}).status_code == 409
+    gone = "6f1c1f9e-0000-4000-8000-0000000000bb"
+    assert client.post(f"{_base()}/{gone}/snooze").status_code == 404
+
+
+def test_cancel_takes_it_back_once(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    reminders: FakeReminderRepo,
+) -> None:
+    login(client, repo)
+    assert client.delete(f"{_base()}/{RID}").status_code == 204
+    assert client.delete(f"{_base()}/{RID}").status_code == 404
+    assert client.get(_base()).json() == []

@@ -65,7 +65,7 @@ def _agent(
     turns: Sequence[LlmTurn], browser: FakeBrowser | None = None, loop: str = "fast"
 ) -> BrowseAgent:
     fake = FakeLlmClient(turns=list(turns))
-    router = LlmRouter({"xai": fake}, {"browse.step": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": fake}, {"browse.step": ("local", "test-model")})
     mcp = McpHttpClient("http://browser:8931/mcp", transport=(browser or FakeBrowser()).transport())
     return BrowseAgent(router, mcp, loop=loop, settle_seconds=0)
 

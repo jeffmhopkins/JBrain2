@@ -385,3 +385,21 @@ async def test_only_the_code_a_lend_wraps_counts_as_lent() -> None:
     await task
     assert seen == {"inside": True, "beside": False, "here": False}
     assert llm_lend.lent_here() is False
+
+
+@pytest.mark.usefixtures("yue2_probe_only")
+async def test_a_probe_only_model_is_refused_before_the_language_model_is_lent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.image_gen.render import RenderValidationError
+
+    render, store, gw = _Render(), FakeSettingsStore(), FakeLocalGateway(running={"qwen"})
+    request = _request(gw, store, render)
+    monkeypatch.setattr(music_render, "_render", lambda _r: render)
+    monkeypatch.setattr(music_render, "ctx_for", lambda _o: None)
+    body = music_render.GenerateMusicRequest(
+        prompt="ambient", duration_s=None, model="yue2-3b", free_llm=True
+    )
+    with pytest.raises(RenderValidationError, match="isn't offered yet"):
+        await music_render._render_row(body, object(), request, None)  # type: ignore[arg-type]
+    assert gw.unloaded == [] and render.calls == []

@@ -25,6 +25,7 @@ from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.videomaketools import (
     apply_edits,
     build_video_make_handlers,
+    crossfade_gap_hint,
     declared_duration,
     gl_cut_hint,
     jbfx_hint,
@@ -113,6 +114,7 @@ class Sidecar(FakeSidecar):
     findings: list[dict[str, Any]] = field(default_factory=list)
     lint_status: int = 200
     snapshot_calls: list[str] = field(default_factory=list)
+    snapshot_spare: list[str | None] = field(default_factory=list)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/lint":
@@ -122,6 +124,7 @@ class Sidecar(FakeSidecar):
         if request.url.path == "/snapshots":
             at = request.url.params["at"]
             self.snapshot_calls.append(at)
+            self.snapshot_spare.append(request.url.params.get("spare"))
             stills = [{"t": float(t), "png_base64": _b64(_png())} for t in at.split(",")]
             return httpx.Response(200, json={"stills": stills})
         return super().handler(request)
@@ -291,6 +294,49 @@ async def test_a_draft_renders_at_the_size_its_page_declares() -> None:
     refused = await rig.call("make_video", {"draft_id": str(sizeless.id)})
     assert refused.startswith("The draft's page declares no size")
     assert len(rig.videos.rows) == 1
+
+
+async def test_a_render_streams_its_frame_rate_and_filmstrip(recipe_calls: list) -> None:
+    rig = _rig(wait_s=0.4)
+    rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
+    events: list[Any] = []
+    ctx = ToolContext(
+        session=OWNER,
+        scopes=(),
+        agent_session_id=str(CHAT),
+        agent_tools=frozenset({"pad_read"}),
+        emit_event=events.append,
+    )
+    await rig.tools["make_video"]({"recipe": "slideshow"}, ctx)
+
+    assert events and all(e.label == "frames" and e.fps == 30 for e in events)
+    assert (events[-1].step, events[-1].total) == (30, 900)
+    with_strip = [e for e in events if e.strip]
+    # The strip goes out once it is taken, not on every tick after.
+    assert len(with_strip) == 1 and len(events) > 1
+    (strip,) = [e.strip for e in with_strip]
+    assert len(strip) == render.STRIP_STILLS
+    assert all(s.src.startswith("data:image/jpeg;base64,") for s in strip)
+    assert [s.t for s in strip] == sorted(s.t for s in strip)
+    # The strip takes only a spare check slot, so check_video's own stills never wait on it.
+    assert rig.sidecar.snapshot_spare == ["1"]
+    await rig.service.close()
+
+
+async def test_a_big_project_renders_without_a_filmstrip(
+    recipe_calls: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(render, "STRIP_MAX_PROJECT_BYTES", 1)
+    rig = _rig(wait_s=0.2)
+    rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
+    events: list[Any] = []
+    ctx = ToolContext(
+        session=OWNER, scopes=(), agent_session_id=str(CHAT), emit_event=events.append
+    )
+    await rig.tools["make_video"]({"recipe": "slideshow"}, ctx)
+    assert events and not any(e.strip for e in events)
+    assert rig.sidecar.snapshot_calls == []
+    await rig.service.close()
 
 
 async def test_a_draft_renders_by_its_id_only_in_its_own_chat() -> None:
@@ -835,3 +881,28 @@ def test_a_shader_cut_the_library_lacks_gets_a_hint() -> None:
     )
     assert own is not None and "Wobble, Fizz" in own and "they crossfade" in own
     assert gl_cut_hint("<script>JBFX.glCut(tl, a, b, {name: 'gl:CrossWarp'});</script>") is None
+
+
+_CLIPS = """<div id="root" class="clip" data-composition-id="main" data-start="0" data-duration="9">
+<div id="a" class="clip" data-start="0" data-duration="3"><img src="assets/a.png"></div>
+<div id="b" class="clip" data-start="3" data-duration="%s"><div class="f"><img src="b.png"></div>
+</div><div id="c" class="clip" data-start="5.6" data-duration="3.4"><img src="c.png"></div>
+<p id="l1" class="clip" data-start="6" data-duration="1">a line</p>
+<p id="l2" class="clip" data-start="7" data-duration="1">the next</p></div>
+<script>tl.fromTo('#b .f',{opacity:0},{opacity:1,duration:.4},3)</script>"""
+
+
+def test_picture_clips_meeting_end_to_end_get_a_crossfade_hint() -> None:
+    # Clips abutting at 3 s with the next one faded in from 0 dipped every cut of a lyric
+    # video to black (2026-12-19); b runs on past c's start, so that cut is a real blend.
+    hint = crossfade_gap_hint(_CLIPS % "3")
+    assert hint is not None and "(#b starts as the one before it ends)" in hint
+    assert "JBFX.slides" in hint
+    # Text lines meeting end to end are ordinary; overlapping pictures need no hint.
+    assert crossfade_gap_hint(_CLIPS.replace('data-start="3"', 'data-start="2.6"') % "3.4") is None
+    # A page that fades nothing in from 0 cuts hard on purpose.
+    assert crossfade_gap_hint((_CLIPS % "3").replace("opacity:0", "opacity:0.5")) is None
+    assert crossfade_gap_hint("<div class='clip' data-start='x'><img></div>") is None
+    # A self-closing or stray end tag inside a clip does not lose the clip.
+    odd = (_CLIPS % "3").replace('<div class="f">', '<div class="f"><br/></b>')
+    assert crossfade_gap_hint(odd) == hint

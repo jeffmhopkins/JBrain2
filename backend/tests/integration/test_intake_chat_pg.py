@@ -54,7 +54,7 @@ def _app(maker: async_sessionmaker, fake: FakeLlmClient) -> FastAPI:
     # The intake persona holds no tools, so an empty registry is sufficient — there is
     # nothing for dispatch to admit. The router replays the scripted interview.
     app.state.agent_registry = ToolRegistry([])
-    app.state.llm_router = LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")})
+    app.state.llm_router = LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")})
     return app
 
 

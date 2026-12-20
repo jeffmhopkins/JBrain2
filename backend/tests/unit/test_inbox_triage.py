@@ -48,7 +48,7 @@ def _router(verdicts: list[dict]) -> tuple[LlmRouter, FakeLlmClient]:
     # One verdict per email, replayed in call order (the batch is classified one
     # message at a time, sorted by id — see InboxTriage.run).
     fake = FakeLlmClient(responses=[json.dumps(v) for v in verdicts])
-    return LlmRouter({"xai": fake}, {"triage.classify": ("xai", "m")}), fake
+    return LlmRouter({"local": fake}, {"triage.classify": ("local", "m")}), fake
 
 
 def _names_on(fake: FakeGmail, mid: str) -> set[str]:

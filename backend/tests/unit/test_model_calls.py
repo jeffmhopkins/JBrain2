@@ -181,7 +181,8 @@ def tracked(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 async def test_every_router_entry_point_is_tracked(tracked: list[dict[str, Any]]) -> None:
     fake = FakeLlmClient(["one", "two", "three"])
     router = LlmRouter(
-        {"xai": fake}, {"video.summarize": ("xai", "grok-4.3"), "agent.turn": ("xai", "grok-4.3")}
+        {"local": fake},
+        {"video.summarize": ("local", "test-model"), "agent.turn": ("local", "test-model")},
     )
     await router.complete("video.summarize", system="s", user_text="u")
     await router.converse("agent.turn", system="s", messages=[UserMessage(text="hi")])
@@ -190,9 +191,9 @@ async def test_every_router_entry_point_is_tracked(tracked: list[dict[str, Any]]
     ):
         pass
     assert [(t["caller"], t["task"], t["model"], t["local"]) for t in tracked] == [
-        ("background", "video.summarize", "grok-4.3", False),
-        ("assistant", "agent.turn", "grok-4.3", False),
-        ("assistant", "agent.turn", "grok-4.3", False),
+        ("background", "video.summarize", "test-model", True),
+        ("assistant", "agent.turn", "test-model", True),
+        ("assistant", "agent.turn", "test-model", True),
     ]
 
 
@@ -395,7 +396,7 @@ async def test_the_router_reports_usage_and_streamed_output(
     writes: Writes,
 ) -> None:
     fake = FakeLlmClient(["one two three four five six seven eight"])
-    router = LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")})
     async for _ in router.converse_stream(
         "agent.turn", system="s", messages=[UserMessage(text="hi")]
     ):
@@ -529,8 +530,8 @@ async def test_a_whole_answer_call_is_narrated_like_a_stream(
     written 0" for its whole run. Their parts now reach the row on the stream's own path."""
     monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.01)
     router = LlmRouter(
-        {"xai": _SpeakingClient(["done"])},
-        {"agent.tool_review": ("xai", "grok-4.3"), "agent.turn": ("xai", "grok-4.3")},
+        {"local": _SpeakingClient(["done"])},
+        {"agent.tool_review": ("local", "test-model"), "agent.turn": ("local", "test-model")},
     )
     await router.complete("agent.tool_review", system="s", user_text="u")
     await router.converse("agent.turn", system="s", messages=[UserMessage(text="hi")])
@@ -607,7 +608,7 @@ async def test_only_a_watched_stream_opens_a_prefill_row(
         yield publish, done
 
     monkeypatch.setattr(box_events, "lazy_span", fake_span)
-    router = LlmRouter({"xai": FakeLlmClient(["one"])}, {"agent.turn": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": FakeLlmClient(["one"])}, {"agent.turn": ("local", "test-model")})
     await router.complete("agent.turn", system="s", user_text="u")
     await router.converse("agent.turn", system="s", messages=[UserMessage(text="hi")])
     assert opened == []
@@ -723,7 +724,7 @@ async def test_the_router_narrates_what_a_call_is_writing(
 ) -> None:
     seen: list[str] = []
     monkeypatch.setattr(model_calls.Call, "wrote", lambda _self, text: seen.append(text))
-    router = LlmRouter({"xai": FakeLlmClient(["ok"])}, {"agent.turn": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": FakeLlmClient(["ok"])}, {"agent.turn": ("local", "test-model")})
     streamed = [
         part.text
         async for part in router.converse_stream(
@@ -755,3 +756,91 @@ async def test_a_call_says_who_set_it_going(writes: Writes) -> None:
     assert (marked["via"], marked["kind"]) == ("debug token", "Chat")
     # The mark ended with the task that set it: the owner's own calls carry none.
     assert own["via"] == ""
+
+
+class _Upstream:
+    """A gateway response's body, served in the chunks given."""
+
+    def __init__(self, chunks: list[bytes]) -> None:
+        self._chunks = chunks
+        self.read = 0
+
+    async def aiter_raw(self) -> AsyncIterator[bytes]:
+        for chunk in self._chunks:
+            self.read += 1
+            yield chunk
+
+
+def _relayed(chunks: list[bytes]) -> tuple[bytes, _Upstream, dict[str, Any]]:
+    outcome: dict[str, Any] = {"status": "ok", "error": "", "live_tokens": None}
+    outcome.update(model_calls._NO_USAGE)
+    upstream = _Upstream(chunks)
+
+    async def run() -> bytes:
+        tap = model_calls.Tap(model_calls.Call(outcome))
+        return b"".join([c async for c in model_calls.relayed(upstream, tap)])  # type: ignore[arg-type]
+
+    return asyncio.run(run()), upstream, outcome
+
+
+def _delta(**delta: Any) -> bytes:
+    import json
+
+    event = {"id": "c-1", "model": "qwen", "created": 7, "choices": [{"delta": delta}]}
+    return b"data: " + json.dumps(event).encode() + b"\n\n"
+
+
+def _ends_cleanly(sent: bytes) -> bool:
+    """Every event of `sent` is whole JSON, and the last two are a `length` finish carrying the
+    stream's own id and model, then `[DONE]`."""
+    import json
+
+    events = [e for e in sent.decode().split("\n\n") if e.strip()]
+    datas = ["\n".join(ln[5:].strip() for ln in e.split("\n")) for e in events]
+    assert datas[-1] == "[DONE]"
+    parsed = [json.loads(d) for d in datas[:-1]]
+    stop = parsed[-1]
+    assert stop["choices"][0]["finish_reason"] == "length"
+    return (stop["id"], stop["model"], stop["object"]) == ("c-1", "qwen", "chat.completion.chunk")
+
+
+def test_a_relayed_stream_caught_in_a_loop_is_ended_as_cut_short() -> None:
+    """Owner, 2026-12-19: the relays answer through the same loop watch as every adapter
+    call, so a jcode or GrowBot turn stuck repeating itself no longer runs to its cap."""
+    loop = [_delta(content="Let me move caption 2 top-right. Wait, the star is there. ")] * 2_000
+    sent, upstream, _ = _relayed(loop)
+    assert upstream.read < 500
+    assert _ends_cleanly(sent)
+
+
+def test_a_relayed_tool_argument_caught_in_a_loop_is_ended_too() -> None:
+    call = {"index": 0, "function": {"arguments": '<div class=\\"wave\\"></div>'}}
+    sent, upstream, _ = _relayed([_delta(tool_calls=[call])] * 2_000)
+    assert upstream.read < 500 and _ends_cleanly(sent)
+
+
+def test_a_relayed_answer_passes_through_verbatim_and_metered() -> None:
+    body = [
+        _delta(content=f"Panel {i} shows the diver at depth {i * 13} meters. ") for i in range(400)
+    ] + [b'data: {"choices":[],"usage":{"prompt_tokens":21,"completion_tokens":8}}\n\n']
+    sent, upstream, outcome = _relayed(body)
+    assert sent == b"".join(body) and upstream.read == len(body)
+    assert (outcome["input_tokens"], outcome["output_tokens"]) == (21, 8)
+
+
+def test_a_relayed_whole_json_body_is_read_when_it_ends() -> None:
+    body = (
+        b'{"choices":[{"message":{"content":"ok"}}],'
+        b'"usage":{"prompt_tokens":10,"completion_tokens":2}}'
+    )
+    sent, _, outcome = _relayed([body[:30], body[30:]])
+    assert sent == body and (outcome["input_tokens"], outcome["output_tokens"]) == (10, 2)
+
+
+def test_a_loop_cut_mid_line_never_glues_the_stop_onto_half_an_event() -> None:
+    """Review of #2435: a chunk that ends partway into an event must not have the stop chunk
+    joined to it, which makes one event of invalid JSON an OpenAI client raises on."""
+    looped = b"".join([_delta(content="Let me move caption 2 top-right. Wait, the star. ")] * 400)
+    half = _delta(content="the next one")[:17]
+    sent, _, _ = _relayed([looped + half] + [_delta(content="never sent")] * 5)
+    assert _ends_cleanly(sent)

@@ -862,6 +862,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "web_search",
         "news",
         "science_search",
+        "image_search",
         "web_fetch",
         "current_location",
         "weather",
@@ -909,6 +910,14 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # The spawn primitive is `web`-classed + NEVER_DEFAULT: offered to jerv (and
         # research/review children) by allowlist, never to the curator wildcard.
         "spawn_subagent",
+        "wait_subagents",
+        # jerv's crew tools and the helpers' own (agent/crew.py), all NEVER_DEFAULT.
+        "check_helpers",
+        "stop_helper",
+        "message_helper",
+        "ask_jerv",
+        "report_progress",
+        "tell_helper",
         # external_video is the `web`-classed (jerv-only) umbrella (search/list/read/show/
         # channel) over the external-source video corpus, via a purpose-built scope, never the
         # curator wildcard.
@@ -928,10 +937,14 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # write_document is `web`-classed (jerv-only): a Markdown document as a chat artifact.
         "write_document",
         "news_briefing",
+        # reminder is `web`-classed (jerv-only): it starts a turn in the chat when it goes off.
+        "reminder",
     }
     shipped = {
         "search",
         "current_time",
+        # A bounded pause, domain-less like the clock read beside it.
+        "wait",
         # Exact arithmetic. `read`-class and domain-less like `current_time` — it reads
         # nothing at all — so the curator wildcard holds it alongside the knowledge tools.
         "calculate",
@@ -1349,6 +1362,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "1139d8705fe31c1738afc01d13487a27626339de11b370cbafea4a446f35e02c",
         ),
+        "wait.tool": (
+            "wait",
+            2,
+            "ec4bcb4472e52b950318a7b788f734ab9b97d6df5cc02ca15870e367ff8943c3",
+        ),
         # v2: dice_at_least / dice_at_most / dice_exactly, and a bad probability is a bad formula.
         "calculate.tool": (
             "calculate",
@@ -1407,6 +1425,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "science_search",
             1,
             "f14a716caf625961f96daf93fcf920b1f19c4fb05048bd0d3a11cb74df058824",
+        ),
+        # Real photos over SearXNG's images category, direct image addresses from many sites.
+        "image_search.tool": (
+            "image_search",
+            1,
+            "337b9b89ddfd844de32ea1fbcd67f86e1390dd3a9379c9ee52e558673f39fca0",
         ),
         "moltbook.tool": (
             "moltbook",
@@ -1568,6 +1592,28 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "160a54467b8f521a38c66667d6fc1fa35e7f72505aec074db0bd3c8f086e4abf",
         ),
+        # YuE2's song edits (YUE2_MUSIC_PLAN Y3): one call carries the whole change (owner,
+        # 2026-12-18: "make sure agent tool is updated to be not peacemeal").
+        # v2: key, tempo and longer (YuE2 Y6), done to the score in code. v3: `remove` and
+        # `keep` (Y5), a stems mix of the exact take on any song. v4 (and track_score v2): a
+        # song is also found by its name, for one made on the Music screen (owner, 2026-12-19).
+        # v5: `levels`, a stem turned down or up rather than off ("drums at 50%").
+        "edit_music.tool": (
+            "edit_music",
+            5,
+            "d477889fa93581b7e5d54932a3aeb8eb7828e6c7b0845ea2987e8d817371e1e4",
+        ),
+        # The song page's Versions tab from chat: list, play one on a card, keep the pick.
+        "song_versions.tool": (
+            "song_versions",
+            1,
+            "7102e57c6207a5a519701ccc8d2d9df812a8f414818c060ad17a339677f155fe",
+        ),
+        "track_score.tool": (
+            "track_score",
+            2,
+            "71c0585ae54bda916148a72a93708efa748951b540f7f4ecdb35c2e19fa8ca0f",
+        ),
         "generation_models.tool": (
             "generation_models",
             1,
@@ -1575,10 +1621,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v2: up to 480 s (owner, 2026-12-14: "5 to 8 minutes").
         # v4: a song with no length is sized to its lyrics; one too short for them is refused.
+        # v6: YuE2 is offered (YUE2_MUSIC_PLAN Y1): `model: yue2` and how it differs.
         "generate_music.tool": (
             "generate_music",
-            5,
-            "96ab89dc816ef8df0355e9b17907052985fa7ca137a4baa8b0040549677f4251",
+            6,
+            "a329354c0c059e9b59c8c8b884605b078b3df1dea5a1d8b008bd8f412853c4f4",
         ),
         # v2: a caption on an attached photo goes through render_html by its id now.
         # v3: ...on a canvas page, since render_html folded into canvas (FIGURE_TOOL_PLAN F2).
@@ -1602,16 +1649,18 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # HTML video (HTML_VIDEO_PLAN.md §5). video_assets v2: called with nothing, it also lists
         # the chat's pages, videos and narration words, for a turn that cannot see their ids.
+        # v3: up to 200 pictures, was 40. v4: pages are listed without revisions left.
         "video_assets.tool": (
             "video_assets",
-            2,
-            "11437890c8805e79825d1a2f27bf51d7038b467b9308c867a432972c65475665",
+            4,
+            "f65013f24e816d017dbbe7a0455c4a9543a9ebe6133fa28096ad89cdcd21b342",
         ),
-        # v3: spectrum takes two colors to blend ("purple and cyan").
+        # v3: spectrum takes two colors to blend ("purple and cyan"). v4: no longer says the
+        # render cannot be watched; the result says whether it can.
         "make_video.tool": (
             "make_video",
-            3,
-            "358ebfa8562aabab208b23355e3b01b4780faf9d0a8067a4814445663ce675b0",
+            4,
+            "a7116b6b1c690d64465fadd77d5f47401075661645881bb478153e2f78d79467",
         ),
         # v11: data-shots lists, per-shot transitions with dip and morph, fadeIn, endCard,
         # lyrics, and a kenBurns that lasts its shot. v12: "gl:<Name>" shader cuts and glCut.
@@ -1621,21 +1670,24 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v17: pages are written in the pad and passed as html="pad:<name>"; draft_id with
         # html replaces a draft's page as a revision.
         # v18: trimmed (tool catalog T1); every JBFX helper kept, said tersely.
+        # v19: hand-timed clips must overlap by the fade, or a crossfade dips to black.
+        # v20: no set count of revisions, drafts or stills; jerv decides.
         "check_video.tool": (
             "check_video",
-            18,
-            "ca206793d13b502c47f5903443115465f26756a6cccc595bf4f0bdfcb4571caa",
+            20,
+            "9b154ea58e5073628a4d6f5b08508e1b9d99b13aeceac05fd1ca352c4a24aece",
         ),
         "read_video.tool": (
             "read_video",
             1,
             "d6c71f487ffb9703645e3815dacbcf2ca6e2e8f772171365ef4376f73f1cfd1d",
         ),
-        # Watch a render or an attached video, a span at a time.
+        # Watch a render or an attached video, a span at a time. v3: also as pictures, for a
+        # model that sees images but takes no video.
         "watch_video.tool": (
             "watch_video",
-            2,
-            "49f24956736ec095eab38aec407e3e07b3a491961d495fa49ace6d2c2c7631aa",
+            3,
+            "c9bd35ad6ec8296323c2487037eb9d4006304ccfcab4596a353e82f5d0a9196b",
         ),
         "analyze_stream.tool": (
             "analyze_stream",
@@ -1647,10 +1699,18 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "ac55cbd7d99e633eeb30c462f999e5263d87de3c7f12af2a4a4b3fa4f73d5f28",
         ),
+        # v3 points at save_file for a picture or file kept for the work; v4 at image_search,
+        # and off a host that answers 429.
         "fetch_image.tool": (
             "fetch_image",
+            4,
+            "c4d3f6b7452b8659b4f37042c4ae52fd540f7f3dc469f20b56f811cdb8f23fd0",
+        ),
+        # Keep a web picture or file in the chat's Artifacts, or list a page's pictures.
+        "save_file.tool": (
+            "save_file",
             2,
-            "5187cc78e949640e3223984db955ea3f83a3d13b986a7f963abda0684cc7f279",
+            "2e3d05183c2683d296f0e4532666e077fa7ac551cbfcb8c1af79078586165c06",
         ),
         "compare_images.tool": (
             "compare_images",
@@ -1741,10 +1801,50 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "29c46e596faccbd1779549d6b6d020d185fa38b2d3d8acf2c31e01c2462ccbb8",
         ),
+        # v8: in a chat the helpers run beside jerv and the call returns at once
+        # (JERV_HELPERS_PLAN.md H1).
         "spawn_subagent.tool": (
             "spawn_subagent",
-            7,
-            "b90e379d2e1a76a8b8882a7c6bbfcf58501eb9d0599eb73d9f15f109dd982dfd",
+            9,
+            "f54a04ed8773c436f9249788384646139e4e2ea997acc50b3fada986878ed678",
+        ),
+        # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
+        # rest are doing, so jerv decides again instead of blocking.
+        "wait_subagents.tool": (
+            "wait_subagents",
+            2,
+            "f246bccebbf273f8e2cb36a89d88f0daede75e8fcafec490dfcbae96a9e6b4f7",
+        ),
+        # The crew's talk: jerv looks in, stops and directs; a helper asks, reports, tells.
+        "check_helpers.tool": (
+            "check_helpers",
+            1,
+            "9168acf438bac83e66803b204770970090365bfb7426411ef5e4bedcd95211f3",
+        ),
+        "stop_helper.tool": (
+            "stop_helper",
+            1,
+            "ced0b73808997bdb886fc9b0c6891eedcc1c924df7c781dcb000223d247e96df",
+        ),
+        "message_helper.tool": (
+            "message_helper",
+            1,
+            "528ae89a550922f3f5b827573504fac68499251d5ab1e89f44da74012ec12fec",
+        ),
+        "ask_jerv.tool": (
+            "ask_jerv",
+            1,
+            "08d65b1e77973773975c5b014d8b5deb56c1a5a3b619d8cce1073b178116668b",
+        ),
+        "report_progress.tool": (
+            "report_progress",
+            1,
+            "055651bdd895d40db6ef566f288f549cd846dff5adb2b6c1e88ac8914ca01b32",
+        ),
+        "tell_helper.tool": (
+            "tell_helper",
+            1,
+            "80e53257387a7ca12e53eb862d95546580b1538b91ad804b19dbf80846c78dbe",
         ),
         # v4 takes show and check_channel as actions (TOOL_CATALOG_PLAN.md T1).
         "external_video.tool": (
@@ -1799,6 +1899,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "write_document",
             2,
             "819c7f8841057d5f6735ad5221501967e0da6750df08d5cb180abb772218bfda",
+        ),
+        "reminder.tool": (
+            "reminder",
+            2,
+            "e8dca10146df41d79de5281612cddabc1db430c56f31bdacfe900d69ad2f79e3",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
@@ -1869,6 +1974,15 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "jcontrol",
             8,
             "a288a36e586319550cb79aa17b93bb9da97341881c5496aa37ad9b6c2d7cc751",
+        ),
+        # jerv's own desktop browser on a Coder desktop session the owner gave it, on request
+        # only (agent/desktoptools.py, docs/plans/JERV_DESKTOP_PLAN.md D1). v2: `start` makes
+        # or starts it and `stop` shuts it down (owner: "start it from jerv"). v3: a login is
+        # the owner's, through the chat's Take control under the reply (D2).
+        "desktop.tool": (
+            "desktop",
+            3,
+            "a2426628e5ed4d4b15b5997773c933337d137536bf72def767105d324c57eb39",
         ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
         # v7: `candidates` is a list, one entry per option — a comma string split

@@ -113,6 +113,21 @@ describe("useStreamFade", () => {
     expect(Number(later.split("-")[2])).toBeGreaterThan(3);
   });
 
+  it("brings a tool's writing up in half the reply's time", async () => {
+    const { useStreamFade, TOOL_FADE_MS } = await load();
+    expect(TOOL_FADE_MS).toBe(FADE_MS / 2);
+    function ToolText({ text }: { text: string }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useStreamFade(ref, true, text, { fadeExisting: false, fadeMs: TOOL_FADE_MS });
+      return <div ref={ref}>{text}</div>;
+    }
+    const { rerender } = render(<ToolText text="a" />);
+    rerender(<ToolText text="a b" />);
+    expect(fading()).toEqual([" b"]);
+    step(TOOL_FADE_MS + 1);
+    expect(fading()).toEqual([]);
+  });
+
   it("counts a trimmed text by its running total, fading its newest end", async () => {
     const { useStreamFade } = await load();
     function Tail({ text, total }: { text: string; total: number }) {

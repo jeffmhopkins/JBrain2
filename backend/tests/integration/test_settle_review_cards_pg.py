@@ -76,14 +76,14 @@ pytestmark = [
 
 _EPIC = Path(__file__).resolve().parents[1] / "fixtures" / "emr" / "epic_report.txt"
 
-ANALYZER_EXTRACTOR = "xai:grok-4.3"
+ANALYZER_EXTRACTOR = "local:test-model"
 """What `integrate_note` passes: `f"{provider}:{model}"` (`pipeline.py`). The card
 sweeps never read it — the producer key is a separate stamp for the reason
 `analysis/settle_owner.py` gives — but spelling it out keeps the two apart here."""
 
 
 def _pipeline(maker) -> AnalysisPipeline:  # noqa: F811
-    router = LlmRouter({"xai": FakeLlmClient()}, {"note.extract": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": FakeLlmClient()}, {"note.extract": ("local", "test-model")})
     return AnalysisPipeline(maker, router)
 
 

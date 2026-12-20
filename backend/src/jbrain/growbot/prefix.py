@@ -405,10 +405,8 @@ async def _prime(
             if getattr(upstream, "status_code", 200) >= 400:
                 call.failed(f"gateway HTTP {upstream.status_code}")
                 return 0
-            tap = model_calls.Tap(call)
-            async for chunk in upstream.aiter_raw():
-                tap.feed(chunk)
-            tap.close()
+            async for _ in model_calls.relayed(upstream, model_calls.Tap(call)):
+                pass
             prompt_tokens = call.prompt_tokens() or 0
     finally:
         await client.aclose()

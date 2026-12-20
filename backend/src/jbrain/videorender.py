@@ -199,11 +199,16 @@ class VideoRenderClient:
     async def lint(self, project: bytes) -> dict[str, object]:
         return (await self._call("POST", "/lint", content=project)).json()
 
-    async def snapshots(self, project: bytes, at: list[float]) -> list[tuple[float, bytes]]:
+    async def snapshots(
+        self, project: bytes, at: list[float], *, spare: bool = False
+    ) -> list[tuple[float, bytes]]:
+        """Stills of the page at `at` seconds. `spare` asks only if a check slot stays free
+        after it: the sidecar answers 409 otherwise."""
         if not 1 <= len(at) <= MAX_SNAPSHOTS:
             raise VideoRenderError(f"1 to {MAX_SNAPSHOTS} snapshot times")
-        resp = await self._call(
-            "POST", "/snapshots", params={"at": ",".join(f"{t:g}" for t in at)}, content=project
-        )
+        params = {"at": ",".join(f"{t:g}" for t in at)}
+        if spare:
+            params["spare"] = "1"
+        resp = await self._call("POST", "/snapshots", params=params, content=project)
         stills = resp.json().get("stills", [])
         return [(float(s["t"]), base64.b64decode(s["png_base64"])) for s in stills]

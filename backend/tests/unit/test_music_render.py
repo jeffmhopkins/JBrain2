@@ -57,6 +57,7 @@ class _MusicRepo:
 
     async def insert(self, session: object, **kw: object) -> GeneratedMusic:
         self.inserted = dict(kw)
+        kw.pop("window", None)
         return GeneratedMusic(**kw)  # type: ignore[arg-type]
 
 
@@ -149,6 +150,14 @@ async def test_a_track_renders_with_defaults_and_is_stored(tmp_path: Path) -> No
     assert row.bpm == MUSIC_DEFAULT_BPM and row.render_seconds >= 0
     assert (spec.lyrics, spec.language) == ("", "en")
     assert (repo.inserted["lyrics"], repo.inserted["language"]) == ("", "en")
+
+
+async def test_an_ace_track_with_no_length_renders_the_default(tmp_path: Path) -> None:
+    """A null length means "the model chooses" only for YuE2; ACE-Step needs one."""
+    svc, fake, repo, _ = _service(_provision(tmp_path))
+    await svc.music(_OWNER, prompt="ambient", duration_s=None)
+    assert fake.last_music is not None and fake.last_music.duration_s == 60.0
+    assert repo.inserted is not None and repo.inserted["duration_s"] == 60.0
 
 
 async def test_lyrics_and_their_language_reach_the_render_and_the_row(tmp_path: Path) -> None:

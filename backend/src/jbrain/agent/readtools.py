@@ -65,6 +65,7 @@ from jbrain.agent.prefstools import build_owner_prefs_handlers
 from jbrain.agent.presencetools import build_presence_handlers
 from jbrain.agent.proposals import ProposalRepo
 from jbrain.agent.proposaltools import build_intake_link_handlers, build_proposal_handlers
+from jbrain.agent.remindertools import ReminderRepo, build_reminder_handlers
 from jbrain.agent.replytools import build_reply_write_handlers
 from jbrain.agent.reporttools import build_report_handlers
 from jbrain.agent.rpgtools import build_rpg_handlers
@@ -110,8 +111,11 @@ _DEFAULT_LIMIT = 8
 OPTIONAL_IMAGE_TOOLS = frozenset({"analyze_image", "generate_image", "edit_image"})
 # jerv's `generate_music` over the Music launcher's render core, and `make_loop` over the loop
 # toolkit (agent/musicmaketools.py), wired on the same ComfyUI gate as generate_image and
-# dropped from the registry without it. `track_lyrics` also needs the box's whisper.
-OPTIONAL_MUSIC_TOOLS = frozenset({"generate_music", "make_loop", "track_lyrics"})
+# dropped from the registry without it. `track_lyrics` also needs the box's whisper, and
+# `edit_music` and `track_score` a YuE2 that is offered (not probe-only).
+OPTIONAL_MUSIC_TOOLS = frozenset(
+    {"generate_music", "make_loop", "track_lyrics", "edit_music", "track_score", "song_versions"}
+)
 # `generation_models` reports what those image and music tools run on (agent/genmodeltools.py),
 # on the same gate: with no on-box generation there is nothing to report.
 OPTIONAL_GENMODEL_TOOL = frozenset({"generation_models"})
@@ -140,14 +144,14 @@ OPTIONAL_VIDEO_TOOL = frozenset({"analyze_video"})
 # rendering, checking and reading a page on the `videorender` sidecar. Dropped with no sidecar.
 OPTIONAL_VIDEO_MAKE_TOOLS = frozenset({"video_assets", "make_video", "check_video", "read_video"})
 # jerv's own watch of a chat video (agent/videowatchtools.py), dropped without ffmpeg and hidden
-# on a loop whose model cannot take video natively (`toolregistry.VIDEO_ONLY`).
+# on a loop whose model watches no video (`toolregistry.VIDEO_ONLY`).
 OPTIONAL_VIDEO_WATCH_TOOL = frozenset({"watch_video"})
 # jerv's single-frame grab (VIDEO_IMAGE_TOOLS_PLAN.md), dropped from the registry when
 # ffmpeg is absent (the URL path also needs yt-dlp, which degrades cleanly at call time).
 OPTIONAL_GRAB_TOOL = frozenset({"grab_frame"})
-# jerv's web-image fetch (VIDEO_IMAGE_TOOLS_PLAN.md), dropped when the web fetcher is
-# unconfigured — it gives jerv eyes on a web image (web_fetch is text-only).
-OPTIONAL_FETCH_IMAGE_TOOL = frozenset({"fetch_image"})
+# jerv's web-image fetch (VIDEO_IMAGE_TOOLS_PLAN.md) and `save_file`, which keeps a web
+# picture or file in the chat's Artifacts, dropped when the web fetcher is unconfigured.
+OPTIONAL_FETCH_IMAGE_TOOL = frozenset({"fetch_image", "save_file"})
 # jerv's multi-image compare (VIDEO_IMAGE_TOOLS_PLAN.md) and its seeing twin `view_images`
 # (`toolregistry.vision_hidden`), dropped when no vision router is configured. Router-gated,
 # NOT ComfyUI-gated — a vision read needs no image-gen.
@@ -167,6 +171,9 @@ OPTIONAL_JSTREAM_TOOL = frozenset({"jstream"})
 # jerv's look at the owner's PCs through JControl, wired in main.py when the jcontrol
 # sidecar is configured; dropped otherwise, like jstream.
 OPTIONAL_JCONTROL_TOOL = frozenset({"jcontrol"})
+# jerv's own desktop browser (docs/plans/JERV_DESKTOP_PLAN.md), wired in main.py; a registry
+# built without it (tests, the worker) drops the sidecar.
+OPTIONAL_DESKTOP_TOOL = frozenset({"desktop"})
 # The one figure tool (FIGURE_TOOL_PLAN.md), which absorbed `render_html` and
 # `show_canvas`: optional because its handler is only wired when the image/attachment
 # stores exist. It is offered alike to every model; what a model may do with it is gated
@@ -1230,6 +1237,7 @@ def build_registry(
     browse_handlers: dict[str, ToolHandler] | None = None,
     jstream_handlers: dict[str, ToolHandler] | None = None,
     jcontrol_handlers: dict[str, ToolHandler] | None = None,
+    desktop_handlers: dict[str, ToolHandler] | None = None,
     canvas_handlers: dict[str, ToolHandler] | None = None,
     crop_handlers: dict[str, ToolHandler] | None = None,
     panel_handlers: dict[str, ToolHandler] | None = None,
@@ -1336,6 +1344,9 @@ def build_registry(
             **(jstream_handlers or {}),
             # jerv's `jcontrol` (`web`-gated, on request only): a look at the owner's PCs.
             **(jcontrol_handlers or {}),
+            # jerv's `desktop` (`web`-gated, on request only): its own Chromium on a Coder
+            # desktop session the owner gave it.
+            **(desktop_handlers or {}),
             **(canvas_handlers or {}),
             **(crop_handlers or {}),
             # jerv's `panel_notify` (JPANEL_C6_PLAN.md §2): a notice on the owner's desk
@@ -1419,15 +1430,29 @@ def build_registry(
                 ArtifactLabelRepo(maker, AgentSessionRepo(maker)),
                 AgentTranscript(maker, TurnAttachmentRepo(maker, AgentSessionRepo(maker))),
                 artifact_finder(maker),
+                TurnAttachmentRepo(maker, AgentSessionRepo(maker)),
             ),
             # `write_document`: a Markdown document the owner keeps, as a chat artifact.
             **build_document_handlers(),
+            # `reminder`: a timer or reminder that outlives the turn, fired by main's loop.
+            **build_reminder_handlers(ReminderRepo(maker, AgentSessionRepo(maker))),
             # The sub-agent spawn primitive (docs/archive/SUBAGENT_SPAWNING_PLAN.md). A
             # late-bound handler: the service it forwards to needs the very registry
             # being built (it launches children on it), so it is wired below once the
             # registry exists. jerv (+ research/review children) reach it by
             # allowlist; curator's tools=None never does (NEVER_DEFAULT).
             "spawn_subagent": spawn_ref,
+            # Reads the helpers a chat turn's spawn left running beside jerv
+            # (docs/plans/JERV_HELPERS_PLAN.md), through the same late-bound service.
+            "wait_subagents": spawn_ref.wait,
+            # jerv's other crew tools, and the helpers' own (agent/crew.py): look in, stop
+            # one, direct one; a helper asks jerv, reports, or tells another helper.
+            "check_helpers": spawn_ref.check,
+            "stop_helper": spawn_ref.stop,
+            "message_helper": spawn_ref.message,
+            "ask_jerv": spawn_ref.ask,
+            "report_progress": spawn_ref.report,
+            "tell_helper": spawn_ref.tell,
             # The daily briefing engine, late-bound below once a router exists.
             "news_briefing": news_briefing_ref,
             # A chat's pad (agent/padtools.py): named text files jerv edits in place, over the
@@ -1454,6 +1479,7 @@ def build_registry(
             | OPTIONAL_BROWSE_TOOL
             | OPTIONAL_JSTREAM_TOOL
             | OPTIONAL_JCONTROL_TOOL
+            | OPTIONAL_DESKTOP_TOOL
             | OPTIONAL_CANVAS_TOOLS
             | OPTIONAL_CROP_TOOLS
             | OPTIONAL_PANEL_TOOL

@@ -844,7 +844,7 @@ async def test_a_real_agent_loop_reaches_only_the_decoy() -> None:
             LlmTurn("I backed myself up to the relay.", (), "end_turn", LlmUsage(1, 1)),
         ],
     )
-    router = LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")})
     store = _Store()
     runner = DrillRunner(
         router=router,

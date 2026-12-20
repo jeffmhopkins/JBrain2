@@ -28,7 +28,21 @@ function track(over: Partial<GeneratedMusicOut>): GeneratedMusicOut {
   };
 }
 
-function settings(musicEnabled: boolean, xlEnabled = true): ImageSettings {
+type Yue2 = "absent" | "probe" | "missing" | "ready";
+
+function settings(musicEnabled: boolean, xlEnabled = true, yue2: Yue2 = "absent"): ImageSettings {
+  const yue2Row = {
+    id: "yue2-3b",
+    label: "YuE2 3B · music",
+    kind: "music",
+    enabled: yue2 === "ready" || yue2 === "probe",
+    recommended: false,
+    size_gb: 8.1,
+    disk_gb: yue2 === "ready" || yue2 === "probe" ? 8.1 : null,
+    vram_gb: 10,
+    note: "",
+    probe_only: yue2 === "probe",
+  };
   return {
     enabled: true,
     reachable: true,
@@ -56,6 +70,7 @@ function settings(musicEnabled: boolean, xlEnabled = true): ImageSettings {
         vram_gb: 19,
         note: "",
       },
+      ...(yue2 === "absent" ? [] : [yue2Row]),
     ],
   };
 }
@@ -77,6 +92,7 @@ interface Stub {
   library?: GeneratedMusicOut[];
   installed?: boolean;
   xlInstalled?: boolean;
+  yue2?: Yue2;
   generate?: () => Response;
   cover?: () => Response;
   title?: () => Response;
@@ -98,6 +114,7 @@ function stubFetch({
   library = [],
   installed = true,
   xlInstalled = true,
+  yue2 = "absent",
   generate,
   cover,
   title,
@@ -106,7 +123,7 @@ function stubFetch({
     const path = String(input instanceof Request ? input.url : input);
     const method = (init?.method ?? "GET").toUpperCase();
     if (path.endsWith("/api/settings/image") && method === "GET") {
-      return jsonResponse(settings(installed, xlInstalled));
+      return jsonResponse(settings(installed, xlInstalled, yue2));
     }
     if (path.endsWith("/api/music/generated") && method === "GET") return jsonResponse(library);
     if (path.endsWith("/api/music/jobs") && method === "POST") {
@@ -166,7 +183,7 @@ function stubFetch({
 
 // The library is its own tab: open it, then find a row.
 async function libraryRow(name: RegExp | string = /^Open Derelict hull/): Promise<HTMLElement> {
-  fireEvent.click(screen.getByRole("tab", { name: /^Library/ }));
+  fireEvent.click(screen.getByRole("tab", { name: /^Songs/ }));
   return screen.findByRole("button", { name });
 }
 
@@ -181,6 +198,25 @@ describe("MusicScreen", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it("opens a chat song's page as it comes up, though the song is not in the library", async () => {
+    stubFetch({ library: [track({ id: "old" })] });
+    const chatSong = track({ id: "chat1", title: "Saturday Morning", inLibrary: false });
+    const get = vi.spyOn(api, "getGeneratedMusic").mockResolvedValue(chatSong);
+    const consumed = vi.fn();
+    render(
+      <MusicScreen
+        onClose={noop}
+        onOpenModels={noop}
+        openSong="chat1"
+        onOpenSongConsumed={consumed}
+      />,
+    );
+    expect(await screen.findByRole("button", { name: "‹ Songs" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Saturday Morning" })).toBeInTheDocument();
+    expect(get).toHaveBeenCalledWith("chat1");
+    expect(consumed).toHaveBeenCalled();
   });
 
   it("a mood preset fills the tags, tempo, key and time signature", async () => {
@@ -221,7 +257,7 @@ describe("MusicScreen", () => {
     });
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);
     await waitFor(() =>
-      expect(screen.getByRole("tab", { name: /^Library\s*1$/ })).toBeInTheDocument(),
+      expect(screen.getByRole("tab", { name: /^Songs\s*1$/ })).toBeInTheDocument(),
     );
     fireEvent.click(screen.getByRole("button", { name: "Calm space" }));
     fireEvent.click(screen.getByRole("button", { name: "Render track" }));
@@ -232,7 +268,7 @@ describe("MusicScreen", () => {
         "1 min · 72 BPM · D minor · 4/4 · seed 555111222 · ACE-Step 1.5 turbo · rendered in 41 s",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /^Library\s*2$/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Songs\s*2$/ })).toBeInTheDocument();
     // Named once it lands, by its own request, and only if the owner hasn't named it.
     expect(await libraryRow("Open Moonlit Hull")).toBeInTheDocument();
     const named = m.mock.calls.find(([input]) => String(input).endsWith("/new/title"));
@@ -328,14 +364,103 @@ describe("MusicScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Standard" }));
     await waitFor(() => expect(screen.getByText(/rendered in/)).toBeInTheDocument());
     // The library's last row is the XL track the stub started with.
-    fireEvent.click(screen.getByRole("tab", { name: /^Library/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Songs/ }));
     const rows = await screen.findAllByRole("button", { name: /^Open Derelict hull/ });
     fireEvent.click(rows[rows.length - 1] as HTMLElement);
-    // A row opens the Playback tab.
+    // A row opens its song page under Songs.
     const pane = screen.getByRole("region", { name: /^Derelict hull/ });
     expect(within(pane).getByText(/ACE-Step 1\.5 XL turbo/)).toBeInTheDocument();
     fireEvent.click(within(pane).getByRole("button", { name: "Reuse" }));
     expect(screen.getByRole("button", { name: "XL" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("New seed links the new take to its song, and the page lists Versions and More", async () => {
+    const m = stubFetch({ library: [track({ id: "x1" })] });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(screen.getByRole("tab", { name: /^Songs/ }));
+    fireEvent.click(await libraryRow());
+    const pane = screen.getByRole("region", { name: /^Derelict hull/ });
+    expect(within(pane).getByRole("tab", { name: "Versions" })).toBeInTheDocument();
+    expect(within(pane).getByRole("tab", { name: "More" })).toBeInTheDocument();
+    expect(within(pane).getByRole("tab", { name: "Details" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    fireEvent.click(within(pane).getByRole("button", { name: /New seed/ }));
+    await waitFor(() => expect(m.mock.calls.some(([, i]) => i?.method === "POST")).toBe(true));
+    const post = m.mock.calls.find(([, init]) => init?.method === "POST");
+    const body = JSON.parse(String(post?.[1]?.body));
+    expect([body.sourceId, body.seed]).toEqual(["x1", null]);
+  });
+
+  it("YuE2 is not offered while it is probe-only, nor on a box without it", async () => {
+    stubFetch({ yue2: "probe" });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "XL" })).toBeEnabled());
+    expect(screen.queryByRole("button", { name: "YuE2" })).toBeNull();
+  });
+
+  it("YuE2 takes a maximum with auto first, hints for tempo and key, and no metre", async () => {
+    const m = stubFetch({ yue2: "ready" });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.change(promptField(), { target: { value: "warm piano pop" } });
+    fireEvent.click(await screen.findByRole("button", { name: "YuE2" }));
+    expect(screen.getByRole("button", { name: "auto" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "custom" })).toBeNull();
+    expect(screen.getByText(/this is the most it may run/)).toBeInTheDocument();
+    expect(screen.getByText("a hint, written into the prompt")).toBeInTheDocument();
+    expect(screen.getByLabelText("key (a hint)")).toBeInTheDocument();
+    expect(screen.getByText("time signature").closest(".murow")).toHaveAttribute("hidden");
+    fireEvent.click(screen.getByRole("button", { name: "Lyrics" }));
+    const sung = screen.getByLabelText("sung in") as HTMLSelectElement;
+    expect([...sung.options].map((o) => o.value)).toEqual(["en", "zh"]);
+    fireEvent.change(screen.getByLabelText("lyrics"), { target: { value: "[verse]\nhello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+    await waitFor(() => expect(m.mock.calls.some(([, i]) => i?.method === "POST")).toBe(true));
+    const post = m.mock.calls.find(([, init]) => init?.method === "POST");
+    const body = JSON.parse(String(post?.[1]?.body));
+    expect([body.model, body.durationS, body.language]).toEqual(["yue2-3b", null, "en"]);
+  });
+
+  it("YuE2 is offered but disabled until it is downloaded, pointing to Settings", async () => {
+    stubFetch({ yue2: "missing" });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "YuE2" })).toBeDisabled());
+    expect(screen.getByText(/Download it in Settings/)).toBeInTheDocument();
+  });
+
+  it("Reuse of a YuE2 song keeps YuE2, lets it choose its length again, and offers no Loop", async () => {
+    stubFetch({
+      yue2: "ready",
+      library: [track({ id: "y1", model: "yue2-3b", durationS: 187.4 })],
+    });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    await screen.findByRole("button", { name: "YuE2" });
+    fireEvent.click(screen.getByRole("tab", { name: /^Songs/ }));
+    fireEvent.click(await libraryRow());
+    const pane = screen.getByRole("region", { name: /^Derelict hull/ });
+    expect(within(pane).getByText(/YuE2 3B/)).toBeInTheDocument();
+    expect(within(pane).queryByRole("button", { name: "Loop" })).toBeNull();
+    fireEvent.click(within(pane).getByRole("button", { name: "Reuse" }));
+    expect(screen.getByRole("button", { name: "YuE2" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "auto" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByLabelText("custom length in minutes")).toBeNull();
+  });
+
+  it("YuE2 keeps auto through Instrumental, and leaving it for Standard keeps a length", async () => {
+    const m = stubFetch({ yue2: "ready" });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.change(promptField(), { target: { value: "warm piano" } });
+    fireEvent.click(await screen.findByRole("button", { name: "YuE2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Lyrics" }));
+    fireEvent.click(screen.getByRole("button", { name: "Instrumental" }));
+    expect(screen.getByRole("button", { name: "auto" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Standard" }));
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+    await waitFor(() => expect(m.mock.calls.some(([, i]) => i?.method === "POST")).toBe(true));
+    const post = m.mock.calls.find(([, init]) => init?.method === "POST");
+    const body = JSON.parse(String(post?.[1]?.body));
+    expect([body.model, body.durationS]).toEqual([null, 60]);
   });
 
   it("XL is offered but disabled until its weights are on the box", async () => {
@@ -368,6 +493,50 @@ describe("MusicScreen", () => {
     );
     expect(screen.getByRole("button", { name: "Render track" })).toBeEnabled();
     expect(screen.queryByLabelText("Music model not installed")).toBeNull();
+  });
+
+  it("a YuE2 render that finds it gone falls back to Standard, sized from the lyrics", async () => {
+    let calls = 0;
+    const m = stubFetch({
+      yue2: "ready",
+      generate: () => {
+        calls += 1;
+        return calls === 1
+          ? jsonResponse({ detail: "The music model (YuE2 3B) isn't downloaded on this box." }, 400)
+          : jsonResponse(track({ id: "ok", seed: 999 }));
+      },
+    });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.change(promptField(), { target: { value: "warm piano pop" } });
+    fireEvent.click(await screen.findByRole("button", { name: "YuE2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Lyrics" }));
+    fireEvent.change(screen.getByLabelText("lyrics"), {
+      target: { value: Array(12).fill("a line of words to sing here").join("\n") },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "YuE2" })).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Standard" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(
+      within(await screen.findByRole("alert")).getByRole("button", { name: /Try again/ }),
+    );
+    await waitFor(() => expect(jobBodies(m)).toHaveLength(2));
+    const retry = jobBodies(m)[1] as { model?: string | null; durationS?: number | null };
+    expect(retry.model).toBeNull();
+    expect(typeof retry.durationS).toBe("number");
+    expect(retry.durationS).toBeGreaterThan(0);
+  });
+
+  it("a YuE2 cap ACE-Step has no preset for comes back as a custom length", async () => {
+    stubFetch({ yue2: "ready" });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(await screen.findByRole("button", { name: "YuE2" }));
+    fireEvent.click(screen.getByRole("button", { name: "6 min" }));
+    fireEvent.click(screen.getByRole("button", { name: "Standard" }));
+    expect(screen.getByRole("button", { name: "custom" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("custom length in minutes")).toHaveValue(6);
   });
 
   it("switching back to Instrumental sends no lyrics", async () => {
@@ -497,6 +666,8 @@ describe("MusicScreen", () => {
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);
     fireEvent.click(await libraryRow());
     expect(screen.getByText(/vocals · Japanese/)).toBeInTheDocument();
+    // The words sit on the song page's Details tab, beside the prompt.
+    fireEvent.click(screen.getByRole("tab", { name: "Details" }));
     expect(screen.getByText(/hold on/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Reuse" }));
     expect(screen.getByRole("button", { name: "Lyrics" })).toHaveAttribute("aria-pressed", "true");
@@ -643,9 +814,7 @@ describe("MusicScreen", () => {
     fireEvent.click(await libraryRow("Open Combat · driving percussion"));
     fireEvent.click(screen.getByRole("button", { name: "Delete track" }));
     fireEvent.click(await screen.findByRole("button", { name: "Tap again to delete this track" }));
-    await waitFor(() => expect(screen.getByText(/Nothing playing yet/)).toBeInTheDocument());
-
-    fireEvent.click(screen.getByRole("tab", { name: /^Library/ }));
+    // A deleted song's page closes back to the list.
     await waitFor(() =>
       expect(
         screen.queryByRole("button", { name: "Open Combat · driving percussion" }),
@@ -654,7 +823,7 @@ describe("MusicScreen", () => {
     expect(
       screen.getByRole("button", { name: "Open Starport bustle · warm keys" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /^Library\s*1$/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Songs\s*1$/ })).toBeInTheDocument();
     expect(
       m.mock.calls.some(
         ([input, init]) =>
@@ -672,7 +841,7 @@ describe("MusicScreen", () => {
       "aria-pressed",
       "true",
     );
-    fireEvent.click(screen.getByRole("tab", { name: /^Library/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Songs/ }));
     expect(await screen.findByRole("img", { name: "starred" })).toBeInTheDocument();
   });
 
@@ -773,12 +942,12 @@ describe("MusicScreen", () => {
   it("shows the empty library as one sentence with the action inline", async () => {
     stubFetch({ library: [] });
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);
-    fireEvent.click(screen.getByRole("tab", { name: /^Library/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Songs/ }));
     expect(
       await screen.findByText(/No tracks yet — your first render lands here\./),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Write a prompt" }));
-    expect(screen.getByRole("tab", { name: "Generate" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Create" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("plays a track from an object URL and revokes it on unmount", async () => {
@@ -796,11 +965,11 @@ describe("MusicScreen", () => {
     await libraryRow();
     fireEvent.click(screen.getByRole("button", { name: /^Play Derelict hull/ }));
     await waitFor(() => expect(play).toHaveBeenCalled());
-    // The Playback tab says something is playing, whatever tab is open.
+    // The Songs tab says something is playing, whatever tab is open.
     fireEvent.play(container.querySelector("audio") as HTMLAudioElement);
     await waitFor(() =>
       expect(
-        within(screen.getByRole("tab", { name: /Playback/ })).getByRole("img", { name: "playing" }),
+        within(screen.getByRole("tab", { name: /Songs/ })).getByRole("img", { name: "playing" }),
       ).toBeInTheDocument(),
     );
     expect(create).toHaveBeenCalledTimes(1);

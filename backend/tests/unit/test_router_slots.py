@@ -11,12 +11,12 @@ from typing import Any, cast
 import httpx
 import pytest
 
-from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, ToolCall, prefill
+from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, ToolCall, prefill, repetition
 from jbrain.llm import engine as engines
 from jbrain.llm.errors import LlmStreamTruncatedError
 from jbrain.llm.kv_pool_guard import DEFAULT_WAIT_S, INTERACTIVE_WAIT_S, KvPoolGuard
 from jbrain.llm.openai_compat import OpenAiCompatClient
-from jbrain.llm.router import FILL_SLOT_MAX_TOKENS, context_window_for_spec
+from jbrain.llm.router import context_window_for_spec
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotCapError, SlotRole
 from jbrain.llm.types import (
     LlmMessage,
@@ -45,7 +45,7 @@ TASKS = {
     "vision.ocr": ("local", FLASH),
     "research.title": ("local", FLASH),
     "debug.whatever": ("local", FLASH),
-    "wiki.rewrite": ("xai", "grok-4.3"),
+    "wiki.rewrite": ("local", "test-model"),
     "fact.adjudicate": ("local", "gpt-oss-120b"),
 }
 
@@ -70,6 +70,11 @@ class _RolePlacer:
         self.released.append(slot)
 
 
+def _fills_its_slot(sent: int, role: SlotRole = SlotRole.INTERACTIVE) -> bool:
+    """Whether `sent` is the room the role's cap leaves past a tiny prompt: no ceiling below it."""
+    return FLASH_NEXT_POOL.cap(role) - 2_000 < sent <= FLASH_NEXT_POOL.cap(role)
+
+
 def _at(role: SlotRole) -> int:
     return list(SlotRole).index(role)
 
@@ -82,7 +87,7 @@ def _router(
     **kw: Any,
 ) -> LlmRouter:
     return LlmRouter(
-        {"local": fake, "xai": fake},
+        {"local": fake},
         TASKS,
         pool_guard=guard,
         slot_placer=placer or _RolePlacer(),
@@ -271,7 +276,7 @@ class _StrictClient:
         return LlmTurn(text="ok", tool_calls=(), stop_reason="end_turn", usage=LlmUsage(1, 1))
 
 
-async def test_cloud_and_standard_engine_routes_never_carry_a_slot() -> None:
+async def test_routes_off_the_pooled_engine_never_carry_a_slot() -> None:
     strict = _StrictClient()
     router = _router(strict, guard=_guard())
     await router.complete("wiki.rewrite", system="s", user_text="u")
@@ -347,7 +352,7 @@ async def test_only_the_local_provider_puts_id_slot_on_the_wire() -> None:
         model="m", system="s", messages=[UserMessage("u")], id_slot=4
     )
     await _local_client(seen, "local").complete(model="m", system="s", user_text="u")
-    await _local_client(seen, "xai").complete(model="m", system="s", user_text="u", id_slot=3)
+    await _local_client(seen, "other").complete(model="m", system="s", user_text="u", id_slot=3)
     assert [body.get("id_slot") for body in seen] == [3, 4, None, None]
 
 
@@ -502,8 +507,8 @@ async def test_a_chat_turn_that_fills_its_slot_runs_past_the_base_to_the_ceiling
     await _router(fake, guard=_guard()).converse(
         "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384, fill_slot=True
     )
-    # Past the base budget, but not to the interactive slot's 256k: a runaway ends in minutes.
-    assert fake.converse_calls[0]["max_tokens"] == FILL_SLOT_MAX_TOKENS > 16_384
+    # To the slot's room, not a fixed ceiling: the loop watch and Stop end a runaway (2026-12-19).
+    assert _fills_its_slot(fake.converse_calls[0]["max_tokens"])
 
 
 async def test_a_slot_too_full_for_the_base_budget_clamps_as_before() -> None:
@@ -550,7 +555,7 @@ async def test_a_background_step_the_owner_watches_fills_its_slot_too() -> None:
         slot_role=SlotRole.SCHEDULED,
     ):
         pass
-    assert fake.stream_calls[0]["max_tokens"] == FILL_SLOT_MAX_TOKENS
+    assert _fills_its_slot(fake.stream_calls[0]["max_tokens"], SlotRole.SCHEDULED)
 
 
 async def test_a_route_without_a_pool_keeps_the_base_budget() -> None:
@@ -586,8 +591,13 @@ async def test_a_slot_filling_turn_books_only_the_base_ahead() -> None:
     await _router(_Peek(), guard=guard).converse(
         "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384, fill_slot=True
     )
-    assert fake.converse_calls[0]["max_tokens"] == FILL_SLOT_MAX_TOKENS
+    assert _fills_its_slot(fake.converse_calls[0]["max_tokens"])
     assert 16_384 <= seen[0] < 17_000
+
+
+def _adapter_watched(parts: AsyncIterator[StreamPart]) -> AsyncIterator[StreamPart]:
+    """A fake's stream behind the watch every real adapter puts on its one reader."""
+    return repetition.watched(parts, prompt_chars=40, provider="local", model=FLASH)
 
 
 class _LoopingClient(FakeLlmClient):
@@ -598,8 +608,11 @@ class _LoopingClient(FakeLlmClient):
         self.closed = False
         self.sent = 0
 
-    async def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
+    def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
         self.stream_calls.append(kwargs)
+        return _adapter_watched(self._raw())
+
+    async def _raw(self) -> AsyncIterator[StreamPart]:
         try:
             yield ReasoningChunk(text="Plan the four pages first. ")
             while self.sent < 100_000:
@@ -616,7 +629,7 @@ async def test_a_slot_filling_stream_caught_in_a_loop_is_stopped() -> None:
         p
         async for p in _router(fake, guard=_guard()).converse_stream(
             "agent.turn",
-            system="s",
+            system="x" * 4_000,
             messages=[UserMessage("hi")],
             max_tokens=16_384,
             fill_slot=True,
@@ -626,9 +639,12 @@ async def test_a_slot_filling_stream_caught_in_a_loop_is_stopped() -> None:
     assert isinstance(final, LlmTurn) and final.stop_reason == "repetition"
     assert final.reasoning.startswith("Plan the four pages first.")
     assert fake.closed and fake.sent < 500
+    # The adapter could only guess the prompt; the router bills its own placed estimate.
+    assert final.usage.input_tokens > 500
 
 
-async def test_a_stream_within_the_base_budget_is_not_watched() -> None:
+async def test_a_stream_within_the_base_budget_is_watched_too() -> None:
+    # Owner, 2026-12-19: every call is watched for a loop, not only one past the base budget.
     fake = _LoopingClient()
     parts = [
         p
@@ -636,7 +652,8 @@ async def test_a_stream_within_the_base_budget_is_not_watched() -> None:
             "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384
         )
     ]
-    assert isinstance(parts[-1], LlmTurn) and parts[-1].stop_reason == "max_tokens"
+    assert isinstance(parts[-1], LlmTurn) and parts[-1].stop_reason == "repetition"
+    assert fake.closed and fake.sent < 500
 
 
 async def test_without_the_guard_a_slot_filling_turn_keeps_the_base_budget() -> None:
@@ -683,8 +700,11 @@ class _LoopingArgsClient(FakeLlmClient):
         self.closed = False
         self.sent = 0
 
-    async def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
+    def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
         self.stream_calls.append(kwargs)
+        return _adapter_watched(self._raw())
+
+    async def _raw(self) -> AsyncIterator[StreamPart]:
         try:
             yield ToolCallChunk(index=0, name="canvas", text='{"html": "')
             while self.sent < 100_000:
@@ -752,8 +772,11 @@ async def test_a_templated_tool_argument_is_not_taken_for_a_loop() -> None:
     call = ToolCall(id="c1", name="note_write", arguments={"content": body})
 
     class _Templated(FakeLlmClient):
-        async def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
+        def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
             self.stream_calls.append(kwargs)
+            return _adapter_watched(self._raw())
+
+        async def _raw(self) -> AsyncIterator[StreamPart]:
             for at in range(0, len(args), 40):
                 yield ToolCallChunk(index=0, name="note_write", text=args[at : at + 40])
             yield LlmTurn("", (call,), "tool_use", LlmUsage(10, 10))
@@ -771,3 +794,45 @@ async def test_a_templated_tool_argument_is_not_taken_for_a_loop() -> None:
     final = parts[-1]
     assert isinstance(final, LlmTurn) and final.stop_reason == "tool_use"
     assert final.tool_calls == (call,)
+
+
+async def test_a_turn_cut_on_a_loop_does_not_calibrate_the_estimate() -> None:
+    """Its usage is the adapter's guess; learning from it would feed the estimate back into
+    itself (review of #2433)."""
+    looped = LlmTurn(text="x", tool_calls=(), stop_reason="repetition", usage=LlmUsage(5_000, 9))
+    router = _router(FakeLlmClient(turns=[looped]))
+    await router.converse("vision.ocr", system="s", messages=[UserMessage("u" * 20_000)])
+    assert FLASH not in prefill._ratio
+    parts = [
+        p
+        async for p in _router(_LoopingClient(), guard=_guard()).converse_stream(
+            "agent.turn", system="x" * 20_000, messages=[UserMessage("hi")]
+        )
+    ]
+    assert isinstance(parts[-1], LlmTurn) and parts[-1].stop_reason == "repetition"
+    assert FLASH not in prefill._ratio
+
+
+async def test_a_one_shot_cut_on_a_loop_is_asked_again_then_refused() -> None:
+    from jbrain.llm.errors import LlmBadResponseError
+    from jbrain.llm.types import LlmResult
+
+    class _Looping(FakeLlmClient):
+        def __init__(self, loops: int) -> None:
+            super().__init__()
+            self.loops = loops
+            self.asked: list[str] = []
+
+        async def complete(self, **kwargs: Any) -> Any:  # type: ignore[override]
+            self.asked.append(kwargs["user_text"])
+            if len(self.asked) <= self.loops:
+                return LlmResult("ok ok ok", None, LlmUsage(10, 10), stop_reason="repetition")
+            return LlmResult("the page", None, LlmUsage(10, 10))
+
+    once = _Looping(loops=1)
+    result = await _router(once).complete("vision.ocr", system="s", user_text="read it")
+    assert result.text == "the page"
+    # No JSON was asked for, so the re-ask is the same question, not the JSON nudge.
+    assert once.asked == ["read it", "read it"]
+    with pytest.raises(LlmBadResponseError, match="looped again"):
+        await _router(_Looping(loops=2)).complete("vision.ocr", system="s", user_text="read it")

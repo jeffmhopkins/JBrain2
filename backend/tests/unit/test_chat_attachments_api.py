@@ -114,6 +114,8 @@ def client(
         secure_cookies=False,
         database_url="postgresql+asyncpg://nobody@localhost:1/none",
         blob_dir=str(tmp_path),
+        local_llm_enabled=True,
+        local_llm_model="test-model",
     )
     app = create_app(settings)
     sessions = FakeAgentSessions()
@@ -250,10 +252,10 @@ def test_capabilities_default_model_supports_vision(
     client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
 ) -> None:
     c, _, _, _ = client
-    # Default agent.turn is xai:grok-4.3 — a vision-capable model; no ComfyUI configured.
+    # The box default serves test-model, a vision-capable model; no ComfyUI configured.
     resp = c.get("/api/chat/capabilities")
     assert resp.status_code == 200
-    # grok-4.3's window (CONTEXT_WINDOWS) rides along so the meter can seed a fresh chat.
+    # test-model's window (its catalog entry) rides along so the meter can seed a fresh chat.
     assert resp.json() == {
         "supports_vision": True,
         "can_analyze_images": True,  # analyze_image is wired unconditionally at startup

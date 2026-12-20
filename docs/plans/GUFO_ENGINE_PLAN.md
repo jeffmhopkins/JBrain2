@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-18 (ComfyUI's runtime carries Gufo's queue-residency patch; the render pause stays) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4◻️ G5◻️ G6◻️
+> **Status:** In progress · **Last verified:** 2026-12-19 (patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007 makes the MTP ceiling and gates serve options, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4◻️ G5◻️ G6◻️ G7🟡
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -240,11 +240,13 @@ queue save area (CWSR) or runtime arena evicts all of that process's GPU queues;
 did not. ComfyUI's image now carries the same patch (`deploy/Dockerfile.comfyui` rebuilds its
 `libhsa-runtime64` from the base's own rocm-systems commit with Gufo's patch). That narrows the
 exposure, but the kernel's KFD eviction races are fixed only in 6.18.68 / 7.3.8 and later, and the
-box was last recorded on 6.18.35. So until the box's logs
+box was last recorded on 6.18.35. Ops' host settings now flag a kernel without those fixes, and `GET /api/debug/gpu` reads each GPU process's queue-eviction time, so the test render that lifts the pause can be watched. So until the box's logs
 say why, every render on this engine is refused unless the owner lends the model away for it
 (`image_gen/llm_lend.py`): the lend's hold keeps Gufo from loading back mid-render, and the
 ledger must show no Gufo row, which a reservation leaves only once the process is reaped. The
-pause is lifted, or narrowed to what the logs show, by the PR that reads them.
+box moved to kernel 7.3.9 (2026-12-18), where watched renders beside a loaded Gufo ran clean with
+Gufo never evicted, and the owner turned them on full time (2026-12-19): on a kernel with the fixes
+nothing is paused, and booting an older one brings the pause back.
 
 ## 4. Seams in this repo
 
@@ -617,6 +619,22 @@ a few seconds; the startup log carries no `ram_budget_below_context` warning at 
 or the owner has accepted it.
 
 ### G5 — Speculation ◻️
+**MTP tuning (patch 0007, landed ahead of the wave).** Gufo sets MTP's draft length per
+model and ignores `--draft-tokens`: for Qwen4 and Flash-Next the ceiling is 7, and a
+confidence gate ends each chain at its first draft below 0.85 (greedy, sharing the pass),
+0.75 (greedy, alone), 0.95 on the proposal probability q (sampled, which is our traffic) or
+drops a planned batch's last proposal below 0.6. Upstream swept those on its own prompts,
+greedy with thinking off. Patch 0007 makes each a serve option (`--mtp-draft-max`,
+`--mtp-gate`, `--mtp-alone-gate`, `--mtp-sampled-gate`, `--mtp-batch-drop`; unset keeps
+upstream's value, so the shipped launch line is unchanged), and the Gufo allowlist takes them
+as extra args, so a sweep runs from the debug console: set one, let the entry reload, and
+compare decode tokens per second (not tokens per step) on the same prompts with our sampling
+and thinking on. The sampled gate is the one most likely to move, since upstream's 0.95 was
+chosen as "within noise" of 0.9-0.98. The disk cache's identity carries the ceiling, so each
+`--mtp-draft-max` change misses every cached chat (a clean miss, not a bad restore) and the next
+long chat re-prefills; sweep the gates first. Not reachable by the patch: the alone-drop
+threshold (`traits().MtpAloneDropProbability()`), still a constant.
+
 MTP is on from G2. This wave adds DFlash2: a second weight source on a catalog entry
 (downloader, `resolve_weight`, `weights_size_gb`, the renderer), the drafter at its pinned
 revision and its footprint, and an Ops switch between `mtp` and `dflash2`. **Exit:** both
@@ -639,6 +657,76 @@ disambiguation layer; `evals/shape_probe.py`; `POST /api/debug/tool-eval`), and 
 60-minute soak with klein renders interleaved. The UD-Q8_K_XL sibling (§2), installed only for this, runs the same quality checks and benches beside Q4 at a 1M pool and without klein beside it (at 2M it leaves no klein room, and at 1M the klein soak is not run, to keep the comparison about the weights), so the owner sees whether its quality is worth the slower decode; Q4 weights with the Q8 engram and q8_0 K/V stay the target. **Exit:** quality within noise of the reference, where noise is Gufo's own published gap to llama.cpp on the same weights (mean KL 0.019, 97.2% top-1 agreement, falling to 88.5% at 7.5k tokens) rather than exact token match, and a restored history is compared with a restored one, since decoding a history and prefilling it differ by mean KL 0.10-0.12 on any quant,
 no crash in the soak, and the owner picks Gufo as the default engine for Qwen4. The llama.cpp
 engine stays installed as the fallback.
+
+### G7 — More models on Gufo 🟡 (built; box probe owed)
+The owner asked on 2026-12-18 for four choices on this engine, with Flash-Next on "much less
+kvpool", the pool "by model/quant" and "settable before switch". What upstream supports decided
+the four (Gufo at `50f23c7`, Unsloth's repos at the revisions below):
+
+| Choice | Catalog id | Files | Resident (GiB) | Pool | K/V |
+|---|---|---|---|---|---|
+| Qwen4 Q4 + Q8 engram (G2's) | `qwen4-35b-a3b-q8e-gufo` | q8e's, plus shard 2 and the projector | ~24 | 1M / 1.5M / **2M** | q8_0 (owner-set) |
+| Qwen4 Q8 | `qwen4-35b-a3b-q8-gufo` | UD-Q8_K_XL at `400b9113`, its own folder, 58.9 GiB | ~38.6 | 1M / 1.5M / **2M** | q8_0 (owner-set) |
+| Flash-Next Q4 | `qwen3.8-flash-next-gufo` | UD-Q4_K_XL at `d9620119` (the revision Gufo's lock pins), the shared Q8_0 MTP head and the BF16 projector, 107.1 GiB | ~80.3 | **256k** / 384k / 512k | F16 only |
+| Flash-Next Q4 + Q8 engram | `qwen3.8-flash-next-q8e-gufo` | the Q8_0 engram file alone (50.7 GiB); everything else from the Flash-Next Q4 folder | ~80.3 | **256k** / 384k / 512k | F16 only |
+
+- **No Flash-Next Q8.** Unsloth ships no UD-Q8_K_XL for Flash-Next, and its plain Q8_0 holds
+  about 125 GiB beside its table, past the ~108 GiB the GPU maps. Gufo's model page documents
+  only UD-Q4_K_XL. The owner took the Q8_0 engram table in its place (the decision card,
+  2026-12-18), as Qwen4's q8e does: the table is read from the SSD, so GPU memory is unchanged.
+  Its header was read over HTTP: `per_layer_token_embd.weight`, (160, 320,001,536), Q8_0, the
+  shape of shard 4's IQ4_NL table.
+- **Flash-Next's own download.** The Pooled engine's UD-IQ4_XS is not a quant Gufo serves (its
+  maintainers declined it), so the Q4 entry downloads its own shards. Its shard 4 (the IQ4_NL
+  table) is byte-identical to the IQ4_XS build's, but linking it in is left for later: the
+  Pooled entry pins no revision.
+- **Patch 0006.** Flash-Next's extension runs on the same qwen4exp runner as Qwen4, which already
+  reads `--shared-state-tokens` (0001) and `--ngram-table` (0003) from its provider options; 0006
+  only declares both for Flash-Next's provider, which Gufo otherwise refuses as unknown. P2's
+  per-image reservation, in the shared engine, applies once the cap is set. `--kv-type` stays
+  Qwen4's: 0004 refuses q8_0 on Flash-Next's shape, so its entries take no K/V choice and their
+  launch line carries no `--kv-type`. G1's every-extension build already compiled Flash-Next
+  against the patched engine; the image now ships `qwen4_35b_a3b;qwen38_flash_next` and its
+  install check requires both.
+- **Pool and memory.** Flash-Next keeps the Pooled engine's roles, caps and eleven sessions at its
+  native 262,144 context (no YaRN). Its pool's floor is one full context (0001 refuses less).
+  K/V is Gufo's published 27.5 KiB a token at F16 with MTP (3.44 GiB per 128k); fixed state and
+  scratch are booked at Qwen4's derived 4 GiB, and the RAM cache at 4 GiB, a quarter of Qwen4's.
+  Load bookings: 91.2 / 94.6 / 98.1 GiB at 256k / 384k / 512k. Image and music cannot run beside
+  it, and on a kernel without the eviction fixes the render pause (§3) makes every render on Gufo need the model lent away anyway.
+  Qwen4 Q8 books 55.0 / 61.2 / 67.4 GiB at 1M / 1.5M / 2M on q8_0 K/V.
+- **Selection.** Gufo gained `llm_local_gufo_model`, kept like the Pooled engine's
+  `llm_local_flash_model`: the render, the remap, the switch's preflight, model change and
+  rollback, and the engine read (`gufo_model`) all go through `local_catalog.served_gufo_model`.
+  The pool (the per-model window override) and the K/V type were already per catalog id, so each
+  choice keeps its own. Ops → Engine's Sheet lists Gufo's models the way it lists the Pooled
+  engine's (mock C's model list, reused rather than a new surface): pick one, set its pool (and
+  K/V, for Qwen4) and Continue; settings for an engine that is not serving are saved at once, and
+  a model change on a running Gufo goes through the same drain, load, smoke and rollback.
+- **Page cache.** A Gufo entry that reads its table from a file of its own (`engram_include`, or an
+  overlay's table) keeps that file's cache through every drop while it serves; G2's base-folder
+  rule still covers Qwen4 q8e.
+
+**Box probe, tonight** (PWA and debug console only):
+1. Ops → Update, so the image rebuilds with Flash-Next; the update log shows the install check
+   passing for both extensions.
+2. On-box models: install Qwen4 Q8 (Gufo), then Flash-Next (Gufo), then Flash-Next Q8 engram
+   (Gufo). The disk check refuses any that will not fit; Flash-Next's Q4 alone is ~107 GiB.
+3. Ops → Engine → Gufo: pick Qwen4 Q8 at 2M, Continue, Switch. Expect a pass of the text, tool and
+   image smoke; then `GET /llm/engine` for the switch record and the GTT reading against the
+   55-67 GiB booked.
+4. In the same Sheet, pick Flash-Next at 256k and serve it (a model change on the running
+   engine). Then `GET /llm/upstream-logs`: the load line names `--shared-state-tokens 262144`
+   and `--mtp-model`, and no `--kv-type`. `GET /llm/engine`'s GTT against the 91 GiB booked.
+   One `POST /complete` with a short code prompt reports the decode rate.
+5. Repeat 4 with Flash-Next Q8 engram: the load log carries `--ngram-table` and no error binding
+   the table. Compare its answer on the same prompt with step 4's.
+6. Resize Flash-Next to 512k from the Sheet while it serves, and confirm it loads (98 GiB booked).
+   If it is refused for memory, 384k is the ceiling and the 512k choice comes out.
+7. `GET /llm/slot-pin-leaks` stays at zero throughout; then switch back to Qwen4 q8e at 2M.
+
+**Exit:** each of the four loads, passes the smoke and answers a chat turn; Flash-Next's measured
+GTT is within 15% of its booking (else the overhead and cache figures move to the reading).
 
 ## 6. Risks
 
@@ -666,13 +754,41 @@ engine stays installed as the fallback.
   engine is one switch away.
 - **Per-role slot pinning** goes away on this engine; it is a cache strategy that Gufo's own
   cache replaces.
-- **Video input is lost.** Our llama.cpp engine serves Qwen4 short clips natively (`_qwen4` sets
-  `supports_video`, a 13 s clip served on the box on 2026-12-16); Gufo's Qwen4 takes text and
-  images only. The gufo entry sets `supports_video=False`, so clips fall back to the
-  frame-caption path (`NATIVE_VIDEO_PLAN.md`), and the owner weighs this in G6.
+- **Video input needs our patch.** Our llama.cpp engine serves Qwen4 short clips natively
+  (`_qwen4` sets `supports_video`, a 13 s clip served on the box on 2026-12-16); stock Gufo's
+  chat endpoint takes text and image parts only (`gufo:src/protocol/chat_request/src/content.rs`,
+  read at the pin on 2026-12-19). The owner asked that day for a patch, and **patch 0008**
+  adds an `input_video` part: `{"frames": [image URL, ...], "fps": 1}`, the video as its
+  frames. Gufo decodes no container and needs no ffmpeg. It writes what llama.cpp's mtmd
+  writes for Qwen's vision tower at our llama.cpp pin: before each two consecutive frames
+  their time as text (`<0.5 seconds>`, the pair's midpoint), then the pair as one image whose
+  patches hold the earlier frame in the first temporal slot and the later in the second (an
+  image still fills both with itself, so image requests are unchanged). A part holds at most
+  256 frames, and a pair must be one size.
+  - *JBrain's side.* The gufo entries set `supports_video` and `video_as_frames`. Every
+    native clip is already Motion-JPEG in Matroska, so the adapter reads the JPEGs out of the
+    container (`llm/mkv_frames.py`, no decode, no ffmpeg run) and sends them as the part's
+    frames at `slot_roles.VIDEO_FPS`. The charge is a clip's (`video_tokens_charge`, one
+    image per pair), so `watch_video`, an attached clip and an ingested one take the paths
+    they take on the Pooled engine. Nothing is switched on: the update builds the patch into
+    the image.
+  - *If the engine image is older than the patch* (an update whose Gufo build failed keeps
+    the previous image), Gufo refuses the part with its old wording. The adapter then sends
+    the same call once more with the first frame of each pair as a picture after the same
+    time text (one picture per pair, so the call stays inside its charge), and records the
+    refusal for that served model (`local_catalog.refuse_video`, in memory, for 15 minutes
+    at a time, so an engine rebuilt from Ops is asked again without a restart). While it
+    stands `supports_video` is false for it and the entries' `watches_stills` applies: `watch_video` sends the span as the clip's pictures (`HTML_VIDEO_PLAN.md` §5).
+  - *Checked.* The parser's Rust and C++ tests, and Gufo's HIP-free `mem`, `qwen4exp` and
+    runner tests, pass on the patched tree; `chat_request_test` now runs in the image build
+    (`deploy/gufo/tests.nix`). *Not checked:* the encoder's HIP (`encoder.hip`,
+    `device_input.hip`) compiles and runs only on the box. **Box check owed:** after an
+    update, have Jerv watch a span of a video with visible motion on Gufo and on the Pooled
+    engine and compare what each reports; `llm.video_refused` in the api log means the image
+    did not take the patch.
 
 ## 7. Not in this plan
 
-Flash-Next on Gufo, Gufo's other services (speech, image, embeddings, reranking), two machines
+Flash-Next at Q8 weights (G7 says why), Gufo's other services (speech, image, embeddings, reranking), two machines
 over USB4, text LoRA adapters, and K/V types below q8_0. Each is a later decision once
 Qwen4 runs well here.

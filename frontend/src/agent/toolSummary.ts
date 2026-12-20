@@ -105,10 +105,12 @@ const STEP_LABELS: Record<string, string> = {
   browse: "Browsed a site",
   jstream: "Worked in JStream",
   jcontrol: "Used a PC",
+  desktop: "Used its browser",
   news: "Checked the news",
   news_search: "Searched the news",
   news_feed: "Read a news feed",
   science_search: "Searched scientific papers",
+  image_search: "Searched for photos",
   public_records: "Searched public records",
   portal_search: "Searched public portals",
   grokipedia: "Consulted Grokipedia",
@@ -121,6 +123,13 @@ const STEP_LABELS: Record<string, string> = {
   show_research_report: "Showed a research report",
   remove_research_report: "Removed a research report",
   spawn_subagent: "Spawned sub-agents",
+  wait_subagents: "Read the helpers' results",
+  check_helpers: "Checked on the helpers",
+  stop_helper: "Stopped a helper",
+  message_helper: "Messaged a helper",
+  ask_jerv: "Asked jerv",
+  report_progress: "Reported progress",
+  tell_helper: "Told another helper",
   queued: "Queued a job",
   // Gmail
   gmail_search: "Searched Gmail",
@@ -165,6 +174,8 @@ const STEP_LABELS: Record<string, string> = {
   // Location + time + home
   current_location: "Checked your location",
   current_time: "Checked the clock",
+  wait: "Waited",
+  reminder: "Set a reminder",
   // The arithmetic backstop (docs/archive/EXACT_MATH_TOOLS_PLAN.md). "Worked out" rather
   // than "Calculated" so the row reads as the model showing its working, which is the
   // behavior the tool exists to encourage.
@@ -192,6 +203,9 @@ const STEP_LABELS: Record<string, string> = {
   generate_image: "Painted a picture",
   generate_music: "Composed a track",
   make_loop: "Made a seamless loop",
+  edit_music: "Edited a song",
+  track_score: "Read a song's score",
+  song_versions: "Looked at a song's versions",
   track_lyrics: "Checked a song's lyrics",
   generation_models: "Checked the generation models",
   edit_image: "Edited a picture",
@@ -206,6 +220,7 @@ const STEP_LABELS: Record<string, string> = {
   view_images: "Looked at images",
   crop_regions: "Cropped image regions",
   fetch_image: "Fetched an image",
+  save_file: "Saved from the web",
   grab_frame: "Grabbed a video frame",
   ocr: "Read text off an image",
   // Retired 2026-12-16 with the aidetect sidecar; kept so old chats' steps still read well.
@@ -440,8 +455,16 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   browse: ["goal"],
   jstream: ["tool", "action"],
   jcontrol: ["tool", "action", "keys"],
+  // Jerv's own browser: the page it opened, else what it did.
+  desktop: ["url", "do", "keys"],
   news: ["query", "category"],
   news_search: ["query"],
+  // A helper's crew talk: who it went to, then what was said.
+  stop_helper: ["id", "reason"],
+  message_helper: ["id", "text"],
+  ask_jerv: ["question"],
+  report_progress: ["note"],
+  tell_helper: ["to", "text"],
   news_feed: ["category"],
   radio: ["action", "frequency_mhz"],
   sdr_listen: ["frequency_mhz"],
@@ -453,6 +476,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   rpg_character_describe: ["field"],
   sdr_signal: ["frequency_mhz", "section"],
   science_search: ["query"],
+  image_search: ["query"],
   public_records: ["name", "state"],
   portal_search: ["name", "jurisdiction"],
   grokipedia: ["action", "query", "slug"],
@@ -524,6 +548,8 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   news_briefing: ["preset"],
   current_location: ["detail"],
   current_time: ["timezone"],
+  wait: ["reason", "seconds"],
+  reminder: ["message", "action"],
   // The expression itself is the "what" — a row reading `Worked out a number ·
   // (243.15 - 187.40) / 187.40 * 100` says exactly what was computed, which is the whole
   // point of routing arithmetic through a tool. `run_python`'s code is multi-line and
@@ -545,12 +571,14 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   generate_image: ["prompt"],
   generate_music: ["prompt"],
   make_loop: ["prompt"],
+  edit_music: ["section", "style"],
   make_video: ["title", "recipe"],
   check_video: ["recipe"],
   edit_image: ["prompt"],
   analyze_stream: ["url"],
   compare_images: ["prompt"],
   fetch_image: ["url"],
+  save_file: ["name", "url"],
   grab_frame: ["url", "question"],
   external_video: ["action", "query", "url", "channel_id"],
   show_external_video: ["url"],
@@ -617,6 +645,10 @@ const NO_INLINE: ReadonlySet<string> = new Set([
   "generation_models",
   // a track's id says nothing on its own; the brief carries how many lines were sung
   "track_lyrics",
+  // the same: only a track's id, and the brief carries its tempo and key
+  "track_score",
+  // a song's id or name; the brief says how many versions, or which one was kept
+  "song_versions",
   // the console log's tail is a count, and the config read takes nothing
   "mc_server_log",
   "mc_server_config",
@@ -662,6 +694,8 @@ const NO_INLINE: ReadonlySet<string> = new Set([
   "transcribe",
   "moltbook_vote",
   "spawn_subagent",
+  "wait_subagents",
+  "check_helpers",
   "decompose_research",
   // Minecraft reads with no argument, or only a number (days, a limit, a goal number)
   "mc_server_status",

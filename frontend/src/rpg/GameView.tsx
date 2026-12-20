@@ -24,6 +24,7 @@ import { useBackLayer } from "../backLayers";
 import { FadeIn, useFreshFrom } from "../components/FadeIn";
 import { Sheet } from "../components/Sheet";
 import { CheckIcon, ImageIcon, SpeakerIcon } from "../components/icons";
+import { easeIntoView } from "../footFollow";
 import { useForeground } from "../visibility";
 import { DiceSheet } from "./DiceSheet";
 import { MOVE_MODES, RpgComposer } from "./RpgComposer";
@@ -271,7 +272,8 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   // Keep the newest line in view as the table plays.
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when a line lands
   useEffect(() => {
-    streamEnd.current?.scrollIntoView?.({ block: "end" });
+    // Eased down to the new line rather than jumped (footFollow.ts).
+    easeIntoView(streamEnd.current);
   }, [entries.length, asides]);
 
   const terms = useTerms(game);

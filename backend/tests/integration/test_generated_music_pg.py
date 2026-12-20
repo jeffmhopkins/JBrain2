@@ -32,7 +32,7 @@ from jbrain.image_gen.fake import FAKE_MP3, FakeImageGen
 from jbrain.image_gen.render import GEN_MODEL, MUSIC_MODEL, ImageRenderService
 from jbrain.main import create_app
 from jbrain.models.images import GeneratedImageRepo
-from jbrain.models.music import GeneratedMusicRepo
+from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
 from tests.conftest import docker_available
 from tests.integration.test_rls import database_url  # noqa: F401
 from tests.unit.fakes import FakeComfyUiGateway
@@ -137,6 +137,30 @@ async def test_a_prefix_finds_one_owner_track_and_nothing_for_a_non_owner(
         assert await repo.get_by_prefix(session, music_id[:8]) is None
 
 
+async def test_a_song_is_found_by_its_name_and_never_by_a_non_owner(
+    maker: async_sessionmaker,
+) -> None:
+    """jerv is told a Music-screen song's name, not its id: the exact name (case aside) wins
+    over the names that merely contain it, and a LIKE wildcard in the words is just a letter."""
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    async with scoped_session(maker, owner) as session:
+        song = await repo.insert(session, **_row(title="Saturday Mornings 100%"))
+        mix = await repo.insert(
+            session, **_row(title="Saturday Mornings 100% (no drums)", in_library=False)
+        )
+    async with scoped_session(maker, owner) as session:
+        exact = await repo.find_by_title(session, "saturday mornings 100%")
+        part = await repo.find_by_title(session, "mornings 100% (no")
+        wild = await repo.find_by_title(session, "Saturday_Mornings")
+        blank = await repo.find_by_title(session, "  ")
+    assert [r.id for r in exact] == [song.id]
+    assert [r.id for r in part] == [mix.id]
+    assert wild == [] and blank == []
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.find_by_title(session, "saturday mornings 100%") == []
+
+
 async def test_a_non_owner_sees_no_tracks_and_cannot_insert(maker: async_sessionmaker) -> None:
     owner = await _owner_ctx(maker)
     repo = GeneratedMusicRepo()
@@ -191,6 +215,103 @@ async def test_a_model_s_name_lands_only_on_an_untitled_track(maker: async_sessi
         kept = await repo.name_if_untitled(session, mine, "Swamp Puppies")
     assert named is not None and named.title == "Swamp Puppies"
     assert kept is not None and kept.title == "Mine"
+
+
+async def test_a_yue2_track_keeps_its_finish_and_score_insert_only(
+    maker: async_sessionmaker,
+) -> None:
+    """Migration 0326: both written at insert and read back by the owner alone; neither joins
+    the column-level UPDATE grant, so the render record stays as it was rendered."""
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    score = "X:1\nQ:1/4=88\nK:Dm\nD2 F2|\n"
+    async with scoped_session(maker, owner) as session:
+        row = await repo.insert(
+            session, **_row(model="yue2-3b"), finish="truncated", score_abc=score
+        )
+        ace = await repo.insert(session, **_row())
+        music_id = str(row.id)
+    async with scoped_session(maker, owner) as session:
+        got = await repo.get(session, music_id)
+        plain = await repo.get(session, str(ace.id))
+    assert got is not None and (got.finish, got.score_abc) == ("truncated", score)
+    assert plain is not None and (plain.finish, plain.score_abc) == (None, None)
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.get(session, music_id) is None
+    for column in ("finish", "score_abc"):
+        with pytest.raises(ProgrammingError):
+            async with scoped_session(maker, owner) as session:
+                await session.execute(
+                    text(
+                        f"UPDATE app.generated_music SET {column} = 'x' "
+                        "WHERE id = cast(:id AS uuid)"
+                    ),
+                    {"id": music_id},
+                )
+
+
+async def test_a_songs_versions_are_walked_both_ways_under_rls(
+    maker: async_sessionmaker,
+) -> None:
+    """YUE2_MUSIC_PLAN Y6: the Versions tab's lineage. From any version the walk finds the
+    oldest and everything made from it, part-redo windows kept insert-only (migration 0328),
+    an unrelated song left out, and a non-owner reaches none of it."""
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+
+    async def add(**over: object) -> GeneratedMusic:
+        # One transaction each, as renders are: `created_at` is the transaction's time.
+        async with scoped_session(maker, owner) as session:
+            return await repo.insert(session, **_row(), **over)  # type: ignore[arg-type]
+
+    root = await add()
+    take = await add(source_id=root.id)
+    part = await add(source_id=take.id, window=(12.0, 30.5))
+    loop = await add(loop_bars=8, source_id=root.id)
+    other = await add()
+    family = [str(r.id) for r in (root, take, part, loop)]
+    async with scoped_session(maker, owner) as session:
+        from_leaf = await repo.family(session, str(part.id), limit=100)
+        from_root = await repo.family(session, str(root.id), limit=100)
+        alone = await repo.family(session, str(other.id), limit=100)
+        assert await repo.family(session, "not-a-uuid", limit=100) == []
+    assert [str(r.id) for r in from_leaf] == family
+    assert [str(r.id) for r in from_root] == family
+    assert [str(r.id) for r in alone] == [str(other.id)]
+    assert (from_leaf[2].window_start_s, from_leaf[2].window_end_s) == (12.0, 30.5)
+    assert from_leaf[0].window_start_s is None
+    async with scoped_session(maker, owner) as session:
+        capped = await repo.family(session, str(root.id), limit=2)
+    # Past the cap the asked-for version stays, with the newest beside it.
+    assert [str(r.id) for r in capped] == [str(root.id), str(loop.id)]
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.family(session, str(part.id), limit=100) == []
+    with pytest.raises(ProgrammingError):
+        async with scoped_session(maker, owner) as session:
+            await session.execute(
+                text(
+                    "UPDATE app.generated_music SET window_start_s = 1 WHERE id = cast(:id AS uuid)"
+                ),
+                {"id": str(part.id)},
+            )
+
+
+async def test_a_track_s_stems_are_stored_by_its_owner_alone(maker: async_sessionmaker) -> None:
+    """Migration 0327: `stems` joins the column-level UPDATE grant, and a non-owner can neither
+    read a track's stems nor set them."""
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    stems = {s: {"flac": "a" * 64, "mp3": "b" * 64} for s in ("vocals", "drums", "bass", "other")}
+    async with scoped_session(maker, owner) as session:
+        music_id = str((await repo.insert(session, **_row())).id)
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.set_stems(session, music_id, stems) is None
+    async with scoped_session(maker, owner) as session:
+        assert (await repo.get(session, music_id)).stems is None  # type: ignore[union-attr]
+        split = await repo.set_stems(session, music_id, stems)
+    assert split is not None and split.stems == stems
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.get(session, music_id) is None
 
 
 async def test_only_the_library_columns_take_an_update(maker: async_sessionmaker) -> None:
@@ -371,7 +492,14 @@ def test_generate_list_serve_and_delete(
         "tags",
         "inLibrary",
         "cover",
+        "finish",
+        "hasScore",
+        "sourceId",
+        "windowStartS",
+        "windowEndS",
+        "stems",
     }
+    assert (track["finish"], track["hasScore"], track["stems"]) == (None, False, False)
     assert (track["title"], track["starred"], track["tags"], track["inLibrary"]) == (
         "",
         False,
@@ -645,3 +773,58 @@ def test_a_painted_preview_is_kept_only_on_keep(
     assert kept.json()["cover"] is True
     served = client.get(f"/api/music/generated/{music_id}/cover")
     assert served.status_code == 200 and served.content[:4] == b"\x89PNG"
+
+
+async def _insert_song(url: str) -> str:
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        m = async_sessionmaker(engine, expire_on_commit=False)
+        async with scoped_session(m, await _owner_ctx(m)) as s:
+            row = await GeneratedMusicRepo().insert(
+                s, **_row(model="yue2-3b"), finish="truncated", score_abc="X:1\nK:Dm\nD2|\n"
+            )
+            return str(row.id)
+    finally:
+        await engine.dispose()
+
+
+def test_a_yue2_tracks_score_is_served_and_its_finish_listed(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    """YUE2_MUSIC_PLAN Y2/Y3: the card reads `finish`; the score route is the owner's only."""
+    client, _app, _fake, url = app_client
+    song = _run(_insert_song(url))
+    got = client.get(f"/api/music/generated/{song}").json()
+    assert (got["finish"], got["hasScore"]) == ("truncated", True)
+    score = client.get(f"/api/music/generated/{song}/score")
+    assert score.status_code == 200 and score.text == "X:1\nK:Dm\nD2|\n"
+    assert score.headers["content-type"].startswith("text/vnd.abc")
+    ace = client.post("/api/music/generate", json={"prompt": "ambient", "durationS": 30}).json()
+    assert (ace["finish"], ace["hasScore"]) == (None, False)
+    assert client.get(f"/api/music/generated/{ace['id']}/score").status_code == 404
+    client.cookies.clear()
+    assert client.get(f"/api/music/generated/{song}/score").status_code == 401
+
+
+def test_a_new_take_lists_with_its_source_in_versions(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    """YUE2_MUSIC_PLAN Y6: a new take of a stored song (ACE-Step here) keeps its `sourceId`,
+    and the versions route lists the pair from either end; an unknown id is a 404."""
+    client, _app, _fake, _url = app_client
+    first = client.post("/api/music/generate", json={"prompt": "ambient", "durationS": 30})
+    source = first.json()
+    assert source["sourceId"] is None
+    again = client.post(
+        "/api/music/generate",
+        json={"prompt": "ambient", "durationS": 30, "sourceId": source["id"]},
+    ).json()
+    assert again["sourceId"] == source["id"]
+    for start in (source["id"], again["id"]):
+        listed = client.get(f"/api/music/generated/{start}/versions")
+        assert listed.status_code == 200
+        assert [t["id"] for t in listed.json()] == [source["id"], again["id"]]
+    missing = "00000000-0000-0000-0000-000000000000"
+    assert client.get(f"/api/music/generated/{missing}/versions").status_code == 404
+    client.cookies.clear()
+    assert client.get(f"/api/music/generated/{source['id']}/versions").status_code == 401

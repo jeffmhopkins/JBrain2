@@ -10,7 +10,7 @@ import os
 import runpy
 import sys
 from collections.abc import Iterator
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
@@ -81,9 +81,10 @@ def test_gufo_is_a_third_engine_with_its_own_service_and_config() -> None:
     assert engines.blocked_reason(engines.GUFO, engines.FLASH_NEXT) is not None
 
 
-def test_the_gufo_engine_serves_its_one_model_and_remaps_every_local_call_to_it() -> None:
+def test_the_gufo_engine_serves_its_selected_model_and_remaps_every_local_call_to_it() -> None:
     gufo = _gufo()
-    assert local_catalog.engine_models(engines.GUFO) == (gufo,)
+    # The first Gufo entry, served when no other is selected (G7 adds the rest).
+    assert local_catalog.engine_models(engines.GUFO)[0] == gufo
     assert local_catalog.sole_model(engines.GUFO) == gufo
     assert local_catalog.remap_for_engine("qwen4-35b-a3b-q8e", engines.GUFO) == gufo.served_model
     assert local_catalog.remap_for_engine(gufo.served_model, engines.GUFO) == gufo.served_model
@@ -107,9 +108,15 @@ def test_the_entry_is_its_own_gufo_shape_not_a_copy_of_the_llama_cpp_one() -> No
     assert gufo.checkpoint_gb == 0.0 and gufo.served_ctx_checkpoints == 0
     assert gufo.mtp_graft_from == "" and gufo.ple_include is None
     assert not gufo.kv_slot_restorable and not gufo.kv_restore_needs_patch
-    assert gufo.supports_video is False and gufo.supports_vision is True
+    assert gufo.supports_vision is True
+    # A clip reaches Gufo as its frames (patch 0008); pictures are what an engine image
+    # without that patch falls back to.
+    assert gufo.supports_video and gufo.video_as_frames and gufo.watches_stills
+    assert local_catalog.watches_video(gufo.served_model)
     assert gufo.mmproj_include == "mmproj-BF16.gguf"
     assert gufo.is_speculative and not gufo.is_mtp_speculative
+    off = replace(gufo, extra_server_args=("--speculative", "off"))
+    assert not off.is_speculative
     assert gufo.kv_types == (
         local_catalog.GUFO_KV_F16,
         local_catalog.GUFO_KV_Q8_0,
@@ -297,11 +304,11 @@ def test_operator_flags_are_gufo_flags_only(tmp_path: Path) -> None:
         _manifest(),
         str(tmp_path),
         engine=engines.GUFO,
-        extra_args={gufo.id: ["--speculative", "none", "--max-pending", "64"]},
+        extra_args={gufo.id: ["--speculative", "off", "--max-pending", "64"]},
         rejected=rejected,
     )
     assert rejected == {}
-    assert text.count("--speculative") == 1 and "--speculative none" in text
+    assert text.count("--speculative") == 1 and "--speculative off" in text
     assert "--max-pending 64" in text
     text = llama_swap_config.render(
         _manifest(),
@@ -315,8 +322,23 @@ def test_operator_flags_are_gufo_flags_only(tmp_path: Path) -> None:
 
 def test_the_gufo_allowlist_bounds_its_values() -> None:
     assert launch_flags.validate(["--speculative", "mtp"], gufo=True) == ["--speculative", "mtp"]
+    assert launch_flags.validate(["--speculative", "off"], gufo=True) == ["--speculative", "off"]
+    # Patch 0007's MTP knobs: the ceiling and the four gates, to sweep on the box.
+    tuning = ["--mtp-draft-max", "3", "--mtp-gate", "0.7", "--mtp-alone-gate", "0.65"]
+    tuning += ["--mtp-sampled-gate", "0.9", "--mtp-batch-drop", "1"]
+    assert launch_flags.validate(tuning, gufo=True) == tuning
     for bad in (
         ["--speculative", "dflash2"],
+        # Gufo's off word is `off`; `none` would make it refuse to start.
+        ["--speculative", "none"],
+        # Deprecated and ignored by Gufo: each model's gate sets the draft length.
+        ["--draft-tokens", "3"],
+        ["--mtp-draft-max", "0"],
+        ["--mtp-draft-max", "8"],
+        ["--mtp-gate", "1.5"],
+        ["--mtp-sampled-gate", "-0.1"],
+        ["--mtp-alone-gate", "0.12345"],
+        ["--mtp-batch-drop", "nan"],
         ["--max-pending", "0"],
         ["--cache-ram-bytes", "1"],
         ["--kv-type", "f16"],

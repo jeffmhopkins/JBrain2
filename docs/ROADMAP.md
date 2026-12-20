@@ -1,6 +1,6 @@
 # JBrain2 — Roadmap
 
-> **Status:** Living · **Last verified:** 2026-12-18
+> **Status:** Living · **Last verified:** 2026-12-19
 
 Each phase ends with something used daily. Phases 1–4 make it a daily phone
 companion; 5–6 add the self-organizing wiki; 7 extends to family and devices.
@@ -109,7 +109,8 @@ rather than amended.
 
 ## Phase 3 — Analysis ✅ Shipped
 
-LLM adapter (Anthropic + OpenAI-compatible). Fact and entity extraction on
+LLM adapter (OpenAI-compatible, on-box models; the Anthropic and xAI providers it first
+shipped with were removed 2026-12-19). Fact and entity extraction on
 ingest, with citations to chunks. Supersession chains, newest-wins with
 review flag. Entity pages. The **unified review inbox** ships here.
 
@@ -276,6 +277,7 @@ The location + family + intake slices shipped; build records are under
   desktop sub-agent (J3) is next; J0, the headless release in JControl, is the box's last
   missing piece.
 
+- **Parakeet speech-to-text** — In progress, built and awaiting the on-box measurement (`plans/PARAKEET_STT_PLAN.md`) — NVIDIA Parakeet TDT 0.6B v2 on the CPU in `tts-stt` as the default English speech-to-text, with whisper kept as the Settings alternative and the per-call fallback. Its encoder costs in proportion to the clip, where whisper's fixed 30 s window cost the room panel about 10 s per utterance.
 - **Gufo engine for Qwen4** — In progress, G0 passed and G1 measured on the box (`plans/GUFO_ENGINE_PLAN.md`) — Qwen4-35B-A3B on Gufo, an MIT Strix Halo engine with about 3.5-4x llama.cpp's prefill and 2x its decode with speculation (published numbers), as a third engine in Ops → Engine with the llama.cpp pooled engine as the fallback, patched for a fixed-size shared 2M pool and the Q8 engram table, and a q8_0 K/V cache from G1 so klein fits beside the full 2M pool. G0 measured stock Gufo on the box: about 3.5x our prefill, 2x our speculative decode, and the needle found at 1M. G1's on-box run passed everything but q8_0's greedy agreement with F16 (0.31 against llama.cpp's 0.40 over 43 prompts, borderline; F16 fallback deferred to the owner) and a forced pool reclaim: patched equals stock token for token, q8_0 is within 2% of F16's speed, 14 x 1M fits over the 2M pool (q8_0 24.8 GiB, F16 45.4 GiB), and needles are found to 1M.
 
 - **GrowBot on the box** — In progress, G1, G2 and G4 shipped (G2 built; first real flash pending) (`plans/GROWBOT_PLAN.md`) — the GrowBot desk robot's brain run entirely on the box under `growbot/`: the upstream creature app vendored with a patch set, a `/api` shim onto the local LLM, whisper and Kokoro, a keyed LAN relay in place of Cloudflare's, its own `jbrain.local:8444` origin with a no-egress CSP, and the Pico flashed from PWA → Endpoints; settings, the creature and switchable profiles live on the box, owned by the PWA.
@@ -733,7 +735,8 @@ sweep — L3 (retire the duplicate host-RAM reserves) open.
 **In progress:** Local model access (build plan: `docs/plans/LOCAL_MODEL_ACCESS_PLAN.md`) — one way
 in, one way out for local-model loading. W0 and W2 partially landed (the compile-error-if-half-wired
 admission coordinator; the unadmitted debug-console loads now admit); the access-point collapse,
-W1 (caller identity), W3 (five-consumer accounting), and W4 (delete the Anthropic/xAI providers) open.
+W1 (caller identity) and W3 (five-consumer accounting) open. W4's deletion of the Anthropic/xAI
+providers landed 2026-12-19 (every model runs on the box); its PWA way to turn hosting on is open.
 
 **In progress:** Browser agent (build plans: `docs/plans/BROWSER_AGENT_PLAN.md`, then
 `docs/plans/BROWSER_FAST_LOOP_PLAN.md`) — a fenced Playwright browser jerv drives as a

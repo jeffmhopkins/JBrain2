@@ -80,7 +80,12 @@ from jbrain.toolreview.nightly import REPORT_SPEC as TOOL_REVIEW_REPORT_SPEC
 from jbrain.toolreview.nightly import REVIEW_SPEC as TOOL_REVIEW_SPEC
 from jbrain.toolreview.nightly import ToolReviewRunner, load_tool_docs, tool_review_handlers
 from jbrain.toolreview.repo import ToolReviewRepo
-from jbrain.transcribe import WhisperCppClient
+from jbrain.transcribe import (
+    SttRoute,
+    WhisperCppClient,
+    install_stt_route,
+    tts_stt_parakeet_url,
+)
 from jbrain.usage import SqlUsageRecorder, TokenScope
 from jbrain.vision import RapidOcrClient
 from jbrain.wiki.actions import WIKI_SPECS, wiki_handlers
@@ -772,6 +777,13 @@ async def run() -> None:
     # Live per-task routing/reasoning overrides apply to worker LLM calls too,
     # so the settings screen governs background analysis without a restart.
     worker_settings_store = SqlSettingsStore(maker)
+    # The Settings speech-to-text engine, read per transcription (TTL-cached) like the api's.
+    install_stt_route(
+        SttRoute(
+            lambda: worker_settings_store.stt_engine(queue.SYSTEM_CTX),
+            tts_stt_parakeet_url(settings.brain_tts_url),
+        )
+    )
     # The host-metrics sampler reads the supervisor (the only container with the
     # host's /proc + /sys mounted) over the internal network. Gated on a token so
     # an unconfigured dev worker doesn't spin on 401s; the worker shares the api's
@@ -1177,13 +1189,12 @@ async def run() -> None:
         )
     )
     handlers = registry.dispatch_table(impls)
-    # Action preconditions (workflow.preconditions): named gates the worker evaluates
-    # before running a job. `reasoning_model_loaded` keeps the inbox-triage sweep from
-    # forcing a local model swap — it runs only when the model `triage.classify`
-    # resolves to is already resident (a cloud route, or local hosting off, is always
-    # met). The route is resolved the same way the triage handler resolves it (the task
-    # route + live override, no strength tier), so the gate matches what would actually
-    # run. The gateway admin client points at the LLM gateway (not whisper's).
+    # Action preconditions (workflow.preconditions): named gates the worker evaluates before running
+    # a job. `reasoning_model_loaded` keeps the inbox-triage sweep from forcing a local model swap —
+    # it runs only when the model `triage.classify` resolves to is already resident (local hosting
+    # off is always met). The route is resolved the same way the triage handler resolves it (the
+    # task route + live override, no strength tier), so the gate matches what would actually run.
+    # The gateway admin client points at the LLM gateway (not whisper's).
     preconditions: dict[str, Precondition] = {
         "reasoning_model_loaded": model_already_loaded(router, llm_gateway, task="triage.classify"),
     }

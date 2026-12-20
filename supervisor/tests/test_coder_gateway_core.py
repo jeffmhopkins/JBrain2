@@ -281,6 +281,7 @@ def test_half_a_core_config_refuses_to_start(name: str) -> None:
     [
         ("POST", "/relay/cmd", "cmd"),
         ("POST", "/relay/upload", "upload"),
+        ("POST", "/relay/desktop", "desktop"),
         ("GET", "/pty", "pty"),
         ("GET", "/relay", "relay"),
         ("POST", "/egress/cut", "cut"),
@@ -313,6 +314,7 @@ def test_core_routes(method: str, target: str, expected: str) -> None:
         ("GET", "/preview/5173/a\x00b", 400),
         ("GET", "/relay/cmd", 405),
         ("GET", "/relay/upload", 405),
+        ("GET", "/relay/desktop", 405),
         ("POST", "/pty", 405),
         ("GET", "/egress/cut", 405),
         ("POST", "/egress", 404),
@@ -423,6 +425,47 @@ async def test_an_upload_reaches_the_relay_with_its_name(rig: CoreRig) -> None:
 async def test_an_upload_over_the_cap_is_refused_unread(rig: CoreRig) -> None:
     await rig.start(upload_body=10)
     response = await exchange(rig.port, upload(b"x" * 11))
+    assert status(response) == 413
+    assert rig.relay.seen == []
+
+
+def desktop_call(body: bytes, secret: str | None = RELAY) -> bytes:
+    return cmd(body, secret=secret).replace(
+        b"POST /relay/cmd ", b"POST /relay/desktop "
+    )
+
+
+async def test_a_desktop_call_reaches_the_relay_without_the_secret(
+    rig: CoreRig,
+) -> None:
+    await rig.start(desktop=True)
+    rig.relay.handler = rig.relay.answer_ok
+    body = b'{"tool":"screenshot"}'
+    response = await exchange(rig.port, desktop_call(body))
+    assert status(response) == 200 and response.endswith(b"ok")
+    head, got = rig.relay.seen[0]
+    assert got == body
+    assert head.startswith(b"POST /desktop HTTP/1.1\r\n")
+    assert RELAY.encode() not in head
+
+
+async def test_a_desktop_call_is_not_found_without_the_desktop(rig: CoreRig) -> None:
+    await rig.start()
+    response = await exchange(rig.port, desktop_call(b"{}"))
+    assert status(response) == 404
+    assert rig.relay.seen == []
+
+
+async def test_a_desktop_call_needs_the_secret(rig: CoreRig) -> None:
+    await rig.start(desktop=True)
+    response = await exchange(rig.port, desktop_call(b"{}", secret=None))
+    assert status(response) == 401
+    assert rig.relay.seen == []
+
+
+async def test_a_desktop_call_over_the_cap_is_refused_unread(rig: CoreRig) -> None:
+    await rig.start(desktop=True, cmd_body=10)
+    response = await exchange(rig.port, desktop_call(b"x" * 11))
     assert status(response) == 413
     assert rig.relay.seen == []
 

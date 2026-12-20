@@ -157,8 +157,8 @@ def blobs(tmp_path: Path) -> FsBlobStore:
 
 def vision_router(fake: FakeLlmClient) -> LlmRouter:
     return LlmRouter(
-        {"xai": fake},
-        {"vision.ocr": ("xai", "grok-4.3"), "vision.caption": ("xai", "grok-4.3")},
+        {"local": fake},
+        {"vision.ocr": ("local", "test-model"), "vision.caption": ("local", "test-model")},
     )
 
 
@@ -225,8 +225,8 @@ async def test_ocr_round_trip_blob_to_searchable_chunks(
 
     rows = await extract_rows(maker, attachment_id)
     assert [(r["kind"], r["tool"], r["source_anchor"]) for r in rows] == [
-        ("caption", "xai:grok-4.3", "receipt.png"),
-        ("ocr", "xai:grok-4.3", "receipt.png"),
+        ("caption", "local:test-model", "receipt.png"),
+        ("ocr", "local:test-model", "receipt.png"),
     ]
     by_kind = {r["kind"]: r for r in rows}
     assert by_kind["ocr"]["confidence"] == pytest.approx(0.7)  # the Guards cap
@@ -508,7 +508,7 @@ async def test_ocr_cross_validation_stores_both_rows(
     assert rapid.calls == 1  # the cross-check ran alongside the VLM call
     rows = await extract_rows(maker, attachment_id)
     ocr_rows = [r for r in rows if r["kind"] == "ocr"]
-    assert sorted(r["tool"] for r in ocr_rows) == ["rapidocr", "xai:grok-4.3"]
+    assert sorted(r["tool"] for r in ocr_rows) == ["local:test-model", "rapidocr"]
     # Both capped at the 0.7 Guards cap regardless of engine — the cross-check raises trust
     # in the string, never a fact's auto-supersede power.
     assert all(r["confidence"] == pytest.approx(0.7) for r in ocr_rows)
@@ -639,4 +639,4 @@ async def test_ocr_cross_validation_degrades_when_sidecar_down(
     ).ocr_attachment({"attachment_id": attachment_id})
 
     ocr_rows = [r for r in await extract_rows(maker, attachment_id) if r["kind"] == "ocr"]
-    assert [r["tool"] for r in ocr_rows] == ["xai:grok-4.3"]  # only the VLM row, no rapid row
+    assert [r["tool"] for r in ocr_rows] == ["local:test-model"]  # only the VLM row, no rapid row

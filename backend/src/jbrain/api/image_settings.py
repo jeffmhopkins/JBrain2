@@ -12,6 +12,7 @@ PWA's "Download image model", so a box never waits on an update for its image mo
 needs it, not on command.
 """
 
+import asyncio
 from typing import Annotated, cast
 
 import httpx
@@ -24,6 +25,8 @@ from jbrain.api.notes import ctx_for
 from jbrain.config import Settings
 from jbrain.image_gen import catalog, weights
 from jbrain.image_gen.gateway import ComfyUiGatewayClient, ComfyUiGatewayError
+from jbrain.image_gen.gufo_music import YUE2_BEAT_CHECKED, YUE2_MODEL
+from jbrain.image_gen.render import GUFO_BACKEND
 from jbrain.settings_store import (
     IMAGE_KEEP_WARM_FOREVER,
     IMAGE_KEEP_WARM_MAX,
@@ -36,6 +39,9 @@ COMFYUI_SERVICE = "comfyui"
 log = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/settings/image", dependencies=[Depends(owner_only)])
+
+# The chat's Stop answers within this, whatever ComfyUI does: a hung interrupt is a 502.
+_INTERRUPT_WAIT_S = 15.0
 
 
 def get_comfyui_gateway(request: Request) -> ComfyUiGatewayClient | None:
@@ -62,6 +68,12 @@ class ImageModelInfo(BaseModel):
     # Resident unified-memory footprint estimate (the RAM-budget reservation).
     vram_gb: float
     note: str
+    # Rendered only by the debug probe until it is measured (YuE2 before Y1): the Music
+    # screen doesn't offer it.
+    probe_only: bool = False
+    # YuE2 only: a stretch of a song can be re-rendered and spliced in, once Y1 has checked
+    # that its beat holds; the song page hides *Redo this part* until then.
+    redo_part: bool = False
 
 
 class ImageMemory(BaseModel):
@@ -101,6 +113,8 @@ def _model_info(settings: Settings, m: catalog.ImageModel) -> ImageModelInfo:
         disk_gb=disk,
         vram_gb=m.vram_gb,
         note=m.note,
+        probe_only=m.probe_only,
+        redo_part=m.id == YUE2_MODEL and YUE2_BEAT_CHECKED,
     )
 
 
@@ -132,29 +146,41 @@ async def free_image_memory(
     is off; 502 if ComfyUI rejects or can't be reached."""
     if not (gateway and _enabled(settings)):
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
+    render = getattr(request.app.state, "image_render", None)
+    if render is not None:
+        # A render in flight is stopped and a warm YuE2 unloaded too, which ComfyUI's own free
+        # below cannot reach.
+        await render.free_for_settings()
     try:
         await gateway.free()
     except ComfyUiGatewayError as exc:
         raise HTTPException(status_code=502, detail=f"comfyui free failed: {exc}") from exc
     # The render service may be holding the model warm on its idle timer; it is gone now, so
     # the next render must budget for a full load again.
-    render = getattr(request.app.state, "image_render", None)
     if render is not None:
         render.mark_cold()
     return await _snapshot(settings, gateway)
 
 
 @router.post("/interrupt", status_code=202)
-async def interrupt_image_render(settings: SettingsDep, gateway: GatewayDep) -> dict[str, str]:
+async def interrupt_image_render(
+    request: Request, settings: SettingsDep, gateway: GatewayDep
+) -> dict[str, str]:
     """Stop the in-flight generation (the chat 'Stop render' control). 409 when
     image hosting is off; 502 if ComfyUI rejects or can't be reached. The blocked
-    generate/edit tool then returns and the turn continues."""
+    generate/edit tool then returns and the turn continues. Through the render core, which
+    stops a YuE2 song by its own backend."""
     if not (gateway and _enabled(settings)):
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
+    render = getattr(request.app.state, "image_render", None)
     try:
-        await gateway.interrupt()
+        await asyncio.wait_for(
+            render.interrupt() if render is not None else gateway.interrupt(), _INTERRUPT_WAIT_S
+        )
     except ComfyUiGatewayError as exc:
         raise HTTPException(status_code=502, detail=f"comfyui interrupt failed: {exc}") from exc
+    except TimeoutError as exc:
+        raise HTTPException(status_code=502, detail="comfyui didn't answer the interrupt") from exc
     return {"status": "interrupted"}
 
 
@@ -262,6 +288,8 @@ async def start_provision(
     render = getattr(request.app.state, "image_render", None)
     if render is not None:
         render.mark_cold()
+        # The same run rebuilds or removes the gufo-music service, and YuE2 with it.
+        render.mark_cold(GUFO_BACKEND)
     return cast(dict[str, object], resp.json())
 
 
@@ -311,10 +339,30 @@ async def change_opt_in_model(
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
     # A supervisor from before per-model runs ignores the ids and would run the whole-set
     # sync instead (and recreate ComfyUI); its status has no `target`, which tells it apart.
-    if "target" not in await provision_status(request, settings):
+    status = await provision_status(request, settings)
+    if "target" not in status:
         raise HTTPException(
             status_code=409,
             detail="the box's supervisor predates per-model downloads: run Ops → Update first",
+        )
+    # Asked before anything is stopped: the supervisor would refuse the run anyway, and the
+    # owner's song must not die for a removal that never starts.
+    if status.get("state") == "running":
+        raise HTTPException(
+            status_code=409, detail="another image-model download or removal is running"
+        )
+    render = getattr(request.app.state, "image_render", None)
+    # A song in flight or a warm YuE2 lets go of its files before they are deleted. A ComfyUI
+    # model's removal stops nothing: no image render loads an opt-in model's files.
+    if (
+        remove
+        and render is not None
+        and model.backend == GUFO_BACKEND
+        and not await render.free_for_settings()
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="a song is still stopping: try the removal again in a moment",
         )
     return await start_provision(request, settings, [model.id], remove=remove)
 

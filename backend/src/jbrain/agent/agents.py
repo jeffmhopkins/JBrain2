@@ -48,6 +48,7 @@ against `AGENT_NAMES` before it is honoured.
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from jbrain.agent.crew import JERV_CREW_TOOLS
 from jbrain.llm.promptfile import load_prompt
 
 _PROMPTS = Path(__file__).parent / "prompts"
@@ -87,6 +88,8 @@ MATH_TOOLS = frozenset({CALCULATE_TOOL, RUN_PYTHON_TOOL})
 # children) and is in the registry's NEVER_DEFAULT set, so curator's `tools=None`
 # wildcard can never absorb it (review B3).
 SPAWN_TOOL = "spawn_subagent"
+# Its crew tools, `crew.JERV_CREW_TOOLS`: wait for, look in on, stop and direct the helpers a
+# streaming chat turn's spawn left running.
 
 # The question tool, named here because four personas grant it and one must NEVER: see
 # NON_OWNER_PERSONAS below and `agents.py`'s own argument for keeping it out of the
@@ -125,7 +128,17 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # A scholarly search over SearXNG's science category (arXiv/PubMed/Scholar/Crossref) —
         # the primary-literature twin of web_search, returning paper leads with authors + dates.
         "science_search",
+        # Real photos over SearXNG's images category (Google/Brave/Qwant images, Openverse,
+        # Flickr, Unsplash, Commons): direct image addresses from many sites, so fetch_image and
+        # save_file are no longer limited to pages that name their own files (owner, 2026-12-19).
+        "image_search",
         "current_time",
+        # A bounded pause (agent/clock.py), so backing off a 429 is a visible step rather
+        # than a 40-second sleep buried in run_python (owner, 2026-12-19).
+        "wait",
+        # A timer or reminder that goes off on the owner's phone (agent/remindertools.py):
+        # "remind me in 20 minutes" outlives the turn (owner, 2026-12-19).
+        "reminder",
         "current_location",
         # Forecast, history and the nearest tropical storm, picked by `when` (T1).
         "weather",
@@ -142,7 +155,17 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "make_loop",
         # Which lyric lines a sung track sang, and when (music/lyric_check.py).
         "track_lyrics",
-        # Which models the four above run on, read before researching how to prompt them.
+        # Change a stored song (YUE2_MUSIC_PLAN Y3/Y5/Y6): its score, words, style, one part,
+        # key, tempo or length re-rendered, or instruments taken out of the exact take; and its
+        # ABC score read first. Registered since Y3 but never allowlisted, so jerv could not
+        # call either (owner, 2026-12-19: "from agent chat I need to be able to tell it to
+        # remove drums").
+        "edit_music",
+        "track_score",
+        # A song's versions from chat: listed, one played on a card, the owner's pick kept.
+        "song_versions",
+        # Which models the music and image tools run on, read before researching how to
+        # prompt them.
         "generation_models",
         "transcribe",
         "analyze_video",
@@ -182,6 +205,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # Fetch a web image's bytes so jerv can actually SEE it (web_fetch is text-only) —
         # persisted as a chat image analyze_image/compare_images read by id.
         "fetch_image",
+        # Keep a web picture or file (PDF, audio, video, text) in the chat's Artifacts, and
+        # list a page's pictures to pick one from (agent/savetools.py).
+        "save_file",
         # Re-read/continue a page or transcript jerv fetched earlier this chat, served from
         # the on-box cache (no network re-fetch) with a remembered paging cursor — so a long
         # YouTube transcript can be paged section-by-section across turns instead of
@@ -282,7 +308,11 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # the answer. Already answerable in a plain chat (`asktools`, SHOW_THE_WORKING_PLAN W4).
         ASK_OWNER_TOOL,
         # The spawn primitive — jerv is the spawner (docs/archive/SUBAGENT_SPAWNING_PLAN.md).
+        # In a chat its helpers run beside jerv, and `wait_subagents` reads them
+        # (docs/plans/JERV_HELPERS_PLAN.md).
         SPAWN_TOOL,
+        # Its crew tools: wait for, look in on, stop and direct the helpers (agent/crew.py).
+        *JERV_CREW_TOOLS,
         # The daily news briefing on its own engine, so research can move to plans without
         # taking the briefing with it (JERV_PLANS_AND_TASKS_PLAN.md §6).
         "news_briefing",
@@ -300,6 +330,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # A look at the owner's PCs through JControl (agent/jcontroltools.py), on request
         # only like jstream: offered when the owner's words in the chat name JControl.
         "jcontrol",
+        # Jerv's own desktop browser (agent/desktoptools.py), on request only like jcontrol:
+        # offered when the owner's words in the chat say "desktop" or "browser".
+        "desktop",
     }
 )
 

@@ -21,8 +21,6 @@ from jbrain.llm import (
     build_router,
 )
 from jbrain.llm.router import (
-    CONTEXT_WINDOWS,
-    DEFAULT_CONTEXT_WINDOW,
     JSON_NUDGE,
     TASK_REASONING_DEFAULTS,
     LocalAdmitter,
@@ -56,14 +54,14 @@ SCHEMA = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
 
 
 def fake_router(fake: FakeLlmClient) -> LlmRouter:
-    return LlmRouter({"xai": fake}, {"video.summarize": ("xai", "grok-4.3")})
+    return LlmRouter({"local": fake}, {"video.summarize": ("local", "test-model")})
 
 
 async def test_complete_routes_task_to_provider_model() -> None:
     fake = FakeLlmClient(["fine"])
     result = await fake_router(fake).complete("video.summarize", system="s", user_text="u")
     assert result.text == "fine"
-    assert fake.calls[0]["model"] == "grok-4.3"
+    assert fake.calls[0]["model"] == "test-model"
     assert fake.calls[0]["system"] == "s"
 
 
@@ -89,15 +87,6 @@ async def test_local_admit_runs_before_a_local_completion() -> None:
     await router.complete("agent.turn", system="s", user_text="u")
     assert residency.admitted == ["qwen3.5-4b"]
     assert fake.calls[0]["model"] == "qwen3.5-4b"
-
-
-async def test_local_admit_not_called_for_a_cloud_completion() -> None:
-    fake = FakeLlmClient(["ok"])
-    residency = _FakeResidency()
-
-    router = LlmRouter({"xai": fake}, {"video.summarize": ("xai", "grok-4.3")}, residency=residency)
-    await router.complete("video.summarize", system="s", user_text="u")
-    assert residency.admitted == []  # cloud models never touch the local residency budget
 
 
 async def test_local_swap_evicts_the_resident_model_through_the_router(
@@ -192,11 +181,11 @@ async def test_model_recommended_sampling_is_applied_with_no_override() -> None:
     assert sampling.top_k == 20 and sampling.presence_penalty == 1.5
 
 
-async def test_cloud_default_sampling_reaches_the_client() -> None:
+async def test_a_model_without_a_card_gets_no_default_sampling() -> None:
     fake = FakeLlmClient(["ok"])
-    router = LlmRouter({"xai": fake}, {"video.summarize": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": fake}, {"video.summarize": ("local", "test-model")})
     await router.complete("video.summarize", system="s", user_text="u")
-    assert fake.calls[0]["sampling"] == Sampling(temperature=0.7, top_p=0.95)
+    assert fake.calls[0]["sampling"] == Sampling()
 
 
 async def test_per_task_override_merges_over_the_model_default() -> None:
@@ -225,32 +214,15 @@ async def test_converse_threads_resolved_sampling() -> None:
     assert fake.converse_calls[0]["sampling"].temperature == 1.0
 
 
-async def test_build_router_wires_all_three_providers() -> None:
-    hosts: list[str] = []
+async def test_build_router_sends_every_task_to_the_box_gateway() -> None:
+    seen: list[tuple[str, str]] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
-        hosts.append(request.url.host)
-        if request.url.host == "api.anthropic.com":
-            assert request.headers["x-api-key"] == "ant-key"
-            return whole_answer(
-                {
-                    "content": [{"type": "text", "text": "from-anthropic"}],
-                    "usage": {"input_tokens": 1, "output_tokens": 1},
-                },
-            )
-        if request.url.host == "api.x.ai":
-            assert request.headers["authorization"] == "Bearer xai-key"
         body = json.loads(request.content)
+        seen.append((request.url.host, body["model"]))
         return whole_answer({"choices": [{"message": {"content": f"from-{body['model']}"}}]})
 
-    settings = Settings(
-        anthropic_api_key="ant-key",
-        xai_api_key="xai-key",
-        llm_tasks={
-            "video.summarize": "anthropic:claude-sonnet-4-6",
-            "vision.ocr": "local:llava",
-        },
-    )
+    settings = Settings(llm_tasks={"vision.ocr": "local:llava"}, local_llm_model="box-model")
 
     async def no_sleep(seconds: float) -> None:  # injected so retries never wait in tests
         raise AssertionError("no retry expected")
@@ -262,50 +234,81 @@ async def test_build_router_wires_all_three_providers() -> None:
         residency=_inert_residency(),
     )
 
-    assert (
-        await router.complete("video.summarize", system="s", user_text="u")
-    ).text == "from-anthropic"
     assert (await router.complete("vision.ocr", system="s", user_text="u")).text == "from-llava"
-    # Untouched tasks keep the xai:grok-4.3 default.
+    # Untouched tasks run on the box's served model.
     assert (
         await router.complete("fact.adjudicate", system="s", user_text="u")
-    ).text == "from-grok-4.3"
-    assert hosts == ["api.anthropic.com", "localhost", "api.x.ai"]
+    ).text == "from-box-model"
+    assert seen == [("localhost", "llava"), ("localhost", "box-model")]
+
+
+def test_box_default_is_the_strongest_provisioned_standard_model() -> None:
+    from jbrain.llm.router import box_default_model, box_default_spec, box_vision_model
+
+    assert box_default_model(Settings(local_llm_model="box-model")) == "box-model"
+    assert box_vision_model(Settings(local_llm_model="box-model")) is None
+    provisioned = Settings(local_models=["qwen3-vl-30b", "gpt-oss-120b"])
+    # The biggest model, not the first listed, so a fresh box chats on its strongest.
+    assert box_default_model(provisioned) == "gpt-oss-120b"
+    assert box_default_spec(provisioned) == "local:gpt-oss-120b"
+    assert box_vision_model(provisioned) == "qwen3-vl-30b-a3b"
+    router = build_router(provisioned, residency=_inert_residency())
+    assert router.spec("fact.adjudicate") == ("local", "gpt-oss-120b")
+
+
+@pytest.mark.parametrize("spec", ["xai:grok-4.3", "anthropic:claude-sonnet-4-6"])
+def test_build_router_boots_past_a_stale_cloud_env_pin(spec: str) -> None:
+    # A box upgraded with a cloud pin still in its .env must come back up, not crash-loop:
+    # the owner has no terminal to edit the file.
+    settings = Settings(llm_tasks={"video.summarize": spec}, llm_tiers={"high": spec})
+    router = build_router(settings, residency=_inert_residency())
+    assert router.spec("video.summarize") == ("local", "local")
+    assert router.spec("video.summarize", "high") == ("local", "local")
 
 
 # --- capability-tier (model strength) resolution -----------------------------
 
 
 def _tiered_router(
-    xai: FakeLlmClient, anthropic: FakeLlmClient, *, pinned=frozenset()
+    fake: FakeLlmClient, *, pinned=frozenset(), pinned_tiers=frozenset({"high", "low"})
 ) -> LlmRouter:
     return LlmRouter(
-        {"xai": xai, "anthropic": anthropic},
-        {"video.summarize": ("xai", "grok-4.3")},
-        tiers={"high": ("anthropic", "claude-x"), "low": ("xai", "grok-cheap")},
+        {"local": fake},
+        {"video.summarize": ("local", "test-model")},
+        tiers={"high": ("local", "strong-model"), "low": ("local", "cheap-model")},
         pinned=pinned,
+        pinned_tiers=pinned_tiers,
     )
 
 
 async def test_strength_resolves_through_the_tier_not_the_task_default() -> None:
-    xai, anthropic = FakeLlmClient(["x"]), FakeLlmClient(["a"])
-    router = _tiered_router(xai, anthropic)
+    fake = FakeLlmClient(["x"])
+    router = _tiered_router(fake)
     await router.complete("video.summarize", system="s", user_text="u", strength="high")
-    # high tier -> anthropic:claude-x, overriding the task default xai:grok-4.3.
-    assert anthropic.calls[0]["model"] == "claude-x" and not xai.calls
-    assert router.spec("video.summarize", "high") == ("anthropic", "claude-x")
+    # high tier -> strong-model, overriding the task default local:test-model.
+    assert fake.calls[0]["model"] == "strong-model"
+    assert router.spec("video.summarize", "high") == ("local", "strong-model")
+
+
+async def test_an_unrouted_tier_keeps_the_task_route() -> None:
+    # Every tier defaults to the same box model as every task, so a tier the operator never
+    # routed must not pull a task off the route it has.
+    fake = FakeLlmClient(["x"])
+    router = _tiered_router(fake, pinned_tiers=frozenset({"low"}))
+    await router.complete("video.summarize", system="s", user_text="u", strength="high")
+    assert fake.calls[0]["model"] == "test-model"
 
 
 async def test_explicit_task_pin_outranks_the_prompt_strength() -> None:
-    xai, anthropic = FakeLlmClient(["x"]), FakeLlmClient(["a"])
-    router = _tiered_router(xai, anthropic, pinned=frozenset({"video.summarize"}))
+    fake = FakeLlmClient(["x"])
+    router = _tiered_router(fake, pinned=frozenset({"video.summarize"}))
     await router.complete("video.summarize", system="s", user_text="u", strength="high")
     # The operator pinned the task, so the pin wins over the prompt's tier.
-    assert xai.calls[0]["model"] == "grok-4.3" and not anthropic.calls
+    assert fake.calls[0]["model"] == "test-model"
 
 
 async def test_unknown_strength_tier_raises() -> None:
-    router = _tiered_router(FakeLlmClient(), FakeLlmClient())
+    router = _tiered_router(FakeLlmClient())
     with pytest.raises(LlmError, match="unknown LLM strength tier"):
         await router.complete("video.summarize", system="s", user_text="u", strength="turbo")
 
@@ -313,25 +316,27 @@ async def test_unknown_strength_tier_raises() -> None:
 def test_resolve_tiers_defaults_overrides_and_unknown() -> None:
     from jbrain.llm.router import TIER_DEFAULTS, resolve_tiers
 
-    assert resolve_tiers({})["high"] == ("xai", "grok-4.3")
+    assert resolve_tiers({})["high"] == ("local", "local")
+    assert resolve_tiers({}, "box-model")["high"] == ("local", "box-model")
     assert set(resolve_tiers({})) == set(TIER_DEFAULTS)
-    assert resolve_tiers({"high": "anthropic:claude-sonnet-4-6"})["high"] == (
-        "anthropic",
-        "claude-sonnet-4-6",
-    )
+    assert resolve_tiers({"high": "local:gpt-oss-120b"})["high"] == ("local", "gpt-oss-120b")
     with pytest.raises(LlmError, match="unknown LLM tier"):
-        resolve_tiers({"genius": "xai:x"})
+        resolve_tiers({"genius": "local:x"})
 
 
 def test_build_router_marks_pinned_tasks_so_pins_beat_tiers() -> None:
     router = build_router(
-        Settings(llm_tasks={"video.summarize": "anthropic:claude-sonnet-4-6"}),
+        Settings(
+            llm_tasks={"video.summarize": "local:gpt-oss-120b"},
+            llm_tiers={"high": "local:strong-model"},
+        ),
         residency=_inert_residency(),
     )
     # The pinned task resolves to its pin even when a strength tier is requested.
-    assert router.spec("video.summarize", "high") == ("anthropic", "claude-sonnet-4-6")
-    # An unpinned task still honors the tier.
-    assert router.spec("vision.ocr", "high") == ("xai", "grok-4.3")
+    assert router.spec("video.summarize", "high") == ("local", "gpt-oss-120b")
+    # An unpinned task honors a routed tier, and keeps its own route for an unrouted one.
+    assert router.spec("vision.ocr", "high") == ("local", "strong-model")
+    assert router.spec("vision.ocr", "low") == ("local", "local")
 
 
 def test_build_router_requires_a_residency_admitter() -> None:
@@ -373,53 +378,48 @@ def _override_router(
 
     return LlmRouter(
         clients,
-        {"video.summarize": ("xai", "grok-4.3")},
-        tiers={"high": ("xai", "grok-strong"), "low": ("xai", "grok-cheap")},
+        {"video.summarize": ("local", "test-model")},
+        tiers={"high": ("local", "strong-model"), "low": ("local", "cheap-model")},
         pinned=pinned,
+        pinned_tiers=frozenset({"high", "low"}),
         overrides_loader=load,
     )
 
 
 async def test_stored_spec_overrides_env_pin_and_tier() -> None:
-    xai, anthropic = FakeLlmClient(["x"]), FakeLlmClient(["a"])
+    fake = FakeLlmClient(["x"])
     # Task is env-pinned AND a strength tier is requested; the stored spec must
     # win over both — the UI is the live control surface.
     router = _override_router(
-        {"xai": xai, "anthropic": anthropic},
-        {"video.summarize": {"spec": "anthropic:claude-x"}},
+        {"local": fake},
+        {"video.summarize": {"spec": "local:gpt-oss-120b"}},
         pinned=frozenset({"video.summarize"}),
     )
     await router.complete("video.summarize", system="s", user_text="u", strength="high")
-    assert anthropic.calls[0]["model"] == "claude-x" and not xai.calls
+    assert fake.calls[0]["model"] == "gpt-oss-120b"
 
 
 async def test_stale_local_override_ignored_when_hosting_disabled() -> None:
-    # A `local:` spec saved while hosting was on, then disabled: the call must
-    # fall back to the cloud default rather than route at a dead gateway.
-    xai, local = FakeLlmClient(["x"]), FakeLlmClient(["l"])
-
+    # A `local:` pick saved while hosting was on, then disabled: the call keeps its static
+    # route rather than chase a model the box no longer offers.
     async def load() -> dict[str, dict[str, str]]:
         return {"video.summarize": {"spec": "local:qwen3-vl-30b-a3b"}}
 
-    router = LlmRouter(
-        {"xai": xai, "local": local},
-        {"video.summarize": ("xai", "grok-4.3")},
-        overrides_loader=load,
-        local_enabled=False,
-    )
-    await router.complete("video.summarize", system="s", user_text="u")
-    assert xai.calls and not local.calls
+    def _router(fake: FakeLlmClient, *, enabled: bool) -> LlmRouter:
+        return LlmRouter(
+            {"local": fake},
+            {"video.summarize": ("local", "test-model")},
+            overrides_loader=load,
+            local_enabled=enabled,
+        )
 
+    off = FakeLlmClient(["x"])
+    await _router(off, enabled=False).complete("video.summarize", system="s", user_text="u")
+    assert off.calls[0]["model"] == "test-model"
     # With hosting enabled the same override IS honored.
-    xai2, local2 = FakeLlmClient(["x"]), FakeLlmClient(["l"])
-    router2 = LlmRouter(
-        {"xai": xai2, "local": local2},
-        {"video.summarize": ("xai", "grok-4.3")},
-        overrides_loader=load,
-        local_enabled=True,
-    )
-    await router2.complete("video.summarize", system="s", user_text="u")
-    assert local2.calls and not xai2.calls
+    on = FakeLlmClient(["x"])
+    await _router(on, enabled=True).complete("video.summarize", system="s", user_text="u")
+    assert on.calls[0]["model"] == "qwen3-vl-30b-a3b"
 
 
 async def test_primary_local_served_model_returns_the_model_when_agent_turn_is_local() -> None:
@@ -429,47 +429,31 @@ async def test_primary_local_served_model_returns_the_model_when_agent_turn_is_l
         return {"agent.turn": {"spec": "local:gpt-oss-120b"}}
 
     router = LlmRouter(
-        {"xai": FakeLlmClient(), "local": FakeLlmClient()},
-        {"agent.turn": ("xai", "grok-4.3")},
+        {"local": FakeLlmClient()},
+        {"agent.turn": ("local", "test-model")},
         overrides_loader=load,
         local_enabled=True,
     )
     assert await router.primary_local_served_model() == "gpt-oss-120b"
 
 
-async def test_primary_local_served_model_is_none_for_a_cloud_route() -> None:
-    # agent.turn on its cloud default — nothing to keep resident on the box.
-    router = LlmRouter({"xai": FakeLlmClient()}, {"agent.turn": ("xai", "grok-4.3")})
-    assert await router.primary_local_served_model() is None
+async def test_primary_local_served_model_is_the_static_route_without_an_override() -> None:
+    router = LlmRouter({"local": FakeLlmClient()}, {"agent.turn": ("local", "test-model")})
+    assert await router.primary_local_served_model() == "test-model"
 
 
 async def test_primary_local_served_model_is_none_when_hosting_disabled() -> None:
-    # A stale local override with hosting off degrades to the cloud default → None, so the
-    # keeper never loads at a dead gateway.
+    # With hosting off there is no gateway to warm, whatever override is stored.
     async def load() -> dict[str, dict[str, str]]:
         return {"agent.turn": {"spec": "local:gpt-oss-120b"}}
 
     router = LlmRouter(
-        {"xai": FakeLlmClient(), "local": FakeLlmClient()},
-        {"agent.turn": ("xai", "grok-4.3")},
+        {"local": FakeLlmClient()},
+        {"agent.turn": ("local", "test-model")},
         overrides_loader=load,
         local_enabled=False,
     )
     assert await router.primary_local_served_model() is None
-
-
-async def test_context_window_for_a_cloud_model_reads_the_table() -> None:
-    # A task resolving to a known cloud model reports that model's window (the
-    # meter's denominator); grok-4.3 is in the table.
-    router = LlmRouter({"xai": FakeLlmClient()}, {"agent.turn": ("xai", "grok-4.3")})
-    assert await router.context_window("agent.turn") == CONTEXT_WINDOWS["grok-4.3"]
-
-
-async def test_supports_vision_is_true_for_a_cloud_route() -> None:
-    # The wired cloud providers (Grok, Claude) are multimodal, so a non-local route
-    # keeps image bytes inline.
-    router = LlmRouter({"xai": FakeLlmClient()}, {"agent.turn": ("xai", "grok-4.3")})
-    assert await router.supports_vision("agent.turn") is True
 
 
 async def test_supports_vision_reflects_the_local_catalog() -> None:
@@ -483,8 +467,8 @@ async def test_supports_vision_reflects_the_local_catalog() -> None:
 
     def _router(load) -> LlmRouter:  # type: ignore[no-untyped-def]
         return LlmRouter(
-            {"xai": FakeLlmClient(), "local": FakeLlmClient()},
-            {"agent.turn": ("xai", "grok-4.3")},
+            {"local": FakeLlmClient()},
+            {"agent.turn": ("local", "test-model")},
             overrides_loader=load,
             local_enabled=True,
         )
@@ -494,9 +478,10 @@ async def test_supports_vision_reflects_the_local_catalog() -> None:
 
 
 async def test_context_window_falls_back_for_an_unlisted_model() -> None:
-    # An unlisted model degrades to the conservative default rather than misreport.
-    router = LlmRouter({"anthropic": FakeLlmClient()}, {"agent.turn": ("anthropic", "claude-x")})
-    assert await router.context_window("agent.turn") == DEFAULT_CONTEXT_WINDOW
+    # A served name outside the catalog degrades to the conservative default rather than
+    # misreport.
+    router = LlmRouter({"local": FakeLlmClient()}, {"agent.turn": ("local", "off-catalog")})
+    assert await router.context_window("agent.turn") == 32768
 
 
 async def test_context_window_for_a_local_model_reads_the_catalog() -> None:
@@ -505,8 +490,8 @@ async def test_context_window_for_a_local_model_reads_the_catalog() -> None:
         return {"agent.turn": {"spec": "local:gpt-oss-120b"}}
 
     router = LlmRouter(
-        {"xai": FakeLlmClient(), "local": FakeLlmClient()},
-        {"agent.turn": ("xai", "grok-4.3")},
+        {"local": FakeLlmClient()},
+        {"agent.turn": ("local", "test-model")},
         overrides_loader=load,
         local_enabled=True,
     )
@@ -523,8 +508,8 @@ async def test_context_window_honors_a_per_model_override() -> None:
         return {"gpt-oss-120b": 65536}
 
     router = LlmRouter(
-        {"xai": FakeLlmClient(), "local": FakeLlmClient()},
-        {"agent.turn": ("xai", "grok-4.3")},
+        {"local": FakeLlmClient()},
+        {"agent.turn": ("local", "test-model")},
         overrides_loader=load,
         local_windows_loader=windows,
         local_enabled=True,
@@ -535,8 +520,8 @@ async def test_context_window_honors_a_per_model_override() -> None:
         return {}
 
     fallback = LlmRouter(
-        {"xai": FakeLlmClient(), "local": FakeLlmClient()},
-        {"agent.turn": ("xai", "grok-4.3")},
+        {"local": FakeLlmClient()},
+        {"agent.turn": ("local", "test-model")},
         overrides_loader=load,
         local_windows_loader=empty_windows,
         local_enabled=True,
@@ -544,34 +529,33 @@ async def test_context_window_honors_a_per_model_override() -> None:
     assert await fallback.context_window("agent.turn") == 131072
 
 
-async def test_stored_reasoning_effort_reaches_xai_client() -> None:
-    xai = FakeLlmClient(["x"])
-    router = _override_router({"xai": xai}, {"video.summarize": {"reasoning_effort": "high"}})
+async def test_stored_reasoning_effort_reaches_the_client() -> None:
+    fake = FakeLlmClient(["x"])
+    router = _override_router({"local": fake}, {"video.summarize": {"reasoning_effort": "high"}})
     await router.complete("video.summarize", system="s", user_text="u")
-    assert xai.calls[0]["reasoning_effort"] == "high"
+    assert fake.calls[0]["reasoning_effort"] == "high"
 
 
-async def test_reasoning_effort_dropped_when_override_routes_off_xai() -> None:
-    xai, anthropic = FakeLlmClient(["x"]), FakeLlmClient(["a"])
-    # A stored effort is meaningless once the spec routes to anthropic.
+async def test_reasoning_effort_dropped_when_override_routes_to_a_non_reasoner() -> None:
+    fake = FakeLlmClient(["x"])
+    # A stored effort is meaningless once the spec routes to a model with no thinking channel.
     router = _override_router(
-        {"xai": xai, "anthropic": anthropic},
-        {"video.summarize": {"spec": "anthropic:claude-x", "reasoning_effort": "high"}},
+        {"local": fake},
+        {"video.summarize": {"spec": "local:qwen3-30b-a3b", "reasoning_effort": "high"}},
     )
     await router.complete("video.summarize", system="s", user_text="u")
-    assert anthropic.calls[0]["reasoning_effort"] is None
+    assert fake.calls[0]["reasoning_effort"] is None
 
 
 async def test_effective_reasoning_effort_reports_the_live_effort() -> None:
     # The accessor the agent loop uses to size its budget: the stored effort for a
-    # reasoning-capable task (xai default), None once the task routes off a reasoning
-    # model (Claude has no effort channel).
-    xai, anthropic = FakeLlmClient(["x"]), FakeLlmClient(["a"])
-    on = _override_router({"xai": xai}, {"video.summarize": {"reasoning_effort": "high"}})
+    # reasoning-capable route, None once the task routes to a non-reasoning model.
+    fake = FakeLlmClient(["x"])
+    on = _override_router({"local": fake}, {"video.summarize": {"reasoning_effort": "high"}})
     assert await on.effective_reasoning_effort("video.summarize") == "high"
     off = _override_router(
-        {"xai": xai, "anthropic": anthropic},
-        {"video.summarize": {"spec": "anthropic:claude-x", "reasoning_effort": "high"}},
+        {"local": fake},
+        {"video.summarize": {"spec": "local:qwen3-30b-a3b", "reasoning_effort": "high"}},
     )
     assert await off.effective_reasoning_effort("video.summarize") is None
 
@@ -579,13 +563,10 @@ async def test_effective_reasoning_effort_reports_the_live_effort() -> None:
 async def test_effective_reasoning_effort_honors_a_per_turn_override() -> None:
     # The pick's reasoning level (the omnibox sheet) wins over the stored effort, under
     # the same capability gate as converse: a non-reasoning route still reports None.
-    xai, anthropic = FakeLlmClient(["x"]), FakeLlmClient(["a"])
-    on = _override_router({"xai": xai}, {"video.summarize": {"reasoning_effort": "high"}})
+    fake = FakeLlmClient(["x"])
+    on = _override_router({"local": fake}, {"video.summarize": {"reasoning_effort": "high"}})
     assert await on.effective_reasoning_effort("video.summarize", effort_override="low") == "low"
-    off = _override_router(
-        {"xai": xai, "anthropic": anthropic},
-        {"video.summarize": {"spec": "anthropic:claude-x"}},
-    )
+    off = _override_router({"local": fake}, {"video.summarize": {"spec": "local:qwen3-30b-a3b"}})
     assert await off.effective_reasoning_effort("video.summarize", effort_override="low") is None
 
 
@@ -594,14 +575,13 @@ async def test_effective_spec_follows_a_live_override_unlike_spec() -> None:
     # default route (and stamped the wrong model) even after the operator re-routed a
     # task in Settings. `effective_spec()` folds the live override in, matching the
     # model `complete` actually calls.
-    xai, local = FakeLlmClient(["x"]), FakeLlmClient(["l"])
     router = LlmRouter(
-        {"xai": xai, "local": local},
-        {"vision.ocr": ("xai", "grok-4.3")},
+        {"local": FakeLlmClient(["l"])},
+        {"vision.ocr": ("local", "test-model")},
         overrides_loader=_loader({"vision.ocr": {"spec": "local:qwen3-vl-30b-a3b"}}),
         local_enabled=True,
     )
-    assert router.spec("vision.ocr") == ("xai", "grok-4.3")  # static default, override-blind
+    assert router.spec("vision.ocr") == ("local", "test-model")  # static default, override-blind
     assert await router.effective_spec("vision.ocr") == ("local", "qwen3-vl-30b-a3b")
 
 
@@ -609,14 +589,13 @@ async def test_effective_spec_ignores_an_unservable_local_override() -> None:
     # Same fail-safe as the call path: a stored `local:` route is dropped when local
     # hosting is off, so the stamp falls back to the resolvable default rather than
     # naming a model that can't run.
-    xai = FakeLlmClient(["x"])
     router = LlmRouter(
-        {"xai": xai},
-        {"vision.ocr": ("xai", "grok-4.3")},
+        {"local": FakeLlmClient(["x"])},
+        {"vision.ocr": ("local", "test-model")},
         overrides_loader=_loader({"vision.ocr": {"spec": "local:qwen3-vl-30b-a3b"}}),
         local_enabled=False,
     )
-    assert await router.effective_spec("vision.ocr") == ("xai", "grok-4.3")
+    assert await router.effective_spec("vision.ocr") == ("local", "test-model")
 
 
 async def test_reasoning_effort_reaches_a_reasoning_capable_local_model() -> None:
@@ -625,7 +604,7 @@ async def test_reasoning_effort_reaches_a_reasoning_capable_local_model() -> Non
     local = FakeLlmClient(["l"])
     router = LlmRouter(
         {"local": local},
-        {"video.summarize": ("xai", "grok-4.3")},
+        {"video.summarize": ("local", "test-model")},
         overrides_loader=_loader(
             {"video.summarize": {"spec": "local:gpt-oss-120b", "reasoning_effort": "high"}}
         ),
@@ -641,7 +620,7 @@ async def test_reasoning_effort_dropped_for_a_non_reasoning_local_model() -> Non
     local = FakeLlmClient(["l"])
     router = LlmRouter(
         {"local": local},
-        {"video.summarize": ("xai", "grok-4.3")},
+        {"video.summarize": ("local", "test-model")},
         overrides_loader=_loader(
             {"video.summarize": {"spec": "local:qwen3-30b-a3b", "reasoning_effort": "high"}}
         ),
@@ -658,7 +637,7 @@ async def test_reasoning_effort_reaches_a_hybrid_qwen_local_model() -> None:
     local = FakeLlmClient(["l"])
     router = LlmRouter(
         {"local": local},
-        {"research.title": ("xai", "grok-4.3")},
+        {"research.title": ("local", "test-model")},
         overrides_loader=_loader(
             {"research.title": {"spec": "local:qwen3.5-0.8b", "reasoning_effort": "none"}}
         ),
@@ -673,92 +652,90 @@ async def test_bucket_default_effort_sent_without_an_override() -> None:
     # high with no stored override; a medium-bucket task (agent.turn) sends None —
     # the model's own default — so the sub-agent spawner's "no chosen effort → the
     # child model's default" contract still holds.
-    xai = FakeLlmClient(["a", "b"])
+    fake = FakeLlmClient(["a", "b"])
     router = LlmRouter(
-        {"xai": xai},
-        {"fact.adjudicate": ("xai", "grok-4.3"), "agent.turn": ("xai", "grok-4.3")},
+        {"local": fake},
+        {"fact.adjudicate": ("local", "test-model"), "agent.turn": ("local", "test-model")},
     )
     await router.complete("fact.adjudicate", system="s", user_text="u")
-    assert xai.calls[0]["reasoning_effort"] == "high"
+    assert fake.calls[0]["reasoning_effort"] == "high"
     await router.complete("agent.turn", system="s", user_text="u")
-    assert xai.calls[1]["reasoning_effort"] is None
+    assert fake.calls[1]["reasoning_effort"] is None
 
 
 async def test_low_bucket_default_effort_sent_without_an_override() -> None:
     # The deep-research report heading, one of the low bucket's title tasks.
-    xai = FakeLlmClient(["a"])
-    router = LlmRouter({"xai": xai}, {"research.title": ("xai", "grok-4.3")})
+    fake = FakeLlmClient(["a"])
+    router = LlmRouter({"local": fake}, {"research.title": ("local", "test-model")})
     await router.complete("research.title", system="s", user_text="u")
-    assert xai.calls[0]["reasoning_effort"] == "low"
+    assert fake.calls[0]["reasoning_effort"] == "low"
 
 
 async def test_stored_effort_override_wins_over_the_bucket_default() -> None:
     # fact.adjudicate defaults high; a stored 'low' override must win over it.
-    xai = FakeLlmClient(["a"])
+    fake = FakeLlmClient(["a"])
     router = LlmRouter(
-        {"xai": xai},
-        {"fact.adjudicate": ("xai", "grok-4.3")},
+        {"local": fake},
+        {"fact.adjudicate": ("local", "test-model")},
         overrides_loader=_loader({"fact.adjudicate": {"reasoning_effort": "low"}}),
     )
     await router.complete("fact.adjudicate", system="s", user_text="u")
-    assert xai.calls[0]["reasoning_effort"] == "low"
+    assert fake.calls[0]["reasoning_effort"] == "low"
 
 
 async def test_converse_effort_override_wins_for_a_reasoning_model() -> None:
     # The per-call override (the sub-agent spawner's per-child effort) beats the
-    # stored/default effort when the resolved model is reasoning-capable (xai Grok).
-    xai = FakeLlmClient(["x"])
-    router = _override_router({"xai": xai}, {"video.summarize": {"reasoning_effort": "low"}})
+    # stored/default effort when the resolved model is reasoning-capable (test-model).
+    fake = FakeLlmClient(["x"])
+    router = _override_router({"local": fake}, {"video.summarize": {"reasoning_effort": "low"}})
     await router.converse("video.summarize", system="s", messages=[], effort_override="high")
-    assert xai.converse_calls[0]["reasoning_effort"] == "high"
+    assert fake.converse_calls[0]["reasoning_effort"] == "high"
 
 
 async def test_converse_effort_override_dropped_for_a_non_reasoning_model() -> None:
-    # An override aimed at a non-reasoning route (Claude has no effort channel) is
-    # dropped, exactly like a stored effort — the param never reaches the wire.
-    anthropic = FakeLlmClient(["a"])
-    router = _override_router(
-        {"anthropic": anthropic}, {"video.summarize": {"spec": "anthropic:claude-x"}}
-    )
+    # An override aimed at a non-reasoning route is dropped, exactly like a stored effort —
+    # the param never reaches the wire.
+    fake = FakeLlmClient(["a"])
+    router = _override_router({"local": fake}, {"video.summarize": {"spec": "local:qwen3-30b-a3b"}})
     await router.converse("video.summarize", system="s", messages=[], effort_override="high")
-    assert anthropic.converse_calls[0]["reasoning_effort"] is None
+    assert fake.converse_calls[0]["reasoning_effort"] is None
 
 
 async def test_converse_spec_override_wins_over_the_resolved_route() -> None:
     # The omnibox's per-conversation model pick: a per-call spec_override steers this
     # turn onto the picked model, outranking even a stored spec.
-    xai, local = FakeLlmClient(["x"]), FakeLlmClient(["l"])
+    local = FakeLlmClient(["l"])
     router = LlmRouter(
-        {"xai": xai, "local": local},
-        {"agent.turn": ("xai", "grok-4.3")},
-        overrides_loader=_loader({"agent.turn": {"spec": "xai:grok-4.3"}}),
+        {"local": local},
+        {"agent.turn": ("local", "test-model")},
+        overrides_loader=_loader({"agent.turn": {"spec": "local:test-other"}}),
         local_enabled=True,
     )
     await router.converse("agent.turn", system="s", messages=[], spec_override="local:gpt-oss-120b")
-    assert local.converse_calls[0]["model"] == "gpt-oss-120b" and not xai.converse_calls
+    assert local.converse_calls[0]["model"] == "gpt-oss-120b"
 
 
 async def test_converse_stream_spec_override_steers_the_model() -> None:
-    xai, local = FakeLlmClient(["x"]), FakeLlmClient(["l"])
+    local = FakeLlmClient(["l"])
     router = LlmRouter(
-        {"xai": xai, "local": local},
-        {"agent.turn": ("xai", "grok-4.3")},
+        {"local": local},
+        {"agent.turn": ("local", "test-model")},
         local_enabled=True,
     )
     async for _ in router.converse_stream(
         "agent.turn", system="s", messages=[], spec_override="local:gpt-oss-120b"
     ):
         pass
-    assert local.stream_calls[0]["model"] == "gpt-oss-120b" and not xai.stream_calls
+    assert local.stream_calls[0]["model"] == "gpt-oss-120b"
 
 
 async def test_spec_override_re_gates_reasoning_effort_on_the_picked_model() -> None:
-    # Steering onto a non-reasoning local model drops the effort the resolved (xai)
-    # route would have carried — the param never reaches a model with no thinking channel.
+    # Steering onto a non-reasoning local model drops the effort the resolved route would
+    # have carried — the param never reaches a model with no thinking channel.
     local = FakeLlmClient(["l"])
     router = LlmRouter(
-        {"xai": FakeLlmClient(), "local": local},
-        {"agent.turn": ("xai", "grok-4.3")},
+        {"local": local},
+        {"agent.turn": ("local", "test-model")},
         overrides_loader=_loader({"agent.turn": {"reasoning_effort": "high"}}),
         local_enabled=True,
     )
@@ -769,61 +746,61 @@ async def test_spec_override_re_gates_reasoning_effort_on_the_picked_model() -> 
 
 
 async def test_spec_override_ignored_when_local_hosting_off() -> None:
-    # A local pick can't route at a dead gateway: the override is dropped and the turn
-    # runs on the resolved cloud default (the same fail-safe as a stored local spec).
-    xai, local = FakeLlmClient(["x"]), FakeLlmClient(["l"])
+    # A pick the box no longer offers is dropped and the turn runs on its resolved route (the
+    # same fail-safe as a stored local spec).
+    local = FakeLlmClient(["l"])
     router = LlmRouter(
-        {"xai": xai, "local": local},
-        {"agent.turn": ("xai", "grok-4.3")},
+        {"local": local},
+        {"agent.turn": ("local", "test-model")},
         local_enabled=False,
     )
     await router.converse("agent.turn", system="s", messages=[], spec_override="local:gpt-oss-120b")
-    assert xai.converse_calls and not local.converse_calls
+    assert local.converse_calls[0]["model"] == "test-model"
 
 
 async def test_spec_override_reflects_in_window_and_vision_probes() -> None:
     # The endpoint probes the picked model's window + vision, not the default route's:
     # the local VL model reports its catalog window and vision-capable.
     router = LlmRouter(
-        {"xai": FakeLlmClient(), "local": FakeLlmClient()},
-        {"agent.turn": ("xai", "grok-4.3")},
+        {"local": FakeLlmClient()},
+        {"agent.turn": ("local", "test-model")},
         local_enabled=True,
     )
     vl = "local:qwen3-vl-30b-a3b"
     assert await router.context_window("agent.turn", spec_override=vl) == 32768
     assert await router.supports_vision("agent.turn", spec_override=vl) is True
-    # ...and without the override it stays on the cloud default.
-    assert await router.context_window("agent.turn") == CONTEXT_WINDOWS["grok-4.3"]
+    # ...and without the override it stays on the resolved route's window.
+    assert await router.context_window("agent.turn") == 256_000
 
 
 async def test_bad_stored_spec_falls_back_without_crashing() -> None:
-    xai = FakeLlmClient(["x"])
-    router = _override_router({"xai": xai}, {"video.summarize": {"spec": "garbage"}})
+    fake = FakeLlmClient(["x"])
+    router = _override_router({"local": fake}, {"video.summarize": {"spec": "garbage"}})
     result = await router.complete("video.summarize", system="s", user_text="u")
     # Malformed spec ignored; the call still succeeds on the resolved default.
-    assert result.text == "x" and xai.calls[0]["model"] == "grok-4.3"
+    assert result.text == "x" and fake.calls[0]["model"] == "test-model"
 
 
 async def test_no_loader_keeps_legacy_behavior() -> None:
-    xai = FakeLlmClient(["x"])
-    router = LlmRouter({"xai": xai}, {"video.summarize": ("xai", "grok-4.3")})
+    fake = FakeLlmClient(["x"])
+    router = LlmRouter({"local": fake}, {"video.summarize": ("local", "test-model")})
     await router.complete("video.summarize", system="s", user_text="u")
-    assert xai.calls[0]["reasoning_effort"] is None
+    assert fake.calls[0]["reasoning_effort"] is None
 
 
 async def test_converse_threads_stored_reasoning_effort() -> None:
-    xai = FakeLlmClient(["x"])
-    router = _override_router({"xai": xai}, {"video.summarize": {"reasoning_effort": "low"}})
+    fake = FakeLlmClient(["x"])
+    router = _override_router({"local": fake}, {"video.summarize": {"reasoning_effort": "low"}})
     await router.converse("video.summarize", system="s", messages=[])
-    assert xai.converse_calls[0]["reasoning_effort"] == "low"
+    assert fake.converse_calls[0]["reasoning_effort"] == "low"
 
 
 async def test_converse_stream_threads_stored_reasoning_effort() -> None:
-    xai = FakeLlmClient(["x"])
-    router = _override_router({"xai": xai}, {"video.summarize": {"reasoning_effort": "medium"}})
+    fake = FakeLlmClient(["x"])
+    router = _override_router({"local": fake}, {"video.summarize": {"reasoning_effort": "medium"}})
     async for _ in router.converse_stream("video.summarize", system="s", messages=[]):
         pass
-    assert xai.stream_calls[0]["reasoning_effort"] == "medium"
+    assert fake.stream_calls[0]["reasoning_effort"] == "medium"
 
 
 def test_toks_per_s_is_end_to_end_throughput() -> None:
@@ -845,11 +822,12 @@ def _title_router(clients, overrides, *, pinned=frozenset()):  # type: ignore[no
     return LlmRouter(
         clients,
         {
-            "agent.turn": ("xai", "grok-4.3"),
-            "research.title": ("xai", "grok-4.3"),
+            "agent.turn": ("local", "test-model"),
+            "research.title": ("local", "test-model"),
         },
-        tiers={"high": ("xai", "grok-strong"), "low": ("xai", "grok-cheap")},
+        tiers={"high": ("local", "strong-model"), "low": ("local", "cheap-model")},
         pinned=pinned,
+        pinned_tiers=frozenset({"high", "low"}),
         overrides_loader=load,
         local_enabled=True,
     )
@@ -859,7 +837,7 @@ async def test_title_follows_a_re_routed_agent_model() -> None:
     # agent.turn re-routed to a local model; a title with no override of its own moves with it
     # (the fix: no separate title override to remember on a local-only box).
     router = _title_router(
-        {"xai": FakeLlmClient(), "local": FakeLlmClient()},
+        {"local": FakeLlmClient()},
         {"agent.turn": {"spec": "local:gpt-oss-120b"}},
     )
     assert await router.effective_spec("research.title") == ("local", "gpt-oss-120b")
@@ -867,8 +845,8 @@ async def test_title_follows_a_re_routed_agent_model() -> None:
 
 async def test_title_default_unchanged_without_an_agent_override() -> None:
     # No overrides at all: a fresh box still runs the title on the shipped default.
-    router = _title_router({"xai": FakeLlmClient()}, {})
-    assert await router.effective_spec("research.title") == ("xai", "grok-4.3")
+    router = _title_router({"local": FakeLlmClient()}, {})
+    assert await router.effective_spec("research.title") == ("local", "test-model")
 
 
 async def test_a_stale_title_pin_is_ignored_and_it_follows_agent_turn() -> None:
@@ -877,10 +855,10 @@ async def test_a_stale_title_pin_is_ignored_and_it_follows_agent_turn() -> None:
     # agent.turn's model. Otherwise naming a report would swap in the pinned model — the exact
     # "titling swaps in a different model" problem the follow prevents.
     router = _title_router(
-        {"xai": FakeLlmClient(), "local": FakeLlmClient(), "anthropic": FakeLlmClient()},
+        {"local": FakeLlmClient()},
         {
             "agent.turn": {"spec": "local:gpt-oss-120b"},
-            "research.title": {"spec": "anthropic:claude-x"},  # stale own-task pin — ignored
+            "research.title": {"spec": "local:qwen3-30b-a3b"},  # stale own-task pin — ignored
         },
     )
     assert await router.effective_spec("research.title") == ("local", "gpt-oss-120b")
@@ -889,7 +867,7 @@ async def test_a_stale_title_pin_is_ignored_and_it_follows_agent_turn() -> None:
 async def test_title_keeps_its_own_low_effort_when_following() -> None:
     # Following agent.turn's model, the title keeps its OWN low effort — not agent.turn's medium.
     router = _title_router(
-        {"xai": FakeLlmClient(), "local": FakeLlmClient()},
+        {"local": FakeLlmClient()},
         {"agent.turn": {"spec": "local:gpt-oss-120b"}},
     )
     assert await router.effective_reasoning_effort("research.title") == "low"
@@ -898,21 +876,58 @@ async def test_title_keeps_its_own_low_effort_when_following() -> None:
 async def test_title_with_a_strength_tier_opts_out_of_the_follow() -> None:
     # A caller that passes a strength tier resolves by tier, not the followed agent model.
     router = _title_router(
-        {"xai": FakeLlmClient(), "local": FakeLlmClient()},
+        {"local": FakeLlmClient()},
         {"agent.turn": {"spec": "local:gpt-oss-120b"}},
     )
-    assert await router.effective_spec("research.title", "low") == ("xai", "grok-cheap")
+    assert await router.effective_spec("research.title", "low") == ("local", "cheap-model")
 
 
-async def test_non_title_task_does_not_follow_the_agent_model() -> None:
-    # A normal task keeps its own routing; only the title tasks follow agent.turn.
+async def test_a_task_with_its_own_route_does_not_follow_the_agent_model() -> None:
+    # A task routed somewhere of its own keeps that route; only one still on the box default
+    # (or a title) follows agent.turn.
     router = LlmRouter(
-        {"xai": FakeLlmClient(), "local": FakeLlmClient()},
-        {"agent.turn": ("xai", "grok-4.3"), "video.summarize": ("xai", "grok-4.3")},
+        {"local": FakeLlmClient()},
+        {"agent.turn": ("local", "test-model"), "video.summarize": ("local", "test-model")},
         overrides_loader=_loader({"agent.turn": {"spec": "local:gpt-oss-120b"}}),
         local_enabled=True,
     )
-    assert await router.effective_spec("video.summarize") == ("xai", "grok-4.3")
+    assert await router.effective_spec("video.summarize") == ("local", "test-model")
+
+
+async def test_a_task_on_the_box_default_follows_the_agent_model() -> None:
+    router = LlmRouter(
+        {"local": FakeLlmClient()},
+        {"agent.turn": ("local", "local"), "video.summarize": ("local", "local")},
+        overrides_loader=_loader({"agent.turn": {"spec": "local:gpt-oss-120b"}}),
+        local_enabled=True,
+    )
+    assert await router.effective_spec("video.summarize") == ("local", "gpt-oss-120b")
+
+
+async def test_a_stored_pick_of_its_own_beats_the_follow() -> None:
+    router = LlmRouter(
+        {"local": FakeLlmClient()},
+        {"agent.turn": ("local", "local"), "video.summarize": ("local", "local")},
+        overrides_loader=_loader(
+            {
+                "agent.turn": {"spec": "local:gpt-oss-120b"},
+                "video.summarize": {"spec": "local:qwen3-vl-30b-a3b"},
+            }
+        ),
+        local_enabled=True,
+    )
+    assert await router.effective_spec("video.summarize") == ("local", "qwen3-vl-30b-a3b")
+
+
+async def test_an_env_pin_keeps_a_task_off_the_follow() -> None:
+    router = LlmRouter(
+        {"local": FakeLlmClient()},
+        {"agent.turn": ("local", "local"), "video.summarize": ("local", "local")},
+        pinned=frozenset({"video.summarize"}),
+        overrides_loader=_loader({"agent.turn": {"spec": "local:gpt-oss-120b"}}),
+        local_enabled=True,
+    )
+    assert await router.effective_spec("video.summarize") == ("local", "local")
 
 
 async def test_admit_local_load_reaches_residency_admission() -> None:
@@ -937,7 +952,7 @@ async def test_admit_local_load_reaches_residency_admission() -> None:
 
 
 async def test_admit_local_load_is_inert_without_a_coordinator() -> None:
-    """A cloud-only box holds no coordinator. Admission is then a no-op rather than an error —
+    """A box with hosting off holds no coordinator. Admission is then a no-op rather than an error —
     the keeper still loads, it just has nothing to make room against."""
     r = LlmRouter({}, {}, residency=None)
     await r.admit_local_load("qwen3.8-27b-q4")  # must not raise
@@ -1056,26 +1071,6 @@ async def test_a_prefill_row_names_the_run_it_belongs_to(monkeypatch: pytest.Mon
         await _drain(router)
     await _drain(router)
     assert refs == ["task:53679f47", ""]
-
-
-async def test_a_cloud_turn_is_never_probed(monkeypatch: pytest.MonkeyPatch) -> None:
-    # `/slots` belongs to llama-server. A slow Claude turn is slow for reasons no endpoint on
-    # this box can see, and probing one would ask the local gateway about a model it isn't
-    # serving — reaching a passthrough that LOADS on demand, outside residency.
-    monkeypatch.setattr("jbrain.llm.prefill._FIRST_DELAY_S", 0.02)
-    probed: list[str] = []
-
-    async def slots(served_model: str) -> list[dict[str, object]]:
-        probed.append(served_model)
-        return []
-
-    router = LlmRouter(
-        {"anthropic": cast(LlmClient, _SlowClient(0.1))},
-        {"agent.turn": ("anthropic", "claude-sonnet-4-5")},
-        slots_probe=slots,
-    )
-    await _drain(router)
-    assert probed == []
 
 
 async def test_a_fast_local_turn_costs_no_probe(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1207,19 +1202,17 @@ async def test_an_agent_turn_on_a_local_model_checks_the_disk_prefix_first() -> 
     ]
 
 
-async def test_background_tasks_and_cloud_routes_never_touch_the_disk_layer() -> None:
+async def test_background_tasks_never_touch_the_disk_layer() -> None:
     """Only the interactive task earns the extra /slots read: a background task restoring
-    the jerv prefix over its own working slot would be actively wrong, and a cloud model
-    has no slots at all."""
+    the jerv prefix over its own working slot would be actively wrong."""
     fake = FakeLlmClient()
     store = _RecordingKvStore()
     router = LlmRouter(
-        {"local": fake, "xai": fake},
-        {"video.summarize": ("local", "gpt-oss-120b"), "agent.turn": ("xai", "grok-4.3")},
+        {"local": fake},
+        {"video.summarize": ("local", "gpt-oss-120b")},
         kv_prefix=store,  # type: ignore[arg-type]
     )
-    await router.converse("video.summarize", system="s", messages=[])  # local, wrong task
-    await router.converse("agent.turn", system="s", messages=[])  # right task, cloud
+    await router.converse("video.summarize", system="s", messages=[])
     assert store.restores == []
     assert store.noted == []
 
@@ -1290,8 +1283,8 @@ async def test_a_callers_argument_watch_drops_the_stream_as_a_loop() -> None:
     """`stop_args` (the agent loop's task-list watch) stops a call whose arguments ran away,
     on a route the router's own loop watch never runs on, with the prompt still counted."""
     call = ToolCall("c1", "plan", {"tasks": [{"title": ""}]})
-    xai = FakeLlmClient(turns=[LlmTurn("", (call,), "tool_use", LlmUsage(10, 5), reasoning="hmm")])
-    router = LlmRouter({"xai": xai}, {"agent.turn": ("xai", "grok-4.3")})
+    fake = FakeLlmClient(turns=[LlmTurn("", (call,), "tool_use", LlmUsage(10, 5), reasoning="hmm")])
+    router = LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")})
     seen: list[str] = []
     parts = [
         p
@@ -1308,3 +1301,55 @@ async def test_a_callers_argument_watch_drops_the_stream_as_a_loop() -> None:
     assert final.stop_reason == "repetition" and not final.tool_calls
     assert final.usage.input_tokens > 0 and final.usage.output_tokens > 0
     assert final.reasoning == "hmm"
+
+
+# --- a picture never follows a chat model that cannot see it -----------------------
+
+
+def _vision_router(*, vision_model: str | None) -> LlmRouter:
+    return LlmRouter(
+        {"local": FakeLlmClient()},
+        {
+            "agent.turn": ("local", "local"),
+            "vision.ocr": ("local", "local"),
+            "wiki.rewrite": ("local", "local"),
+        },
+        default_model="local",
+        vision_model=vision_model,
+        overrides_loader=_loader({"agent.turn": {"spec": "local:gpt-oss-120b"}}),
+        local_enabled=True,
+    )
+
+
+async def test_a_vision_task_skips_a_blind_chat_model_for_the_vision_default() -> None:
+    # gpt-oss has no vision projector: an OCR job sent there would fail at the gateway and
+    # retry forever.
+    router = _vision_router(vision_model="qwen3-vl-30b-a3b")
+    assert await router.effective_spec("vision.ocr") == ("local", "qwen3-vl-30b-a3b")
+    # A text task still follows the chat model.
+    assert await router.effective_spec("wiki.rewrite") == ("local", "gpt-oss-120b")
+
+
+async def test_a_vision_task_keeps_its_own_route_with_no_vision_default() -> None:
+    router = _vision_router(vision_model=None)
+    assert await router.effective_spec("vision.ocr") == ("local", "local")
+
+
+async def test_a_vision_task_follows_a_chat_model_that_sees() -> None:
+    router = LlmRouter(
+        {"local": FakeLlmClient()},
+        {"agent.turn": ("local", "local"), "vision.ocr": ("local", "local")},
+        vision_model="qwen3-vl-30b-a3b",
+        overrides_loader=_loader({"agent.turn": {"spec": "local:test-model"}}),
+        local_enabled=True,
+    )
+    assert await router.effective_spec("vision.ocr") == ("local", "test-model")
+
+
+def test_follow_spec_mirrors_the_router_for_the_settings_screen() -> None:
+    from jbrain.llm.router import follow_spec
+
+    settings = Settings(local_models=["gpt-oss-120b", "qwen3-vl-30b"])
+    assert follow_spec("vision.ocr", "local:gpt-oss-120b", settings) == "local:qwen3-vl-30b-a3b"
+    assert follow_spec("wiki.rewrite", "local:gpt-oss-120b", settings) == "local:gpt-oss-120b"
+    assert follow_spec("vision.ocr", "local:test-model", settings) == "local:test-model"

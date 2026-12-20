@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 16:40:36 +0000
+Subject: [PATCH] feat(flash-next): --shared-state-tokens and --ngram-table
+
+Flash-Next runs on the same qwen4exp runner as Qwen4, which already reads
+both options (patches 0001 and 0003); declaring them for its provider lets
+it serve an operator-sized shared K/V pool and the Q8_0 engram table.
+---
+ src/models/qwen38_flash_next/extension.json | 24 +++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/src/models/qwen38_flash_next/extension.json b/src/models/qwen38_flash_next/extension.json
+index 7964f9ec..a2216c24 100644
+--- a/src/models/qwen38_flash_next/extension.json
++++ b/src/models/qwen38_flash_next/extension.json
+@@ -119,6 +119,30 @@
+         "flash-next-q4"
+       ],
+       "help": "DFlash2 draft model path for speculative decoding"
++    },
++    {
++      "name": "--shared-state-tokens",
++      "type": "integer",
++      "commands": [
++        "serve"
++      ],
++      "providers": [
++        "flash-next-q4"
++      ],
++      "help": "Tokens of K/V the sessions share, even when all would fit at full context; at least --context (default: sized from free device memory)"
++    },
++    {
++      "name": "--ngram-table",
++      "type": "path",
++      "commands": [
++        "serve",
++        "bench",
++        "prompt"
++      ],
++      "providers": [
++        "flash-next-q4"
++      ],
++      "help": "GGUF whose per_layer_token_embd.weight (IQ4_NL, Q8_0 or BF16) replaces the model's n-gram table"
+     }
+   ],
+   "targets": {
+-- 
+2.43.0
+

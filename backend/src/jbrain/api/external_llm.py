@@ -17,6 +17,7 @@ configured coder (settings.jcode_model) — pinned, never the caller's choice.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
@@ -32,7 +33,7 @@ from jbrain import model_calls, public_base
 from jbrain.api.deps import AuthRepoDep, OwnerDep, SettingsDep
 from jbrain.auth import service
 from jbrain.config import JCODE_DEFAULT_MODEL, Settings
-from jbrain.llm import local_catalog
+from jbrain.llm import local_catalog, repetition
 from jbrain.llm.kv_pool_guard import KvPoolBusyError
 from jbrain.llm.openai_slot_fit import (
     context_length_exceeded,
@@ -265,6 +266,7 @@ async def _proxy(request: Request, sid: str, upstream_path: str, *, meter: bool)
         # The guard's wait runs inside the body, after the 200 headers: placing before them
         # would hold a pending placement for a response that may never be iterated. So a busy
         # pool is written into the body as an OpenAI error rather than cutting the stream.
+        tap: model_calls.Tap | None = None
         try:
             async with (
                 pinned_request(
@@ -288,12 +290,11 @@ async def _proxy(request: Request, sid: str, upstream_path: str, *, meter: bool)
                 if getattr(upstream, "status_code", 200) >= 400:
                     call.failed(f"gateway HTTP {upstream.status_code}")
                 tap = model_calls.Tap(call)
-                async for chunk in upstream.aiter_raw():
-                    if meter:
-                        captured.append(chunk)
-                    tap.feed(chunk)
-                    yield chunk
-                tap.close()
+                async with contextlib.aclosing(model_calls.relayed(upstream, tap)) as chunks:
+                    async for chunk in chunks:
+                        if meter:
+                            captured.append(chunk)
+                        yield chunk
         except KvPoolBusyError as exc:
             log.warning("external-llm request deferred, KV pool busy sid=%s: %s", sid, exc)
             yield error_bytes(pool_busy(exc), stream=stream)
@@ -303,6 +304,12 @@ async def _proxy(request: Request, sid: str, upstream_path: str, *, meter: bool)
             await client.aclose()
             if meter:
                 in_tok, out_tok = _usage_from_chunks(captured)
+                if not (in_tok or out_tok) and tap is not None and tap.looping:
+                    # Cut on a loop before the gateway's usage chunk: ~4 characters a token for
+                    # what it wrote, and the prompt as fitted (or ~4 characters a token too), so
+                    # the burn is still billed.
+                    fitted = prompt_tokens or repetition.prompt_chars(payload) // 4
+                    in_tok, out_tok = fitted, tap.written_chars // 4
                 if in_tok or out_tok:
                     try:
                         await service.record_external_usage(repo, sid, in_tok, out_tok)

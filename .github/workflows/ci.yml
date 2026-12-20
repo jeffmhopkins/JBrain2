@@ -46,6 +46,7 @@ jobs:
       jlaunch: ${{ steps.f.outputs.jlaunch }}
       frontend: ${{ steps.f.outputs.frontend }}
       gufo: ${{ steps.f.outputs.gufo }}
+      gufo_music: ${{ steps.f.outputs.gufo_music }}
       comfyui: ${{ steps.f.outputs.comfyui }}
     steps:
       # paths-filter uses the compare API on pull_request events, but falls back to
@@ -94,6 +95,11 @@ jobs:
               - 'deploy/videorender/**'
               - 'deploy/Dockerfile.videorender'
               - 'deploy/chrome/**'
+              # The speech service, the same arrangement: test_tts_server.py and
+              # test_stt_parakeet.py load deploy/tts-stt/*.py by path, and both pin the
+              # image's baked filenames against Dockerfile.tts-stt.
+              - 'deploy/tts-stt/**'
+              - 'deploy/Dockerfile.tts-stt'
               # The Coder route's recorded tool sets: test_coder_opencode_tools.py hashes the
               # image's OpenCode config and switches, the background-command server, and the
               # desktop's overlay and MCP server, so a PR touching only those must run it, or
@@ -118,6 +124,10 @@ jobs:
               - 'deploy/Dockerfile.egress'
               - 'deploy/egress/**'
               - 'deploy/docker-compose.yml'
+              # YuE2's music service: test_music_compose.py pins its fence, its runtime digest
+              # and its llama-swap config.
+              - 'deploy/gufo-music/**'
+              - 'deploy/Dockerfile.gufo-music'
               # The two /internal callers (S2.2): test_internal_callers_deploy.py loads the
               # wall's serve.py by path and runs mosquitto's entrypoint.sh under sh, so a
               # change to either half of the token handshake runs the test that pins it.
@@ -154,6 +164,10 @@ jobs:
               # test_comfyui_image.py pins the ComfyUI image's base, SDK and runtime patch.
               - 'deploy/patches/comfyui-rocr/**'
               - 'deploy/Dockerfile.comfyui'
+              - '.github/workflows/ci.yml'
+            gufo_music:
+              - 'deploy/gufo-music/**'
+              - 'deploy/Dockerfile.gufo-music'
               - '.github/workflows/ci.yml'
             supervisor:
               - 'supervisor/**'
@@ -208,6 +222,11 @@ jobs:
               - 'deploy/update-inner.sh'
               - 'deploy/host-helpers.sh'
               - 'deploy/coder-runtime.sh'
+              # The image-weight sync and YuE2's music service step: test_deploy_scripts.py
+              # runs both under sh, and the host CLI's profile rule beside them.
+              - 'deploy/image-models-sync.sh'
+              - 'deploy/gufo-music-service.sh'
+              - 'deploy/jbrain'
               - '.github/workflows/ci.yml'
             jcode:
               - 'jcode/**'
@@ -274,7 +293,7 @@ jobs:
         run: uv run pyright
       # The Coder model route, its request checks, the MCP server and its web tools, the
       # network modes' checks, the ACP client, translator and its diff worker, and the
-      # desktop viewer's ticket and socket face a hostile sandbox: security paths, held at 100% line coverage by their own unit tests.
+      # desktop viewer's ticket and socket, and Jerv's desktop calls (jbrain.coder.desktop), face a hostile sandbox: security paths, held at 100% line coverage by their own unit tests.
       - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
         run: >-
           uv run pytest -q -m "not integration" tests/unit/test_coder_request_check.py
@@ -283,12 +302,13 @@ jobs:
           tests/unit/test_coder_netmode.py tests/unit/test_coder_web_tools.py
           tests/unit/test_coder_acp_client.py tests/unit/test_coder_acp_translate.py
           tests/unit/test_coder_subagents.py tests/unit/test_coder_vnc.py
+          tests/unit/test_jerv_desktop.py
           --cov=jbrain.coder.request_check --cov=jbrain.coder.llm_route
           --cov=jbrain.coder.mcp_route --cov=jbrain.coder.secrets
           --cov=jbrain.coder.pty_bridge --cov=jbrain.coder.netmode
           --cov=jbrain.coder.web_tools --cov=jbrain.coder.acp_client
           --cov=jbrain.coder.acp_translate --cov=jbrain.coder.diff_worker
-          --cov=jbrain.coder.vnc_bridge
+          --cov=jbrain.coder.vnc_bridge --cov=jbrain.coder.desktop
           --cov-report=term-missing --cov-fail-under=100
       # The pysandbox sidecar's image, built (not pushed) as a PR gate — the same reasoning
       # the supervisor job records for Dockerfile.sdr. It belongs here rather than in
@@ -757,6 +777,27 @@ jobs:
           head -n 3 version.txt
           docker run --rm --entrypoint sh jbrain2-gufo-gputests:ci -c \
             'ls /opt/gufo-bundle /opt/gufo-bundle/checked /opt/gufo-bundle/checked/tests && python3 --version'
+
+  # YuE2's music image (deploy/Dockerfile.gufo-music) is built on the box, so without this the
+  # first build of a broken one would be the owner's Download in Settings. The build also runs
+  # the check that Gufo's wrapper puts its patched ROCm runtime first.
+  gufo-music-image:
+    needs: changes
+    if: needs.changes.outputs.gufo_music == 'true' || needs.changes.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build the music image
+        run: docker build -f deploy/Dockerfile.gufo-music -t jbrain2-gufo-music:ci .
+      - name: Check llama-swap runs in the image
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint llama-swap jbrain2-gufo-music:ci --version
 
   # Documentation freshness — enforces docs/DOC_LIFECYCLE.md: no stale migration
   # counters in prose, no shipped plan still labeled active, every doc carries a

@@ -288,8 +288,6 @@ class _FakeSupervisor:
 def _settings(**kw: Any) -> Settings:
     kw.setdefault("secure_cookies", False)
     kw.setdefault("database_url", _DB)
-    kw.setdefault("xai_api_key", "test-xai")
-    kw.setdefault("anthropic_api_key", "test-anthropic")
     kw.setdefault("debug_access_enabled", True)
     kw.setdefault("supervisor_token", "sek")
     return Settings(**kw)
@@ -1396,6 +1394,60 @@ def test_host_requires_the_debug_token(debug_client: tuple[TestClient, str]) -> 
     assert client.get("/api/debug/host").status_code == 401
 
 
+def test_gpu_reads_the_sharing_health_without_a_shell(
+    debug_client: tuple[TestClient, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The watch for a render beside Gufo: the GPU host checks, KFD evictions per process and
+    # free 2 MiB blocks, read in the api from the host's /proc and /sys.
+    from jbrain.api import debug as debug_api
+    from jbrain.api import ops as ops_api
+    from jbrain.gpu_health import KfdProcess
+    from jbrain.host_settings import HostSetting
+
+    rows = [
+        HostSetting(key=k, current="x", expected="y", ok=False, impact="", remedy="")
+        for k in ("kernel", "gpu.mes_firmware", "vm.swappiness")
+    ]
+    monkeypatch.setattr(debug_api, "check_host_settings", lambda: rows)
+    monkeypatch.setattr(
+        ops_api, "kfd_processes", lambda: [KfdProcess(pid=7, evicted_ms=4500, queues=3)]
+    )
+    monkeypatch.setattr(ops_api, "huge_free_gib", lambda: 12.5)
+    client, key = debug_client
+    resp = client.get("/api/debug/gpu", headers=_auth(key))
+    assert resp.status_code == 200
+    body = resp.json()
+    assert [r["key"] for r in body["settings"]] == ["kernel", "gpu.mes_firmware"]
+    assert body["processes"] == [{"pid": 7, "evicted_ms": 4500, "queues": 3}]
+    assert body["huge_free_gib"] == 12.5
+    assert client.get("/api/debug/gpu").status_code == 401
+
+
+def test_beside_gufo_window_opens_and_closes_without_a_shell(
+    debug_client: tuple[TestClient, str],
+) -> None:
+    from jbrain.image_gen.render import BesideGufoWindow
+
+    client, key = debug_client
+    app = cast(Any, client.app)
+    app.state.beside_gufo = None
+    resp = client.post("/api/debug/image/beside-gufo", json={"minutes": 5}, headers=_auth(key))
+    assert resp.status_code == 409  # ComfyUI off: nothing to open
+    app.state.beside_gufo = BesideGufoWindow()
+    assert client.post("/api/debug/image/beside-gufo", json={"minutes": 5}).status_code == 401
+    for bad in ({"minutes": 0}, {"minutes": 61}, {"minutes": 5, "x": 1}):
+        r = client.post("/api/debug/image/beside-gufo", json=bad, headers=_auth(key))
+        assert r.status_code == 422
+    resp = client.post("/api/debug/image/beside-gufo", json={"minutes": 5}, headers=_auth(key))
+    assert resp.status_code == 200
+    assert 290 < resp.json()["remaining_s"] <= 300
+    state = client.get("/api/debug/image/beside-gufo", headers=_auth(key)).json()
+    assert state["remaining_s"] > 0
+    assert client.delete("/api/debug/image/beside-gufo", headers=_auth(key)).status_code == 200
+    state = client.get("/api/debug/image/beside-gufo", headers=_auth(key)).json()
+    assert state == {"remaining_s": 0}
+
+
 def test_disk_passes_the_supervisor_breakdown_through(
     debug_client: tuple[TestClient, str],
 ) -> None:
@@ -1548,17 +1600,23 @@ def test_host_metrics_requires_a_valid_bearer(debug_client: tuple[TestClient, st
 # --- live routing -----------------------------------------------------------
 
 
-def test_read_and_switch_routing(debug_client: tuple[TestClient, str]) -> None:
-    client, key = debug_client
-    assert client.get("/api/debug/llm", headers=_auth(key)).status_code == 200
-    resp = client.put(
-        "/api/debug/llm",
-        headers=_auth(key),
-        json={"tasks": {"agent.turn": {"provider": "claude"}}},
-    )
-    assert resp.status_code == 200
-    task = next(t for t in resp.json()["tasks"] if t["id"] == "agent.turn")
-    assert task["provider"] == "claude"
+def test_read_and_switch_routing() -> None:
+    app = create_app(_settings(local_llm_enabled=True, local_models=["gpt-oss-120b"]))
+    repo = FakeAuthRepo()
+    with TestClient(app) as client:
+        app.state.auth_repo = repo
+        app.state.settings_store = FakeSettingsStore()
+        app.state.local_gateway = FakeLocalGateway()
+        key, _ = asyncio.run(auth_service.mint_capability(repo, "claude", ttl_hours=24))
+        assert client.get("/api/debug/llm", headers=_auth(key)).status_code == 200
+        resp = client.put(
+            "/api/debug/llm",
+            headers=_auth(key),
+            json={"tasks": {"agent.turn": {"provider": "gpt-oss-120b"}}},
+        )
+        assert resp.status_code == 200, resp.text
+        task = next(t for t in resp.json()["tasks"] if t["id"] == "agent.turn")
+        assert task["provider"] == "gpt-oss-120b"
 
 
 # --- tool-calling probe -----------------------------------------------------
@@ -2635,7 +2693,9 @@ def test_browse_route_runs_a_goal_and_returns_the_trace(
         # The host's extraction call: text, no tools.
         LlmTurn("Dune: Part Three: 7:15 PM, 9:40 PM", [], "end_turn", LlmUsage(300, 12)),
     ]
-    router = LlmRouter({"xai": FakeLlmClient(turns=turns)}, {"browse.step": ("xai", "grok-4.3")})
+    router = LlmRouter(
+        {"local": FakeLlmClient(turns=turns)}, {"browse.step": ("local", "test-model")}
+    )
     browser = FakeBrowser()
     _state(client).browse_agent = BrowseAgent(
         router, McpHttpClient("http://browser:8931/mcp", transport=browser.transport())
@@ -2688,7 +2748,9 @@ def test_browse_route_runs_the_fast_loop_by_default(
         act(2, {"do": "click", "index": 9}),
         act(3, {"do": "done", "value": "Dune: Part Three: 7:15 PM, 9:40 PM"}),
     ]
-    router = LlmRouter({"xai": FakeLlmClient(turns=turns)}, {"browse.step": ("xai", "grok-4.3")})
+    router = LlmRouter(
+        {"local": FakeLlmClient(turns=turns)}, {"browse.step": ("local", "test-model")}
+    )
     browser = FakeBrowser()
     _state(client).browse_agent = BrowseAgent(
         router,
@@ -2712,7 +2774,7 @@ def test_browse_route_400s_when_no_browser_is_configured(
     from jbrain.web.mcp_client import McpHttpClient
 
     client, key = debug_client
-    router = LlmRouter({"xai": FakeLlmClient()}, {"browse.step": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": FakeLlmClient()}, {"browse.step": ("local", "test-model")})
     _state(client).browse_agent = BrowseAgent(router, McpHttpClient(""))
     resp = client.post("/api/debug/browse", headers=_auth(key), json={"goal": "x"})
     assert resp.status_code == 400 and "not configured" in resp.json()["detail"]

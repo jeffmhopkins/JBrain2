@@ -35,9 +35,9 @@ def _router(payload: object) -> LlmRouter:
     tier) to a fake returning one scripted JSON payload."""
     fake = FakeLlmClient(responses=(json.dumps(payload),))
     return LlmRouter(
-        {"xai": fake},
-        {PATHOLOGY_TASK: ("xai", "grok")},
-        tiers={"low": ("xai", "grok")},
+        {"local": fake},
+        {PATHOLOGY_TASK: ("local", "grok")},
+        tiers={"low": ("local", "grok")},
     )
 
 
@@ -95,7 +95,7 @@ async def test_extractor_drops_malformed_rows() -> None:
 async def test_extractor_empty_narrative_skips_llm() -> None:
     fake = FakeLlmClient(responses=('{"diagnoses": []}',))
     router = LlmRouter(
-        {"xai": fake}, {PATHOLOGY_TASK: ("xai", "grok")}, tiers={"low": ("xai", "grok")}
+        {"local": fake}, {PATHOLOGY_TASK: ("local", "grok")}, tiers={"low": ("local", "grok")}
     )
     assert await extract_pathology_diagnoses(router, "   ") == []
     assert fake.calls == []  # no LLM call for empty prose
@@ -105,7 +105,7 @@ async def test_extractor_unrouted_task_fails_soft() -> None:
     # A router that carries only note.extract (the harness shape) can't route the
     # pathology task -> [] with no call, never an error.
     fake = FakeLlmClient()
-    router = LlmRouter({"xai": fake}, {"note.extract": ("xai", "grok")})
+    router = LlmRouter({"local": fake}, {"note.extract": ("local", "grok")})
     assert await extract_pathology_diagnoses(router, "Final Diagnosis: x") == []
     assert fake.calls == []
 
@@ -123,9 +123,9 @@ async def test_extractor_provider_error_fails_soft() -> None:
             raise LlmError("provider exploded")
 
     router = LlmRouter(
-        {"xai": _Boom()},
-        {PATHOLOGY_TASK: ("xai", "grok")},
-        tiers={"low": ("xai", "grok")},
+        {"local": _Boom()},
+        {PATHOLOGY_TASK: ("local", "grok")},
+        tiers={"low": ("local", "grok")},
     )
     assert await extract_pathology_diagnoses(router, "Final Diagnosis: x") == []
 

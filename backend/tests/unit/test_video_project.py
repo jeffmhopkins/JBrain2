@@ -246,7 +246,7 @@ async def test_too_many_assets_are_refused_before_any_is_read() -> None:
     blobs = MemBlobs()
     sha = await blobs.put(b"x")
     pictures = [{"name": f"p{i}.jpg", "sha256": sha} for i in range(render.MAX_ENTRIES + 1)]
-    with pytest.raises(VideoProjectError, match="at most 64 assets"):
+    with pytest.raises(VideoProjectError, match=f"at most {render.MAX_ENTRIES} assets"):
         await build_project(PAGE, {"pictures": pictures}, blobs)
     assert blobs.reads == []
 

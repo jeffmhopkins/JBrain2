@@ -68,8 +68,9 @@ class ExecutedTurn:
     # `last_context_used`; a ReAct context grows monotonically, so the last step is the fullest),
     # `context_window` the model's window it ran against. Both 0 when the turn emitted no usage.
     # A scheduled task persists these via `record_context` so the meter restores on reopen; a
-    # plan continuation files only `context_slots`, its brief not being the chat's prompt. The
-    # live path already streams the UsageEvents to a reattached client.
+    # plan continuation files them as the chat's headline only when it ran inside the chat, and
+    # otherwise only `context_slots`, its brief not being the chat's prompt. The live path
+    # already streams the UsageEvents to a reattached client.
     context_used: int = 0
     context_window: int = 0
     # Each slot the turn engaged → its fill (`SlotUsageTally`), persisted beside the headline.
@@ -171,11 +172,13 @@ class LoopTurnExecutor:
             owner_watching=supervised,
         )
         # The same tool set /chat offers this model, so a plan step or task extends the prefix
-        # the keeper primed (watch_video only for a model that takes video), and the pictures
+        # the keeper primed (watch_video only for a model that watches video), and the pictures
         # and clips its tools return reach a model that can see them, as in chat.
         sees = await self.router.supports_vision("agent.turn")
         loop.see_tool_images(sees)
-        loop.see_tool_videos(sees and await self.router.supports_video("agent.turn"))
+        takes_video = sees and await self.router.supports_video("agent.turn")
+        watches = sees and await self.router.watches_video("agent.turn")
+        loop.see_tool_videos(takes_video, stills=watches and not takes_video)
         # `root_tree` seeds this turn as the ROOT of a sub-agent fan (depth 0), exactly as /chat
         # does — the budget sized off the turn's own per-turn cap. Without it `ctx.tree` is None,
         # and `spawn_subagent` refuses with "only available in an interactive owner turn",
@@ -191,32 +194,40 @@ class LoopTurnExecutor:
             acc = TranscriptAccumulator()
         context_used = 0
         slot_tally = SlotUsageTally(agent_session_id)
-        async for event in loop.run_stream(
-            session=read_ctx,
-            scopes=read_scopes,
-            conversation=conversation,  # type: ignore[arg-type]
-            timezone=timezone,
-            system=profile.prompt,
-            agent_session_id=agent_session_id,
-            tools_allow=profile.tools,
-            # The "from general knowledge — not your notes" label only makes sense for an
-            # agent that reads notes (mirrors /chat); a task has no live location, so `here`
-            # stays unset. `context_window` IS passed so the meter tracks this turn live.
-            general_knowledge_label=profile.reads_knowledge_base,
-            context_window=context_window,
-            tree=tree,
-            # The URL provenance set to start from instead of scanning `conversation` (a plan
-            # continuation's conversation is model-written plan text); None scans it.
-            seen_sites=seen_sites,
-        ):
-            acc.feed(event)
-            # Track the latest UsageEvent — the fullest the context got this turn — so the
-            # caller can persist the meter seed (the live client already sees the stream).
-            if isinstance(event, UsageEvent):
-                context_used = event.input_tokens + event.output_tokens
-            slot_tally.feed(event)
-            if on_event is not None:
-                on_event(event)
+        # Closed explicitly, so a consumer error still ends the turn's helpers at once.
+        async with contextlib.aclosing(
+            loop.run_stream(
+                session=read_ctx,
+                scopes=read_scopes,
+                conversation=conversation,  # type: ignore[arg-type]
+                timezone=timezone,
+                system=profile.prompt,
+                agent_session_id=agent_session_id,
+                tools_allow=profile.tools,
+                # The "from general knowledge — not your notes" label only makes sense for an
+                # agent that reads notes (mirrors /chat); a task has no live location, so `here`
+                # stays unset. `context_window` IS passed so the meter tracks this turn live.
+                general_knowledge_label=profile.reads_knowledge_base,
+                context_window=context_window,
+                tree=tree,
+                # The URL provenance set to start from instead of scanning `conversation` (a
+                # plan continuation's conversation is model-written plan text); None scans it.
+                seen_sites=seen_sites,
+                # Each round as the model was sent it: a plan step inside its chat is recorded
+                # from these (`continuation.InChatSteps`), so the chat's next turn replays it
+                # exactly.
+                on_round=acc.record_round,
+            )
+        ) as stream:
+            async for event in stream:
+                acc.feed(event)
+                # Track the latest UsageEvent — the fullest the context got this turn — so the
+                # caller can persist the meter seed (the live client already sees the stream).
+                if isinstance(event, UsageEvent):
+                    context_used = event.input_tokens + event.output_tokens
+                slot_tally.feed(event)
+                if on_event is not None:
+                    on_event(event)
         result = AgentResult(
             text=acc.answer_text,
             stop_reason=acc.stop_reason,

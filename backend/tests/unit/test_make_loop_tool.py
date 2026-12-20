@@ -79,6 +79,9 @@ class _Repo:
     async def get(self, session: object, music_id: str) -> GeneratedMusic | None:
         return self.rows.get(music_id)
 
+    async def find_by_title(self, session: object, title: str) -> list[GeneratedMusic]:
+        return []
+
     async def insert(self, session: object, **kw: Any) -> GeneratedMusic:
         self.inserted = kw
         # The library columns' server defaults, which a row built in Python doesn't get.
@@ -217,7 +220,7 @@ async def test_a_prompt_with_no_bars_renders_a_minutes_long_loop(
         ({"prompt": "y", "bpm": 60, "bars": 128, "time_signature": "6"}, "at most 75 bars"),
         ({"prompt": "y", "time_signature": "x/4"}, "`time_signature` must be one of"),
         ({"prompt": "y", "time_signature": "100"}, "`time_signature` must be one of"),
-        ({"prompt": "y", "model": "huge"}, "`model` must be standard or xl"),
+        ({"prompt": "y", "model": "huge"}, "`model` must be standard, xl or yue2"),
     ],
 )
 @pytest.mark.asyncio
@@ -353,3 +356,19 @@ async def test_bars_win_over_seconds(scoped: list[SessionContext]) -> None:
         {"prompt": "y", "bpm": 120, "bars": 8, "seconds": 1}, _ctx()
     )
     assert repo.inserted and repo.inserted["loop_bars"] == 8
+
+
+@pytest.mark.asyncio
+async def test_yue2_is_not_looped_until_its_beat_is_checked(scoped: list[SessionContext]) -> None:
+    """YUE2_MUSIC_PLAN Y4: a loop's bar grid needs the score's tempo to match the audio."""
+    repo = _Repo({str(SOURCE): _track(model="yue2-3b")})
+    out = await _make(_Render(), repo, _Blobs({}))({"source_music_id": str(SOURCE)}, _ctx())
+    assert "can't loop a YuE2 song yet" in out and repo.inserted is None
+    render = _Render()
+    out = await _make(render, _Repo({}), _Blobs({}))({"prompt": "p", "model": "yue2"}, _ctx())
+    assert "can't use yue2 yet" in out and render.calls == []
+    # The model is checked first, so a yue2 ask hears why before any other complaint.
+    out = await _make(render, _Repo({}), _Blobs({}))(
+        {"prompt": "p", "model": "yue2", "bars": 200}, _ctx()
+    )
+    assert "can't use yue2 yet" in out

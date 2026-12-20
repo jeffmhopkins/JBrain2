@@ -371,6 +371,9 @@ class ToolResultEvent(BaseModel):
     # Empty where the row's result is already carried structurally (`sources`, `facts`,
     # `entities`, `web_sources`) and the PWA phrases it from those instead.
     result_brief: str = ""
+    # `ok` is False only for the owner's row (`ToolOutput.failed`): the model read a plain
+    # result, so a reopened turn must replay it as one, not as an error.
+    failed: bool = False
     # Structured notes the tool surfaced (search hits, the note read), for the
     # response's source cards; empty for tools that cite nothing.
     sources: list[NoteSource] = Field(default_factory=list)
@@ -434,6 +437,13 @@ class PlanEvent(BaseModel):
     entries: list[PlanEntry]
 
 
+class StripStill(BaseModel):
+    """One still of a rendering video's filmstrip: `t` seconds into the video."""
+
+    t: float
+    src: str
+
+
 class ToolProgressEvent(BaseModel):
     """A progress tick a still-running tool emitted mid-execution. Image generation
     streams ComfyUI's sampling progress + a sharpening preview (`step`/`total` are the
@@ -461,6 +471,12 @@ class ToolProgressEvent(BaseModel):
     # working during a long think instead of a frozen "Writing…" with an empty pane (the 7-minute
     # blank this fixed). Display-only, ephemeral, never the answer; None for non-reasoning phases.
     reasoning: str | None = None
+    # make_video's render: its frame rate, so the card can say where in the video the render
+    # is, and a filmstrip of stills of the page (backend-authored JPEG data URIs, like
+    # `preview`). The strip is sent only when it changes (a reconnect replays it from the turn's
+    # buffer); a tick without it keeps the last one.
+    fps: int | None = None
+    strip: list[StripStill] | None = None
 
 
 class JobEnqueuedEvent(BaseModel):
@@ -554,6 +570,21 @@ class SubagentDeltaEvent(BaseModel):
     child_id: str
     channel: Literal["answer", "reasoning"] = "answer"
     text: str = ""
+
+
+class SubagentNoteEvent(BaseModel):
+    """A word between jerv and a helper running beside it (owner 2026-12-19, "Jerv and its
+    helpers working together"): the helper asked jerv (`question`), reported an interim
+    finding (`progress`), messaged another helper (`told`, naming it in `to`), or jerv sent it
+    direction (`message`). Tagged by `child_id` so the helper's lane and chat show it.
+    Ephemeral, like the other `subagent_*` events."""
+
+    type: Literal["subagent_note"] = "subagent_note"
+    tool_call_id: str = ""
+    child_id: str
+    kind: Literal["question", "progress", "told", "message"]
+    text: str
+    to: str = ""
 
 
 class SubagentToolEvent(BaseModel):
@@ -687,6 +718,7 @@ ChatEvent = Annotated[
     | SubagentUsageEvent
     | SubagentDeltaEvent
     | SubagentToolEvent
+    | SubagentNoteEvent
     | SubagentDoneEvent
     | DoneEvent
     | VerdictEvent

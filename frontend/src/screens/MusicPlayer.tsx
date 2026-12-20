@@ -31,6 +31,9 @@ export interface TrackPlayer {
   audioRef: RefObject<HTMLAudioElement>;
   toggle: (track: GeneratedMusicOut) => void;
   seek: (track: GeneratedMusicOut, seconds: number) => void;
+  /** Change to another version at the same spot, still playing if it was (the Versions
+   * tab's A/B): the owner hears the same bar in the other take. */
+  swap: (track: GeneratedMusicOut, seconds: number) => void;
   /** The track's object URL, fetching it on first use (Download reuses it). */
   urlFor: (id: string) => Promise<string>;
   /** Drop a deleted track: stop it if it is playing and revoke its URL. */
@@ -165,6 +168,23 @@ export function useTrackPlayer(): TrackPlayer {
     [now.id, now.duration, load],
   );
 
+  const swap = useCallback(
+    (track: GeneratedMusicOut, seconds: number): void => {
+      const audio = audioRef.current;
+      if (!audio || now.id === track.id) return;
+      const resume = now.playing;
+      const at = Math.max(0, Math.min(seconds, track.durationS));
+      pauseSafely(audio);
+      pendingSeek.current = at;
+      void load(track).then((ok) => {
+        if (!ok) return;
+        setNow((n) => ({ ...n, t: at }));
+        if (resume) play();
+      });
+    },
+    [now.id, now.playing, load, play],
+  );
+
   const forget = useCallback(
     (id: string): void => {
       if (audioRef.current && now.id === id) {
@@ -200,7 +220,7 @@ export function useTrackPlayer(): TrackPlayer {
     onEnded: () => setNow((n) => ({ ...n, playing: false, t: 0 })),
   };
 
-  return { now, audioRef, toggle, seek, urlFor, forget, audioHandlers };
+  return { now, audioRef, toggle, seek, swap, urlFor, forget, audioHandlers };
 }
 
 export function fmtTime(seconds: number): string {
@@ -237,16 +257,22 @@ export function TrackPlayerView({
   player,
   bars = 56,
   small = false,
+  children,
 }: {
   track: GeneratedMusicOut;
   player: TrackPlayer;
   bars?: number;
   small?: boolean;
+  /** Drawn under the waveform in its own column, so a strip timed to the song (its section
+   * bands) spans exactly the bars it marks, not the play button too. */
+  children?: ReactNode;
 }): ReactNode {
   return (
-    <div className="muplayer">
+    <div className={`muplayer${children ? " mubanded" : ""}`}>
       <TrackPlayButton track={track} player={player} small={small} />
-      <TrackWave track={track} player={player} bars={bars} />
+      <TrackWave track={track} player={player} bars={bars}>
+        {children}
+      </TrackWave>
     </div>
   );
 }
@@ -287,11 +313,13 @@ export function TrackWave({
   player,
   bars = 56,
   times = true,
+  children,
 }: {
   track: GeneratedMusicOut;
   player: TrackPlayer;
   bars?: number;
   times?: boolean;
+  children?: ReactNode;
 }): ReactNode {
   const { now } = player;
   const mine = now.id === track.id;
@@ -370,6 +398,7 @@ export function TrackWave({
           <span>{fmtTime(length)}</span>
         </div>
       )}
+      {children}
     </div>
   );
 }

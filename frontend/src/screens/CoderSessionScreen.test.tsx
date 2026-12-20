@@ -170,6 +170,7 @@ beforeEach(() => {
   vi.stubGlobal("WebSocket", FakeWS);
   // The composer's context meter reads the compaction levels.
   vi.spyOn(api, "getSettings").mockResolvedValue({} as never);
+  vi.spyOn(api, "coderJervDesktop").mockResolvedValue({ sid: null, session: null });
 });
 
 afterEach(() => {
@@ -190,15 +191,15 @@ describe("CoderSessionScreen", () => {
     // One chat UI with jerv's: no Coder-only view to switch to.
     expect(screen.queryByRole("button", { name: "Detail" })).toBeNull();
     expect(screen.getByText("in progress")).toBeInTheDocument();
-    // The plan line over the composer keeps it in reach once the card scrolls away.
-    const line = screen.getByRole("button", { name: /^Plan: Add a test.*, 1 of 3 done$/ });
-    expect(line).toHaveTextContent("Add a test");
-    expect(line).toHaveTextContent("1/3");
-    fireEvent.click(line);
+    // The plan pill in the composer keeps it in reach once the card scrolls away, as jerv's.
+    const pill = screen.getByRole("button", { name: "Plan: 1 of 3 done" });
+    expect(pill.closest(".composer-foot")).not.toBeNull();
+    expect(pill).toHaveTextContent("plan · 1/3");
+    fireEvent.click(pill);
     expect(await screen.findByRole("dialog", { name: "Plan" })).toBeInTheDocument();
     expect(screen.getAllByText("Run the suite")).toHaveLength(2);
-    // The plan is read-only: nothing to approve.
-    expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
+    // A Build turn's checklist is progress, not a proposal: nothing to build.
+    expect(screen.queryByRole("button", { name: "Build this plan" })).toBeNull();
     // An agent-written link names the host it really goes to.
     expect(screen.getByText("evil.example.net")).toBeInTheDocument();
 
@@ -351,7 +352,8 @@ describe("CoderSessionScreen", () => {
     );
     await screen.findByText("Tell the coder what to change.");
     expect(container.querySelector(".omnibox")).not.toBeNull();
-    expect(container.querySelector(".seg-row")).toBeNull();
+    // The home modes are doors out of this screen: the box's only tabs are Build | Plan.
+    expect(screen.queryByRole("tab", { name: /Entry|Research|Brain/ })).toBeNull();
     fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "add a test" } });
     fireEvent.click(screen.getByLabelText("Send"));
     await waitFor(() => expect(chat).toHaveBeenCalled());
@@ -369,14 +371,26 @@ describe("CoderSessionScreen", () => {
     const modes = screen.getByRole("group", { name: "Agent mode" });
     const build = within(modes).getByRole("button", { name: "Build" });
     expect(build).toHaveAttribute("aria-pressed", "true");
+    // The tabs head the composer, the way the home box's mode row does.
+    expect(modes.closest(".omnibox")).not.toBeNull();
     fireEvent.click(within(modes).getByRole("button", { name: "Plan" }));
-    expect(screen.getByText("Reads and proposes; changes nothing.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Composer")).toHaveAttribute(
+      "placeholder",
+      "Ask the coder for a plan. Reads and proposes; changes nothing.",
+    );
     expect(localStorage.getItem("jbrain.coder.mode.s1")).toBe("plan");
     fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "fix the bug" } });
     fireEvent.click(screen.getByLabelText("Send"));
     await waitFor(() => expect(chat).toHaveBeenCalledTimes(1));
     expect(chat.mock.calls[0]?.[0]).toMatchObject({ message: "fix the bug", coder_mode: "plan" });
-    fireEvent.click(await screen.findByRole("button", { name: "Build this plan" }));
+    // The answered plan goes into the composer as a pill awaiting approval; its sheet holds
+    // the plan and the Build button.
+    const pill = await screen.findByRole("button", { name: "Plan: awaiting approval" });
+    expect(pill.closest(".composer-foot")).not.toBeNull();
+    fireEvent.click(pill);
+    const sheet = await screen.findByRole("dialog", { name: "Plan" });
+    expect(within(sheet).getByText(/Add the test/)).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Build this plan" }));
     await waitFor(() => expect(chat).toHaveBeenCalledTimes(2));
     expect(chat.mock.calls[1]?.[0]).toMatchObject({
       message: "The plan is approved. Go ahead and build it.",
@@ -406,7 +420,7 @@ describe("CoderSessionScreen", () => {
     await screen.findByText("Done.");
     expect(chat.mock.calls[0]?.[0]).toMatchObject({ coder_mode: "build" });
     fireEvent.click(within(modes).getByRole("button", { name: "Plan" }));
-    expect(screen.queryByRole("button", { name: "Build this plan" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Plan: awaiting approval" })).toBeNull();
   });
 
   it("attaches files: uploaded into this chat, their ids riding the turn", async () => {
@@ -539,6 +553,28 @@ describe("CoderSessionScreen", () => {
     expect(container.querySelector(".omnibox")).not.toBeNull();
   });
 
+  it("keeps a stopped session's checklist on its own row, and draws no empty row", async () => {
+    const { container, unmount } = render(
+      <CoderSessionScreen initial={row({ state: "stopped" })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    expect(await screen.findByText("Find the loop")).toBeInTheDocument();
+    const pill = screen.getByRole("button", { name: "Plan: 1 of 3 done" });
+    expect(pill.closest(".coder-modebar")).not.toBeNull();
+    unmount();
+    const bare = stubFullBrainDeps({
+      listSessions: vi.fn(async () => [CHAT]),
+      getTranscript: vi.fn(
+        async (): Promise<TranscriptTurn[]> => [{ role: "user", content: "hi", tools: [] }],
+      ),
+    });
+    const again = render(
+      <CoderSessionScreen initial={row({ state: "stopped" })} onClose={vi.fn()} fbDeps={bare} />,
+    );
+    expect(await screen.findByText("hi")).toBeInTheDocument();
+    expect(again.container.querySelector(".coder-modebar")).toBeNull();
+    expect(container.querySelector(".coder-modebar")).toBeNull();
+  });
+
   it("shows a refused start's detail as the api said it", async () => {
     vi.spyOn(api, "coderStart").mockRejectedValue(
       new ApiError(409, "session s9 holds Qwen4; one model at a time"),
@@ -642,6 +678,51 @@ describe("CoderSessionScreen", () => {
     expect(stop.mock.invocationCallOrder[0]).toBeLessThan(
       start.mock.invocationCallOrder[0] as number,
     );
+  });
+
+  it("gives a desktop session to Jerv and takes it back, from the ⋯ menu", async () => {
+    const give = vi
+      .spyOn(api, "coderGiveJervDesktop")
+      .mockResolvedValueOnce({ sid: "s1", session: null })
+      .mockResolvedValueOnce({ sid: null, session: null });
+    render(
+      <CoderSessionScreen initial={row({ desktop: true })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Give this desktop to Jerv/ }));
+    await waitFor(() => expect(give).toHaveBeenCalledWith("s1"));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Take this desktop back/ }));
+    await waitFor(() => expect(give).toHaveBeenLastCalledWith(null));
+  });
+
+  it("offers Jerv no session without its desktop, and shows a refusal", async () => {
+    const { unmount } = render(
+      <CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    await waitFor(() => expect(api.coderJervDesktop).toHaveBeenCalled());
+    expect(screen.queryByRole("menuitem", { name: /Jerv/ })).toBeNull();
+    unmount();
+    vi.spyOn(api, "coderGiveJervDesktop").mockRejectedValue(
+      new ApiError(409, "restart it with the desktop first"),
+    );
+    render(
+      <CoderSessionScreen initial={row({ desktop: true })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Give this desktop to Jerv/ }));
+    expect(await screen.findByText(/restart it with the desktop first/)).toBeInTheDocument();
+  });
+
+  it("hides the Jerv item when its state can't be read", async () => {
+    vi.spyOn(api, "coderJervDesktop").mockRejectedValue(new Error("down"));
+    render(
+      <CoderSessionScreen initial={row({ desktop: true })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    await waitFor(() => expect(api.coderJervDesktop).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.queryByRole("menuitem", { name: /Jerv/ })).toBeNull();
   });
 
   it("has a Desktop tab only while the session has the desktop", async () => {

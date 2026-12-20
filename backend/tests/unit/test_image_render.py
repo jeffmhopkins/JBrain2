@@ -27,6 +27,7 @@ from jbrain.image_gen.render import (
     GEN_MODEL,
     GUFO_RENDER_PAUSED,
     GUFO_STILL_LOADED,
+    BesideGufoWindow,
     ImageRenderService,
     ModelNotInstalledError,
     NoRoomError,
@@ -240,8 +241,8 @@ async def test_a_render_that_fits_runs_and_puts_the_box_back(
 async def test_a_render_that_does_not_fit_is_refused_with_the_numbers(
     tmp_path: Path, drops: list[str]
 ) -> None:
-    """Too little room: nothing is loaded, nothing is unloaded, and the refusal says how much
-    there was and how much it needed. A stale page-cache copy is dropped and re-read first."""
+    """Too little room: nothing is loaded, and the refusal says how much there was and how much
+    it needed. A stale page-cache copy is dropped, then ComfyUI freed, and re-read first."""
     fake = FakeImageGen()
     svc, _, _, gateway = _service(fake, _provision(tmp_path), read_memory=_free(20.0))
     with pytest.raises(NoRoomError) as exc:
@@ -252,8 +253,20 @@ async def test_a_render_that_does_not_fit_is_refused_with_the_numbers(
         f"about {_COLOAD_GB:.0f} GB" in message and "The language model was not touched" in message
     )
     assert fake.last_gen is None
-    # The one relief attempt drops only a stale page-cache copy; nothing is unloaded.
-    assert gateway.frees == [] and len(drops) == 1
+    # Relief: the stale page-cache copy, then whatever ComfyUI held. Never the language model.
+    assert gateway.frees == [(True, True)] and len(drops) == 2
+
+
+async def test_memory_comfyui_holds_untracked_is_freed_before_a_refusal(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """ComfyUI held 8 GB beside Gufo with no warm model on record, and a picture was refused
+    (2026-12-19): freeing it is what makes the room."""
+    fake = FakeImageGen()
+    roomy = _FLOOR_GB + _COLOAD_GB + 2
+    svc, _, _, gateway = _service(fake, _provision(tmp_path), read_memory=_free(27.7, 27.7, roomy))
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert gateway.frees[0] == (True, True) and fake.last_gen is not None
 
 
 async def test_relief_that_makes_room_lets_the_render_run(tmp_path: Path, drops: list[str]) -> None:
@@ -455,6 +468,50 @@ async def test_gufo_pause_never_touches_the_other_engines() -> None:
         pause = gufo_render_pause(_Engine(other), lambda: ledger, lambda: False)
         assert await pause() is None
     assert ledger.reads == 0
+
+
+async def test_an_open_beside_window_lets_a_render_run_beside_a_loaded_gufo() -> None:
+    """The watched kernel test: Gufo loaded, no lend, and the render still runs."""
+    clock = [0.0]
+    window = BesideGufoWindow(clock=lambda: clock[0])
+    ledger = _Ledger(served=_GUFO)
+    pause = gufo_render_pause(_Engine(engine_mod.GUFO), lambda: ledger, lambda: False, window)
+    assert await pause() == GUFO_RENDER_PAUSED
+    window.open(10)
+    assert await pause() is None
+    clock[0] += 10 * 60
+    assert await pause() == GUFO_RENDER_PAUSED  # closes on its own
+    window.open(5)
+    window.close()
+    assert await pause() == GUFO_RENDER_PAUSED
+
+
+async def test_a_fixed_kernel_lifts_the_gufo_pause_and_an_old_one_brings_it_back() -> None:
+    """The owner turned renders beside Gufo on full time once 7.3.9 ran them clean."""
+    ledger = _Ledger(served=_GUFO)
+    fixed = [True]
+    pause = gufo_render_pause(
+        _Engine(engine_mod.GUFO), lambda: ledger, lambda: False, None, lambda: fixed[0]
+    )
+    assert await pause() is None
+    fixed[0] = False
+    assert await pause() == GUFO_RENDER_PAUSED
+
+
+async def test_a_lent_render_still_waits_out_the_unload_on_a_fixed_kernel() -> None:
+    ledger = _Ledger(served=_GUFO)
+    pause = gufo_render_pause(
+        _Engine(engine_mod.GUFO), lambda: ledger, lambda: True, None, lambda: True
+    )
+    assert await pause() == GUFO_STILL_LOADED
+
+
+def test_the_beside_window_is_bounded_to_an_hour() -> None:
+    window = BesideGufoWindow()
+    for bad in (0, BesideGufoWindow.MAX_MINUTES + 1):
+        with pytest.raises(ValueError):
+            window.open(bad)
+    assert window.remaining_s() == 0
 
 
 class _SlowGen(FakeImageGen):
@@ -954,7 +1011,11 @@ async def test_a_refusal_applies_a_keep_warm_change_that_landed_meanwhile(
         return setting[0]
 
     svc, _, _, gateway = _service(
-        FakeImageGen(), _provision(tmp_path), read_memory=reads, keep_warm_loader=load
+        FakeImageGen(),
+        _provision(tmp_path),
+        read_memory=reads,
+        keep_warm_loader=load,
+        sleep=_never_wakes,
     )
     await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
     assert gateway.frees == []

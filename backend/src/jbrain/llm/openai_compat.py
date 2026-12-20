@@ -1,12 +1,12 @@
 """OpenAI-compatible chat-completions client over raw httpx.
 
-Serves two providers: xAI (https://api.x.ai/v1) and the local escape hatch
-(Ollama-style server at JBRAIN_LOCAL_LLM_URL). Keeping them on one client is
-what makes "go all-local" a config flip instead of a refactor — see
-docs/reference/ANALYSIS.md "Privacy routing".
+The one model client: the box's local gateway (llama-swap in front of llama.cpp, or Gufo for
+the Flash-Next engine) at JBRAIN_LOCAL_LLM_URL. Every model runs on the box — the cloud
+providers were removed (owner, 2026-12-19).
 """
 
 import asyncio
+import base64
 import contextlib
 import json
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
@@ -15,13 +15,13 @@ from typing import Any, cast
 import httpx
 import structlog
 
-from jbrain.llm import live, local_catalog, pin_audit
+from jbrain.llm import live, local_catalog, mkv_frames, pin_audit, repetition, slot_roles
 from jbrain.llm.errors import (
     LlmBadResponseError,
     LlmStreamInterruptedError,
     LlmStreamTruncatedError,
     LlmToolArgumentsError,
-    LlmVideoUnsupportedError,
+    LlmVideoRefusedError,
 )
 from jbrain.llm.retry import stream_sse
 from jbrain.llm.types import (
@@ -41,7 +41,6 @@ from jbrain.llm.types import (
     TextChunk,
     ToolCall,
     ToolCallChunk,
-    ToolResultMessage,
     UserMessage,
     parse_json_payload,
     replayed_steps,
@@ -162,6 +161,47 @@ def _user_content(
     return parts
 
 
+def _rewrite_videos(
+    payload: dict[str, Any], rewrite: Callable[[dict[str, Any]], list[dict[str, Any]]]
+) -> dict[str, Any]:
+    """`payload` with each `input_video` part replaced by what `rewrite` makes of its body: a
+    copy, or `payload` itself when no message holds one."""
+    messages: list[Any] = []
+    changed = False
+    for message in payload.get("messages") or ():
+        content = message.get("content")
+        if isinstance(content, list) and any(p.get("type") == "input_video" for p in content):
+            parts: list[dict[str, Any]] = []
+            for part in content:
+                is_video = part.get("type") == "input_video"
+                parts.extend(rewrite(part["input_video"]) if is_video else [part])
+            message = {**message, "content": parts}
+            changed = True
+        messages.append(message)
+    return {**payload, "messages": messages} if changed else payload
+
+
+def _clip_as_frames(video: dict[str, Any]) -> list[dict[str, Any]]:
+    """A clip as Gufo takes one: its frames as pictures, at the rate every native clip is cut
+    at. Gufo pairs them into the model's video tokens and writes each pair's time itself."""
+    frames = mkv_frames.jpeg_frames(base64.b64decode(video["data"]))
+    urls = [f"data:image/jpeg;base64,{base64.b64encode(f).decode()}" for f in frames]
+    return [{"type": "input_video", "input_video": {"frames": urls, "fps": slot_roles.VIDEO_FPS}}]
+
+
+def _frames_as_pictures(video: dict[str, Any]) -> list[dict[str, Any]]:
+    """What a frames part becomes for an engine that refused it: the first frame of each
+    pair as a picture, after the time the engine would have written. One picture per pair is
+    what the call was charged, so the request cannot outgrow the room it was given."""
+    frames: list[str] = video["frames"]
+    parts: list[dict[str, Any]] = []
+    for first in range(0, len(frames), 2):
+        seconds = (first + 0.5 if first + 1 < len(frames) else first) / video["fps"]
+        parts.append({"type": "text", "text": f"<{seconds:.1f} seconds>"})
+        parts.append({"type": "image_url", "image_url": {"url": frames[first]}})
+    return parts
+
+
 def _openai_messages(
     system: str, messages: Sequence[LlmMessage], *, replay_model: str = ""
 ) -> list[dict[str, Any]]:
@@ -260,9 +300,6 @@ class OpenAiCompatClient:
         sampling: Sampling | None = None,
         id_slot: int | None = None,
     ) -> LlmResult:
-        # Only llama.cpp's server decodes `input_video`; xAI would 4xx it after the upload.
-        if videos and self.provider != local_catalog.LOCAL_PROVIDER:
-            raise LlmVideoUnsupportedError(f"{self.provider}: video input is not supported")
         user_content: str | list[dict[str, Any]]
         if images or videos:
             user_content = [
@@ -273,7 +310,8 @@ class OpenAiCompatClient:
                 for img in images
             ]
             # Raw base64, no data: URI — llama.cpp's server reads `input_video.data` as the
-            # clip's bytes and sniffs the container itself.
+            # clip's bytes and sniffs the container itself. Gufo's shape is written where the
+            # request is sent (`_stream_turn`).
             user_content.extend(
                 {"type": "input_video", "input_video": {"data": v.data}} for v in videos
             )
@@ -301,39 +339,34 @@ class OpenAiCompatClient:
         # one-shot's thinking never reads as its answer.
         turn = await self._whole(payload, model)
         parsed = parse_json_payload(turn.text) if json_schema is not None else None
-        return LlmResult(text=turn.text, parsed=parsed, usage=turn.usage, reasoning=turn.reasoning)
+        return LlmResult(
+            text=turn.text,
+            parsed=parsed,
+            usage=turn.usage,
+            reasoning=turn.reasoning,
+            stop_reason=turn.stop_reason,
+        )
 
     def _apply_reasoning(self, payload: dict[str, Any], reasoning_effort: str | None) -> None:
-        # Put the routed reasoning setting on the wire. The ROUTER gates eligibility
-        # (it only sets a level for a reasoning-capable provider+model), so a
-        # non-reasoning local model never reaches here with a level set. xAI Grok takes
-        # the effort verbatim; the local families each have their own wire shape — see
-        # `apply_local_reasoning`, module-level because the gateway's load-time warm-up
-        # must render EXACTLY this too (the effort lands in the prompt's leading tokens,
-        # so a warm that omits it shares no cache with the turns it claims to warm).
-        if reasoning_effort is None or self.provider not in ("xai", "local"):
+        # Put the routed reasoning setting on the wire. The ROUTER gates eligibility (it only sets a
+        # level for a reasoning-capable provider+model), so a non-reasoning local model never
+        # reaches here with a level set. The local families each have their own wire shape — see
+        # `apply_local_reasoning`, module-level because the gateway's load-time warm-up must render
+        # EXACTLY this too (the effort lands in the prompt's leading tokens, so a warm that omits it
+        # shares no cache with the turns it claims to warm).
+        if reasoning_effort is None or self.provider != local_catalog.LOCAL_PROVIDER:
             return
-        if self.provider == "local":
-            apply_local_reasoning(payload, reasoning_effort)
-            return
-        payload["reasoning_effort"] = reasoning_effort
+        apply_local_reasoning(payload, reasoning_effort)
 
     def _apply_sampling(self, payload: dict[str, Any], sampling: Sampling | None) -> None:
-        # Put the resolved sampling on the wire, honoring each provider's param support.
-        # temperature/top_p are OpenAI-standard, so both providers take them. The rest are
-        # LOCAL-only: xAI's OpenAI-compatible API doesn't accept top_k/min_p, and its Grok 4.x
-        # reasoning models REJECT presence/frequency penalties (a 4xx). So a task override that
-        # sets a penalty (the vision.ocr near-greedy one, meant for the local VL model) lands
-        # correctly on local and is simply omitted for cloud Grok — no error, no config fork.
-        # llama.cpp names the repetition knob `repeat_penalty`; we map onto that here.
+        # Put the resolved sampling on the wire. llama.cpp names the repetition knob
+        # `repeat_penalty`; we map onto that here.
         if sampling is None or sampling.is_empty:
             return
         if sampling.temperature is not None:
             payload["temperature"] = sampling.temperature
         if sampling.top_p is not None:
             payload["top_p"] = sampling.top_p
-        if self.provider != "local":
-            return
         if sampling.top_k is not None:
             payload["top_k"] = sampling.top_k
         if sampling.min_p is not None:
@@ -367,12 +400,6 @@ class OpenAiCompatClient:
         # The router decides whether to replay (it may turn it off to fit a slot); the catalog
         # gate is re-checked here so no caller can put thinking on a wire that cannot take it.
         preserving = local_catalog.replays_reasoning(self.provider, model)
-        if self.provider != local_catalog.LOCAL_PROVIDER and any(
-            (isinstance(m, UserMessage) and m.videos)
-            or (isinstance(m, ToolResultMessage) and any(r.videos for r in m.results))
-            for m in messages
-        ):
-            raise LlmVideoUnsupportedError(f"{self.provider}: video input is not supported")
         payload: dict[str, Any] = {
             "model": model,
             "max_tokens": max_tokens,
@@ -498,9 +525,49 @@ class OpenAiCompatClient:
             async for part in parts:
                 yield part
 
-    async def _stream_turn(self, payload: dict[str, Any], model: str) -> AsyncGenerator[StreamPart]:
+    def _stream_turn(self, payload: dict[str, Any], model: str) -> AsyncGenerator[StreamPart]:
         """The parts of one streamed request, ending in its turn: the one reader of this
-        adapter's SSE, whichever entry point asked."""
+        adapter's SSE, whichever entry point asked, and so the one place every call is watched
+        for a loop (`repetition.watched`)."""
+        return repetition.watched(
+            self._engine_parts(payload, model),
+            prompt_chars=repetition.prompt_chars(payload),
+            provider=self.provider,
+            model=model,
+        )
+
+    async def _engine_parts(
+        self, payload: dict[str, Any], model: str
+    ) -> AsyncGenerator[StreamPart]:
+        """`_stream_turn`'s parts as the engine sent them.
+
+        A model whose engine takes a video as its frames (`local_catalog.video_as_frames`) is
+        sent each clip that way. An engine image older than that (it refuses the part before
+        it streams anything) is sent the same request once more with the frames as pictures.
+        While that refusal stands (`local_catalog.video_refused`) it gets the pictures first:
+        a clip already in the turn rides every later round."""
+        served = str(payload.get("model", model))
+        sent = payload
+        if self.provider == local_catalog.LOCAL_PROVIDER and local_catalog.video_as_frames(served):
+            sent = _rewrite_videos(payload, _clip_as_frames)
+            if local_catalog.video_refused(served):
+                sent = _rewrite_videos(sent, _frames_as_pictures)
+        try:
+            async with contextlib.aclosing(self._stream_once(sent, model)) as parts:
+                async for part in parts:
+                    yield part
+        except LlmVideoRefusedError:
+            if sent is payload or local_catalog.video_refused(served):
+                raise
+            local_catalog.refuse_video(served)
+            log.warning("llm.video_refused", provider=self.provider, model=served)
+            pictures = _rewrite_videos(sent, _frames_as_pictures)
+            async with contextlib.aclosing(self._stream_once(pictures, model)) as parts:
+                async for part in parts:
+                    yield part
+
+    async def _stream_once(self, payload: dict[str, Any], model: str) -> AsyncGenerator[StreamPart]:
+        """One request's parts, as the engine streamed them."""
         if self.provider == "local":
             await pin_audit.check(str(payload.get("model", model)), payload=payload)
         events = stream_sse(

@@ -201,6 +201,8 @@ class TranscriptAccumulator:
                 # you cannot go back and check, which is the whole point of having one.
                 if event.result_brief:
                     step["result_brief"] = event.result_brief
+                if event.failed:
+                    step["failed"] = True
                 # Web citation sources (jerv) — persisted so the favicon chips and
                 # their [^n] targets replay on reopen.
                 if event.web_sources:
@@ -366,6 +368,12 @@ class TranscriptAccumulator:
     def tool_image_blobs(self) -> dict[str, bytes]:
         """The bytes of every picture the wire names, by digest, for the blob store."""
         return dict(self._image_blobs)
+
+    @property
+    def last_context_used(self) -> int | None:
+        """The last recorded round's prompt plus output, as the engine counted them: how full
+        the turn got, for a turn that ended without a result to report it."""
+        return None if self._usage is None else self._usage[0] + self._usage[1]
 
     def wire(self, turn_input: dict[str, list[str]] | None = None) -> dict[str, Any] | None:
         """The turn as the model was sent it, for an exact replay on later turns

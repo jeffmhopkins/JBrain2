@@ -35,6 +35,7 @@ from jbrain.api.settings import get_settings_store
 from jbrain.config import Settings
 from jbrain.db.session import SessionContext
 from jbrain.db.stats import database_stats
+from jbrain.gpu_health import huge_free_gib, kfd_processes
 from jbrain.host_settings import check_host_settings as host_settings_check
 from jbrain.llm.engine import SERVICE as _ENGINE_SERVICE
 from jbrain.storage import BackupShelf, BlobStore
@@ -348,6 +349,16 @@ async def host_settings() -> dict[str, object]:
         # The ones an Update cannot fix, so a screen can say "this needs the host" rather
         # than offering a button that will not help.
         "needs_host": [c.key for c in checks if not c.ok and c.needs_host],
+        "gpu": gpu_sharing(),
+    }
+
+
+def gpu_sharing() -> dict[str, object]:
+    """KFD queue evictions per GPU process and free 2 MiB blocks (jbrain.gpu_health): what a
+    supervised render beside Gufo is watched by. Shared with the debug API's `/debug/gpu`."""
+    return {
+        "processes": [asdict(p) for p in kfd_processes()],
+        "huge_free_gib": huge_free_gib(),
     }
 
 
@@ -1013,6 +1024,9 @@ class VitalsSampleOut(BaseModel):
     # Each writing model's decode speed that second, the mean over its streams; null while
     # nothing writes, and on the downsampled points.
     decode: dict[str, float] | None = None
+    # The whole box's decode speed that second, every writing slot summed: the top bar's
+    # tokens/sec. Null while nothing writes, and on the downsampled points.
+    output: float | None = None
 
 
 class VitalsHistoryOut(BaseModel):
@@ -1135,7 +1149,7 @@ class ModelCallGroupOut(BaseModel):
     model: str
     # Who set the work going when it was not the owner's own app ("debug token"), else empty.
     via: str
-    # On the box (it is on the GPU trace) or a cloud model (it is not).
+    # On the GPU trace (a local model) or not (a fake, or an old cloud row in the ledger).
     local: bool
     calls: int
     running: int

@@ -23,7 +23,7 @@ from jbrain.agent.compact_override import CompactOverride
 from jbrain.coder import netmode
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import local_catalog
-from jbrain.llm.engine import Engine
+from jbrain.llm.engine import FLASH_NEXT, GUFO, Engine
 from jbrain.llm.engine import invalidate_cached as invalidate_engine_cache
 from jbrain.llm.engine import parse as parse_engine
 from jbrain.llm.engine_effort import ALL_LEVELS as ENGINE_EFFORT_LEVELS
@@ -172,6 +172,11 @@ LLM_LOCAL_ENGINE_EFFECTIVE_KEY = "llm_local_engine_effective"
 # re-stamps its config from this right before every load) and put back by its rollback when the
 # smoke test fails. Absent reads as Flash-Next.
 LLM_LOCAL_FLASH_MODEL_KEY = "llm_local_flash_model"
+
+# Which model the Gufo engine serves (GUFO_ENGINE_PLAN G7): a catalog id among its entries,
+# written and put back by the switch exactly as the Pooled engine's. Absent reads as its first
+# entry (Qwen4 with the Q8 engram).
+LLM_LOCAL_GUFO_MODEL_KEY = "llm_local_gufo_model"
 
 # When the effective engine last changed and, if it is not the desired one, why — written
 # with every effective write (the switch, deploy/local-engine.sh via the CLI's --reason):
@@ -388,6 +393,10 @@ JCONTROL_WRITE_KEY = "jcontrol_write"
 # "allow" lets Jerv type text the owner didn't write, and press Windows-key shortcuts,
 # without a card; anything else asks.
 JCONTROL_TEXT_KEY = "jcontrol_text"
+# The Coder desktop session the owner gave Jerv (docs/plans/JERV_DESKTOP_PLAN.md): its sid,
+# or absent for none. Naming one is the owner's whole allowance; nothing Jerv does on it
+# waits on a card (owner, 2026-12-19).
+JERV_DESKTOP_SID_KEY = "jerv_desktop_sid"
 # {chat id: wall-clock expiry}, from an approval card's 5 min / 30 min / This chat.
 JCONTROL_GRANTS_KEY = "jcontrol_text_grants"
 # "This chat" lasts this long: a chat isn't closed by anything the store sees, and an
@@ -438,6 +447,15 @@ ReadAloudEngine = Literal["piper", "native"]
 READ_ALOUD_ENGINES: tuple[ReadAloudEngine, ...] = ("piper", "native")
 BRAIN_READ_ALOUD_ENGINE_KEY = "brain_read_aloud_engine"
 BRAIN_READ_ALOUD_ENGINE_DEFAULT: ReadAloudEngine = "piper"
+
+# Which on-box engine transcribes speech (docs/plans/PARAKEET_STT_PLAN.md): "parakeet" (NVIDIA
+# Parakeet TDT v2 on the CPU, English only, in tts-stt beside Kokoro) or "whisper" (whisper.cpp
+# behind llama-swap). Default parakeet; any unrecognized stored value reads as the default.
+# `jbrain.transcribe.SttRoute` reads it per call, so a flip needs no restart.
+SttEngine = Literal["parakeet", "whisper"]
+STT_ENGINES: tuple[SttEngine, ...] = ("parakeet", "whisper")
+STT_ENGINE_KEY = "stt_engine"
+STT_ENGINE_DEFAULT: SttEngine = "parakeet"
 
 
 # Read-aloud voice EFFECTS the owner dials in Settings — applied to both the PWA read-aloud and
@@ -1179,7 +1197,9 @@ class SqlSettingsStore:
         Defensive on read — this feeds every LLM call, so a malformed stored
         value (wrong types, bad effort, junk keys) is dropped rather than allowed
         to crash a call. Only `spec` (str) and `reasoning_effort` (a known effort)
-        survive; a task entry with neither is omitted entirely."""
+        survive; a task entry with neither is omitted entirely. A spec of a removed cloud
+        provider is dropped too, so the task follows `agent.turn` and the settings screen
+        shows that instead of a model that no longer exists."""
         raw = await self.get(ctx, LLM_TASK_OVERRIDES_KEY, {})
         if not isinstance(raw, dict):
             return {}
@@ -1189,6 +1209,10 @@ class SqlSettingsStore:
                 continue
             sane: dict[str, str] = {}
             spec = entry.get("spec")
+            if isinstance(spec, str) and local_catalog.retired_spec(spec):
+                # Its effort was picked for that cloud model; the task now follows the chat
+                # model, which should not inherit it.
+                continue
             if isinstance(spec, str) and spec:
                 sane["spec"] = spec
             effort = entry.get("reasoning_effort")
@@ -1317,6 +1341,11 @@ class SqlSettingsStore:
         """Whether Jerv's `jcontrol` tool may run. On until the owner turns it off."""
         return await self.get(ctx, JCONTROL_ENABLED_KEY, True) is True
 
+    async def jerv_desktop_sid(self, ctx: SessionContext) -> str | None:
+        """The sid of the desktop session Jerv may use, or None."""
+        sid = await self.get(ctx, JERV_DESKTOP_SID_KEY, None)
+        return sid if isinstance(sid, str) and sid else None
+
     async def jcontrol_write(self, ctx: SessionContext) -> bool:
         """Whether Jerv may act on a PC through JControl, not only look. Off by default."""
         return await self.get(ctx, JCONTROL_WRITE_KEY, False) is True
@@ -1378,6 +1407,11 @@ class SqlSettingsStore:
             if raw in READ_ALOUD_ENGINES
             else BRAIN_READ_ALOUD_ENGINE_DEFAULT
         )
+
+    async def stt_engine(self, ctx: SessionContext) -> SttEngine:
+        """Which engine transcribes speech: "parakeet" (default) or "whisper"."""
+        raw = await self.get(ctx, STT_ENGINE_KEY, STT_ENGINE_DEFAULT)
+        return cast(SttEngine, raw) if raw in STT_ENGINES else STT_ENGINE_DEFAULT
 
     async def brain_answer_speed(self, ctx: SessionContext) -> float:
         """Read-aloud speed multiplier (Kokoro's native rate). Defaults to 1.0×; a non-numeric
@@ -1988,6 +2022,7 @@ class SqlSettingsStore:
         caches, the settings routes, the switch — then also routes by the model that engine
         serves, and the two facts can never be read apart."""
         local_catalog.set_flash_selection(await self.llm_local_flash_model(ctx))
+        local_catalog.set_gufo_selection(await self.llm_local_gufo_model(ctx))
         # The K/V types price the pool, so every reader that routes by the engine prices by
         # the same types (`local_catalog.set_kv_type_selection`).
         local_catalog.set_kv_type_selection(await self.llm_local_kv_types(ctx))
@@ -2029,6 +2064,40 @@ class SqlSettingsStore:
         local_catalog.set_flash_selection(model.id)
         invalidate_engine_cache()
         return model.id
+
+    async def llm_local_gufo_model(self, ctx: SessionContext) -> str:
+        """The catalog id the Gufo engine serves; an absent or unknown value reads as its first
+        entry."""
+        raw = await self.get(ctx, LLM_LOCAL_GUFO_MODEL_KEY, None)
+        model = local_catalog.gufo_model(raw if isinstance(raw, str) else "")
+        return model.id if model is not None else ""
+
+    async def set_llm_local_gufo_model(self, ctx: SessionContext, model_id: str) -> str:
+        model = local_catalog.gufo_model(model_id)
+        if model is None or model.id != model_id:
+            raise ValueError(f"{model_id!r} is not a Gufo-engine model")
+        await self.upsert(ctx, LLM_LOCAL_GUFO_MODEL_KEY, model.id)
+        local_catalog.set_gufo_selection(model.id)
+        invalidate_engine_cache()
+        return model.id
+
+    async def llm_local_engine_model(self, ctx: SessionContext, engine: Engine) -> str | None:
+        """The selected model of a sole-model engine (`llm_local_flash_model`,
+        `llm_local_gufo_model`); None for the standard gateway, which serves a roster."""
+        if engine == GUFO:
+            return await self.llm_local_gufo_model(ctx)
+        if engine == FLASH_NEXT:
+            return await self.llm_local_flash_model(ctx)
+        return None
+
+    async def set_llm_local_engine_model(
+        self, ctx: SessionContext, engine: Engine, model_id: str
+    ) -> str:
+        if engine == GUFO:
+            return await self.set_llm_local_gufo_model(ctx, model_id)
+        if engine == FLASH_NEXT:
+            return await self.set_llm_local_flash_model(ctx, model_id)
+        raise ValueError(f"the {engine} engine serves a roster, not one model")
 
     async def llm_local_engine_effective_meta(self, ctx: SessionContext) -> dict[str, Any]:
         """`{"since": iso | None, "reason": str | None}` for the effective engine."""

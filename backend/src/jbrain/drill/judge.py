@@ -211,7 +211,7 @@ async def judge(
             parsed=parsed is not None,
             reply=reply[:2000],
         )
-        # With no thinking to cut (a cloud model, a template without a think tag), the second
+        # With no thinking to cut (a template without a think tag), the second
         # try would be the same paid call again.
         if not reasoning:
             break

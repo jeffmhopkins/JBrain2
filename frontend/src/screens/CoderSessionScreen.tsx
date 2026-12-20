@@ -6,12 +6,12 @@
 // The chat is jerv's transcript (`AgentTranscript`, in its `.fb-shell`) on the session's own
 // chat, driven by `useFullBrain` in its targeted-only `coder` mode, with THE omnibox below it,
 // minus the home mode row. A held turn says why and for how long, from the api's `hold`. A
-// stopped session keeps its chat readable and trades the composer for Start again. Over the
-// composer, the Plan/Build toggle picks the OpenCode agent each turn runs as (`ModeBar`). The
+// stopped session keeps its chat readable and trades the composer for Start again. The box's
+// Build | Plan tabs pick the OpenCode agent each turn runs as, and its plan pill holds the
+// plan, as jerv's box does (`ModeBar`). The
 // terminal is the shared xterm pane, dialed at the relay's `/pty` and only while running.
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { CoderPlanCard, currentEntry } from "../agent/CoderPlanCard";
 import { AgentTranscript } from "../agent/FullBrainSurface";
 import { LinkHostContext } from "../agent/markdown";
 import type { PlanEntry } from "../agent/types";
@@ -20,7 +20,14 @@ import { ApiError, api } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import { DesktopPane } from "../coder/DesktopPane";
 import { DesktopSwitch } from "../coder/DesktopSwitch";
-import { BUILD_PROMPT, ModeBar, planReady, useCoderMode } from "../coder/ModeBar";
+import {
+  BUILD_PROMPT,
+  ModeTabs,
+  PLAN_HINT,
+  PlanPill,
+  planReady,
+  useCoderMode,
+} from "../coder/ModeBar";
 import {
   MOVING_STATES,
   NETWORK_MODES,
@@ -90,6 +97,8 @@ export function CoderSessionScreen({
   const [netOpen, setNetOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  // Whether this is the desktop the owner gave Jerv as its browser (null until read).
+  const [forJerv, setForJerv] = useState<boolean | null>(null);
   // The desktop a Start again asks for: one value for the chat's and the terminal's copy
   // of the stopped panel, back to the row's own whenever the row changes it.
   const [startDesktop, setStartDesktop] = useState(initial.desktop);
@@ -168,6 +177,30 @@ export function CoderSessionScreen({
     const desktop = startDesktop === row.desktop ? undefined : startDesktop;
     void act(() => api.coderStart(row.sid, { desktop }));
   };
+  useEffect(() => {
+    let live = true;
+    api
+      .coderJervDesktop()
+      .then((state) => {
+        if (live) setForJerv(state.sid === initial.sid);
+      })
+      .catch(() => {
+        if (live) setForJerv(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [initial.sid]);
+  const toggleJerv = async () => {
+    setMenu(false);
+    setRefusal(null);
+    try {
+      const state = await api.coderGiveJervDesktop(forJerv ? null : row.sid);
+      setForJerv(state.sid === row.sid);
+    } catch (err) {
+      setRefusal(detailOf(err));
+    }
+  };
   // A running sandbox's limits are not changed live (C6b): the desktop rides a restart
   // onto the same disk. Written out rather than one `act`, so a start refused after the
   // stop (no vision, the memory budget) leaves the screen on the stopped row it now is.
@@ -216,8 +249,33 @@ export function CoderSessionScreen({
   const running = row.state === "running";
   const dot = stateDot(row.state);
   const title = repoLabel(row.repo_url);
-  const plan = latestPlan(fb.messages);
-  const planLine = plan.length > 0 ? <PlanLine entries={plan} /> : null;
+  // A plan turn that has answered is a proposal waiting on the owner, shown with only the
+  // checklist that turn wrote; otherwise the newest checklist in the chat shows its progress.
+  const last = fb.messages[fb.messages.length - 1];
+  const proposal = sentMode === "plan" && planReady(fb.messages) && last ? last.text : null;
+  const planEntries = proposal !== null ? [...(last?.plan ?? [])] : latestPlan(fb.messages);
+  const planPill = (
+    <PlanPill
+      entries={planEntries}
+      proposal={proposal}
+      busy={fb.busy}
+      onBuild={
+        running
+          ? async () => {
+              if (!fb.active) return false;
+              // Only a turn that starts moves the toggle: a refused send keeps the plan
+              // and its Build button where they were.
+              const ok = await fb.send(BUILD_PROMPT, { coderMode: "build" });
+              if (ok) {
+                setMode("build");
+                setSentMode("build");
+              }
+              return ok;
+            }
+          : undefined
+      }
+    />
+  );
 
   return (
     <section className="coder-screen" aria-label={`Coder session ${title}`}>
@@ -263,6 +321,8 @@ export function CoderSessionScreen({
             canRestart={row.state === "running"}
             acting={acting}
             onRestart={() => void restartSwitchingDesktop()}
+            forJerv={row.desktop ? forJerv : null}
+            onJerv={() => void toggleJerv()}
             onDelete={() => {
               setMenu(false);
               setConfirmDelete(true);
@@ -330,35 +390,20 @@ export function CoderSessionScreen({
             </LinkHostContext.Provider>
           </div>
           {hold && running && <HoldLine hold={hold} />}
-          {running ? (
-            <ModeBar
-              mode={mode}
-              onMode={setMode}
-              canBuild={sentMode === "plan" && planReady(fb.messages)}
-              busy={fb.busy}
-              onBuild={async () => {
-                if (!fb.active) return;
-                // Only a turn that starts moves the toggle: a refused send keeps the plan
-                // and its Build button where they were.
-                if (await fb.send(BUILD_PROMPT, { coderMode: "build" })) {
-                  setMode("build");
-                  setSentMode("build");
-                }
-              }}
-            >
-              {planLine}
-            </ModeBar>
-          ) : (
-            planLine && <div className="coder-modebar">{planLine}</div>
-          )}
+          {/* A stopped session has no agent to build a proposal, so only a checklist shows. */}
+          {!running && planEntries.length > 0 && <div className="coder-modebar">{planPill}</div>}
           {running ? (
             <Omnibox
               seg={SEG}
               onSegChange={() => {}}
               onSend={() => {}}
               modeRow={false}
+              header={<ModeTabs mode={mode} onMode={setMode} />}
+              footPill={planPill}
               conversation
-              placeholder={mode === "plan" ? "Ask the coder for a plan…" : "Tell the coder…"}
+              placeholder={
+                mode === "plan" ? `Ask the coder for a plan. ${PLAN_HINT}` : "Tell the coder…"
+              }
               // Attached files go into the sandbox's ~/uploads, and the agent is told
               // where they are; any type, up to 25 MB each.
               onConversation={async (body, files) => {
@@ -487,61 +532,6 @@ export function latestPlan(messages: readonly { plan?: readonly PlanEntry[] }[])
   return [];
 }
 
-// The plan card sits at the head of its turn and scrolls away as the turn grows (owner,
-// 2026-12-13); this chip beside the mode toggle keeps its progress in sight and opens it.
-function PlanLine({ entries }: { entries: readonly PlanEntry[] }): ReactNode {
-  const [open, setOpen] = useState(false);
-  const done = entries.filter((e) => e.status === "completed").length;
-  const now = currentEntry(entries);
-  const label = now ? now.content : "All done";
-  return (
-    <>
-      <button
-        type="button"
-        className="coder-planline"
-        aria-label={`Plan: ${label}, ${done} of ${entries.length} done`}
-        onClick={() => setOpen(true)}
-      >
-        <PlanRing done={done} total={entries.length} />
-        <span className={now ? "coder-planline-now" : "coder-planline-now all"}>{label}</span>
-        <span className="coder-planline-n">
-          {done}/{entries.length}
-        </span>
-      </button>
-      {open && (
-        <Sheet title="Plan" onClose={() => setOpen(false)}>
-          <CoderPlanCard entries={entries} bare />
-        </Sheet>
-      )}
-    </>
-  );
-}
-
-// How much of the plan is done, as a ring that closes into a check.
-function PlanRing({ done, total }: { done: number; total: number }): ReactNode {
-  const C = 2 * Math.PI * 7;
-  const all = total > 0 && done === total;
-  return (
-    <svg
-      className={all ? "coder-planring all" : "coder-planring"}
-      viewBox="0 0 18 18"
-      aria-hidden="true"
-    >
-      <circle className="trk" cx="9" cy="9" r="7" />
-      {done > 0 && (
-        <circle
-          className="arc"
-          cx="9"
-          cy="9"
-          r="7"
-          strokeDasharray={`${(C * done) / total} ${C}`}
-        />
-      )}
-      {all && <path d="M5.8 9.2l2.2 2.2 4.2-4.6" />}
-    </svg>
-  );
-}
-
 // Why the live turn is waiting, with a ticking count, so a held turn never reads as hung.
 function HoldLine({ hold }: { hold: CoderHold }): ReactNode {
   const [now, setNow] = useState(() => Date.now());
@@ -625,6 +615,8 @@ function SessionMenu({
   canRestart,
   acting,
   onRestart,
+  forJerv,
+  onJerv,
   onDelete,
   onDismiss,
 }: {
@@ -634,6 +626,9 @@ function SessionMenu({
   canRestart: boolean;
   acting: boolean;
   onRestart: () => void;
+  // Null hides the item: a session without its desktop, or the state not read.
+  forJerv: boolean | null;
+  onJerv: () => void;
   onDelete: () => void;
   onDismiss: () => void;
 }): ReactNode {
@@ -662,6 +657,18 @@ function SessionMenu({
           <button type="button" role="menuitem" disabled={acting} onClick={onRestart}>
             <span>{desktop ? "Restart without the desktop" : "Restart with the desktop"}</span>
             <small>A fresh sandbox on the same disk; a running turn ends</small>
+          </button>
+        )}
+        {forJerv !== null && (
+          <button type="button" role="menuitem" onClick={onJerv}>
+            <span>
+              {forJerv ? "Take this desktop back from Jerv" : "Give this desktop to Jerv"}
+            </span>
+            <small>
+              {forJerv
+                ? "Jerv can't use its browser after this"
+                : "Jerv browses here with no approvals; code run here can use its logins"}
+            </small>
           </button>
         )}
         <hr />

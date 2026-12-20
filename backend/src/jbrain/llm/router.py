@@ -3,13 +3,13 @@
 OWNER DECISION (recorded verbatim): every LLM call happens under a named task
 profile. Tasks include agent.turn, entity.disambiguate, fact.adjudicate,
 correction_note.extract, vision.ocr, vision.caption. Each task maps to
-"provider:model" and is INDIVIDUALLY configurable; the default for EVERY task
-is "xai:grok-4.3". Config via pydantic-settings: a JBRAIN_LLM_TASKS env var
-holding a JSON object of overrides ({"agent.turn":
-"anthropic:claude-sonnet-4-6"}) merged over the defaults.
+"provider:model" and is INDIVIDUALLY configurable. Config via pydantic-settings: a
+JBRAIN_LLM_TASKS env var holding a JSON object of overrides ({"agent.turn":
+"local:gpt-oss-120b"}) merged over the defaults.
 
-The "local" provider must exist now so going all-local is config, not
-refactor — docs/reference/ANALYSIS.md "Privacy routing".
+Every model runs on the box (owner, 2026-12-19: the cloud providers are gone). `local` is
+the only provider; a task with no route of its own runs on the model `agent.turn` runs on,
+the one the operator picked and the WarmKeeper keeps warm (`_follows_primary`).
 """
 
 import asyncio
@@ -37,11 +37,9 @@ from jbrain.llm import kv_pool_guard as kv_pool_guard_mod
 from jbrain.llm import kv_prefix as kv_prefix_mod
 from jbrain.llm import live as live_parts
 from jbrain.llm import local_catalog, model_sampling, prefill, slot_roles
-from jbrain.llm.anthropic import AnthropicClient
 from jbrain.llm.engine_effort import EngineEfforts
 from jbrain.llm.errors import LlmBadResponseError, LlmError, LlmStreamTruncatedError
 from jbrain.llm.openai_compat import OpenAiCompatClient
-from jbrain.llm.repetition import RepetitionWatch
 from jbrain.llm.slot_map import SlotPlacer
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import (
@@ -67,95 +65,100 @@ from jbrain.llm.types import (
 
 log = structlog.get_logger()
 
-XAI_BASE_URL = "https://api.x.ai/v1"
+# The static route of every task and tier: the generic `local` served name
+# (`Settings.local_llm_model`'s default). It is a floor, not a pick — a task with no stored or
+# env route of its own follows `agent.turn` (`_follows_primary`), and `build_router` swaps in
+# the model the box actually serves (`box_default_model`).
+DEFAULT_LOCAL_MODEL = "local"
+DEFAULT_SPEC = f"local:{DEFAULT_LOCAL_MODEL}"
 
 TASK_DEFAULTS: dict[str, str] = {
-    "entity.disambiguate": "xai:grok-4.3",
-    "fact.adjudicate": "xai:grok-4.3",
-    "correction_note.extract": "xai:grok-4.3",
-    "vision.ocr": "xai:grok-4.3",
-    "vision.caption": "xai:grok-4.3",
+    "entity.disambiguate": DEFAULT_SPEC,
+    "fact.adjudicate": DEFAULT_SPEC,
+    "correction_note.extract": DEFAULT_SPEC,
+    "vision.ocr": DEFAULT_SPEC,
+    "vision.caption": DEFAULT_SPEC,
     # The tool-using personal agent's turn (docs/reference/ASSISTANT.md). Strong tier by
     # default — agent reasoning over tools is the high-stakes path.
-    "agent.turn": "xai:grok-4.3",
+    "agent.turn": DEFAULT_SPEC,
     # jerv's `analyze_image` tool: a vision read the turn delegates so a text-only
     # agent model (e.g. local gpt-oss) can still "see" an attached/generated image.
-    # Defaults to the multimodal cloud model; an on-box operator overrides it to
-    # the local vision model (local:qwen3-vl-30b-a3b) so the image never leaves the box.
-    "agent.vision": "xai:grok-4.3",
+    # An operator with a text-only primary model points it at a local vision model
+    # (local:qwen3-vl-30b-a3b).
+    "agent.vision": DEFAULT_SPEC,
     # Guided-intake materialization: read a captured submission's UNTRUSTED transcript
     # and propose per-claim leaves for the owner to approve (docs/archive/GUIDED_INTAKE_PLAN.md).
     # Strong tier — it reasons over adversarial input behind a strict data/instruction
     # boundary, so the attribution it can influence is the leaf TEXT only.
-    "intake.materialize": "xai:grok-4.3",
+    "intake.materialize": DEFAULT_SPEC,
     # analyze_video's reduce step: fold a clip's frame-caption + transcript timeline
     # into one summary (docs/archive/VIDEO_ANALYSIS_PLAN.md). Text-only — the per-frame
     # captioning is the separate `agent.vision` route. Individually routable so the
     # summary can run on a cheaper/local model than the vision pass.
-    "video.summarize": "xai:grok-4.3",
+    "video.summarize": DEFAULT_SPEC,
     # Titling a deep-research report (external.report_titler): distill a run's raw question
     # into a short Research Library heading. It FOLLOWS agent.turn (`_FOLLOW_PRIMARY_MODEL`),
     # so this default is just the fresh-box fallback — a re-routed agent.turn (e.g. to a local
     # model) carries the title with it, closing the "off-box title on a local box" gap.
     #
-    "research.title": "xai:grok-4.3",
+    "research.title": DEFAULT_SPEC,
     # Naming a chat from its first message (agent/chat_title.py), beside the turn. It once
     # followed agent.turn into the interactive slot and evicted the primed prefix; it now runs
     # in the small slot like the song title, so it costs the turn nothing (TOOL_CATALOG_PLAN T1).
-    "session.title": "xai:grok-4.3",
+    "session.title": DEFAULT_SPEC,
     # Naming a track from the Music launcher (music/title.py): a song title from its lyrics, or
     # its style when instrumental. It follows agent.turn like the report title and runs in the
     # small slot, so it never evicts the chat's primed prefix. jerv's own tracks need no call:
     # the make-music tool takes the title jerv gives it mid-turn.
-    "music.title": "xai:grok-4.3",
+    "music.title": DEFAULT_SPEC,
     # Checking a sung track against its lyrics (music/lyric_check.py): the model settles which
     # doubtful lines the timed whisper transcript shows were sung. Like the title it follows
     # agent.turn in the small slot, so it never evicts the chat's primed prefix.
-    "music.lyrics": "xai:grok-4.3",
+    "music.lyrics": DEFAULT_SPEC,
     # A stray foreign-script word in a streamed answer (agent/script_guard.py): one low-tier
     # one-shot names what the marked run meant. It follows agent.turn in the small slot, so the
     # repair runs on the model the owner is talking to and never evicts the chat's prefix.
-    "agent.script_repair": "xai:grok-4.3",
+    "agent.script_repair": DEFAULT_SPEC,
     # One step of jerv's `browse` sub-agent (docs/plans/BROWSER_AGENT_PLAN.md B1): read the
     # pruned page, pick one browser action. Its own task so the ledger and logs tell browsing
     # apart from chat, and so TASK_ROLES can pin it to the research slot rather than jerv's.
     # It FOLLOWS agent.turn (`_FOLLOW_PRIMARY_MODEL`): the browse loop runs on the model the
-    # owner chats with, so a local box never quietly sends page text to a cloud default.
-    "browse.step": "xai:grok-4.3",
+    # owner chats with, even when it has a stored pick of its own.
+    "browse.step": DEFAULT_SPEC,
     # The nightly tool-use review (docs/reference/TOOL_USE_REVIEW.md): read a stored agent
     # conversation for tool-calling mistakes, then write the weekly report's prose. It FOLLOWS
     # agent.turn (`_FOLLOW_PRIMARY_MODEL`) so it runs on the box's own model, and the job
     # refuses to run at all when that route leaves the box (the transcripts hold firewalled data).
-    "agent.tool_review": "xai:grok-4.3",
+    "agent.tool_review": DEFAULT_SPEC,
     # The Phase-6 wiki builder (docs/plans/PHASE6_WIKI_PLAN.md): `wiki.rewrite` drafts a
     # type-guided article from an entity's cited facts; `wiki.ground` is the strict
     # grounding verifier (the entity graph wins on conflict). Without these the
     # builder's router.complete() raises `unknown LLM task` and every build aborts.
     # Individually routable so an on-box operator can point them at a local model.
-    "wiki.rewrite": "xai:grok-4.3",
-    "wiki.ground": "xai:grok-4.3",
+    "wiki.rewrite": DEFAULT_SPEC,
+    "wiki.ground": DEFAULT_SPEC,
     # The Phase-6 wiki HEALTH sweep (docs/archive/WIKI_LINT_PLAN.md, Wave B):
     # `wiki.lint.contradiction` adjudicates whether two firewall-compatible subjects' facts
     # contradict; `wiki.lint.stale` judges whether an article frames a superseded fact as current.
     # Metered against the SEPARATE wiki-lint budget; individually routable to a local model.
-    "wiki.lint.contradiction": "xai:grok-4.3",
-    "wiki.lint.stale": "xai:grok-4.3",
+    "wiki.lint.contradiction": DEFAULT_SPEC,
+    "wiki.lint.stale": DEFAULT_SPEC,
     # The archivist's `triage_inbox` sweep (docs/archive/EMAIL_ARCHIVIST_PLAN.md): classify a
     # batch of inbox emails into priority buckets from sender/subject/snippet alone.
     # The prompt declares the `low` tier (a cheap one-shot judgment over many emails);
     # individually routable so an on-box operator can point it at a local model.
-    "triage.classify": "xai:grok-4.3",
+    "triage.classify": DEFAULT_SPEC,
     # JPet — the family wall pet (docs/archive/JPET_PLAN.md). `pet.turn` answers a child
     # in character; `pet.thought` is the idle daydream. Cheap and snappy; an on-box
     # operator points these at the local model via the JPet settings card so the pet
     # never spends API budget and always takes second seat.
-    "pet.turn": "xai:grok-4.3",
-    "pet.thought": "xai:grok-4.3",
+    "pet.turn": DEFAULT_SPEC,
+    "pet.thought": DEFAULT_SPEC,
     # `pet.statue` sculpts a voxel model of a requested subject for the wall's field
     # "build a statue of X". Reasoning-bound (it plans a recognizable 3D shape voxel by
     # voxel), so it defaults to the strong model + high effort; individually routable so an
     # on-box operator can point it at a local reasoning model like the other pet tasks.
-    "pet.statue": "xai:grok-4.3",
+    "pet.statue": DEFAULT_SPEC,
 }
 
 # Each task's DEFAULT reasoning effort — the Settings bucket it sits in, so a fresh
@@ -260,27 +263,12 @@ _FOLLOW_PRIMARY_MODEL = frozenset(
 # the same default as the tasks; the "embedding" tier is served by the embed
 # container, not this completion router, so it is not listed here.
 TIER_DEFAULTS: dict[str, str] = {
-    "high": "xai:grok-4.3",
-    "low": "xai:grok-4.3",
-    "vision": "xai:grok-4.3",
+    "high": DEFAULT_SPEC,
+    "low": DEFAULT_SPEC,
+    "vision": DEFAULT_SPEC,
 }
 
-PROVIDERS = ("anthropic", "xai", "local")
-
-# Context-window sizes (tokens) for the non-local models, keyed by served model
-# name — the denominator the PWA's context-usage meter divides by. Local windows
-# come from the catalog (the gateway's `-c`); these cover the cloud providers. A
-# model not listed falls back to DEFAULT_CONTEXT_WINDOW, an honest conservative
-# estimate rather than a wrong-but-precise one.
-DEFAULT_CONTEXT_WINDOW = 128_000
-CONTEXT_WINDOWS: dict[str, int] = {
-    # Anthropic Claude 4.x family.
-    "claude-opus-4-8": 200_000,
-    "claude-sonnet-4-6": 200_000,
-    "claude-haiku-4-5-20251001": 200_000,
-    # xAI Grok.
-    "grok-4.3": 256_000,
-}
+PROVIDERS = (local_catalog.LOCAL_PROVIDER,)
 
 # Below this a prompt is mostly chat-template overhead, whose tokens have no characters behind
 # them in the estimate; calibrating on it would skew the ratio for the long prompts caps guard.
@@ -312,21 +300,17 @@ def context_window_for_spec(spec: str, engine: engines.Engine) -> int:
     endpoint uses it to seed the composer's context meter before the first turn, so the
     window reads consistently with the vision flag (both off the same resolved spec).
     A local window comes from the catalog default; a live per-model `-c` override only
-    takes effect once a turn actually streams (the meter corrects itself then). Cloud
-    windows come from CONTEXT_WINDOWS, with the conservative default for an unlisted
-    model so the meter degrades gracefully rather than misreports.
+    takes effect once a turn actually streams (the meter corrects itself then).
 
     `engine` is the active engine, explicit because this is module-level: a local spec of
     the other engine reads as the model it is remapped onto (plan §4c)."""
-    provider, _, model = spec.partition(":")
-    if provider == "local":
-        served = local_catalog.remap_for_engine(model, engine) or model
-        pool = local_catalog.pool_of(served)
-        if pool is not None:
-            # The spec seeds the chat's meter, and the chat runs in the interactive slot.
-            return pool.cap(slot_roles.SlotRole.INTERACTIVE)
-        return local_catalog.context_window(served)
-    return CONTEXT_WINDOWS.get(model, DEFAULT_CONTEXT_WINDOW)
+    _provider, _, model = spec.partition(":")
+    served = local_catalog.remap_for_engine(model, engine) or model
+    pool = local_catalog.pool_of(served)
+    if pool is not None:
+        # The spec seeds the chat's meter, and the chat runs in the interactive slot.
+        return pool.cap(slot_roles.SlotRole.INTERACTIVE)
+    return local_catalog.context_window(served)
 
 
 def _split_spec(label: str, spec: str) -> tuple[str, str]:
@@ -380,12 +364,10 @@ def _replay_kw(replay: bool) -> dict[str, bool]:
 
 
 def _reasoning_capable(provider: str, model: str) -> bool:
-    """Whether (provider, model) honors `reasoning_effort` / emits a thinking trace:
-    xAI Grok, or a local reasoning model (gpt-oss/GLM). A stored effort is dropped
-    for anything else so a non-reasoning model never receives the param."""
-    return provider == "xai" or (
-        provider == "local" and model in local_catalog.REASONING_SERVED_MODELS
-    )
+    """Whether (provider, model) honors `reasoning_effort` / emits a thinking trace: a local
+    reasoning model (gpt-oss/GLM/Qwen). A stored effort is dropped for anything else so a
+    non-reasoning model never receives the param."""
+    return provider == "local" and model in local_catalog.REASONING_SERVED_MODELS
 
 
 # Task names this repo once routed and has since deleted. A stale pin naming one is
@@ -400,25 +382,90 @@ def _reasoning_capable(provider: str, model: str) -> bool:
 # one needs the same set, for the same reason.
 RETIRED_TASKS: frozenset[str] = frozenset({"note.extract", "integrate.note"})
 
-# The most a slot-filling chat step may write: thinking, answer and tool-call arguments
-# together. Without it a step ran to the slot's room (~256k tokens), and a runaway tool
-# argument decoded 30k tokens over ~15 minutes before the owner stopped it (2026-12-15).
-# Twice the base budget, because the base cut a 4-page SVG comic off mid-thought; at ~35
-# tokens a second on the box that is about a quarter of an hour at the very worst.
-FILL_SLOT_MAX_TOKENS = 32_768
+
+def _strongest_standard(settings: Settings, *, vision: bool) -> str | None:
+    """The most capable provisioned standard-engine model (tool-calling first, then the
+    largest), limited to models that see when `vision`; None when there is none."""
+    candidates = [
+        m
+        for m in local_catalog.selected(settings.local_models)
+        if engines.parse(m.engine) == engines.STANDARD and (m.supports_vision or not vision)
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda m: (m.supports_tools, m.size_gb)).served_model
 
 
-def resolve_tasks(overrides: Mapping[str, str]) -> dict[str, tuple[str, str]]:
+def box_default_model(settings: Settings) -> str:
+    """The served name an unrouted task runs as: the most capable standard-engine model the
+    operator provisioned, else `local_llm_model` (the gateway's one generic model when none
+    is). There is no off-box fallback, so the default must be a name the box's gateway answers
+    to — a fresh box with nothing picked still chats, and on the strongest model it holds
+    rather than a side-project tiny one. Flash-Next and Gufo remap it to their sole model at
+    call time (`local_catalog.remap_for_engine`)."""
+    return _strongest_standard(settings, vision=False) or settings.local_llm_model
+
+
+def box_vision_model(settings: Settings) -> str | None:
+    """Where a picture-sending task goes when the chat model it would follow cannot see: the
+    most capable provisioned standard-engine model that does, or None when the box holds
+    none (the task then keeps the chat model — there is nothing better to send it to)."""
+    return _strongest_standard(settings, vision=True)
+
+
+def follow_spec(task: str, agent_spec: str, settings: Settings) -> str:
+    """The spec a task with no route of its own runs on: `agent.turn`'s, unless the task sends
+    images and that model cannot see them — then the box's default vision model, so a picture
+    never reaches a model with no projector (a gateway error a job would retry forever). The
+    settings screen's twin of `LlmRouter._followed_route`."""
+    provider, _, model = agent_spec.partition(":")
+    vision_model = box_vision_model(settings)
+    if (
+        vision_model is not None
+        and is_vision_task(task)
+        and provider == local_catalog.LOCAL_PROVIDER
+        and not local_catalog.supports_vision(model)
+    ):
+        return f"{local_catalog.LOCAL_PROVIDER}:{vision_model}"
+    return agent_spec
+
+
+def box_default_spec(settings: Settings) -> str:
+    """`box_default_model` as the "provider:model" spec the settings screens fall back to."""
+    return f"{local_catalog.LOCAL_PROVIDER}:{box_default_model(settings)}"
+
+
+def live_overrides(overrides: Mapping[str, str]) -> dict[str, str]:
+    """`overrides` without the entries naming a removed cloud provider
+    (`local_catalog.RETIRED_PROVIDERS`), each logged. The router's `pinned` set is built
+    from this too, so a dropped cloud pin leaves its task following `agent.turn` rather
+    than pinned to the default."""
+    kept: dict[str, str] = {}
+    for key, spec in overrides.items():
+        if local_catalog.retired_spec(spec):
+            log.warning("llm.override_retired_provider", key=key, spec=spec)
+            continue
+        kept[key] = spec
+    return kept
+
+
+def resolve_tasks(
+    overrides: Mapping[str, str], default_model: str = DEFAULT_LOCAL_MODEL
+) -> dict[str, tuple[str, str]]:
     """Merge overrides over TASK_DEFAULTS and split each "provider:model".
 
     Strict on unknown tasks, unknown providers, and malformed specs — a typo
     in routing config should fail at startup, not silently fall back. A name in
-    RETIRED_TASKS is the one exception, and the asymmetry is deliberate: a typo is a
-    config bug with no deployed history, while a retired name is config that WAS valid
-    and would otherwise turn an update into an unbootable box.
+    RETIRED_TASKS and a spec of a removed provider are the exceptions, and the
+    asymmetry is deliberate: a typo is a config bug with no deployed history, while a
+    retired name is config that WAS valid and would otherwise turn an update into an
+    unbootable box.
+
+    `default_model` is the served name the defaults run as (`Settings.local_llm_model`).
     """
-    merged = dict(TASK_DEFAULTS)
-    for task, spec in overrides.items():
+    default = f"{local_catalog.LOCAL_PROVIDER}:{default_model}"
+    merged = {task: default for task in TASK_DEFAULTS}
+    for task, spec in live_overrides(overrides).items():
         if task in RETIRED_TASKS:
             log.warning("llm.task_override_retired", task=task, spec=spec)
             continue
@@ -428,11 +475,14 @@ def resolve_tasks(overrides: Mapping[str, str]) -> dict[str, tuple[str, str]]:
     return {task: _split_spec(task, spec) for task, spec in merged.items()}
 
 
-def resolve_tiers(overrides: Mapping[str, str]) -> dict[str, tuple[str, str]]:
+def resolve_tiers(
+    overrides: Mapping[str, str], default_model: str = DEFAULT_LOCAL_MODEL
+) -> dict[str, tuple[str, str]]:
     """Merge overrides over TIER_DEFAULTS and split each "provider:model".
-    Strict on unknown tiers, same as task resolution."""
-    merged = dict(TIER_DEFAULTS)
-    for tier, spec in overrides.items():
+    Strict on unknown tiers, same as task resolution, and as tolerant of a retired provider."""
+    default = f"{local_catalog.LOCAL_PROVIDER}:{default_model}"
+    merged = {tier: default for tier in TIER_DEFAULTS}
+    for tier, spec in live_overrides(overrides).items():
         if tier not in TIER_DEFAULTS:
             raise LlmError(f"unknown LLM tier in overrides: {tier!r}")
         merged[tier] = spec
@@ -444,7 +494,7 @@ class LocalAdmitter(Protocol):
     before it loads. `jbrain.llm.residency.ResidencyCoordinator` satisfies it; the
     router depends on this narrow shape (not the concrete class) so there's no import
     cycle and test fakes stay trivial. The router holds one unconditionally — an inert
-    coordinator on a cloud-only box — so a local load can never bypass admission and
+    coordinator on a box with local hosting off — so a local load can never bypass admission and
     co-load past the unified-memory budget."""
 
     async def ensure_room(self, served_model: str) -> str | None: ...
@@ -591,6 +641,9 @@ class LlmRouter:
         recorder: UsageRecorder | None = None,
         tiers: Mapping[str, tuple[str, str]] | None = None,
         pinned: frozenset[str] = frozenset(),
+        pinned_tiers: frozenset[str] = frozenset(),
+        default_model: str = DEFAULT_LOCAL_MODEL,
+        vision_model: str | None = None,
         overrides_loader: Callable[[], Awaitable[Mapping[str, Mapping[str, str]]]] | None = None,
         local_windows_loader: Callable[[], Awaitable[Mapping[str, int]]] | None = None,
         residency: LocalAdmitter | None = None,
@@ -619,7 +672,7 @@ class LlmRouter:
         # The EFFECTIVE on-box engine, read per resolution (TTL-cached by the caller's
         # ActiveEngine). While Flash-Next serves, every `local:*` route is remapped onto it;
         # while Standard serves, a Flash-Next pick falls back to the task's own route
-        # (FLASH_NEXT_ENGINE_PLAN §4c). None -> no remap (tests, cloud-only).
+        # (FLASH_NEXT_ENGINE_PLAN §4c). None -> no remap (tests).
         self._engine_loader = engine_loader
         # The cross-process local-admission gate (jbrain.llm.drain): a local call waits while
         # an engine switch drains, then RE-RESOLVES, because the engine may have changed under
@@ -643,6 +696,15 @@ class LlmRouter:
         # only tasks) can resolve a prompt's declared strength.
         self._tiers = dict(tiers) if tiers is not None else resolve_tiers({})
         self._pinned = pinned
+        # The tiers an operator routed in config (JBRAIN_LLM_TIERS). A prompt's tier with no
+        # such route is no route of its own, so its task follows `agent.turn`.
+        self._pinned_tiers = pinned_tiers
+        # The static route `resolve_tasks` gives a task nobody routed. A task still on it has no
+        # route of its own and follows `agent.turn` (`_follows_primary`).
+        self._default_route = (local_catalog.LOCAL_PROVIDER, default_model)
+        # Where a picture-sending task goes instead of a chat model that cannot see
+        # (`_followed_route`); None keeps such a task on its own static route.
+        self._vision_model = vision_model
         # Loads the live DB-backed per-task overrides (spec + reasoning_effort).
         # None in tests/fakes → behaves exactly as the static config did.
         self._overrides_loader = overrides_loader
@@ -935,16 +997,18 @@ class LlmRouter:
 
     def _resolve(self, task: str, strength: str | None) -> tuple[str, str]:
         """Precedence: an explicit per-task pin (JBRAIN_LLM_TASKS) wins; else the
-        prompt's capability tier (`strength`); else the task default. So a prompt
-        selects model strength by declaring a tier, while an operator can still
-        override a single task to a specific model."""
+        prompt's capability tier (`strength`) when an operator routed that tier
+        (JBRAIN_LLM_TIERS); else the task default. So a prompt selects model strength by
+        declaring a tier, while an operator can still override a single task to a specific
+        model. An unrouted tier is the same box default as every task, so it does not
+        displace the task's own route."""
         if task in self._pinned:
             return self._tasks[task]
         if strength is not None:
-            try:
+            if strength not in self._tiers:
+                raise LlmError(f"unknown LLM strength tier: {strength!r}")
+            if strength in self._pinned_tiers:
                 return self._tiers[strength]
-            except KeyError:
-                raise LlmError(f"unknown LLM strength tier: {strength!r}") from None
         try:
             return self._tasks[task]
         except KeyError:
@@ -953,9 +1017,11 @@ class LlmRouter:
     async def primary_local_served_model(self) -> str | None:
         """The served-model name `agent.turn` resolves to WHEN it routes local — folding in
         the live DB override, the env pin/default, and the local-hosting gate — else None
-        (a cloud route or local hosting off). The WarmKeeper reads this to decide which model
+        (local hosting off). The WarmKeeper reads this to decide which model
         to keep resident+primed, so it tracks a re-route the same way a real turn does. Never
         raises: a bad override degrades to the static route, exactly as a real call would."""
+        if not self._local_enabled:
+            return None
         overrides: Mapping[str, Mapping[str, str]] = {}
         if self._overrides_loader is not None:
             try:
@@ -965,6 +1031,10 @@ class LlmRouter:
         provider, model = self._followed_primary_model(overrides)
         provider, model = await self._on_engine(_PRIMARY_MODEL_TASK, None, provider, model)
         return model if provider == local_catalog.LOCAL_PROVIDER else None
+
+    async def active_engine(self) -> engines.Engine | None:
+        """The effective on-box engine, or None when this router was built without a loader."""
+        return await self._active_engine()
 
     async def _active_engine(self) -> engines.Engine | None:
         if self._engine_loader is None:
@@ -999,6 +1069,21 @@ class LlmRouter:
         # the "switch engines" sentence rather than this guessing a model.
         return provider, fallback_mapped or model
 
+    def _follows_primary(self, task: str, strength: str | None) -> bool:
+        """Whether `task` has no static route of its own — still on the box default, with no
+        env pin and no configured tier for the prompt's `strength` — and so runs where
+        `agent.turn` runs. Every model is on the box, and the one the operator picked for the
+        chat is the one the WarmKeeper holds warm: a task that names none must not load a
+        second model beside it. Unlike the `_FOLLOW_PRIMARY_MODEL` titles, a stored pick of the
+        task's own still wins over this."""
+        return (
+            task != _PRIMARY_MODEL_TASK
+            and task not in self._pinned
+            and self._tasks.get(task) == self._default_route
+            and (strength is None or strength not in self._pinned_tiers)
+            and _PRIMARY_MODEL_TASK in self._tasks
+        )
+
     def _followed_primary_model(
         self, overrides: Mapping[str, Mapping[str, str]]
     ) -> tuple[str, str]:
@@ -1021,6 +1106,30 @@ class LlmRouter:
                     provider, model = sp, sm
         return provider, model
 
+    def _followed_route(
+        self,
+        task: str,
+        strength: str | None,
+        static: tuple[str, str],
+        overrides: Mapping[str, Mapping[str, str]],
+    ) -> tuple[str, str]:
+        """The route a following task takes: `agent.turn`'s, unless the task sends images
+        (a vision task, or a `vision`-strength prompt) and that model cannot see them, whose
+        missing projector would fail every image call. Then the box's vision model
+        (`box_vision_model`), else the task's own `static` route (`follow_spec` is the
+        screen's twin)."""
+        provider, model = self._followed_primary_model(overrides)
+        sends_images = is_vision_task(task) or strength == "vision"
+        if (
+            sends_images
+            and provider == local_catalog.LOCAL_PROVIDER
+            and not local_catalog.supports_vision(model)
+        ):
+            if self._vision_model is not None:
+                return local_catalog.LOCAL_PROVIDER, self._vision_model
+            return static
+        return provider, model
+
     async def _resolve_live(
         self, task: str, strength: str | None, spec_override: str | None = None
     ) -> tuple[str, str, str | None]:
@@ -1029,8 +1138,8 @@ class LlmRouter:
         above an env pin, the strength tier, and the task default — because the
         settings screen is the operator's live control surface and must win over any
         deploy-time config. A stored `reasoning_effort` applies only when the
-        resolved provider+model is reasoning-capable (xai Grok, or a local reasoning
-        model like gpt-oss/GLM); for anything else it is dropped. Malformed stored
+        resolved model is reasoning-capable (a local reasoning model like
+        gpt-oss/GLM); for anything else it is dropped. Malformed stored
         entries are ignored: a bad saved setting must never break a call.
 
         `spec_override` is a per-CALL selector (the omnibox's per-conversation agent
@@ -1050,43 +1159,44 @@ class LlmRouter:
         # The task's bucket default (high/low deviations only) unless a stored
         # override replaces it below — so a fresh box runs at the right effort.
         reasoning_effort: str | None = TASK_REASONING_DEFAULTS.get(task)
+        overrides: Mapping[str, Mapping[str, str]] = {}
         if self._overrides_loader is not None:
             overrides = await self._overrides_loader()
-            # A title follows the primary chat model (agent.turn) rather than its own default, so
-            # re-routing agent.turn moves the titles with it and no title needs separate config. A
-            # prompt tier (strength) or an env pin on the title opts out; an explicit per-task pin
-            # below still wins over the follow. Skipped when agent.turn isn't a configured task
-            # (a minimal/test router), so the title just keeps its own route.
-            followed = (
-                task in _FOLLOW_PRIMARY_MODEL
-                and strength is None
-                and task not in self._pinned
-                and _PRIMARY_MODEL_TASK in self._tasks
-            )
-            if followed:
-                provider, model = self._followed_primary_model(overrides)
-            entry = overrides.get(task) or {}
-            spec = entry.get("spec")
-            # A follow task (a title) ALWAYS tracks agent.turn — a stored own-task spec (a stale
-            # pin from before the title tasks left the picker, or one set via a direct PUT) must
-            # NOT redirect it to a separate model, which would reintroduce the very "title swaps
-            # in a different model" problem this follow exists to prevent. So the own-task spec
-            # (and stored effort) are ignored while following; the per-call spec_override (the
-            # chat's own model) still wins below.
-            if spec is not None and not followed:
-                try:
-                    sp, sm = _split_spec(task, spec)
-                except LlmError:
-                    log.warning("llm.override_bad_spec", task=task, spec=spec)
+        # A title follows the primary chat model (agent.turn) rather than its own default, so
+        # re-routing agent.turn moves the titles with it and no title needs separate config. A
+        # prompt tier (strength) or an env pin on the title opts out; an explicit per-task pin
+        # below still wins over the follow. Skipped when agent.turn isn't a configured task
+        # (a minimal/test router), so the title just keeps its own route.
+        followed = (
+            task in _FOLLOW_PRIMARY_MODEL
+            and strength is None
+            and task not in self._pinned
+            and _PRIMARY_MODEL_TASK in self._tasks
+        )
+        if followed or self._follows_primary(task, strength):
+            provider, model = self._followed_route(task, strength, (provider, model), overrides)
+        entry = overrides.get(task) or {}
+        spec = entry.get("spec")
+        # A follow task (a title) ALWAYS tracks agent.turn — a stored own-task spec (a stale
+        # pin from before the title tasks left the picker, or one set via a direct PUT) must
+        # NOT redirect it to a separate model, which would reintroduce the very "title swaps
+        # in a different model" problem this follow exists to prevent. So the own-task spec
+        # (and stored effort) are ignored while following; the per-call spec_override (the
+        # chat's own model) still wins below.
+        if spec is not None and not followed:
+            try:
+                sp, sm = _split_spec(task, spec)
+            except LlmError:
+                log.warning("llm.override_bad_spec", task=task, spec=spec)
+            else:
+                # Ignore a local override the operator can no longer serve.
+                if sp == "local" and not self._local_enabled:
+                    log.warning("llm.local_override_ignored", task=task, spec=spec)
                 else:
-                    # Ignore a local override the operator can no longer serve.
-                    if sp == "local" and not self._local_enabled:
-                        log.warning("llm.local_override_ignored", task=task, spec=spec)
-                    else:
-                        provider, model = sp, sm
-            stored_effort = entry.get("reasoning_effort")
-            if stored_effort and not followed:
-                reasoning_effort = stored_effort
+                    provider, model = sp, sm
+        stored_effort = entry.get("reasoning_effort")
+        if stored_effort and not followed:
+            reasoning_effort = stored_effort
         if spec_override is not None:
             try:
                 sp, sm = _split_spec(task, spec_override)
@@ -1162,41 +1272,34 @@ class LlmRouter:
     ) -> int:
         """The total context window (tokens) the `task` will actually run against
         after live overrides — the denominator for the PWA's context-usage meter. A
-        local model's window comes from the catalog (the gateway's `-c`); a cloud
-        model's from CONTEXT_WINDOWS, falling back to a conservative default for an
-        unlisted model so the meter degrades gracefully rather than misreports.
+        local model's window comes from the catalog (the gateway's `-c`), or the owner's
+        stored per-model override of it.
         `spec_override` (the per-conversation model pick) makes the window reflect
         the model the turn will actually run on, not the resolved default."""
-        provider, model, _ = await self._resolve_live(task, strength, spec_override)
-        if provider == "local":
-            pool = local_catalog.pool_of(model)
-            if pool is not None:
-                # A pooled model's window is the call's slot cap, whatever a stored `-c`
-                # override says — one saved before the pool existed would overstate it.
-                return pool.cap(slot_roles.role_for(task, slot_role))
-            if self._local_windows_loader is not None:
-                windows = await self._local_windows_loader()
-                cat_id = local_catalog.id_for_served(model)
-                if cat_id is not None and cat_id in windows:
-                    return windows[cat_id]
-            return local_catalog.context_window(model)
-        return CONTEXT_WINDOWS.get(model, DEFAULT_CONTEXT_WINDOW)
+        _provider, model, _ = await self._resolve_live(task, strength, spec_override)
+        pool = local_catalog.pool_of(model)
+        if pool is not None:
+            # A pooled model's window is the call's slot cap, whatever a stored `-c`
+            # override says — one saved before the pool existed would overstate it.
+            return pool.cap(slot_roles.role_for(task, slot_role))
+        if self._local_windows_loader is not None:
+            windows = await self._local_windows_loader()
+            cat_id = local_catalog.id_for_served(model)
+            if cat_id is not None and cat_id in windows:
+                return windows[cat_id]
+        return local_catalog.context_window(model)
 
     async def supports_vision(
         self, task: str, strength: str | None = None, spec_override: str | None = None
     ) -> bool:
-        """Whether the model `task` actually resolves to (after live overrides) can
-        accept image content in a turn. A local model declares it in the catalog —
-        a text-only gateway model like gpt-oss has no vision projector; the cloud
-        providers we wire (Grok, Claude 4.x) are all multimodal, so any non-local
-        route is vision-capable. The agent path consults this to DROP image bytes a
-        non-vision model can't read (the model still sees the attachment's id as
-        text, so it can edit it or analyze it by reference). `spec_override` (the
-        per-conversation pick) makes the check reflect the turn's actual model."""
-        provider, model, _ = await self._resolve_live(task, strength, spec_override)
-        if provider == "local":
-            return local_catalog.supports_vision(model)
-        return True
+        """Whether the model `task` actually resolves to (after live overrides) can accept image
+        content in a turn. A model declares it in the catalog — a text-only gateway model like
+        gpt-oss has no vision projector. The agent path consults this to DROP image bytes a
+        non-vision model can't read (the model still sees the attachment's id as text, so it can
+        edit it or analyze it by reference). `spec_override` (the per-conversation pick) makes the
+        check reflect the turn's actual model."""
+        _provider, model, _ = await self._resolve_live(task, strength, spec_override)
+        return local_catalog.supports_vision(model)
 
     async def supports_video(
         self, task: str, strength: str | None = None, spec_override: str | None = None
@@ -1206,6 +1309,14 @@ class LlmRouter:
         the Standard engine is local too and has no video path (NATIVE_VIDEO_PLAN V1)."""
         provider, model, _ = await self._resolve_live(task, strength, spec_override)
         return provider == local_catalog.LOCAL_PROVIDER and local_catalog.supports_video(model)
+
+    async def watches_video(
+        self, task: str, strength: str | None = None, spec_override: str | None = None
+    ) -> bool:
+        """Whether the model `task` resolves to is offered `watch_video`: one that takes a
+        clip, or a picture-only one whose catalog entry watches a span as pictures."""
+        provider, model, _ = await self._resolve_live(task, strength, spec_override)
+        return provider == local_catalog.LOCAL_PROVIDER and local_catalog.watches_video(model)
 
     async def effective_reasoning_effort(
         self,
@@ -1382,9 +1493,8 @@ class LlmRouter:
         on a mismatch, or when no slot was placed).
 
         `fill_slot` lets a placed interactive call (or any call the owner is watching,
-        `owner_watching`) generate up to the room its role's cap leaves
-        beyond the prompt, at most `FILL_SLOT_MAX_TOKENS` and never below `max_tokens`; the pool
-        guard books only a rolling
+        `owner_watching`) generate up to the room its role's cap leaves beyond the prompt, never
+        below `max_tokens`; the pool guard books only a rolling
         `BOOKED_OUTPUT_TOKENS` of it, so the larger stop point does not crowd the pool. `watch`
         is filled with the prompt estimate and the guard's out-of-room check for that call."""
         pool = local_catalog.pool_of(model) if provider == local_catalog.LOCAL_PROVIDER else None
@@ -1399,17 +1509,21 @@ class LlmRouter:
         # The owner's chat alone may run to its slot's room: a background step has no one watching
         # to press Stop, and a fixed cap only cut a long think off with no answer. A plan step
         # the owner has open is watched too (`owner_watching`), though it runs in the scheduled
-        # slot: the base cap cut one off inside a 16k-token tool call (2026-12-17). Only through
-        # the guard, which tends a placed call's room as it grows: an unpinned call (Gufo's
-        # are all unpinned) has no tender, so it keeps the base stop point.
+        # slot: the base cap cut one off inside a 16k-token tool call (2026-12-17). On
+        # llama-server only through the guard, which tends a placed call's room as it grows: a
+        # busy request that outruns the pool fails every request in it. Gufo backs a session's
+        # K/V page by page and reclaims idle sessions itself, so it needs no tender; it had kept
+        # the base stop point, which cut a Research turn off mid-think (2026-12-19). No ceiling
+        # under the slot's room: a 32k one meant only for runaways cut real work off, and the loop
+        # watch (`llm/repetition.py`) and Stop are what end a runaway (owner, 2026-12-19).
+        pinned = local_catalog.pins_slots(model)
         if (
             fill_slot
             and (role is SlotRole.INTERACTIVE or owner_watching)
-            and self._pool_guard is not None
-            and local_catalog.pins_slots(model)
+            and (self._pool_guard is not None or not pinned)
         ):
-            max_tokens = max(max_tokens, min(pool.cap(role) - prompt_tokens, FILL_SLOT_MAX_TOKENS))
-        if self._pool_guard is None or not local_catalog.pins_slots(model):
+            max_tokens = max(max_tokens, pool.cap(role) - prompt_tokens)
+        if self._pool_guard is None or not pinned:
             # No guard (a process without one), or an engine whose sessions float (Gufo): the
             # role's cap still holds, but there is no slot to tend, erase or pin.
             admission = slot_roles.admit(
@@ -1624,19 +1738,29 @@ class LlmRouter:
                     sampling=resolved_sampling,
                     **slot_kw,
                 )
-            # A video's frames are image tokens with no characters behind them.
-            self._calibrate(provider, model, chars, len(images) + len(videos), result.usage)
+            # A video's frames are image tokens with no characters behind them. A call cut on a
+            # loop carries guessed usage, which must not calibrate.
+            if result.stop_reason != "repetition":
+                self._calibrate(provider, model, chars, len(images) + len(videos), result.usage)
             # Recorded per provider call (the re-ask spends tokens too): the
             # ledger tracks what was billed, not what was usable.
             await self._record(task, provider, model, result.usage)
             _report(call, result.usage)
-            if json_schema is not None and result.parsed is None:
-                log.warning("llm.json_reask", task=task, provider=provider, model=model)
+            # A one-shot cut on a loop is asked once more like a bad JSON answer, and refused
+            # if it loops again: its text is the loop, and no caller should store that.
+            looped = result.stop_reason == "repetition"
+            if looped or (json_schema is not None and result.parsed is None):
+                log.warning(
+                    "llm.json_reask" if not looped else "llm.loop_reask",
+                    task=task,
+                    provider=provider,
+                    model=model,
+                )
                 with live_parts.listening(live.part):
                     result = await client.complete(
                         model=model,
                         system=system,
-                        user_text=user_text + JSON_NUDGE,
+                        user_text=user_text + (JSON_NUDGE if json_schema is not None else ""),
                         images=images,
                         json_schema=json_schema,
                         max_tokens=max_tokens,
@@ -1646,7 +1770,11 @@ class LlmRouter:
                     )
                 await self._record(task, provider, model, result.usage)
                 _report(call, result.usage)
-                if result.parsed is None:
+                if result.stop_reason == "repetition":
+                    raise LlmBadResponseError(
+                        f"{provider}: task {task!r} looped again after re-ask"
+                    )
+                if json_schema is not None and result.parsed is None:
                     raise LlmBadResponseError(
                         f"{provider}: invalid JSON for task {task!r} after re-ask"
                     )
@@ -1800,6 +1928,22 @@ class LlmRouter:
             _report(live.call, turn.usage)
         turn = dataclasses.replace(turn, model=model, replayed_tokens=replayed_tokens)
         elapsed = time.perf_counter() - start
+        if turn.stop_reason == "repetition":
+            # Cut on a loop by the adapter: its usage is a guess, which must not calibrate or
+            # move the prefix cache (the streamed twin's rule for a dropped stream).
+            self._note_prefix_used(
+                task,
+                provider,
+                model,
+                system,
+                tools,
+                reasoning_effort,
+                slot_role=slot_role,
+                chat_key=chat_key,
+                slot=slot,
+            )
+            await self._record(task, provider, model, turn.usage)
+            return turn
         # A clip's frames are image tokens with no characters behind them.
         self._calibrate(provider, model, chars, n_images + bool(video_tokens), turn.usage)
         self._note_agent_turn(
@@ -1955,8 +2099,9 @@ class LlmRouter:
             video_tokens=video_tokens,
             owner_on=await self._replay_on(provider, model),
         )
-        # A truncated stream is re-issued as one whole answer, which no watch reads for a loop
-        # (`converse` hands its parts only to the narrator), so it keeps the base budget.
+        # A truncated stream is re-issued as one whole answer. It is watched for a loop like
+        # every call, but it has no live reader and no out-of-room check, so it keeps the base
+        # budget.
         base_max_tokens = max_tokens
         pin = _PinWatch()
         dropped = False
@@ -1994,10 +2139,10 @@ class LlmRouter:
             answered = False
             reasoned = 0  # chars of reasoning already streamed, so a recovery can't repeat it
             argued = 0  # of which tool-call arguments, which a dropped turn's usage still counts
-            # Only a stream let run past the base budget is watched: below it the cap stops a
-            # loop soon enough, and the watch costs a string compare per thousand characters.
-            watch = RepetitionWatch() if max_tokens > base_max_tokens else None
-            args_watch = RepetitionWatch(near=False) if watch is not None else None
+            # The loop watch is the adapter's (`repetition.watched`), on every call. What stays
+            # here is what only the router knows: a caller's `stop_args`, and whether the pool
+            # still has room for a stream let run past the base budget.
+            filled = max_tokens > base_max_tokens
             said: list[str] = []
             thought: list[str] = []
             try:
@@ -2017,6 +2162,14 @@ class LlmRouter:
                         part = dataclasses.replace(  # noqa: PLW2901 - the stamped turn IS the part
                             part, model=model, replayed_tokens=replayed_tokens
                         )
+                        if part.stop_reason == "repetition" and pin.prompt_tokens:
+                            # The adapter dropped it on a loop and could only guess the prompt.
+                            part = dataclasses.replace(  # noqa: PLW2901
+                                part,
+                                usage=dataclasses.replace(
+                                    part.usage, input_tokens=pin.prompt_tokens
+                                ),
+                            )
                         final = part
                         _report(call, part.usage)
                     elif isinstance(part, TextChunk):
@@ -2036,16 +2189,7 @@ class LlmRouter:
                         and isinstance(part, ToolCallChunk)
                         and stop_args(part)
                     )
-                    caller_stop = looping
-                    if watch is None and not looping:
-                        continue
-                    if watch is not None and not looping:
-                        looping = (
-                            args_watch.feed(part.text)
-                            if isinstance(part, ToolCallChunk) and args_watch is not None
-                            else watch.feed(part.text)
-                        )
-                    if looping or (watch is not None and pin.out_of_room()):
+                    if looping or (filled and pin.out_of_room()):
                         # Closing the stream drops the request, which frees the slot at once.
                         # A failed close must not turn a planned stop into an error.
                         with contextlib.suppress(Exception):
@@ -2057,7 +2201,7 @@ class LlmRouter:
                             task=task,
                             model=model,
                             stop=stop,
-                            by="caller" if caller_stop else "router",
+                            by="caller" if looping else "router",
                         )
                         text, reasoning = "".join(said), "".join(thought)
                         final = LlmTurn(
@@ -2133,8 +2277,9 @@ class LlmRouter:
                         chat_key=chat_key,
                         slot=slot,
                     )
-        if final is not None and dropped:
-            # A stream the router dropped (a loop, or a pool out of room), like an owner's Stop:
+        if final is not None and (dropped or final.stop_reason == "repetition"):
+            # A stream the router or the adapter dropped (a loop, or a pool out of room), like
+            # an owner's Stop:
             # the slot was grown, so the restored memo is retired, but its usage is an estimate
             # that must not move the prefix cache.
             self._note_prefix_used(
@@ -2252,9 +2397,7 @@ def build_router(
     if sleep is not None:
         extra["sleep"] = sleep
     clients: dict[str, LlmClient] = {
-        "anthropic": AnthropicClient(settings.anthropic_api_key, **extra),
-        "xai": OpenAiCompatClient(XAI_BASE_URL, settings.xai_api_key, provider="xai", **extra),
-        "local": OpenAiCompatClient(
+        local_catalog.LOCAL_PROVIDER: OpenAiCompatClient(
             settings.local_llm_url,
             "",
             provider="local",
@@ -2262,12 +2405,16 @@ def build_router(
             **extra,
         ),
     }
+    default_model = box_default_model(settings)
     return LlmRouter(
         clients,
-        resolve_tasks(settings.llm_tasks),
+        resolve_tasks(settings.llm_tasks, default_model),
         recorder=recorder,
-        tiers=resolve_tiers(settings.llm_tiers),
-        pinned=frozenset(settings.llm_tasks),
+        tiers=resolve_tiers(settings.llm_tiers, default_model),
+        pinned=frozenset(live_overrides(settings.llm_tasks)),
+        pinned_tiers=frozenset(live_overrides(settings.llm_tiers)),
+        default_model=default_model,
+        vision_model=box_vision_model(settings),
         overrides_loader=overrides_loader,
         local_windows_loader=local_windows_loader,
         residency=residency,

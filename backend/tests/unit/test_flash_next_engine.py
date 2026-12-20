@@ -30,7 +30,8 @@ from jbrain.llm import (
 from jbrain.llm.kv_prefix import KvPrefixStore
 from jbrain.llm.residency import ResidencyCoordinator, ResidencyError, ResidencyWiring
 from tests.unit.fakes import FakeLocalGateway
-from tests.unit.test_llm_settings_api import _authed_client, _cloud_settings
+from tests.unit.test_llm_settings_api import _authed_client
+from tests.unit.test_llm_settings_api import _settings as _api_settings
 
 pytestmark = pytest.mark.usefixtures("legacy_models")
 
@@ -207,8 +208,6 @@ def _settings(**kw: Any) -> Any:
         local_llm_enabled=True,
         local_models=["gpt-oss-120b", "qwen3.5-4b", FLASH_ID],
         local_llm_model="x",
-        xai_api_key="",
-        anthropic_api_key="",
         **kw,
     )
 
@@ -564,7 +563,7 @@ async def test_an_unannounced_mapped_model_is_dropped_off_the_event_loop(
 
 
 def _api(engine_now: str | None = None) -> Any:
-    settings = _cloud_settings(local_llm_enabled=True, local_models=["gpt-oss-120b", FLASH_ID])
+    settings = _api_settings(local_llm_enabled=True, local_models=["gpt-oss-120b", FLASH_ID])
     c, store = _authed_client(settings)
     if engine_now is not None:
         store.values["llm_local_engine"] = engine_now
@@ -1217,7 +1216,7 @@ def test_an_empty_roster_renders_an_empty_mapping(tmp_path: Path) -> None:
 
 def _install_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, free_gb: float) -> Any:
     monkeypatch.setattr(local_weights, "free_gb", lambda _d: free_gb)
-    settings = _cloud_settings(
+    settings = _api_settings(
         local_llm_enabled=True, local_models=["gpt-oss-120b"], local_models_dir=str(tmp_path)
     )
     return _authed_client(settings)
@@ -1263,7 +1262,7 @@ def test_free_gb_measures_a_real_directory_and_skips_an_absent_one(tmp_path: Pat
 async def test_props_carry_the_pool_beside_the_per_slot_n_ctx() -> None:
     """llama-server's `n_ctx` under `--kv-unified` is one slot's maximum (262144), not the pool;
     the debug read says so instead of leaving 262144 to be read as the window."""
-    settings = _cloud_settings(local_llm_enabled=True, local_models=["gpt-oss-120b", FLASH_ID])
+    settings = _api_settings(local_llm_enabled=True, local_models=["gpt-oss-120b", FLASH_ID])
     gw = FakeLocalGateway(props_payload={"n_ctx": 262144, "total_slots": 10})
     props = await llm_settings.gateway_props(FLASH_ID, settings, gw)  # type: ignore[arg-type]
     assert props["n_ctx"] == 262144
@@ -1286,11 +1285,21 @@ def test_tool_round_text_is_analysis_only_for_a_harmony_reasoner() -> None:
     assert local_catalog.tool_round_text_is_analysis("not-in-the-catalog")
 
 
+def test_tool_round_text_is_narration_for_every_qwen_entry_on_gufo() -> None:
+    """Gufo takes no `--reasoning-format` but splits Qwen's thinking itself; keying on the
+    llama.cpp flag alone moved Gufo Qwen's narration into the trace mid-turn."""
+    gufo = [m for m in local_catalog.CATALOG if m.engine == engine.GUFO]
+    assert gufo
+    for m in gufo:
+        assert not m.reasoning_format
+        assert not local_catalog.tool_round_text_is_analysis(m.served_model), m.id
+
+
 def _gufo_install_client(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, free_gb: float, installed: list[str]
 ) -> Any:
     monkeypatch.setattr(local_weights, "free_gb", lambda _d: free_gb)
-    settings = _cloud_settings(
+    settings = _api_settings(
         local_llm_enabled=True, local_models=installed, local_models_dir=str(tmp_path)
     )
     return _authed_client(settings)

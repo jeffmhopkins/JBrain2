@@ -90,7 +90,7 @@ def _names() -> tuple[str, str]:
     return f"Dana Crossfire {tag}", f"Globexit {tag}"
 
 
-ANALYZER_EXTRACTOR = "xai:grok-4.3"
+ANALYZER_EXTRACTOR = "local:test-model"
 """What `integrate_note` passes: `f"{provider}:{model}"` (`pipeline.py`). Spelled out
 here because the whole question is whether the sweep can tell it from `note_ingest`."""
 
@@ -107,7 +107,7 @@ async def _writer(
 
     `extractor` is the run: `note_ingest` is the unattended pass, `note_ingest_reply`
     the owner's reply turn (`agent/replytools.py`). Two strings, one producer."""
-    router = LlmRouter({"xai": FakeLlmClient()}, {"note.extract": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": FakeLlmClient()}, {"note.extract": ("local", "test-model")})
     async with scoped_session(maker, SYSTEM_CTX) as s:
         row = (
             await s.execute(
@@ -177,7 +177,7 @@ async def _integrate(
     `commit_intent` + `settle_note` is the highest seam that runs without a live model — what
     `integrate_note` calls once the arbiter has ruled — so this is the analyzer's real
     commit+settle pair, not a hand-rolled `settle_note`."""
-    router = LlmRouter({"xai": FakeLlmClient()}, {"note.extract": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": FakeLlmClient()}, {"note.extract": ("local", "test-model")})
     intent = _intent(
         note_id,
         [EntityResolution(mention_ref="m1", mode="new", new_kind="Organization", new_name=org)],
@@ -359,7 +359,7 @@ async def _analyzer_also_claims(
     This is not a contrived collision. Both producers read the same note off one
     `note.ingested` event, and a salient claim ("she is allergic to shellfish") is
     exactly what both of them write down."""
-    router = LlmRouter({"xai": FakeLlmClient()}, {"note.extract": ("xai", "grok-4.3")})
+    router = LlmRouter({"local": FakeLlmClient()}, {"note.extract": ("local", "test-model")})
     intent = _intent(
         note_id,
         [
@@ -502,7 +502,7 @@ async def test_the_analyzer_still_retracts_its_own_stale_facts_across_a_model_ch
     note_id = await make_note(maker, domain="general", body=_body(person, org))
     await ingest(maker, note_id, tmp_path)
 
-    await _integrate(maker, note_id, org, extractor="xai:grok-4.3")
+    await _integrate(maker, note_id, org, extractor="local:test-model")
     first = await _one_fact(maker, note_id, "industry")
     assert first.status == "active"
     assert first.settle_owners == [ANALYZER]

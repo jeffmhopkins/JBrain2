@@ -14,8 +14,8 @@ behavior it already had, minus the reload.
 
 Beside the GPU it keeps the engine's own prefill and decode speeds that second
 (`llm.prefill_meter`, read off every model's `/slots`), so the graph's speed lines have a
-one-second past from the bottom of the stack. The top bar's tokens/sec is still measured in
-the browser off the chat stream (agent/tokenMeter.ts), so that trace stays session-local.
+one-second past from the bottom of the stack. It also keeps the box-wide OUTPUT speed (every
+writing slot summed), which is the top bar's tokens/sec: the whole box, not one chat's stream.
 """
 
 from __future__ import annotations
@@ -81,8 +81,8 @@ def seconds_to_next_tick(interval: float, *, now: float | None = None) -> float:
     return interval - (at % interval)
 
 
-# (at, gpu, prefill, decode)
-_Row = tuple[float, float | None, float | None, dict[str, float] | None]
+# (at, gpu, prefill, decode, output)
+_Row = tuple[float, float | None, float | None, dict[str, float] | None, float | None]
 
 
 class VitalsRing:
@@ -93,7 +93,8 @@ class VitalsRing:
     prefill speed that second (`llm.prefill_meter`), None while nothing reads a prompt: kept
     beside the load so the vitals graph's prefill line has a past at one-second detail, as
     the load does, instead of one number per call. Its `decode` is each writing model's decode
-    speed that second, the mean over its streams, for the decode line the same way."""
+    speed that second, the mean over its streams, for the decode line the same way. Its
+    `output` is the box-wide decode speed, every writing slot summed, for the top bar."""
 
     def __init__(self, size: int = RING_SAMPLES) -> None:
         self._samples: deque[_Row] = deque(maxlen=size)
@@ -104,8 +105,9 @@ class VitalsRing:
         gpu: float | None,
         prefill: float | None = None,
         decode: dict[str, float] | None = None,
+        output: float | None = None,
     ) -> None:
-        self._samples.append((at, gpu, prefill, decode))
+        self._samples.append((at, gpu, prefill, decode, output))
 
     def latest(
         self, *, max_age: float = LATEST_MAX_AGE_SECONDS, now: float | None = None
@@ -123,7 +125,7 @@ class VitalsRing:
         know how to say that."""
         if not self._samples:
             return None
-        at, gpu, _prefill, _decode = self._samples[-1]
+        at, gpu = self._samples[-1][:2]
         if (now if now is not None else time.time()) - at > max_age:
             return None
         return gpu
@@ -155,7 +157,13 @@ class VitalsRing:
 
 
 def _sample(s: _Row) -> dict[str, object]:
-    return {"at_ms": int(s[0] * 1000), "gpu": s[1], "prefill": s[2], "decode": s[3]}
+    return {
+        "at_ms": int(s[0] * 1000),
+        "gpu": s[1],
+        "prefill": s[2],
+        "decode": s[3],
+        "output": s[4],
+    }
 
 
 def _meter_now(read: Callable[[], object] | None) -> object:
@@ -169,11 +177,16 @@ def _meter_now(read: Callable[[], object] | None) -> object:
         return None
 
 
+def _speed(value: object) -> float | None:
+    return round(value, 1) if isinstance(value, int | float) else None
+
+
 def _speeds(
     prefill: Callable[[], float | None] | None,
     decode: Callable[[], dict[str, float] | None] | None,
-) -> tuple[float | None, dict[str, float] | None]:
-    rate, speeds = _meter_now(prefill), _meter_now(decode)
+    output: Callable[[], float | None] | None = None,
+) -> tuple[float | None, dict[str, float] | None, float | None]:
+    rate, speeds, total = _meter_now(prefill), _meter_now(decode), _meter_now(output)
     # Shaped here, outside the meter's guard, so only numbers pass: a bad value raising on
     # the record line would take the sampler down with it.
     kept = (
@@ -181,7 +194,7 @@ def _speeds(
         if isinstance(speeds, dict)
         else {}
     )
-    return round(rate, 1) if isinstance(rate, int | float) else None, kept or None
+    return _speed(rate), kept or None, _speed(total)
 
 
 async def sample_loop(
@@ -191,6 +204,7 @@ async def sample_loop(
     interval: float = SAMPLE_SECONDS,
     prefill: Callable[[], float | None] | None = None,
     decode: Callable[[], dict[str, float] | None] | None = None,
+    output: Callable[[], float | None] | None = None,
 ) -> None:
     """Fill the ring once a second for the life of the process.
 
@@ -209,7 +223,7 @@ async def sample_loop(
     `prefill` is the box-wide prefill meter's reading, taken on the event loop (it never
     waits: it hands back the meter's latest). Asking it every second also keeps the meter
     sampling whether or not a screen is open, which is what gives the prefill a history.
-    `decode` is the same meter's decode speed, asked after it."""
+    `decode` is the same meter's decode speed, asked after it, and `output` its box-wide sum."""
     while True:
         at = tick_for(time.time(), interval)
         try:
@@ -221,12 +235,12 @@ async def sample_loop(
             # down with it — the whole process is one loop. A thread plus a timeout makes
             # the worst case a single dropped sample.
             gpu = await asyncio.wait_for(asyncio.to_thread(read), READ_TIMEOUT_SECONDS)
-            ring.record(at, gpu, *_speeds(prefill, decode))
+            ring.record(at, gpu, *_speeds(prefill, decode, output))
         except TimeoutError:
-            ring.record(at, None, *_speeds(prefill, decode))
+            ring.record(at, None, *_speeds(prefill, decode, output))
             log.warning("vitals.sample_timeout", timeout_s=READ_TIMEOUT_SECONDS)
         except Exception:  # noqa: BLE001
-            ring.record(at, None, *_speeds(prefill, decode))
+            ring.record(at, None, *_speeds(prefill, decode, output))
             log.warning("vitals.sample_failed", exc_info=True)
         # From the tick just serviced, never from "now": a read that overran its second
         # then yields at once and the loop rejoins the clock at the next whole second,

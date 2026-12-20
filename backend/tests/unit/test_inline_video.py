@@ -2,8 +2,6 @@
 across turns, the shared token budget, the adapter's `input_video` parts on a conversation, and
 the attachment notes. Pure unit tests — faked repo, blobs, clipper and whisper (no ffmpeg)."""
 
-import pytest
-
 from jbrain import media
 from jbrain.agent.attachment_content import build_attachment_content
 from jbrain.agent.attachments import AttachmentInfo
@@ -15,9 +13,7 @@ from jbrain.agent.inline_video import (
 )
 from jbrain.db.session import SessionContext
 from jbrain.llm import LlmVideo, UserMessage, slot_roles
-from jbrain.llm.anthropic import _anthropic_message
-from jbrain.llm.errors import LlmVideoUnsupportedError
-from jbrain.llm.openai_compat import OpenAiCompatClient, _openai_messages
+from jbrain.llm.openai_compat import _openai_messages
 from jbrain.transcribe import Transcript, Word
 
 CTX = SessionContext(principal_kind="owner")
@@ -164,17 +160,6 @@ def test_a_conversation_message_carries_its_clip_as_input_video() -> None:
         {"type": "input_video", "input_video": {"data": "QUJD"}},
         {"type": "text", "text": "see"},
     ]
-
-
-def test_cloud_adapters_refuse_a_clip() -> None:
-    message = UserMessage(text="see", videos=[LlmVideo("video/x-matroska", "QUJD")])
-    with pytest.raises(LlmVideoUnsupportedError):
-        _anthropic_message(message)
-    xai = OpenAiCompatClient("https://api.x.ai/v1", "k", provider="xai")
-    with pytest.raises(LlmVideoUnsupportedError):
-        xai._converse_payload(
-            model="grok-4.3", system="s", messages=[message], tools=(), max_tokens=10
-        )
 
 
 def test_the_slot_charge_counts_every_clip_in_the_conversation() -> None:

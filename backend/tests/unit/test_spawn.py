@@ -83,12 +83,16 @@ class _FakeRunLog:
 
 
 class _FakeRouter:
-    """A non-local route by default, so the fan stays parallel; a test that wants the
-    serial-on-local path sets `provider`."""
+    """A Standard-engine local route by default, so the fan runs serially; a test that wants
+    it parallel sets a batching `engine` (Gufo)."""
 
-    def __init__(self, provider: str = "xai") -> None:
+    def __init__(self, provider: str = "local", engine: str | None = "standard") -> None:
         self.provider = provider
+        self.engine = engine
         self.window_roles: list[object] = []
+
+    async def active_engine(self):  # noqa: ANN201
+        return self.engine
 
     async def effective_reasoning_effort(self, task):  # noqa: ANN001
         return "high"
@@ -442,13 +446,13 @@ async def test_child_effort_is_threaded_to_the_loop(service: SpawnService) -> No
 
 
 async def test_local_route_serializes_the_fan() -> None:
-    """A single-GPU local route forces concurrency to 1 (serial) — a parallel fan
-    would split the one device and push each child past its wall-clock. A non-local
-    route keeps the model-requested concurrency (clamped)."""
+    """A local engine that does not batch forces concurrency to 1 (serial): a parallel fan
+    would split the one device and push each child past its wall-clock. Gufo keeps the
+    model-requested concurrency (clamped)."""
 
-    def _svc(provider: str) -> SpawnService:
+    def _svc(provider: str, engine: str | None = "standard") -> SpawnService:
         return SpawnService(
-            router=_FakeRouter(provider),  # type: ignore[arg-type]
+            router=_FakeRouter(provider, engine),  # type: ignore[arg-type]
             registry=object(),  # type: ignore[arg-type]
             sessions=_FakeSessions(),  # type: ignore[arg-type]
             runlog=_FakeRunLog(),  # type: ignore[arg-type]
@@ -456,9 +460,12 @@ async def test_local_route_serializes_the_fan() -> None:
 
     assert await _svc("local")._effective_max_parallel(4) == 1
     assert await _svc("local")._effective_max_parallel(None) == 1
-    # A cloud route keeps the requested concurrency, still clamped to MAX_PARALLEL.
-    assert await _svc("xai")._effective_max_parallel(2) == 2
-    assert await _svc("xai")._effective_max_parallel(99) == MAX_PARALLEL
+    assert await _svc("local", "flash-next")._effective_max_parallel(None) == 1
+    assert await _svc("local", None)._effective_max_parallel(None) == 1
+    # Gufo decodes several streams together, so its fan runs three at once beside jerv.
+    assert await _svc("local", "gufo")._effective_max_parallel(None) == MAX_PARALLEL == 3
+    assert await _svc("local", "gufo")._effective_max_parallel(2) == 2
+    assert await _svc("local", "gufo")._effective_max_parallel(99) == MAX_PARALLEL
 
 
 async def test_child_brief_and_answer_persisted_to_its_own_transcript(

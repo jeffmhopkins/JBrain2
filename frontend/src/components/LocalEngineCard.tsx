@@ -38,19 +38,21 @@ import {
   gufoModel,
   loadGb,
 } from "./EngineSheet";
-import { flashModelName, poolLabel, shortModelLabel } from "./FlashModelSheet";
+import { flashModelName, poolLabel } from "./FlashModelSheet";
 const DASH = "—";
 
 /** The name of a Pooled-engine model id, or the id itself. */
 function modelName(s: EngineState, id: string | null | undefined): string {
-  return flashModelName(s.flash_models, id) ?? DASH;
+  const models = s.flash_models?.some((m) => m.id === id) ? s.flash_models : s.gufo_models;
+  return flashModelName(models, id) ?? DASH;
 }
 
-/** The switch changed the model on an already-running Pooled engine. From Standard the engine
- *  itself changes, and the engines are what the owner should read. */
+/** The switch changed the model on an already-running Pooled or Gufo engine. From another engine
+ *  the engine itself changes, and the engines are what the owner should read. */
 function changesModel(sw: EngineSwitchStatus): boolean {
   return (
-    sw.previous === "flash-next" &&
+    sw.previous === sw.target &&
+    sw.target !== "standard" &&
     typeof sw.flash_model === "string" &&
     sw.flash_model !== sw.flash_model_previous
   );
@@ -273,7 +275,7 @@ export function LocalEngineSection() {
 
   // The same for a Sheet confirm: a switch starting anywhere, or the served model changing by
   // another route, leaves it describing a change that no longer applies.
-  const servingModel = s?.flash_model ?? null;
+  const servingModel = `${s?.flash_model ?? ""}|${s?.gufo_model ?? ""}`;
   useEffect(() => {
     if (inFlight) setChoiceArm(null);
   }, [inFlight]);
@@ -396,8 +398,10 @@ export function LocalEngineSection() {
       return `${modelName(s, c.id)}'s pool is set to ${poolLabel(c.pool)}; it applies when the Pooled engine next starts.`;
     }
     if (c.engine === "gufo") {
-      const g = gufoModel(s);
-      if (g === null) return "";
+      const g = s.gufo_models?.find((x) => x.id === c.id);
+      if (g === undefined) return "";
+      // "Gufo" while it has one model; its name once there is a choice.
+      const name = (s.gufo_models?.length ?? 0) > 1 ? modelName(s, c.id) : "Gufo";
       const parts: string[] = [];
       if (c.kv !== (g.kv_type ?? null)) {
         const err = await saveKv(c.id, c.kv);
@@ -412,14 +416,14 @@ export function LocalEngineSection() {
         if (err !== null) {
           // The K/V did land: say so, or the owner retries a change that already took.
           setPostError(
-            parts.length > 0 ? `Gufo's ${parts[0]}; the pool change failed: ${err}` : err,
+            parts.length > 0 ? `${name}'s ${parts[0]}; the pool change failed: ${err}` : err,
           );
           return null;
         }
         parts.push(`pool is set to ${poolLabel(c.pool)}`);
       }
       return parts.length > 0
-        ? `Gufo's ${parts.join(" and its ")}; it applies when Gufo next starts.`
+        ? `${name}'s ${parts.join(" and its ")}; it applies when Gufo next starts.`
         : "";
     }
     return "";
@@ -483,7 +487,13 @@ export function LocalEngineSection() {
     starting.current = true;
     try {
       if (choice.engine !== s.effective) {
-        const model = choice.engine === "flash-next" ? (choice.id ?? undefined) : undefined;
+        // Gufo's model only when it changes, so a one-model Gufo switch reads as it always did.
+        const model =
+          choice.engine === "flash-next"
+            ? (choice.id ?? undefined)
+            : choice.engine === "gufo" && choice.id !== gufoModel(s)?.id
+              ? choice.id
+              : undefined;
         await post(choice.engine, force, model);
         return;
       }
@@ -510,8 +520,8 @@ export function LocalEngineSection() {
         return;
       }
       if (choice.engine === "gufo") {
-        const g = gufoModel(s);
-        if (g === null) return;
+        const g = s.gufo_models?.find((x) => x.id === choice.id);
+        if (g === undefined) return;
         setPosting(true);
         savingOwn.current = true;
         try {
@@ -538,6 +548,13 @@ export function LocalEngineSection() {
               return;
             }
             if (choiceArmRef.current !== choice) return;
+          }
+          // Another model: its settings are saved, so the switch's load is sized by them.
+          if (choice.id !== gufoModel(s)?.id) {
+            savingOwn.current = false;
+            setPosting(false);
+            await post("gufo", force, choice.id);
+            return;
           }
           setChoiceArm(null);
         } finally {
@@ -1011,7 +1028,7 @@ function servingShape(s: EngineState): { what: string; count: string } | null {
     const g = gufoModel(s);
     if (!g) return null;
     return {
-      what: `${shortModelLabel(g.label)} · ${poolLabel(g.pool_cells)}${g.kv_type ? ` · ${g.kv_type}` : ""}`,
+      what: `${modelName(s, g.id)} · ${poolLabel(g.pool_cells)}${g.kv_type ? ` · ${g.kv_type}` : ""}`,
       count: `${g.n_slots} sessions`,
     };
   }
@@ -1041,7 +1058,11 @@ function ChoiceConfirm({
   // Became unable to start after it was armed (a one-shot began): no action, rather than a dead one.
   const blocked = choiceBlocked(s, choice);
   const current =
-    s.effective === "flash-next" ? modelName(s, s.flash_model) : ENGINE_LABEL[s.effective];
+    s.effective === "flash-next"
+      ? modelName(s, s.flash_model)
+      : s.effective === "gufo"
+        ? modelName(s, gufoModel(s)?.id)
+        : ENGINE_LABEL[s.effective];
   let title: string;
   let verb: string;
   let body: ReactNode;
@@ -1059,12 +1080,11 @@ function ChoiceConfirm({
         </>
       );
     } else if (choice.engine === "gufo") {
-      const g = gufoModel(s);
+      const g = s.gufo_models?.find((x) => x.id === choice.id);
       loads = (
         <>
           {" "}
-          and loads {g ? shortModelLabel(g.label) : "its model"} with a{" "}
-          <b>{poolLabel(choice.pool)}</b> pool
+          and loads <b>{modelName(s, choice.id)}</b> with a <b>{poolLabel(choice.pool)}</b> pool
           {choice.kv ? (
             <>
               {" "}
@@ -1108,6 +1128,26 @@ function ChoiceConfirm({
         </p>
       );
     }
+  } else if (choice.engine === "gufo" && choice.id !== gufoModel(s)?.id) {
+    const next = modelName(s, choice.id);
+    const g = s.gufo_models?.find((x) => x.id === choice.id);
+    title = `Serve ${next}?`;
+    verb = "Serve it";
+    body = (
+      <p>
+        Local calls pause, in-flight work finishes (up to a minute), then {current} unloads and{" "}
+        <b>{next}</b> loads on its {g?.n_slots ?? DASH} sessions with a{" "}
+        <b>{poolLabel(choice.pool)}</b> pool
+        {choice.kv ? (
+          <>
+            {" "}
+            and <b>{choice.kv}</b> K/V
+          </>
+        ) : null}
+        {g ? ` (${gbText(loadGb(g, choice.pool, choice.kv))})` : ""}. It is smoke-tested (text ·
+        tool call · image); if a check fails, {current} comes back by itself.
+      </p>
+    );
   } else if (choice.engine === "gufo") {
     const g = gufoModel(s);
     const kvChanged = choice.kv !== (g?.kv_type ?? null);

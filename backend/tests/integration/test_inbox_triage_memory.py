@@ -72,7 +72,7 @@ async def _factory(fake: FakeGmail):
 
 def _router() -> tuple[LlmRouter, FakeLlmClient]:
     fake = FakeLlmClient(responses=[json.dumps({"bucket": "spam", "confidence": 0.9})])
-    return LlmRouter({"xai": fake}, {"triage.classify": ("xai", "m")}), fake
+    return LlmRouter({"local": fake}, {"triage.classify": ("local", "m")}), fake
 
 
 async def test_owner_memory_corrections_reach_the_classifier(maker: async_sessionmaker) -> None:

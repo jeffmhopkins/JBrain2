@@ -33,7 +33,7 @@ def test_rasterizer_tolerates_a_non_pdf() -> None:
 def _router(*responses: str) -> tuple[LlmRouter, FakeLlmClient]:
     fake = FakeLlmClient(responses=responses or ("ocr",))
     router = LlmRouter(
-        {"xai": fake}, {VISION_OCR_TASK: ("xai", "grok")}, tiers={"vision": ("xai", "grok")}
+        {"local": fake}, {VISION_OCR_TASK: ("local", "grok")}, tiers={"vision": ("local", "grok")}
     )
     return router, fake
 

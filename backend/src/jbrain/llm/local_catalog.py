@@ -13,16 +13,17 @@ Two consumers read this:
   - scripts/local-llm-setup.sh reads `python -m jbrain.llm.local_catalog <ids>`
     for the JSON download manifest.
 
-Nothing here changes default routing — every default stays on the cloud
-providers (jbrain.llm.router.TASK_DEFAULTS). A model is reachable only after an
-operator enables local hosting and selects it.
+These are the only models there are (the cloud providers were removed, owner 2026-12-19).
+A model is reachable only after an operator enables local hosting and selects it.
 """
 
 import dataclasses
 import json
 import sys
+import time
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
+from typing import Final
 
 from jbrain.llm import engine as engines
 from jbrain.llm import slot_roles
@@ -33,6 +34,19 @@ from jbrain.llm.types import Sampling
 # routes/loads on that name. Keep served names matching the llama-swap config the
 # setup script generates.
 LOCAL_PROVIDER = "local"
+
+# Providers this repo once routed and has since removed (owner, 2026-12-19: every model runs
+# on the box). A spec naming one is DROPPED wherever it is read — the env pins in
+# `/opt/jbrain2/.env`, the stored per-task picks, a chat's own model pick — never fatal: a
+# raise in `build_router` is a box that comes back from Ops -> Update dead, and its owner has
+# no terminal (CLAUDE.md #10).
+RETIRED_PROVIDERS: frozenset[str] = frozenset({"anthropic", "xai"})
+
+
+def retired_spec(spec: str) -> bool:
+    """Whether a "provider:model" spec names a RETIRED_PROVIDERS provider."""
+    return spec.partition(":")[0] in RETIRED_PROVIDERS
+
 
 # Qwen3.8's chat template accepts a `reasoning_effort` level (low / medium / xhigh) ON TOP OF
 # the `enable_thinking` toggle its predecessors had, and applies `xhigh` when given none. Our
@@ -398,6 +412,16 @@ class LocalModel:
     # path in the projector). Gates the native video path (NATIVE_VIDEO_PLAN); every other
     # model reads a video as sampled stills.
     supports_video: bool = False
+    # Its engine decodes no container: an `input_video` part carries the clip's frames as
+    # pictures, which the engine pairs into the model's video tokens (Gufo with our
+    # 0008-video-frames patch). The adapter rewrites the part; the charge is a clip's.
+    video_as_frames: bool = False
+    # A model still given `watch_video` while its engine takes no clip: the span reaches it
+    # as the clip's own pictures (agent/videowatchtools.py), each charged as an image, so
+    # twice a clip's charge. Opt-in, for an engine whose slot caps hold a watch's worth of
+    # pictures: a 32k default window does not. On a `supports_video` entry it is what the
+    # model falls back to once its engine has refused a clip (`refuse_video`).
+    watches_stills: bool = False
     # The context window the gateway serves this model with (llama-server's `-c`)
     # ABSENT an operator override. The single source of truth: scripts/local-llm-setup.sh
     # stamps this into the llama-swap config, and the router reports it to the PWA's
@@ -551,6 +575,25 @@ class LocalModel:
     # The GGUF's own trained-context key, where the engine (Gufo) refuses a longer context
     # without YaRN. 0 = the engine needs no such flag.
     gguf_context_length: int = 0
+    # A Gufo MTP head shipped as its own file (`--mtp-model`), downloaded with the entry and
+    # resolved by this glob in its folder (or its `weights_from` base's, when it has none of
+    # its own). Empty = the head is inside the weights, or there is none.
+    mtp_include: str = ""
+    # The file in this entry's own folder that Gufo reads the n-gram (engram) table from on
+    # every token: its page cache is the working set, so every page-cache drop keeps it while
+    # the entry serves. Empty when the table is read from elsewhere (the base's engram).
+    engram_include: str = ""
+    # An engram table this entry downloads into its own folder and serves through Gufo's
+    # `--ngram-table` in place of the table inside its `weights_from` base's shards. Set (an
+    # "overlay"), the entry downloads only this file; its `gguf_include`, `mtp_include` and
+    # `mmproj_include` are the base's and resolve in the base's folder.
+    ngram_table_include: str = ""
+
+    @property
+    def is_overlay(self) -> bool:
+        """Downloads only an engram table and serves every other file from its base's folder
+        (`ngram_table_include`)."""
+        return bool(self.ngram_table_include and self.weights_from)
 
     @property
     def quant_label(self) -> str:
@@ -564,13 +607,21 @@ class LocalModel:
     @property
     def is_speculative(self) -> bool:
         """Served with speculative decoding (`--spec-type <mode>` in its serving flags, or
-        Gufo's `--speculative <mode>` other than `none`). Read off the flags rather than a
+        Gufo's `--speculative <mode>` other than `off`). Read off the flags rather than a
         separate boolean so the fact and its cause can't drift apart;
         `llama_swap_config._is_speculative` is the same test on the manifest dicts the config
         generator sees."""
         if self.engine == engines.GUFO:
-            return _flag_value(self.extra_server_args, "--speculative") not in (None, "none")
+            return _flag_value(self.extra_server_args, "--speculative") not in (None, "off")
         return "--spec-type" in self.extra_server_args
+
+    @property
+    def splits_thinking(self) -> bool:
+        """Whether the engine hands this model's thinking back on its own channel, so what is
+        left in `content` is text meant for the owner. llama.cpp does it for a `<think>`-tag
+        model only when told to (`--reasoning-format deepseek`); Gufo parses Qwen's tags itself
+        and takes no such flag, so its entries carry no `reasoning_format` and still split."""
+        return self.reasoning_format == "deepseek" or self.engine == engines.GUFO
 
     @property
     def kv_types(self) -> tuple[str, ...]:
@@ -1028,14 +1079,18 @@ CATALOG = CATALOG + (
         note="Qwen4 35B-A3B Q4 with the Q8_0 engram, served by Gufo (GUFO_ENGINE_PLAN): about "
         "3.5x the prefill and, with MTP, about 2x the decode of the Pooled engine, over a "
         "shared pool of up to 2M tokens across fourteen sessions with q8_0 K/V. Uses q8e's "
-        "files and adds ~12 GiB of its own. Images, no video.",
+        "files and adds ~12 GiB of its own. Images and video.",
         supports_reasoning=True,
         hybrid_thinking=True,
         thinking_effort_map=dict(QWEN4_EFFORT_LEVELS),
         template_default_effort=QWEN4_TEMPLATE_DEFAULT_EFFORT,
         preserves_reasoning=True,
-        # Gufo's Qwen4 takes text and images only; clips fall back to sampled stills.
-        supports_video=False,
+        # Gufo takes a video as its frames (deploy/patches/gufo/0008-video-frames.patch). An
+        # image built before that patch refuses the part; the model then watches a span as
+        # the clip's pictures, so video works on either image with nothing to switch.
+        supports_video=True,
+        video_as_frames=True,
+        watches_stills=True,
         context_window=slot_roles.QWEN4_CTX_TRAIN,
         native_context_window=slot_roles.QWEN4_CTX_TRAIN,
         recurrent=True,
@@ -1055,6 +1110,123 @@ CATALOG = CATALOG + (
         # Gufo's own flags, bounded by `launch_flags.GUFO_EXTRA_ARG_FLAGS` when an operator adds
         # more. MTP from the model's own head (no extra file); DFlash2 is G5.
         extra_server_args=("--speculative", "mtp"),
+    ),
+)
+
+# Qwen4 at Q8 on Gufo (GUFO_ENGINE_PLAN G7, owner 2026-12-18; §2's "Q8-weights sibling"):
+# Unsloth's UD-Q8_K_XL, the second build Gufo's lock pins. Standalone: shard 2 is its own Q8_0
+# n-gram table, read from the file, so no `--ngram-table` and no base. Gufo measured about half
+# Q4's decode on gfx1151. Its attention shape is Qwen4's, so patch 0004's q8_0 cache serves it.
+# GiB on disk: shard 1 40.53 GB + shard 2 21.76 GB + the 0.90 GB BF16 projector = 63.19 GB.
+_GUFO_QWEN4_Q8_SIZE_GB = 58.85
+# Shard 2 (the Q8_0 table, 20.27 GiB) is read from the file, so ~38.6 GiB stays resident.
+_GUFO_QWEN4_Q8_FILE_BACKED_GB = 20.27
+GUFO_QWEN4_Q8_ID = "qwen4-35b-a3b-q8-gufo"
+_GUFO_QWEN4 = CATALOG[-1]
+CATALOG = CATALOG + (
+    dataclasses.replace(
+        _GUFO_QWEN4,
+        id=GUFO_QWEN4_Q8_ID,
+        label="Qwen4 35B-A3B · Q8 · vision + reasoning (Gufo engine)",
+        served_model=GUFO_QWEN4_Q8_ID,
+        gguf_include="*UD-Q8_K_XL*.gguf",
+        quant="UD-Q8_K_XL",
+        variant="",
+        size_gb=_GUFO_QWEN4_Q8_SIZE_GB,
+        note="Qwen4 35B-A3B at Q8 (UD-Q8_K_XL) on Gufo: the same pool, sessions and q8_0 K/V as "
+        "the Q4 build, about half its decode speed and ~15 GiB more memory. ~59 GiB to "
+        "download. Images and video.",
+        weights_from="",
+        own_size_gb=0.0,
+        file_backed_gb=_GUFO_QWEN4_Q8_FILE_BACKED_GB,
+        engram_include="*UD-Q8_K_XL*-00002-of-00002.gguf",
+    ),
+)
+
+# Qwen3.8 Flash-Next on Gufo (GUFO_ENGINE_PLAN G7, owner 2026-12-18). Gufo serves only Unsloth's
+# UD-Q4_K_XL at the revision its lock pins (`gufo:src/models/qwen38_flash_next`), not the
+# UD-IQ4_XS the Pooled engine serves, so it is a download of its own. There is no Q8 build to
+# offer: Unsloth ships no UD-Q8_K_XL, and the plain Q8_0 holds ~125 GiB beside its table, past
+# the ~108 GiB the GPU can map. The "Q8" choice is the Q8_0 engram table instead (below).
+_FLASH_NEXT_GUFO_REVISION = "d96201194f103c906994f283f504209dc8d2a10c"
+# Gufo's published figure, F16 with MTP: about 27.5 KiB a token (`gufo:docs/models/
+# qwen3.8-flash-next.md` "Long context"). F16 only: patch 0004 refuses q8_0 on this shape.
+_GUFO_FLASH_NEXT_KV_GB_PER_128K = round(27.5 * _KV_REFERENCE_TOKENS / 1024**2, 3)
+# DERIVED like Qwen4's (§3): eleven sessions' fixed state, Gated DeltaNet's recurrent state
+# included, and Gufo's deferred scratch. G7's box probe replaces it.
+_GUFO_FLASH_NEXT_RUNTIME_OVERHEAD_GB = 4.0
+# A quarter of Qwen4's: the weights leave little room, and the box probe shows what a smaller
+# cache costs in reuse.
+_GUFO_FLASH_NEXT_CACHE_RAM_GB = 4.0
+# GiB on disk: four shards (111.33 GB), the shared Q8_0 MTP head (2.79 GB) and the BF16
+# projector (0.91 GB) = 115.03 GB.
+_GUFO_FLASH_NEXT_SIZE_GB = 107.13
+# Shard 4 is the IQ4_NL engram table alone (26.82 GiB, byte-identical to the Pooled build's
+# shard 4), read from the file: ~80.3 GiB stays resident.
+_GUFO_FLASH_NEXT_FILE_BACKED_GB = 26.82
+GUFO_FLASH_NEXT_ID = "qwen3.8-flash-next-gufo"
+_FLASH_NEXT = next(m for m in CATALOG if m.id == "qwen3.8-flash-next")
+_GUFO_FLASH_NEXT = dataclasses.replace(
+    _GUFO_QWEN4,
+    id=GUFO_FLASH_NEXT_ID,
+    label="Qwen3.8 Flash-Next · vision + reasoning (Gufo engine)",
+    served_model=GUFO_FLASH_NEXT_ID,
+    sampling=_FLASH_NEXT.sampling,
+    sampling_thinking=_FLASH_NEXT.sampling_thinking,
+    hf_repo="unsloth/Qwen3.8-Flash-Next-GGUF",
+    hf_revision=_FLASH_NEXT_GUFO_REVISION,
+    gguf_include="*UD-Q4_K_XL*.gguf",
+    mtp_include="MTP/mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf",
+    engram_include="*UD-Q4_K_XL*-00004-of-00004.gguf",
+    quant="UD-Q4_K_XL",
+    variant="",
+    size_gb=_GUFO_FLASH_NEXT_SIZE_GB,
+    note="Qwen3.8 Flash-Next (UD-Q4_K_XL) on Gufo, with MTP: a 262k context over a shared "
+    "pool of 256k to 512k at F16 K/V, since its weights hold ~80 GiB. No room for image or "
+    "music beside it. ~107 GiB to download. Images and video.",
+    # Flash-Next's own template levels: Gufo passes the level through to the template.
+    thinking_effort_map=dict(QWEN38_EFFORT_LEVELS),
+    template_default_effort=QWEN38_TEMPLATE_DEFAULT_EFFORT,
+    context_window=slot_roles.FLASH_NEXT_CTX_TRAIN,
+    native_context_window=slot_roles.FLASH_NEXT_CTX_TRAIN,
+    default_slots=slot_roles.GUFO_FLASH_NEXT_POOL.n_slots,
+    kv_pool=slot_roles.GUFO_FLASH_NEXT_POOL,
+    weights_from="",
+    own_size_gb=0.0,
+    kv_gb_per_128k=_GUFO_FLASH_NEXT_KV_GB_PER_128K,
+    kv_gb_per_128k_by_type={},
+    default_kv_type="",
+    runtime_overhead_gb=_GUFO_FLASH_NEXT_RUNTIME_OVERHEAD_GB,
+    cache_ram_gb=_GUFO_FLASH_NEXT_CACHE_RAM_GB,
+    file_backed_gb=_GUFO_FLASH_NEXT_FILE_BACKED_GB,
+    gguf_context_length=slot_roles.FLASH_NEXT_CTX_TRAIN,
+)
+# The same weights with Unsloth's Q8_0 engram table (owner, 2026-12-18), as Qwen4's q8e: the
+# table is read from the SSD, so GPU memory is unchanged. This entry downloads only the table
+# (54.4 GB) and serves everything else from the Flash-Next Gufo folder; Gufo's split reader
+# still opens that folder's shard 4 (the IQ4_NL table), which goes unread.
+_GUFO_FLASH_NEXT_Q8E_TABLE_GB = 50.67
+GUFO_FLASH_NEXT_Q8E_ID = "qwen3.8-flash-next-q8e-gufo"
+CATALOG = CATALOG + (
+    _GUFO_FLASH_NEXT,
+    dataclasses.replace(
+        _GUFO_FLASH_NEXT,
+        id=GUFO_FLASH_NEXT_Q8E_ID,
+        label="Qwen3.8 Flash-Next · Q8 engram · vision + reasoning (Gufo engine)",
+        served_model=GUFO_FLASH_NEXT_Q8E_ID,
+        # The weights, MTP head and projector globs stay the base's: an overlay serves them
+        # from the base's folder (`is_overlay`).
+        engram_include="",
+        ngram_table_include="*engram-Q8_0.gguf_file",
+        variant="Q8 engram",
+        # Every file Gufo opens, once: the base's 107.13 GiB and this table.
+        size_gb=round(_GUFO_FLASH_NEXT_SIZE_GB + _GUFO_FLASH_NEXT_Q8E_TABLE_GB, 2),
+        note="Qwen3.8 Flash-Next Q4 on Gufo with the Q8_0 engram table in place of the shipped "
+        "IQ4_NL one, read from the SSD: the same memory as the Q4 build. Installs it too, "
+        "and adds ~51 GiB of its own.",
+        weights_from=GUFO_FLASH_NEXT_ID,
+        own_size_gb=_GUFO_FLASH_NEXT_Q8E_TABLE_GB,
+        file_backed_gb=round(_GUFO_FLASH_NEXT_FILE_BACKED_GB + _GUFO_FLASH_NEXT_Q8E_TABLE_GB, 2),
     ),
 )
 
@@ -1132,24 +1304,60 @@ def supports_vision(served_model: str) -> bool:
     return model.supports_vision if model else False
 
 
+# Served models whose running engine refused a video part, and when (monotonic): an engine
+# image older than the catalog (an update whose engine build failed keeps the previous
+# image). A refusal lapses, because an engine rebuild from Ops replaces the image without
+# restarting this process; asking an old image again costs one refused request.
+_VIDEO_REFUSED: dict[str, float] = {}
+VIDEO_REFUSAL_SECONDS: Final = 900.0
+
+
+def refuse_video(served_model: str) -> None:
+    """Record that `served_model`'s engine refused a video part, so nothing sends it another
+    for `VIDEO_REFUSAL_SECONDS`."""
+    _VIDEO_REFUSED[served_model] = time.monotonic()
+
+
+def video_refused(served_model: str) -> bool:
+    """Whether `served_model`'s engine refused a video part recently enough to still count."""
+    at = _VIDEO_REFUSED.get(served_model)
+    return at is not None and time.monotonic() - at < VIDEO_REFUSAL_SECONDS
+
+
 def supports_video(served_model: str) -> bool:
     """Whether a `local:<served_model>` takes a native `input_video` part. False off the
-    catalog, like `supports_vision`: an unconfirmed engine gets stills, never a clip."""
+    catalog, like `supports_vision`: an unconfirmed engine gets stills, never a clip. False
+    too while its engine's refusal of one stands (`refuse_video`)."""
     model = _BY_SERVED.get(served_model)
-    return model.supports_video if model else False
+    return bool(model and model.supports_video and not video_refused(served_model))
+
+
+def video_as_frames(served_model: str) -> bool:
+    """Whether a video goes to `served_model` as its frames rather than as a clip."""
+    model = _BY_SERVED.get(served_model)
+    return model.video_as_frames if model else False
+
+
+def watches_video(served_model: str) -> bool:
+    """Whether a `local:<served_model>` is offered `watch_video`: it takes a clip, or it sees
+    pictures and its entry opts in to watching a span as pictures (`watches_stills`)."""
+    model = _BY_SERVED.get(served_model)
+    if model is None:
+        return False
+    return supports_video(served_model) or (model.supports_vision and model.watches_stills)
 
 
 def tool_round_text_is_analysis(served_model: str) -> bool:
     """Whether a tool-call round's `content` from this model is leaked thinking rather
     than something it meant the owner to read. True for a harmony reasoner (gpt-oss), which
     has no user-facing preamble and sometimes puts a tool round's analysis on the content
-    channel. False for a `<think>`-tag model served with `--reasoning-format deepseek`
-    (the Qwen family): llama.cpp already splits its thinking onto `reasoning_content`, so
-    what is left in `content` is narration the owner should keep seeing — treating it as
-    analysis is what made Qwen's answer text vanish into the trace mid-turn. A served name
-    outside the catalog keeps the harmony assumption (the prior behavior)."""
+    channel. False for a model whose engine splits its thinking onto `reasoning_content`
+    (`LocalModel.splits_thinking`: the Qwen family, on llama.cpp or Gufo), so what is left in
+    `content` is narration the owner should keep seeing — treating it as analysis is what made
+    Qwen's answer text vanish into the trace mid-turn, again on Gufo (owner, 2026-12-19). A
+    served name outside the catalog keeps the harmony assumption (the prior behavior)."""
     model = _BY_SERVED.get(served_model)
-    return model is None or model.reasoning_format != "deepseek"
+    return model is None or not model.splits_thinking
 
 
 def replays_reasoning(provider: str, served_model: str) -> bool:
@@ -1294,16 +1502,62 @@ def flash_models() -> tuple[LocalModel, ...]:
 SOLE_MODEL_ENGINES: frozenset[engines.Engine] = frozenset({engines.FLASH_NEXT, engines.GUFO})
 
 
-def gufo_model() -> LocalModel | None:
-    """The model the Gufo engine serves: its first installed entry, else its first entry.
-    One entry today, so no selection setting yet; G6's comparison sibling brings one, the way
-    the Pooled engine has `llm_local_flash_model`."""
+# Which model the Gufo engine serves, as this process last read it from the settings store
+# (`set_gufo_selection`), kept exactly like `_flash_selection` (GUFO_ENGINE_PLAN G7). None, or
+# an id that is not a Gufo entry, reads as the first Gufo entry (Qwen4 with the Q8 engram), the
+# one every box served before the engine had a choice.
+_gufo_selection: str | None = None
+
+
+def set_gufo_selection(model_id: object) -> None:
+    global _gufo_selection
+    _gufo_selection = model_id if isinstance(model_id, str) and model_id else None
+
+
+def gufo_model(selection: str | None = None) -> LocalModel | None:
+    """The Gufo entry `selection` names, falling back to the first one when it names none. With
+    no argument: the model the engine actually serves in this process (`served_gufo_model`)."""
+    if selection is None:
+        return served_gufo_model(_gufo_selection, _installed_ids())
     models = engine_models(engines.GUFO)
-    installed = _installed_ids()
     for m in models:
-        if m.id in installed:
+        if m.id == selection:
             return m
     return models[0] if models else None
+
+
+def served_gufo_model(selection: str | None, installed: Collection[str]) -> LocalModel | None:
+    """What the Gufo engine serves: the selected entry when it is installed, else its first
+    installed entry, else the selection as named — `served_flash_model`'s rule, so the render,
+    the remap and the switch cannot disagree."""
+    pick = _gufo_selection if selection is None else selection
+    chosen = gufo_model(pick or "")
+    if not installed or (chosen is not None and chosen.id in installed):
+        return chosen
+    for m in engine_models(engines.GUFO):
+        if m.id in installed:
+            return m
+    return chosen
+
+
+def engine_model(engine: engines.Engine, selection: str | None = None) -> LocalModel | None:
+    """`flash_model` or `gufo_model` for a sole-model engine; None for a roster engine."""
+    if engine == engines.GUFO:
+        return gufo_model(selection)
+    if engine == engines.FLASH_NEXT:
+        return flash_model(selection)
+    return None
+
+
+def served_engine_model(
+    engine: engines.Engine, selection: str | None, installed: Collection[str]
+) -> LocalModel | None:
+    """`served_flash_model` or `served_gufo_model` for a sole-model engine."""
+    if engine == engines.GUFO:
+        return served_gufo_model(selection, installed)
+    if engine == engines.FLASH_NEXT:
+        return served_flash_model(selection, installed)
+    return None
 
 
 def flash_model(selection: str | None = None) -> LocalModel | None:
@@ -1692,6 +1946,12 @@ def served_folders(model: LocalModel) -> tuple[str, ...]:
 def linked_bases(model_ids: Iterable[str]) -> set[str]:
     """The `weights_from` bases of the given entries: folders in use while those entries are."""
     return {m.weights_from for i in model_ids if (m := _BY_ID.get(i)) and m.weights_from}
+
+
+def kept_engram_glob(model: LocalModel) -> str:
+    """The file in `model`'s own folder whose page cache is Gufo's working set while it serves
+    (the n-gram table read from the SSD on every token), or "" when its own folder holds none."""
+    return model.engram_include or (model.ngram_table_include if model.is_overlay else "")
 
 
 def own_size_gb(model: LocalModel) -> float:

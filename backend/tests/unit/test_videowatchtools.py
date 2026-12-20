@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -14,6 +15,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from jbrain import media
 from jbrain.agent import videowatchtools
@@ -81,16 +83,23 @@ class Rig:
     attachments: Attachments
     blobs: MemBlobs
     cuts: list[dict[str, Any]] = field(default_factory=list)
+    still_cuts: list[dict[str, Any]] = field(default_factory=list)
     now: list[float] = field(default_factory=lambda: [0.0])
 
     def ctx(
-        self, *, chat: uuid.UUID | None = CHAT, video: bool = True, riding: int = 0
+        self,
+        *,
+        chat: uuid.UUID | None = CHAT,
+        video: bool = True,
+        images: bool = True,
+        riding: int = 0,
     ) -> ToolContext:
         return ToolContext(
             session=OWNER,
             scopes=(),
             agent_session_id=str(chat) if chat else None,
-            can_see_images=True,
+            can_see_images=images,
+            can_watch_stills=images and not video,
             can_see_video=video,
             riding_video_tokens=riding,
         )
@@ -109,6 +118,10 @@ def _rig(*, renders: bool = True, duration: float | None = 20.0, hear: Any = Non
             seconds=float(clip_seconds(kw["seconds"], kw["fps"], _size(kw))), data=CLIP
         )
 
+    async def cut_stills(path: Path, **kw: Any) -> list[bytes]:
+        rig.still_cuts.append(kw)
+        return [b"JPEG-%d" % k for k in range(clip_seconds(kw["seconds"], kw["fps"], _size(kw)))]
+
     async def probe(path: Path) -> float | None:
         return duration
 
@@ -118,6 +131,7 @@ def _rig(*, renders: bool = True, duration: float | None = 20.0, hear: Any = Non
         maker=object() if renders else None,  # type: ignore[arg-type]
         videos=videos if renders else None,  # type: ignore[arg-type]
         transcode=transcode,
+        cut_stills=cut_stills,
         probe=probe,
         clock=lambda: rig.now[0],
         hear=hear,
@@ -157,6 +171,29 @@ def test_what_one_watch_fits() -> None:
             assert watch_tokens(longest, fps, size) <= CALL_BUDGET_TOKENS
             # One frame more does not fit.
             assert watch_tokens(longest + 1 / fps + 0.1, fps, size) > CALL_BUDGET_TOKENS
+
+
+def test_as_pictures_a_watch_holds_half_the_span() -> None:
+    # Nothing merges two pictures the way the engine merges a clip's frame pairs.
+    assert watch_tokens(3, 4, "full", stills=True) == 13 * slot_roles.IMAGE_TOKENS_CHARGE
+    assert watch_tokens(30, 4, "low", stills=True) == 8 * slot_roles.IMAGE_TOKENS_CHARGE
+    assert fits_seconds(4, "low", stills=True) == 63.7
+    assert fits_seconds(4, "full", stills=True) == 3.7
+    for fps in range(1, 9):
+        for size in ("low", "medium", "full"):
+            longest = fits_seconds(fps, size, stills=True)
+            assert watch_tokens(longest, fps, size, stills=True) <= CALL_BUDGET_TOKENS
+            assert (
+                watch_tokens(longest + 1 / fps + 0.1, fps, size, stills=True) > CALL_BUDGET_TOKENS
+            )
+    refusal = over_budget(60, 4, "medium", CALL_BUDGET_TOKENS, stills=True)
+    assert refusal is not None and "low at 4 fps 63.7 s" in refusal
+    note = timing_note(2, 4, "low", 3, stills=True)
+    assert note.startswith("There are 3 pictures, in order. Each picture is a 4x4 grid")
+    assert "cell c (from 0) of picture k is at 2 + (k*16 + c)/4 s" in note
+    assert timing_note(2, 8, "full", 5, stills=True) == (
+        "There are 5 pictures, in order. Picture k (from 0) is at 2 + k/8 s of the video."
+    )
 
 
 def test_an_oversized_span_is_refused_with_what_fits() -> None:
@@ -249,6 +286,28 @@ async def test_a_real_clip_has_one_frame_per_tile_at_one_fps(tmp_path: Path) -> 
         src, start_s=1.0, seconds=3.0, fps=4, max_edge=480, grid=1, max_frames=5
     )
     assert capped.seconds == 5.0
+    # As pictures: the same count as the clip has frames, each a JPEG of the tile's size.
+    tiles = await media.watch_stills(
+        src, start_s=0.0, seconds=6.0, fps=4, max_edge=480, grid=4, max_frames=2
+    )
+    assert len(tiles) == 2
+    for tile in tiles:
+        with Image.open(io.BytesIO(tile)) as opened:
+            assert opened.format == "JPEG" and opened.size == (4 * 480, 4 * 270)
+    few = await media.watch_stills(
+        src, start_s=1.0, seconds=3.0, fps=4, max_edge=480, grid=1, max_frames=5
+    )
+    assert len(few) == 5
+    with pytest.raises(media.TranscodeError):
+        await media.watch_stills(
+            tmp_path / "missing.mp4",
+            start_s=0,
+            seconds=1,
+            fps=1,
+            max_edge=480,
+            grid=1,
+            max_frames=2,
+        )
 
 
 _SOURCE_FPS = 24
@@ -301,6 +360,20 @@ async def test_frame_k_shows_the_moment_the_timing_note_names(tmp_path: Path, fp
         shown = luma / 2 / _SOURCE_FPS
         # MJPEG costs a little luma; one source frame is 1/24 s.
         assert abs(shown - (start + k / fps)) <= 1 / _SOURCE_FPS + 0.01, (k, shown)
+    # As pictures, picture k is the clip's frame k.
+    tiles = await media.watch_stills(
+        src,
+        start_s=start,
+        seconds=seconds,
+        fps=fps,
+        max_edge=480,
+        grid=1,
+        max_frames=clip_seconds(seconds, fps, "full"),
+    )
+    assert len(tiles) == len(lumas)
+    for tile, luma in zip(tiles, lumas, strict=True):
+        with Image.open(io.BytesIO(tile)) as opened:
+            assert float(np.asarray(opened.convert("L")).mean()) == pytest.approx(luma, abs=1.0)
 
 
 # ---- the tool ---------------------------------------------------------------------------------
@@ -320,6 +393,82 @@ async def test_a_render_is_watched_whole_at_low_and_four_fps_by_default() -> Non
     assert f"Watching video {row.id} from 0 to 20 s of its 20 s, at 4 fps and low" in out
     assert "no sound" in out and "4x4 grid" in out
     assert out.result_brief == "0-20 s · low · 4 fps"
+
+
+async def test_a_picture_only_model_gets_the_span_as_pictures_for_this_turn() -> None:
+    rig = _rig()
+    row = await _render(rig)
+    ctx = rig.ctx(video=False)
+    out = await rig.call({"video_id": str(row.id)[:8]}, ctx)
+    assert isinstance(out, ToolOutput)
+    # The same cut a clip gets, and no clip is made.
+    assert rig.cuts == [] and rig.still_cuts == [
+        {"start_s": 0.0, "seconds": 20.0, "fps": 4, "max_edge": 480, "grid": 4, "max_frames": 6}
+    ]
+    assert out.videos == () and out.images_this_turn_only
+    assert [base64.b64decode(i.data) for i in out.images] == [b"JPEG-%d" % k for k in range(6)]
+    assert {i.media_type for i in out.images} == {"image/jpeg"}
+    # Each picture is charged as an image, where a clip's six would be four.
+    tokens = 6 * slot_roles.IMAGE_TOKENS_CHARGE
+    assert ctx.watched_video_tokens == [tokens]
+    assert f"about {tokens} tokens: the span is attached as 6 pictures, look at them." in out
+    assert "There are 6 pictures, in order." in out and "of picture k" in out
+    assert "The pictures stay in view for the rest of this turn only" in out
+    assert "at full and 4 fps 3.7 s fit one watch" in out
+
+
+async def test_as_pictures_a_span_over_the_budget_is_refused_and_nothing_is_cut() -> None:
+    rig = _rig(duration=120.0)
+    row = await _render(rig, duration_s=120.0)
+    # 120 s at the defaults fits a clip and not its pictures.
+    assert isinstance(await rig.call({"video_id": str(row.id)}), ToolOutput)
+    out = await rig.call({"video_id": str(row.id)}, rig.ctx(video=False))
+    assert "nothing was watched" in out and "low at 4 fps 63.7 s" in out
+    assert rig.still_cuts == []
+
+
+async def test_as_pictures_a_turns_watches_share_one_budget() -> None:
+    rig = _rig(duration=60.0)
+    row = await _render(rig, duration_s=60.0)
+    ctx = rig.ctx(video=False)
+    for _ in range(2):
+        assert isinstance(await rig.call({"video_id": str(row.id)}, ctx), ToolOutput)
+    assert sum(ctx.watched_video_tokens) == 2 * CALL_BUDGET_TOKENS
+    out = await rig.call({"video_id": str(row.id), "end_s": 1, "size": "full"}, ctx)
+    assert "this turn's watching has 0 left" in out and len(rig.still_cuts) == 2
+
+
+async def test_a_seeing_model_that_did_not_opt_in_is_not_sent_pictures() -> None:
+    # Hidden tools are refused before dispatch; this is the handler's own guard.
+    rig = _rig()
+    row = await _render(rig)
+    ctx = ToolContext(session=OWNER, scopes=(), agent_session_id=str(CHAT), can_see_images=True)
+    out = await rig.call({"video_id": str(row.id)}, ctx)
+    assert "cannot watch video" in out and rig.still_cuts == []
+
+
+async def test_as_pictures_a_failed_or_empty_cut_is_a_sentence() -> None:
+    rig = _rig()
+    row = await _render(rig)
+
+    async def failing(path: Path, **kw: Any) -> list[bytes]:
+        raise media.TranscodeError("ffmpeg exited 1")
+
+    async def empty(path: Path, **kw: Any) -> list[bytes]:
+        return []
+
+    for cutter, says in ((failing, "(ffmpeg exited 1)"), (empty, "could not be cut")):
+        tools = build_video_watch_handlers(
+            blobs=rig.blobs,  # type: ignore[arg-type]
+            attachments=rig.attachments,  # type: ignore[arg-type]
+            maker=object(),  # type: ignore[arg-type]
+            videos=rig.videos,  # type: ignore[arg-type]
+            cut_stills=cutter,
+        )
+        ctx = rig.ctx(video=False)
+        out = await tools["watch_video"]({"video_id": str(row.id)}, ctx)
+        assert says in out and not isinstance(out, ToolOutput)
+        assert ctx.watched_video_tokens == []
 
 
 async def test_a_zoom_at_full_size_takes_only_its_span() -> None:
@@ -477,8 +626,8 @@ async def test_bad_spans_are_sentences() -> None:
 async def test_no_chat_or_no_video_model_is_a_sentence() -> None:
     rig = _rig()
     assert "watched in a chat" in await rig.call({"video_id": "x"}, rig.ctx(chat=None))
-    out = await rig.call({"video_id": "abcdef0123"}, rig.ctx(video=False))
-    assert "cannot watch video" in out and rig.cuts == []
+    out = await rig.call({"video_id": "abcdef0123"}, rig.ctx(video=False, images=False))
+    assert "cannot watch video" in out and rig.cuts == [] and rig.still_cuts == []
 
 
 # ---- reaching the model -----------------------------------------------------------------------

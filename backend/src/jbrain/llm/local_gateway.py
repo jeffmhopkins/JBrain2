@@ -322,7 +322,7 @@ class LocalGatewayClient:
             ) as client:
                 resp = await client.get(f"{self._root}/running")
                 resp.raise_for_status()
-                states = _parse_running_states(resp.json())
+                states = parse_running_states(resp.json())
         except (httpx.HTTPError, ValueError) as exc:
             log.info("local_gateway.running_unavailable", error=str(exc))
             return None
@@ -336,7 +336,7 @@ class LocalGatewayClient:
         """Record — and narrate once per transition — any model /running lists in a state
         that is not `ready`.
 
-        MEASUREMENT, not yet a behavior change. `_parse_running_states` explains why a
+        MEASUREMENT, not yet a behavior change. `parse_running_states` explains why a
         non-ready model in this list is a hole; what nobody has measured is how often the
         window is actually open on this box, and for which state. Landing the counter first
         is deliberate: the fix removes the thing being measured, so shipping both together
@@ -1252,7 +1252,7 @@ class LocalGatewayClient:
         shrinks the budget permanently, and the box would slowly refuse everything. The TTL is
         the backstop for a process that dies before it gets here, not the mechanism.
 
-        A no-op when no ledger is wired (a cloud-only box, tests, the CLI) or when the model is
+        A no-op when no ledger is wired (local hosting off, tests, the CLI) or when the model is
         not in the catalog, because a declaration is the one thing that cannot be guessed."""
         ledger = self._reservations
         if ledger is None or model is None:
@@ -2006,11 +2006,11 @@ def parse_spec_counters(metrics_text: str) -> dict[str, float]:
 
 def _parse_running(payload: object) -> set[str]:
     """Served-model names from /running, discarding the state. See
-    `_parse_running_states` for why the state is worth keeping."""
-    return set(_parse_running_states(payload))
+    `parse_running_states` for why the state is worth keeping."""
+    return set(parse_running_states(payload))
 
 
-def _parse_running_states(payload: object) -> dict[str, str]:
+def parse_running_states(payload: object) -> dict[str, str]:
     """Tolerant parse of /running across llama-swap versions: accept a bare list,
     or an object wrapping the list under a common key; pull a model name from each
     item whether it's a string or an object. Maps name -> reported state, or "" when

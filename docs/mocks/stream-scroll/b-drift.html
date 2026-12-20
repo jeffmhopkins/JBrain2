@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B · Steady drift</title>
+<link rel="stylesheet" href="../../../frontend/src/styles/tokens.css"><link rel="stylesheet" href="frame.css">
+<style>
+.sf { animation-name: sf-in; animation-timing-function: cubic-bezier(.2,.7,.3,1); animation-fill-mode: both; }
+@keyframes sf-in { from { opacity: 0; } }
+.thread { overflow-anchor: none; }
+
+@media (prefers-reduced-motion: reduce) { .sf { animation: none !important; } }
+</style>
+<script>window.SCROLL = "drift"; window.SCROLL_NAME = "B · Steady drift";</script><script src="stream.js"></script></head>
+<body><p class="title">B · Steady drift</p><p class="sub">The column rises at the speed the text is growing, like a teleprompter: the follow measures how fast the answer gets taller and moves at that rate, gently correcting toward the foot. Motion is the most even at a steady stream; the newest line can trail up to about a line below the foot for a moment after a burst, and the view settles onto the foot when the stream ends.</p>
+<div class="ctl" id="ctl"></div><div class="hud" id="hud"></div><div class="row" id="row"></div></body></html>

@@ -38,6 +38,7 @@ function deps(over: Partial<FullBrainDeps> = {}): FullBrainDeps {
     chatResume: async function* () {},
     sessionLiveRun: vi.fn(async () => null),
     cancelChatRun: vi.fn(async () => {}),
+    stopChatHelper: vi.fn(async () => {}),
     getTranscript: vi.fn(async () => []),
     renameSession: vi.fn(async () => {}),
     deleteSession: vi.fn(async () => {}),
@@ -116,6 +117,9 @@ function Harness({
       </button>
       <button type="button" onClick={() => fb.setPanel("artifacts")}>
         open-artifacts
+      </button>
+      <button type="button" onClick={() => fb.backToParent()}>
+        back
       </button>
     </>
   );
@@ -727,6 +731,269 @@ describe("FullBrainSurface", () => {
     expect(screen.getByText("Troutdale News")).toBeInTheDocument();
   });
 
+  it("draws helpers beside jerv as lanes, then the roster on settle", async () => {
+    // A spawn that started helpers returns at once ("N helpers started") while its children
+    // still report: lanes show while the turn streams, and on settle the roster
+    // card takes over, as for a blocking fan (JERV_HELPERS_PLAN H2).
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "tool_call", id: "sp1", name: "spawn_subagent", arguments: { tasks: [] } };
+      for (const [id, label] of [
+        ["k1", "Pricing"],
+        ["k2", "Security"],
+        ["k3", "Reviews"],
+      ] as const)
+        yield {
+          type: "subagent_spawned",
+          tool_call_id: "sp1",
+          child_id: id,
+          persona: "research",
+          label,
+          depth: 1,
+        };
+      yield {
+        type: "tool_result",
+        tool_call_id: "sp1",
+        ok: true,
+        summary: "started",
+        result_brief: "3 helpers started",
+      };
+      yield {
+        type: "subagent_done",
+        tool_call_id: "sp1",
+        child_id: "k2",
+        ok: true,
+        stop_reason: "end_turn",
+        summary: "No CVEs.",
+        tree_spent: 100,
+        tree_budget: 1000,
+      };
+      yield {
+        type: "subagent_done",
+        tool_call_id: "sp1",
+        child_id: "k3",
+        ok: false,
+        stop_reason: "error",
+        summary: "ERROR: boom",
+        tree_spent: 120,
+        tree_budget: 1000,
+      };
+      yield { type: "text_delta", text: "Working my own part." };
+      await gate;
+      yield {
+        type: "tool_view",
+        tool_call_id: "sp1",
+        view: {
+          view: "subagent_synthesis",
+          surface: "inline",
+          data: {
+            ran: 3,
+            failed: 1,
+            truncated: false,
+            children: [{ label: "Pricing", persona: "research", ok: true, summary: "cheap" }],
+          },
+          refs: [],
+        },
+      };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const { container } = render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "compare" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    await waitFor(() => expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(3));
+    expect(container.querySelector(".fb-sa")).toBeNull();
+    expect(screen.getByText("1 helper running")).toBeInTheDocument();
+
+    await act(async () => release());
+    await waitFor(() => expect(container.querySelector(".tv-syn")).not.toBeNull());
+    expect(container.querySelector(".fb-hl")).toBeNull();
+  });
+
+  it("shows jerv's direction in a working helper's chat, and its Stop ends that helper alone", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "run", run_id: "run-7" };
+      yield { type: "tool_call", id: "sp1", name: "spawn_subagent", arguments: { tasks: [] } };
+      yield {
+        type: "subagent_spawned",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        persona: "research",
+        label: "100m world record",
+        depth: 1,
+      };
+      yield {
+        type: "tool_result",
+        tool_call_id: "sp1",
+        ok: true,
+        summary: "started",
+        result_brief: "1 helper started",
+      };
+      yield {
+        type: "subagent_delta",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        channel: "reasoning",
+        text: "Unclear brief; ask.",
+      };
+      yield {
+        type: "subagent_tool",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        name: "ask_jerv",
+        arg: "Indoor too?",
+        ok: true,
+      };
+      yield {
+        type: "subagent_note",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        kind: "message",
+        text: "Outdoor only.",
+        to: "",
+      };
+      await gate;
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const stopChatHelper = vi.fn(async () => {});
+    const cancelChatRun = vi.fn(async () => {});
+    const d = deps({
+      chat: answer,
+      stopChatHelper,
+      cancelChatRun,
+      listSessions: vi.fn(async () => [
+        session(),
+        session({ id: "k1", title: "100m world record", parent_session_id: "s1" }),
+      ]),
+    });
+    render(<Harness d={d} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "go" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    // Its lane shows the newest word: what jerv told it.
+    const lane = await screen.findByRole("button", { name: /100m world record.*Open its chat/ });
+    expect(lane).toHaveTextContent("jerv says · Outdoor only.");
+    fireEvent.click(lane);
+    expect((await screen.findAllByText("Indoor too?")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Outdoor only.").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Stop this helper" }));
+    await waitFor(() => expect(stopChatHelper).toHaveBeenCalledWith("run-7", "k1"));
+    // The parent's turn is not cancelled.
+    expect(cancelChatRun).not.toHaveBeenCalled();
+    await act(async () => release());
+  });
+
+  it("opens a helper's own chat from its lane, live, and back returns to the parent", async () => {
+    // A lane opens that helper's whole chat (owner 2026-12-19). It is still working, so
+    // nothing is stored: its chat is drawn from the parent's live fan, and back climbs home.
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "tool_call", id: "sp1", name: "spawn_subagent", arguments: { tasks: [] } };
+      yield {
+        type: "subagent_spawned",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        persona: "research",
+        label: "100m world record",
+        depth: 1,
+      };
+      yield {
+        type: "tool_result",
+        tool_call_id: "sp1",
+        ok: true,
+        summary: "started",
+        result_brief: "1 helper started",
+      };
+      yield {
+        type: "subagent_delta",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        channel: "reasoning",
+        text: "Verify with World Athletics.",
+      };
+      yield {
+        type: "subagent_tool",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        name: "web_search",
+        arg: "World Athletics 100 m record",
+        ok: true,
+      };
+      yield { type: "text_delta", text: "Working my own part." };
+      await settle;
+      yield {
+        type: "subagent_done",
+        tool_call_id: "sp1",
+        child_id: "k1",
+        ok: true,
+        stop_reason: "end_turn",
+        summary: "Bolt, 9.58.",
+        tree_spent: 10,
+        tree_budget: 100,
+      };
+      await gate;
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    let finish = () => {};
+    const settle = new Promise<void>((r) => {
+      finish = r;
+    });
+    // The helper's turn is stored only once it settles (backend `_persist_child`), and is
+    // written just after it reports done: the first reads after settling still find nothing.
+    let k1Reads = 0;
+    const getTranscript = vi.fn(async (id: string): Promise<TranscriptTurn[]> => {
+      if (id !== "k1") return [];
+      k1Reads += 1;
+      return k1Reads < 3
+        ? []
+        : [{ role: "assistant", content: "Stored: Bolt, 9.58, Berlin 2009.", tools: [] }];
+    });
+    const d = deps({
+      chat: answer,
+      getTranscript,
+      listSessions: vi.fn(async () => [
+        session(),
+        session({ id: "k1", title: "100m world record", parent_session_id: "s1" }),
+      ]),
+    });
+    const { container } = render(<Harness d={d} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "go" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    const lane = await screen.findByRole("button", { name: /100m world record.*Open its chat/ });
+    fireEvent.click(lane);
+    await waitFor(() => expect(container.querySelector(".fb-hl")).toBeNull());
+    expect(await screen.findByText(/Verify with World Athletics/)).toBeInTheDocument();
+    expect(screen.queryByText("Working my own part.")).not.toBeInTheDocument();
+    // Its loop owns the session while it works: nothing to send into.
+    expect(screen.queryByText(/Stored:/)).not.toBeInTheDocument();
+
+    // Once it settles its summary holds until the stored turn is readable, then that shows.
+    await act(async () => finish());
+    expect(await screen.findByText("Bolt, 9.58.")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Stored: Bolt, 9\.58, Berlin 2009\./, undefined, { timeout: 4000 }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "back" }));
+    expect(await screen.findByText("Working my own part.")).toBeInTheDocument();
+    expect(container.querySelector(".fb-hl")).not.toBeNull();
+    await act(async () => release());
+  });
+
   it("keeps a Coder task call's subagents in the chat once the turn ends", async () => {
     // A Coder child is an OpenCode session in the sandbox: no roster card or session of its
     // own takes over, so its fan must stay where the owner can read what it did.
@@ -851,9 +1118,10 @@ describe("FullBrainSurface", () => {
       fireEvent.click(screen.getByRole("button", { name: "send" }));
     }
 
-    // Pinned to the foot by default: the first turn snaps the view to the bottom.
+    // Pinned to the foot by default: the first turn takes the view to the bottom (its foot:
+    // scrollHeight − clientHeight, which jsdom does not clamp to on its own).
     send("one");
-    await waitFor(() => expect(chat.scrollTop).toBe(1000));
+    await waitFor(() => expect(chat.scrollTop).toBe(700));
 
     // The reader scrolls up to read back — following stops, so the next turn
     // leaves their position untouched.
@@ -867,7 +1135,7 @@ describe("FullBrainSurface", () => {
     chat.scrollTop = 700;
     fireEvent.scroll(chat);
     send("three");
-    await waitFor(() => expect(chat.scrollTop).toBe(1000));
+    await waitFor(() => expect(chat.scrollTop).toBe(700));
   });
 
   it("re-pins the foot when the viewport resizes out of band (status line)", async () => {
@@ -888,7 +1156,7 @@ describe("FullBrainSurface", () => {
     // Pinned (default): an out-of-band resize re-snaps to the foot.
     chat.scrollTop = 0;
     ro?.trigger();
-    expect(chat.scrollTop).toBe(1000);
+    await waitFor(() => expect(chat.scrollTop).toBe(700));
 
     // Scrolled up to read back: a resize must not yank the view down.
     chat.scrollTop = 120;
@@ -919,7 +1187,7 @@ describe("FullBrainSurface", () => {
 
     chat.scrollTop = 0;
     ro?.trigger();
-    expect(chat.scrollTop).toBe(1000);
+    await waitFor(() => expect(chat.scrollTop).toBe(700));
 
     turn.remove();
     await waitFor(() => expect(ro?.observed).not.toContain(turn));
@@ -935,7 +1203,7 @@ describe("FullBrainSurface", () => {
 
     chat.scrollTop = 0;
     chat.appendChild(document.createElement("pre"));
-    await waitFor(() => expect(chat.scrollTop).toBe(1000));
+    await waitFor(() => expect(chat.scrollTop).toBe(700));
 
     // A slow drag up lets go even inside the foot's slack.
     chat.scrollTop = 700;
@@ -964,7 +1232,7 @@ describe("FullBrainSurface", () => {
     height = 1200;
     fireEvent.scroll(chat);
     chat.appendChild(document.createElement("pre"));
-    await waitFor(() => expect(chat.scrollTop).toBe(1200));
+    await waitFor(() => expect(chat.scrollTop).toBe(900));
   });
 
   it("splits an image turn into preamble, image, and reply bubbles", async () => {
@@ -999,6 +1267,36 @@ describe("FullBrainSurface", () => {
     expect(media?.querySelector(".tv-genimg")).not.toBeNull();
     // The Worked disclosure rides the reply bubble (the turn still ran one tool).
     expect(screen.getByRole("button", { name: /Worked/ })).toHaveTextContent("1 step");
+  });
+
+  it("leads the bubble after a closing picture with the foot, so no rule sits over nothing", async () => {
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "text_delta", text: "Painting it now." };
+      yield { type: "tool_call", id: "g1", name: "generate_image", arguments: { prompt: "a fox" } };
+      yield { type: "tool_result", tool_call_id: "g1", ok: true, summary: "generated" };
+      yield {
+        type: "tool_view",
+        tool_call_id: "g1",
+        view: {
+          view: "generated_image",
+          surface: "inline",
+          data: { image_id: "img_1", kind: "generate", prompt: "a fox", width: 768, height: 768 },
+          refs: [],
+        },
+      };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const { container } = render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "make a fox" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    await screen.findByRole("button", { name: /Worked/ });
+
+    // The foot's bubble holds nothing above it: the strip is its first child, the shape the
+    // stylesheet keys on to drop the separator rule and its top margin.
+    const bubbles = [...container.querySelectorAll(".bubble.ai")];
+    expect(bubbles.at(-2)?.classList.contains("bubble-media")).toBe(true);
+    expect(bubbles.at(-1)?.firstElementChild?.classList.contains("fb-act-foot")).toBe(true);
   });
 
   it("tracks a music render from the call until its card lands", async () => {
@@ -1176,13 +1474,13 @@ describe("FullBrainSurface", () => {
   });
 
   it("shows a counted phase's done and total beside a bar that takes the row", async () => {
-    // A video render's frames: the owner reads how far along it is, not only a sliver.
+    // A long counted phase: the owner reads how far along it is, not only a sliver.
     let release: () => void = () => {};
     const held = new Promise<void>((r) => {
       release = r;
     });
     async function* answer(): AsyncGenerator<ChatEvent> {
-      yield { type: "tool_call", id: "v1", name: "make_video", arguments: { recipe: "slideshow" } };
+      yield { type: "tool_call", id: "v1", name: "analyze_video", arguments: {} };
       yield { type: "tool_progress", tool_call_id: "v1", step: 312, total: 1200, label: "frames" };
       await held;
       yield { type: "done", stop_reason: "end_turn" };
@@ -1197,6 +1495,38 @@ describe("FullBrainSurface", () => {
     expect(status?.classList.contains("is-counted")).toBe(true);
     const fill = status?.querySelector<HTMLElement>(".fb-toolstatus-fill");
     expect(fill?.style.width).toBe("26%");
+    release();
+  });
+
+  it("shows a video render as its own pill, which opens into the monitor", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const strip = [{ t: 2, src: "data:image/jpeg;base64,AAA" }];
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "tool_call", id: "v1", name: "make_video", arguments: { recipe: "slideshow" } };
+      yield {
+        type: "tool_progress",
+        tool_call_id: "v1",
+        step: 300,
+        total: 1200,
+        label: "frames",
+        fps: 30,
+        strip,
+      };
+      await held;
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "make it" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    await screen.findByText("0:10 of 0:40");
+    expect(document.querySelector(".fb-toolstatus")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show the video's frames" }));
+    expect(screen.getByAltText("The video at 0:02")).toBeInTheDocument();
     release();
   });
 
@@ -1737,7 +2067,7 @@ describe("FullBrainSurface", () => {
     expect(screen.getByText("here you go")).toBeInTheDocument();
   });
 
-  it("holds a greyed Thinking… in the bubble until the answer's first token", async () => {
+  it("holds ghost lines in the bubble until the answer's first token", async () => {
     // A reasoning-only turn: once a thinking phase ends the foot reads "Thought for …", so
     // without the placeholder the bubble was an empty frame over that chip.
     let resolveAnswer: () => void = () => {};
@@ -1755,8 +2085,12 @@ describe("FullBrainSurface", () => {
     fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "hm?" } });
     fireEvent.click(screen.getByRole("button", { name: "send" }));
 
-    const pending = await screen.findByText("Thinking…", { selector: ".fb-answer-pending" });
-    const bubble = pending.closest(".bubble.ai");
+    // The word stays in the node for a screen reader, clipped from view.
+    const label = await screen.findByText("Thinking…", { selector: ".fb-ghost-label" });
+    const pending = label.closest("output.fb-ghost");
+    expect(pending).not.toBeNull();
+    expect(pending?.querySelectorAll(".fb-ghost-bar[aria-hidden='true']")).toHaveLength(3);
+    const bubble = pending?.closest(".bubble.ai");
     expect(bubble).not.toBeNull();
     // The strip under it keeps its rule: it no longer leads the bubble.
     expect(bubble?.querySelector(".fb-act-foot")).not.toBeNull();
@@ -1764,10 +2098,10 @@ describe("FullBrainSurface", () => {
 
     act(() => resolveAnswer());
     expect(await screen.findByText("the answer")).toBeInTheDocument();
-    expect(document.querySelector(".fb-answer-pending")).toBeNull();
+    expect(document.querySelector(".fb-ghost")).toBeNull();
   });
 
-  it("drops the Thinking… placeholder when a turn settles with no answer", async () => {
+  it("drops the ghost-line placeholder when a turn settles with no answer", async () => {
     async function* answer(): AsyncGenerator<ChatEvent> {
       yield { type: "reasoning_delta", text: "only thoughts" };
       yield { type: "done", stop_reason: "end_turn" };
@@ -1778,7 +2112,7 @@ describe("FullBrainSurface", () => {
     fireEvent.click(screen.getByRole("button", { name: "send" }));
 
     await screen.findByRole("button", { name: /Thought/ });
-    expect(document.querySelector(".fb-answer-pending")).toBeNull();
+    expect(document.querySelector(".fb-ghost")).toBeNull();
   });
 
   it("re-opens the trace when the model thinks again, keeping its answer so far", async () => {
@@ -2270,7 +2604,9 @@ describe("FullBrainSurface", () => {
     const full = '{"html": "<canvas>\nvar live=1;';
     await waitFor(() => expect(trace?.querySelector(".fb-draft-tail")?.textContent).toBe(full));
     // Its own short window stays on the newest line as the argument grows.
-    expect((trace?.querySelector(".fb-draft-tail") as HTMLElement).scrollTop).toBe(480);
+    await waitFor(() =>
+      expect((trace?.querySelector(".fb-draft-tail") as HTMLElement).scrollTop).toBe(480),
+    );
     expect(screen.getByRole("button", { name: /Thinking/ })).toHaveAttribute(
       "aria-expanded",
       "true",
@@ -3952,7 +4288,7 @@ describe("CoderTerminal", () => {
   const run = (summary: string): ToolStep =>
     toolStep({ id: "x", name: "coder.execute", args: { title: "make" }, summary });
 
-  it("follows a command's newest output until the reader scrolls up", () => {
+  it("follows a command's newest output until the reader scrolls up", async () => {
     const { rerender } = render(
       <div className="fb-shell">
         <CoderTerminal steps={[run("a")]} />
@@ -3967,7 +4303,8 @@ describe("CoderTerminal", () => {
         <CoderTerminal steps={[run("a\nb")]} />
       </div>,
     );
-    expect(box.scrollTop).toBe(600);
+    // Eased down to the foot (scrollHeight − clientHeight) while the command runs.
+    await waitFor(() => expect(box.scrollTop).toBe(300));
     box.scrollTop = 100;
     fireEvent.scroll(box);
     height = 900;

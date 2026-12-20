@@ -272,6 +272,20 @@ GUFO_QWEN4_POOL: Final = dataclasses.replace(
     slot_choices=(),
 )
 
+# Flash-Next on the Gufo engine (GUFO_ENGINE_PLAN G7): the Pooled engine's roles, caps and
+# eleven sessions, over a much smaller pool. Its ~80 GiB of resident weights leave room for
+# little K/V, and Gufo keeps Flash-Next's cache at F16 (patch 0004 refuses q8_0 for any shape but
+# Qwen4's). The pool must hold one full 262,144-token context (patch 0001), so that is the
+# floor and the default; 512k is the most that fits beside the weights and Gufo's RAM cache.
+GUFO_FLASH_NEXT_POOL_CELLS: Final = (262_144, 393_216, 524_288)
+GUFO_FLASH_NEXT_POOL: Final = dataclasses.replace(
+    FLASH_NEXT_POOL,
+    n_ctx=262_144,
+    cell_choices=GUFO_FLASH_NEXT_POOL_CELLS,
+    trial_cells=(),
+    slot_choices=(),
+)
+
 # The role a task lands in when its caller names none. `agent.turn` defaults to the interactive
 # slot: the chat is its one caller that cannot name itself (the AgentLoop default), so every
 # background caller must pass its own role, or it evicts jerv's prefix.

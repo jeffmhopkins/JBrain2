@@ -198,6 +198,22 @@ def test_too_many_pictures_stretch_an_unasked_length_but_refuse_an_asked_one() -
         build_recipe("slideshow", {"seconds": 20}, _manifest(40), width=640, height=360)
 
 
+def test_more_lyric_backgrounds_than_the_length_holds_is_a_sentence() -> None:
+    # 41 backgrounds at 1.5 s each overrun the 60 s default; the cuts once went negative.
+    def lyrics(n: int) -> str:
+        params: dict[str, object] = {
+            "lines": ["a", "b"],
+            "background": [f"p{i + 1}.jpg" for i in range(n)],
+        }
+        return build_recipe("lyrics", params, _manifest(n), width=640, height=360).html
+
+    with pytest.raises(RecipeError, match="41 backgrounds need at least 61.5 s"):
+        lyrics(41)
+    html = lyrics(40)
+    assert 'data-asset="p40.jpg"' in html
+    assert "-" not in "".join(re.findall(r'data-(?:start|duration)="([^"]*)"', html))
+
+
 # --- cutting --------------------------------------------------------------------------------
 
 

@@ -62,6 +62,7 @@ function fbDeps(): FullBrainDeps {
     chatResume: async function* () {},
     sessionLiveRun: vi.fn(async () => null),
     cancelChatRun: vi.fn(async () => {}),
+    stopChatHelper: vi.fn(async () => {}),
     getTranscript: vi.fn(async () => []),
     renameSession: vi.fn(async () => {}),
     deleteSession: vi.fn(async () => {}),

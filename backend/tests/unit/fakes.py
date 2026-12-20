@@ -831,6 +831,10 @@ class FakeSettingsStore:
         raw = self.values.get("brain_read_aloud_engine", "piper")
         return raw if raw in ("piper", "native") else "piper"
 
+    async def stt_engine(self, ctx: object) -> str:
+        raw = self.values.get("stt_engine", "parakeet")
+        return raw if raw in ("parakeet", "whisper") else "parakeet"
+
     async def brain_answer_speed(self, ctx: object) -> float:
         try:
             val = float(self.values.get("brain_answer_speed", 1.0))  # type: ignore[arg-type]
@@ -1197,6 +1201,7 @@ class FakeSettingsStore:
         # Mirrors the real store: every effective-engine read stamps the flash selection, which
         # is how a process that never wrote it (the worker) learns it.
         local_catalog.set_flash_selection(await self.llm_local_flash_model(ctx))
+        local_catalog.set_gufo_selection(await self.llm_local_gufo_model(ctx))
         local_catalog.set_kv_type_selection(await self.llm_local_kv_types(ctx))
         return parse(self.values.get("llm_local_engine_effective"))
 
@@ -1233,6 +1238,37 @@ class FakeSettingsStore:
         self.values["llm_local_flash_model"] = model.id
         local_catalog.set_flash_selection(model.id)
         return model.id
+
+    async def llm_local_gufo_model(self, ctx: object) -> str:
+        from jbrain.llm import local_catalog
+
+        raw = self.values.get("llm_local_gufo_model")
+        model = local_catalog.gufo_model(raw if isinstance(raw, str) else "")
+        return model.id if model is not None else ""
+
+    async def set_llm_local_gufo_model(self, ctx: object, model_id: str) -> str:
+        from jbrain.llm import local_catalog
+
+        model = local_catalog.gufo_model(model_id)
+        if model is None or model.id != model_id:
+            raise ValueError(f"{model_id!r} is not a Gufo-engine model")
+        self.values["llm_local_gufo_model"] = model.id
+        local_catalog.set_gufo_selection(model.id)
+        return model.id
+
+    async def llm_local_engine_model(self, ctx: object, engine: str) -> str | None:
+        if engine == "gufo":
+            return await self.llm_local_gufo_model(ctx)
+        if engine == "flash-next":
+            return await self.llm_local_flash_model(ctx)
+        return None
+
+    async def set_llm_local_engine_model(self, ctx: object, engine: str, model_id: str) -> str:
+        if engine == "gufo":
+            return await self.set_llm_local_gufo_model(ctx, model_id)
+        if engine == "flash-next":
+            return await self.set_llm_local_flash_model(ctx, model_id)
+        raise ValueError(f"the {engine} engine serves a roster, not one model")
 
     async def llm_local_engine_effective_meta(self, ctx: object) -> dict[str, object]:
         value = self.values.get("llm_local_engine_effective_meta")

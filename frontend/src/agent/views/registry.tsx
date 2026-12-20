@@ -29,6 +29,7 @@ import {
   generatedImageSourceUrl,
   generatedImageUrl,
 } from "../../api/client";
+import { TakeControlButton } from "../../coder/JervDesktopSheet";
 import { AudioTranscript, transcriptWords } from "../../components/AudioTranscript";
 import {
   type ChartPoint,
@@ -71,6 +72,7 @@ import { type InlineMapHandle, type TrailLegData, renderPlace, renderTrail } fro
 import { MinecraftMapCard } from "./minecraftMapCard";
 import { GeneratedMusicCard } from "./musicCard";
 import { NarrationCard } from "./narrationCard";
+import { SavedFileCard } from "./savedFileCard";
 import { GeneratedVideoCard } from "./videoCard";
 
 export interface ViewProps {
@@ -997,7 +999,9 @@ function GeneratedImage({ data }: ViewProps): ReactNode {
                 ? "from JStream"
                 : provenance === "jcontrol"
                   ? "from JControl"
-                  : "";
+                  : provenance === "desktop"
+                    ? "from Jerv's desktop"
+                    : "";
   const meta = originLabel
     ? `${width} × ${height} · ${originLabel}`
     : `${width} × ${height}${seed !== null ? ` · seed ${seed}` : ""}${model ? ` · ${model}` : ""}`;
@@ -1016,7 +1020,15 @@ function GeneratedImage({ data }: ViewProps): ReactNode {
     );
   }
 
-  return <GenerateImage src={generatedImageUrl(imageId)} alt={alt} meta={meta} data={data} />;
+  return (
+    <GenerateImage
+      src={generatedImageUrl(imageId)}
+      alt={alt}
+      meta={meta}
+      data={data}
+      action={provenance === "desktop" ? <TakeControlButton /> : null}
+    />
+  );
 }
 
 /** `{caption, images: [{image_id, width, height}]}` — pictures a tool fetched for the
@@ -1193,11 +1205,14 @@ function GenerateImage({
   alt,
   meta,
   data,
+  action = null,
 }: {
   src: string;
   alt: string;
   meta: string;
   data: Record<string, unknown>;
+  /** What the card offers under its caption (a desktop screenshot's Take control). */
+  action?: ReactNode;
 }): ReactNode {
   // The last live preview frame, handed down from the in-flight turn (live only, absent
   // on reopen): held as the placeholder until the full-res image loads, so there's no
@@ -1214,6 +1229,7 @@ function GenerateImage({
         placeholder={placeholder}
       />
       <div className="tv-genimg-cap">{meta}</div>
+      {action}
     </div>
   );
 }
@@ -4560,6 +4576,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   deep_research_report: DeepResearchReport,
   // jerv's write_document: a Markdown document the owner keeps (documentCard.tsx).
   markdown_document: DocumentCard,
+  // jerv's save_file: a file kept from the web, playable or downloadable (savedFileCard.tsx).
+  saved_file: SavedFileCard,
   deepest_run: DeepestRun,
   chart: ChartCard,
   lab_chart: ChartCard,

@@ -213,7 +213,7 @@ def _pipeline(maker: async_sessionmaker[AsyncSession]) -> _LedgerPipeline:
     """A pipeline with no live model behind it. The write path makes no LLM call
     at all — resolution layer 2 is skipped when no embedder is wired — so the
     router exists only to satisfy the constructor."""
-    return _LedgerPipeline(maker, LlmRouter({"xai": FakeLlmClient([])}, {}))
+    return _LedgerPipeline(maker, LlmRouter({"local": FakeLlmClient([])}, {}))
 
 
 # --- the faithful agent: one extraction becomes one turn of tool calls -------

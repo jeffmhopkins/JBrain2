@@ -69,6 +69,12 @@ NOTES: dict[str, str] = {
         "encoder and inputs as the standard model, richer arrangements and vocals, about twice "
         "the memory."
     ),
+    "yue2-3b": (
+        "YuE2 3B (HKUST and M-A-P) on Gufo: a language model that plans the song as an ABC "
+        "score, then writes its audio tokens and decodes them. Strong sung vocals in English "
+        "and Chinese; it chooses its own length (up to 6 min), and tempo and key are hints in "
+        "the prompt. Runs at about real time. Weights CC BY-NC 4.0."
+    ),
 }
 
 # Which tool argument picks each model: imagemaketools._model and musicmaketools._MODELS
@@ -79,7 +85,11 @@ _IMAGE_ARG = {
     GEN_HD_MODEL: "hd",
     EDIT_HD_MODEL: "hd",
 }
-_MUSIC_ARG = {MUSIC_MODEL: "standard (the default)", "ace-step-1.5-xl-turbo": "xl"}
+_MUSIC_ARG = {
+    MUSIC_MODEL: "standard (the default)",
+    "ace-step-1.5-xl-turbo": "xl",
+    "yue2-3b": "yue2",
+}
 
 _RESEARCH = (
     "When you research prompting, search for the model by its exact name (for example"
@@ -93,7 +103,10 @@ _RESEARCH = (
 @cache
 def _sampler(workflow: str) -> dict[str, Any]:
     """The settings the driver renders with, read from its own template: CFG, sampler and
-    scheduler from whichever nodes carry them, and the music planner's sampling."""
+    scheduler from whichever nodes carry them, and the music planner's sampling. A model with no
+    ComfyUI template (YuE2 on Gufo) has none to report beyond its steps."""
+    if not workflow:
+        return {}
     raw = (resources.files("jbrain.image_gen") / "workflows" / workflow).read_text("utf-8")
     found: dict[str, Any] = {}
     for node in json.loads(raw).values():
@@ -142,7 +155,11 @@ def report(render: ImageRenderService) -> str:
     parts.append("Music models (generate_music, make_loop; pick with the `model` argument):")
     for m in music:
         parts.append(f"{_line(m, render.installed(m.id))} model={_MUSIC_ARG.get(m.id, m.id)}.")
-    parts.append(f"Length {MUSIC_MIN_S:g} to {MUSIC_MAX_S:g} s; BPM, key and metre are arguments.")
+    parts.append(
+        f"Length {MUSIC_MIN_S:g} to {MUSIC_MAX_S:g} s; BPM, key and metre are arguments. YuE2 is"
+        " the exception: it chooses its own length up to 360 s, its score sets the metre, and"
+        " make_loop doesn't take it."
+    )
     parts.append("")
     parts.append(_RESEARCH)
     return "\n".join(parts)
@@ -153,6 +170,6 @@ def build_generation_model_handlers(render: ImageRenderService) -> dict[str, Too
     generation has neither the tools nor a report about them."""
 
     async def generation_models_tool(arguments: dict, ctx: ToolContext) -> str:
-        return ToolOutput(report(render), result_brief="FLUX.2 klein, ACE-Step 1.5")
+        return ToolOutput(report(render), result_brief="FLUX.2 klein, ACE-Step 1.5, YuE2")
 
     return {"generation_models": generation_models_tool}

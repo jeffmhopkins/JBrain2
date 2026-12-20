@@ -100,6 +100,9 @@ class FakeAgentSessions:
     async def touch(self, ctx, session_id):  # type: ignore[no-untyped-def]
         self.touched.append(session_id)
 
+    async def children(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        return {s.id for s in self._by_id.values() if s.parent_session_id == session_id}
+
     async def rename(self, ctx, session_id, title):  # type: ignore[no-untyped-def]
         info = self._by_id.get(session_id)
         if info is not None:
@@ -274,7 +277,7 @@ def chat_blobs() -> FakeChatBlobs:
 
 def stream_router(turns: list[LlmTurn], stream_chunks: list[list[str]]) -> LlmRouter:
     fake = FakeLlmClient(turns=turns, stream_chunks=stream_chunks)
-    return LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")})
+    return LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")})
 
 
 class BoomStreamClient:
@@ -589,7 +592,7 @@ def test_chat_streams_text_then_done(
     assert opening["type"] == "usage" and opening["output_tokens"] == 0
     assert opening["input_tokens"] > 0
     # …and a `usage` event rides after the model turn (before `done`) so the PWA's context
-    # meter can read the prompt fill against the model's window (grok-4.3 here).
+    # meter can read the prompt fill against the model's window (test-model here).
     assert events == [
         {"type": "text_delta", "text": "hi "},
         {"type": "text_delta", "text": "there"},
@@ -632,7 +635,7 @@ def test_a_chat_turns_model_calls_list_under_its_chat(
     )
     spy = _ScopeSpyClient()
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
-        {"xai": spy}, {"agent.turn": ("xai", "grok-4.3")}
+        {"local": spy}, {"agent.turn": ("local", "test-model")}
     )
     assert client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"}).is_success
     assert spy.scopes == [
@@ -653,15 +656,15 @@ def test_chat_runs_the_turn_on_a_per_conversation_model_pick(
 ) -> None:
     # The omnibox long-press sheet: a `model` (local catalog id) steers THIS turn onto
     # the picked local model. The loop's model call lands on it, and the usage event's
-    # context window reflects the picked model — not the default cloud route.
+    # context window reflects the picked model — not the default route.
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     local = FakeLlmClient(
         turns=[LlmTurn("local hi", (), "end_turn", LlmUsage(5, 2))], stream_chunks=[["local hi"]]
     )
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
-        {"xai": FakeLlmClient(), "local": local},
-        {"agent.turn": ("xai", "grok-4.3")},
+        {"local": local},
+        {"agent.turn": ("local", "test-model")},
         local_enabled=True,
     )
     resp = client.post(
@@ -670,7 +673,7 @@ def test_chat_runs_the_turn_on_a_per_conversation_model_pick(
     assert resp.status_code == 200
     assert local.stream_calls[0]["model"] == "gpt-oss-120b"
     usage = next(e for e in sse_events(resp.text) if e["type"] == "usage")
-    assert usage["context_window"] == 131072  # the local model's window, not grok's 256k
+    assert usage["context_window"] == 131072  # the local model's window, not the default 256k
 
 
 def test_chat_ignores_an_unknown_model_pick(
@@ -687,7 +690,7 @@ def test_chat_ignores_an_unknown_model_pick(
     )
     assert resp.status_code == 200
     usage = next(e for e in sse_events(resp.text) if e["type"] == "usage")
-    assert usage["context_window"] == 256_000  # fell back to the default grok route
+    assert usage["context_window"] == 256_000  # fell back to the default route
 
 
 def test_chat_carries_the_picks_reasoning_level(
@@ -703,8 +706,8 @@ def test_chat_carries_the_picks_reasoning_level(
         turns=[LlmTurn("local hi", (), "end_turn", LlmUsage(5, 2))], stream_chunks=[["local hi"]]
     )
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
-        {"xai": FakeLlmClient(), "local": local},
-        {"agent.turn": ("xai", "grok-4.3")},
+        {"local": local},
+        {"agent.turn": ("local", "test-model")},
         local_enabled=True,
     )
     resp = client.post(
@@ -734,8 +737,8 @@ def test_chat_drops_an_unknown_reasoning_level(
         turns=[LlmTurn("local hi", (), "end_turn", LlmUsage(5, 2))], stream_chunks=[["local hi"]]
     )
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
-        {"xai": FakeLlmClient(), "local": local},
-        {"agent.turn": ("xai", "grok-4.3")},
+        {"local": local},
+        {"agent.turn": ("local", "test-model")},
         local_enabled=True,
     )
     resp = client.post(
@@ -1141,7 +1144,7 @@ def test_chat_hands_the_marker_only_to_a_persona_whose_prompt_defines_it(
     )
     client.app.state.llm_router = router  # type: ignore[attr-defined]
     client.post("/api/chat", json={"session_id": "sess-c", "message": "days?"})
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     seen = fake.stream_calls[1]["messages"][-1].results[0].content
     assert ("[=1]" in seen) is cited
 
@@ -1169,7 +1172,7 @@ def test_chat_buffer_retry_gate_default_off_streams_live(
     )
     client.app.state.llm_router = router  # type: ignore[attr-defined]
     resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"})
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     # The streaming adapter ran (one stream call per model turn); the non-streaming
     # buffered produce path did not.
     assert len(fake.stream_calls) == 2 and fake.converse_calls == []
@@ -1200,7 +1203,7 @@ def test_chat_buffer_retry_gate_on_uses_the_buffered_path(
     router = stream_router([tool_use, answer, tool_use, answer], stream_chunks=[])
     client.app.state.llm_router = router  # type: ignore[attr-defined]
     resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"})
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     # Buffered produce uses converse (non-streaming), not the streaming adapter.
     assert fake.converse_calls and fake.stream_calls == []
     # It touched a health source (critique-worthy) and the answer is ungrounded.
@@ -1222,7 +1225,7 @@ def test_chat_buffer_retry_is_forced_off_for_a_spawner(
     )
     client.app.state.llm_router = router  # type: ignore[attr-defined]
     resp = client.post("/api/chat", json={"session_id": "sess-j", "message": "hi"})
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     # The streaming adapter ran; the non-streaming buffered produce path did not.
     assert fake.stream_calls and fake.converse_calls == []
     assert sse_events(resp.text)[-1]["type"] == "done"
@@ -1269,7 +1272,7 @@ def test_a_note_reply_turn_is_given_the_owners_standing_instructions(
     client.app.state.llm_router = router  # type: ignore[attr-defined]
     client.post("/api/chat", json={"session_id": "sess-p", "message": "stop doing that"})
 
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     system = fake.stream_calls[0]["system"]
     assert "Stop splitting recipe ingredients into separate facts." in system
     # Framed as JEFF's instructions, not as the note's data — the one thing in a note
@@ -1287,7 +1290,7 @@ def test_a_curator_chat_gets_no_standing_instructions_block(
     router = stream_router([LlmTurn("hi", (), "end_turn", LlmUsage(1, 1))], stream_chunks=[["hi"]])
     client.app.state.llm_router = router  # type: ignore[attr-defined]
     client.post("/api/chat", json={"session_id": "sess-c", "message": "hello"})
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     assert "standing instructions" not in fake.stream_calls[0]["system"].lower()
 
 
@@ -1313,7 +1316,7 @@ def test_chat_buffer_retry_is_forced_off_for_a_note_conversation(
     )
     client.app.state.llm_router = router  # type: ignore[attr-defined]
     resp = client.post("/api/chat", json={"session_id": "sess-n", "message": "my sister"})
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     # The streaming adapter ran; the non-streaming buffered produce path did not.
     assert fake.stream_calls and fake.converse_calls == []
     # (The tail here is the provenance label, not `done` — this persona reads the
@@ -1445,7 +1448,7 @@ def test_chat_history_is_replayed_into_the_turn(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
 
     resp = client.post(
         "/api/chat",
@@ -1490,7 +1493,7 @@ def test_chat_injects_the_owner_self_block_for_a_kb_agent(
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     client.app.state.analysis_repo = _FakeAnalysisRepo("me-123")  # type: ignore[attr-defined]
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
 
     resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "what's my birthday"})
     assert resp.status_code == 200
@@ -1507,7 +1510,7 @@ def test_chat_omits_the_owner_self_block_for_jerv(
     sessions_store.add(AgentSessionInfo("sess-j", "", "active", (), (), NOW, NOW, agent="jerv"))
     client.app.state.analysis_repo = _FakeAnalysisRepo("me-123")  # type: ignore[attr-defined]
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
 
     resp = client.post("/api/chat", json={"session_id": "sess-j", "message": "tallest mountain?"})
     assert resp.status_code == 200
@@ -1526,7 +1529,7 @@ def test_chat_attachments_ride_the_final_user_message(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("health",), (), NOW, NOW))
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     chat_blobs.data["sha-img"] = b"\x89PNGdata"
     chat_blobs.data["sha-txt"] = b"some notes"
     chat_attachments.add(AttachmentInfo("a1", "scan.png", "image/png", 8, "sha-img", "health"))
@@ -1567,7 +1570,7 @@ def test_chat_carries_a_recent_prior_image_back_into_view(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     # A picture from an earlier turn: its blob persists, and recent_image_turns surfaces it
     # with its turn's content for this follow-up.
     chat_blobs.data["sha-prior"] = b"\x89PNGprior"
@@ -1619,47 +1622,6 @@ def test_chat_carries_a_recent_prior_image_back_into_view(
     assert "prior.png" not in final.text
 
 
-def test_a_cloud_turn_carries_no_more_than_the_shared_image_ceiling(
-    client: TestClient,
-    repo: FakeAuthRepo,
-    sessions_store: FakeAgentSessions,
-    transcript: FakeTranscript,
-    chat_blobs: FakeChatBlobs,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The local route carries up to its context-scaled cap; a cloud one (this router's xai)
-    # stays under 20 images a request, past which Anthropic refuses full-size photos.
-    import jbrain.api.agent as agent_api
-
-    monkeypatch.setattr(agent_api, "carry_image_cap", lambda _window: 64)
-    login(client, repo)
-    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
-    router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
-    history = []
-    rows = []
-    for n in range(25):
-        chat_blobs.data[f"sha-{n}"] = b"\x89PNG" + bytes([n])
-        rows.append(
-            (
-                f"pic {n}",
-                [AttachmentInfo(f"i{n}", f"p{n}.png", "image/png", 5, f"sha-{n}", "general")],
-            )
-        )
-        history += [
-            {"role": "user", "content": f"pic {n}"},
-            {"role": "assistant", "content": "ok"},
-        ]
-    transcript.recent_image_turn_rows["sess-1"] = rows
-    resp = client.post(
-        "/api/chat",
-        json={"session_id": "sess-1", "message": "compare them all", "history": history},
-    )
-    assert resp.status_code == 200
-    sent = [im for m in fake.stream_calls[0]["messages"] for im in getattr(m, "images", ())]
-    assert len(sent) == 20
-
-
 def test_chat_falls_back_to_tail_carry_when_history_does_not_match(
     client: TestClient,
     repo: FakeAuthRepo,
@@ -1672,7 +1634,7 @@ def test_chat_falls_back_to_tail_carry_when_history_does_not_match(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     chat_blobs.data["sha-prior"] = b"\x89PNGprior"
     transcript.recent_image_turn_rows["sess-1"] = [
         (
@@ -1710,7 +1672,7 @@ def test_chat_anchors_a_captionless_photo_turn(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     chat_blobs.data["sha-prior"] = b"\x89PNGprior"
     transcript.recent_image_turn_rows["sess-1"] = [
         ("", [AttachmentInfo("old1", "prior.png", "image/png", 8, "sha-prior", "general")])
@@ -1752,7 +1714,7 @@ def test_chat_anchor_stays_on_the_oldest_occurrence_of_repeated_text(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     chat_blobs.data["sha-prior"] = b"\x89PNGprior"
     transcript.recent_image_turn_rows["sess-1"] = [
         (
@@ -1805,7 +1767,7 @@ def test_live_anchor_matches_the_follow_up_render_byte_for_byte(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     chat_blobs.data["sha-img"] = b"\x89PNGsloth"
     info = AttachmentInfo("a1", "sloth.jpg", "image/jpeg", 10, "sha-img", "general")
     chat_attachments.add(info)
@@ -1869,7 +1831,7 @@ def test_chat_anchor_excludes_ids_attached_this_turn(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     chat_blobs.data["sha-img"] = b"\x89PNGdata"
     chat_attachments.add(AttachmentInfo("a1", "pic.png", "image/png", 9, "sha-img", "general"))
     # The window surfaces the SAME id the client re-attached this turn (e.g. a rapid
@@ -1926,7 +1888,7 @@ def test_chat_without_attachments_sends_no_images_and_binds_nothing(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
 
     client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"})
     assert fake.stream_calls[0]["messages"][-1].images == ()
@@ -1942,7 +1904,7 @@ def test_chat_appointment_id_rides_the_turn_not_the_transcript(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     appt_id = "2c5ea4dc-36eb-4d2a-a922-362b9e155667"
 
     resp = client.post(
@@ -1964,7 +1926,7 @@ def test_chat_ignores_a_non_uuid_appointment_id(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
 
     resp = client.post(
         "/api/chat",
@@ -2001,7 +1963,7 @@ def test_chat_runs_supervised_lifting_the_tool_step_cap(
     )
     client.app.state.agent_registry = registry_with_tool("search", search)  # type: ignore[attr-defined]
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
-        {"xai": fake}, {"agent.turn": ("xai", "grok-4.3")}, overrides_loader=loader
+        {"local": fake}, {"agent.turn": ("local", "test-model")}, overrides_loader=loader
     )
     resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "dig deep"})
     assert resp.status_code == 200
@@ -2020,7 +1982,7 @@ def test_chat_model_failure_emits_error_done_and_marks_run_failed(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
-        {"xai": cast(LlmClient, BoomStreamClient())}, {"agent.turn": ("xai", "grok-4.3")}
+        {"local": cast(LlmClient, BoomStreamClient())}, {"agent.turn": ("local", "test-model")}
     )
     resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"})
     # The failure surfaces as a terminal event, never a 500, and the run is closed.
@@ -2049,7 +2011,7 @@ def test_chat_on_a_busy_kv_pool_ends_with_its_own_stop_reason(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
-        {"xai": cast(LlmClient, PoolBusyStreamClient())}, {"agent.turn": ("xai", "grok-4.3")}
+        {"local": cast(LlmClient, PoolBusyStreamClient())}, {"agent.turn": ("local", "test-model")}
     )
     resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"})
     assert resp.status_code == 200
@@ -2074,7 +2036,7 @@ def test_chat_turn_wall_clock_force_ends_a_runaway_turn(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
-        {"xai": cast(LlmClient, HangStreamClient())}, {"agent.turn": ("xai", "grok-4.3")}
+        {"local": cast(LlmClient, HangStreamClient())}, {"agent.turn": ("local", "test-model")}
     )
     resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"})
     assert resp.status_code == 200
@@ -2102,7 +2064,7 @@ def test_chat_turn_idle_watchdog_force_ends_a_stalled_turn(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
-        {"xai": cast(LlmClient, HangStreamClient())}, {"agent.turn": ("xai", "grok-4.3")}
+        {"local": cast(LlmClient, HangStreamClient())}, {"agent.turn": ("local", "test-model")}
     )
     resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"})
     assert resp.status_code == 200
@@ -2125,7 +2087,8 @@ def test_a_frame_landing_on_an_expiring_watchdog_does_not_fail_the_turn(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
-        {"xai": cast(LlmClient, SwallowingStreamClient())}, {"agent.turn": ("xai", "grok-4.3")}
+        {"local": cast(LlmClient, SwallowingStreamClient())},
+        {"agent.turn": ("local", "test-model")},
     )
     resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"})
     assert resp.status_code == 200
@@ -2151,7 +2114,7 @@ def test_chat_turn_timeout_persists_the_partial_turn(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
-        {"xai": cast(LlmClient, HangStreamClient())}, {"agent.turn": ("xai", "grok-4.3")}
+        {"local": cast(LlmClient, HangStreamClient())}, {"agent.turn": ("local", "test-model")}
     )
     resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "how far?"})
     assert resp.status_code == 200
@@ -2173,7 +2136,7 @@ def test_chat_persists_a_partial_answer_when_the_owner_stops(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
-        {"xai": cast(LlmClient, CancelStreamClient())}, {"agent.turn": ("xai", "grok-4.3")}
+        {"local": cast(LlmClient, CancelStreamClient())}, {"agent.turn": ("local", "test-model")}
     )
     # The owner Stops (or the connection drops) after a partial answer streamed: the
     # CancelledError unwinds the request, but the finally still persists what streamed.
@@ -2197,7 +2160,7 @@ def test_chat_persists_a_partial_turn_when_the_compose_step_errors(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
-        {"xai": cast(LlmClient, BoomAfterTextClient())}, {"agent.turn": ("xai", "grok-4.3")}
+        {"local": cast(LlmClient, BoomAfterTextClient())}, {"agent.turn": ("local", "test-model")}
     )
     # A mid-turn error (not a Stop) after the model streamed — the shape of a render's
     # compose call breaking once a side-effecting tool has run. The finally must persist
@@ -2391,6 +2354,44 @@ def test_chat_cancel_cancels_a_registered_run(client: TestClient, repo: FakeAuth
     client.app.state.live_turns.clear()  # type: ignore[attr-defined]
 
 
+def test_stop_one_helper_requires_owner(client: TestClient) -> None:
+    assert client.post("/api/chat/runs/run-1/helpers/sess-2/stop").status_code == 401
+
+
+def test_stop_one_helper_reaches_only_that_helper(client: TestClient, repo: FakeAuthRepo) -> None:
+    login(client, repo)
+
+    class _Crew:
+        helpers = {"sess-2": object(), "sess-3": object()}
+
+        def __init__(self) -> None:
+            self.stopped: list[tuple[str, str]] = []
+
+        def stop(self, child_id: str, reason: str) -> bool:
+            self.stopped.append((child_id, reason))
+            return True
+
+    class _StubTurn:
+        def __init__(self) -> None:
+            self.crew = _Crew()
+            self.cancelled = False
+
+        def cancel(self) -> None:
+            self.cancelled = True
+
+    stub = _StubTurn()
+    client.app.state.live_turns["run-9"] = stub  # type: ignore[attr-defined]
+    assert client.post("/api/chat/runs/run-9/helpers/sess-2/stop").status_code == 204
+    assert stub.crew.stopped == [("sess-2", "the owner stopped it")]
+    # The turn itself keeps going.
+    assert not stub.cancelled
+    # A helper this turn never started, or a run that is gone, is a no-op.
+    assert client.post("/api/chat/runs/run-9/helpers/nope/stop").status_code == 204
+    assert client.post("/api/chat/runs/ghost/helpers/sess-2/stop").status_code == 204
+    assert len(stub.crew.stopped) == 1
+    client.app.state.live_turns.clear()  # type: ignore[attr-defined]
+
+
 def test_chat_cancel_is_idempotent_for_unknown_run(client: TestClient, repo: FakeAuthRepo) -> None:
     login(client, repo)
     # An unknown/finished run is a no-op, not an error — the Stop can race the turn's
@@ -2458,7 +2459,8 @@ async def test_chat_turn_survives_a_client_disconnect() -> None:
     app.state.agent_registry = ToolRegistry([])
     app.state.settings_store = FakeSettingsStore()
     app.state.llm_router = LlmRouter(
-        {"xai": cast(LlmClient, GatedStreamClient(release))}, {"agent.turn": ("xai", "grok-4.3")}
+        {"local": cast(LlmClient, GatedStreamClient(release))},
+        {"agent.turn": ("local", "test-model")},
     )
 
     transport = httpx.ASGITransport(app=app)
@@ -2537,7 +2539,8 @@ async def test_chat_cancel_endpoint_persists_the_partial_and_closes_the_stream()
     app.state.agent_registry = ToolRegistry([])
     app.state.settings_store = FakeSettingsStore()
     app.state.llm_router = LlmRouter(
-        {"xai": cast(LlmClient, GatedStreamClient(release))}, {"agent.turn": ("xai", "grok-4.3")}
+        {"local": cast(LlmClient, GatedStreamClient(release))},
+        {"agent.turn": ("local", "test-model")},
     )
 
     transport = httpx.ASGITransport(app=app)
@@ -2604,7 +2607,8 @@ async def test_chat_resume_streams_the_rest_of_a_live_turn() -> None:
     app.state.agent_registry = ToolRegistry([])
     app.state.settings_store = FakeSettingsStore()
     app.state.llm_router = LlmRouter(
-        {"xai": cast(LlmClient, GatedStreamClient(release))}, {"agent.turn": ("xai", "grok-4.3")}
+        {"local": cast(LlmClient, GatedStreamClient(release))},
+        {"agent.turn": ("local", "test-model")},
     )
 
     transport = httpx.ASGITransport(app=app)
@@ -2760,8 +2764,8 @@ def _titling_router(title: str = "ok") -> tuple[LlmRouter, FakeLlmClient]:
         turns=[LlmTurn("hi there", (), "end_turn", LlmUsage(7, 3))],
         stream_chunks=[["hi there"]],
     )
-    routes = {"agent.turn": ("xai", "grok-4.3"), "session.title": ("xai", "grok-4.3")}
-    return LlmRouter({"xai": fake}, routes), fake
+    routes = {"agent.turn": ("local", "test-model"), "session.title": ("local", "test-model")}
+    return LlmRouter({"local": fake}, routes), fake
 
 
 def test_an_untitled_chat_is_named_by_the_server_beside_the_turn(
@@ -2830,7 +2834,7 @@ def test_a_spoken_turn_asks_for_brevity_out_of_band_and_records_only_his_words(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "Desk panel", "active", (), (), NOW, NOW))
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
 
     client.post(
         "/api/chat", json={"session_id": "sess-1", "message": "How big was it?", "spoken": True}
@@ -2892,7 +2896,7 @@ def _capturing_router() -> tuple[LlmRouter, FakeLlmClient]:
     fake = FakeLlmClient(
         turns=[LlmTurn("ok", (), "end_turn", LlmUsage(1, 1))], stream_chunks=[["ok"]]
     )
-    return LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")}), fake
+    return LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")}), fake
 
 
 def _web_registry() -> ToolRegistry:
@@ -2931,7 +2935,68 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v97") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v104") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+
+
+def test_a_jerv_turn_says_how_helpers_run_and_no_other_persona_is_told(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """jerv cannot see the engine, and the same `spawn_subagent` call either returns at once or
+    holds the turn; the line before its message says which, read by spawn's own check."""
+    from jbrain.api import agent as agent_api
+
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-j", "", "active", (), (), NOW, NOW, agent="jerv"))
+    sessions_store.add(AgentSessionInfo("sess-t", "", "active", (), (), NOW, NOW, agent="teacher"))
+    router, fake = _capturing_router()
+    client.app.state.llm_router = router  # type: ignore[attr-defined]
+    modes = iter([True, False])
+
+    async def fake_streams(_router: object) -> bool:
+        return next(modes)
+
+    monkeypatch.setattr(agent_api, "streams_together", fake_streams)
+
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "one"})
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "two"})
+    client.post("/api/chat", json={"session_id": "sess-t", "message": "three"})
+
+    def lines(call: int) -> list[str]:
+        texts = [getattr(m, "text", "") for m in fake.stream_calls[call]["messages"]]
+        return [t for t in texts if t.startswith("[helpers this turn")]
+
+    assert lines(0)[-1] == agent_api.helpers_block(True)
+    # The newest line is this turn's: an engine switched mid-chat is followed.
+    assert lines(1)[-1] == agent_api.helpers_block(False)
+    assert lines(2) == []
+
+
+def test_a_failed_engine_read_says_helpers_run_one_at_a_time(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.api import agent as agent_api
+
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-j", "", "active", (), (), NOW, NOW, agent="jerv"))
+    router, fake = _capturing_router()
+    client.app.state.llm_router = router  # type: ignore[attr-defined]
+
+    async def broken(_router: object) -> bool:
+        raise RuntimeError("supervisor unreachable")
+
+    monkeypatch.setattr(agent_api, "streams_together", broken)
+
+    resp = client.post("/api/chat", json={"session_id": "sess-j", "message": "hi"})
+
+    assert resp.status_code == 200
+    texts = [getattr(m, "text", "") for m in fake.stream_calls[0]["messages"]]
+    assert agent_api.helpers_block(False) in texts
 
 
 def _note_write_registry() -> ToolRegistry:
@@ -4457,7 +4522,7 @@ def _video_client(client: TestClient, inline: FakeInlineVideos, *, sees_video: b
 
     router.supports_video = supports_video  # type: ignore[method-assign]
     client.app.state.inline_videos = inline  # type: ignore[attr-defined]
-    return cast(FakeLlmClient, router._clients["xai"])
+    return cast(FakeLlmClient, router._clients["local"])
 
 
 def _vid(attachment_id: str, name: str = "clip.mp4") -> AttachmentInfo:
@@ -4492,6 +4557,46 @@ def test_chat_shows_a_short_attached_video_inline(
     final = messages[-1]
     assert final.videos == () and "analyze_video" not in final.text
     assert "what they attached is shown above" in final.text
+
+
+def test_chat_offers_watch_video_to_a_model_that_watches_as_pictures(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    chat_attachments: FakeChatAttachments,
+) -> None:
+    # A picture-only engine (Gufo): no clip rides the turn, the attachment's note points at
+    # watch_video, and the tool is offered in place of analyze_video.
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    inline = FakeInlineVideos({"v1": 20_000})
+    fake = _video_client(client, inline, sees_video=False)
+    router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
+
+    async def watches_video(task, strength=None, spec_override=None):  # type: ignore[no-untyped-def]
+        return True
+
+    router.watches_video = watches_video  # type: ignore[method-assign]
+
+    async def noop(args, ctx):  # type: ignore[no-untyped-def]
+        return "ok"
+
+    client.app.state.agent_registry = ToolRegistry(  # type: ignore[attr-defined]
+        [registry_with_tool(name, noop).get(name) for name in ("watch_video", "analyze_video")]
+    )
+    chat_attachments.add(_vid("v1"))
+
+    resp = client.post(
+        "/api/chat",
+        json={"session_id": "sess-1", "message": "what am I holding?", "attachment_ids": ["v1"]},
+    )
+    assert resp.status_code == 200
+    call = fake.stream_calls[0]
+    assert inline.asks == [] and not any(getattr(m, "videos", ()) for m in call["messages"])
+    said = "\n".join(getattr(m, "text", "") for m in call["messages"])
+    assert "watch it yourself with watch_video (source_attachment_id)" in said
+    assert "analyze_video" not in said
+    assert [t.name for t in call["tools"]] == ["watch_video"]
 
 
 def test_inline_video_follow_up_renders_byte_for_byte(
@@ -4655,7 +4760,7 @@ def test_jerv_replays_an_earlier_turns_tool_results(
     _jerv_session(sessions_store)
     transcript.turns["sess-j"] = _frame_turns()
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
 
     resp = client.post(
         "/api/chat",
@@ -4721,7 +4826,15 @@ def test_jerv_replay_moves_and_stores_the_floor_once_over_budget(
     repo: FakeAuthRepo,
     sessions_store: FakeAgentSessions,
     transcript: FakeTranscript,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    import jbrain.api.agent as agent_api
+
+    async def prose(*_a: object) -> bool:
+        return False
+
+    # The prose replay's budget: the path a turn whose route can't be read takes.
+    monkeypatch.setattr(agent_api, "_exact_replay", prose)
     login(client, repo)
     _jerv_session(sessions_store)
     turns: list[TurnRecord] = []
@@ -4755,7 +4868,7 @@ def test_jerv_falls_back_to_client_history_when_the_transcript_cannot_be_read(
 
     transcript.load = broken  # type: ignore[method-assign]
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     resp = client.post(
         "/api/chat",
         json={
@@ -4782,7 +4895,7 @@ def test_a_curator_chat_keeps_the_client_history(
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     transcript.turns["sess-1"] = _frame_turns()
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
+    fake = cast(FakeLlmClient, router._clients["local"])
     client.post(
         "/api/chat",
         json={
@@ -5014,36 +5127,6 @@ def test_a_local_turn_sizes_its_compaction_against_its_own_slot(
     assert seen[0]["override"] == CompactOverride(force=200 * 1024)
 
 
-def test_a_cloud_route_keeps_the_prose_replay_even_with_a_record(
-    client: TestClient,
-    repo: FakeAuthRepo,
-    sessions_store: FakeAgentSessions,
-    transcript: FakeTranscript,
-) -> None:
-    login(client, repo)
-    _jerv_session(sessions_store)
-    turns = _frame_turns()
-    wire = {
-        "v": 1,
-        "rounds": [
-            {
-                "text": "",
-                "reasoning": "secret thinking",
-                "model": "grok-4.3",
-                "calls": [{"id": "c1", "name": "grab_frame", "arguments": '{"seek": 9}'}],
-            }
-        ],
-        "input": {"head": [], "tail": ["[an old now block]", "what numbers?"]},
-    }
-    transcript.turns["sess-j"] = [turns[0], replace(turns[1], wire=wire)]
-    router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
-    fake = cast(FakeLlmClient, router._clients["xai"])
-    client.post("/api/chat", json={"session_id": "sess-j", "message": "and?"})
-    messages = fake.stream_calls[0]["messages"]
-    assert not any(getattr(m, "text", "") == "[an old now block]" for m in messages)
-    assert not any(getattr(m, "reasoning", "") for m in messages)
-
-
 def test_presence_and_resume_are_sent_but_never_recorded_or_replayed(
     client: TestClient,
     repo: FakeAuthRepo,
@@ -5172,8 +5255,9 @@ def _blob_request(blobs: Any = None) -> Any:
 
 
 async def test_the_record_is_jerv_only_bounded_and_marks_a_turn_at_the_ceiling() -> None:
+    from jbrain.agent.chat_replay import FULL_HEADROOM_TOKENS, MAX_WIRE_CHARS
     from jbrain.agent.transcript_accumulator import RoundRecord, TranscriptAccumulator
-    from jbrain.api.agent import FULL_HEADROOM_TOKENS, MAX_WIRE_CHARS, _wire_record
+    from jbrain.api.agent import _wire_record
 
     acc = TranscriptAccumulator()
     acc.record_round(RoundRecord("ok", "t", "m"))
@@ -5213,7 +5297,7 @@ async def test_the_record_is_jerv_only_bounded_and_marks_a_turn_at_the_ceiling()
     )
 
 
-async def test_a_cloud_turns_tool_pictures_are_neither_kept_nor_named() -> None:
+async def test_a_prose_turns_tool_pictures_are_neither_kept_nor_named() -> None:
     import base64
 
     from jbrain.agent.contracts import ToolCallEvent, ToolResultEvent
@@ -5236,25 +5320,24 @@ async def test_a_cloud_turns_tool_pictures_are_neither_kept_nor_named() -> None:
         "context_used": None,
         "context_window": None,
     }
-    cloud_blobs, local_blobs = FakeChatBlobs(), FakeChatBlobs()
-    cloud = await _wire_record(_blob_request(cloud_blobs), turn(), None, exact=False, **args)
+    prose_blobs, local_blobs = FakeChatBlobs(), FakeChatBlobs()
+    prose = await _wire_record(_blob_request(prose_blobs), turn(), None, exact=False, **args)
     local = await _wire_record(_blob_request(local_blobs), turn(), None, **args)
-    assert cloud is not None and "images" not in cloud and cloud_blobs.data == {}
+    assert prose is not None and "images" not in prose and prose_blobs.data == {}
     assert (
         local is not None and "images" in local and list(local_blobs.data.values()) == [b"screen"]
     )
 
 
 async def test_a_tool_picture_that_cannot_be_read_replays_without_failing_the_turn() -> None:
-    from jbrain.api.agent import _tool_images
+    from jbrain.agent.chat_replay import tool_images
 
     blobs = FakeChatBlobs()
     blobs.data["a" * 64] = b"kept"
-    request = _blob_request(blobs)
-    found = await _tool_images(request, {"a" * 64, "b" * 64}, can_see_images=True)
+    found = await tool_images(blobs, {"a" * 64, "b" * 64}, can_see_images=True)  # type: ignore[arg-type]
     assert found == {"a" * 64: "a2VwdA=="}
     # A route that cannot see was never shown them.
-    assert await _tool_images(request, {"a" * 64}, can_see_images=False) == {}
+    assert await tool_images(blobs, {"a" * 64}, can_see_images=False) == {}  # type: ignore[arg-type]
 
 
 async def test_presence_and_the_disk_conversation_cache_never_meet() -> None:
@@ -5440,11 +5523,6 @@ def test_session_context_reads_every_slots_title_in_one_query(
     assert sessions_store.title_reads == [["not-a-chat", "sess-2", "sess-3"]]  # type: ignore[attr-defined]
 
 
-class _CloudContextSettings(_ContextSettings):
-    async def llm_task_overrides(self, ctx):  # type: ignore[no-untyped-def]
-        return {"agent.turn": {"spec": "anthropic:claude-opus-5-5"}}
-
-
 class _SmallLocalSettings(_ContextSettings):
     """A model with no shared pool, its window saved per model."""
 
@@ -5472,14 +5550,90 @@ def test_session_context_compaction_follows_the_route(
     )
     monkeypatch.setattr(kv_prefix, "_process_store", _ContextStore())
     app = client.app
-    # A cloud route keeps its own replay budget: no card.
-    app.state.settings_store = _CloudContextSettings()  # type: ignore[attr-defined]
-    assert client.get("/api/sessions/sess-1/context?disk=false").json()["compaction"] is None
     # A local model without a pool reads its saved window, as the router does.
     app.state.settings_store = _SmallLocalSettings()  # type: ignore[attr-defined]
     body = client.get("/api/sessions/sess-1/context?disk=false").json()
     assert body["pool"] is None
     assert body["compaction"]["window"] == 200_000
+
+
+class _GufoSettings(_ContextSettings):
+    async def llm_task_overrides(self, ctx):  # type: ignore[no-untyped-def]
+        return {"agent.turn": {"spec": "local:qwen4-35b-a3b-q8e-gufo"}}
+
+    async def llm_local_engine_effective(self, ctx):  # type: ignore[no-untyped-def]
+        return "gufo"
+
+
+class _GufoGateway:
+    async def slots(self, served):  # type: ignore[no-untyped-def]
+        return [{"id": 0, "n_prompt_tokens": 0, "is_processing": False}]
+
+    async def metrics(self, served):  # type: ignore[no-untyped-def]
+        return (
+            "gufo_shared_state_bytes 20000\n"
+            "gufo_shared_state_charged_bytes 17000\n"
+            "gufo_shared_state_reclaimable_bytes 16000\n"
+            "gufo_prefix_cache_queries_total 100\n"
+            "gufo_prefix_cache_hits_total 96\n"
+        )
+
+
+def test_session_context_lists_every_stream_on_gufo(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Gufo places no slot per chat and its /slots reads 0 for an idle session, so the sheet
+    # lists the streams from the box's record of its model calls: this chat, the helpers it
+    # started, and everything else, with Gufo's own pool and cache gauges.
+    from jbrain import model_calls
+    from jbrain.llm import kv_prefix
+
+    login(client, repo)
+    sessions_store.add(
+        AgentSessionInfo("sess-1", "Sky", "active", ("general",), (), NOW, NOW, agent="jerv")
+    )
+    sessions_store.add(
+        AgentSessionInfo(
+            "kid-1", "", "active", ("general",), (), NOW, NOW, parent_session_id="sess-1"
+        )
+    )
+    asked: list[str] = []
+
+    async def streams(maker, ctx, *, model, seconds, limit=30, first=(), now=None):  # type: ignore[no-untyped-def]
+        asked.append(model)
+        assert first == ("chat:sess-1", "chat:kid-1")
+        return [
+            {"ref": "chat:other", "kind": "Chat", "subject": "Taxes", "input_tokens": 9000,
+             "cached_tokens": 8000, "calls": 2, "running": False, "last_used": 5.0},
+            {"ref": "chat:kid-1", "kind": "Sub-agent", "subject": "Sky", "purpose": "ISS passes",
+             "input_tokens": 28000, "cached_tokens": 27000, "calls": 4, "running": True,
+             "last_used": 9.0},
+            {"ref": "chat:sess-1", "kind": "Chat", "subject": "Sky", "input_tokens": 61000,
+             "cached_tokens": 57000, "calls": 3, "running": False, "last_used": 8.0},
+        ]  # fmt: skip
+
+    monkeypatch.setattr(model_calls, "streams", streams)
+    monkeypatch.setattr(kv_prefix, "_process_store", _ContextStore())
+    app = client.app
+    app.state.settings_store = _GufoSettings()  # type: ignore[attr-defined]
+    app.state.local_gateway = _GufoGateway()  # type: ignore[attr-defined]
+    body = client.get("/api/sessions/sess-1/context").json()
+    pool = body["pool"]
+    assert pool["pins_slots"] is False and asked == ["qwen4-35b-a3b-q8e-gufo"]
+    assert [(s["whose"], s["title"]) for s in pool["streams"]] == [
+        ("this chat", "Sky"),
+        ("helper", "ISS passes"),
+        ("other", "Taxes"),
+    ]
+    cache = pool["engine_cache"]
+    assert cache["held_bytes"] == 17000 and cache["idle_bytes"] == 16000
+    assert cache["reused_tokens"] == 96 and cache["disk_tier"] is False
+    assert cache["ram_bytes"] and cache["ram_bytes"] > 0
+    # Nothing on the SSD is Gufo's: every file is another engine's.
+    assert body["disk"]["engine_disk_tier"] is False
 
 
 def test_session_context_is_owner_only_and_404s_an_unknown_chat(

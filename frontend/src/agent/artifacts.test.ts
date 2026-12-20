@@ -274,3 +274,43 @@ describe("shelfMatch", () => {
     expect(shelfMatch(a, label, "", ["final", "source"])).toBe(false);
   });
 });
+
+describe("files jerv saved from the web", () => {
+  const saved = (data: Record<string, unknown>) => view("saved_file", data);
+
+  it("shelves a saved file under its attachment key, not as the owner's", () => {
+    const got = collectArtifacts([
+      assistant(
+        view("plan_card", { plan_id: "p1", title: "Cheetah video", status: "in_work", tasks: [] }),
+        saved({
+          attachment_id: "s1",
+          filename: "roar.mp3",
+          media_type: "audio/mpeg",
+          size_bytes: 2048,
+          source_url: "https://cdn.example/roar.mp3",
+        }),
+        saved({ attachment_id: "s2", filename: "run.mp4", media_type: "video/mp4" }),
+        saved({ attachment_id: "s3", filename: "report.pdf", media_type: "application/pdf" }),
+        saved({ filename: "no-id.pdf", media_type: "application/pdf" }),
+      ),
+    ]);
+    const by = (k: string) => got.find((a) => a.key === k);
+    expect(by("att:s1")).toEqual({
+      key: "att:s1",
+      kind: "audio",
+      origin: "web",
+      title: "roar.mp3",
+      attachmentId: "s1",
+      mediaType: "audio/mpeg",
+      sizeBytes: 2048,
+      plan: "plan:p1",
+    });
+    expect(by("att:s2")).toMatchObject({ kind: "video", origin: "web" });
+    expect(by("att:s3")).toMatchObject({ kind: "file", origin: "web" });
+    expect(got).toHaveLength(4);
+    for (const k of ["att:s1", "att:s2", "att:s3"]) {
+      const a = by(k);
+      expect(a && isMine(a)).toBe(false);
+    }
+  });
+});
