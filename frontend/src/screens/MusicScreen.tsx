@@ -463,6 +463,8 @@ export function MusicScreen({
   const [yue2Ready, setYue2Ready] = useState<boolean | null>(null);
   // Whether YuE2 may re-render one stretch of a song: off until its beat is checked on the box.
   const [redoPart, setRedoPart] = useState(false);
+  // The models the owner switched off in Settings: not offered here, and refused by the api.
+  const [offModels, setOffModels] = useState<ReadonlySet<ModelChoice>>(new Set());
   const [tab, setTab] = useState<Tab>("generate");
   // Songs is the list until a song is opened, then that song's page; the tab itself is the
   // way back (docs/mocks/music-reimagined A: Create | Songs).
@@ -531,6 +533,15 @@ export function MusicScreen({
         const yue2 = s.models.find((m) => m.id === MUSIC_YUE2_MODEL_ID);
         setYue2Ready(yue2 && !yue2.probe_only ? yue2.enabled : null);
         setRedoPart(Boolean(yue2?.redo_part));
+        const off = new Set(
+          s.models.filter((m) => m.off && m.kind === "music").map((m) => choiceOf(m.id)),
+        );
+        setOffModels(off);
+        // A form left on a model just switched off moves to one that is on.
+        if (off.has(formRef.current.model)) {
+          const next = MODELS.find((m) => !off.has(m.choice) && m.choice !== "yue2");
+          if (next) pickModel(next.choice);
+        }
         setGate((g) => (g === "disabled" ? g : model && !model.enabled ? "notinstalled" : "ready"));
       })
       .catch(() => {
@@ -863,11 +874,20 @@ export function MusicScreen({
     });
   }
 
+  // Lyrics move the default model to YuE2, which sings best (owner, 2026-12-20: "anytime we
+  // have vocals try and do yue2"). Only from the untouched default: a pick of XL stays XL, and
+  // going back to Instrumental leaves an owner's YuE2 alone, with its note that it still sings.
+  function followVocals(vocals: boolean): void {
+    const now = formRef.current.model;
+    if (vocals && now === "standard" && yue2Ready && !offModels.has("yue2")) pickModel("yue2");
+  }
+
   // A reused track's model, when this box still offers it.
   function reusedModel(model: string): ModelChoice {
     const choice = choiceOf(model);
-    if (choice === "xl" && xlReady === false) return "standard";
-    if (choice === "yue2" && !yue2Ready) return "standard";
+    const fallback = offModels.has("standard") && !offModels.has("xl") ? "xl" : "standard";
+    if (choice === "xl" && (xlReady === false || offModels.has("xl"))) return fallback;
+    if (choice === "yue2" && (!yue2Ready || offModels.has("yue2"))) return fallback;
     return choice;
   }
 
@@ -1063,7 +1083,7 @@ export function MusicScreen({
                       type="button"
                       className={form.vocals === v.on ? "on" : ""}
                       aria-pressed={form.vocals === v.on}
-                      onClick={() =>
+                      onClick={() => {
                         setForm((f) => ({
                           ...f,
                           vocals: v.on,
@@ -1072,8 +1092,9 @@ export function MusicScreen({
                             f.model !== "yue2" && !v.on && f.durationS === AUTO_LEN
                               ? AUTO_FALLBACK_S
                               : f.durationS,
-                        }))
-                      }
+                        }));
+                        if (form.vocals !== v.on) followVocals(v.on);
+                      }}
                     >
                       {v.label}
                     </button>
@@ -1152,27 +1173,33 @@ export function MusicScreen({
                         <span className="murow-hint">{modelHint(form.model)}</span>
                       </div>
                       <div className="mumseg">
-                        {MODELS.filter((m) => m.choice !== "yue2" || yue2Ready !== null).map(
-                          (m) => (
-                            <button
-                              key={m.label}
-                              type="button"
-                              className={form.model === m.choice ? "on" : ""}
-                              aria-pressed={form.model === m.choice}
-                              disabled={
-                                (m.choice === "xl" && xlReady === false) ||
-                                (m.choice === "yue2" && yue2Ready === false)
-                              }
-                              onClick={() => pickModel(m.choice)}
-                            >
-                              {m.label}
-                            </button>
-                          ),
-                        )}
+                        {MODELS.filter(
+                          (m) =>
+                            !offModels.has(m.choice) && (m.choice !== "yue2" || yue2Ready !== null),
+                        ).map((m) => (
+                          <button
+                            key={m.label}
+                            type="button"
+                            className={form.model === m.choice ? "on" : ""}
+                            aria-pressed={form.model === m.choice}
+                            disabled={
+                              (m.choice === "xl" && xlReady === false) ||
+                              (m.choice === "yue2" && yue2Ready === false)
+                            }
+                            onClick={() => pickModel(m.choice)}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
                       </div>
                       {/* Its own line, so XL's hint above still says what XL is. */}
-                      {yue2Ready === false && (
+                      {yue2Ready === false && !offModels.has("yue2") && (
                         <p className="munote">YuE2 isn't downloaded: Download it in Settings</p>
+                      )}
+                      {yue2 && !form.vocals && (
+                        <p className="munote">
+                          YuE2 sings even with no lyrics: use standard or XL for an instrumental
+                        </p>
                       )}
                     </div>
                     <div className="murow">

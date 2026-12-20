@@ -93,6 +93,8 @@ interface Stub {
   installed?: boolean;
   xlInstalled?: boolean;
   yue2?: Yue2;
+  /** Model ids switched off in Settings. */
+  off?: string[];
   generate?: () => Response;
   cover?: () => Response;
   title?: () => Response;
@@ -115,6 +117,7 @@ function stubFetch({
   installed = true,
   xlInstalled = true,
   yue2 = "absent",
+  off = [],
   generate,
   cover,
   title,
@@ -123,7 +126,11 @@ function stubFetch({
     const path = String(input instanceof Request ? input.url : input);
     const method = (init?.method ?? "GET").toUpperCase();
     if (path.endsWith("/api/settings/image") && method === "GET") {
-      return jsonResponse(settings(installed, xlInstalled, yue2));
+      const s = settings(installed, xlInstalled, yue2);
+      return jsonResponse({
+        ...s,
+        models: s.models.map((x) => ({ ...x, off: off.includes(x.id) })),
+      });
     }
     if (path.endsWith("/api/music/generated") && method === "GET") return jsonResponse(library);
     if (path.endsWith("/api/music/jobs") && method === "POST") {
@@ -988,5 +995,38 @@ describe("MusicScreen", () => {
     expect(await screen.findByRole("button", { name: /Download/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /New seed/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Reuse/ })).toBeNull();
+  });
+
+  it("A model switched off in Settings isn't offered, and the form leaves it", async () => {
+    stubFetch({ yue2: "ready", off: ["ace-step-1.5-turbo", "yue2-3b"] });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "XL" })).toHaveAttribute("aria-pressed", "true"),
+    );
+    expect(screen.queryByRole("button", { name: "Standard" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "YuE2" })).toBeNull();
+  });
+
+  it("Lyrics move the untouched default to YuE2, and a YuE2 instrumental is warned", async () => {
+    stubFetch({ yue2: "ready" });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    await screen.findByRole("button", { name: "YuE2" });
+    fireEvent.click(screen.getByRole("button", { name: "Lyrics" }));
+    expect(screen.getByRole("button", { name: "YuE2" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText(/YuE2 sings even with no lyrics/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Instrumental" }));
+    expect(screen.getByRole("button", { name: "YuE2" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/YuE2 sings even with no lyrics/)).toBeInTheDocument();
+  });
+
+  it("Lyrics keep ACE-Step when YuE2 is switched off", async () => {
+    stubFetch({ yue2: "ready", off: ["yue2-3b"] });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    await screen.findByRole("button", { name: "XL" });
+    fireEvent.click(screen.getByRole("button", { name: "Lyrics" }));
+    expect(screen.getByRole("button", { name: "Standard" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 });

@@ -624,3 +624,52 @@ def test_a_provision_run_forgets_a_warm_yue2_too(client: tuple[TestClient, FastA
     app.state.image_render = render
     assert test_client.post("/api/settings/image/models/yue2-3b/download").status_code == 202
     assert render.gufo_cold == 1
+
+
+def test_a_music_model_can_be_switched_off_and_on(client: tuple[TestClient, FastAPI]) -> None:
+    """The owner's per-model switch (2026-12-20): stored, and shown on the drawer's rows."""
+    test_client, app = client
+    app.state.settings_store = FakeSettingsStore()
+
+    def row(model_id: str) -> dict[str, Any]:
+        models = test_client.get("/api/settings/image").json()["models"]
+        return next(m for m in models if m["id"] == model_id)
+
+    assert row("yue2-3b")["off"] is False and row("yue2-3b")["switchable"] is True
+    resp = test_client.put("/api/settings/image/models/yue2-3b/switch", json={"on": False})
+    assert resp.status_code == 200 and resp.json() == {"id": "yue2-3b", "off": True}
+    assert row("yue2-3b")["off"] is True
+    assert row("ace-step-1.5-turbo")["off"] is False
+    resp = test_client.put("/api/settings/image/models/yue2-3b/switch", json={"on": True})
+    assert resp.json() == {"id": "yue2-3b", "off": False}
+    assert row("yue2-3b")["off"] is False
+
+
+def test_only_music_models_can_be_switched(client: tuple[TestClient, FastAPI]) -> None:
+    test_client, app = client
+    app.state.settings_store = FakeSettingsStore()
+    image = test_client.put("/api/settings/image/models/flux2-klein-4b/switch", json={"on": False})
+    assert image.status_code == 409
+    unknown = test_client.put("/api/settings/image/models/nope/switch", json={"on": False})
+    assert unknown.status_code == 404
+    assert app.state.settings_store.values == {}
+    models = test_client.get("/api/settings/image").json()["models"]
+    assert not next(m for m in models if m["id"] == "flux2-klein-4b")["switchable"]
+
+
+def test_a_junk_stored_switch_set_reads_as_every_model_on(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    test_client, app = client
+    for junk in ("yue2-3b", {"yue2-3b": True}, 7):
+        app.state.settings_store = FakeSettingsStore(values={"gen_models_off": junk})
+        models = test_client.get("/api/settings/image").json()["models"]
+        assert not any(m["off"] for m in models)
+
+
+def test_switching_needs_the_owner() -> None:
+    app = create_app(_settings())
+    with TestClient(app) as anon:
+        app.state.auth_repo = FakeAuthRepo()
+        resp = anon.put("/api/settings/image/models/yue2-3b/switch", json={"on": False})
+        assert resp.status_code == 401

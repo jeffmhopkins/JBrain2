@@ -3713,6 +3713,13 @@ a.devices-primary {
   align-items: center;
   gap: 7px;
 }
+/* A music model's on/off switch, at the end of its row. */
+.llm-img-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: center;
+}
 .llm-img-keepwarm {
   display: flex;
   align-items: center;

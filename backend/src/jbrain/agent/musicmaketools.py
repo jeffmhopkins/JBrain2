@@ -82,6 +82,14 @@ _SONG_MIN_S = 30.0
 _MODELS = {"standard": MUSIC_MODEL, "xl": "ace-step-1.5-xl-turbo", "yue2": YUE2_MODEL}
 # "6" is compound 6/8 everywhere a person reads it (the launcher, the card).
 _METRE_LABELS = {"2": "2/4", "3": "3/4", "4": "4/4", "6": "6/8"}
+# YuE2 sang over ambient beds asked for with no lyrics (owner, 2026-12-20: "it generated lyrics
+# even when they didn't put [them] in"), although Gufo's docs say leaving them out is an
+# instrumental; so jerv's instrumentals are ACE-Step's, and a YuE2 take needs words to sing.
+_YUE2_SINGS_ANYWAY = (
+    "YuE2 is only for songs with lyrics: given none it still sings. For an instrumental use"
+    " standard or xl, or pass the `lyrics` to sing."
+)
+
 # Game music wants long loops, minutes not seconds (owner, 2026-12-14: "don't cut it all
 # short"): a new track defaults to 32 bars. 256 is a chosen cap, past any loop anyone asks for.
 _DEFAULT_LOOP_BARS = 32
@@ -135,7 +143,7 @@ def build_music_make_handlers(
 
     async def generate_music_tool(arguments: dict, ctx: ToolContext) -> str:
         try:
-            kw = _fresh(arguments)
+            kw = _fresh(arguments, await render.usable_music_models())
         except _Invalid as exc:
             return str(exc)
         return await _render_and_show(kw, ctx)
@@ -740,13 +748,43 @@ def _yue2_language(arguments: dict) -> str | None:
     return value or None
 
 
-def _fresh(arguments: dict) -> dict[str, Any]:
-    """A new track's render arguments."""
+def _sings(lyrics: str | None) -> bool:
+    """Whether the lyrics have a line to sing: section tags alone are an instrumental."""
+    return bool(lyrics) and lyric_fit.counts(lyrics or "")[0] > 0
+
+
+def _default_model(arguments: dict, usable: list[str]) -> str | None:
+    """The model when jerv names none (owner, 2026-12-20): a dedicated song with lyrics is
+    YuE2's, which sings best, and anything else ACE-Step's. YuE2 only when it is usable and can
+    take the ask (a language it sings, a length it reaches, 4/4), so a Spanish song, an
+    eight-minute song or a waltz goes to ACE-Step instead of being refused or ignored. Never
+    YuE2 for an instrumental (`_YUE2_SINGS_ANYWAY`). None leaves the choice to the render core,
+    which refuses with the reason when nothing is switched on."""
+    ace = [m for m in usable if m != YUE2_MODEL]
+    first_ace = ace[0] if ace else None
+    if YUE2_MODEL not in usable or not _sings(_lyrics(arguments)):
+        return first_ace
+    language = str(arguments.get("language") or "").strip().lower()
+    seconds = arguments.get("seconds")
+    if ace and language and language not in YUE2_LANGUAGES:
+        return first_ace
+    if ace and isinstance(seconds, int | float) and seconds > YUE2_MAX_S:
+        return first_ace
+    # Its score sets the metre, so an asked-for 3/4 or 6/8 is ACE-Step's to play.
+    if ace and str(arguments.get("time_signature") or "").strip() not in ("", "4"):
+        return first_ace
+    return YUE2_MODEL
+
+
+def _fresh(arguments: dict, usable: list[str]) -> dict[str, Any]:
+    """A new track's render arguments; `usable` is the render core's `usable_music_models`."""
     prompt = _prompt(arguments)
     bpm = _bpm(arguments)
     seed = _seed(arguments)
     lyrics = _lyrics(arguments)
-    model = _model(arguments)
+    model = _model(arguments) or _default_model(arguments, usable)
+    if model == YUE2_MODEL and not _sings(lyrics):
+        raise _Invalid(_YUE2_SINGS_ANYWAY)
     if model == YUE2_MODEL:
         seconds: float | None = _yue2_seconds(arguments, lyrics, bpm)
         language = _yue2_language(arguments)

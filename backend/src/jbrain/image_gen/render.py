@@ -89,8 +89,11 @@ EDIT_NSFW_MODEL = "flux2-klein-9b-nsfw-edit"
 GEN_MODELS: frozenset[str] = frozenset({GEN_MODEL, GEN_HD_MODEL, GEN_NSFW_MODEL})
 EDIT_MODELS: frozenset[str] = frozenset({EDIT_MODEL, EDIT_HD_MODEL, EDIT_NSFW_MODEL})
 MUSIC_MODEL = "ace-step-1.5-turbo"
-# The music models a request may name; blank is the standard one.
-MUSIC_MODELS: frozenset[str] = frozenset({MUSIC_MODEL, "ace-step-1.5-xl-turbo"})
+MUSIC_XL_MODEL = "ace-step-1.5-xl-turbo"
+# The ACE-Step models a request may name; blank is the first of them that is switched on.
+MUSIC_MODELS: frozenset[str] = frozenset({MUSIC_MODEL, MUSIC_XL_MODEL})
+# Every music model in the order `usable_music_models` reports them: ACE-Step first.
+MUSIC_ORDER: tuple[str, ...] = (MUSIC_MODEL, MUSIC_XL_MODEL, YUE2_MODEL)
 
 # A track's length bounds. ACE-Step goes to ten minutes; eight is the owner's longest ask
 # (2026-12-14: "5 to 8 minutes"). Every second is latent the render holds at once, so the
@@ -398,6 +401,7 @@ class ImageRenderService:
         watch_interval: float = _WATCH_INTERVAL_S,
         idle_unload_s: float = IDLE_UNLOAD_S,
         keep_warm_loader: Callable[[], Awaitable[float]] | None = None,
+        models_off_loader: Callable[[], Awaitable[frozenset[str]]] | None = None,
         ledger_room: Callable[[], Awaitable[float | None]] | None = None,
         render_pause: Callable[[], Awaitable[str | None]] | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -418,6 +422,9 @@ class ImageRenderService:
         # The owner's live setting, read after each render so a change applies to the next one
         # without a restart; `idle_unload_s` is the fallback when unset or unreadable.
         self._keep_warm_loader = keep_warm_loader
+        # The models the owner switched off in Settings, read per request so a switch applies to
+        # the next render without a restart.
+        self._models_off_loader = models_off_loader
         # Room the reservation ledger leaves, or None when it has no say (see `gufo_ledger_room`).
         self._ledger_room = ledger_room
         # Why renders are refused outright right now, or None (see `gufo_render_pause`).
@@ -469,6 +476,52 @@ class ImageRenderService:
         """Whether every weight file for `model_id` is on this box."""
         model = catalog.get(model_id)
         return model is not None and weights.is_provisioned(self._models_dir, model)
+
+    async def models_off(self) -> frozenset[str]:
+        """The catalog ids switched off in Settings. An unreadable setting reads as none off: a
+        settings hiccup must not take every model away."""
+        if self._models_off_loader is None:
+            return frozenset()
+        try:
+            return frozenset(await self._models_off_loader())
+        except Exception:
+            log.warning("image_gen.models_off_unreadable", exc_info=True)
+            return frozenset()
+
+    async def usable_music_models(self) -> list[str]:
+        """The music models a new track may use right now (`MUSIC_ORDER`): installed, switched
+        on, offered (not probe-only), and with their backend wired."""
+        off = await self.models_off()
+        usable = []
+        for model_id in MUSIC_ORDER:
+            entry = catalog.get(model_id)
+            if entry is None or entry.probe_only or model_id in off:
+                continue
+            if entry.backend == GUFO_BACKEND and self._gufo_music is None:
+                continue
+            if self.installed(model_id):
+                usable.append(model_id)
+        return usable
+
+    async def _music_entry(self, model: str | None) -> str:
+        """The model a stored render runs: the one named, refused when it is switched off, or for
+        a blank the first ACE-Step model switched on (a blank never means YuE2: make_loop and the
+        launcher's older clients send one and need a bar grid)."""
+        off = await self.models_off()
+        if not model:
+            for model_id in (MUSIC_MODEL, MUSIC_XL_MODEL):
+                if model_id not in off:
+                    return model_id
+            raise RenderValidationError(
+                "Both ACE-Step music models are switched off in Settings: switch one on there."
+            )
+        entry = catalog.get(model)
+        if entry is not None and model in off:
+            name = entry.label.split(" · ")[0]
+            raise RenderValidationError(
+                f"{name} is switched off in Settings: switch it on there, or use another model."
+            )
+        return model
 
     async def generate(
         self,
@@ -740,8 +793,12 @@ class ImageRenderService:
         keeps its source (YUE2_MUSIC_PLAN Y3). With a `window` (start and end seconds) only
         that stretch of the new take is kept, cut into the source on bar lines (`music.splice`).
         With `extend_from` (seconds) the source is kept up to that bar and the new take, a
-        longer score, from there to its own end (Y6, "make it longer")."""
-        entry = catalog.get(model or "")
+        longer score, from there to its own end (Y6, "make it longer").
+
+        A model switched off in Settings is refused here, before any spend, so every caller
+        (jerv's tools, the Music screen, a song's edit) sees the same switch."""
+        model = await self._music_entry(model)
+        entry = catalog.get(model)
         gufo = entry is not None and entry.backend == GUFO_BACKEND
         if score is not None and not gufo:
             raise RenderValidationError("Only YuE2 renders from a score.")

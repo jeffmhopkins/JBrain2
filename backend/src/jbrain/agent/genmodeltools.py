@@ -86,9 +86,9 @@ _IMAGE_ARG = {
     EDIT_HD_MODEL: "hd",
 }
 _MUSIC_ARG = {
-    MUSIC_MODEL: "standard (the default)",
+    MUSIC_MODEL: "standard (the default for instrumentals)",
     "ace-step-1.5-xl-turbo": "xl",
-    "yue2-3b": "yue2",
+    "yue2-3b": "yue2 (the default for songs with lyrics)",
 }
 
 _RESEARCH = (
@@ -118,7 +118,7 @@ def _sampler(workflow: str) -> dict[str, Any]:
     return found
 
 
-def _line(model: ImageModel, installed: bool) -> str:
+def _line(model: ImageModel, installed: bool, off: bool = False) -> str:
     s = _sampler(model.workflow)
     knobs = [f"{model.steps} steps"]
     if "cfg" in s:
@@ -130,15 +130,19 @@ def _line(model: ImageModel, installed: bool) -> str:
     if "cfg_scale" in s:
         knobs.append(f"planner CFG {s['cfg_scale']:g}, temperature {s.get('temperature', '?')}")
     state = "installed" if installed else "NOT installed on this box"
+    if off:
+        # The owner's switch wins over the weights: an off model is refused whatever is on disk.
+        state += "; SWITCHED OFF by the owner in Settings, so it is refused"
     return (
         f"- {model.label} (id {model.id}; {state}). {NOTES.get(model.id, '')} "
         f"Rendered at {', '.join(knobs)}."
     )
 
 
-def report(render: ImageRenderService) -> str:
+def report(render: ImageRenderService, off: frozenset[str] = frozenset()) -> str:
     """The model-facing report. Ordered by the catalog, which is stable, so two calls on the
-    same box read the same."""
+    same box read the same. `off` is the owner's switched-off set, read per call so a switch
+    in Settings shows on the very next call."""
     # A launcher-only model is the owner's, never jerv's: it is not named to him at all.
     images = [m for m in catalog.CATALOG if m.kind in ("generate", "edit") and not m.launcher_only]
     # A probe-only model is not offered to anyone until the box has measured it.
@@ -154,11 +158,15 @@ def report(render: ImageRenderService) -> str:
     parts.append("")
     parts.append("Music models (generate_music, make_loop; pick with the `model` argument):")
     for m in music:
-        parts.append(f"{_line(m, render.installed(m.id))} model={_MUSIC_ARG.get(m.id, m.id)}.")
+        parts.append(
+            f"{_line(m, render.installed(m.id), m.id in off)} model={_MUSIC_ARG.get(m.id, m.id)}."
+        )
     parts.append(
         f"Length {MUSIC_MIN_S:g} to {MUSIC_MAX_S:g} s; BPM, key and metre are arguments. YuE2 is"
         " the exception: it chooses its own length up to 360 s, its score sets the metre, and"
-        " make_loop doesn't take it."
+        " make_loop doesn't take it. With no `model`, a song with lyrics goes to YuE2 and"
+        " anything else to ACE-Step; an ACE-Step take the owner isn't happy with is worth"
+        " trying again on YuE2."
     )
     parts.append("")
     parts.append(_RESEARCH)
@@ -170,6 +178,9 @@ def build_generation_model_handlers(render: ImageRenderService) -> dict[str, Too
     generation has neither the tools nor a report about them."""
 
     async def generation_models_tool(arguments: dict, ctx: ToolContext) -> str:
-        return ToolOutput(report(render), result_brief="FLUX.2 klein, ACE-Step 1.5, YuE2")
+        return ToolOutput(
+            report(render, await render.models_off()),
+            result_brief="FLUX.2 klein, ACE-Step 1.5, YuE2",
+        )
 
     return {"generation_models": generation_models_tool}
