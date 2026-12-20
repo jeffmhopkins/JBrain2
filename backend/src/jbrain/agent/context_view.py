@@ -10,6 +10,7 @@ by hashing each session id the way the store does). A slot is this chat's only w
 this chat's conversation: a warm slot is the next conversation's, never this one's.
 """
 
+import asyncio
 import contextlib
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
@@ -332,7 +333,10 @@ async def pool_view(
 
 
 def stream_rows(
-    session_id: str, streams: Sequence[Mapping[str, Any]], helpers: Iterable[str]
+    session_id: str,
+    streams: Sequence[Mapping[str, Any]],
+    helpers: Iterable[str],
+    titles: Mapping[str, str] | None = None,
 ) -> list[ContextStreamOut]:
     """`model_calls.streams` as the sheet lists them: this chat's own turns, the sub-agents
     it started, and everything else on the engine. A chat's or sub-agent's calls carry
@@ -351,7 +355,8 @@ def stream_rows(
                 # Another chat's helper: its parent's title says whose it is.
                 kind = f"Helper in {s.get('subject')}"
         else:
-            title = str(s.get("subject") or s.get("who") or s.get("label") or "")
+            title = (titles or {}).get(ref.removeprefix("chat:"), "") if ref else ""
+            title = title or str(s.get("subject") or s.get("who") or s.get("label") or "")
         rows.append(
             ContextStreamOut(
                 whose=whose,
@@ -373,7 +378,11 @@ def stream_rows(
 # about what Gufo's RAM cache and its idle sessions can still hold.
 STREAMS_WINDOW_S = 3600.0
 
-StreamsReader = Callable[[str], Awaitable[list[dict[str, Any]]]]
+# How long each floating part may take before the sheet goes without it.
+FLOATING_READ_TIMEOUT_S = 2.5
+
+# (served model, refs to list first) -> `model_calls.streams` rows.
+StreamsReader = Callable[[str, tuple[str, ...]], Awaitable[list[dict[str, Any]]]]
 HelpersReader = Callable[[], Awaitable[set[str]]]
 MetricsReader = Callable[[str], Awaitable[str]]
 
@@ -386,27 +395,58 @@ async def add_floating(
     read_streams: StreamsReader | None,
     read_helpers: HelpersReader | None,
     read_metrics: MetricsReader | None,
+    read_titles: TitleReader | None = None,
 ) -> None:
-    """Fill a floating engine's streams and cache gauges into `pool`, each best-effort: a
-    down reader blanks its part, never the sheet."""
-    if read_streams is not None:
+    """Fill a floating engine's streams and cache gauges into `pool`, each best-effort and
+    each bounded: the sheet polls every few seconds, and an engine slow to answer `/metrics`
+    mid-prefill must blank its part, not hold the whole sheet."""
+
+    async def streams() -> None:
         helpers: set[str] = set()
         if read_helpers is not None:
             try:
                 helpers = await read_helpers()
             except Exception:  # noqa: BLE001 — without them a helper lists as another stream
                 log.warning("context_view.helpers_unread", exc_info=True)
-        try:
-            pool.streams = stream_rows(session_id, await read_streams(served_model), helpers)
-        except Exception:  # noqa: BLE001
-            log.warning("context_view.streams_unread", model=served_model, exc_info=True)
-    if read_metrics is not None:
+        assert read_streams is not None
+        first = (f"chat:{session_id}", *(f"chat:{h}" for h in sorted(helpers)))
+        found = await read_streams(served_model, first)
+        titles: Mapping[str, str] = {}
+        # A chat's calls name it by the title it had then (none in its first turn); its title
+        # now is the chat's own. A helper is named by its task instead.
+        ids = sorted(
+            {
+                ref.removeprefix("chat:")
+                for s in found
+                if (ref := str(s.get("ref") or "")).startswith("chat:")
+                and s.get("kind") != "Sub-agent"
+            }
+        )
+        if read_titles is not None and ids:
+            try:
+                titles = await read_titles(ids)
+            except Exception:  # noqa: BLE001 — a missing title falls back to the call's
+                log.warning("context_view.stream_titles_unread", exc_info=True)
+        pool.streams = stream_rows(session_id, found, helpers, titles)
+
+    async def metrics() -> None:
+        assert read_metrics is not None
         entry = local_catalog.get(local_catalog.id_for_served(served_model) or "")
         ram = int(entry.cache_ram_gb * 1024**3) if entry is not None else None
+        pool.engine_cache = engine_cache(await read_metrics(served_model), ram or None)
+
+    async def bounded(part: Callable[[], Awaitable[None]], what: str) -> None:
         try:
-            pool.engine_cache = engine_cache(await read_metrics(served_model), ram or None)
-        except Exception:  # noqa: BLE001
-            log.warning("context_view.metrics_unread", model=served_model, exc_info=True)
+            await asyncio.wait_for(part(), FLOATING_READ_TIMEOUT_S)
+        except Exception:  # noqa: BLE001 — a slow or down reader blanks its part only
+            log.warning(f"context_view.{what}_unread", model=served_model, exc_info=True)
+
+    parts = []
+    if read_streams is not None:
+        parts.append(bounded(streams, "streams"))
+    if read_metrics is not None:
+        parts.append(bounded(metrics, "metrics"))
+    await asyncio.gather(*parts)
 
 
 def engine_cache(metrics_text: str, ram_bytes: int | None) -> EngineCacheOut:

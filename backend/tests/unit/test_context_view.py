@@ -1,3 +1,4 @@
+import asyncio
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -392,8 +393,18 @@ async def test_add_floating_fills_what_it_can_read() -> None:
     gufo = "qwen4-35b-a3b-q8e-gufo"
     pool = context_view.ContextPoolOut(n_ctx=1, slots=[], pins_slots=False)
 
-    async def streams(served: str) -> list[dict[str, Any]]:
-        return [{"ref": "chat:sess-1", "kind": "Chat", "subject": "Sky", "last_used": 1.0}]
+    asked: list[tuple[str, ...]] = []
+
+    async def streams(served: str, first: tuple[str, ...]) -> list[dict[str, Any]]:
+        asked.append(first)
+        return [
+            {"ref": "chat:sess-1", "kind": "Chat", "subject": "", "last_used": 1.0},
+            {"ref": "chat:kid-1", "kind": "Sub-agent", "purpose": "ISS", "last_used": 1.0},
+        ]
+
+    async def titles(ids: list[str]) -> dict[str, str]:
+        assert ids == ["sess-1"], "a helper is named by its task, never looked up"
+        return {"sess-1": "Sky now"}
 
     async def no_helpers() -> set[str]:
         raise RuntimeError("db down")
@@ -408,10 +419,16 @@ async def test_add_floating_fills_what_it_can_read() -> None:
         read_streams=streams,
         read_helpers=no_helpers,
         read_metrics=no_metrics,
+        read_titles=titles,
     )
-    assert [s.whose for s in pool.streams] == ["this chat"] and pool.engine_cache is None
+    # The chat's first turn ran before it had a title: its title now is the chat's.
+    assert [(s.whose, s.title) for s in pool.streams] == [
+        ("this chat", "Sky now"),
+        ("other", "ISS"),
+    ]
+    assert asked == [("chat:sess-1",)] and pool.engine_cache is None
 
-    async def broken(served: str) -> list[dict[str, Any]]:
+    async def broken(served: str, first: tuple[str, ...]) -> list[dict[str, Any]]:
         raise RuntimeError("db down")
 
     async def metrics(served: str) -> str:
@@ -433,3 +450,26 @@ def test_disk_view_says_when_this_chats_engine_saves_nothing_to_the_ssd() -> Non
     assert on_gufo.engine_disk_tier is False
     assert context_view.disk_view("s", listing, [], None, engines.FLASH_NEXT).engine_disk_tier
     assert context_view.disk_view("s", listing, [], None).engine_disk_tier
+
+
+async def test_add_floating_goes_without_a_part_that_is_slow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Gufo can answer /metrics late mid-prefill; the sheet polls every 3 s and must not wait.
+    monkeypatch.setattr(context_view, "FLOATING_READ_TIMEOUT_S", 0.05)
+    pool = context_view.ContextPoolOut(n_ctx=1, slots=[], pins_slots=False)
+
+    async def slow(served: str) -> str:
+        await asyncio.sleep(10)
+        return ""
+
+    async def streams(served: str, first: tuple[str, ...]) -> list[dict[str, Any]]:
+        return [{"ref": "chat:s", "kind": "Chat", "subject": "Sky", "last_used": 1.0}]
+
+    started = time.monotonic()
+    await context_view.add_floating(
+        pool, "s", "qwen4-35b-a3b-q8e-gufo", read_streams=streams, read_helpers=None,
+        read_metrics=slow,
+    )  # fmt: skip
+    assert time.monotonic() - started < 2
+    assert [s.title for s in pool.streams] == ["Sky"] and pool.engine_cache is None

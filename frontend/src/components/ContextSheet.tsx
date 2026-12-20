@@ -676,7 +676,9 @@ function FloatingPoolView({
 }) {
   const cache = pool.engine_cache ?? null;
   const running = pool.slots.reduce((a, s) => a + (s.used ?? 0), 0);
-  // Bytes to cells by the block's own size, so the bar reads in the units the chat's do.
+  // Bytes to cells by the block's own size, so the bar reads in the units the chat's do. This
+  // takes the gauge to be the `--shared-state-tokens` block alone; Gufo reserves each
+  // session's fixed state apart from it.
   const perCell = cache?.shared_bytes && pool.n_ctx > 0 ? cache.shared_bytes / pool.n_ctx : 0;
   const cells = (bytes: number | null | undefined) =>
     perCell > 0 && bytes != null ? Math.min(bytes / perCell, pool.n_ctx) : null;
@@ -796,7 +798,7 @@ function EngineCacheLine({ cache }: { cache: EngineCache }) {
   return (
     <>
       <h3 className="ctxs-head">Prompt cache</h3>
-      <p className="ctxs-sub ctxs-cache">
+      <p className="ctxs-sub">
         {[
           cache.ram_bytes ? `${fmtGb(cache.ram_bytes)} kept in RAM` : "Kept in RAM",
           reuse !== null && `${reuse}% of prompt tokens served from cache since Gufo started`,
@@ -979,7 +981,7 @@ function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading:
     const held = disk.engines.filter((e) => e.bytes > 0);
     return (
       <>
-        <p className="ctxs-sub ctxs-nodisk">
+        <p className="ctxs-sub">
           This chat's engine keeps its prompt cache in RAM only, so nothing on the SSD serves it.
           Its disk cache stays off until a chat can opt out of being saved.
         </p>

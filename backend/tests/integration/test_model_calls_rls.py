@@ -8,6 +8,7 @@ import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
 import pytest
 from sqlalchemy import text
@@ -607,3 +608,48 @@ async def test_streams_list_each_chat_and_helper_once_with_its_newest_prompt(
         assert (found[1]["input_tokens"], found[1]["cached_tokens"]) == (61_000, 57_000)
     await _settled()
     assert await model_calls.streams(wired, NON_OWNER, model=gufo, seconds=3600) == []
+
+
+async def test_streams_skip_a_chats_naming_and_keep_its_title_and_place(
+    wired: async_sessionmaker,
+) -> None:
+    """A chat's naming call shares its ref but is not its prompt; its first turn runs before
+    it has a title, so the stream reads the newest call that has one; refs asked `first` lead
+    however busy the engine; and an open call from before the window is not listed working."""
+    gufo = "qwen4-35b-a3b-q8e-gufo"
+    for subject, task, used in (("Sky", "agent.turn", 60_000), ("", "session.title", 900)):
+        async with model_calls.track(
+            model_calls.ASSISTANT, "assistant turn", model=gufo, task=task, kind="Chat",
+            subject=subject, ref="chat:sess-1",
+        ) as call:  # fmt: skip
+            call.usage(input_tokens=used, output_tokens=5, cached_tokens=0)
+        await _settled()
+    async with model_calls.track(
+        model_calls.ASSISTANT, "assistant turn", model=gufo, kind="Chat", ref="chat:sess-1"
+    ) as call:
+        call.usage(input_tokens=61_000, output_tokens=5, cached_tokens=60_000)
+    await _settled()
+    for i in range(3):
+        async with model_calls.track(model_calls.BACKGROUND, f"job {i}", model=gufo):
+            pass
+        await _settled()
+    async with model_calls.track(model_calls.BACKGROUND, "orphan", model=gufo):
+        for _ in range(100):
+            async with scoped_session(wired, OWNER) as session:
+                moved = await session.execute(
+                    text(
+                        "UPDATE app.model_calls SET started_at = now() - interval '90 minutes'"
+                        " WHERE label = 'orphan'"
+                    )
+                )
+            if cast("Any", moved).rowcount:
+                break
+            await asyncio.sleep(0.01)
+        found = await model_calls.streams(
+            wired, OWNER, model=gufo, seconds=3600, limit=2, first=("chat:sess-1",)
+        )
+    await _settled()
+    (chat, job) = found
+    assert (chat["ref"], chat["subject"], chat["calls"]) == ("chat:sess-1", "Sky", 2)
+    assert (chat["input_tokens"], chat["cached_tokens"]) == (61_000, 60_000)
+    assert job["label"] == "job 2" and not job["running"]

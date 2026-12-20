@@ -5541,8 +5541,9 @@ def test_session_context_lists_every_stream_on_gufo(
     )
     asked: list[str] = []
 
-    async def streams(maker, ctx, *, model, seconds, limit=30, now=None):  # type: ignore[no-untyped-def]
+    async def streams(maker, ctx, *, model, seconds, limit=30, first=(), now=None):  # type: ignore[no-untyped-def]
         asked.append(model)
+        assert first == ("chat:sess-1", "chat:kid-1")
         return [
             {"ref": "chat:other", "kind": "Chat", "subject": "Taxes", "input_tokens": 9000,
              "cached_tokens": 8000, "calls": 2, "running": False, "last_used": 5.0},
