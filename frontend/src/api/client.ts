@@ -2369,6 +2369,38 @@ export interface ContextPool {
   /** False on an engine whose sessions float (Gufo): no slot is this chat's, kept warm or
    * released on idle. Absent from an older server, which always pinned. */
   pins_slots?: boolean;
+  /** On a floating engine only: every stream that ran on it in the last hour, from the box's
+   * record of its model calls. Absent from an older server. */
+  streams?: ContextStream[];
+  /** On a floating engine only: its own K/V pool and prompt cache, from its `/metrics`. */
+  engine_cache?: EngineCache | null;
+}
+
+/** One stream on an engine whose sessions float: a chat, a helper, a creature or a job. */
+export interface ContextStream {
+  whose: "this chat" | "helper" | "other";
+  title: string;
+  kind: string;
+  /** The newest call's prompt, and how much of it the engine's prompt cache served. */
+  prompt: number | null;
+  cached: number | null;
+  calls: number;
+  running: boolean;
+  /** Server wall-clock seconds of its last call. */
+  last_used: number;
+}
+
+/** Gufo's own pool and cache. Its sessions share one block of K/V memory, and an idle session
+ * keeps its prompt there until a new request needs the room. Null where the build exports no
+ * such gauge. */
+export interface EngineCache {
+  shared_bytes: number | null;
+  held_bytes: number | null;
+  idle_bytes: number | null;
+  ram_bytes: number | null;
+  reused_tokens: number | null;
+  prompt_tokens: number | null;
+  disk_tier: boolean;
 }
 
 /** One prompt cache file on the SSD: a saved conversation (named by its chat) or a prefix. */
@@ -2430,6 +2462,9 @@ export interface SessionContextView {
   model: { label: string; engine: string | null; reasoning_effort: string | null } | null;
   pool: ContextPool | null;
   disk: {
+    /** False when this chat's engine saves nothing to the SSD (Gufo today): every file is
+     * another engine's. Absent from an older server. */
+    engine_disk_tier?: boolean;
     total_bytes: number;
     budget_bytes: number;
     engines: DiskEngine[];

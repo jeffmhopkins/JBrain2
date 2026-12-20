@@ -18,6 +18,7 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, model_validator
 
+from jbrain import model_calls
 from jbrain.agent import chat_shares, context_view
 from jbrain.agent.agents import DEFAULT_AGENT, OWNER_AGENTS, is_owner_agent
 from jbrain.agent.artifact_labels import (
@@ -793,6 +794,25 @@ async def session_context(
                     store,
                     titles_of,
                 )
+                if not out.pool.pins_slots:
+                    maker = state.session_maker
+
+                    async def streams_of(served_model: str) -> list[dict[str, Any]]:
+                        return await model_calls.streams(
+                            maker,
+                            ctx,
+                            model=served_model,
+                            seconds=context_view.STREAMS_WINDOW_S,
+                        )
+
+                    await context_view.add_floating(
+                        out.pool,
+                        session_id,
+                        served,
+                        read_streams=streams_of,
+                        read_helpers=lambda: repo.children(ctx, session_id),
+                        read_metrics=None if gateway is None else gateway.metrics,
+                    )
             # The chat slot's cap, as `LlmRouter.context_window` resolves it for a chat turn:
             # the pool's, else a saved per-model window, else the catalog's. Like the rest of
             # the sheet it reads the default route; a per-chat model pick lives in the PWA.

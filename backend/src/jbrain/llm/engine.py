@@ -57,6 +57,11 @@ CONFIG_FILE: Mapping[Engine, str] = {
 UP_STATES = frozenset({"running", "paused", "restarting", "removing"})
 
 
+# The engines whose prompt cache reaches the SSD. Gufo's disk tier stays off until a request
+# can opt out of it (GUFO_ENGINE_PLAN G4): it would persist firewalled-domain chats too.
+DISK_CACHE: frozenset[Engine] = frozenset({STANDARD, FLASH_NEXT})
+
+
 # What the owner reads for each engine — one spelling for the snapshot, the 409s and the
 # switch's box events.
 LABEL: Mapping[Engine, str] = {STANDARD: "Standard", FLASH_NEXT: "Pooled", GUFO: "Gufo"}

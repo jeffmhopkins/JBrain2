@@ -381,6 +381,16 @@ class AgentSessionRepo:
             # Keyed by the id as asked, however it was spelled.
             return {sid: title for found, title in rows.all() for sid in asked[found]}
 
+    async def children(self, ctx: SessionContext, session_id: str) -> set[str]:
+        """The ids of the sub-agents a chat started directly, on the caller's RLS scope."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = await session.execute(
+                select(AgentSession.id).where(
+                    AgentSession.parent_session_id == uuid.UUID(session_id)
+                )
+            )
+            return {str(r) for (r,) in rows.all()}
+
     async def touch(self, ctx: SessionContext, session_id: str) -> None:
         """Mark a session active now — drives the Sessions-page ordering."""
         async with scoped_session(self._maker, ctx) as session:

@@ -12,8 +12,10 @@ import {
   type CompactionView,
   type ContextPool,
   type ContextSlot,
+  type ContextStream,
   type DiskConversation,
   type DiskPrefix,
+  type EngineCache,
   type SessionContextView,
   api,
 } from "../api/client";
@@ -660,11 +662,36 @@ function PoolView({
 
 // An engine whose sessions float (Gufo) places no slot for a chat, so its slot map is empty:
 // the slot view read "This chat 0%, in 0 slots" mid-turn, with no warm prefix or release queue
-// that could ever fill. The chat's tile reads its own prompt against its window instead, the
-// pool its engine's fill, and nothing is offered that the engine does not do.
-function FloatingPoolView({ pool, usage }: { pool: ContextPool; usage: ContextUsage }) {
-  const inUse = pool.slots.reduce((a, s) => a + (s.used ?? 0), 0);
+// that could ever fill. The chat's tile reads its own prompt against its window instead, and
+// the pool Gufo's own gauges: its sessions share one K/V block, and an idle one keeps its
+// prompt there until a request needs the room, so most of the block can be held while
+// nothing runs, which `/slots` (0 for every idle session) never showed. Who holds it comes
+// from the box's record of its model calls: this chat, its helpers, every other agent.
+function FloatingPoolView({
+  pool,
+  usage,
+}: {
+  pool: ContextPool;
+  usage: ContextUsage;
+}) {
+  const cache = pool.engine_cache ?? null;
+  const running = pool.slots.reduce((a, s) => a + (s.used ?? 0), 0);
+  // Bytes to cells by the block's own size, so the bar reads in the units the chat's do.
+  const perCell = cache?.shared_bytes && pool.n_ctx > 0 ? cache.shared_bytes / pool.n_ctx : 0;
+  const cells = (bytes: number | null | undefined) =>
+    perCell > 0 && bytes != null ? Math.min(bytes / perCell, pool.n_ctx) : null;
+  const held = cells(cache?.held_bytes);
+  const idle = cells(cache?.idle_bytes);
+  const gauged = held !== null && idle !== null;
+  // A request still reading its prompt can be ahead of the last gauge, so the live fill is
+  // the floor of what is working, and what is kept idle is what that leaves of the held part.
+  const working = gauged ? Math.max(held - Math.min(idle, held), running) : running;
+  const kept = gauged ? Math.max(Math.min(idle, held - working), 0) : 0;
+  const inUse = gauged ? Math.max(held, working) : running;
   const free = Math.max(pool.n_ctx - inUse, 0);
+  const w = (n: number) => `${pool.n_ctx > 0 ? Math.min(n / pool.n_ctx, 1) * 100 : 0}%`;
+  const now = pool.now || Date.now() / 1000;
+  const streams = pool.streams ?? [];
   return (
     <>
       <div className="ctxs-tiles">
@@ -676,26 +703,107 @@ function FloatingPoolView({ pool, usage }: { pool: ContextPool; usage: ContextUs
         <Tile
           label="Whole KV pool"
           value={`${pct(inUse, pool.n_ctx)}%`}
-          sub={`${fmtCells(inUse)} of ${fmtCells(pool.n_ctx)} in use`}
+          sub={
+            gauged
+              ? `${fmtCells(inUse)} of ${fmtCells(pool.n_ctx)} held, ${fmtCells(kept)} by idle sessions`
+              : `${fmtCells(inUse)} of ${fmtCells(pool.n_ctx)} in use`
+          }
         />
       </div>
       <div className="ctxs-poolbar" aria-hidden="true">
-        <span
-          className="ctxs-seg-conv"
-          style={{ width: `${pool.n_ctx > 0 ? Math.min(inUse / pool.n_ctx, 1) * 100 : 0}%` }}
-        />
+        <span className="ctxs-seg-conv" style={{ width: w(working) }} />
+        <span className="ctxs-seg-warm" style={{ width: w(kept) }} />
       </div>
       <div className="ctxs-legend">
         <span>
-          <i className="ctxs-key ctxs-key-conv" /> In use {fmtCells(inUse)}
+          <i className="ctxs-key ctxs-key-conv" /> Working {fmtCells(working)}
         </span>
+        {gauged && (
+          <span>
+            <i className="ctxs-key ctxs-key-warm" /> Kept idle {fmtCells(kept)}
+          </span>
+        )}
         <span>
           <i className="ctxs-key" /> Free {fmtCells(free)}
         </span>
       </div>
       <p className="ctxs-sub">
-        This engine keeps its own prompt cache, so no slot is held for a chat: nothing is kept warm
-        or released on idle here.
+        {gauged
+          ? "Gufo's sessions share this pool. An idle one keeps its prompt here, so its next turn starts warm, until a new request needs the room."
+          : "This engine keeps its own prompt cache, so no slot is held for a chat."}
+      </p>
+      <div className="ctxs-head ctxs-head-split">
+        <h3>Streams on this engine</h3>
+        <small>last hour</small>
+      </div>
+      {streams.length === 0 ? (
+        <p className="ctxs-sub">Nothing has run on this engine in the last hour.</p>
+      ) : (
+        <ScrollList label="Streams on this engine">
+          {streams.map((st, i) => (
+            <StreamRow key={`${st.whose}-${st.title}-${i}`} st={st} now={now} />
+          ))}
+        </ScrollList>
+      )}
+      {cache && <EngineCacheLine cache={cache} />}
+    </>
+  );
+}
+
+function StreamRow({ st, now }: { st: ContextStream; now: number }) {
+  const mine = st.whose === "this chat";
+  const share = st.prompt && st.cached != null ? pct(st.cached, st.prompt) : null;
+  const ago = Math.max(now - st.last_used, 0) / 60;
+  return (
+    <li className={`ctxs-row${mine ? " ctxs-mine" : ""}`}>
+      <div className="ctxs-line">
+        <span className="ctxs-name ctxs-title">{st.title}</span>
+        {st.running && (
+          <span className="ctxs-busy" aria-hidden="true">
+            ●
+          </span>
+        )}
+        <span className="ctxs-figure">{st.prompt ? fmtCells(st.prompt) : "—"}</span>
+      </div>
+      <div className="ctxs-sub">
+        {[
+          `${st.calls} call${st.calls === 1 ? "" : "s"}`,
+          share !== null && `${share}% of its last prompt from cache`,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </div>
+      <div className="ctxs-chips">
+        {mine && <span className="ctxs-chip ctxs-chip-mine">this chat</span>}
+        {st.whose === "helper" && <span className="ctxs-chip ctxs-chip-mine">helper</span>}
+        {st.whose === "other" && st.kind && <span className="ctxs-chip">{st.kind}</span>}
+        {st.running ? (
+          <span className="ctxs-chip">working now</span>
+        ) : (
+          <span className="ctxs-chip">{ago < 1 ? "just now" : `${fmtSpan(ago)} ago`}</span>
+        )}
+      </div>
+    </li>
+  );
+}
+
+// Gufo's own prefix cache: what it keeps in RAM, and how much of every prompt it served.
+function EngineCacheLine({ cache }: { cache: EngineCache }) {
+  const reuse =
+    cache.reused_tokens != null && cache.prompt_tokens
+      ? pct(cache.reused_tokens, cache.prompt_tokens)
+      : null;
+  return (
+    <>
+      <h3 className="ctxs-head">Prompt cache</h3>
+      <p className="ctxs-sub ctxs-cache">
+        {[
+          cache.ram_bytes ? `${fmtGb(cache.ram_bytes)} kept in RAM` : "Kept in RAM",
+          reuse !== null && `${reuse}% of prompt tokens served from cache since Gufo started`,
+          !cache.disk_tier && "not saved to the SSD on this engine yet",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       </p>
     </>
   );
@@ -865,6 +973,25 @@ function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading:
     disk.conversations.filter((c) => ours(c.engine)).length +
     disk.prefixes.filter((p) => ours(p.engine)).length;
   const budgetText = fmtGb(disk.budget_bytes).replace(".0 ", " ");
+  // An engine that saves nothing to the SSD (Gufo today): every file here is another
+  // engine's, so none of it is this chat's engine's share and none serves this chat.
+  if (disk.engine_disk_tier === false) {
+    const held = disk.engines.filter((e) => e.bytes > 0);
+    return (
+      <>
+        <p className="ctxs-sub ctxs-nodisk">
+          This chat's engine keeps its prompt cache in RAM only, so nothing on the SSD serves it.
+          Its disk cache stays off until a chat can opt out of being saved.
+        </p>
+        {held.map((e) => (
+          <p key={e.engine} className="ctxs-sub ctxs-engine-other">
+            {fmtGb(e.bytes)} left by the {e.engine} engine, used again if you switch back
+          </p>
+        ))}
+        <DiskLists disk={disk} />
+      </>
+    );
+  }
   return (
     <>
       <div className="ctxs-total">
@@ -891,6 +1018,14 @@ function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading:
           + {fmtGb(e.bytes)} on the {e.engine} engine, under its own {budgetText} budget
         </p>
       ))}
+      <DiskLists disk={disk} />
+    </>
+  );
+}
+
+function DiskLists({ disk }: { disk: NonNullable<SessionContextView["disk"]> }) {
+  return (
+    <>
       <h3 className="ctxs-head">Saved conversations · {disk.conversations.length}</h3>
       {disk.conversations.length === 0 ? (
         <p className="ctxs-sub">

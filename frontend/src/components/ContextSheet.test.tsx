@@ -421,7 +421,113 @@ describe("ContextSheet", () => {
     expect(screen.queryByText("Warm and ready")).toBeNull();
     expect(screen.queryByText("Release order")).toBeNull();
     expect(screen.queryByText("Release idle conversations after")).toBeNull();
-    expect(document.querySelector(".ctxs-legend")).toHaveTextContent("In use");
+    expect(document.querySelector(".ctxs-legend")).toHaveTextContent("Working");
+    expect(screen.getByText(/Nothing has run on this engine/)).toBeInTheDocument();
+  });
+
+  it("lists every stream on Gufo and reads its pool from Gufo's own gauges", async () => {
+    // A chat waiting on three helpers: /slots reads 0 for every idle session, so the pool
+    // read near empty while idle sessions held most of it and the helpers were nowhere.
+    const pool = VIEW.pool as NonNullable<SessionContextView["pool"]>;
+    const n = 1_572_864;
+    const floating: SessionContextView = {
+      ...VIEW,
+      pool: {
+        ...pool,
+        n_ctx: n,
+        now: 1000,
+        pins_slots: false,
+        slots: pool.slots.map((s) => ({ ...s, mine: false, holds: null, used: 0 })),
+        engine_cache: {
+          shared_bytes: n * 10,
+          held_bytes: n * 9,
+          idle_bytes: n * 8,
+          ram_bytes: 16 * 1024 ** 3,
+          reused_tokens: 965,
+          prompt_tokens: 1000,
+          disk_tier: false,
+        },
+        streams: [
+          {
+            whose: "this chat",
+            title: "Sky",
+            kind: "Chat",
+            prompt: 61_609,
+            cached: 57_421,
+            calls: 6,
+            running: false,
+            last_used: 990,
+          },
+          {
+            whose: "helper",
+            title: "ISS passes",
+            kind: "Sub-agent",
+            prompt: 28_716,
+            cached: 27_435,
+            calls: 10,
+            running: true,
+            last_used: 1000,
+          },
+          {
+            whose: "other",
+            title: "Toy Squirrel",
+            kind: "Chat",
+            prompt: 160_822,
+            cached: 160_688,
+            calls: 39,
+            running: false,
+            last_used: 1000 - 11 * 60,
+          },
+        ],
+      },
+    };
+    render(
+      <ContextSheet
+        sessionId="s"
+        usage={{ used: 57_344, base: 57_344, window: 1_048_576, slot: "interactive" }}
+        onClose={vi.fn()}
+        load={async () => floating}
+      />,
+    );
+    const whole = (await screen.findByText("Whole KV pool")).parentElement as HTMLElement;
+    expect(whole).toHaveTextContent("90%");
+    expect(whole).toHaveTextContent("1.4M of 1.5M held, 1.2M by idle sessions");
+    expect(document.querySelector(".ctxs-legend")).toHaveTextContent("Kept idle 1.2M");
+    const list = screen.getByRole("list", { name: "Streams on this engine" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows.map((r) => r.querySelector(".ctxs-title")?.textContent)).toEqual([
+      "Sky",
+      "ISS passes",
+      "Toy Squirrel",
+    ]);
+    expect(rows[0]).toHaveTextContent("this chat");
+    expect(rows[0]).toHaveTextContent("93% of its last prompt from cache");
+    expect(rows[1]).toHaveTextContent("helper");
+    expect(rows[1]).toHaveTextContent("working now");
+    expect(rows[2]).toHaveTextContent("11 min ago");
+    expect(screen.getByText(/16.0 GB kept in RAM · 97% of prompt tokens/)).toHaveTextContent(
+      "not saved to the SSD on this engine yet",
+    );
+  });
+
+  it("says nothing on the SSD serves a chat whose engine saves none", async () => {
+    const disk = VIEW.disk as NonNullable<SessionContextView["disk"]>;
+    const gufo: SessionContextView = {
+      ...VIEW,
+      disk: {
+        ...disk,
+        engine_disk_tier: false,
+        engines: [
+          { engine: "Pooled", bytes: 41 * 1024 ** 3, budget_bytes: 40 * 1024 ** 3, current: false },
+        ],
+      },
+    };
+    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => gufo} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
+    expect(await screen.findByText(/keeps its prompt cache in RAM only/)).toBeInTheDocument();
+    expect(screen.getByText(/41.0 GB left by the Pooled engine/)).toBeInTheDocument();
+    expect(document.querySelector(".ctxs-total")).toBeNull();
+    expect(screen.getByRole("list", { name: "Prompt prefixes" })).toBeInTheDocument();
   });
 
   it("falls back to the chat's own recorded fill when there is no pool to read", async () => {

@@ -100,6 +100,9 @@ class FakeAgentSessions:
     async def touch(self, ctx, session_id):  # type: ignore[no-untyped-def]
         self.touched.append(session_id)
 
+    async def children(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        return {s.id for s in self._by_id.values() if s.parent_session_id == session_id}
+
     async def rename(self, ctx, session_id, title):  # type: ignore[no-untyped-def]
         info = self._by_id.get(session_id)
         if info is not None:
@@ -5491,6 +5494,84 @@ def test_session_context_compaction_follows_the_route(
     body = client.get("/api/sessions/sess-1/context?disk=false").json()
     assert body["pool"] is None
     assert body["compaction"]["window"] == 200_000
+
+
+class _GufoSettings(_ContextSettings):
+    async def llm_task_overrides(self, ctx):  # type: ignore[no-untyped-def]
+        return {"agent.turn": {"spec": "local:qwen4-35b-a3b-q8e-gufo"}}
+
+    async def llm_local_engine_effective(self, ctx):  # type: ignore[no-untyped-def]
+        return "gufo"
+
+
+class _GufoGateway:
+    async def slots(self, served):  # type: ignore[no-untyped-def]
+        return [{"id": 0, "n_prompt_tokens": 0, "is_processing": False}]
+
+    async def metrics(self, served):  # type: ignore[no-untyped-def]
+        return (
+            "gufo_shared_state_bytes 20000\n"
+            "gufo_shared_state_charged_bytes 17000\n"
+            "gufo_shared_state_reclaimable_bytes 16000\n"
+            "gufo_prefix_cache_queries_total 100\n"
+            "gufo_prefix_cache_hits_total 96\n"
+        )
+
+
+def test_session_context_lists_every_stream_on_gufo(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Gufo places no slot per chat and its /slots reads 0 for an idle session, so the sheet
+    # lists the streams from the box's record of its model calls: this chat, the helpers it
+    # started, and everything else, with Gufo's own pool and cache gauges.
+    from jbrain import model_calls
+    from jbrain.llm import kv_prefix
+
+    login(client, repo)
+    sessions_store.add(
+        AgentSessionInfo("sess-1", "Sky", "active", ("general",), (), NOW, NOW, agent="jerv")
+    )
+    sessions_store.add(
+        AgentSessionInfo(
+            "kid-1", "", "active", ("general",), (), NOW, NOW, parent_session_id="sess-1"
+        )
+    )
+    asked: list[str] = []
+
+    async def streams(maker, ctx, *, model, seconds, limit=30, now=None):  # type: ignore[no-untyped-def]
+        asked.append(model)
+        return [
+            {"ref": "chat:other", "kind": "Chat", "subject": "Taxes", "input_tokens": 9000,
+             "cached_tokens": 8000, "calls": 2, "running": False, "last_used": 5.0},
+            {"ref": "chat:kid-1", "kind": "Sub-agent", "subject": "Sky", "purpose": "ISS passes",
+             "input_tokens": 28000, "cached_tokens": 27000, "calls": 4, "running": True,
+             "last_used": 9.0},
+            {"ref": "chat:sess-1", "kind": "Chat", "subject": "Sky", "input_tokens": 61000,
+             "cached_tokens": 57000, "calls": 3, "running": False, "last_used": 8.0},
+        ]  # fmt: skip
+
+    monkeypatch.setattr(model_calls, "streams", streams)
+    monkeypatch.setattr(kv_prefix, "_process_store", _ContextStore())
+    app = client.app
+    app.state.settings_store = _GufoSettings()  # type: ignore[attr-defined]
+    app.state.local_gateway = _GufoGateway()  # type: ignore[attr-defined]
+    body = client.get("/api/sessions/sess-1/context").json()
+    pool = body["pool"]
+    assert pool["pins_slots"] is False and asked == ["qwen4-35b-a3b-q8e-gufo"]
+    assert [(s["whose"], s["title"]) for s in pool["streams"]] == [
+        ("this chat", "Sky"),
+        ("helper", "ISS passes"),
+        ("other", "Taxes"),
+    ]
+    cache = pool["engine_cache"]
+    assert cache["held_bytes"] == 17000 and cache["idle_bytes"] == 16000
+    assert cache["reused_tokens"] == 96 and cache["disk_tier"] is False
+    assert cache["ram_bytes"] and cache["ram_bytes"] > 0
+    # Nothing on the SSD is Gufo's: every file is another engine's.
+    assert body["disk"]["engine_disk_tier"] is False
 
 
 def test_session_context_is_owner_only_and_404s_an_unknown_chat(

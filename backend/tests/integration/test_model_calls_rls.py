@@ -3,6 +3,7 @@ window read the vitals page polls holds: a call is listed while it runs, grouped
 a creature named by its persona, and a row a dead process left open reads as stale."""
 
 import asyncio
+import contextlib
 import json
 import uuid
 from collections.abc import AsyncIterator
@@ -547,3 +548,62 @@ async def test_a_running_call_shows_what_it_writes_and_who_set_it_going(
             text("SELECT count(*) FROM app.model_calls WHERE live_text IS NOT NULL")
         )
         assert kept.scalar() == 0
+
+
+async def test_streams_list_each_chat_and_helper_once_with_its_newest_prompt(
+    wired: async_sessionmaker,
+) -> None:
+    """The Context sheet's streams on an engine that places no slot (Gufo): one row per chat or
+    sub-agent (its ref), one per caller and label otherwise, each with its newest call's
+    prompt, running ones first; another model's calls and calls past the window are left out."""
+    gufo = "qwen4-35b-a3b-q8e-gufo"
+
+    def turn(model: str, ref: str) -> contextlib.AbstractAsyncContextManager[model_calls.Call]:
+        helper = ref == "chat:kid-1"
+        return model_calls.track(
+            model_calls.ASSISTANT,
+            "assistant turn",
+            model=model,
+            kind="Sub-agent" if helper else "Chat",
+            subject="Sky",
+            ref=ref,
+            purpose="ISS passes" if helper else "",
+        )
+
+    for ref, used in (
+        ("chat:sess-1", (50_000, 40_000)),
+        ("chat:sess-1", (61_000, 57_000)),
+        ("chat:kid-1", (28_000, 0)),
+    ):
+        async with turn(gufo, ref) as call:
+            call.usage(input_tokens=used[0], output_tokens=10, cached_tokens=used[1])
+        await _settled()
+    async with model_calls.track(model_calls.BACKGROUND, "writing a wiki article", model=gufo):
+        pass
+    async with turn("other", "chat:sess-1"):
+        pass
+    await _settled()
+    async with scoped_session(wired, OWNER) as session:
+        await session.execute(
+            text(
+                "UPDATE app.model_calls SET started_at = now() - interval '3 hours',"
+                " ended_at = now() - interval '3 hours' WHERE label = 'writing a wiki article'"
+            )
+        )
+    async with turn(gufo, "chat:kid-1"):
+        await _until_open(wired)
+        found: list[dict[str, object]] = []
+        for _ in range(100):
+            found = await model_calls.streams(wired, OWNER, model=gufo, seconds=3600)
+            if found and found[0]["running"]:
+                break
+            await asyncio.sleep(0.02)
+        assert [(s["ref"], s["calls"], s["running"]) for s in found] == [
+            ("chat:kid-1", 2, True),
+            ("chat:sess-1", 2, False),
+        ]
+        # The running call has no prompt yet: the stream reads its last one.
+        assert (found[0]["input_tokens"], found[0]["purpose"]) == (28_000, "ISS passes")
+        assert (found[1]["input_tokens"], found[1]["cached_tokens"]) == (61_000, 57_000)
+    await _settled()
+    assert await model_calls.streams(wired, NON_OWNER, model=gufo, seconds=3600) == []
