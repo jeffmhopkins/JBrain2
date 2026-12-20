@@ -9,12 +9,13 @@ from typing import Any
 import pytest
 
 from jbrain.agent import history_replay
-from jbrain.agent.chat_replay import history_messages
+from jbrain.agent.attachments import AttachmentInfo
+from jbrain.agent.chat_replay import CarriedMedia, carried_media, history_messages
 from jbrain.agent.continuation import _STEP_SEED, InChatSteps, _in_chat_blocks
 from jbrain.agent.contracts import DoneEvent, ToolCallEvent, ToolResultEvent
 from jbrain.agent.plantools import PLAN_RECORD_MAX_CHARS
 from jbrain.agent.transcript_accumulator import RoundRecord, TranscriptAccumulator
-from jbrain.agent.transcript_store import TurnRecord
+from jbrain.agent.transcript_store import TurnRecord, carry_image_cap
 from jbrain.db.session import SessionContext
 from jbrain.llm import ToolCall, UserMessage
 from jbrain.models.plan import AgentSessionPlan
@@ -24,7 +25,7 @@ GUFO = "qwen4-35b-a3b-q8e-gufo"
 POOLED = "qwen3.8-flash-next"
 
 
-def _router(provider: str = "local", model: str = GUFO) -> SimpleNamespace:
+def _router(provider: str = "local", model: str = GUFO, *, vision: bool = False) -> SimpleNamespace:
     async def spec(_task: str) -> tuple[str, str]:
         return provider, model
 
@@ -32,6 +33,9 @@ def _router(provider: str = "local", model: str = GUFO) -> SimpleNamespace:
         return 1_048_576
 
     async def sees(_task: str) -> bool:
+        return vision
+
+    async def no_video(_task: str) -> bool:
         return False
 
     async def effort(_task: str) -> str:
@@ -41,6 +45,7 @@ def _router(provider: str = "local", model: str = GUFO) -> SimpleNamespace:
         effective_spec=spec,
         context_window=window,
         supports_vision=sees,
+        supports_video=no_video,
         effective_reasoning_effort=effort,
     )
 
@@ -61,6 +66,9 @@ class _Transcript:
 
 
 class _Sessions:
+    async def get(self, _ctx: object, _sid: str) -> SimpleNamespace:
+        return SimpleNamespace(domain_scopes=())
+
     async def replay_floor(self, _ctx: object, _sid: str) -> int:
         return 0
 
@@ -73,7 +81,12 @@ class _Blobs:
         return "sha"
 
     async def get(self, sha: str) -> bytes:
+        if sha == PHOTO.sha256:
+            return b"the owner's photo"
         raise KeyError(sha)
+
+
+PHOTO = AttachmentInfo("p1", "squirrel.jpg", "image/jpeg", 17, "sha-photo", "general")
 
 
 class _Steps(InChatSteps):
@@ -117,8 +130,8 @@ def _owner_turn() -> list[TurnRecord]:
         # A slot-pinning engine would re-read the chat into the scheduled slot every step.
         ("local", POOLED, [], False),
         ("anthropic", "claude", [], False),
-        # /chat anchors the owner's pictures between a turn's messages; this prompt doesn't.
-        ("local", GUFO, [("q", [])], False),
+        # The owner's pictures are anchored at their turns as /chat places them.
+        ("local", GUFO, [("make a video", [PHOTO])], True),
     ],
 )
 async def test_a_step_runs_inside_its_chat_only_where_that_is_cheap(
@@ -188,6 +201,60 @@ async def test_the_chats_next_turn_extends_the_steps_prompt() -> None:
     after = history_messages(history_replay.build(transcript.turns, 0, exact=True))
     assert after[: len(prompt)] == prompt
     assert len(after) > len(prompt)
+
+
+async def test_a_chat_with_the_owners_photo_runs_its_step_on_the_chats_own_prompt() -> None:
+    """The toy squirrel chat (2026-12-20): a photo kept every step on its brief, so the owner's
+    next message read the steps' work for the first time. The step now sends the chat's prompt
+    with the photo anchored where /chat anchors it, and the chat's next turn extends it."""
+    transcript = _Transcript(_owner_turn(), images=[("make a video", [PHOTO])])
+    steps = _steps(transcript, _router(vision=True))
+    own = [UserMessage(text="plan block"), UserMessage(text="seed")]
+    built = await steps.prompt(OWNER, "s", own)
+    assert built is not None
+    prompt, _window, _compacted = built
+
+    entries = history_replay.build(transcript.turns, 0, exact=True)
+    media = await _chat_carry(transcript, entries)
+    assert set(media.anchored) == {0} and not media.unanchored
+    # What /chat sends for the same history, the photo right after the owner's turn.
+    assert prompt == [*history_messages(entries, media.anchored), *own]
+    pictured = [m for m in prompt if isinstance(m, UserMessage) and m.images]
+    assert len(pictured) == 1 and "squirrel.jpg" in pictured[0].text
+
+    acc = TranscriptAccumulator()
+    acc.record_round(RoundRecord("Lyrics are done.", "done", "m"))
+    acc.feed(DoneEvent(stop_reason="end_turn"))
+    wire = await steps.wire(
+        acc, own, stop_reason="end_turn", context_used=60_000, context_window=1_048_576
+    )
+    transcript.turns.append(TurnRecord(role="assistant", content=acc.answer_text, seq=3, wire=wire))
+    # The chat's next turn places the photo again over the longer history, as /chat does.
+    after = history_replay.build(transcript.turns, 0, exact=True)
+    next_media = await _chat_carry(transcript, after)
+    assert history_messages(after, next_media.anchored)[: len(prompt)] == prompt
+
+
+async def _chat_carry(transcript: _Transcript, entries: list[history_replay.Entry]) -> CarriedMedia:
+    """/chat's carry for a follow-up on this router's window."""
+    return await carried_media(
+        transcript,  # type: ignore[arg-type]
+        _Blobs(),  # type: ignore[arg-type]
+        None,
+        OWNER,
+        "s",
+        [(e.role, e.text) for e in entries],
+        cap=carry_image_cap(1_048_576),
+        context_window=1_048_576,
+        can_see_video=False,
+    )
+
+
+async def test_a_photo_the_replay_cannot_place_keeps_the_brief() -> None:
+    # /chat shows such a picture on its own last message, which a step has no copy of.
+    transcript = _Transcript(_owner_turn(), images=[("words the chat never held", [PHOTO])])
+    steps = _steps(transcript, _router(vision=True))
+    assert await steps.prompt(OWNER, "s", [UserMessage(text="x")]) is None
 
 
 @pytest.mark.parametrize("words", ["stream it with JStream", "use jcontrol on my PC"])
