@@ -6,7 +6,6 @@ only, a chat's deletion takes its assets and drafts but leaves its videos, and
 `blob_referenced` finds a digest held only inside a manifest or as a video's original."""
 
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -249,25 +248,15 @@ async def test_a_chats_pages_and_videos_list_newest_first_and_only_its_own(
         assert await GeneratedVideoRepo().in_chat(s, chat, limit=5) == []
 
 
-async def test_drafts_are_counted_per_chat_since_a_time(maker: async_sessionmaker) -> None:
+async def test_a_drafts_origin_is_set_at_creation(maker: async_sessionmaker) -> None:
     owner = await _owner(maker)
-    chat, other_chat = await _chat(maker, owner), await _chat(maker, owner)
+    chat = await _chat(maker, owner)
     repo = VideoDraftRepo()
     async with scoped_session(maker, owner) as s:
-        for _ in range(2):
-            await repo.create(s, agent_session_id=chat, html_sha256="a" * 64)
-        await repo.create(s, agent_session_id=other_chat, html_sha256="a" * 64)
-        # read_video's copies of finished videos are not new attempts.
+        checked = await repo.create(s, agent_session_id=chat, html_sha256="a" * 64)
+        # read_video's copies of finished videos are marked apart from check_video's pages.
         read = await repo.create(s, agent_session_id=chat, html_sha256="b" * 64, origin="read")
-        assert read.origin == "read"
-    hour_ago = datetime.now(UTC) - timedelta(hours=1)
-    async with scoped_session(maker, owner) as s:
-        assert await repo.count_recent(s, chat, since=hour_ago) == 2
-        assert await repo.count_recent(s, other_chat, since=hour_ago) == 1
-        later = datetime.now(UTC) + timedelta(minutes=1)
-        assert await repo.count_recent(s, chat, since=later) == 0
-    async with scoped_session(maker, NON_OWNER) as s:
-        assert await repo.count_recent(s, chat, since=hour_ago) == 0
+        assert (checked.origin, read.origin) == ("check", "read")
     with pytest.raises(ProgrammingError):
         async with scoped_session(maker, owner) as s:
             await s.execute(text("UPDATE app.video_drafts SET origin = 'check'"))

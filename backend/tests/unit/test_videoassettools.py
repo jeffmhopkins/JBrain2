@@ -511,7 +511,7 @@ async def test_nothing_given_lists_the_chats_pages_videos_and_script(env: _Env) 
     )
     out = await env.call()
     assert out.startswith("Give video_assets something to gather")
-    assert f"draft_id {page} (checked, 1 revision(s) left)" in out
+    assert f"draft_id {page} (checked)" in out
     assert f"video_id {video} \u201cDaily Briefing\u201d (ready, 2:08)" in out
     assert out.count("draft_id") == 1
 

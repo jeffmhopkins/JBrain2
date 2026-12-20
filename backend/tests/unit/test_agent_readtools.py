@@ -1649,11 +1649,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # HTML video (HTML_VIDEO_PLAN.md §5). video_assets v2: called with nothing, it also lists
         # the chat's pages, videos and narration words, for a turn that cannot see their ids.
-        # v3: up to 200 pictures, was 40.
+        # v3: up to 200 pictures, was 40. v4: pages are listed without revisions left.
         "video_assets.tool": (
             "video_assets",
-            3,
-            "23cda2fa2962f0da4da1f9e6f0f1fec2b13a0836951689b33f20339ba4e93997",
+            4,
+            "f65013f24e816d017dbbe7a0455c4a9543a9ebe6133fa28096ad89cdcd21b342",
         ),
         # v3: spectrum takes two colors to blend ("purple and cyan"). v4: no longer says the
         # render cannot be watched; the result says whether it can. v5: returns as the render
@@ -1679,10 +1679,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # html replaces a draft's page as a revision.
         # v18: trimmed (tool catalog T1); every JBFX helper kept, said tersely.
         # v19: hand-timed clips must overlap by the fade, or a crossfade dips to black.
+        # v20: no set count of revisions, drafts or stills; jerv decides.
         "check_video.tool": (
             "check_video",
-            19,
-            "46da9930e4e98b88c858c1966fb21fc611048ef344266a4853763b318323d9da",
+            20,
+            "9b154ea58e5073628a4d6f5b08508e1b9d99b13aeceac05fd1ca352c4a24aece",
         ),
         "read_video.tool": (
             "read_video",
