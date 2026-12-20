@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import io
+import math
 import re
 import tarfile
 from collections.abc import AsyncGenerator
@@ -37,9 +38,10 @@ DRAFT_DIVISOR = 3
 
 
 def draft_size(width: int, height: int) -> tuple[int, int]:
+    # Half up, not Python's half-to-even round, to match the sidecar and the PWA.
     return (
-        max(2, round(width / DRAFT_DIVISOR / 2) * 2),
-        max(2, round(height / DRAFT_DIVISOR / 2) * 2),
+        max(2, math.floor(width / DRAFT_DIVISOR / 2 + 0.5) * 2),
+        max(2, math.floor(height / DRAFT_DIVISOR / 2 + 0.5) * 2),
     )
 
 

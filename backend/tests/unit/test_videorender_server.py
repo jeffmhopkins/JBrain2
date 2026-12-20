@@ -188,6 +188,9 @@ def test_a_draft_renders_a_third_of_the_page_size(client: TestClient, tmp_path: 
     page = (tmp_path / "page.html").read_text()
     assert 'data-width="640" data-height="360"' in page
     assert 'data-jb-width="1920" data-jb-height="1080"' in page
+    assert (
+        "[data-composition-id][data-jb-width]{width:640px!important;height:360px!important}" in page
+    )
     assert "[data-composition-id][data-jb-width]>*{zoom:0.333333}" in page
 
 
@@ -206,7 +209,8 @@ def test_a_draft_page_keeps_its_layout_inside_the_smaller_frame(
         " data-width=1080><p>x</p></main></body>"
     )
     assert page == (
-        "<head></head><body><style>[data-composition-id][data-jb-width]>*{zoom:0.333333}"
+        "<head></head><body><style>[data-composition-id][data-jb-width]{width:360px!important;"
+        "height:640px!important}[data-composition-id][data-jb-width]>*{zoom:0.333333}"
         '</style><main data-jb-width="1080" data-jb-height="1920" data-height=\'640\''
         ' data-composition-id="p" data-width=360><p>x</p></main></body>'
     )
@@ -217,6 +221,15 @@ def test_a_draft_frame_has_even_sides_and_one_zoom(server: types.ModuleType) -> 
     page = server.draft_page(_SIZED.format(1280, 720))
     assert 'data-width="426" data-height="240"' in page
     assert f"zoom:{426 / 1280:.6f}" in page
+
+
+def test_a_draft_side_rounds_half_up_like_the_card(server: types.ModuleType) -> None:
+    """723 / 6 is 40.5: Python's round would make 240 where the PWA's Math.round shows 242."""
+    from jbrain.videorender import draft_size
+
+    page = server.draft_page(_SIZED.format(723, 723))
+    assert 'data-width="242" data-height="242"' in page
+    assert draft_size(723, 723) == (242, 242)
 
 
 @pytest.mark.parametrize(

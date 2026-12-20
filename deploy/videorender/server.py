@@ -26,6 +26,7 @@ import codecs
 import contextlib
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -414,7 +415,8 @@ def draft_page(html: str) -> str:
     frame, so lint refuses it. So the root declares the small size and every child of the
     root is zoomed down: the page keeps laying out in its own pixels inside them, and a
     script reading the size finds the page's own in `data-jb-width`/`data-jb-height`
-    (JBFX's frameSize does)."""
+    (JBFX's frameSize does). `vw`/`vh` units see the small viewport and come out a third
+    too small: a draft-only flaw the full render does not have."""
     match = _ROOT_TAG.search(html)
     if match is None:
         return html
@@ -426,7 +428,8 @@ def draft_page(html: str) -> str:
     if min(full) < DRAFT_DIVISOR * 2:
         return html
     # Even sides: x264's 4:2:0 refuses an odd one.
-    small = tuple(max(2, round(side / DRAFT_DIVISOR / 2) * 2) for side in full)
+    # Half up, as the PWA's Math.round does, so the card shows this very size.
+    small = tuple(max(2, math.floor(side / DRAFT_DIVISOR / 2 + 0.5) * 2) for side in full)
     zoom = min(small[0] / full[0], small[1] / full[1])
     for found, value in sorted(
         ((width, small[0]), (height, small[1])), key=lambda pair: pair[0].start(), reverse=True
@@ -436,7 +439,13 @@ def draft_page(html: str) -> str:
     assert name_end is not None
     at = name_end.end()
     tag = f'{tag[:at]} data-jb-width="{full[0]}" data-jb-height="{full[1]}"{tag[at:]}'
-    style = f"<style>[data-composition-id][data-jb-width]>*{{zoom:{zoom:.6f}}}</style>"
+    # HyperFrames sizes the root inline from data-width; pinning it too keeps a page's own
+    # `#root{width:1920px}` from holding it at full size wherever that runtime does not.
+    root = "[data-composition-id][data-jb-width]"
+    style = (
+        f"<style>{root}{{width:{small[0]}px!important;height:{small[1]}px!important}}"
+        f"{root}>*{{zoom:{zoom:.6f}}}</style>"
+    )
     return html[: match.start()] + style + tag + html[match.end() :]
 
 
