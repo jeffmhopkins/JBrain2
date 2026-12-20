@@ -392,6 +392,32 @@ async def test_speed_thins_a_busy_models_points_across_the_whole_window(
     assert set(p["at_ms"] for p in later["models"][0]["points"]) <= set(starts)
 
 
+async def test_speed_keeps_calls_that_ran_at_once_when_it_thins(
+    wired: async_sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Three helpers spawned together share a bin: thinning them to one drew one helper's
+    speed on a line that adds up calls running at once (owner, 2026-12-20)."""
+    monkeypatch.setattr(model_calls, "_SPEED_POINTS", 4)
+    now = datetime.now(tz=UTC)
+    async with scoped_session(wired, OWNER) as session:
+        await session.execute(
+            text(
+                "INSERT INTO app.model_calls (started_at, ended_at, first_token_at, caller, model,"
+                " status, input_tokens, cached_tokens, output_tokens, prompt_ms, decode_ms,"
+                " kind) SELECT cast(:now AS timestamptz) - make_interval(secs => 100 - g),"
+                " :now - make_interval(secs => 40),"
+                " :now - make_interval(secs => 99 - g),"
+                " 'assistant', 'helpers', 'ok', 5000, 1000, 1000, 1000, 50000,"
+                " 'Helper ' || g FROM generate_series(1, 3) g"
+            ),
+            {"now": now},
+        )
+    found = await model_calls.speed(wired, OWNER, seconds=600, buckets=6, now=now)
+    (helpers,) = found["models"]
+    starts = sorted(p["at_ms"] for p in helpers["points"])
+    assert starts == [model_calls._ms(now - timedelta(seconds=100 - g)) for g in (1, 2, 3)]
+
+
 async def test_speed_reads_decode_per_column_from_each_calls_output_over_time(
     wired: async_sessionmaker,
 ) -> None:

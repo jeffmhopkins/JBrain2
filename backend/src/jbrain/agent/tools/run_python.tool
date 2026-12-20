@@ -1,6 +1,6 @@
 ---
 name: run_python
-version: 4
+version: 5
 permission: web
 params:
   type: object
@@ -36,14 +36,25 @@ params:
       description: >-
         Music tracks to analyze, by music_id (a generate_music, edit_music or make_loop
         result; 8 characters are enough), at most 4: each is in the working folder as
-        audio/<first 8 of its id>.wav, 16-bit mono at 22050 Hz, read with the stdlib's
-        `wave` and `array`.
+        audio/<first 8 of its id>.wav, 16-bit mono at 22050 Hz (soundfile.read or the
+        stdlib's `wave`).
+    artifacts:
+      type: array
+      items: {type: string}
+      description: >-
+        The chat's artifacts to work on, by key as find_artifacts and the Artifacts panel give
+        them (img:<id>, music:<id>, genvideo:<id>, narr:<manifest id>, att:<id>) or a bare id
+        (8 characters are enough): each lands as stored under artifacts/ (img-<id>.png,
+        music-<id>.mp3, video-<id>.mp4, narr-<id>-n1.wav, att-<id>-<name>.<ext>); the result
+        lists the names. At most 16 files and 64 MB with any audio.
   required: [code]
 examples:
   - {code: "from statistics import median, mean\nvalues = [12, 7, 3, 19, 4, 8]\nprint(\"mean\", mean(values))\nmedian(values)"}
   - {code: "from datetime import date\n(date(2026, 12, 25) - date(2026, 9, 18)).days"}
   - {code: "from pathlib import Path\npage = Path(\"video.html\").read_text()\nshots = \"\".join(f'<div class=\"shot\" data-start=\"{i * 4}\">{i}</div>\\n' for i in range(12))\nPath(\"video.html\").write_text(page.replace(\"<!-- SHOTS -->\", shots))", pad: true}
-  - {code: "import wave, array, math\nw = wave.open(\"audio/0a1b2c3d.wav\")\nrate = w.getframerate()\nx = array.array(\"h\", w.readframes(w.getnframes()))\nfor t in range(0, len(x) // rate, 5):\n    s = x[t * rate:(t + 1) * rate]\n    rms = math.sqrt(sum(v * v for v in s) / len(s)) / 32768\n    print(t, round(20 * math.log10(rms + 1e-9), 1))", audio: ["0a1b2c3d"], timeout_seconds: 30}
+  - {code: "import numpy as np, soundfile as sf\nx, sr = sf.read(\"audio/0a1b2c3d.wav\")\nsec = x[: len(x) // sr * sr].reshape(-1, sr)\ndb = 20 * np.log10(np.sqrt((sec ** 2).mean(axis=1)) + 1e-9)\nprint(np.round(db[::5], 1))", audio: ["0a1b2c3d"]}
+  - {code: "import numpy as np\nfrom PIL import Image\nim = np.asarray(Image.open(\"artifacts/img-0a1b2c3d.png\").convert(\"L\"))\n(im.shape, round(float(im.mean()), 1))", artifacts: ["img:0a1b2c3d"]}
+  - {code: "import cv2\ncap = cv2.VideoCapture(\"artifacts/video-0a1b2c3d.mp4\")\nfps, n = cap.get(cv2.CAP_PROP_FPS), int(cap.get(cv2.CAP_PROP_FRAME_COUNT))\nlevels = []\nwhile True:\n    ok, f = cap.read()\n    if not ok: break\n    levels.append(float(f.mean()))\n[i / fps for i, v in enumerate(levels) if v < 8][:10]", artifacts: ["genvideo:0a1b2c3d"], timeout_seconds: 60}
   - {code: "rows = [(\"rent\", 1450), (\"power\", 98), (\"water\", 41)]\ntotal = sum(amount for _, amount in rows)\nfor name, amount in rows:\n    print(f\"{name:8} {amount:6} {amount / total:6.1%}\")\ntotal"}
 ---
 Run a short Python program and get back what it printed and what it evaluated to. This is
@@ -57,12 +68,13 @@ comes back as `stdout`, so print the intermediate steps you want the owner to be
 check. If the code ends in a statement there is simply no final value, which is fine when
 you printed what mattered.
 
-It is a sealed calculator. The standard library only — no numpy, no pandas, no requests —
-and **no network, no files outside its working folder, and no other programs**:
-`import requests`, `open("/etc/passwd")` and `os.system(...)` are all refused, immediately
-and by name. It cannot read the owner's notes, the web, or anything else; the only data it
-has is the data you type into the snippet, and your pad and tracks when you ask for them. So bring the numbers with you — write them into the code as literals — and never
-assume it can go and look something up.
+It is a sealed workbench: the standard library plus numpy, scipy, pandas, Pillow (PIL),
+soundfile and OpenCV (cv2, headless), and **no network, no files outside its working folder,
+and no other programs**: `import requests`, `open("/etc/passwd")` and `os.system(...)` are
+all refused, immediately and by name. It cannot read the owner's notes, the web, or anything
+else; the only data it has is what you type into the snippet, and your pad, tracks and
+artifacts when you ask for them. So bring the numbers with you, and never assume it can go and
+look something up. It has no display: compute and print, don't plot.
 
 With `pad: true` the chat's pad files (pad_write, pad_edit) are in the working folder:
 `Path("video.html").read_text()` reads one, and a file you write or change there, by a plain
@@ -73,10 +85,17 @@ version as `versions/video.html@3`, to copy a section back from it; what you wri
 not saved.
 
 With `audio`, music tracks are there too, as audio/<id>.wav (16-bit mono, 22050 Hz), for
-what you cannot hear: loudness over time, where it goes silent, a spectrum, its beats.
-`wave.open("audio/<id>.wav")` and `array.array("h", w.readframes(w.getnframes()))` give the
-samples (no numpy): work a second or a window at a time, and raise `timeout_seconds` for a
-long track. For loudness and silence alone, `track_levels` is quicker.
+what you cannot hear: loudness over time, where it goes silent, a spectrum, its beats
+(`soundfile.read`, numpy, `scipy.signal`). For loudness and silence alone, `track_levels` is
+quicker.
+
+With `artifacts`, any artifact of this chat is there as stored under artifacts/, named in the
+result: a picture to measure (Pillow, numpy: size, colour, brightness, a region), a track in
+its own format and channels, a video's frames (`cv2.VideoCapture`: black or frozen stretches,
+scene cuts, timing), narration lines, or an uploaded file (a CSV into pandas, a text file to
+count). A text document or report is not a file here: put it in the pad and use `pad: true`.
+Raise `timeout_seconds` for a long track or video. What you write under artifacts/ or audio/
+is not kept.
 
 Each call is a fresh process with nothing carried over: no variables, no imports and, outside
 the pad, no files from the call before. Write each snippet to stand on its own. It is stopped

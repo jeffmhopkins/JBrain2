@@ -520,7 +520,7 @@ function VitalsPlot({
         Colors split the reading by how long each feature held a model or a render; gray is GPU work
         none accounts for, like a model loading.
         {lead !== null &&
-          " The lines are the speed of prefill (reading the prompt, drawn while a call reads) and decode (writing the answer, drawn while it writes), each on its own scale; on 15m and 1h prefill is the box's own meter, every model it is reading for; on a wide range a column averages both phases of many calls. A chip is the newest, dashed while a call writes. The row holds the range's medians."}
+          " The lines are the speed of prefill (reading the prompt, drawn while a call reads) and decode (writing the answer, drawn while it writes), each on its own scale and each the model's whole speed, calls running at once added together; on 15m and 1h prefill is the box's own meter, every model it is reading for; on a wide range a column averages both phases of many calls. A chip is the newest, dashed while a call writes. The row holds the range's medians."}
       </p>
     </section>
   );

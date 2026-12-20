@@ -408,7 +408,7 @@ async def test_an_older_sandbox_without_audio_is_named() -> None:
     body = {"ok": False, "error": "FileNotFoundError: [Errno 2] No such file: 'audio/0a1b2c3d.wav'"}
     tool = build_python_handlers(_responding(body), tracks=_tracks_ok)["run_python"]
     out = str(await tool({"code": "1", "audio": ["0a1b2c3d"]}, _ctx()))
-    assert "older than `audio` (Ops → Update" in out
+    assert "older than `audio` and `artifacts` (Ops → Update" in out
 
 
 @pytest.mark.asyncio
@@ -480,7 +480,98 @@ async def test_tracks_over_the_sidecars_size_cap_are_never_sent(
     def handler(_request: httpx.Request) -> httpx.Response:
         raise AssertionError("nothing should run")
 
-    monkeypatch.setattr(pythontools, "MAX_AUDIO_BYTES", 20)
+    monkeypatch.setattr(pythontools, "MAX_INPUT_BYTES", 20)
     tool = build_python_handlers(_client(handler), tracks=_tracks_ok)["run_python"]
     out = await tool({"code": "1", "audio": ["0a1b2c3d", "ffffffff"]}, _ctx())
     assert "pass fewer, so nothing ran" in str(out)
+
+
+# --- The chat's artifacts under artifacts/ ---------------------------------------------------
+
+
+async def _shelf(_ctx: ToolContext, ref: str, _left: int) -> list[tuple[str, bytes]] | str:
+    if ref == "narr:x":
+        return [("narr-x-n1.wav", b"1"), ("narr-x-n2.wav", b"2")]
+    if ref.startswith("missing"):
+        return f"artifacts: no artifact {ref} in this chat; find_artifacts lists them."
+    return [(f"img-{ref[-8:]}.png", b"PNG" + ref.encode())]
+
+
+@pytest.mark.asyncio
+async def test_artifacts_are_sent_beside_the_audio() -> None:
+    seen: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"ok": True})
+
+    tool = build_python_handlers(_client(handler), tracks=_tracks_ok, artifacts=_shelf)[
+        "run_python"
+    ]
+    out = await tool(
+        {"code": "1", "audio": ["0a1b2c3d"], "artifacts": ["img:11111111", "narr:x"]}, _ctx()
+    )
+    got = {k: base64.b64decode(v) for k, v in seen["body"]["artifacts"].items()}
+    assert got == {
+        "img-11111111.png": b"PNGimg:11111111",
+        "narr-x-n1.wav": b"1",
+        "narr-x-n2.wav": b"2",
+    }
+    assert list(seen["body"]["audio"]) == ["0a1b2c3d.wav"]
+    assert "artifacts: artifacts/img-11111111.png (0.0 MB)" in str(out)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("artifacts", "shelf", "tools", "said"),
+    [
+        ([1], _shelf, frozenset({"find_artifacts"}), "give a list of artifact keys"),
+        (["img:1"], None, frozenset({"find_artifacts"}), "can't load artifacts"),
+        (["img:1"], _shelf, frozenset({"run_python"}), "has no artifact tools"),
+        (["missing:1"], _shelf, frozenset({"view_images"}), "no artifact missing:1 in this chat"),
+        (
+            ["narr:x"] + [f"img:{i:08d}" for i in range(15)],
+            _shelf,
+            frozenset({"find_artifacts"}),
+            "over 16 files in all",
+        ),
+        (
+            [f"img:{i:08d}" for i in range(17)],
+            _shelf,
+            frozenset({"find_artifacts"}),
+            "at most 16 files a run in all",
+        ),
+    ],
+)
+async def test_bad_artifacts_run_nothing(
+    artifacts: object, shelf: object, tools: frozenset[str], said: str
+) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("nothing should run")
+
+    tool = build_python_handlers(_client(handler), artifacts=shelf)["run_python"]  # type: ignore[arg-type]
+    assert said in str(await tool({"code": "1", "artifacts": artifacts}, _ctx(tools)))
+
+
+@pytest.mark.asyncio
+async def test_artifacts_share_the_size_cap_with_the_audio(monkeypatch: pytest.MonkeyPatch) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("nothing should run")
+
+    monkeypatch.setattr(pythontools, "MAX_INPUT_BYTES", 20)
+    tool = build_python_handlers(_client(handler), tracks=_tracks_ok, artifacts=_shelf)[
+        "run_python"
+    ]
+    args = {"code": "1", "audio": ["0a1b2c3d"], "artifacts": ["img:11111111"]}
+    assert "over 0 MB in all (with any audio)" in str(await tool(args, _ctx()))
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_file_name_is_not_called_an_old_sandbox() -> None:
+    body = {
+        "ok": False,
+        "error": "FileNotFoundError: [Errno 2] No such file: 'artifacts/img-x.png'",
+    }
+    tool = build_python_handlers(_responding(body), artifacts=_shelf)["run_python"]
+    out = str(await tool({"code": "1", "artifacts": ["img:11111111"]}, _ctx()))
+    assert "artifacts: artifacts/img-11111111.png" in out and "Ops → Update" not in out

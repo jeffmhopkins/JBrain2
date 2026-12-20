@@ -8,11 +8,12 @@
 # the container has no route off the box. Its root filesystem is read-only and its scratch
 # is a tmpfs, so a snippet can write only where it is meant to and nothing survives the call.
 #
-# STOCK PYTHON, NOTHING ELSE. No numpy, no pandas, no requests — every added package is
-# another import surface inside the thing whose whole job is to be boring, and the stdlib
-# already covers what this tool is for (arithmetic, statistics, dates, unit conversions, big
-# integers, working through a table of numbers the model brought with it). If a package ever
-# genuinely earns a place here, it is a deliberate line in this file, reviewed as one.
+# PYTHON AND A FIXED SET OF ANALYSIS LIBRARIES, NOTHING ELSE. It was stock Python until the
+# owner asked for "whatever libraries we would need for image or video or text or audio
+# analysis" over the chat's artifacts (2026-12-20): numpy, scipy and pandas for numbers and
+# signals, Pillow for pictures, soundfile for audio, OpenCV (headless) for video frames. No
+# requests, no network client: every package is a deliberate, pinned line here, reviewed as
+# one, and none of them reaches past the egress-free network.
 FROM python:3.13-slim
 
 # Pinned exactly, like the htmlrender sidecar: this image serves one endpoint and should not
@@ -20,11 +21,22 @@ FROM python:3.13-slim
 RUN pip install --no-cache-dir \
       "fastapi==0.136.3" \
       "starlette==1.3.1" \
-      "uvicorn==0.49.0"
+      "uvicorn==0.49.0" \
+      "numpy==2.5.5" \
+      "scipy==1.18.1" \
+      "pandas==3.1.2" \
+      "pillow==13.0.0" \
+      "soundfile==0.14.0" \
+      "opencv-python-headless==5.1.0.95" \
+      "python-dateutil==4.0.0" \
+      "tzdata==2026.6" \
+      "cffi==2.1.1" \
+      "pycparser==3.12"
 
 WORKDIR /app
 COPY deploy/pysandbox/server.py ./server.py
 COPY deploy/pysandbox/runner.py ./runner.py
+COPY deploy/pysandbox/libcheck.py ./libcheck.py
 
 # Fail the BUILD, not the first call. The htmlrender sidecar shipped once with its driver
 # missing and the only symptom on the box was the api failing to DNS-resolve a crash-looping
@@ -36,10 +48,17 @@ RUN python -c "import server" \
     assert r['ok'] and r['result'] == '45' and r['stdout'].strip() == 'hello', r" \
  && rm -f /tmp/build-check.json
 
-# Runs as a non-root user with no home of its own. `nobody` exists in the base image; the
-# scratch tmpfs is mounted world-writable by compose, which is the only place this needs to
-# write.
-USER nobody
+# Runs as a non-root user with no home of its own, and a uid no other sidecar uses: the
+# kernel counts RLIMIT_NPROC per uid across the whole host, so sharing `nobody` (65534) with
+# the stems sidecar's torch threads would eat this one's process limit, and an OpenCV decode
+# would read as an empty video. The scratch tmpfs is mounted world-writable by compose, which
+# is the only place this needs to write.
+RUN useradd --system --no-create-home --uid 10020 --shell /usr/sbin/nologin pysbx
+USER pysbx
+
+# The libraries' real uses, through the server's own run path and rlimits as the user that
+# serves: an import-only check passed while pandas.read_csv and an OpenCV decode failed.
+RUN python libcheck.py
 
 # A run handed a chat's pad kills every other process of this uid before and after it
 # (server.py `sweep`), which only the container makes safe.

@@ -17,7 +17,11 @@ somewhere the server can kill.
 3. This file. The import hook and socket guard below.
 
 Layer 3 is the weakest and is not pretended otherwise: a determined escape through `ctypes`
-or a raw syscall gets past it. It is here because it turns the ordinary case — a model that
+or a raw syscall gets past it, and since the analysis libraries (numpy, scipy, pandas, Pillow,
+soundfile, OpenCV) came in (owner, 2026-12-20) it guards only what the model's own code
+imports and opens: a library may import `ctypes` for itself and read its own installed files.
+It is advisory and can be talked past either way (`importlib`, `io.open`, a library that hands
+over `ctypes`); nothing rests on it. It is here because it turns the ordinary case — a model that
 reflexively writes `import requests` — into a clear, immediate error message it can act on,
 instead of a mysterious timeout thirty seconds later. The guarantee lives in layers 1 and 2.
 """
@@ -30,12 +34,16 @@ import io
 import json
 import os
 import sys
+import sysconfig
 import traceback
 from contextlib import redirect_stderr, redirect_stdout
 
 # Captured before the guards below replace it. `_write` has to reach a path OUTSIDE the
 # scratch directory, which is exactly what `_install_filesystem_guard` exists to stop.
 _REAL_OPEN = builtins.open
+
+# The system's time zone data, which pandas reads at import.
+_ZONEINFO = "/usr/share/zoneinfo"
 
 MAX_STREAM_CHARS = 10_000
 MAX_RESULT_CHARS = 2_000
@@ -71,8 +79,10 @@ _BLOCKED_MODULES = frozenset(
 )
 
 
-class SandboxError(Exception):
-    """Raised inside the child for something the sandbox refuses outright."""
+class SandboxError(PermissionError):
+    """Raised inside the child for something the sandbox refuses outright. A PermissionError,
+    so a library that probes a file it may not read (pandas reading the cgroup's CPU quota)
+    takes its own "not readable" fallback instead of failing the snippet."""
 
 
 def _install_import_guard() -> None:
@@ -83,7 +93,16 @@ def _install_import_guard() -> None:
 
     def guarded(name, globals=None, locals=None, fromlist=(), level=0):  # type: ignore[no-untyped-def]
         root = name.split(".")[0]
-        if root in _BLOCKED_MODULES:
+        # The snippet's namespace is `__main__` (and a bare `__import__` call passes none); a
+        # library importing its own helpers (numpy's ctypes, scipy's multiprocessing) is not
+        # the snippet asking for the network.
+        # Decided by the caller's code as well, so passing other globals does not pass.
+        own = (
+            globals is None
+            or globals.get("__name__") == "__main__"
+            or sys._getframe(1).f_code.co_filename == "<code>"
+        )
+        if root in _BLOCKED_MODULES and own:
             raise SandboxError(
                 f"{root!r} is not available: this sandbox has no network and no subprocesses. "
                 "Compute from the data in your code instead."
@@ -102,6 +121,13 @@ def _install_filesystem_guard(scratch: str) -> None:
     resolved before comparison so `../` cannot walk out."""
     real_open = builtins.open
     root = os.path.realpath(scratch)
+    # Where the interpreter and the analysis libraries are installed: a library reading its own
+    # data files (pandas' tz data, OpenCV's config) reads here, and only reads.
+    installed = tuple(
+        os.path.realpath(p) + os.sep
+        for p in {sys.prefix, sys.base_prefix, *sysconfig.get_paths().values(), _ZONEINFO}
+        if p
+    )
 
     def guarded_open(file, *args, **kwargs):  # type: ignore[no-untyped-def]
         # An already-open file descriptor (a numeric `file`) is not a path and is how
@@ -109,6 +135,10 @@ def _install_filesystem_guard(scratch: str) -> None:
         if isinstance(file, int):
             return real_open(file, *args, **kwargs)
         resolved = os.path.realpath(os.fspath(file))
+        mode = str(args[0] if args else kwargs.get("mode", "r"))
+        library = sys._getframe(1).f_code.co_filename != "<code>"
+        if library and resolved.startswith(installed) and not set(mode) & set("wax+"):
+            return real_open(file, *args, **kwargs)
         if resolved != root and not resolved.startswith(root + os.sep):
             raise SandboxError(
                 f"no filesystem access outside the scratch directory ({scratch}). "

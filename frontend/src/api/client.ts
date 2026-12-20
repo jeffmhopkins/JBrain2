@@ -266,7 +266,7 @@ export interface VitalsHistorySample {
   /** The box-wide prefill speed that second; null while nothing reads a prompt, and absent
    *  on the host history's downsampled points. */
   prefill?: number | null;
-  /** Each writing model's decode speed that second, the mean over its streams; null while
+  /** Each writing model's decode speed that second, its streams summed; null while
    *  nothing writes, absent on downsampled points and from an older box. */
   decode?: Record<string, number> | null;
   /** The whole box's decode speed that second, every writing slot summed; null while nothing

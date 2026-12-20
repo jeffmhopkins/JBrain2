@@ -77,6 +77,7 @@ from jbrain.agent.researchtools import build_research_report_handlers
 from jbrain.agent.rpgtools import RulesPrompt
 from jbrain.agent.run_bus import RunBus
 from jbrain.agent.runlog import AgentRunLog, RunLogReader, reap_stranded_loop
+from jbrain.agent.sandbox_inputs import artifact_inputs
 from jbrain.agent.savetools import build_save_file_handlers
 from jbrain.agent.sdrtools import build_sdr_handlers
 from jbrain.agent.session import AgentSessionRepo
@@ -1740,6 +1741,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 maker,
                 # `audio`: the box's rendered tracks as WAVs, for analysis jerv can't hear.
                 tracks=music_audio(app.state.generated_music_repo, app.state.blob_store, maker),
+                # `artifacts`: the chat's pictures, tracks, videos and uploads as stored.
+                artifacts=artifact_inputs(
+                    maker=maker,
+                    blobs=app.state.blob_store,
+                    images=app.state.agent_image_repo,
+                    music=app.state.generated_music_repo,
+                    videos=app.state.generated_video_repo,
+                    assets=VideoAssetsRepo(),
+                    attachments=app.state.turn_attachments,
+                ),
             )
             if app.state.pysandbox.configured
             else None
