@@ -47,8 +47,15 @@ def offered(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(catalog._BY_ID, "yue2-3b", dataclasses.replace(yue2, probe_only=False))  # pyright: ignore[reportPrivateUsage]
 
 
+class _NoBlobs:
+    """No audio stored: the silence check reads nothing and stays quiet."""
+
+    async def get(self, sha256: str) -> bytes:
+        raise FileNotFoundError(sha256)
+
+
 def _handlers(render: _Render, repo: _Repo) -> dict[str, Any]:
-    return build_music_make_handlers(*cast(Any, (render, None, repo, object())))
+    return build_music_make_handlers(*cast(Any, (render, _NoBlobs(), repo, object())))
 
 
 def _song(**over: Any) -> GeneratedMusic:
