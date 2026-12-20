@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-17 · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-20 · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -258,7 +258,7 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    - at most 64 assets in all, the render's limit, checked before any speech is made
 
    The manifest is stored per chat (`app.video_assets`). Called with nothing, it also lists
-   the chat's last three pages (`draft_id`, revisions left), its last three videos
+   the chat's last three pages (`draft_id`), its last three videos
    (`video_id`, title, status, length) and each narration line's words. A plan's continuation
    turn starts from the plan alone, without the chat, so this is how it finds the page an
    earlier turn checked instead of asking the owner for the id.
@@ -295,13 +295,13 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    `draft_id` of its page. It does not return the page itself, so it doesn't pour 8k tokens
    back into context.
 
-**The loop is bounded.** A draft takes 3 revisions (2 lint fixes and 1 after the stills) and
-one round of stills. A new draft would start its own count, so a chat also starts at most 6
-drafts through `check_video` (`VideoDraftRepo.count_recent`; `read_video`'s copies, marked by
-`video_drafts.origin`, are not counted) and takes at most 3 rounds of stills an hour. Past any
-of these, `check_video` refuses, pointing to `make_video` with the draft as it is or to the
-nearest recipe, and Jerv says so to the owner rather than looping. `make_video` itself never
-refuses on these bounds: it renders whatever draft exists.
+**The loop is Jerv's to end.** `check_video` sets no count of revisions, new drafts or
+rounds of stills: every lint-clean check takes stills, so Jerv can look again after each
+change. The owner dropped the earlier caps (3 revisions a draft, 6 drafts and 3 rounds of
+stills a chat an hour) because they cut heavy work short and left Jerv rendering blind
+(2026-12-20). When fixes stop converging, Jerv renders the draft as it is or falls back to
+the nearest recipe and says so; the turn's own tool budget is the hard stop. `make_video`
+renders whatever draft exists.
 
 **Authoring rules** (tool files and `agent/prompts/jerv.prompt`, version bumped):
 - the HyperFrames schema
@@ -572,8 +572,8 @@ showed four ways a page's own use of `jb-fx.js` went wrong without any error:
 - `captions` sat at 8% up, under a 2.39:1 `letterbox`'s bottom bar. They now sit above the bar,
   whichever is placed first.
 
-`check_video` spells out those options. On a draft's last revision with lint errors it now
-says to start a new draft, not "render it as it is", which the renderer refuses.
+`check_video` spells out those options. (A draft's "last revision" went with the caps on
+2026-12-20, so a page with lint errors is now always told to fix them.)
 
 **FX library from real use (2026-12-17).** Eighteen pages across the owner's video chats made
 about 280 raw GSAP calls for every 70 into `JBFX`, mostly rebuilding what the library almost

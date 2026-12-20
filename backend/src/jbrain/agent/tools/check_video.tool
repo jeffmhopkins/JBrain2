@@ -137,5 +137,6 @@ stack (grade first); tween your own filter on a wrapper. Helpers reading `durati
     const fx = JBFX.canvas("#fx"); JBFX.drawLoop(tl, (t) => { JBFX.clear(fx);
       JBFX.filmLook(fx, t); JBFX.vignette(fx); });</script>
 
-Bounded: 3 revisions a draft, 6 drafts a chat, 3 rounds of stills an hour. Past that, render
-an existing draft with make_video or use the recipe it names, and tell the owner which.
+There is no set count of revisions, drafts or stills: take stills again after a change you
+need to see, and render once the page looks right. When fixes stop converging, render the
+draft as it is or use a recipe, and tell the owner which.

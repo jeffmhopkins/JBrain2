@@ -333,24 +333,3 @@ class VideoDraftRepo:
             .limit(limit)
         )
         return list(rows.scalars().all())
-
-    async def count_recent(
-        self, session: AsyncSession, agent_session_id: uuid.UUID, *, since: datetime
-    ) -> int:
-        """How many new pages check_video has started in the chat since `since`: its per-chat
-        bound, since each new draft starts its own revision count. read_video's copies are left
-        out: reading a finished video is not a new attempt, and counting it would let looking
-        at six videos lock the chat out of making any."""
-        return int(
-            (
-                await session.execute(
-                    select(func.count())
-                    .select_from(VideoDraft)
-                    .where(
-                        VideoDraft.agent_session_id == agent_session_id,
-                        VideoDraft.origin == "check",
-                        VideoDraft.created_at >= since,
-                    )
-                )
-            ).scalar_one()
-        )
