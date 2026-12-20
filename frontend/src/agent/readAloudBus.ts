@@ -17,6 +17,8 @@ export interface ReadAloudPatch {
   brain_answer_pitch?: number;
   brain_answer_chorus?: boolean;
   brain_answer_robot?: boolean;
+  // The owner's word list, which the phone's own voice applies itself (pronounce.ts).
+  pronunciation_lexicon?: Record<string, string>;
 }
 
 const bus = new EventTarget();

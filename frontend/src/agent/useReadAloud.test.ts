@@ -412,6 +412,25 @@ describe("useReadAloud piper engine", () => {
     expect(result.current.playing).toBe("a");
   });
 
+  it("respells the owner's saved words on the device's own voice", async () => {
+    getSettings.mockResolvedValue({
+      brain_read_aloud: true,
+      brain_answer_voice: "kokoro-af_heart",
+      brain_read_aloud_engine: "native",
+      pronunciation_lexicon: { Titusville: "Tytus vil" },
+    });
+    brainVoices.mockResolvedValue([]);
+    stubNative();
+    const { result } = renderHook(() => useReadAloud());
+    await waitFor(() => expect(result.current.available).toBe(true));
+    await act(async () => result.current.toggle("a", "Off to titusville now"));
+    expect(synth.speak.mock.calls[0]?.[0].text).toBe("Off to Tytus vil now.");
+    // A word saved later (Settings, or the chat's pronunciation card) applies to the next turn.
+    act(() => emitReadAloudSettings({ pronunciation_lexicon: { Ybor: "Ee bore" } }));
+    await act(async () => result.current.toggle("b", "Ybor and Titusville"));
+    expect(synth.speak.mock.calls.at(-1)?.[0].text).toBe("Ee bore and Titusville.");
+  });
+
   it("falls back to the native voice when a piper render fails", async () => {
     const { result } = renderHook(() => useReadAloud());
     await waitFor(() => expect(result.current.available).toBe(true)); // voices loaded (no native yet)

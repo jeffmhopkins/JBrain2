@@ -15753,6 +15753,204 @@ button.small {
   color: var(--text);
   overflow-wrap: anywhere;
 }
+/* jerv's pronunciation cards (agent/views/pronunciationCard.tsx; mock
+   docs/mocks/pronunciation-picker/): the narration card's head with a steel speaker, then a row
+   per way to say the word, each with its play button and Use; the agent's pick takes the steel
+   tint, and a saved word turns the card into a green receipt with Undo. */
+.fb-shell .tv-pron {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  overflow: hidden;
+}
+.fb-shell .tv-pron-head {
+  display: flex;
+  align-items: center;
+  gap: calc(9px * var(--font-scale));
+  padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
+  border-bottom: 1px solid var(--border);
+}
+.fb-shell .tv-pron-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(28px * var(--font-scale));
+  height: calc(28px * var(--font-scale));
+  border-radius: 9px;
+  background: var(--steel-tint);
+  color: var(--steel);
+  flex: none;
+}
+.fb-shell .tv-pron-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  color: var(--text);
+}
+.fb-shell .tv-pron-badge {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  background: var(--surface-2);
+  border-radius: var(--r-pill);
+  padding: calc(1px * var(--font-scale)) calc(8px * var(--font-scale));
+  white-space: nowrap;
+}
+.fb-shell .tv-pron-badge.ok {
+  color: var(--ok-text);
+  background: var(--green-tint);
+}
+.fb-shell .tv-pron-row,
+.fb-shell .tv-pron-typed,
+.fb-shell .tv-pron-saved {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  padding: calc(8px * var(--font-scale)) calc(12px * var(--font-scale));
+  border-bottom: 1px solid var(--border);
+}
+.fb-shell .tv-pron-row.now {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.fb-shell .tv-pron-row.best {
+  background: var(--steel-tint);
+}
+.fb-shell .tv-pron-saved {
+  background: var(--green-tint);
+}
+.fb-shell .tv-pron-lt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(22px * var(--font-scale));
+  height: calc(22px * var(--font-scale));
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  flex: none;
+}
+.fb-shell .tv-pron-row.best .tv-pron-lt {
+  background: var(--steel);
+  color: var(--bg);
+}
+.fb-shell .tv-pron-ck {
+  display: inline-flex;
+  color: var(--ok-text);
+  flex: none;
+}
+.fb-shell .tv-pron-say {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.fb-shell .tv-pron-w {
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.fb-shell .tv-pron-hint {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.fb-shell .tv-pron-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(36px * var(--font-scale));
+  height: calc(36px * var(--font-scale));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text);
+  cursor: pointer;
+  flex: none;
+}
+.fb-shell .tv-pron-play.on {
+  border-color: var(--steel);
+  color: var(--steel);
+}
+.fb-shell .tv-pron-ctx,
+.fb-shell .tv-pron-chip,
+.fb-shell .tv-pron-undo {
+  min-height: calc(32px * var(--font-scale));
+  padding: 0 calc(10px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+  cursor: pointer;
+  flex: none;
+}
+.fb-shell .tv-pron-ctx.on {
+  border-color: var(--steel);
+  color: var(--steel-text);
+}
+.fb-shell .tv-pron-chip {
+  border-style: dashed;
+}
+.fb-shell .tv-pron-use {
+  min-height: calc(32px * var(--font-scale));
+  padding: 0 calc(12px * var(--font-scale));
+  border: 1px solid var(--steel);
+  border-radius: var(--r-pill);
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  cursor: pointer;
+  flex: none;
+}
+.fb-shell .tv-pron-play:disabled,
+.fb-shell .tv-pron-ctx:disabled,
+.fb-shell .tv-pron-use:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.fb-shell .tv-pron-typed input {
+  flex: 1;
+  min-width: 0;
+  min-height: calc(36px * var(--font-scale));
+  padding: 0 calc(10px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--fs-secondary);
+}
+.fb-shell .tv-pron-more,
+.fb-shell .tv-pron-where {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6px * var(--font-scale));
+  padding: calc(9px * var(--font-scale)) calc(12px * var(--font-scale));
+}
+.fb-shell .tv-pron-more {
+  background: var(--surface-composer);
+}
+.fb-shell .tv-pron-tag {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  background: var(--surface-2);
+  border-radius: var(--r-pill);
+  padding: calc(1px * var(--font-scale)) calc(8px * var(--font-scale));
+}
+.fb-shell .tv-pron-err {
+  margin: 0;
+  padding: calc(8px * var(--font-scale)) calc(12px * var(--font-scale));
+  font-size: var(--fs-micro);
+  color: var(--danger-text);
+}
 /* jerv's save_file card (agent/views/savedFileCard.tsx): the document card's head row for a
    file kept from the web, with its own player under it for a song or a clip. */
 .fb-shell .tv-saved-ic {
