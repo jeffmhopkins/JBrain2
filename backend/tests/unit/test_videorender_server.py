@@ -62,6 +62,7 @@ if cmd == "render":
     out.write_bytes(b"\\x00\\x00\\x00\\x18ftypmp42fake-video")
     Path(os.environ["VR_TEST_OUT"], "env.json").write_text(json.dumps(dict(os.environ)))
     Path(os.environ["VR_TEST_OUT"], "argv.json").write_text(json.dumps(sys.argv))
+    Path(os.environ["VR_TEST_OUT"], "page.html").write_text(page)
 elif cmd == "lint" and "HANG" in page:
     time.sleep(60)
 elif cmd == "lint":
@@ -171,6 +172,65 @@ def test_a_job_renders_reports_progress_and_serves_the_video(
     job_dir = server.SCRATCH / job["id"]
     assert not (job_dir / "project").exists()
     assert not (job_dir / "tmp").exists()
+
+
+_SIZED = (
+    '<div id="root" data-composition-id="v" data-start="0" data-duration="3"'
+    ' data-width="{}" data-height="{}"><div class="k"></div></div>'
+)
+
+
+def test_a_draft_renders_a_third_of_the_page_size(client: TestClient, tmp_path: Path) -> None:
+    """The owner reviews a long video as a quick draft before its full render."""
+    project = _tar({"index.html": _SIZED.format(1920, 1080)})
+    job = _wait(client, client.post("/jobs?quality=draft", content=project).json()["id"])
+    assert job["state"] == "done"
+    page = (tmp_path / "page.html").read_text()
+    assert 'data-width="640" data-height="360"' in page
+    assert 'data-jb-width="1920" data-jb-height="1080"' in page
+    assert "[data-composition-id][data-jb-width]>*{zoom:0.333333}" in page
+
+
+def test_a_standard_render_keeps_the_page_as_written(client: TestClient, tmp_path: Path) -> None:
+    project = _tar({"index.html": _SIZED.format(1920, 1080)})
+    job = _wait(client, client.post("/jobs", content=project).json()["id"])
+    assert job["state"] == "done"
+    assert (tmp_path / "page.html").read_text() == _SIZED.format(1920, 1080)
+
+
+def test_a_draft_page_keeps_its_layout_inside_the_smaller_frame(
+    server: types.ModuleType,
+) -> None:
+    page = server.draft_page(
+        "<head></head><body><main data-height='1920' data-composition-id=\"p\""
+        " data-width=1080><p>x</p></main></body>"
+    )
+    assert page == (
+        "<head></head><body><style>[data-composition-id][data-jb-width]>*{zoom:0.333333}"
+        '</style><main data-jb-width="1080" data-jb-height="1920" data-height=\'640\''
+        ' data-composition-id="p" data-width=360><p>x</p></main></body>'
+    )
+
+
+def test_a_draft_frame_has_even_sides_and_one_zoom(server: types.ModuleType) -> None:
+    """x264 refuses an odd side; one zoom for both axes keeps circles round."""
+    page = server.draft_page(_SIZED.format(1280, 720))
+    assert 'data-width="426" data-height="240"' in page
+    assert f"zoom:{426 / 1280:.6f}" in page
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        '<div data-composition-id="v" data-duration="3">no size</div>',
+        "<div>no root</div>",
+        _SIZED.format(4, 4),
+    ],
+)
+def test_a_page_without_a_usable_size_renders_as_written(
+    server: types.ModuleType, html: str
+) -> None:
+    assert server.draft_page(html) == html
 
 
 def test_only_one_render_runs_at_a_time(client: TestClient) -> None:

@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-20 (a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-20 (a draft renders at a third the size each way, about 5x faster, for review before the full render, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -282,9 +282,19 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
 
    It also takes `quality` and a title. Every page is built at full size (1920x1080,
    1080x1920 or 1080x1080), so the card's "Render full quality" of a draft-quality video is
-   full size too; `quality` only picks the sidecar's preset: `standard` is HyperFrames'
-   `looks` (CRF 16), `draft` its `draft` (x264 ultrafast, CRF 28), which saves the encode but
-   not the frame capture. A draft page renders at the `data-width`/`data-height` its root
+   full size too. `standard` is HyperFrames' `looks` (CRF 16). `draft` (2026-12-20, for
+   reviewing a 4-minute video before its full render) is a third the size each way, 640x360
+   for 1080p, with HyperFrames' `draft` preset (x264 ultrafast, CRF 28): frame capture, not
+   the encode, is most of a render and scales with pixels, so a 20 s 1080p test page took 36 s
+   at standard, 24 s with only the draft preset and 7 s at a third the size. HyperFrames has
+   no flag to shrink the frame (its `--resolution` only supersamples up) and lints `zoom` on
+   the root as an error, so the sidecar's `draft_page` rewrites the root's
+   `data-width`/`data-height` to the small size, keeps the page's own in
+   `data-jb-width`/`data-jb-height` (JBFX's `frameSize` reads them), and zooms each child of
+   the root down by a third, which lint allows; the page lays out in its own pixels inside
+   them. A page that sizes things in `vw`/`vh` or reads `data-width` itself draws wrong in a
+   draft only. The row keeps the page's size, so the card shows the draft's (`draftSide`) and
+   the full render is full size. Jerv offers a draft first for a video over a minute or so. A draft page renders at the `data-width`/`data-height` its root
    declares, whatever `aspect` says. It reports
    its progress live and waits up to 4 minutes. A longer render returns the card while it
    is still running. The live card (`VideoRenderStatus`) is a one-line pill: the frame the
@@ -511,8 +521,9 @@ building it:
 - HyperFrames' lint refuses "Noto Serif" (not installed in the image) and a `<video>` timed
   inside a timed element; the sidecar renders `--strict`, so either fails a render. Recipes use
   "DejaVu Serif" and time the clip itself.
-- `draft` keeps the frame size and only cheapens the encode (x264 ultrafast, CRF 28), so
+- `draft` kept the frame size and only cheapened the encode (x264 ultrafast, CRF 28), so
   recipe pages are always built at full size and the card's full-quality render is truly 1080p.
+  Since 2026-12-20 the sidecar also renders a draft at a third the size (§V2 `make_video`).
 - Narration is placed over the recipe's own length, re-spread when an asked length differs
   from what `video_assets` assumed; a line that cannot fit is refused, never trimmed.
 - The check loop is bounded per chat as well as per draft: 6 new drafts and 3 stills rounds an

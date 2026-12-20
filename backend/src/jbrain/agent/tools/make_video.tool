@@ -1,6 +1,6 @@
 ---
 name: make_video
-version: 4
+version: 5
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -23,7 +23,7 @@ params:
       description: "For a recipe: landscape (16:9, the default), portrait (9:16) or square. A draft renders at the size its page declares."
     quality:
       type: string
-      description: "standard (the default) or draft: the same size and frames, encoded faster at lower quality (x264 ultrafast, CRF 28). It saves only the encode, not the frame capture, so use it for a rough first look only; its card offers Full quality."
+      description: "standard (the default) or draft: a third the size each way (640x360 for 1080p), same frames and sound, rendered about 4-5x faster. For the owner to review a long video before its full render; its card offers Render full quality."
     title:
       type: string
       description: The video's name as the card shows it (default the recipe's title, else "Video").
@@ -42,6 +42,9 @@ cuts on the bar when the beat is clear, and shows the pictures in the order give
 the owner about settings first; the defaults are chosen for that.
 
 For a page of your own, write it with `check_video` and pass its `draft_id` here, never the
-page itself. A render takes about a second for every 2-3 seconds of 1080p video; the tool
+page itself. A render takes about a second for every 2-3 seconds of 1080p video, a draft
+about a fifth of that. For a video over a minute or so, render `quality="draft"` first so the
+owner can watch it and ask for changes; the full render comes from the card's Render full
+quality, or make_video again once they approve. The tool
 waits up to 4 minutes and then hands over to the card, which updates and notifies the owner.
 The result says whether you can watch the render yourself.

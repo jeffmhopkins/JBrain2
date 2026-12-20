@@ -31,6 +31,17 @@ _TIMEOUT = httpx.Timeout(30.0, read=260.0)
 MAX_PROJECT_BYTES = 1024 * 1024 * 1024
 MAX_SNAPSHOTS = 8
 QUALITIES = frozenset({"draft", "standard"})
+# A draft renders at a third of the page's size each way, sides rounded to even; mirrors the
+# sidecar's `draft_page` and the PWA's video card.
+DRAFT_DIVISOR = 3
+
+
+def draft_size(width: int, height: int) -> tuple[int, int]:
+    return (
+        max(2, round(width / DRAFT_DIVISOR / 2) * 2),
+        max(2, round(height / DRAFT_DIVISOR / 2) * 2),
+    )
+
 
 # An absolute http(s) URL anywhere, or a protocol-relative one in src/href/url().
 _REMOTE = re.compile(

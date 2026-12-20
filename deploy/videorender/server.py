@@ -70,6 +70,11 @@ MIN_FREE_BYTES = int(os.environ.get("VIDEORENDER_MIN_FREE_GB", "8")) * 1024**3
 MAX_ONE_SHOTS = 2
 DISK_CHECK_SECONDS = 2.0
 QUALITIES = {"draft": "draft", "standard": "looks"}
+# A draft renders a third of the page's size each way (640x360 for 1080p), for the owner to
+# review a long video before its full render. Frame capture, not the encode, is most of a
+# render's time and scales with pixels: a 20 s 1080p test page took 36 s at standard, 24 s
+# at the same size with the draft preset, and 7 s at a third the size.
+DRAFT_DIVISOR = 3
 # Libraries every project gets at fixed paths, so a page loads `vendor/gsap.min.js` (and
 # whichever plugins it wants) and the api never ships a copy. GSAP and d3 are pinned in our
 # own package.json so core and plugins are always one version; GSAP is the release
@@ -394,9 +399,52 @@ def video_seconds(index_html: str) -> float:
         return 60.0
 
 
+_ROOT_TAG = re.compile(r"<[A-Za-z][\w-]*\b[^>]*\bdata-composition-id=[^>]*>")
+
+
+def _dimension(tag: str, name: str) -> re.Match[str] | None:
+    return re.search(rf"""\s{name}\s*=\s*(["']?)(\d+)\1""", tag)
+
+
+def draft_page(html: str) -> str:
+    """The page shrunk to a draft's size, or as it is when its root declares no size.
+
+    HyperFrames sizes the capture frame from the root's `data-width`/`data-height` and has no
+    flag to shrink it, and `zoom` on the root (or html/body) rescales the paint but not the
+    frame, so lint refuses it. So the root declares the small size and every child of the
+    root is zoomed down: the page keeps laying out in its own pixels inside them, and a
+    script reading the size finds the page's own in `data-jb-width`/`data-jb-height`
+    (JBFX's frameSize does)."""
+    match = _ROOT_TAG.search(html)
+    if match is None:
+        return html
+    tag = match.group(0)
+    width, height = _dimension(tag, "data-width"), _dimension(tag, "data-height")
+    if width is None or height is None:
+        return html
+    full = int(width.group(2)), int(height.group(2))
+    if min(full) < DRAFT_DIVISOR * 2:
+        return html
+    # Even sides: x264's 4:2:0 refuses an odd one.
+    small = tuple(max(2, round(side / DRAFT_DIVISOR / 2) * 2) for side in full)
+    zoom = min(small[0] / full[0], small[1] / full[1])
+    for found, value in sorted(
+        ((width, small[0]), (height, small[1])), key=lambda pair: pair[0].start(), reverse=True
+    ):
+        tag = tag[: found.start(2)] + str(value) + tag[found.end(2) :]
+    name_end = re.match(r"<[A-Za-z][\w-]*", tag)
+    assert name_end is not None
+    at = name_end.end()
+    tag = f'{tag[:at]} data-jb-width="{full[0]}" data-jb-height="{full[1]}"{tag[at:]}'
+    style = f"<style>[data-composition-id][data-jb-width]>*{{zoom:{zoom:.6f}}}</style>"
+    return html[: match.start()] + style + tag + html[match.end() :]
+
+
 async def _run_job(job: Job) -> None:
     project = job.dir / "project"
     html = (project / "index.html").read_text(errors="replace")
+    if job.quality == "draft":
+        (project / "index.html").write_text(draft_page(html))
     seconds = min(video_seconds(html), MAX_VIDEO_SECONDS)
     timeout = BASE_TIMEOUT_S + SECONDS_PER_VIDEO_SECOND * seconds
     cmd = [

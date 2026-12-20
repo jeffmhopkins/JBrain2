@@ -280,9 +280,10 @@ async def test_params_may_arrive_as_json_text_and_a_draft_quality_page_is_full_s
             "quality": "draft",
         },
     )
-    assert "Full quality" in out
-    # Full size whatever the quality, so the card's "Render full quality" of the same page is
-    # full size too: draft only picks the sidecar's faster encode.
+    assert "Render full quality" in out
+    assert "a 360x640 draft of the 1080x1920 page" in out
+    # The page is full size whatever the quality, so the card's "Render full quality" of the
+    # same page is full size too: the sidecar shrinks a draft as it renders it.
     assert recipe_calls[0]["size"] == (1080, 1920)
     assert recipe_calls[0]["params"] == {"cut_on": "beat"}
     (row,) = rig.videos.rows.values()
