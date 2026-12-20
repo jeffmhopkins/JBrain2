@@ -16,6 +16,7 @@ import importlib.util
 import io
 import json
 import math
+import re
 import shutil
 import struct
 import subprocess
@@ -240,8 +241,8 @@ def test_the_memory_limit_sits_under_the_containers(tmp_path: Path) -> None:
     unexplained crash. The rlimit has to fire first."""
     server = _load_server()
     compose = (_DEPLOY / "docker-compose.yml").read_text()
-    assert "PYSANDBOX_MEM_LIMIT:-1g" in compose
-    assert server.MEMORY_LIMIT_MB < 1024
+    assert "PYSANDBOX_MEM_LIMIT:-2g" in compose
+    assert server.MEMORY_LIMIT_MB < 2048
 
 
 def test_the_cpu_limit_sits_above_the_wall_clock() -> None:
@@ -290,6 +291,16 @@ def test_an_infinite_loop_is_killed_at_the_wall_clock(tmp_path: Path) -> None:
 
 
 # --- The compose topology the containment rests on --------------------------
+
+
+def _all_pinned(dockerfile: str) -> bool:
+    """Every quoted requirement in the image's `pip install` lines is `name==version`."""
+    reqs = re.findall(
+        r'"([A-Za-z0-9_.\-\[\]]+[^"]*)"', dockerfile.split("pip install", 1)[1].split("\n\n")[0]
+    )
+    return bool(reqs) and all(
+        re.fullmatch(r"[A-Za-z0-9_.\-]+==[0-9][0-9A-Za-z.]*", r) for r in reqs
+    )
 
 
 def _compose() -> dict:
@@ -381,10 +392,10 @@ def test_every_containment_chip_names_a_control_that_is_really_declared() -> Non
         # else, and it does not survive the run.
         "scratch only": sandbox.get("read_only") is True
         and any(str(m).startswith("/tmp:") for m in sandbox.get("tmpfs", [])),
-        # Nothing is pip-installed into the image, so the snippet sees the stdlib it shipped
-        # with — the runner imports nothing a snippet could reach either.
-        "stdlib only": "pip install" not in dockerfile.lower().replace("uvicorn", "")
-        or "USER nobody" in dockerfile,
+        # Every package in the image is pinned to an exact version, and none is a network
+        # client: what a snippet can import is a fixed, reviewed list.
+        "pinned libraries": _all_pinned(dockerfile)
+        and not any(n in dockerfile.lower() for n in ('"requests', '"httpx', '"aiohttp')),
         # Non-root, with nothing to escalate to.
         "no root": "USER nobody" in dockerfile
         and sandbox.get("cap_drop") == ["ALL"]
@@ -626,54 +637,67 @@ def _wav(seconds: float = 1.0) -> bytes:
     return buf.getvalue()
 
 
-def test_tracks_are_read_with_the_stdlib_and_never_read_back(tmp_path: Path) -> None:
+def test_inputs_are_read_and_never_read_back(tmp_path: Path) -> None:
     server = _load_server()
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    server._place(str(scratch), {"notes.md": "x"}, None, {"0a1b2c3d.wav": _wav()})
+    server._place(
+        str(scratch),
+        {"notes.md": "x"},
+        None,
+        {"audio": {"0a1b2c3d.wav": _wav()}, "artifacts": {"att-1-data.csv": b"a,b\n1,2\n"}},
+    )
     code = (
         "import wave, array\n"
         "w = wave.open('audio/0a1b2c3d.wav')\n"
         "x = array.array('h', w.readframes(w.getnframes()))\n"
         "open('audio/0a1b2c3d.wav', 'wb').write(b'scribbled')\n"
-        "(w.getframerate(), len(x), max(x) > 7000)\n"
+        "rows = open('artifacts/att-1-data.csv').read().split()\n"
+        "(w.getframerate(), len(x), max(x) > 7000, rows)\n"
     )
     ran = _run(code, tmp_path)
-    assert ran["ok"] is True and ran["result"] == "(8000, 8000, True)"
+    assert ran["ok"] is True and ran["result"] == "(8000, 8000, True, ['a,b', '1,2'])"
     assert server._changed_files(str(scratch), {"notes.md": "x"}) == {}
 
 
 @pytest.mark.parametrize(
-    ("audio", "said"),
+    ("inputs", "said"),
     [
-        ({"../x.wav": "AAAA"}, "not an audio file name"),
-        ({"a.mp3": "AAAA"}, "not an audio file name"),
-        ({"a.wav": "!!not base64"}, "not base64"),
-        ({f"t{i}.wav": "AAAA" for i in range(5)}, "at most 4 audio files"),
+        ({"audio": {"../x.wav": "AAAA"}}, "not a file name audio/ takes"),
+        ({"audio": {"a.mp3": "AAAA"}}, "not a file name audio/ takes"),
+        ({"artifacts": {"../x.png": "AAAA"}}, "not a file name artifacts/ takes"),
+        ({"artifacts": {".env": "AAAA"}}, "not a file name artifacts/ takes"),
+        ({"artifacts": {"a/b.png": "AAAA"}}, "not a file name artifacts/ takes"),
+        ({"audio": {"a.wav": "!!not base64"}}, "not base64"),
+        ({"artifacts": {f"t{i}.png": "AAAA" for i in range(17)}}, "at most 16 input files"),
     ],
 )
-def test_bad_tracks_are_refused_before_anything_runs(audio: dict, said: str) -> None:
+def test_bad_inputs_are_refused_before_anything_runs(inputs: dict, said: str) -> None:
     server = _load_server()
-    assert said in server._decoded_audio(audio)
-    assert server._decoded_audio(None) == {}
-    assert server._decoded_audio({"a.wav": "AAAA"}) == {"a.wav": b"\x00\x00\x00"}
+    assert said in server._decoded_inputs(inputs)
+    assert server._decoded_inputs({}) == {}
+    assert server._decoded_inputs({"artifacts": {"img-1.png": "AAAA"}}) == {
+        "artifacts": {"img-1.png": b"\x00\x00\x00"}
+    }
 
 
-def test_tracks_over_the_size_cap_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_inputs_over_the_size_cap_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     server = _load_server()
-    monkeypatch.setattr(server, "MAX_AUDIO_BYTES", 2)
-    # By the base64's length, before anything is decoded or a slot is waited for.
-    assert "MB in all" in (server._refuse_audio({"a.wav": "AAAA"}) or "")
-    assert "MB in all" in server._decoded_audio({"a.wav": "AAAA"})
+    monkeypatch.setattr(server, "MAX_INPUT_BYTES", 4)
+    # Audio and artifacts share one cap, checked on the base64 before anything is decoded.
+    both = {"audio": {"a.wav": "AAAA"}, "artifacts": {"b.png": "AAAA"}}
+    assert "MB in all" in (server._refuse_inputs(both) or "")
+    assert server._refuse_inputs({"audio": {"a.wav": "AAAA"}}) is None
 
 
-def test_a_pad_file_cannot_take_the_tracks_folder_name() -> None:
+@pytest.mark.parametrize("name", ["audio", "artifacts", "versions"])
+def test_a_pad_file_cannot_take_an_input_folders_name(name: str) -> None:
     server = _load_server()
-    assert "not a plain file name" in server._refuse_files({"audio": "x"})
+    assert "not a plain file name" in server._refuse_files({name: "x"})
 
 
 @pytest.mark.asyncio
-async def test_a_run_with_tracks_holds_every_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_run_with_inputs_holds_every_slot(monkeypatch: pytest.MonkeyPatch) -> None:
     server = _load_server()
     held: list[int] = []
 
@@ -684,13 +708,53 @@ async def test_a_run_with_tracks_holds_every_slot(monkeypatch: pytest.MonkeyPatc
         return count
 
     async def execute(*args: Any) -> object:
-        return server.RunResponse(ok=True, result=repr(sorted(args[4])))
+        return server.RunResponse(ok=True, result=repr({k: sorted(v) for k, v in args[4].items()}))
 
     monkeypatch.setattr(server, "_take_slots", take)
     monkeypatch.setattr(server, "_execute", execute)
+    b64 = base64.b64encode(b"RIFF").decode()
     out = await server.run(
-        server.RunRequest(code="1", audio={"a.wav": base64.b64encode(b"RIFF").decode()})
+        server.RunRequest(code="1", audio={"a.wav": b64}, artifacts={"img-1.png": b64})
     )
-    assert out.ok and out.result == "['a.wav']" and held == [server.MAX_CONCURRENT]
-    refused = await server.run(server.RunRequest(code="1", audio={"../a.wav": "AAAA"}))
-    assert "not an audio file name" in (refused.error or "")
+    assert out.ok and out.result == "{'audio': ['a.wav'], 'artifacts': ['img-1.png']}"
+    assert held == [server.MAX_CONCURRENT]
+    refused = await server.run(server.RunRequest(code="1", artifacts={"../a.png": b64}))
+    assert "not a file name artifacts/ takes" in (refused.error or "")
+
+
+# --- The analysis libraries ------------------------------------------------------
+
+
+def test_a_library_may_import_what_the_snippet_may_not(tmp_path: Path) -> None:
+    """numpy imports `ctypes` for itself; the snippet asking for it is still refused."""
+    ran = _run("import numpy as np\nfloat(np.fft.rfft([1.0, 0.0, 1.0, 0.0])[0].real)", tmp_path)
+    assert ran["ok"] is True and ran["result"] == "2.0"
+    refused = _run("import numpy\nimport ctypes", tmp_path)
+    assert "'ctypes' is not available" in refused["error"]
+    assert "not available" in _run("__import__('socket')", tmp_path)["error"]
+
+
+def test_a_library_reads_its_own_files_but_the_snippet_cannot(tmp_path: Path) -> None:
+    import numpy
+
+    own = Path(numpy.__file__)
+    ran = _run(
+        "import numpy as np\n"
+        f"lines = np.loadtxt({str(own)!r}, dtype=str, delimiter='\\x01', comments=None)\n"
+        "len(lines) > 0",
+        tmp_path,
+    )
+    assert ran["ok"] is True and ran["result"] == "True"
+    refused = _run(f"open({str(own)!r}).read()", tmp_path)
+    assert "no filesystem access outside the scratch directory" in refused["error"]
+    outside = _run("import numpy as np\nnp.loadtxt('/etc/hostname', dtype=str)", tmp_path)
+    assert "no filesystem access outside the scratch directory" in outside["error"]
+    # A library may only read there, never write.
+    write = _run(f"import numpy as np\nnp.savetxt({str(own) + '.x'!r}, [1])", tmp_path)
+    assert write["ok"] is False
+
+
+def test_every_run_is_held_to_one_thread() -> None:
+    server = _load_server()
+    assert server._ONE_THREAD["OPENBLAS_NUM_THREADS"] == "1"
+    assert server._ONE_THREAD["OMP_NUM_THREADS"] == "1"

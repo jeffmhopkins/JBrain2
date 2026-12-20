@@ -12,12 +12,14 @@ feature, not plumbing — see that module and `deploy/pysandbox/server.py` for w
 shipped, and `docs/archive/EXACT_MATH_TOOLS_PLAN.md` for the decision record.
 
 **It is sent the model's snippet and nothing else**, plus, with `pad: true`, the chat's pad:
-files the model itself wrote (agent/padtools.py), and with `audio`, tracks the box rendered
+files the model itself wrote (agent/padtools.py); with `audio`, tracks the box rendered
 (`generated_music`, read under the owner's RLS session) as WAVs under `audio/`, so the code can
-measure what jerv cannot hear (owner, 2026-12-20). No note body, no lab value, no location
-fix, no session context — the sandbox has no way to fetch anything, so the only owner data
-that could ever reach it is data a handler put there: this one adds only the box's own
-rendered tracks, and only for a turn that holds a music tool. That is why
+measure what jerv cannot hear; and with `artifacts`, the chat's pictures, tracks, videos and
+uploads as stored under `artifacts/` (agent/sandbox_inputs.py; owner, 2026-12-20). No note
+body, lab value or location fix the chat does not already hold, and no session context: the
+sandbox has no way to fetch anything, so the only owner data that could reach it is what a
+handler put there, and this one adds the chat's own artifacts only for a turn that holds a
+music or artifact tool. That is why
 the tool is `web`-classed: not because it egresses (it cannot), but because `web` is the
 opt-in, never-in-the-wildcard gate, and a tool that executes model-authored code must be
 granted per persona rather than absorbed by a wildcard.
@@ -35,6 +37,7 @@ import structlog
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.padtools import chat_of, has_pad
+from jbrain.agent.sandbox_inputs import ArtifactFetch
 from jbrain.db.session import scoped_session
 from jbrain.models.pad import PadError, PadRepo, line_count
 from jbrain.pysandbox import (
@@ -55,13 +58,19 @@ if TYPE_CHECKING:
 # A track for `audio`: its file name under audio/ and WAV bytes, or why it can't be had.
 TrackAudio = Callable[[ToolContext, str], Awaitable[tuple[str, bytes] | str]]
 
-# The sidecar's own caps (deploy/pysandbox/server.py MAX_AUDIO_FILES, MAX_AUDIO_BYTES), held
-# here too so a run the sidecar would refuse is never decoded and sent.
+# The sidecar's own caps (deploy/pysandbox/server.py MAX_INPUT_FILES, MAX_INPUT_BYTES), over
+# `audio` and `artifacts` together, held here too so a run the sidecar would refuse is never
+# decoded and sent.
 MAX_AUDIO_TRACKS = 4
-MAX_AUDIO_BYTES = 48_000_000
-# Only a turn that works with music may load a track: `run_python` is a math tool nearly every
-# persona holds, and one that reads outside content (jmolt) has no business in the owner's songs.
+MAX_INPUT_FILES = 16
+MAX_INPUT_BYTES = 64_000_000
+# Only a turn that works with music may load a track, and only one that works with a chat's
+# artifacts may load those: `run_python` is a math tool nearly every persona holds, and one that
+# reads outside content (jmolt) has no business in the owner's songs or uploads.
 MUSIC_TOOLS = frozenset({"generate_music", "track_levels", "edit_music", "make_loop"})
+ARTIFACT_TOOLS = MUSIC_TOOLS | frozenset(
+    {"find_artifacts", "name_artifact", "view_images", "generate_image", "video_assets"}
+)
 # Plenty for loudness, beats and the band under 11 kHz, at 44 KB a second: a 6 minute song is
 # 16 MB, and stdlib-only code still gets through it inside the time limit.
 AUDIO_RATE = 22050
@@ -263,12 +272,14 @@ def build_python_handlers(
     pad: PadRepo | None = None,
     *,
     tracks: TrackAudio | None = None,
+    artifacts: ArtifactFetch | None = None,
 ) -> dict[str, ToolHandler]:
     """The `run_python` tool. Built only when a sandbox URL is configured; otherwise the
     sidecar is dropped from the registry and the tool simply does not exist on that box
     (the same graceful degrade as the image/transcribe tools). With `maker`, a call with
     `pad: true` works on the chat's pad files (agent/padtools.py); with `tracks`, `audio` puts
-    music tracks under audio/."""
+    music tracks under audio/, and with `artifacts`, `artifacts` puts the chat's artifacts
+    under artifacts/."""
     pads = pad or PadRepo()
 
     async def load_pad(
@@ -340,10 +351,42 @@ def build_python_handlers(
             if isinstance(got, str):
                 return got + " Nothing ran."
             out[got[0]] = got[1]
-            if sum(len(b) for b in out.values()) > MAX_AUDIO_BYTES:
+            if sum(len(b) for b in out.values()) > MAX_INPUT_BYTES:
                 return (
-                    f"audio: the tracks come to over {MAX_AUDIO_BYTES // 1_000_000} MB of WAV"
-                    " (about 18 minutes in all); pass fewer, so nothing ran."
+                    f"audio: the tracks come to over {MAX_INPUT_BYTES // 1_000_000} MB of WAV"
+                    " (about 24 minutes in all); pass fewer, so nothing ran."
+                )
+        return out
+
+    async def load_artifacts(
+        ctx: ToolContext, raw: object, budget: int, room: int
+    ) -> dict[str, bytes] | str:
+        refs = [raw] if isinstance(raw, str) else raw
+        if not isinstance(refs, list) or not all(isinstance(r, str) and r.strip() for r in refs):
+            return "artifacts: give a list of artifact keys or ids, so nothing ran."
+        if artifacts is None:
+            return "artifacts: this box can't load artifacts into the sandbox; nothing ran."
+        if not ctx.agent_tools & ARTIFACT_TOOLS:
+            return (
+                "artifacts: this assistant has no artifact tools, so it can't load them;"
+                " nothing ran."
+            )
+        if ctx.emit_progress is not None:
+            ctx.emit_progress(0, 0, None, "Loading the artifacts")
+        out: dict[str, bytes] = {}
+        for ref in dict.fromkeys(refs):
+            got = await artifacts(ctx, ref)
+            if isinstance(got, str):
+                return got + " Nothing ran."
+            out.update(got)
+            if len(out) > room:
+                return (
+                    f"artifacts: over {MAX_INPUT_FILES} files in all; pass fewer, so nothing ran."
+                )
+            if sum(len(b) for b in out.values()) > budget:
+                return (
+                    f"artifacts: the files come to over {MAX_INPUT_BYTES // 1_000_000} MB in all"
+                    " (with any audio); pass fewer, so nothing ran."
                 )
         return out
 
@@ -368,9 +411,22 @@ def build_python_handlers(
             if isinstance(got, str):
                 return got
             audio = got
+        shelf: dict[str, bytes] = {}
+        if arguments.get("artifacts") not in (None, "", []):
+            budget = MAX_INPUT_BYTES - sum(len(b) for b in audio.values())
+            room = MAX_INPUT_FILES - len(audio)
+            got_art = await load_artifacts(ctx, arguments.get("artifacts"), budget, room)
+            if isinstance(got_art, str):
+                return got_art
+            shelf = got_art
         try:
             ran = await sandbox.run(
-                code, timeout_seconds=timeout, files=files, versions=old, audio=audio or None
+                code,
+                timeout_seconds=timeout,
+                files=files,
+                versions=old,
+                audio=audio or None,
+                artifacts=shelf or None,
             )
         except PySandboxError as exc:
             # The sandbox being unreachable is not the model's mistake, so the message says
@@ -392,11 +448,17 @@ def build_python_handlers(
             text += "\naudio: " + ", ".join(
                 f"audio/{name} ({len(data) / 1e6:.1f} MB)" for name, data in audio.items()
             )
-            if not ran.ok and "audio/" in (ran.error or "") and "FileNotFound" in (ran.error or ""):
-                text += (
-                    " — not found in the sandbox: it is older than `audio` (Ops → Update"
-                    " brings it up to date)."
-                )
+        if shelf:
+            text += "\nartifacts: " + ", ".join(
+                f"artifacts/{name} ({len(data) / 1e6:.1f} MB)" for name, data in shelf.items()
+            )
+        error = ran.error or ""
+        missing = "FileNotFound" in error and ("audio/" in error or "artifacts/" in error)
+        if (audio or shelf) and not ran.ok and missing:
+            text += (
+                " — not found in the sandbox: it is older than `audio` and `artifacts`"
+                " (Ops → Update brings it up to date)."
+            )
         if chat is not None:
             # Saved even when the code failed partway: what it wrote before the error is
             # work, and the report names every file, so nothing changes unseen.
