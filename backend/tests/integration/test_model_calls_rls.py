@@ -3,10 +3,12 @@ window read the vitals page polls holds: a call is listed while it runs, grouped
 a creature named by its persona, and a row a dead process left open reads as stale."""
 
 import asyncio
+import contextlib
 import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from typing import Any, cast
 
 import pytest
 from sqlalchemy import text
@@ -484,6 +486,9 @@ async def test_a_running_call_reads_its_prompt_from_the_engine_until_its_usage(
     monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.02)
     async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m") as call:
         await _until_open(wired)
+        # A prefill shorter than `_rate`'s 50 ms floor reads no speed by design, and a fast
+        # database opens the row sooner than that.
+        await asyncio.sleep(0.06)
         call.progress(10)
         call.prompt_seen(input_tokens=30_000, cached_tokens=12_000)
         running: dict[str, object] = {"input_tokens": None}
@@ -547,3 +552,107 @@ async def test_a_running_call_shows_what_it_writes_and_who_set_it_going(
             text("SELECT count(*) FROM app.model_calls WHERE live_text IS NOT NULL")
         )
         assert kept.scalar() == 0
+
+
+async def test_streams_list_each_chat_and_helper_once_with_its_newest_prompt(
+    wired: async_sessionmaker,
+) -> None:
+    """The Context sheet's streams on an engine that places no slot (Gufo): one row per chat or
+    sub-agent (its ref), one per caller and label otherwise, each with its newest call's
+    prompt, running ones first; another model's calls and calls past the window are left out."""
+    gufo = "qwen4-35b-a3b-q8e-gufo"
+
+    def turn(model: str, ref: str) -> contextlib.AbstractAsyncContextManager[model_calls.Call]:
+        helper = ref == "chat:kid-1"
+        return model_calls.track(
+            model_calls.ASSISTANT,
+            "assistant turn",
+            model=model,
+            kind="Sub-agent" if helper else "Chat",
+            subject="Sky",
+            ref=ref,
+            purpose="ISS passes" if helper else "",
+        )
+
+    for ref, used in (
+        ("chat:sess-1", (50_000, 40_000)),
+        ("chat:sess-1", (61_000, 57_000)),
+        ("chat:kid-1", (28_000, 0)),
+    ):
+        async with turn(gufo, ref) as call:
+            call.usage(input_tokens=used[0], output_tokens=10, cached_tokens=used[1])
+        await _settled()
+    async with model_calls.track(model_calls.BACKGROUND, "writing a wiki article", model=gufo):
+        pass
+    async with turn("other", "chat:sess-1"):
+        pass
+    await _settled()
+    async with scoped_session(wired, OWNER) as session:
+        await session.execute(
+            text(
+                "UPDATE app.model_calls SET started_at = now() - interval '3 hours',"
+                " ended_at = now() - interval '3 hours' WHERE label = 'writing a wiki article'"
+            )
+        )
+    async with turn(gufo, "chat:kid-1"):
+        await _until_open(wired)
+        found: list[dict[str, object]] = []
+        for _ in range(100):
+            found = await model_calls.streams(wired, OWNER, model=gufo, seconds=3600)
+            if found and found[0]["running"]:
+                break
+            await asyncio.sleep(0.02)
+        assert [(s["ref"], s["calls"], s["running"]) for s in found] == [
+            ("chat:kid-1", 2, True),
+            ("chat:sess-1", 2, False),
+        ]
+        # The running call has no prompt yet: the stream reads its last one.
+        assert (found[0]["input_tokens"], found[0]["purpose"]) == (28_000, "ISS passes")
+        assert (found[1]["input_tokens"], found[1]["cached_tokens"]) == (61_000, 57_000)
+    await _settled()
+    assert await model_calls.streams(wired, NON_OWNER, model=gufo, seconds=3600) == []
+
+
+async def test_streams_skip_a_chats_naming_and_keep_its_title_and_place(
+    wired: async_sessionmaker,
+) -> None:
+    """A chat's naming call shares its ref but is not its prompt; its first turn runs before
+    it has a title, so the stream reads the newest call that has one; refs asked `first` lead
+    however busy the engine; and an open call from before the window is not listed working."""
+    gufo = "qwen4-35b-a3b-q8e-gufo"
+    for subject, task, used in (("Sky", "agent.turn", 60_000), ("", "session.title", 900)):
+        async with model_calls.track(
+            model_calls.ASSISTANT, "assistant turn", model=gufo, task=task, kind="Chat",
+            subject=subject, ref="chat:sess-1",
+        ) as call:  # fmt: skip
+            call.usage(input_tokens=used, output_tokens=5, cached_tokens=0)
+        await _settled()
+    async with model_calls.track(
+        model_calls.ASSISTANT, "assistant turn", model=gufo, kind="Chat", ref="chat:sess-1"
+    ) as call:
+        call.usage(input_tokens=61_000, output_tokens=5, cached_tokens=60_000)
+    await _settled()
+    for i in range(3):
+        async with model_calls.track(model_calls.BACKGROUND, f"job {i}", model=gufo):
+            pass
+        await _settled()
+    async with model_calls.track(model_calls.BACKGROUND, "orphan", model=gufo):
+        for _ in range(100):
+            async with scoped_session(wired, OWNER) as session:
+                moved = await session.execute(
+                    text(
+                        "UPDATE app.model_calls SET started_at = now() - interval '90 minutes'"
+                        " WHERE label = 'orphan'"
+                    )
+                )
+            if cast("Any", moved).rowcount:
+                break
+            await asyncio.sleep(0.01)
+        found = await model_calls.streams(
+            wired, OWNER, model=gufo, seconds=3600, limit=2, first=("chat:sess-1",)
+        )
+    await _settled()
+    (chat, job) = found
+    assert (chat["ref"], chat["subject"], chat["calls"]) == ("chat:sess-1", "Sky", 2)
+    assert (chat["input_tokens"], chat["cached_tokens"]) == (61_000, 60_000)
+    assert job["label"] == "job 2" and not job["running"]

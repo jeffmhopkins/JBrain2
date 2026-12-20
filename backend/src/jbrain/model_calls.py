@@ -1369,3 +1369,93 @@ async def speed(
         + running,
         "slowest": [_call(r, moment) for r in slowest],
     }
+
+
+# One row per stream: a chat or a sub-agent (its `ref`), else whoever asked under what label.
+_STREAM_KEY = (
+    f"COALESCE(NULLIF(m.ref, ''), m.caller || '|' || m.label || '|' || {_WHO} || '|' || m.subject)"
+)
+
+
+async def streams(
+    maker: async_sessionmaker[AsyncSession],
+    ctx: SessionContext,
+    *,
+    model: str,
+    seconds: float,
+    limit: int = 30,
+    first: tuple[str, ...] = (),
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Every stream that ran on `model` in the trailing window, newest first (`first`'s refs
+    ahead of the rest, so a busy engine never cuts them): each chat,
+    sub-agent and caller once, with its newest call's prompt and how much of it the engine's
+    prompt cache served.
+
+    For an engine that places no slot per stream (Gufo), this is the only record of who holds
+    its sessions and cache: its `/slots` reads 0 for an idle session and names no caller. The
+    prompt is the newest call's that has one, so a call still reading its prompt shows the
+    stream's last size rather than a blank. A chat's naming call shares its ref but is not its
+    prompt, so it is left out; a stream's title fields come from its newest call that has a
+    subject, since a chat's first turn runs before it has a title."""
+    moment = now or datetime.now(tz=UTC)
+    params: dict[str, Any] = {
+        "first": list(first),
+        "cut": moment - timedelta(seconds=seconds),
+        "stale": moment - STALE_AFTER,
+        "now": moment,
+        "model": model,
+        "limit": limit,
+    }
+    async with scoped_session(maker, ctx) as session:
+        rows = (
+            await session.execute(
+                text(
+                    f"""
+                    WITH w AS (
+                        SELECT m.*, {_WHO} AS who, {_STREAM_KEY} AS stream
+                        {_WINDOW}
+                          AND m.model = :model AND m.local
+                          AND m.task IS DISTINCT FROM 'session.title'
+                          AND (m.ended_at IS NOT NULL OR m.started_at >= :cut)
+                    ), s AS (
+                        SELECT DISTINCT ON (stream) stream, caller, who, label, kind, subject,
+                               ref, purpose, started_at,
+                               first_value(input_tokens) OVER sized AS input_tokens,
+                               first_value(cached_tokens) OVER sized AS cached_tokens,
+                               count(*) OVER whole AS calls,
+                               bool_or(ended_at IS NULL) OVER whole AS running,
+                               max(COALESCE(ended_at, :now)) OVER whole AS last_at
+                        FROM w
+                        WINDOW whole AS (PARTITION BY stream),
+                               sized AS (PARTITION BY stream
+                                         ORDER BY input_tokens IS NULL, started_at DESC
+                                         ROWS BETWEEN UNBOUNDED PRECEDING
+                                              AND UNBOUNDED FOLLOWING)
+                        ORDER BY stream, (subject = ''), started_at DESC
+                    )
+                    SELECT * FROM s
+                    ORDER BY (ref = ANY(:first)) DESC, running DESC, last_at DESC
+                    LIMIT :limit
+                    """  # noqa: S608 - fixed SQL fragments, every value is bound
+                ),
+                params,
+            )
+        ).all()
+    return [
+        {
+            "caller": r.caller,
+            "who": r.who,
+            "label": r.label,
+            "kind": r.kind,
+            "subject": r.subject,
+            "ref": r.ref,
+            "purpose": r.purpose,
+            "input_tokens": r.input_tokens,
+            "cached_tokens": r.cached_tokens,
+            "calls": int(r.calls),
+            "running": bool(r.running),
+            "last_used": r.last_at.timestamp(),
+        }
+        for r in rows
+    ]

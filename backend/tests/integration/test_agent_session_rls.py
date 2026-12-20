@@ -565,3 +565,21 @@ async def test_titles_reads_every_visible_chat_in_one_scoped_query(
     assert await repo.titles(owner, ["not-a-uuid"]) == {}
     token = SessionContext(principal_kind="capability_token", domain_scopes=("general",))
     assert await repo.titles(token, [a.id, b.id]) == {}
+
+
+async def test_children_reads_only_a_chats_own_direct_helpers(maker: async_sessionmaker) -> None:
+    # The Context sheet tells this chat's helpers from every other stream on Gufo by this.
+    owner = await _owner_ctx(maker)
+    repo = AgentSessionRepo(maker)
+    root = await repo.create(owner, domain_scopes=["general"], title="Sky")
+    other = await repo.create(owner, domain_scopes=["general"], title="Taxes")
+    kid = await repo.create(
+        owner, domain_scopes=[], title="", agent="research", parent_session_id=root.id, depth=1
+    )
+    await repo.create(
+        owner, domain_scopes=[], title="", agent="research", parent_session_id=other.id, depth=1
+    )
+    assert await repo.children(owner, root.id) == {kid.id}
+    assert await repo.children(owner, kid.id) == set()
+    token = SessionContext(principal_kind="capability_token", domain_scopes=("general",))
+    assert await repo.children(token, root.id) == set()

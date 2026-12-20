@@ -18,6 +18,7 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, model_validator
 
+from jbrain import model_calls
 from jbrain.agent import chat_shares, context_view
 from jbrain.agent.agents import DEFAULT_AGENT, OWNER_AGENTS, is_owner_agent
 from jbrain.agent.artifact_labels import (
@@ -750,6 +751,9 @@ async def session_context(
     out = context_view.ContextViewOut()
     pool: slot_roles.KvPool | None = None
     engine: engines.Engine | None = None
+    # Whether this chat runs on the box: only then does the box's engine's disk tier say
+    # anything about what serves it.
+    on_box = False
     try:
         settings_store = state.settings_store
         overrides = await settings_store.llm_task_overrides(ctx)
@@ -763,6 +767,7 @@ async def session_context(
         with contextlib.suppress(Exception):
             effort = await state.llm_router.effective_reasoning_effort("agent.turn")
         if provider == local_catalog.LOCAL_PROVIDER:
+            on_box = True
             served = local_catalog.remap_for_engine(model, live) or model
             model_id = local_catalog.id_for_served(served)
             entry = local_catalog.get(model_id) if model_id is not None else None
@@ -793,6 +798,31 @@ async def session_context(
                     store,
                     titles_of,
                 )
+                if not out.pool.pins_slots:
+                    maker = state.session_maker
+                    # The id as stored, however the URL spelled it: refs carry that spelling.
+                    chat_id = str(found.id)
+
+                    async def streams_of(
+                        served_model: str, first: tuple[str, ...]
+                    ) -> list[dict[str, Any]]:
+                        return await model_calls.streams(
+                            maker,
+                            ctx,
+                            model=served_model,
+                            seconds=context_view.STREAMS_WINDOW_S,
+                            first=first,
+                        )
+
+                    await context_view.add_floating(
+                        out.pool,
+                        chat_id,
+                        served,
+                        read_streams=streams_of,
+                        read_helpers=lambda: repo.children(ctx, chat_id),
+                        read_metrics=None if gateway is None else gateway.metrics,
+                        read_titles=titles_of,
+                    )
             # The chat slot's cap, as `LlmRouter.context_window` resolves it for a chat turn:
             # the pool's, else a saved per-model window, else the catalog's. Like the rest of
             # the sheet it reads the default route; a per-chat model pick lives in the PWA.
@@ -816,6 +846,8 @@ async def session_context(
             out.disk = context_view.disk_view(
                 session_id, listing, await repo.list(ctx), pool, engine
             )
+            if not on_box:
+                out.disk.engine_disk_tier = True
         except Exception:  # noqa: BLE001 — an unreadable store blanks the Disk tab only
             log.warning("sessions.context_disk_unread", exc_info=True)
     return out

@@ -10,8 +10,10 @@ by hashing each session id the way the store does). A slot is this chat's only w
 this chat's conversation: a warm slot is the next conversation's, never this one's.
 """
 
+import asyncio
+import contextlib
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from typing import Any
 
 import structlog
@@ -69,6 +71,44 @@ class ContextSlotOut(BaseModel):
     title: str | None = None
 
 
+class ContextStreamOut(BaseModel):
+    """One stream that ran on an engine whose sessions float (Gufo): a chat, a sub-agent, a
+    plan, a creature or a background job, from the box's record of its model calls."""
+
+    # "this chat", "helper" (a sub-agent this chat started) or "other".
+    whose: str
+    # What the owner reads: a helper's task, a chat's title, a job's label.
+    title: str
+    # What kind of stream: "Chat", "Sub-agent", a creature's name, a job's label.
+    kind: str
+    # The newest call's prompt, and how much of it the engine's prompt cache served.
+    prompt: int | None = None
+    cached: int | None = None
+    calls: int = 0
+    running: bool = False
+    last_used: float = 0.0
+
+
+class EngineCacheOut(BaseModel):
+    """Gufo's own K/V and prompt cache, from its `/metrics`. Its sessions share one block of
+    K/V memory, and an idle session keeps its prompt there until a new request needs the
+    room, so most of the block can read held while nothing runs."""
+
+    # The shared session state, what sessions hold of it, and what of that idle sessions hold
+    # (Gufo frees it on demand).
+    shared_bytes: int | None = None
+    held_bytes: int | None = None
+    idle_bytes: int | None = None
+    # The RAM prefix cache's budget (`--cache-ram-bytes`).
+    ram_bytes: int | None = None
+    # Prompt tokens served from cache since the engine started, out of all it was sent.
+    reused_tokens: int | None = None
+    prompt_tokens: int | None = None
+    # Whether the engine saves prompts to the SSD. Gufo's disk tier is off until a request can
+    # opt out of it (GUFO_ENGINE_PLAN G4).
+    disk_tier: bool = False
+
+
 class ContextPoolOut(BaseModel):
     n_ctx: int
     slots: list[ContextSlotOut]
@@ -80,6 +120,9 @@ class ContextPoolOut(BaseModel):
     # False on an engine whose sessions float (Gufo): no slot is placed for a chat, so none
     # reads as this chat's, none is kept warm and none is released on idle.
     pins_slots: bool = True
+    # On a floating engine only: every stream that ran on it lately, and its own cache.
+    streams: list[ContextStreamOut] = []
+    engine_cache: EngineCacheOut | None = None
 
 
 class ContextModelOut(BaseModel):
@@ -128,6 +171,9 @@ class DiskEngineOut(BaseModel):
 
 
 class ContextDiskOut(BaseModel):
+    # False when this chat's engine saves nothing to the SSD (Gufo today): every file listed
+    # is another engine's, and none of it serves this chat.
+    engine_disk_tier: bool = True
     total_bytes: int
     budget_bytes: int
     engines: list[DiskEngineOut] = []
@@ -286,6 +332,148 @@ async def pool_view(
     )
 
 
+def stream_rows(
+    session_id: str,
+    streams: Sequence[Mapping[str, Any]],
+    helpers: Iterable[str],
+    titles: Mapping[str, str] | None = None,
+) -> list[ContextStreamOut]:
+    """`model_calls.streams` as the sheet lists them: this chat's own turns, the sub-agents
+    it started, and everything else on the engine. A chat's or sub-agent's calls carry
+    `ref` "chat:<session id>"; a sub-agent's `subject` is its parent's title, so the helper's
+    own task (`purpose`) is what names it."""
+    mine = f"chat:{session_id}"
+    children = {f"chat:{h}" for h in helpers}
+    rows: list[ContextStreamOut] = []
+    for s in streams:
+        ref = str(s.get("ref") or "")
+        whose = "this chat" if ref == mine else "helper" if ref in children else "other"
+        kind = str(s.get("kind") or "") or str(s.get("who") or "") or str(s.get("label") or "")
+        if whose == "helper" or kind == "Sub-agent":
+            title = str(s.get("purpose") or s.get("subject") or s.get("label") or "")
+            if whose == "other" and s.get("subject"):
+                # Another chat's helper: its parent's title says whose it is.
+                kind = f"Helper in {s.get('subject')}"
+        else:
+            title = (titles or {}).get(ref.removeprefix("chat:"), "") if ref else ""
+            title = title or str(s.get("subject") or s.get("who") or s.get("label") or "")
+        rows.append(
+            ContextStreamOut(
+                whose=whose,
+                title=title or "Untitled",
+                kind=kind,
+                prompt=_int_or_none(s.get("input_tokens")),
+                cached=_int_or_none(s.get("cached_tokens")),
+                calls=int(s.get("calls") or 0),
+                running=bool(s.get("running")),
+                last_used=float(s.get("last_used") or 0.0),
+            )
+        )
+    # This chat first, then its helpers, each newest first, then the rest as read.
+    order = {"this chat": 0, "helper": 1, "other": 2}
+    return sorted(rows, key=lambda r: (order[r.whose], not r.running, -r.last_used))
+
+
+# How far back the sheet lists a floating engine's streams: an hour of a busy chat's turns is
+# about what Gufo's RAM cache and its idle sessions can still hold.
+STREAMS_WINDOW_S = 3600.0
+
+# How long each floating part may take before the sheet goes without it.
+FLOATING_READ_TIMEOUT_S = 2.5
+
+# (served model, refs to list first) -> `model_calls.streams` rows.
+StreamsReader = Callable[[str, tuple[str, ...]], Awaitable[list[dict[str, Any]]]]
+HelpersReader = Callable[[], Awaitable[set[str]]]
+MetricsReader = Callable[[str], Awaitable[str]]
+
+
+async def add_floating(
+    pool: ContextPoolOut,
+    session_id: str,
+    served_model: str,
+    *,
+    read_streams: StreamsReader | None,
+    read_helpers: HelpersReader | None,
+    read_metrics: MetricsReader | None,
+    read_titles: TitleReader | None = None,
+) -> None:
+    """Fill a floating engine's streams and cache gauges into `pool`, each best-effort and
+    each bounded: the sheet polls every few seconds, and an engine slow to answer `/metrics`
+    mid-prefill must blank its part, not hold the whole sheet."""
+
+    async def streams() -> None:
+        helpers: set[str] = set()
+        if read_helpers is not None:
+            try:
+                helpers = await read_helpers()
+            except Exception:  # noqa: BLE001 — without them a helper lists as another stream
+                log.warning("context_view.helpers_unread", exc_info=True)
+        assert read_streams is not None
+        first = (f"chat:{session_id}", *(f"chat:{h}" for h in sorted(helpers)))
+        found = await read_streams(served_model, first)
+        titles: Mapping[str, str] = {}
+        # A chat's calls name it by the title it had then (none in its first turn); its title
+        # now is the chat's own. A helper is named by its task instead.
+        ids = sorted(
+            {
+                ref.removeprefix("chat:")
+                for s in found
+                if (ref := str(s.get("ref") or "")).startswith("chat:")
+                and s.get("kind") != "Sub-agent"
+            }
+        )
+        if read_titles is not None and ids:
+            try:
+                titles = await read_titles(ids)
+            except Exception:  # noqa: BLE001 — a missing title falls back to the call's
+                log.warning("context_view.stream_titles_unread", exc_info=True)
+        pool.streams = stream_rows(session_id, found, helpers, titles)
+
+    async def metrics() -> None:
+        assert read_metrics is not None
+        entry = local_catalog.get(local_catalog.id_for_served(served_model) or "")
+        ram = int(entry.cache_ram_gb * 1024**3) if entry is not None else None
+        pool.engine_cache = engine_cache(await read_metrics(served_model), ram or None)
+
+    async def bounded(part: Callable[[], Awaitable[None]], what: str) -> None:
+        try:
+            await asyncio.wait_for(part(), FLOATING_READ_TIMEOUT_S)
+        except Exception:  # noqa: BLE001 — a slow or down reader blanks its part only
+            log.warning(f"context_view.{what}_unread", model=served_model, exc_info=True)
+
+    parts = []
+    if read_streams is not None:
+        parts.append(bounded(streams, "streams"))
+    if read_metrics is not None:
+        parts.append(bounded(metrics, "metrics"))
+    await asyncio.gather(*parts)
+
+
+def engine_cache(metrics_text: str, ram_bytes: int | None) -> EngineCacheOut:
+    """Gufo's `/metrics` gauges the sheet shows. A gauge the build does not export stays
+    None, so the sheet says nothing rather than zero."""
+    v: dict[str, float] = {}
+    for line in metrics_text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        name, _, value = line.strip().partition(" ")
+        with contextlib.suppress(ValueError):
+            v[name.split("{")[0]] = float(value)
+
+    def got(name: str) -> int | None:
+        n = v.get(name)
+        return int(n) if n is not None else None
+
+    return EngineCacheOut(
+        shared_bytes=got("gufo_shared_state_bytes"),
+        held_bytes=got("gufo_shared_state_charged_bytes"),
+        idle_bytes=got("gufo_shared_state_reclaimable_bytes"),
+        ram_bytes=ram_bytes,
+        reused_tokens=got("gufo_prefix_cache_hits_total"),
+        prompt_tokens=got("gufo_prefix_cache_queries_total"),
+    )
+
+
 def _last_used(row: Mapping[str, object]) -> float:
     value = row.get("last_used")
     return float(value) if isinstance(value, (int, float)) else 0.0
@@ -365,6 +553,7 @@ def disk_view(
     ]
     engine_rows.sort(key=lambda e: (not e.current, -e.bytes))
     return ContextDiskOut(
+        engine_disk_tier=engine is None or engines.parse(engine) in engines.DISK_CACHE,
         total_bytes=int(listing.get("total_bytes") or 0),
         budget_bytes=budget,
         engines=engine_rows,
