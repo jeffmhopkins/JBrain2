@@ -845,3 +845,12 @@ async def test_a_bed_that_plays_through_carries_no_silences(env: _Env) -> None:
     env.attachments.add(ATT_SONG, env.blobs.add(b"ID3 mp3 bytes"), "audio/mpeg", size=13)
     out = await env.call(audio=ATT_SONG)
     assert "silences" not in env.manifest()["track"] and "WARNING" not in out
+
+
+async def test_a_bed_that_is_only_a_faint_noise_floor_is_silent(env: _Env) -> None:
+    a = _analysis(duration=30.0)
+    env.analysis = AudioAnalysis(**{**a.__dict__, "rms": np.full(900, 0.6), "peak_dbfs": -80.0})
+    env.attachments.add(ATT_SONG, env.blobs.add(b"ID3 mp3 bytes"), "audio/mpeg", size=13)
+    out = await env.call(audio=ATT_SONG)
+    assert env.manifest()["track"]["silences"] == [[0.0, 30.0]]
+    assert "WARNING, the track is silent at 0:00.0-0:30.0." in out

@@ -44,8 +44,12 @@ from jbrain.pysandbox import (
 )
 
 
-def _ctx() -> ToolContext:
-    return ToolContext(session=SessionContext(principal_id="p", principal_kind="owner"), scopes=())
+def _ctx(tools: frozenset[str] = frozenset({"track_levels"})) -> ToolContext:
+    return ToolContext(
+        session=SessionContext(principal_id="p", principal_kind="owner"),
+        scopes=(),
+        agent_tools=tools,
+    )
 
 
 def _client(handler, url: str = "http://pysandbox:8000") -> PySandboxClient:
@@ -457,3 +461,26 @@ async def test_music_audio_decodes_a_track_to_a_wav_by_its_id(
     assert "missing from the box" in str(await fetch(_ctx(), str(row_id)))
     blobs["sha"] = b"junk"
     assert "ffmpeg could not read" in str(await fetch(_ctx(), str(row_id)))
+
+
+@pytest.mark.asyncio
+async def test_audio_is_only_for_a_turn_with_music_tools() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("nothing should run")
+
+    tool = build_python_handlers(_client(handler), tracks=_tracks_ok)["run_python"]
+    out = await tool({"code": "1", "audio": ["0a1b2c3d"]}, _ctx(frozenset({"run_python"})))
+    assert "no music tools" in str(out)
+
+
+@pytest.mark.asyncio
+async def test_tracks_over_the_sidecars_size_cap_are_never_sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("nothing should run")
+
+    monkeypatch.setattr(pythontools, "MAX_AUDIO_BYTES", 20)
+    tool = build_python_handlers(_client(handler), tracks=_tracks_ok)["run_python"]
+    out = await tool({"code": "1", "audio": ["0a1b2c3d", "ffffffff"]}, _ctx())
+    assert "pass fewer, so nothing ran" in str(out)

@@ -95,6 +95,8 @@ class AudioAnalysis:
     onset: np.ndarray  # (frames,), 0..1
     bands: np.ndarray  # (frames, BAND_COUNT), 0..1, low to high
     band_edges_hz: tuple[float, ...]
+    # The samples' own peak, which the normalized envelopes no longer carry; None when unknown.
+    peak_dbfs: float | None = None
 
     @property
     def frames(self) -> int:
@@ -203,6 +205,8 @@ async def wav_async(audio: bytes, *, rate: int) -> bytes:
     if code != 0:
         why = err.decode("utf-8", "replace").strip()[-200:]
         raise AudioDataError(f"ffmpeg could not read the audio: {why}")
+    if len(out) > MAX_SECONDS * rate * 2:
+        raise AudioDataError(f"The audio is over {MAX_SECONDS / 60:g} minutes.")
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(1)
@@ -263,6 +267,7 @@ def analyze_samples(
         onset=_normalize(onset[:, None])[:, 0],
         bands=_normalize(bands),
         band_edges_hz=tuple(round(float(e), 1) for e in edges),
+        peak_dbfs=round(20.0 * math.log10(float(np.max(np.abs(x))) + 1e-10), 1),
     )
 
 

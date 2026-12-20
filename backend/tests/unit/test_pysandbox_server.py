@@ -662,6 +662,8 @@ def test_bad_tracks_are_refused_before_anything_runs(audio: dict, said: str) -> 
 def test_tracks_over_the_size_cap_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     server = _load_server()
     monkeypatch.setattr(server, "MAX_AUDIO_BYTES", 2)
+    # By the base64's length, before anything is decoded or a slot is waited for.
+    assert "MB in all" in (server._refuse_audio({"a.wav": "AAAA"}) or "")
     assert "MB in all" in server._decoded_audio({"a.wav": "AAAA"})
 
 

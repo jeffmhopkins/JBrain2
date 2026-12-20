@@ -1145,9 +1145,11 @@ def _span(arguments: dict, duration_s: float) -> tuple[float, float, float]:
     asked for, stepped so it fits `_LEVEL_ROWS` rows."""
     start = _number(arguments, "start_s") or 0.0
     end = _number(arguments, "end_s")
-    end = duration_s if end is None else end
+    end = duration_s if end is None else min(end, duration_s)
     if start < 0 or end <= start:
-        raise _Invalid("start_s must be 0 or more and end_s after it.")
+        raise _Invalid(
+            f"start_s must be 0 or more and end_s after it, inside the track's {duration_s:.1f} s."
+        )
     asked = _number(arguments, "step_s")
     least = max(_LEVEL_STEP_MIN_S, (end - start) / _LEVEL_ROWS)
     if asked is None:

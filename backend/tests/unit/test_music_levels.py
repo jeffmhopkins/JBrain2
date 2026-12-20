@@ -126,6 +126,30 @@ def test_an_envelope_on_its_own_scale_finds_the_same_silence() -> None:
     assert levels.from_envelope(np.zeros(fps * 5), fps, 5.0).all_silent
 
 
+def test_a_silent_file_off_the_tenth_is_still_silent_throughout() -> None:
+    heard = levels.measure(np.zeros(int(48000 * 5.04), np.float32), 48000)
+    assert heard.all_silent and levels.brief(heard) == "silent"
+    assert "silent from start to end" in (levels.problem(heard) or "")
+
+
+def test_stereo_out_of_phase_is_not_silence() -> None:
+    x = _tone(10)
+    heard = levels.measure(np.stack([x, -x], axis=1), RATE)
+    assert heard.silences == () and not heard.all_silent
+
+
+def test_timeline_edges_do_not_slip_a_window() -> None:
+    heard = levels.measure(_tone(2), RATE)
+    assert [round(t, 1) for t, _ in heard.steps(0.3, 0.3, 0.5)] == [0.3]
+    assert len(heard.steps(0.1, 0.0, 1.1)) == 11
+
+
+def test_a_faint_noise_floor_envelope_is_silent_by_its_peak() -> None:
+    env = np.full(30 * 10, 0.6)
+    assert levels.from_envelope(env, 30, 10.0, peak_dbfs=-80.0).all_silent
+    assert not levels.from_envelope(env, 30, 10.0, peak_dbfs=-6.0).all_silent
+
+
 def test_clock() -> None:
     assert levels.clock(0) == "0:00.0" and levels.clock(92.34) == "1:32.3"
 
@@ -293,6 +317,14 @@ async def test_track_levels_refusals(args: dict, data: bytes | None, said: str) 
     data = _flac(_tone(10)) if data == b"" else data
     out = await _handlers(data)["track_levels"](args, _ctx())
     assert said in str(out)
+
+
+async def test_an_end_past_the_track_is_held_to_it() -> None:
+    tool = _handlers(_flac(_tone(10)))["track_levels"]
+    out = await tool({"music_id": str(MUSIC_ID), "end_s": 10000}, _ctx())
+    assert "every 1 s" in str(out)
+    past = await tool({"music_id": str(MUSIC_ID), "start_s": 20, "end_s": 30}, _ctx())
+    assert "inside the track's 10.0 s" in str(past)
 
 
 async def test_a_long_span_steps_coarser_to_fit() -> None:

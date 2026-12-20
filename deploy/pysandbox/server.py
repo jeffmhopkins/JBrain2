@@ -193,15 +193,18 @@ async def run(request: RunRequest) -> RunResponse:
         )
     if (refused := _refuse_files(request.files) or _refuse_versions(request.versions)) is not None:
         return RunResponse(error=refused)
-    audio = _decoded_audio(request.audio)
-    if isinstance(audio, str):
-        return RunResponse(error=audio)
+    if (refused := _refuse_audio(request.audio)) is not None:
+        return RunResponse(error=refused)
     timeout = min(request.timeout_seconds, MAX_TIMEOUT_SECONDS)
-    alone = request.files is not None or bool(request.versions) or bool(audio)
+    alone = request.files is not None or bool(request.versions) or bool(request.audio)
     held = await _take_slots(MAX_CONCURRENT if alone else 1)
     if held == 0:
         return RunResponse(error="BusyError: the sandbox is busy — try again in a moment")
     try:
+        # Decoded only once the slots are held: queued runs keep their base64, not a copy.
+        audio = _decoded_audio(request.audio)
+        if isinstance(audio, str):
+            return RunResponse(error=audio)
         return await _execute(request.code, timeout, request.files, request.versions, audio)
     finally:
         for _ in range(held):
@@ -316,16 +319,28 @@ def _refuse_files(files: dict[str, str] | None) -> str | None:
     return None
 
 
+def _refuse_audio(audio: dict[str, str] | None) -> str | None:
+    """Why the tracks are refused, checked on their names and base64 length alone."""
+    if not audio:
+        return None
+    if len(audio) > MAX_AUDIO_FILES:
+        return f"ValueError: at most {MAX_AUDIO_FILES} audio files"
+    for name in audio:
+        if not AUDIO_NAME.fullmatch(name):
+            return f"ValueError: {name!r} is not an audio file name"
+    if sum(len(v) for v in audio.values()) * 3 // 4 > MAX_AUDIO_BYTES:
+        return f"ValueError: the audio is over {MAX_AUDIO_BYTES // 1_000_000} MB in all"
+    return None
+
+
 def _decoded_audio(audio: dict[str, str] | None) -> dict[str, bytes] | str:
     """The tracks as bytes, or the one line saying why they are refused."""
     if not audio:
         return {}
-    if len(audio) > MAX_AUDIO_FILES:
-        return f"ValueError: at most {MAX_AUDIO_FILES} audio files"
+    if (refused := _refuse_audio(audio)) is not None:
+        return refused
     out: dict[str, bytes] = {}
     for name, data in audio.items():
-        if not AUDIO_NAME.fullmatch(name):
-            return f"ValueError: {name!r} is not an audio file name"
         try:
             out[name] = base64.b64decode(data, validate=True)
         except ValueError:

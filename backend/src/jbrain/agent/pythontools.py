@@ -16,7 +16,8 @@ files the model itself wrote (agent/padtools.py), and with `audio`, tracks the b
 (`generated_music`, read under the owner's RLS session) as WAVs under `audio/`, so the code can
 measure what jerv cannot hear (owner, 2026-12-20). No note body, no lab value, no location
 fix, no session context — the sandbox has no way to fetch anything, so the only owner data
-that could ever reach it is data a handler put there, and this one puts none of its own. That is why
+that could ever reach it is data a handler put there: this one adds only the box's own
+rendered tracks, and only for a turn that holds a music tool. That is why
 the tool is `web`-classed: not because it egresses (it cannot), but because `web` is the
 opt-in, never-in-the-wildcard gate, and a tool that executes model-authored code must be
 granted per persona rather than absorbed by a wildcard.
@@ -54,8 +55,13 @@ if TYPE_CHECKING:
 # A track for `audio`: its file name under audio/ and WAV bytes, or why it can't be had.
 TrackAudio = Callable[[ToolContext, str], Awaitable[tuple[str, bytes] | str]]
 
-# The sidecar's own cap (deploy/pysandbox/server.py MAX_AUDIO_FILES).
+# The sidecar's own caps (deploy/pysandbox/server.py MAX_AUDIO_FILES, MAX_AUDIO_BYTES), held
+# here too so a run the sidecar would refuse is never decoded and sent.
 MAX_AUDIO_TRACKS = 4
+MAX_AUDIO_BYTES = 48_000_000
+# Only a turn that works with music may load a track: `run_python` is a math tool nearly every
+# persona holds, and one that reads outside content (jmolt) has no business in the owner's songs.
+MUSIC_TOOLS = frozenset({"generate_music", "track_levels", "edit_music", "make_loop"})
 # Plenty for loudness, beats and the band under 11 kHz, at 44 KB a second: a 6 minute song is
 # 16 MB, and stdlib-only code still gets through it inside the time limit.
 AUDIO_RATE = 22050
@@ -322,6 +328,8 @@ def build_python_handlers(
             return "audio: give a list of music_ids, so nothing ran."
         if tracks is None:
             return "audio: this box renders no music, so there is no track to load; nothing ran."
+        if not ctx.agent_tools & MUSIC_TOOLS:
+            return "audio: this assistant has no music tools, so it can't load tracks; nothing ran."
         if len(ids) > MAX_AUDIO_TRACKS:
             return f"audio: at most {MAX_AUDIO_TRACKS} tracks a run, so nothing ran."
         if ctx.emit_progress is not None:
@@ -332,6 +340,11 @@ def build_python_handlers(
             if isinstance(got, str):
                 return got + " Nothing ran."
             out[got[0]] = got[1]
+            if sum(len(b) for b in out.values()) > MAX_AUDIO_BYTES:
+                return (
+                    f"audio: the tracks come to over {MAX_AUDIO_BYTES // 1_000_000} MB of WAV"
+                    " (about 18 minutes in all); pass fewer, so nothing ran."
+                )
         return out
 
     async def run_python_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:

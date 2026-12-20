@@ -338,3 +338,13 @@ def test_the_helper_without_a_track(tmp_path: Path) -> None:
     )
     got = json.loads(out.stdout)
     assert got == {"total": 0, "bands": [0] * 16, "rms": 0, "onset": 0, "beat": 0, "bar": 0}
+
+
+def test_the_analysis_keeps_the_samples_own_peak() -> None:
+    from jbrain.video.audio_data import RATE, analyze_samples
+
+    t = np.arange(RATE * 2) / RATE
+    loud = analyze_samples((0.5 * np.sin(2 * np.pi * 220 * t)).astype(np.float32))
+    faint = analyze_samples(np.full(RATE * 2, 1e-4, np.float32))
+    assert loud.peak_dbfs == pytest.approx(-6.0, abs=0.1)
+    assert faint.peak_dbfs == pytest.approx(-80.0, abs=0.1)

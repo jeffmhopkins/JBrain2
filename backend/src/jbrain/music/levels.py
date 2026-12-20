@@ -61,10 +61,8 @@ class Levels:
     silences: tuple[Span, ...]
     peak_dbfs: float | None = None
     clipped_s: float = 0.0
-
-    @property
-    def all_silent(self) -> bool:
-        return len(self.silences) == 1 and self.silences[0].seconds >= self.duration_s - _EPS
+    # Every window silent: read from the windows, not from the rounded spans.
+    all_silent: bool = False
 
     @property
     def head_s(self) -> float:
@@ -98,8 +96,9 @@ class Levels:
         its windows, so one loud hit does not hide a step that is mostly silence."""
         end = self.duration_s if end_s is None else min(end_s, self.duration_s)
         per = max(1, round(step_s / self.window_s))
-        first = max(0, int(start_s / self.window_s))
-        last = min(len(self.db), math.ceil(end / self.window_s))
+        # The epsilons keep 0.3 / 0.1 from flooring to 2 and 1.1 / 0.1 from ceiling to 12.
+        first = max(0, int(start_s / self.window_s + 1e-9))
+        last = min(len(self.db), math.ceil(end / self.window_s - 1e-9))
         power = 10.0 ** (self.relative() / 10.0)
         out: list[tuple[float, float]] = []
         for i in range(first, last, per):
@@ -114,7 +113,9 @@ def measure(audio: np.ndarray, rate: int) -> Levels:
     if x.ndim == 2:
         peak = float(np.max(np.abs(x))) if x.size else 0.0
         clipped = int(np.count_nonzero(np.max(np.abs(x), axis=1) >= _CLIP)) if x.size else 0
-        x = x.mean(axis=1)
+        # Power across channels, not their mean: a part out of phase between left and right
+        # would cancel in a mono fold and read as silence.
+        x = np.sqrt(np.mean(np.square(x, dtype=np.float64), axis=1))
     else:
         peak = float(np.max(np.abs(x))) if x.size else 0.0
         clipped = int(np.count_nonzero(np.abs(x) >= _CLIP))
@@ -134,16 +135,20 @@ def measure(audio: np.ndarray, rate: int) -> Levels:
     )
 
 
-def from_envelope(rms: np.ndarray, fps: float, duration_s: float) -> Levels:
+def from_envelope(
+    rms: np.ndarray, fps: float, duration_s: float, *, peak_dbfs: float | None = None
+) -> Levels:
     """The levels of an RMS envelope on its own scale (`audio_data`'s 0..1 frames), pooled to
-    `WINDOW_S`. With no absolute level, silence is judged against the body alone."""
+    `WINDOW_S`. Silence is judged against the body; `peak_dbfs`, the samples' own peak, also
+    catches a track that is only a faint noise floor, which normalizing would lift to a body."""
     env = np.asarray(rms, dtype=np.float64).reshape(-1)
     per = max(1, round(fps * WINDOW_S))
     count = max(1, math.ceil(len(env) / per))
     padded = np.zeros(count * per, dtype=np.float64)
     padded[: len(env)] = env
     pooled = np.sqrt(np.mean(padded.reshape(count, per) ** 2, axis=1))
-    return _levels(pooled, per / fps, duration_s, absolute=False)
+    quiet = peak_dbfs is not None and peak_dbfs < SILENT_FLOOR_DBFS
+    return _levels(pooled, per / fps, duration_s, absolute=False, silent_outright=quiet)
 
 
 def _db(value: float) -> float:
@@ -158,6 +163,7 @@ def _levels(
     absolute: bool,
     peak_dbfs: float | None = None,
     clipped_s: float = 0.0,
+    silent_outright: bool = False,
 ) -> Levels:
     db = np.maximum(_DB_FLOOR, 20.0 * np.log10(rms + _EPS))
     body = float(np.percentile(db, _BODY_PERCENTILE)) if db.size else _DB_FLOOR
@@ -165,7 +171,7 @@ def _levels(
     if absolute:
         floor = max(floor, SILENT_FLOOR_DBFS)
     silent = db < floor
-    if body < (SILENT_FLOOR_DBFS if absolute else _DB_FLOOR + 1.0):
+    if silent_outright or body < (SILENT_FLOOR_DBFS if absolute else _DB_FLOOR + 1.0):
         silent[:] = True
     spans = _spans(silent, window_s, duration_s)
     return Levels(
@@ -177,6 +183,7 @@ def _levels(
         silences=spans,
         peak_dbfs=peak_dbfs,
         clipped_s=clipped_s,
+        all_silent=bool(silent.all()),
     )
 
 

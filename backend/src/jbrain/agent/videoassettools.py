@@ -362,7 +362,9 @@ def build_video_asset_handlers(
             entry["lyric_lines"] = len(sung)
         # A bed whose music stops early reads as a full-length file everywhere else (owner,
         # 2026-12-20), so its silences travel with it and every summary names them.
-        heard = levels.from_envelope(analysis.rms, analysis.fps, analysis.duration_s)
+        heard = levels.from_envelope(
+            analysis.rms, analysis.fps, analysis.duration_s, peak_dbfs=analysis.peak_dbfs
+        )
         if levels.problem(heard) is not None:
             entry["silences"] = [[s.start_s, s.end_s] for s in heard.silences]
         return entry
