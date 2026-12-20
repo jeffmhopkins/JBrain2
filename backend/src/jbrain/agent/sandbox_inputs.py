@@ -6,9 +6,12 @@ A ref is an artifact key as the Artifacts panel and `find_artifacts` write it (`
 are enough), tried as a picture, a track, a video, then an upload. Each comes back as the
 stored bytes under a short name the snippet opens from `artifacts/`.
 
-Every read runs under the owner's RLS session, and an upload under its chat's own read context
-and only when it was uploaded into THIS chat, so a domain the chat cannot see stays out: what
-reaches the sandbox is what the chat already holds. Bytes come through the `BlobStore`.
+A picture, track or video the box made is the owner's (those rows carry no domain) and is
+found by id under the owner's RLS session, as `view_images` and `find_artifacts` find them;
+narration only from this chat's own manifest; and an upload only under its chat's read context
+and only when it was uploaded into THIS chat, so a domain the chat cannot see stays out. Each
+kind is loaded only for a turn holding a tool that already works with that kind
+(`KIND_TOOLS`). Sizes are checked before a blob is read. Bytes come through the `BlobStore`.
 """
 
 from __future__ import annotations
@@ -31,9 +34,28 @@ if TYPE_CHECKING:
     from jbrain.models.video import GeneratedVideoRepo, VideoAssetsRepo
     from jbrain.storage import BlobStore
 
-# A ref's files: `(name under artifacts/, bytes)`, or why it can't be had.
+# A ref's files: `(name under artifacts/, bytes)`, or why it can't be had. The int is how many
+# bytes the call has left: a ref bigger than that is refused before its blob is read.
 Fetched = list[tuple[str, bytes]]
-ArtifactFetch = Callable[["ToolContext", str], Awaitable[Fetched | str]]
+ArtifactFetch = Callable[["ToolContext", str, int], Awaitable[Fetched | str]]
+
+_IMAGE_TOOLS = frozenset({"view_images", "generate_image", "edit_image", "find_artifacts"})
+_MUSIC_TOOLS = frozenset({"generate_music", "edit_music", "make_loop", "track_levels"})
+_VIDEO_TOOLS = frozenset({"video_assets", "make_video", "check_video", "find_artifacts"})
+# Which tools a turn must hold for each kind: the ones that already show or make it.
+KIND_TOOLS = {
+    "img": _IMAGE_TOOLS,
+    "music": _MUSIC_TOOLS | {"find_artifacts"},
+    "video": _VIDEO_TOOLS,
+    "narr": _VIDEO_TOOLS,
+    "att": frozenset({"find_artifacts", "name_artifact", "view_images", "video_assets"}),
+}
+ALL_KIND_TOOLS = frozenset().union(*KIND_TOOLS.values())
+
+
+class _TooBig(Exception):
+    pass
+
 
 _EXT = {
     "image/png": "png",
@@ -82,7 +104,16 @@ def artifact_inputs(
     assets: VideoAssetsRepo,
     attachments: TurnAttachmentRepo,
 ) -> ArtifactFetch:
-    async def fetch(ctx: ToolContext, ref: str) -> Fetched | str:
+    async def read(sha: str, limit: int) -> bytes:
+        try:
+            size = blobs.path_for(sha).stat().st_size
+        except OSError:
+            raise FileNotFoundError(sha) from None
+        if size > limit:
+            raise _TooBig
+        return await blobs.get(sha)
+
+    async def fetch(ctx: ToolContext, ref: str, limit: int) -> Fetched | str:
         kind, _, raw = ref.strip().rpartition(":")
         kind = kind.lower()
         prefix = id_prefix(raw)
@@ -91,29 +122,45 @@ def artifact_inputs(
                 f"artifacts: {ref!r} is not an artifact key or id (img:, music:, genvideo:,"
                 " narr: or att: and an id, as find_artifacts lists them)."
             )
+        held = ctx.agent_tools
+
+        def may(k: str) -> bool:
+            return bool(KIND_TOOLS[k] & held)
+
+        want = "video" if kind == "genvideo" else kind
+        if want and not (may(want) or (want == "video" and may("att"))):
+            return (
+                f"artifacts: this assistant has no tool that works with {kind}: artifacts,"
+                f" so it can't load {ref}."
+            )
         whole = len(prefix) == 36
+        if whole:
+            try:
+                uuid.UUID(prefix)
+            except ValueError:
+                return f"artifacts: {ref!r} is not an id."
         try:
             async with scoped_session(maker, ctx.session) as session:
-                if kind in ("", "img"):
+                if kind in ("", "img") and may("img"):
                     row = await (
                         images.get(session, prefix)
                         if whole
                         else images.get_by_prefix(session, prefix)
                     )
                     if row is not None:
-                        data = await blobs.get(row.blob_sha256)
+                        data = await read(row.blob_sha256, limit)
                         ext = _ext(sniff_image_media_type(data) or "")
                         return [(f"img-{str(row.id)[:8]}.{ext}", data)]
-                if kind in ("", "music"):
+                if kind in ("", "music") and may("music"):
                     track = await (
                         music.get(session, prefix)
                         if whole
                         else music.get_by_prefix(session, prefix)
                     )
                     if track is not None:
-                        data = await blobs.get(track.blob_sha256)
+                        data = await read(track.blob_sha256, limit)
                         return [(f"music-{str(track.id)[:8]}.{_ext(track.media_type)}", data)]
-                if kind in ("", "genvideo", "video"):
+                if kind in ("", "genvideo", "video") and may("video"):
                     video = await (
                         videos.get(session, prefix)
                         if whole
@@ -124,29 +171,41 @@ def artifact_inputs(
                             return (
                                 f"artifacts: video {ref} has no finished file yet ({video.status})."
                             )
-                        data = await blobs.get(video.blob_sha256)
+                        data = await read(video.blob_sha256, limit)
                         return [(f"video-{str(video.id)[:8]}.mp4", data)]
-                if kind == "narr":
-                    return await _narration(session, ref, prefix)
-            if kind in ("", "att", "video"):
-                found = await _upload(ctx, prefix)
+                if kind == "narr" and may("narr"):
+                    return await _narration(ctx, session, ref, prefix, limit)
+            if kind in ("", "att", "video") and may("att"):
+                found = await _upload(ctx, prefix, limit)
                 if found is not None:
                     return found
         except FileNotFoundError:
             return f"artifacts: {ref}'s file is missing from the box."
-        return f"artifacts: no artifact {ref} in this chat; find_artifacts lists them."
+        except _TooBig:
+            return f"artifacts: {ref} is too big for what this run has left (64 MB in all)."
+        return f"artifacts: no artifact {ref} found; find_artifacts lists this chat's."
 
-    async def _narration(session: AsyncSession, ref: str, prefix: str) -> Fetched | str:
+    async def _narration(
+        ctx: ToolContext, session: AsyncSession, ref: str, prefix: str, limit: int
+    ) -> Fetched | str:
         if len(prefix) != 36:
             return f"artifacts: give narration by its whole key (narr:<manifest id>), not {ref!r}."
         row = await assets.get(session, uuid.UUID(prefix))
-        lines = (row.manifest.get("narration") or []) if row is not None else []
+        sid = ctx.agent_session_id
+        if row is None or sid is None or str(row.agent_session_id) != sid:
+            return f"artifacts: no narration {ref} in this chat."
+        lines = row.manifest.get("narration") or []
         if not lines:
-            return f"artifacts: no narration {ref}."
+            return f"artifacts: no narration {ref} in this chat."
         tag = prefix[:8]
-        return [(f"narr-{tag}-{line['name']}", await blobs.get(line["sha256"])) for line in lines]
+        out: Fetched = []
+        for line in lines:
+            data = await read(line["sha256"], limit)
+            limit -= len(data)
+            out.append((f"narr-{tag}-{line['name']}", data))
+        return out
 
-    async def _upload(ctx: ToolContext, prefix: str) -> Fetched | None:
+    async def _upload(ctx: ToolContext, prefix: str, limit: int) -> Fetched | None:
         sid = ctx.agent_session_id
         if sid is None:
             return None
@@ -162,6 +221,7 @@ def artifact_inputs(
             return None
         stem = _stem(info.filename)
         name = f"att-{info.id[:8]}" + (f"-{stem}" if stem else "")
-        return [(f"{name}.{_ext(info.media_type, info.filename)}", await blobs.get(info.sha256))]
+        data = await read(info.sha256, limit)
+        return [(f"{name}.{_ext(info.media_type, info.filename)}", data)]
 
     return fetch

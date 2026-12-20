@@ -75,6 +75,9 @@ _ONE_THREAD = {
         "MKL_NUM_THREADS",
         "NUMEXPR_NUM_THREADS",
         "OPENCV_FOR_THREADS_NUM",
+        # OpenCV's FFmpeg decoder threads apart from its own pool: without it a video decode
+        # past the process limit opens nothing and reads as an empty video.
+        "OPENCV_FFMPEG_THREADS",
     )
 }
 # CPU seconds — the backstop for the case the wall clock cannot cover, a child that has
@@ -315,8 +318,8 @@ def sweep(proc: str = "/proc", kill=os.kill) -> int:  # type: ignore[no-untyped-
 
 
 def _clear_tmp() -> None:
-    """Everything in the temp folder, before a pad run makes its scratch: a folder an earlier
-    run left there is a place to stash what it read for a later run to print."""
+    """Everything in the temp folder, before a pad run makes its scratch and after it ends: a
+    folder a run left there is a place to stash what it read for a later run to print."""
     root = tempfile.gettempdir()
     for entry in os.listdir(root):
         path = os.path.join(root, entry)
@@ -482,6 +485,12 @@ async def _execute(
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
         Path(result_path).unlink(missing_ok=True)
+        if pad and SWEEP:
+            # After as well as before: a run handed a chat's uploads could copy them anywhere
+            # in /tmp (layer 3 never covered `io.open`), where the next plain run, which
+            # clears nothing, would find them.
+            sweep()
+            _clear_tmp()
 
 
 def _place(

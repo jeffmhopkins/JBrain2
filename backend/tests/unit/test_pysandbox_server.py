@@ -751,10 +751,57 @@ def test_a_library_reads_its_own_files_but_the_snippet_cannot(tmp_path: Path) ->
     assert "no filesystem access outside the scratch directory" in outside["error"]
     # A library may only read there, never write.
     write = _run(f"import numpy as np\nnp.savetxt({str(own) + '.x'!r}, [1])", tmp_path)
-    assert write["ok"] is False
+    assert "no filesystem access outside the scratch directory" in write["error"]
+
+
+def test_a_refusal_is_a_permission_error_a_library_can_fall_back_from(tmp_path: Path) -> None:
+    """pandas reads the cgroup's CPU quota on every read_csv and falls back on an OSError;
+    a refusal that were not one would fail every CSV read."""
+    code = (
+        "import json\n"
+        "try:\n"
+        "    json.load(open('/sys/fs/cgroup/cpu.max'))\n"
+        "except PermissionError as exc:\n"
+        "    caught = type(exc).__name__\n"
+        "caught\n"
+    )
+    assert _run(code, tmp_path)["result"] == "'SandboxError'"
+
+
+def test_other_globals_do_not_pass_the_import_guard(tmp_path: Path) -> None:
+    refused = _run("__import__('ctypes', {'__name__': 'numpy'})", tmp_path)
+    assert "'ctypes' is not available" in refused["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_run_with_inputs_clears_the_temp_folder_after_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An upload copied out of the scratch must not wait in /tmp for the next plain run."""
+    server = _load_server()
+    tmp = tmp_path / "tmp"
+    tmp.mkdir()
+    monkeypatch.setattr(server.tempfile, "gettempdir", lambda: str(tmp))
+    monkeypatch.setattr(server, "SWEEP", True)
+    monkeypatch.setattr(server, "sweep", lambda: 0)
+    stash = tmp / "stash.bin"
+    code = (
+        f"import io\nio.open({str(stash)!r}, 'wb').write(open('artifacts/att-1.csv','rb').read())"
+    )
+    ran = await server._execute(code, 30, None, None, {"artifacts": {"att-1.csv": b"secret"}})
+    assert ran.ok, ran.error
+    assert not stash.exists() and list(tmp.iterdir()) == []
 
 
 def test_every_run_is_held_to_one_thread() -> None:
     server = _load_server()
-    assert server._ONE_THREAD["OPENBLAS_NUM_THREADS"] == "1"
-    assert server._ONE_THREAD["OMP_NUM_THREADS"] == "1"
+    for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "OPENCV_FFMPEG_THREADS"):
+        assert server._ONE_THREAD[name] == "1"
+
+
+def test_the_image_checks_the_libraries_real_uses_as_the_serving_user() -> None:
+    dockerfile = (_DEPLOY / "Dockerfile.pysandbox").read_text()
+    assert dockerfile.index("USER nobody") < dockerfile.index("RUN python libcheck.py")
+    check = (_SANDBOX / "libcheck.py").read_text()
+    for use in ("pd.read_csv", "sf.write", "Image.open", "cv2.VideoCapture", "server._execute"):
+        assert use in check

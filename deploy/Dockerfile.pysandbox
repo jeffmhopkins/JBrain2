@@ -27,11 +27,16 @@ RUN pip install --no-cache-dir \
       "pandas==3.1.2" \
       "pillow==13.0.0" \
       "soundfile==0.14.0" \
-      "opencv-python-headless==5.1.0.95"
+      "opencv-python-headless==5.1.0.95" \
+      "python-dateutil==4.0.0" \
+      "tzdata==2026.6" \
+      "cffi==2.1.1" \
+      "pycparser==3.12"
 
 WORKDIR /app
 COPY deploy/pysandbox/server.py ./server.py
 COPY deploy/pysandbox/runner.py ./runner.py
+COPY deploy/pysandbox/libcheck.py ./libcheck.py
 
 # Fail the BUILD, not the first call. The htmlrender sidecar shipped once with its driver
 # missing and the only symptom on the box was the api failing to DNS-resolve a crash-looping
@@ -41,16 +46,16 @@ RUN python -c "import server" \
     | python -I runner.py /tmp /tmp/build-check.json \
  && python -c "import json; r = json.load(open('/tmp/build-check.json')); \
     assert r['ok'] and r['result'] == '45' and r['stdout'].strip() == 'hello', r" \
- && printf 'import numpy, scipy.signal, pandas, PIL.Image, soundfile, cv2\nnumpy.fft.rfft([1.0, 0.0]).size\n' \
-    | OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -I runner.py /tmp /tmp/build-check.json \
- && python -c "import json; r = json.load(open('/tmp/build-check.json')); \
-    assert r['ok'] and r['result'] == '2', r" \
  && rm -f /tmp/build-check.json
 
 # Runs as a non-root user with no home of its own. `nobody` exists in the base image; the
 # scratch tmpfs is mounted world-writable by compose, which is the only place this needs to
 # write.
 USER nobody
+
+# The libraries' real uses, through the server's own run path and rlimits as the user that
+# serves: an import-only check passed while pandas.read_csv and an OpenCV decode failed.
+RUN python libcheck.py
 
 # A run handed a chat's pad kills every other process of this uid before and after it
 # (server.py `sweep`), which only the container makes safe.

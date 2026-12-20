@@ -37,7 +37,7 @@ import structlog
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.padtools import chat_of, has_pad
-from jbrain.agent.sandbox_inputs import ArtifactFetch
+from jbrain.agent.sandbox_inputs import ALL_KIND_TOOLS, ArtifactFetch
 from jbrain.db.session import scoped_session
 from jbrain.models.pad import PadError, PadRepo, line_count
 from jbrain.pysandbox import (
@@ -68,9 +68,8 @@ MAX_INPUT_BYTES = 64_000_000
 # artifacts may load those: `run_python` is a math tool nearly every persona holds, and one that
 # reads outside content (jmolt) has no business in the owner's songs or uploads.
 MUSIC_TOOLS = frozenset({"generate_music", "track_levels", "edit_music", "make_loop"})
-ARTIFACT_TOOLS = MUSIC_TOOLS | frozenset(
-    {"find_artifacts", "name_artifact", "view_images", "generate_image", "video_assets"}
-)
+# Each kind is gated again by the tools for that kind (sandbox_inputs.KIND_TOOLS).
+ARTIFACT_TOOLS = ALL_KIND_TOOLS
 # Plenty for loudness, beats and the band under 11 kHz, at 44 KB a second: a 6 minute song is
 # 16 MB, and stdlib-only code still gets through it inside the time limit.
 AUDIO_RATE = 22050
@@ -371,11 +370,13 @@ def build_python_handlers(
                 "artifacts: this assistant has no artifact tools, so it can't load them;"
                 " nothing ran."
             )
+        if len(refs) > room:
+            return f"artifacts: at most {MAX_INPUT_FILES} files a run in all; nothing ran."
         if ctx.emit_progress is not None:
             ctx.emit_progress(0, 0, None, "Loading the artifacts")
         out: dict[str, bytes] = {}
         for ref in dict.fromkeys(refs):
-            got = await artifacts(ctx, ref)
+            got = await artifacts(ctx, ref, budget - sum(len(b) for b in out.values()))
             if isinstance(got, str):
                 return got + " Nothing ran."
             out.update(got)
@@ -453,8 +454,9 @@ def build_python_handlers(
                 f"artifacts/{name} ({len(data) / 1e6:.1f} MB)" for name, data in shelf.items()
             )
         error = ran.error or ""
-        missing = "FileNotFound" in error and ("audio/" in error or "artifacts/" in error)
-        if (audio or shelf) and not ran.ok and missing:
+        sent = [f"audio/{n}" for n in audio] + [f"artifacts/{n}" for n in shelf]
+        if not ran.ok and "FileNotFound" in error and any(path in error for path in sent):
+            # A file this call sent and the sandbox lacks: a sidecar from before the inputs.
             text += (
                 " — not found in the sandbox: it is older than `audio` and `artifacts`"
                 " (Ops → Update brings it up to date)."

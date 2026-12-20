@@ -38,7 +38,10 @@ class _ByPrefix:
 
 
 class _Blobs:
-    def __init__(self) -> None:
+    """Blobs by sha, sized through `path_for` like the store on disk."""
+
+    def __init__(self, root: Any = None) -> None:
+        self.root = root
         self.data = {
             "img": PNG,
             "song": b"ID3 song",
@@ -52,6 +55,16 @@ class _Blobs:
         if sha not in self.data:
             raise FileNotFoundError(sha)
         return self.data[sha]
+
+    def path_for(self, sha: str) -> Any:
+        size = len(self.data[sha]) if sha in self.data else None
+        return SimpleNamespace(stat=lambda: _stat(size))
+
+
+def _stat(size: int | None) -> Any:
+    if size is None:
+        raise FileNotFoundError
+    return SimpleNamespace(st_size=size)
 
 
 @dataclass
@@ -90,10 +103,10 @@ def _no_rls(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sandbox_inputs, "scoped_session", scoped)
 
 
-def _fetch() -> sandbox_inputs.ArtifactFetch:
+def _fetch(blobs: _Blobs | None = None) -> sandbox_inputs.ArtifactFetch:
     return sandbox_inputs.artifact_inputs(
         maker=cast(Any, None),
-        blobs=cast(Any, _Blobs()),
+        blobs=cast(Any, blobs or _Blobs()),
         images=cast(Any, _ByPrefix(SimpleNamespace(id=IMG, blob_sha256="img"))),
         music=cast(
             Any, _ByPrefix(SimpleNamespace(id=SONG, blob_sha256="song", media_type="audio/mpeg"))
@@ -110,6 +123,7 @@ def _fetch() -> sandbox_inputs.ArtifactFetch:
             _ByPrefix(
                 SimpleNamespace(
                     id=MANIFEST,
+                    agent_session_id=uuid.UUID(CHAT),
                     manifest={
                         "narration": [
                             {"name": "n1.wav", "sha256": "n1"},
@@ -123,12 +137,19 @@ def _fetch() -> sandbox_inputs.ArtifactFetch:
     )
 
 
-def _ctx(chat: str | None = CHAT) -> ToolContext:
+ALL = frozenset({"find_artifacts", "video_assets", "track_levels"})
+
+
+def _ctx(chat: str | None = CHAT, tools: frozenset[str] = ALL) -> ToolContext:
     return ToolContext(
         session=SessionContext(principal_id="owner", principal_kind="owner"),
         scopes=(),
         agent_session_id=chat,
+        agent_tools=tools,
     )
+
+
+BIG = 64_000_000
 
 
 @pytest.mark.parametrize(
@@ -149,7 +170,7 @@ def _ctx(chat: str | None = CHAT) -> ToolContext:
     ],
 )
 async def test_each_kind_of_key_is_its_stored_file(ref: str, files: list) -> None:
-    assert await _fetch()(_ctx(), ref) == files
+    assert await _fetch()(_ctx(), ref, BIG) == files
 
 
 @pytest.mark.parametrize(
@@ -159,18 +180,45 @@ async def test_each_kind_of_key_is_its_stored_file(ref: str, files: list) -> Non
         ("../etc", "is not an artifact key or id"),
         ("genvideo:44444444", "has no finished file yet (rendering)"),
         ("narr:55555555", "by its whole key"),
-        (f"narr:{uuid.uuid4()}", "no narration"),
-        ("att:99999999", "no artifact att:99999999 in this chat"),
+        ("narr:aaaaaaaa-0000-4000-8000-00000000000a", "no narration"),
+        ("att:99999999", "no artifact att:99999999 found"),
         ("99999999-0000-4000-8000-000000000009", "no artifact"),
         ("abcdef12", "no artifact abcdef12"),
+        ("att:888888880000-4000-8000-0000000000088", "is not an id"),
     ],
 )
 async def test_what_is_not_this_chats_artifact_is_refused(ref: str, said: str) -> None:
-    assert said in str(await _fetch()(_ctx(), ref))
+    assert said in str(await _fetch()(_ctx(), ref, BIG))
 
 
 async def test_an_upload_needs_a_chat() -> None:
-    assert "no artifact" in str(await _fetch()(_ctx(chat=None), "att:88888888"))
+    fetch = _fetch()
+    assert "no artifact" in str(await fetch(_ctx(chat=None), "att:88888888", BIG))
+    assert "no narration" in str(await fetch(_ctx(chat=OTHER_CHAT), f"narr:{MANIFEST}", BIG))
+
+
+async def test_each_kind_needs_a_tool_that_works_with_it() -> None:
+    fetch = _fetch()
+    music_only = _ctx(tools=frozenset({"generate_music"}))
+    assert "no tool that works with img: artifacts" in str(
+        await fetch(music_only, "img:11111111", BIG)
+    )
+    # A bare id skips the kinds the turn has no tool for.
+    assert await fetch(music_only, "22222222", BIG) == [("music-22222222.mp3", b"ID3 song")]
+    assert "no artifact 11111111" in str(await fetch(music_only, "11111111", BIG))
+
+
+async def test_a_file_too_big_for_the_run_is_refused_before_it_is_read() -> None:
+    class _Counting(_Blobs):
+        reads = 0
+
+        async def get(self, sha: str) -> bytes:
+            type(self).reads += 1
+            return await super().get(sha)
+
+    blobs = _Counting()
+    out = await _fetch(blobs)(_ctx(), "genvideo:33333333", 3)
+    assert "too big for what this run has left" in str(out) and _Counting.reads == 0
 
 
 async def test_a_missing_file_says_so() -> None:
@@ -187,7 +235,7 @@ async def test_a_missing_file_says_so() -> None:
         assets=cast(Any, _ByPrefix()),
         attachments=cast(Any, _Attachments()),
     )
-    assert "missing from the box" in str(await fetch(_ctx(), "music:22222222"))
+    assert "missing from the box" in str(await fetch(_ctx(), "music:22222222", BIG))
 
 
 def test_names_keep_to_what_the_sandbox_takes() -> None:

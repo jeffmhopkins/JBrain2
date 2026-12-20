@@ -19,7 +19,9 @@ somewhere the server can kill.
 Layer 3 is the weakest and is not pretended otherwise: a determined escape through `ctypes`
 or a raw syscall gets past it, and since the analysis libraries (numpy, scipy, pandas, Pillow,
 soundfile, OpenCV) came in (owner, 2026-12-20) it guards only what the model's own code
-imports and opens: a library may import `ctypes` for itself and read its own installed files. It is here because it turns the ordinary case — a model that
+imports and opens: a library may import `ctypes` for itself and read its own installed files.
+It is advisory and can be talked past either way (`importlib`, `io.open`, a library that hands
+over `ctypes`); nothing rests on it. It is here because it turns the ordinary case — a model that
 reflexively writes `import requests` — into a clear, immediate error message it can act on,
 instead of a mysterious timeout thirty seconds later. The guarantee lives in layers 1 and 2.
 """
@@ -77,8 +79,10 @@ _BLOCKED_MODULES = frozenset(
 )
 
 
-class SandboxError(Exception):
-    """Raised inside the child for something the sandbox refuses outright."""
+class SandboxError(PermissionError):
+    """Raised inside the child for something the sandbox refuses outright. A PermissionError,
+    so a library that probes a file it may not read (pandas reading the cgroup's CPU quota)
+    takes its own "not readable" fallback instead of failing the snippet."""
 
 
 def _install_import_guard() -> None:
@@ -92,7 +96,12 @@ def _install_import_guard() -> None:
         # The snippet's namespace is `__main__` (and a bare `__import__` call passes none); a
         # library importing its own helpers (numpy's ctypes, scipy's multiprocessing) is not
         # the snippet asking for the network.
-        own = globals is None or globals.get("__name__") == "__main__"
+        # Decided by the caller's code as well, so passing other globals does not pass.
+        own = (
+            globals is None
+            or globals.get("__name__") == "__main__"
+            or sys._getframe(1).f_code.co_filename == "<code>"
+        )
         if root in _BLOCKED_MODULES and own:
             raise SandboxError(
                 f"{root!r} is not available: this sandbox has no network and no subprocesses. "
