@@ -51,7 +51,7 @@ def _wav(seconds: float = 2.0, rate: int = 22050) -> bytes:
     return buf.getvalue()
 
 
-def _silent_video(seconds: int = 2) -> bytes:
+def _silent_video(seconds: int = 2, rate: int = 10) -> bytes:
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "v.mp4"
         subprocess.run(
@@ -62,7 +62,7 @@ def _silent_video(seconds: int = 2) -> bytes:
                 "-f",
                 "lavfi",
                 "-i",
-                f"testsrc=size=320x240:rate=10:duration={seconds}",
+                f"testsrc=size=320x240:rate={rate}:duration={seconds}",
                 "-pix_fmt",
                 "yuv420p",
                 str(out),
@@ -126,3 +126,12 @@ def test_what_ffmpeg_cannot_read_is_refused() -> None:
     with pytest.raises(K.ClipError):
         asyncio.run(K.first_frame(b"not a video"))
     assert asyncio.run(K.duration(b"nothing")) is None
+
+
+def test_a_60fps_video_is_held_to_what_the_oldest_chromecast_decodes() -> None:
+    made = asyncio.run(K.video(_silent_video(1, rate=60)))
+    (v,) = [s for s in _streams(made.data) if s["codec_type"] == "video"]
+    assert v["profile"] == "High" and int(v["level"]) <= 41
+    assert v["r_frame_rate"] == "30/1"
+    (a,) = [s for s in _streams(made.data) if s["codec_type"] == "audio"]
+    assert (a["channels"], a["sample_rate"]) == (2, "48000")

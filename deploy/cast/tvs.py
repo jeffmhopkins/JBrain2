@@ -231,7 +231,8 @@ class Fleet:
         """A notice: the same gate, cast and quit as a test, under the notice's title.
         `long` is a clip, which may run as long as it plays (K3). `cast_id` names it for
         `stop`."""
-        seconds = (gate.clamp_media_seconds if long else gate.clamp_notice_seconds)(seconds)
+        clamp = gate.clamp_media_seconds if long else gate.clamp_notice_seconds
+        seconds = clamp(seconds)
         out = self._play(self._get(key), url, seconds, title, "notice", mime)
         return {"id": key, **out}
 

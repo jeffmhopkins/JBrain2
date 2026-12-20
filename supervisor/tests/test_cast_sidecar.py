@@ -639,3 +639,21 @@ def test_a_clip_may_run_past_a_notices_five_minutes(
 class SimpleThread:
     def start(self) -> None:
         return None
+
+
+def test_the_clips_folder_is_emptied_at_start_and_holds_a_bounded_total(
+    tmp_path: Path,
+) -> None:
+    import io
+
+    root = tmp_path / "clips"
+    root.mkdir()
+    (root / "left-by-a-crash.mp4").write_bytes(b"old")
+    clips = media.Media(root, max_total=len(MP4) * 2)
+    assert not list(root.iterdir())
+    clips.receive(io.BytesIO(MP4), len(MP4), ttl_s=60)
+    clips.receive(io.BytesIO(MP4), len(MP4), ttl_s=60)
+    with pytest.raises(media.Full):
+        clips.receive(io.BytesIO(MP4), len(MP4), ttl_s=60)
+    (code, _, _), fleet, _ = _play(clips=clips)
+    assert code == 507 and fleet.casts == []

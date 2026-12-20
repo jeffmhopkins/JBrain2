@@ -26,22 +26,44 @@ _SCALE = (
     "scale=1920:1080:force_original_aspect_ratio=decrease,"
     "pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
 )
+# H.264 High at level 4.1 (1080p30) is what the oldest Chromecasts decode, and AAC stereo at
+# 48 kHz what every receiver plays, whatever rate a TTS or a phone recorded at.
 _OUT = [
     "-c:v",
     "libx264",
     "-preset",
     "veryfast",
+    "-profile:v",
+    "high",
+    "-level",
+    "4.1",
     "-pix_fmt",
     "yuv420p",
     "-c:a",
     "aac",
     "-b:a",
     "192k",
+    "-ac",
+    "2",
+    "-ar",
+    "48000",
     "-movflags",
     "+faststart",
     "-f",
     "mp4",
 ]
+
+
+#: Inputs come from uploads too: only these demuxers may read them, so a crafted file can't
+#: be an HLS or concat list that makes ffmpeg open other files on the box.
+_FORMATS = [
+    "-format_whitelist",
+    "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mp3,wav,flac,ogg,aac,"
+    "image2,png_pipe,jpeg_pipe,webp_pipe,gif,bmp_pipe",
+]
+_IN = [*INPUT_PROTOCOLS, *_FORMATS]
+#: Under the sidecar's 512 MB a clip, for half an hour at most: 2 Mb/s of picture.
+_VIDEO_RATE = ["-maxrate", "2M", "-bufsize", "4M"]
 
 
 class ClipError(RuntimeError):
@@ -71,10 +93,10 @@ async def still_with_sound(frame: bytes, sound: bytes) -> Clip:
                 "1",
                 "-framerate",
                 "2",
-                *INPUT_PROTOCOLS,
+                *_IN,
                 "-i",
                 str(pic),
-                *INPUT_PROTOCOLS,
+                *_IN,
                 "-i",
                 str(audio),
                 "-map",
@@ -120,7 +142,7 @@ async def video(source: bytes) -> Clip:
             sound = "1:a"
         await _ffmpeg(
             [
-                *INPUT_PROTOCOLS,
+                *_IN,
                 "-i",
                 str(src),
                 *silence,
@@ -128,10 +150,13 @@ async def video(source: bytes) -> Clip:
                 "0:v:0",
                 "-map",
                 sound,
+                # At most 30 frames a second: level 4.1 holds 1080p30, and a phone's 60 fps
+                # would come out at 4.2.
                 "-vf",
-                _SCALE,
+                f"{_SCALE},fps=30",
                 "-crf",
                 "23",
+                *_VIDEO_RATE,
                 "-t",
                 f"{seconds:.3f}",
                 *_OUT,
@@ -157,7 +182,7 @@ async def first_frame(source: bytes) -> bytes:
         src, out = root / "in", root / "poster.jpg"
         await asyncio.to_thread(src.write_bytes, source)
         await _ffmpeg(
-            [*INPUT_PROTOCOLS, "-i", str(src), "-frames:v", "1", "-vf", _SCALE, str(out)],
+            [*_IN, "-i", str(src), "-frames:v", "1", "-vf", _SCALE, str(out)],
             timeout_s=60.0,
         )
         return await asyncio.to_thread(out.read_bytes)
@@ -176,7 +201,7 @@ async def _has_audio(path: Path) -> bool:
                 "stream=index",
                 "-of",
                 "csv=p=0",
-                *INPUT_PROTOCOLS,
+                *_IN,
                 str(path),
             ],
             timeout_s=60,

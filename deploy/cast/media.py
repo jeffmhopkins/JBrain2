@@ -12,7 +12,6 @@ import os
 import re
 import secrets
 import shutil
-import tempfile
 import threading
 import time
 from collections.abc import Callable
@@ -21,6 +20,11 @@ from typing import Protocol
 
 #: The most a clip may be: about half an hour of 1080p at the bitrate the api encodes.
 MAX_BYTES = 512 * 1024 * 1024
+#: The most all clips on offer may hold at once: one per TV in the house, at the most.
+MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
+#: One fixed folder, emptied when the sidecar starts: a clip left by a crash or an OOM kill
+#: is never served again, and there is no terminal to clear it by hand (CLAUDE.md #10).
+ROOT = Path(os.environ.get("CAST_MEDIA_DIR", "/tmp/cast-media"))
 CHUNK = 1024 * 1024
 _RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
@@ -37,19 +41,34 @@ class BadClip(ValueError):
     """The upload was short, or is not an MP4."""
 
 
+class Full(Exception):
+    """The clips on offer already hold MAX_TOTAL_BYTES."""
+
+
 class Media:
     """The clips on offer, by nonce, each until its cast is over."""
 
-    def __init__(self, root: Path | None = None, now: Callable[[], float] = time.time):
-        self._root = root or Path(tempfile.mkdtemp(prefix="cast-media-"))
+    def __init__(
+        self,
+        root: Path = ROOT,
+        now: Callable[[], float] = time.time,
+        max_total: int = MAX_TOTAL_BYTES,
+    ):
+        shutil.rmtree(root, ignore_errors=True)
+        root.mkdir(parents=True, exist_ok=True)
+        self._root = root
         self._now = now
+        self._max_total = max_total
         self._lock = threading.Lock()
         self._live: dict[str, float] = {}
 
     def receive(self, body: Source, length: int, ttl_s: float) -> str:
         """Write `length` bytes of `body` as a new clip and offer it for `ttl_s`. Raises
-        BadClip for a short upload or one that is not an MP4, keeping nothing."""
+        BadClip for a short upload or one that is not an MP4, and Full when it would take
+        the clips on offer past MAX_TOTAL_BYTES, keeping nothing."""
         self.sweep()
+        if self.held() + length > self._max_total:
+            raise Full
         nonce = secrets.token_hex(16)
         part = self._root / f"{nonce}.part"
         try:
@@ -74,7 +93,11 @@ class Media:
             self._live[nonce] = self._now() + ttl_s
         return nonce
 
+    def held(self) -> int:
+        return sum(p.stat().st_size for p in self._root.glob("*") if p.is_file())
+
     def path(self, nonce: str) -> Path | None:
+        self.sweep()
         with self._lock:
             until = self._live.get(nonce)
         if until is None or until <= self._now():

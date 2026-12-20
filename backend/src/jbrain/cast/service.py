@@ -41,8 +41,9 @@ BODY_MAX = 600
 SECONDS_MIN, SECONDS_MAX = 5, 300
 #: A clip plays to its end, up to the sidecar's own bound (migration 0331, K3).
 CLIP_SECONDS_MAX = 1800
-#: Past a clip's end, so the box's quit never cuts its last moment.
-CLIP_TAIL_S = 2
+#: Past a clip's end, so the box's quit never cuts its last moment: the quit is timed from the
+#: cast, and a TV may buffer or wake from off for several seconds before it starts playing.
+CLIP_TAIL_S = 10
 #: A clip of hundreds of megabytes crosses to the sidecar in one request.
 CLIP_UPLOAD_TIMEOUT_S = 180.0
 #: How the top line of the frame names a sender (the mock: "Dad · via jbrain").

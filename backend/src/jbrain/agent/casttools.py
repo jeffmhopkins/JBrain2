@@ -240,6 +240,8 @@ async def _play(
     film: bytes | None,
 ) -> CastView:
     made = await (K.video(film) if film is not None else K.still_with_sound(frame, sound or b""))
+    if len(made.data) > MEDIA_MAX_BYTES:
+        raise K.ClipError(f"it comes to {len(made.data) // 2**20} MB, over the TVs' 512 MB")
     return await casts.play(
         sender="jerv",
         title=title or "A video from Jerv",

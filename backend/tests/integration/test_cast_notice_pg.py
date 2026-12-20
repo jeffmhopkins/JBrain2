@@ -554,10 +554,10 @@ def test_a_clip_plays_to_its_end_and_is_kept_with_its_poster(box: Box) -> None:
             tv_ids=[IDLE, NETFLIX],
         )
     )
-    assert view.seconds == 1003
+    assert view.seconds == 1011
     outcomes = {t.tv_id: t.outcome for t in view.tvs}
     assert outcomes == {IDLE: "shown", NETFLIX: "skipped"}
-    assert {c["tv"]: c["seconds"] for c in box.sidecar.casts} == {IDLE: 1003, NETFLIX: 1003}
+    assert {c["tv"]: c["seconds"] for c in box.sidecar.casts} == {IDLE: 1011, NETFLIX: 1011}
     assert {c["clip"] for c in box.sidecar.casts} == {len(mp4)}
     frame = box.as_owner().get(f"/api/cast/{view.id}/frame")
     assert frame.status_code == 200

@@ -258,10 +258,16 @@ def play(
         nonce = clips.receive(body, length, ttl_s=seconds + FRAME_GRACE_S)
     except media.BadClip as exc:
         return _json(400, {"error": str(exc)})
+    except media.Full:
+        return _json(
+            507, {"error": "too many clips on offer at once; try again shortly"}
+        )
     box = (address_for or _address_for)(host)
     url_out = f"http://{box}:{port}/media/{nonce}.mp4"
     try:
-        return _json(202, fleet.cast(key, url_out, seconds, title, "video/mp4", long=True))
+        return _json(
+            202, fleet.cast(key, url_out, seconds, title, "video/mp4", long=True)
+        )
     except gate.Refused as exc:
         clips.drop(nonce)
         return _refused(exc)
@@ -277,9 +283,13 @@ def media_reply(
     player reads it in ranges, and must be told the clip's whole size to seek."""
     m = _MEDIA.match(path)
     clip = clips.path(m.group(1)) if m else None
-    if clip is None:
+    try:
+        size = clip.stat().st_size if clip is not None else -1
+    except OSError:
+        # Swept between the lookup and the read: it is over either way.
+        size = -1
+    if clip is None or size < 0:
         return 404, {"Content-Type": "application/json"}, None, 0, 0
-    size = clip.stat().st_size
     head = {"Content-Type": "video/mp4", "Accept-Ranges": "bytes"}
     try:
         span = media.byte_range(range_header, size)
