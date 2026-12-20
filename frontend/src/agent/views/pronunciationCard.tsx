@@ -483,16 +483,21 @@ export function PronunciationRemovedCard({ data }: { data: Record<string, unknow
   const s = useSampler();
   if (!word || !previous) return null;
   const key = s.saved ? savedKey(s.saved, word) : undefined;
-  const back = key !== undefined && s.saved?.[key] === previous;
+  const now = key !== undefined ? s.saved?.[key] : undefined;
+  const back = now === previous;
+  // Saved again with another respelling since: say so, and don't offer to overwrite it.
+  const moved = now !== undefined && !back;
   return (
     <section className="tv-pron" aria-label={`Pronunciation of ${word}`}>
       <Head word={word} badge={back ? "Saved" : "Removed"} ok={back} />
       <div className="tv-pron-row now">
         <span className="tv-pron-say">
           <span className="tv-pron-w">{previous}</span>
-          <span className="tv-pron-hint">{back ? "back in use" : "no longer used"}</span>
+          <span className="tv-pron-hint">
+            {back ? "back in use" : moved ? `now said as ${now}` : "no longer used"}
+          </span>
         </span>
-        {back ? null : (
+        {back || moved ? null : (
           <button
             type="button"
             className="tv-pron-use"

@@ -245,6 +245,52 @@ describe("pronunciation_removed", () => {
     expect(lexicon).toEqual({ Ybor: "Ee bore", Titusville: "Tytus vil" });
     expect(await screen.findByText("back in use")).toBeTruthy();
   });
+
+  it("doesn't offer to overwrite a word saved again since", async () => {
+    lexicon = { Titusville: "Tightus vil" };
+    show("pronunciation_removed", { word: "Titusville", previous: "Tytus vil" });
+    expect(await screen.findByText("now said as Tightus vil")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Put back" })).toBeNull();
+  });
+});
+
+describe("phone voice on close", () => {
+  function stubSynth() {
+    const utts: { onend?: () => void }[] = [];
+    const synth = { speak: vi.fn((u) => utts.push(u)), cancel: vi.fn() };
+    Object.defineProperty(window, "speechSynthesis", { configurable: true, value: synth });
+    Object.defineProperty(window, "SpeechSynthesisUtterance", {
+      configurable: true,
+      value: class {
+        text: string;
+        constructor(t: string) {
+          this.text = t;
+        }
+      },
+    });
+    return { synth, utts };
+  }
+
+  it("stops its own sample on close, but not speech after it finished", async () => {
+    engine = "native";
+    const { synth, utts } = stubSynth();
+    const first = show("pronunciation_picker", PICKER);
+    const play = screen.getByRole("button", { name: "Play B: Tytus vil" }) as HTMLButtonElement;
+    await waitFor(() => expect(play.disabled).toBe(false));
+    fireEvent.click(play);
+    const before = synth.cancel.mock.calls.length;
+    first.unmount();
+    expect(synth.cancel.mock.calls.length).toBe(before + 1);
+
+    show("pronunciation_picker", PICKER);
+    const again = screen.getByRole("button", { name: "Play B: Tytus vil" }) as HTMLButtonElement;
+    await waitFor(() => expect(again.disabled).toBe(false));
+    fireEvent.click(again);
+    act(() => utts.at(-1)?.onend?.());
+    const after = synth.cancel.mock.calls.length;
+    cleanup();
+    expect(synth.cancel.mock.calls.length).toBe(after);
+  });
 });
 
 describe("parsing", () => {
