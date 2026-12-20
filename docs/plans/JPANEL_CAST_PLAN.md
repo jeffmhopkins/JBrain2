@@ -1,6 +1,6 @@
 # jpanel Cast — notices on the house's Chromecast TVs
 
-> **Status:** In progress · **Last verified:** 2026-12-20 · **Waves:** K0✅ K1◻️ K2◻️ K3◻️
+> **Status:** In progress · **Last verified:** 2026-12-20 · **Waves:** K0✅ K1◻️ K2◻️ K3✅
 
 The owner's ask (2026-10-14): *"I don't want an app. I want the ability to just cast. We'd check
 to make sure the TV wasn't in use … I'd be okay to also cast to a TV that is off if it turns it
@@ -109,11 +109,36 @@ the canvas, each placed with drag, pinch and twist, with no tabs or sliders.
 **Still to do in K2:** one TV's settings (on/off for notices, quiet hours, allow waking), once
 K1's per-TV settings land.
 
-## K3 ◻️ — sound
+## K3 ✅ — sound and video
 
-A notice with sound is cast as a short clip (the frame plus its audio) rather than a still
-image. That needs one muxing step on the box and a check that the Default Media Receiver plays it
-on each TV.
+The owner asked for it with Jerv's tool (2026-12-20): *"a audio component so that the agent can
+announce information or music"*, then *"Is full video too hard? … if it had an artifact it
+could cast that to a TV"* (no interaction needed). Shipped for Jerv's `cast_to_tv` (v2):
+
+- **One clip shape.** Every notice with sound or motion is an MP4 with H.264 at 1920×1080 and
+  one AAC track (`jbrain.cast.clip`), since that is what the Default Media Receiver plays from a
+  link. A still frame is held under a track or a spoken announcement for as long as it runs; a
+  video is re-encoded to fit, given a silent track if it has none. `+faststart` lets the TV start
+  before it has the whole file.
+- **What plays.** `artifact` is a chat artifact key (`music:` a track, `genvideo:` or an uploaded
+  video, `img:` a picture), read as `run_python`'s artifacts are (`sandbox_inputs`); `say` is
+  spoken in the read-aloud voice (`NoticeService.voice_wav`, the whole WAV, not the panel's
+  eight-second clip). A web page or canvas is not cast live; Jerv renders it to a picture or a
+  video first and casts that. Interactive pages would need a registered receiver app, which the
+  owner said is not wanted.
+- **The sidecar.** `POST /tvs/<id>/play` takes the MP4 as its body (up to 512 MB), writes it to
+  disk in chunks, and serves it under a one-time `/media/<nonce>.mp4` with byte ranges, so the
+  container's 128 MB is never the limit. The gate is the same; a clip may run up to 30 minutes
+  (`gate.MAX_MEDIA_S`), and the box quits it a moment after its end, only while it is ours.
+- **The record.** `CastService.play` keeps the poster (the still, or a video's first frame) as
+  the notice's frame, and `seconds` is the clip's length (migration 0331 widens the bound to
+  1800).
+- **The card.** It shows the poster and says what plays and for how long. The clip is made when
+  the owner approves, from the artifact read again under the owner's session, never from bytes
+  kept on the card.
+
+Not yet checked on the house's TVs: that each one plays the clip with sound (the spike only
+cast stills).
 
 ## Open
 

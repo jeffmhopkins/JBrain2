@@ -19077,6 +19077,10 @@ button.small {
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+.fb-shell .ip-cast-plays {
+  color: var(--text-2);
+  font-size: calc(12px * var(--font-scale));
+}
 .fb-shell .ip-cast-note {
   color: var(--warn);
   font-size: calc(12px * var(--font-scale));

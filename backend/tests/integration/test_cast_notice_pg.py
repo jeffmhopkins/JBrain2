@@ -85,7 +85,16 @@ class FakeSidecar:
             ]
             return httpx.Response(200, json={"tvs": tvs, "ignored": []})
         tv, leaf = path.removeprefix("/tvs/").split("/")
-        body = json.loads(request.content)
+        if leaf == "play":
+            # A clip is its own body, with its length and title in the query (K3).
+            assert request.content[4:8] == b"ftyp"
+            body = {
+                "seconds": int(request.url.params["seconds"]),
+                "title": request.url.params["title"],
+                "clip": len(request.content),
+            }
+        else:
+            body = json.loads(request.content)
         if leaf == "stop":
             self.stops.append((tv, body["cast_id"]))
             return httpx.Response(200, json={"id": tv, "stopped": tv == IDLE})
@@ -528,3 +537,28 @@ def test_jervs_cast_waits_on_the_owners_card_and_this_chat_frees_that_tv(box: Bo
     # Parents was cast through a card, never granted: it still asks.
     out = call({"tv": "Parents", "title": "Again"})
     assert out.proposal is not None  # type: ignore[attr-defined]
+
+
+def test_a_clip_plays_to_its_end_and_is_kept_with_its_poster(box: Box) -> None:
+    """K3: a clip with sound runs past a still's five minutes (migration 0331), each TV is sent
+    the MP4 itself, and the record keeps the poster as its frame."""
+    mp4 = b"\x00\x00\x00\x18ftypisom" + b"\x00" * 64
+    poster = base64.b64decode(_png_b64())
+    view = asyncio.run(
+        box.client.app.state.cast_notices.play(  # type: ignore[attr-defined]
+            sender="jerv",
+            title="Song",
+            poster=poster,
+            clip=mp4,
+            clip_seconds=1000.2,
+            tv_ids=[IDLE, NETFLIX],
+        )
+    )
+    assert view.seconds == 1003
+    outcomes = {t.tv_id: t.outcome for t in view.tvs}
+    assert outcomes == {IDLE: "shown", NETFLIX: "skipped"}
+    assert {c["tv"]: c["seconds"] for c in box.sidecar.casts} == {IDLE: 1003, NETFLIX: 1003}
+    assert {c["clip"] for c in box.sidecar.casts} == {len(mp4)}
+    frame = box.as_owner().get(f"/api/cast/{view.id}/frame")
+    assert frame.status_code == 200
+    assert Image.open(io.BytesIO(frame.content)).size == (1920, 1080)

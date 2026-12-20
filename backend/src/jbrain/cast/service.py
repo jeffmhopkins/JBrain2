@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import math
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -37,6 +39,12 @@ KEEP_S = 7 * 24 * 3600
 TITLE_MAX = 120
 BODY_MAX = 600
 SECONDS_MIN, SECONDS_MAX = 5, 300
+#: A clip plays to its end, up to the sidecar's own bound (migration 0331, K3).
+CLIP_SECONDS_MAX = 1800
+#: Past a clip's end, so the box's quit never cuts its last moment.
+CLIP_TAIL_S = 2
+#: A clip of hundreds of megabytes crosses to the sidecar in one request.
+CLIP_UPLOAD_TIMEOUT_S = 180.0
 #: How the top line of the frame names a sender (the mock: "Dad · via jbrain").
 SENDER_LABELS = {"owner": "Dad", "jerv": "Jerv", "ops": "Ops", "debug": "jbrain test"}
 
@@ -115,7 +123,6 @@ class CastService:
             raise CastRefused("no_tvs")
         seconds = max(SECONDS_MIN, min(SECONDS_MAX, seconds))
         await self.sweep()
-        names = {str(t["id"]): str(t.get("name") or "TV") for t in (await self.tvs())["tvs"]}
         try:
             if frame is not None:
                 png = await asyncio.to_thread(F.take, frame)
@@ -123,6 +130,62 @@ class CastService:
                 png = await asyncio.to_thread(F.render, title, body, picture, meta=meta)
         except F.FrameError:
             raise CastRefused("bad_picture", status=415) from None
+        image_b64 = base64.b64encode(png).decode()
+        return await self._deliver(
+            sender,
+            title,
+            body,
+            png,
+            seconds,
+            tv_ids,
+            lambda tv, name: self._cast_one(tv, name, image_b64, seconds, title),
+        )
+
+    async def play(
+        self,
+        *,
+        sender: str,
+        title: str,
+        poster: bytes,
+        clip: bytes,
+        clip_seconds: float,
+        tv_ids: list[str],
+    ) -> CastView:
+        """A notice with sound or motion (K3): `clip` is the MP4 the TVs play to its end, and
+        `poster` the still the record and the Sent list show for it."""
+        title = title.strip()
+        if not title or len(title.encode()) > TITLE_MAX:
+            raise CastRefused("bad_field", field="title", want="1-120 bytes")
+        if not tv_ids:
+            raise CastRefused("no_tvs")
+        seconds = max(SECONDS_MIN, min(CLIP_SECONDS_MAX, math.ceil(clip_seconds) + CLIP_TAIL_S))
+        await self.sweep()
+        try:
+            png = await asyncio.to_thread(F.take, poster)
+        except F.FrameError:
+            raise CastRefused("bad_picture", status=415) from None
+        return await self._deliver(
+            sender,
+            title,
+            "",
+            png,
+            seconds,
+            tv_ids,
+            lambda tv, name: self._play_one(tv, name, clip, seconds, title),
+        )
+
+    async def _deliver(
+        self,
+        sender: str,
+        title: str,
+        body: str,
+        png: bytes,
+        seconds: int,
+        tv_ids: list[str],
+        cast_one: Callable[[str, str | None], Awaitable[TvOutcome]],
+    ) -> CastView:
+        """Record the notice, cast it to each TV at once, and record how each took it."""
+        names = {str(t["id"]): str(t.get("name") or "TV") for t in (await self.tvs())["tvs"]}
         sha = await self._blobs.put(png)
         async with scoped_session(self._maker, _OWNER) as s:
             notice_id = (
@@ -143,11 +206,8 @@ class CastService:
                 )
             ).scalar_one()
             await s.commit()
-        image_b64 = base64.b64encode(png).decode()
         unique = list(dict.fromkeys(tv_ids))
-        outcomes = await asyncio.gather(
-            *(self._cast_one(tv, names.get(tv), image_b64, seconds, title) for tv in unique)
-        )
+        outcomes = await asyncio.gather(*(cast_one(tv, names.get(tv)) for tv in unique))
         async with scoped_session(self._maker, _OWNER) as s:
             for o in outcomes:
                 await s.execute(
@@ -183,12 +243,36 @@ class CastService:
     ) -> TvOutcome:
         if name is None:
             return TvOutcome(tv_id, "TV", "skipped", "not on the network")
-        try:
-            out = await self._sidecar.call(
+        return await self._outcome(
+            tv_id,
+            name,
+            self._sidecar.call(
                 "POST",
                 f"/tvs/{tv_id}/cast",
                 json={"image_b64": image_b64, "seconds": seconds, "title": title},
-            )
+            ),
+        )
+
+    async def _play_one(
+        self, tv_id: str, name: str | None, clip: bytes, seconds: int, title: str
+    ) -> TvOutcome:
+        if name is None:
+            return TvOutcome(tv_id, "TV", "skipped", "not on the network")
+        return await self._outcome(
+            tv_id,
+            name,
+            self._sidecar.call(
+                "POST",
+                f"/tvs/{tv_id}/play",
+                params={"seconds": seconds, "title": title[:80]},
+                content=clip,
+                timeout_s=CLIP_UPLOAD_TIMEOUT_S,
+            ),
+        )
+
+    async def _outcome(self, tv_id: str, name: str, call: Awaitable[dict[str, Any]]) -> TvOutcome:
+        try:
+            out = await call
         except HTTPException as exc:
             detail = exc.detail if isinstance(exc.detail, dict) else {"error": exc.detail}
             if exc.status_code == 409:

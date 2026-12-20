@@ -633,14 +633,26 @@ function CastFrame({
   label: string;
 }): ReactNode {
   if (typeof preview.image !== "string" || !preview.image) return null;
+  const plays = castPlays(preview);
   return (
     <div className="ip-cast">
       <img src={generatedImageUrl(preview.image)} alt={`What goes on the TV: ${label}`} />
+      {plays && <span className="ip-cast-plays">{plays}</span>}
       {preview.woke === true && (
         <span className="ip-cast-note">The TV is off: this turns it on, and it stays on.</span>
       )}
     </div>
   );
+}
+
+// What a cast with sound or motion plays, and for how long (JPANEL_CAST_PLAN.md K3).
+export function castPlays(preview: ProposalNode["preview"]): string {
+  const runs = typeof preview.runs_s === "number" ? preview.runs_s : null;
+  const long = runs === null ? "" : runs >= 90 ? ` · ${Math.round(runs / 60)} min` : ` · ${runs} s`;
+  if (preview.video) return `Plays the video, with its sound${long}`;
+  if (preview.say) return `Says it aloud${long}`;
+  if (preview.sound) return `Plays the track over this picture${long}`;
+  return "";
 }
 
 // Where a JControl click card would land: the screenshot Jerv acted on, a ring on the point

@@ -74,6 +74,21 @@ class FakeCasts:
             [TvOutcome(tv, name, self.outcome, self.why, "c1")],
         )
 
+    async def play(self, **kw: Any) -> CastView:
+        self.sent.append({"play": True, **kw})
+        tv = kw["tv_ids"][0]
+        name = next(t["name"] for t in TVS if t["id"] == tv)
+        return CastView(
+            "n2",
+            kw["sender"],
+            kw["title"],
+            "",
+            round(kw["clip_seconds"]),
+            datetime.now(UTC),
+            None,
+            [TvOutcome(tv, name, self.outcome, self.why, "c2")],
+        )
+
 
 class FakeProposals:
     def __init__(self, fail: bool = False) -> None:
@@ -119,6 +134,8 @@ def _tool(
     casts: FakeCasts | None = None,
     grants: Grants | None = None,
     proposals: FakeProposals | None = None,
+    fetch: Any = None,
+    speak: Any = None,
 ) -> Any:
     async def meta() -> str:
         return "Jerv · via jbrain · 13:05"
@@ -132,6 +149,8 @@ def _tool(
         granted=grants or Grants(),
         meta=meta,
         proposals=FakeProposals() if proposals is None else proposals,  # type: ignore[arg-type]
+        fetch=fetch,
+        speak=speak,
     )
     return handlers["cast_to_tv"]
 
@@ -488,3 +507,218 @@ async def test_junk_grants_allow_nothing(stored: Any) -> None:
     assert not await store.cast_granted(None, CHAT, PARENTS)
     await cast_api.owner_grant(cast_api.GrantIn(proposal_id=CARD_B), _req(store), OWNER)
     assert store.values["cast_tv_grants"].keys() == {"chat-2"}
+
+
+# ---- sound and motion (K3) --------------------------------------------------------------------
+
+FILES = {
+    "music:abcd1234": [("music-abcd1234.mp3", b"the track")],
+    "genvideo:feed1234": [("video-feed1234.mp4", b"the film")],
+    "img:cafe1234": [("img-cafe1234.png", None)],
+    "att:0123abcd": [("clip.mov", b"a phone video")],
+    "narr:x": [("a.wav", b"1"), ("b.wav", b"2")],
+    "att:doc": [("notes.pdf", b"%PDF")],
+}
+
+
+async def fake_fetch(ctx: ToolContext, ref: str, limit: int) -> Any:
+    assert limit == C.MEDIA_MAX_BYTES
+    got = FILES.get(ref)
+    if got is None:
+        return f"artifacts: no artifact {ref} found; find_artifacts lists this chat's."
+    return [(n, _png() if d is None else d) for n, d in got]
+
+
+@pytest.fixture
+def clips(monkeypatch: pytest.MonkeyPatch, kept: list[bytes]) -> list[tuple[str, Any]]:
+    """ffmpeg faked: what each clip was made from."""
+    made: list[tuple[str, Any]] = []
+
+    async def duration(data: bytes) -> float | None:
+        return None if data == b"broken" else 42.4
+
+    async def first_frame(data: bytes) -> bytes:
+        made.append(("poster", data))
+        return _png(1920, 1080)
+
+    async def still(frame: bytes, sound: bytes) -> Any:
+        made.append(("still", sound))
+        return C.K.Clip(b"MP4 still", 42.4)
+
+    async def video(data: bytes) -> Any:
+        made.append(("video", data))
+        return C.K.Clip(b"MP4 film", 42.4)
+
+    monkeypatch.setattr(C.K, "duration", duration)
+    monkeypatch.setattr(C.K, "first_frame", first_frame)
+    monkeypatch.setattr(C.K, "still_with_sound", still)
+    monkeypatch.setattr(C.K, "video", video)
+    return made
+
+
+async def say_aloud(words: str) -> bytes:
+    return b"WAV:" + words.encode()
+
+
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        ("img-1.png", "picture"),
+        ("music-1.flac", "sound"),
+        ("video-1.mp4", "video"),
+        ("song.M4A", "sound"),
+        ("clip.mov", "video"),
+        ("photo.jpeg", "picture"),
+        ("notes.pdf", None),
+    ],
+)
+def test_an_artifact_is_known_by_its_name(name: str, kind: str | None) -> None:
+    assert C.media_kind(name) == kind
+
+
+async def test_a_track_waits_on_a_card_that_says_it_plays(clips: list[Any]) -> None:
+    casts, cards = FakeCasts(), FakeProposals()
+    tool = _tool(casts, proposals=cards, fetch=fake_fetch)
+    out = await tool({"tv": "Parents", "artifact": "music:abcd1234"}, _ctx())
+    assert isinstance(out, ToolOutput) and out.proposal is not None and casts.sent == []
+    node = cards.staged[0][1].nodes[0]
+    assert node.label == "Cast to Parents, with sound"
+    assert node.preview["sound"] == "music:abcd1234" and node.preview["video"] == ""
+    assert node.preview["runs_s"] == 42
+    # Nothing to look at was given, so the TV shows a plain card while it plays.
+    assert node.preview["title"] == "Now playing"
+    assert clips == []  # the clip is made when the owner approves, not before
+
+
+async def test_a_video_shows_its_first_frame_on_the_card(clips: list[Any]) -> None:
+    cards = FakeProposals()
+    await _tool(proposals=cards, fetch=fake_fetch)(
+        {"tv": "Big TV", "artifact": "genvideo:feed1234"}, _ctx()
+    )
+    node = cards.staged[0][1].nodes[0]
+    assert node.label == "Play a video on Big TV" and node.preview["video"] == "genvideo:feed1234"
+    assert clips == [("poster", b"the film")]
+
+
+async def test_a_granted_video_plays_at_once(clips: list[Any]) -> None:
+    casts = FakeCasts()
+    out = await _tool(casts, Grants((CHAT, BIG)), fetch=fake_fetch)(
+        {"tv": "Big TV", "artifact": "att:0123abcd"}, _ctx()
+    )
+    assert "showing on Big TV" in str(out)
+    (sent,) = casts.sent
+    assert sent["play"] and sent["clip"] == b"MP4 film" and sent["tv_ids"] == [BIG]
+    assert sent["title"] == "A video from Jerv" and sent["clip_seconds"] == 42.4
+    assert ("video", b"a phone video") in clips
+
+
+async def test_an_announcement_is_spoken_over_its_own_words(clips: list[Any]) -> None:
+    casts = FakeCasts()
+    tool = _tool(casts, Grants((CHAT, BIG)), fetch=fake_fetch, speak=say_aloud)
+    await tool({"tv": "Big TV", "say": "Dinner is ready"}, _ctx())
+    (sent,) = casts.sent
+    assert sent["play"] and sent["title"] == "From Jerv"
+    assert clips == [("still", b"WAV:Dinner is ready")]
+
+
+async def test_an_announcement_card_shows_the_words(clips: list[Any]) -> None:
+    cards = FakeProposals()
+    tool = _tool(proposals=cards, fetch=fake_fetch, speak=say_aloud)
+    await tool({"tv": "Parents", "image_id": "img-1", "say": "Bedtime"}, _ctx())
+    node = cards.staged[0][1].nodes[0]
+    assert node.label == "Say this on Parents"
+    assert node.preview["say"] == "Bedtime" and node.preview["body"] == "Bedtime"
+
+
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        ({"artifact": "genvideo:feed1234", "title": "x"}, "plays as it is"),
+        ({"artifact": "genvideo:feed1234", "say": "hi"}, "not both"),
+        ({"artifact": "music:abcd1234", "say": "hi"}, "not both"),
+        ({"artifact": "img:cafe1234", "image_id": "img-1"}, "not both"),
+        ({"artifact": "narr:x"}, "several files"),
+        ({"artifact": "att:doc"}, "not a picture"),
+        ({"artifact": "music:nope"}, "no artifact music:nope"),
+        ({"say": "x" * 1001}, "at most 1000"),
+    ],
+)
+async def test_a_bad_sound_or_video_is_told_what_to_fix(
+    clips: list[Any], args: dict[str, Any], said: str
+) -> None:
+    cards = FakeProposals()
+    out = await _tool(proposals=cards, fetch=fake_fetch, speak=say_aloud)(
+        {"tv": "Big TV", **args}, _ctx()
+    )
+    assert isinstance(out, str) and said in out and cards.staged == []
+
+
+async def test_an_artifact_picture_casts_like_image_id(clips: list[Any]) -> None:
+    cards = FakeProposals()
+    await _tool(proposals=cards, fetch=fake_fetch)(
+        {"tv": "Big TV", "artifact": "img:cafe1234"}, _ctx()
+    )
+    node = cards.staged[0][1].nodes[0]
+    assert node.label == "Cast to Big TV" and node.preview["runs_s"] is None
+
+
+async def test_no_voice_or_no_reader_refuses_plainly(clips: list[Any]) -> None:
+    async def mute(_w: str) -> bytes:
+        from jbrain.jpanel.notice import NoticeRefused
+
+        raise NoticeRefused("tts_unavailable", 503)
+
+    out = await _tool(fetch=fake_fetch, speak=mute)({"tv": "Big TV", "say": "hi"}, _ctx())
+    assert "can't speak" in str(out)
+    out = await _tool()({"tv": "Big TV", "say": "hi"}, _ctx())
+    assert "can't speak" in str(out)
+    out = await _tool()({"tv": "Big TV", "artifact": "music:abcd1234"}, _ctx())
+    assert "can't be read here" in str(out)
+
+
+def _media_executor(casts: FakeCasts, speak: Any = say_aloud) -> Any:
+    return C.cast_executor(
+        casts,  # type: ignore[arg-type]
+        maker=None,  # type: ignore[arg-type]
+        blobs=FakeBlobs(),  # type: ignore[arg-type]
+        images=FakeImages(),  # type: ignore[arg-type]
+        fetch=fake_fetch,
+        speak=speak,
+    )
+
+
+async def test_an_approved_track_is_read_again_and_played(no_db: None, clips: list[Any]) -> None:
+    casts = FakeCasts()
+    await _media_executor(casts)(OWNER_CTX, *_card(sound="music:abcd1234"))
+    assert clips == [("still", b"the track")]
+    assert casts.sent[0]["play"] and casts.sent[0]["poster"] == b"the frame"
+
+
+async def test_an_approved_video_and_announcement_play(no_db: None, clips: list[Any]) -> None:
+    casts = FakeCasts()
+    await _media_executor(casts)(OWNER_CTX, *_card(video="genvideo:feed1234"))
+    await _media_executor(casts)(OWNER_CTX, *_card(say="Lights out"))
+    assert clips == [("video", b"the film"), ("still", b"WAV:Lights out")]
+
+
+@pytest.mark.parametrize(
+    ("preview", "said"),
+    [
+        ({"video": "music:abcd1234"}, "not the sound the card named"),
+        ({"sound": "music:nope"}, "no artifact"),
+    ],
+)
+async def test_an_approved_clip_that_no_longer_reads_is_held(
+    no_db: None, clips: list[Any], preview: dict[str, Any], said: str
+) -> None:
+    casts = FakeCasts()
+    with pytest.raises(LeafRefused, match=said):
+        await _media_executor(casts)(OWNER_CTX, *_card(**preview))
+    assert casts.sent == []
+
+
+async def test_a_clip_the_tv_turned_down_is_held(no_db: None, clips: list[Any]) -> None:
+    with pytest.raises(LeafRefused, match="didn't take it"):
+        await _media_executor(FakeCasts("skipped", "Netflix open"))(OWNER_CTX, *_card(say="hi"))
+    with pytest.raises(LeafRefused, match="can't speak"):
+        await _media_executor(FakeCasts(), speak=None)(OWNER_CTX, *_card(say="hi"))

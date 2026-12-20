@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain.agent.casttools import cast_executor
+from jbrain.agent.casttools import cast_artifacts, cast_executor
 from jbrain.agent.connectortools import build_leaf_executor
 from jbrain.agent.jcontroltools import jcontrol_executor
 from jbrain.agent.proposals import ProposalRepo, enact_outcome_summary
@@ -187,11 +187,14 @@ def _cast_executor(request: Request) -> Any:
     casts = getattr(state, "cast_notices", None)
     if casts is None:
         return None
+    notices = getattr(state, "panel_notices", None)
     return cast_executor(
         casts,
         maker=state.session_maker,
         blobs=state.blob_store,
         images=state.agent_image_repo,
+        fetch=cast_artifacts(state),
+        speak=notices.voice_wav if notices is not None else None,
     )
 
 
