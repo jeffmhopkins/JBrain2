@@ -473,8 +473,8 @@ class ToolProgressEvent(BaseModel):
     reasoning: str | None = None
     # make_video's render: its frame rate, so the card can say where in the video the render
     # is, and a filmstrip of stills of the page (backend-authored JPEG data URIs, like
-    # `preview`). The strip is sent when it changes and now and then after; a tick without it
-    # keeps the last one.
+    # `preview`). The strip is sent only when it changes (a reconnect replays it from the turn's
+    # buffer); a tick without it keeps the last one.
     fps: int | None = None
     strip: list[StripStill] | None = None
 

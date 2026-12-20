@@ -237,7 +237,7 @@ export interface ToolProgressEvent {
   /** make_video's render: its frame rate, so the card can say where in the video it is. */
   fps?: number | null;
   /** make_video's filmstrip: stills of the page by time (backend-authored JPEG data URIs).
-   * Sent when it changes and now and then; a tick without it keeps the last one. */
+   * Sent only when it changes; a tick without it keeps the last one. */
   strip?: StripStill[] | null;
 }
 /** One still of a rendering video's filmstrip, `t` seconds into the video. */

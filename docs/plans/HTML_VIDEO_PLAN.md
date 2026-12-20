@@ -292,8 +292,8 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    the api takes beside the render once it starts, since HyperFrames pipes its frames
    straight into FFmpeg and none sits on disk to show; a deterministic page's still at a time
    is the frame the render makes there. They ride `tool_progress` as `strip` (with `fps`),
-   sent when they change and every 20 s after; a project over 256 MB, or a snapshot that
-   fails, renders with a plain bar.
+   sent only when they change; a project over 64 MB, or a snapshot that fails or finds no
+   spare check slot on the sidecar, renders with a plain bar.
 3. **`check_video`**: stores a free-form page as a draft and answers with its `draft_id`, the
    lint findings, and 3–8 snapshot stills at chosen times. The stills go to the model as
    pictures on a seeing model, or are described on a text-only one. An edit is

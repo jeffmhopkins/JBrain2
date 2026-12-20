@@ -1170,3 +1170,26 @@ async def test_a_malformed_snapshot_answer_only_leaves_the_card_bare(
     assert rig.service.strip(row.id) == render.RenderStrip(fps=30)
     await rig.service.cancel(row.id)
     await rig.service.close()
+
+
+async def test_shutdown_cancels_a_strip_still_being_taken(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(10, 900)])
+    asked = asyncio.Event()
+
+    async def slow(*_a: Any, **_k: Any) -> list[tuple[float, bytes]]:
+        asked.set()
+        await asyncio.sleep(60)
+        return []
+
+    monkeypatch.setattr(rig.service._client, "snapshots", slow)
+    row = await _start(rig)
+    await asyncio.wait_for(asked.wait(), 5)
+    task = rig.service._live[row.id].strip_task
+    assert task is not None
+    await rig.service.close()
+    with contextlib.suppress(asyncio.CancelledError):
+        await asyncio.wait_for(task, 1)
+    assert task.cancelled()

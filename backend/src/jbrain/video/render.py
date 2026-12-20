@@ -116,9 +116,10 @@ ALREADY = "a full-quality copy of this video is already rendering"
 STRIP_STILLS = MAX_SNAPSHOTS
 STRIP_WIDTH = 384
 STRIP_QUALITY = 70
-# The snapshot uploads the project a second time and unpacks a second copy on the sidecar's
-# scratch disk; past this a strip is not worth that, and the render goes on without one.
-STRIP_MAX_PROJECT_BYTES = 256 * 1024 * 1024
+# The snapshot call holds the packed project in the api until it answers (seconds, at most the
+# sidecar's 240 s) and unpacks a second copy on the sidecar's scratch disk; past this a strip
+# is not worth that, and the render goes on without one.
+STRIP_MAX_PROJECT_BYTES = 64 * 1024 * 1024
 
 _SCRIPTS = f'<script src="{AUDIO_DATA_PATH}"></script><script src="{JB_AUDIO_PATH}"></script>'
 
@@ -486,8 +487,9 @@ class _Live:
     queued: bool = True
     cancelled: bool = False
     strip: tuple[tuple[float, str], ...] = ()
-    # The snapshot call filling `strip`: it holds a copy of the project, so it is cancelled
-    # when the render ends rather than left to finish for a card no one is watching.
+    # The snapshot call filling `strip`: it holds the packed project, so it is cancelled when
+    # the render ends. That frees the api's copy; the sidecar's snapshot runs on to its own end
+    # in the spare slot it was given, so it never stands in check_video's way.
     strip_task: asyncio.Task[None] | None = field(default=None, repr=False)
 
 
@@ -871,6 +873,9 @@ class VideoRenderService:
                 live.job_id, live.queued = job.id, False
                 await self._drive(video_id, live, job, until=time.monotonic() + limit_s)
             finally:
+                # Also on shutdown, which cancels this task past `_ended`.
+                if live.strip_task is not None:
+                    live.strip_task.cancel()
                 self._lock.release()
         except Exception as exc:  # noqa: BLE001 - a render that dies must not read as running
             await self._failed(live, video_id, exc)
@@ -1130,7 +1135,14 @@ class VideoRenderService:
                             size_bytes=None,
                         )
             # The tool that asked is long gone, so a re-attached render notifies.
-            live = _Live(done=asyncio.Event(), ctx=ctx, notify=True, job_id=None, queued=False)
+            live = _Live(
+                done=asyncio.Event(),
+                ctx=ctx,
+                notify=True,
+                job_id=None,
+                queued=False,
+                fps=row.fps or 30,
+            )
             if job is None or job.state not in ("running", "done"):
                 live.notify = False
                 message = RESTARTED
