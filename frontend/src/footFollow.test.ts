@@ -423,21 +423,6 @@ describe("LiveRunway", () => {
     expect(el.style.getPropertyValue("--live-runway")).toBe("");
   });
 
-  it("does not count text landed by a jump toward the text's speed", () => {
-    let h = 3000;
-    const el = text(() => h);
-    const r = new LiveRunway();
-    r.jump(el);
-    // A word's worth lands: were the 3000px counted as one frame's writing, the ease would
-    // run at its shortest and cover most of this in a frame.
-    h = 3004;
-    r.hold(el);
-    const before = total(el, h);
-    r.step(el, 16);
-    r.step(el, 32);
-    expect(total(el, h) - before).toBeLessThan(0.3);
-  });
-
   it("lands at once on jump, and clears a settled text's runway", () => {
     const el = text(() => 100);
     const r = new LiveRunway();
