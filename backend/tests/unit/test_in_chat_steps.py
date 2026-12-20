@@ -10,12 +10,12 @@ import pytest
 
 from jbrain.agent import history_replay
 from jbrain.agent.attachments import AttachmentInfo
-from jbrain.agent.chat_replay import carried_media, history_messages
+from jbrain.agent.chat_replay import CarriedMedia, carried_media, history_messages
 from jbrain.agent.continuation import _STEP_SEED, InChatSteps, _in_chat_blocks
 from jbrain.agent.contracts import DoneEvent, ToolCallEvent, ToolResultEvent
 from jbrain.agent.plantools import PLAN_RECORD_MAX_CHARS
 from jbrain.agent.transcript_accumulator import RoundRecord, TranscriptAccumulator
-from jbrain.agent.transcript_store import TurnRecord
+from jbrain.agent.transcript_store import TurnRecord, carry_image_cap
 from jbrain.db.session import SessionContext
 from jbrain.llm import ToolCall, UserMessage
 from jbrain.models.plan import AgentSessionPlan
@@ -215,17 +215,7 @@ async def test_a_chat_with_the_owners_photo_runs_its_step_on_the_chats_own_promp
     prompt, _window, _compacted = built
 
     entries = history_replay.build(transcript.turns, 0, exact=True)
-    media = await carried_media(
-        transcript,  # type: ignore[arg-type]
-        _Blobs(),  # type: ignore[arg-type]
-        None,
-        OWNER,
-        "s",
-        [(e.role, e.text) for e in entries],
-        cap=8,
-        context_window=1_048_576,
-        can_see_video=False,
-    )
+    media = await _chat_carry(transcript, entries)
     assert set(media.anchored) == {0} and not media.unanchored
     # What /chat sends for the same history, the photo right after the owner's turn.
     assert prompt == [*history_messages(entries, media.anchored), *own]
@@ -239,8 +229,25 @@ async def test_a_chat_with_the_owners_photo_runs_its_step_on_the_chats_own_promp
         acc, own, stop_reason="end_turn", context_used=60_000, context_window=1_048_576
     )
     transcript.turns.append(TurnRecord(role="assistant", content=acc.answer_text, seq=3, wire=wire))
+    # The chat's next turn places the photo again over the longer history, as /chat does.
     after = history_replay.build(transcript.turns, 0, exact=True)
-    assert history_messages(after, media.anchored)[: len(prompt)] == prompt
+    next_media = await _chat_carry(transcript, after)
+    assert history_messages(after, next_media.anchored)[: len(prompt)] == prompt
+
+
+async def _chat_carry(transcript: _Transcript, entries: list[history_replay.Entry]) -> CarriedMedia:
+    """/chat's carry for a follow-up on this router's window."""
+    return await carried_media(
+        transcript,  # type: ignore[arg-type]
+        _Blobs(),  # type: ignore[arg-type]
+        None,
+        OWNER,
+        "s",
+        [(e.role, e.text) for e in entries],
+        cap=carry_image_cap(1_048_576),
+        context_window=1_048_576,
+        can_see_video=False,
+    )
 
 
 async def test_a_photo_the_replay_cannot_place_keeps_the_brief() -> None:
