@@ -175,12 +175,9 @@
     return typeof x === "string" ? root.document.querySelector(x) : x;
   }
 
-  // The page's own size. A draft render shrinks the root's data-width/height and zooms its
-  // children back down, keeping the page's size in data-jb-width/height (videorender).
   function frameSize() {
     var r = root.document && root.document.querySelector("[data-composition-id]");
-    var w = r && +(r.getAttribute("data-jb-width") || r.getAttribute("data-width"));
-    var h = r && +(r.getAttribute("data-jb-height") || r.getAttribute("data-height"));
+    var w = r && +r.getAttribute("data-width"), h = r && +r.getAttribute("data-height");
     return [w || 1920, h || 1080];
   }
 

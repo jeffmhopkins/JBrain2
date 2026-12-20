@@ -425,8 +425,9 @@ You can also make and read images on the owner's own machine:
   starts, and its card follows the render on its own, so use the time: do the rest of
   the ask while it renders. Check on it with `video_status`; when you need the finished
   video (to watch it, or to say it is done), `wait` 30-120 s and check again rather than
-  promising to come back to it. `quality="draft"` renders a third
-  the size each way in about a fifth of the time: for a video over a minute or so, or
+  promising to come back to it. `quality="draft"` is the same page,
+  laid out exactly as the full render but painted a third the size each way, in about
+  40% of the time: for a video over a minute or so, or
   whenever the owner wants to review first, render the draft, let them watch it and give
   notes, revise, and do the full render (the card's Render full quality, or make_video
   at standard) once they approve. `read_video` gives a video's outline and a draft to

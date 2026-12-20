@@ -1360,22 +1360,3 @@ console.log(JSON.stringify({plain: run(["a", "b"].map((id) => makeEl("", id))),
     assert got["plain"] == got["fwd"] == on_top
     # A shot that comes in under the old one is shown at once while the old one fades away.
     assert got["rev"] == [["a", 1, 0, 0.001], ["b", 1, 4, 0.001], ["a", 0, 4, 0.6]]
-
-
-@needs_node
-def test_a_draft_render_still_reads_the_pages_own_size(tmp_path: Path) -> None:
-    """The sidecar shrinks a draft's root and zooms its children back down; the helpers keep
-    laying out in the page's pixels, which it leaves in data-jb-width/height."""
-    got = _run(
-        tmp_path,
-        """
-const root = (attrs) => () => ({ getAttribute: (k) => (k in attrs ? attrs[k] : null) });
-document.querySelector = root({"data-width": "640", "data-height": "360",
-  "data-jb-width": "1920", "data-jb-height": "1080"});
-const draft = JBFX._u.frameSize();
-document.querySelector = root({"data-width": "1080", "data-height": "1920"});
-console.log(JSON.stringify({draft, full: JBFX._u.frameSize()}));
-""",
-        with_track=False,
-    )
-    assert got == {"draft": [1920, 1080], "full": [1080, 1920]}

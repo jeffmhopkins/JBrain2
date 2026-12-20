@@ -180,56 +180,56 @@ _SIZED = (
 )
 
 
-def test_a_draft_renders_a_third_of_the_page_size(client: TestClient, tmp_path: Path) -> None:
-    """The owner reviews a long video as a quick draft before its full render."""
-    project = _tar({"index.html": _SIZED.format(1920, 1080)})
-    job = _wait(client, client.post("/jobs?quality=draft", content=project).json()["id"])
-    assert job["state"] == "done"
-    page = (tmp_path / "page.html").read_text()
-    assert 'data-width="640" data-height="360"' in page
-    assert 'data-jb-width="1920" data-jb-height="1080"' in page
-    assert (
-        "[data-composition-id][data-jb-width]{width:640px!important;height:360px!important}" in page
+def test_a_draft_paints_the_untouched_page_at_a_third_the_scale(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """The owner reviews a long video as a quick draft before its full render, and the draft
+    must lay out exactly as the final: the page goes to the CLI as written, and only the
+    device scale the image's HyperFrames patch reads changes."""
+    page = _SIZED.format(1920, 1080)
+    job = _wait(
+        client, client.post("/jobs?quality=draft", content=_tar({"index.html": page})).json()["id"]
     )
-    assert "[data-composition-id][data-jb-width]>*{zoom:0.333333}" in page
+    assert job["state"] == "done"
+    assert (tmp_path / "page.html").read_text() == page
+    env = json.loads((tmp_path / "env.json").read_text())
+    assert float(env["JB_DRAFT_SCALE"]) * 1920 == pytest.approx(640)
 
 
-def test_a_standard_render_keeps_the_page_as_written(client: TestClient, tmp_path: Path) -> None:
+def test_a_standard_render_sets_no_draft_scale(client: TestClient, tmp_path: Path) -> None:
     project = _tar({"index.html": _SIZED.format(1920, 1080)})
     job = _wait(client, client.post("/jobs", content=project).json()["id"])
     assert job["state"] == "done"
-    assert (tmp_path / "page.html").read_text() == _SIZED.format(1920, 1080)
+    assert "JB_DRAFT_SCALE" not in json.loads((tmp_path / "env.json").read_text())
 
 
-def test_a_draft_page_keeps_its_layout_inside_the_smaller_frame(
-    server: types.ModuleType,
+@pytest.mark.parametrize(
+    ("size", "frame"),
+    [
+        ((1920, 1080), (640, 360)),
+        ((1080, 1920), (360, 640)),
+        ((1080, 1080), (360, 360)),
+        # x264 refuses an odd side; both sides land on the even ones the card shows.
+        ((1280, 720), (426, 240)),
+        ((640, 360), (214, 120)),
+        # 723 / 6 is 40.5: half up, as the PWA's Math.round, not Python's half-to-even.
+        ((723, 723), (242, 242)),
+    ],
+)
+def test_a_draft_frame_is_a_third_with_even_sides(
+    server: types.ModuleType, size: tuple[int, int], frame: tuple[int, int]
 ) -> None:
-    page = server.draft_page(
-        "<head></head><body><main data-height='1920' data-composition-id=\"p\""
-        " data-width=1080><p>x</p></main></body>"
-    )
-    assert page == (
-        "<head></head><body><style>[data-composition-id][data-jb-width]{width:360px!important;"
-        "height:640px!important}[data-composition-id][data-jb-width]>*{zoom:0.333333}"
-        '</style><main data-jb-width="1080" data-jb-height="1920" data-height=\'640\''
-        ' data-composition-id="p" data-width=360><p>x</p></main></body>'
-    )
-
-
-def test_a_draft_frame_has_even_sides_and_one_zoom(server: types.ModuleType) -> None:
-    """x264 refuses an odd side; one zoom for both axes keeps circles round."""
-    page = server.draft_page(_SIZED.format(1280, 720))
-    assert 'data-width="426" data-height="240"' in page
-    assert f"zoom:{426 / 1280:.6f}" in page
-
-
-def test_a_draft_side_rounds_half_up_like_the_card(server: types.ModuleType) -> None:
-    """723 / 6 is 40.5: Python's round would make 240 where the PWA's Math.round shows 242."""
     from jbrain.videorender import draft_size
 
-    page = server.draft_page(_SIZED.format(723, 723))
-    assert 'data-width="242" data-height="242"' in page
-    assert draft_size(723, 723) == (242, 242)
+    scale = server.draft_scale(_SIZED.format(*size))
+    # HyperFrames' own arithmetic: each side times the one scale, rounded.
+    assert (round(size[0] * scale), round(size[1] * scale)) == frame
+    assert draft_size(*size) == frame
+
+
+def test_the_root_size_is_read_whatever_its_quoting(server: types.ModuleType) -> None:
+    page = "<main data-height='1920' data-composition-id=\"p\" data-width=1080></main>"
+    assert server.draft_scale(page) == pytest.approx(1 / 3)
 
 
 @pytest.mark.parametrize(
@@ -240,10 +240,10 @@ def test_a_draft_side_rounds_half_up_like_the_card(server: types.ModuleType) -> 
         _SIZED.format(4, 4),
     ],
 )
-def test_a_page_without_a_usable_size_renders_as_written(
+def test_a_page_without_a_usable_size_renders_full_size(
     server: types.ModuleType, html: str
 ) -> None:
-    assert server.draft_page(html) == html
+    assert server.draft_scale(html) is None
 
 
 def test_only_one_render_runs_at_a_time(client: TestClient) -> None:

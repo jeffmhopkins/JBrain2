@@ -1662,7 +1662,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "make_video.tool": (
             "make_video",
             6,
-            "f2dc9083f5d0f2d9c1548cd6df106364bf7012e5be1a604a546cd4639d55f1b0",
+            "e73d8e0b6fd9ba2ca73284604ee9b54300f787c637f851d07dce2db152dd878a",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         "video_status.tool": (

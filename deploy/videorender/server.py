@@ -71,11 +71,12 @@ MIN_FREE_BYTES = int(os.environ.get("VIDEORENDER_MIN_FREE_GB", "8")) * 1024**3
 MAX_ONE_SHOTS = 2
 DISK_CHECK_SECONDS = 2.0
 QUALITIES = {"draft": "draft", "standard": "looks"}
-# A draft renders a third of the page's size each way (640x360 for 1080p), for the owner to
-# review a long video before its full render. Frame capture, not the encode, is most of a
-# render's time and scales with pixels: a 20 s 1080p test page took 36 s at standard, 24 s
-# at the same size with the draft preset, and 7 s at a third the size.
+# A draft paints the page at a third of its size each way (640x360 for 1080p), for the owner
+# to review a long video before its full render. Measured on a 60 s 1080p lyrics page: 76 s
+# at standard, 29 s as a draft. The layout is the full render's exactly (`draft_scale`).
 DRAFT_DIVISOR = 3
+# Read by the image's patch of HyperFrames' device-scale resolver (Dockerfile.videorender).
+DRAFT_SCALE_ENV = "JB_DRAFT_SCALE"
 # Libraries every project gets at fixed paths, so a page loads `vendor/gsap.min.js` (and
 # whichever plugins it wants) and the api never ships a copy. GSAP and d3 are pinned in our
 # own package.json so core and plugins are always one version; GSAP is the release
@@ -253,12 +254,14 @@ def _child_env(work: Path) -> dict[str, str]:
     return env
 
 
-async def _spawn(cmd: list[str], work: Path, **kwargs: object) -> asyncio.subprocess.Process:
+async def _spawn(
+    cmd: list[str], work: Path, *, extra_env: dict[str, str] | None = None, **kwargs: object
+) -> asyncio.subprocess.Process:
     """The CLI in its own process group: node starts Chrome workers and ffmpeg, and a kill
     has to reach all of them, not leave them rendering into a deleted directory."""
     return await asyncio.create_subprocess_exec(
         *cmd,
-        env=_child_env(work),
+        env={**_child_env(work), **(extra_env or {})},
         cwd=str(work),
         start_new_session=True,
         **kwargs,  # type: ignore[arg-type]
@@ -403,57 +406,41 @@ def video_seconds(index_html: str) -> float:
 _ROOT_TAG = re.compile(r"<[A-Za-z][\w-]*\b[^>]*\bdata-composition-id=[^>]*>")
 
 
-def _dimension(tag: str, name: str) -> re.Match[str] | None:
-    return re.search(rf"""\s{name}\s*=\s*(["']?)(\d+)\1""", tag)
+def _dimension(tag: str, name: str) -> int | None:
+    found = re.search(rf"""\s{name}\s*=\s*(["']?)(\d+)\1""", tag)
+    return int(found.group(2)) if found else None
 
 
-def draft_page(html: str) -> str:
-    """The page shrunk to a draft's size, or as it is when its root declares no size.
+def draft_scale(html: str) -> float | None:
+    """The device scale a draft renders at, or None for a page whose root declares no size.
 
-    HyperFrames sizes the capture frame from the root's `data-width`/`data-height` and has no
-    flag to shrink it, and `zoom` on the root (or html/body) rescales the paint but not the
-    frame, so lint refuses it. So the root declares the small size and every child of the
-    root is zoomed down: the page keeps laying out in its own pixels inside them, and a
-    script reading the size finds the page's own in `data-jb-width`/`data-jb-height`
-    (JBFX's frameSize does). `vw`/`vh` units see the small viewport and come out a third
-    too small: a draft-only flaw the full render does not have."""
+    The page itself is not touched: Chrome lays it out at its own size, so `vw`, `vh`,
+    `innerWidth` and every pixel come out exactly as in the full render, and only paints it
+    at this scale. HyperFrames has no flag for a scale under 1 (its `--resolution` presets
+    only supersample up), so the image patches its resolver to read `JB_DRAFT_SCALE`."""
     match = _ROOT_TAG.search(html)
     if match is None:
-        return html
-    tag = match.group(0)
-    width, height = _dimension(tag, "data-width"), _dimension(tag, "data-height")
-    if width is None or height is None:
-        return html
-    full = int(width.group(2)), int(height.group(2))
-    if min(full) < DRAFT_DIVISOR * 2:
-        return html
-    # Even sides: x264's 4:2:0 refuses an odd one.
-    # Half up, as the PWA's Math.round does, so the card shows this very size.
-    small = tuple(max(2, math.floor(side / DRAFT_DIVISOR / 2 + 0.5) * 2) for side in full)
-    zoom = min(small[0] / full[0], small[1] / full[1])
-    for found, value in sorted(
-        ((width, small[0]), (height, small[1])), key=lambda pair: pair[0].start(), reverse=True
-    ):
-        tag = tag[: found.start(2)] + str(value) + tag[found.end(2) :]
-    name_end = re.match(r"<[A-Za-z][\w-]*", tag)
-    assert name_end is not None
-    at = name_end.end()
-    tag = f'{tag[:at]} data-jb-width="{full[0]}" data-jb-height="{full[1]}"{tag[at:]}'
-    # HyperFrames sizes the root inline from data-width; pinning it too keeps a page's own
-    # `#root{width:1920px}` from holding it at full size wherever that runtime does not.
-    root = "[data-composition-id][data-jb-width]"
-    style = (
-        f"<style>{root}{{width:{small[0]}px!important;height:{small[1]}px!important}}"
-        f"{root}>*{{zoom:{zoom:.6f}}}</style>"
+        return None
+    width, height = (
+        _dimension(match.group(0), "data-width"),
+        _dimension(match.group(0), "data-height"),
     )
-    return html[: match.start()] + style + tag + html[match.end() :]
+    if width is None or height is None or min(width, height) < DRAFT_DIVISOR * 2:
+        return None
+    # Even sides, as x264's 4:2:0 needs; half up, as the PWA's Math.round does, so the card
+    # shows this very size. HyperFrames multiplies both sides by one scale and rounds, so the
+    # scale is the middle of the range that rounds each side onto its own; a page shaped so
+    # that no one scale lands both renders its draft full size.
+    small = [max(2, math.floor(side / DRAFT_DIVISOR / 2 + 0.5) * 2) for side in (width, height)]
+    low = max((small[0] - 0.5) / width, (small[1] - 0.5) / height)
+    high = min((small[0] + 0.5) / width, (small[1] + 0.5) / height)
+    return (low + high) / 2 if low < high else None
 
 
 async def _run_job(job: Job) -> None:
     project = job.dir / "project"
     html = (project / "index.html").read_text(errors="replace")
-    if job.quality == "draft":
-        (project / "index.html").write_text(draft_page(html))
+    scale = draft_scale(html) if job.quality == "draft" else None
     seconds = min(video_seconds(html), MAX_VIDEO_SECONDS)
     timeout = BASE_TIMEOUT_S + SECONDS_PER_VIDEO_SECOND * seconds
     cmd = [
@@ -469,7 +456,11 @@ async def _run_job(job: Job) -> None:
     watchdog: asyncio.Task[None] | None = None
     try:
         job.proc = await _spawn(
-            cmd, job.dir, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
+            cmd,
+            job.dir,
+            extra_env={DRAFT_SCALE_ENV: f"{scale:.9f}"} if scale else None,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
         )
         if job.state == "cancelled":  # deleted while it was starting: _kill had no process
             await _kill(job)
