@@ -108,12 +108,14 @@ function toolStatus(name: string): AgentStatus {
   return { kind: "tool", label: "Using", emphasis: name };
 }
 
-/** The status of a tool call the model is still writing: "Writing canvas · 12.3k chars". */
+/** The status of a tool call the model is still writing: "Writing canvas · 12.3k chars", with
+ * "· call 3" once calls before it in the round are whole. */
 export function draftStatus(draft: DraftCall): AgentStatus {
+  const before = draft.written?.length ?? 0;
   return {
     kind: "tool",
     label: "Writing",
-    emphasis: `${draft.name || "a tool call"} · ${charCount(draft.chars)}`,
+    emphasis: `${draft.name || "a tool call"} · ${charCount(draft.chars)}${before > 0 ? ` · call ${before + 1}` : ""}`,
   };
 }
 

@@ -135,6 +135,26 @@ describe("agentStatus", () => {
     });
   });
 
+  it("says which call of the round is being written once others are whole", () => {
+    const s = agentStatus([
+      USER,
+      asst({
+        draftCall: {
+          index: 2,
+          name: "canvas",
+          chars: 840,
+          tail: "<div>",
+          typed: 5,
+          written: [
+            { name: "canvas", chars: 9000 },
+            { name: "canvas", chars: 7000 },
+          ],
+        },
+      }),
+    ]);
+    expect(s).toMatchObject({ label: "Writing", emphasis: "canvas · 840 chars · call 3" });
+  });
+
   it("names the in-flight tool with a friendly verb + object", () => {
     const s = agentStatus([USER, asst({ tools: [{ id: "c1", name: "search" }] })]);
     expect(s).toEqual({ kind: "tool", label: "Searching", emphasis: "your notes", turnKey: "#1" });

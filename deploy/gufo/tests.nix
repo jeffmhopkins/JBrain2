@@ -21,6 +21,9 @@ let
     "text_model_runner_test"
     # The chat parser's own test, which patch 0008 extends for `input_video` parts.
     "chat_request_test"
+    # The generation parser over its corpus, with the real Qwen scanner and tool grammar,
+    # whose expected stream patch 0009 changes.
+    "generation_parse_test"
   ];
 in
 checked.overrideAttrs (old: {
@@ -42,7 +45,8 @@ checked.overrideAttrs (old: {
     ctest --output-on-failure -j"$NIX_BUILD_CORES" \
       -L '^(mem|qwen4exp)$' 2>&1 | tee $out/ctest-mem-qwen4exp.log
     test "''${PIPESTATUS[0]}" -eq 0
-    ctest --output-on-failure -R '^(text_model_runner_test|chat_request_test)$' 2>&1 \
+    ctest --output-on-failure \
+      -R '^(text_model_runner_test|chat_request_test|generation_parse_.*_test)$' 2>&1 \
       | tee $out/ctest-text-model-runner.log
     test "''${PIPESTATUS[0]}" -eq 0
     runHook postInstall

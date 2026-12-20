@@ -1817,7 +1817,8 @@ function unescapeJsonText(raw: string): string {
 }
 
 // The tool call the model is writing, live, at the end of the thinking trace: which tool, how
-// long its arguments have grown, and their last few lines. Gone once the call is whole (its
+// long its arguments have grown, and their last few lines, under a line for each call of the
+// round already written. Gone once the call is whole (its
 // step joins the trace where it was called) or the turn settles.
 function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
   // The server sends the argument in quarter-second slices, which landed as four jumps a
@@ -1843,6 +1844,16 @@ function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
   useFootFollow(tail, noText, true, preview);
   return (
     <>
+      {draft.written?.map((call, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a round's calls append in order
+        <span className="fb-think-tool" key={i}>
+          <span className="fb-think-mark" aria-hidden="true">
+            ·
+          </span>
+          <span className="fb-think-name">Wrote {call.name || "a tool call"}</span>
+          <span className="fb-think-arg">{charCount(call.chars)}</span>
+        </span>
+      ))}
       <span className="fb-think-tool live">
         <span className="fb-think-mark" aria-hidden="true">
           ·

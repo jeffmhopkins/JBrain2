@@ -37,7 +37,7 @@ def test_the_patches_name_a_full_commit() -> None:
 
 def test_patches_are_numbered_and_carry_their_plan_names() -> None:
     names = sorted(p.name for p in _PATCHES.glob("*.patch"))
-    assert names[:8] == [
+    assert names[:9] == [
         "0001-shared-state-cap.patch",
         "0002-pooled-keys-and-vision-reservation.patch",
         "0003-ngram-table.patch",
@@ -46,6 +46,7 @@ def test_patches_are_numbered_and_carry_their_plan_names() -> None:
         "0006-flash-next-options.patch",
         "0007-mtp-tuning.patch",
         "0008-video-frames.patch",
+        "0009-stream-list-arguments.patch",
     ]
     assert all(re.fullmatch(r"\d{4}-[a-z0-9-]+\.patch", n) for n in names), names
 
@@ -95,7 +96,18 @@ def test_video_frames_reach_the_vision_tower_and_the_image_tests_the_parser() ->
     added = [line for line in text.splitlines() if line.startswith("+")]
     assert not any(f'"{retry._GUFO_NO_VIDEO}"' in line for line in added)
     tests = (_DEPLOY / "gufo" / "tests.nix").read_text()
-    assert '"chat_request_test"' in tests and "|chat_request_test)$" in tests
+    assert '"chat_request_test"' in tests and "|chat_request_test|" in tests
+
+
+def test_list_arguments_stream_and_the_image_tests_the_parser_corpus() -> None:
+    """Patch 0009 is why a `canvas` call's page shows as it is written on Gufo: an `ops` list
+    had streamed "{" and then nothing until the whole list closed. Its expected stream lives
+    in the generation parser's corpus, which the image's test step must run."""
+    text = (_PATCHES / "0009-stream-list-arguments.patch").read_text()
+    assert "+pub fn partial_json(" in text
+    assert "if container_only(root, property)? =>" in text
+    tests = (_DEPLOY / "gufo" / "tests.nix").read_text()
+    assert '"generation_parse_test"' in tests and "|generation_parse_.*_test)$" in tests
 
 
 def test_base_images_are_pinned_by_digest() -> None:

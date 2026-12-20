@@ -174,6 +174,16 @@ export interface DraftCall {
   /** Characters appended to `tail` over the draft's life, trimmed front included: the PWA
    * paces its reveal on this count, since the trimmed tail's front is not stable. */
   typed: number;
+  /** The round's calls written before this one, which wait to run until the round ends: each
+   * keeps its own line above the live one, since a header that only named the newest call
+   * read as each call wiping the last (owner, 2026-12-20). Omitted for the round's first. */
+  written?: readonly WrittenCall[];
+}
+
+/** A call of the round whose arguments are whole, waiting with the others to run. */
+export interface WrittenCall {
+  name: string;
+  chars: number;
 }
 
 /** How much of a draft call's arguments the transcript keeps for its live preview. Past it,
@@ -368,12 +378,17 @@ export function applyEvent(
           ? prev.tail
           : `${prev.tail}\n\n· ${event.name || "next call"}\n`;
       const tail = lead + event.text;
+      const written =
+        prev && !same
+          ? [...(prev.written ?? []), { name: prev.name, chars: prev.chars }]
+          : prev?.written;
       next.draftCall = {
         index: event.index,
         name: event.name || (same ? (next.draftCall?.name ?? "") : ""),
         chars: event.chars,
         tail: trimDraft(tail),
         typed: (prev?.typed ?? 0) + tail.length - (prev?.tail.length ?? 0),
+        ...(written ? { written } : {}),
       };
       // `thinking` is left as it is: the trace shows the draft and opens for it on its own
       // (ActivityLine), so a call landing after answer text still opens Worked.

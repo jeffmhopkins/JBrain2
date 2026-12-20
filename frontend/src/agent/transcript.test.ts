@@ -145,6 +145,7 @@ describe("applyEvent reducer", () => {
       chars: 1,
       tail: '{"html": "<h1>Hi\n\n· show\n{',
       typed: 26,
+      written: [{ name: "canvas", chars: 16 }],
     });
     ms = applyEvent(ms, { type: "tool_call", id: "c1", name: "canvas", arguments: {} });
     expect(ms[0]?.draftCall).toBeUndefined();
@@ -222,6 +223,22 @@ describe("applyEvent reducer", () => {
     });
     expect(ms[0]?.draftCall).toMatchObject({ index: 1, name: "generate_music", chars: 13 });
     expect(ms[0]?.draftCall?.tail).toBe('{"prompt":"a dragon"}\n\n· generate_music\n{"lyrics":"la');
+  });
+
+  it("keeps a line for every call of the round already written", () => {
+    // Four calls written back to back: the header named only the newest, so each looked like
+    // it wiped the one before (owner, 2026-12-20).
+    let ms: TranscriptMessage[] = [streaming()];
+    for (const [index, name] of ["canvas", "canvas", "web_search", "canvas"].entries()) {
+      ms = applyEvent(ms, { type: "tool_call_delta", index, name, text: "{", chars: 1 });
+      ms = applyEvent(ms, { type: "tool_call_delta", index, name: "", text: "ab", chars: 3 });
+    }
+    expect(ms[0]?.draftCall).toMatchObject({ index: 3, name: "canvas", chars: 3 });
+    expect(ms[0]?.draftCall?.written).toEqual([
+      { name: "canvas", chars: 3 },
+      { name: "canvas", chars: 3 },
+      { name: "web_search", chars: 3 },
+    ]);
   });
 
   it("starts a trimmed draft on a line the argument began", () => {

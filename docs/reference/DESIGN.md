@@ -2796,11 +2796,15 @@ the step that made it. Not a surface of its own and not a note-screen change: th
   at once so the text in view scrolls instead of rewrapping) with JSON escapes undone, each
   slice's words fading in ("Streaming text fades in"; owner 2026-12-18: the server's
   quarter-second slices had read as jumps beside the reasoning's token-by-token flow), a
-  round's next call going on in the same window under a "· name" line, in
+  round's next call going on in the same window under a "· name" line, and each call of the
+  round already written keeping its own row above the live one ("Wrote canvas · 9.0k chars",
+  no live mark) until the round's calls land (owner 2026-12-20: *"it erases that previous tool
+  call and replaces it with the one being written"*), in
   `--text-3` (`.fb-draft-tail`) in its own window of four lines that scrolls inside the
   trace and stays on its newest line (owner 2026-12-15: *"limit it to like four lines before
   it scrolls"*), the trace following the newest line. The status line reads
-  "Writing · canvas · 12.3k chars". It goes when the call lands (its step joins the trace at
+  "Writing · canvas · 12.3k chars", ending "· call 3" when two calls of the round are already
+  written. It goes when the call lands (its step joins the trace at
   that point) or when answer text arrives or the turn settles. A long argument was minutes of
   decoding that showed as nothing at all.
 - **A loop the app stopped is told on the turn** (`LoopNote`, owner 2026-12-15: *"anytime we
