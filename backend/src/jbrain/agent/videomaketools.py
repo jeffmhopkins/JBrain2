@@ -27,6 +27,7 @@ import uuid
 from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Any
 
 import structlog
@@ -321,6 +322,83 @@ def gl_cut_hint(page: str) -> str | None:
         f"Hint (not an error): no shader cut is called {', '.join(unknown)}, so"
         f" {'it crossfades' if len(unknown) == 1 else 'they crossfade'}. The gl: cuts are"
         f" {', '.join(sorted(known.values()))}."
+    )
+
+
+_VOID = frozenset(
+    [
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "source",
+        "track",
+        "wbr",
+    ]
+)
+_PICTURE = frozenset(("img", "video", "canvas"))
+
+
+class _PictureClips(HTMLParser):
+    """The page's timed `class="clip"` elements that hold a picture: (id, start, end)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.clips: list[tuple[str, float, float]] = []
+        self._open: list[tuple[str, tuple[str, float, float] | None, list[bool]]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = {k: v or "" for k, v in attrs}
+        if tag in _PICTURE or a.get("data-asset"):
+            for _, clip, seen in self._open:
+                if clip:
+                    seen[0] = True
+        if tag in _VOID:
+            return
+        clip = None
+        if "clip" in a.get("class", "").split() and "data-composition-id" not in a:
+            try:
+                start, dur = float(a["data-start"]), float(a["data-duration"])
+                clip = (a.get("id") or tag, start, start + dur)
+            except (KeyError, ValueError):
+                pass
+        self._open.append((tag, clip, [False]))
+
+    def handle_endtag(self, tag: str) -> None:
+        while self._open:
+            open_tag, clip, seen = self._open.pop()
+            if clip and seen[0]:
+                self.clips.append(clip)
+            if open_tag == tag:
+                return
+
+
+def crossfade_gap_hint(page: str) -> str | None:
+    """A line for a page whose picture clips meet end to end: a clip hides at the end of its
+    window, so a next picture fading in from 0 there shows the backdrop, a dip to black."""
+    if not re.search(r"(?:opacity|autoAlpha)\s*:\s*0(?![.\d])", page):
+        return None
+    parser = _PictureClips()
+    parser.feed(page)
+    parser.close()
+    clips = sorted(parser.clips, key=lambda c: c[1])
+    meets = [
+        b[0] for a, b in zip(clips, clips[1:], strict=False) if a[2] - 0.02 <= b[1] < a[2] + 0.5
+    ]
+    if not meets:
+        return None
+    shown = ", ".join(f"#{n}" for n in meets[:3]) + (" and more" if len(meets) > 3 else "")
+    return (
+        f"Hint (not an error): picture clips meet end to end ({shown} starts as the one before"
+        " it ends). A clip disappears at the end of its window, so if the next picture fades"
+        " in there the cut dips to the backdrop. For a crossfade, run each clip's window on"
+        " to the next one's start + fade, or let JBFX.slides time the shots."
     )
 
 
@@ -703,7 +781,7 @@ def build_video_make_handlers(
             parts.append(f"Lint: {errors} error(s), {warnings} warning(s):\n" + "\n".join(lines))
         else:
             parts.append("Lint is clean.")
-        for hint in (jbfx_hint(page), gl_cut_hint(page)):
+        for hint in (jbfx_hint(page), gl_cut_hint(page), crossfade_gap_hint(page)):
             if hint:
                 parts.append(hint)
         images: list = []

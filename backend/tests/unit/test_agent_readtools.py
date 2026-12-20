@@ -1662,10 +1662,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v17: pages are written in the pad and passed as html="pad:<name>"; draft_id with
         # html replaces a draft's page as a revision.
         # v18: trimmed (tool catalog T1); every JBFX helper kept, said tersely.
+        # v19: hand-timed clips must overlap by the fade, or a crossfade dips to black.
         "check_video.tool": (
             "check_video",
-            18,
-            "ca206793d13b502c47f5903443115465f26756a6cccc595bf4f0bdfcb4571caa",
+            19,
+            "46da9930e4e98b88c858c1966fb21fc611048ef344266a4853763b318323d9da",
         ),
         "read_video.tool": (
             "read_video",

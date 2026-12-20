@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 18
+version: 19
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -55,8 +55,10 @@ parts from `run_python` with `pad: true`), then `check_video html="pad:video.htm
 
 Page rules: root `<div id="root" data-composition-id="main" data-start="0" data-duration="S"
 data-width="W" data-height="H">`; timed elements `class="clip"` with data-start and
-data-duration; `vendor/gsap.min.js` in the head and one paused timeline as
-`window.__timelines.main` (or CSS animations). No timers, Math.random, network or http links.
+data-duration, shown only inside that window: a crossfade between hand-timed clips needs
+them to overlap by the fade, the outgoing one held under the incoming one until it is
+opaque, or the cut dips to black. `vendor/gsap.min.js` in the head and one paused timeline
+as `window.__timelines.main` (or CSS animations). No timers, Math.random, network or http links.
 Fonts "Noto Sans", "DejaVu Sans", "DejaVu Serif" ("Noto Serif" fails). Assets only as
 `assets/<name>` from video_assets. Audio plays only from an `<audio>` inside the root:
 `<audio id="track" src="assets/<track>" data-start="0" data-duration="S" data-volume="0.9">`.

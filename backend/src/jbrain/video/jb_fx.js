@@ -1167,6 +1167,18 @@
 
   var FROM0 = { autoAlpha: 0 }, TO1 = { autoAlpha: 1 };
 
+  // Whether shot e paints over shot b: the higher z-index, else the later in the document.
+  // Without a real DOM (or for siblings stacked alike) the later shot is taken to be on top.
+  function onTop(e, b) {
+    var gs = root.getComputedStyle, z = function (x) {
+      var v = gs ? parseInt(gs(x).zIndex, 10) : NaN;
+      return isNaN(v) ? 0 : v;
+    };
+    if (gs && e.parentNode && e.parentNode === b.parentNode && z(e) !== z(b)) return z(e) > z(b);
+    if (e.compareDocumentPosition) return !(e.compareDocumentPosition(b) & 4);
+    return true;
+  }
+
   function tw(tl, e, a, b, dur, at, ez, ir) {
     var to = {};
     for (var k in b) to[k] = b[k];
@@ -1231,8 +1243,15 @@
         prev.fx[kind] = prev.fx[kind] || CUTFX[kind]();
       }
       if (kind === "crossfade" || kind === "morph") {
-        tw(tl, e, FROM0, TO1, d, c, "power1.out");
-        tw(tl, a, TO1, FROM0, d, c, "power2.in", false);
+        // Only the shot on top fades; the one under it stays opaque until the blend ends.
+        // Fading both at once let the backdrop through mid-cut, a dip toward black (2026-12-19).
+        if (onTop(e, a)) {
+          tw(tl, e, FROM0, TO1, d, c, "power1.inOut");
+          tw(tl, a, TO1, FROM0, quick, c + d - quick, "none", false);
+        } else {
+          tw(tl, e, FROM0, TO1, quick, c);
+          tw(tl, a, TO1, FROM0, d, c, "power1.inOut", false);
+        }
         continue;
       }
       tw(tl, e, FROM0, TO1, quick, c);
