@@ -103,6 +103,15 @@
     "source": "prefill probe 2026-08-17"
   },
   {
+    "name": "real_photo",
+    "probe": "find me a real photo of a sheepshead fish",
+    "expect": [
+      "image_search"
+    ],
+    "tests": "a real picture picks image_search over web_search, which finds pages, not images",
+    "source": "owner, 2026-12-19: the photo hunt that only tried Wikimedia"
+  },
+  {
     "name": "court_records",
     "probe": "has anyone ever sued Acme Holdings LLC?",
     "expect": [

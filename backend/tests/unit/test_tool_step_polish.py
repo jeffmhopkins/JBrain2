@@ -362,6 +362,7 @@ _STRUCTURAL_RESULT = {
     "relate",
     "resolve_entity",
     "science_search",
+    "image_search",
     "search",
     "web_search",
 }

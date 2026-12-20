@@ -128,6 +128,10 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # A scholarly search over SearXNG's science category (arXiv/PubMed/Scholar/Crossref) —
         # the primary-literature twin of web_search, returning paper leads with authors + dates.
         "science_search",
+        # Real photos over SearXNG's images category (Google/Brave/Qwant images, Openverse,
+        # Flickr, Unsplash, Commons): direct image addresses from many sites, so fetch_image and
+        # save_file are no longer limited to pages that name their own files (owner, 2026-12-19).
+        "image_search",
         "current_time",
         # A bounded pause (agent/clock.py), so backing off a 429 is a visible step rather
         # than a 40-second sleep buried in run_python (owner, 2026-12-19).

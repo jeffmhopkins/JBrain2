@@ -1,6 +1,6 @@
 ---
 name: save_file
-version: 1
+version: 2
 permission: web
 cost_class: standard
 # It posts a card and keeps a file in the chat, so it counts as mutating, as write_document does.
@@ -29,8 +29,9 @@ returns an id the other tools take: a picture's image_id goes to video_assets `p
 canvas, edit_image and view_images; an audio file's attachment_id to video_assets `audio` or
 transcribe; a video's to video_assets `clips`, watch_video or grab_frame.
 
-Give it a page's URL (an article, a Wikimedia Commons file page) when you don't have the
-file's own address: it lists the pictures and media files the page shows or links, with
+To find a real photo, image_search first: its `image:` addresses go straight here, from
+many sites. Give it a page's URL (an article, a Wikimedia Commons file page) when you don't
+have the file's own address: it lists the pictures and media files the page shows or links, with
 their captions, and you call it again with the one you want. web_fetch can't do this, since
 it strips a page's images.
 

@@ -1,6 +1,6 @@
 ---
 name: reminder
-version: 1
+version: 2
 permission: web
 side_effecting: true
 params:
@@ -21,8 +21,8 @@ params:
       type: string
       description: >-
         For set: what YOU should do when it goes off, written for yourself with the ids and
-        details you will need, e.g. "Retry fetch_image on the 3 Wikimedia images still
-        missing (urls ...), then add them to the cheetah video". Leave it out for a plain
+        details you will need, e.g. "web_search the Starship launch window again and tell
+        the owner if it moved from 9:40 am". Leave it out for a plain
         timer and you will just tell the owner it went off.
     in_minutes:
       type: number
@@ -41,7 +41,7 @@ params:
   required: []
 examples:
   - {message: "Take the pizza out", in_minutes: 12}
-  - {message: "Retrying the cheetah images", in_minutes: 10, prompt: "Retry fetch_image on the 3 images that got 429s: <urls>. Then carry on with the video."}
+  - {message: "Checking the launch time", in_minutes: 60, prompt: "web_search the Starship launch window again and tell the owner if it moved from 9:40 am."}
   - {message: "Call the vet about Boss", at: "9:00am"}
   - {action: list}
   - {action: cancel, id: "3f2a9c1e"}

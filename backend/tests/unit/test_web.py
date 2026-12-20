@@ -4488,3 +4488,192 @@ async def test_web_search_stays_quiet_when_a_new_search_reaches_new_pages() -> N
     ctx = _turn_ctx()
     await search({"query": "first"}, ctx)
     assert "Same pages again" not in str(await search({"query": "second"}, ctx))
+
+
+# --- image_search ------------------------------------------------------------
+
+
+def _img(page: str, src: str, title: str = "a sheepshead", **kw: str) -> dict[str, str]:
+    return {"url": page, "img_src": src, "title": title, **kw}
+
+
+_SEARX_IMAGES = {
+    "results": [
+        _img(
+            "https://commons.wikimedia.org/wiki/File:A.jpg",
+            "https://upload.wikimedia.org/a.jpg",
+            source="Wikimedia Commons",
+            resolution="2048 x 1365",
+            engine="wikicommons.images",
+            filesize="1.2 MB",
+        ),
+        _img("https://commons.wikimedia.org/wiki/File:B.jpg", "https://upload.wikimedia.org/b.jpg"),
+        _img("https://commons.wikimedia.org/wiki/File:C.jpg", "https://upload.wikimedia.org/c.jpg"),
+        _img(
+            "https://www.flickr.com/photos/x/1",
+            "//live.staticflickr.com/1.jpg",
+            thumbnail_src="https://live.staticflickr.com/1_t.jpg",
+        ),
+        # The same picture from a second engine is folded into the first.
+        _img("https://www.flickr.com/photos/x/1", "https://live.staticflickr.com/1.jpg"),
+        _img("https://myfwc.com/fish/sheepshead", "https://myfwc.com/img/sheepshead.png"),
+        # No direct image address: nothing to fetch, so it is dropped.
+        {"url": "https://example.com/page", "title": "no image"},
+        _img("https://example.com/p", "data:image/png;base64,AAAA"),
+    ]
+}
+
+
+async def test_search_images_asks_the_images_category_and_spreads_the_sites() -> None:
+    calls: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, json=_SEARX_IMAGES)
+
+    hits = await _searx(handle).search_images("sheepshead fish", limit=4)
+    assert calls[0].url.params["categories"] == "images"
+    # One per site first, then the second round: Commons' three rows no longer fill the list.
+    assert [h.image_url for h in hits] == [
+        "https://upload.wikimedia.org/a.jpg",
+        "https://live.staticflickr.com/1.jpg",
+        "https://myfwc.com/img/sheepshead.png",
+        "https://upload.wikimedia.org/b.jpg",
+    ]
+    first = hits[0]
+    assert first.page_url == "https://commons.wikimedia.org/wiki/File:A.jpg"
+    assert (first.source, first.resolution, first.engine) == (
+        "Wikimedia Commons",
+        "2048 x 1365",
+        "wikicommons.images",
+    )
+    assert hits[1].thumbnail_url == "https://live.staticflickr.com/1_t.jpg"
+
+
+async def test_search_images_drops_an_excluded_site_by_page_or_image_host() -> None:
+    body = {
+        "results": [
+            _img(
+                "https://commons.wikimedia.org/wiki/File:A.jpg",
+                "https://upload.wikimedia.org/a.jpg",
+            ),
+            # Shown on a blog, but the file itself is on the excluded host.
+            _img("https://blog.example/fish", "https://upload.wikimedia.org/b.jpg"),
+            _img("https://myfwc.com/fish", "https://myfwc.com/s.png"),
+        ]
+    }
+    client = _searx(lambda r: httpx.Response(200, json=body))
+    hits = await client.search_images("q", exclude_domains=("wikimedia.org",))
+    assert [h.image_url for h in hits] == ["https://myfwc.com/s.png"]
+
+
+async def test_search_images_caches_a_hit_but_not_nothing() -> None:
+    calls: list[httpx.Request] = []
+    bodies = [{"results": []}, _SEARX_IMAGES]
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, json=bodies[min(len(calls) - 1, 1)])
+
+    client = _searx(handle)
+    assert await client.search_images("q") == []
+    assert await client.search_images("q")
+    assert await client.search_images("q")
+    assert len(calls) == 2
+
+
+async def test_search_images_tolerates_a_junk_body() -> None:
+    client = _searx(lambda r: httpx.Response(200, json={"results": ["x", None, {"img_src": 3}]}))
+    assert await client.search_images("q") == []
+
+
+async def test_image_search_tool_lists_addresses_to_fetch_and_cites_the_pages() -> None:
+    handlers = build_web_handlers(
+        _searx(lambda r: httpx.Response(200, json=_SEARX_IMAGES)), WebFetcher()
+    )
+    out = await handlers["image_search"]({"query": "sheepshead", "limit": 3}, CTX)
+    assert isinstance(out, ToolOutput)
+    text = str(out)
+    assert text.startswith("Image results from 3 site(s) — UNVERIFIED LEADS")
+    assert "  image: https://upload.wikimedia.org/a.jpg" in text
+    assert "  page: https://commons.wikimedia.org/wiki/File:A.jpg" in text
+    assert "[Wikimedia Commons · 2048 x 1365 · 1.2 MB]" in text
+    assert "take a result from another site instead of retrying" in text
+    assert [s.url for s in out.web_sources] == [
+        "https://commons.wikimedia.org/wiki/File:A.jpg",
+        "https://www.flickr.com/photos/x/1",
+        "https://myfwc.com/fish/sheepshead",
+    ]
+
+
+async def test_image_search_tool_passes_excluded_sites_and_says_when_empty() -> None:
+    calls: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, json=_SEARX_IMAGES)
+
+    handlers = build_web_handlers(_searx(handle), WebFetcher())
+    out = str(
+        await handlers["image_search"](
+            {"query": "sheepshead", "exclude_sites": ["wikimedia.org", "flickr.com", "myfwc.com"]},
+            CTX,
+        )
+    )
+    assert out.startswith("No images for 'sheepshead'.")
+    assert len(calls) == 1
+
+
+async def test_image_search_tool_needs_a_query_and_reports_a_search_error() -> None:
+    handlers = build_web_handlers(_searx(lambda r: httpx.Response(502)), WebFetcher())
+    assert "needs a `query`" in str(await handlers["image_search"]({"query": " "}, CTX))
+    assert "unavailable" in str(await handlers["image_search"]({"query": "pier"}, CTX))
+
+
+async def test_search_images_drops_files_no_picture_tool_can_take() -> None:
+    body = {
+        "results": [
+            _img(
+                "https://commons.wikimedia.org/wiki/File:Map.svg",
+                "https://upload.wikimedia.org/Map.svg",
+            ),
+            _img(
+                "https://commons.wikimedia.org/wiki/File:Scan.tif",
+                "https://upload.wikimedia.org/Scan.tif",
+            ),
+            _img(
+                "https://commons.wikimedia.org/wiki/File:Plate",
+                "https://upload.wikimedia.org/x",
+                img_format="image/svg+xml",
+            ),
+            _img(
+                "https://commons.wikimedia.org/wiki/File:Fish.jpg",
+                "https://upload.wikimedia.org/Fish.jpg",
+                img_format="JPEG 800 x 600",
+            ),
+        ]
+    }
+    hits = await _searx(lambda r: httpx.Response(200, json=body)).search_images("q")
+    assert [h.image_url for h in hits] == ["https://upload.wikimedia.org/Fish.jpg"]
+
+
+async def test_search_images_spreads_by_the_site_that_serves_the_file() -> None:
+    # A Wikipedia page and a Commons page both serve from upload.wikimedia.org, the host a
+    # 429 comes from, so they count as one site.
+    body = {
+        "results": [
+            _img("https://en.wikipedia.org/wiki/Sheepshead", "https://upload.wikimedia.org/1.jpg"),
+            _img(
+                "https://commons.wikimedia.org/wiki/File:2.jpg",
+                "https://upload.wikimedia.org/2.jpg",
+            ),
+            _img("https://myfwc.com/fish", "https://myfwc.com/3.jpg"),
+        ]
+    }
+    hits = await _searx(lambda r: httpx.Response(200, json=body)).search_images("q")
+    assert [h.image_url for h in hits] == [
+        "https://upload.wikimedia.org/1.jpg",
+        "https://myfwc.com/3.jpg",
+        "https://upload.wikimedia.org/2.jpg",
+    ]
+    assert hits[0].site == "wikimedia.org"

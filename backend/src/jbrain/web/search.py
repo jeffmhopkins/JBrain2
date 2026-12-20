@@ -9,7 +9,7 @@ standing), a general search falls through to Brave (keyed, enabled and under the
 query budget) and then Tavily, each spending real money or credit only on the searches SearXNG
 could not carry. Base URLs are pinned from config and never model-supplied; only the query text
 is. The clients return result rows; they never execute a tool policy themselves — the handler
-does. News and science searches stay on SearXNG's category engines.
+does. News, science and image searches stay on SearXNG's category engines.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 import httpx
 import structlog
 from cachetools import TTLCache
+from tld import get_fld
 
 from jbrain.web.tavily_health import TavilyHealth
 
@@ -255,6 +256,67 @@ class ScienceHit:
     snippet: str
     published: str
     authors: str
+
+
+@dataclass(frozen=True)
+class ImageHit:
+    """One image-category result: the picture's own address (`image_url`, what fetch_image and
+    save_file take), the page it sits on (`page_url`, the citation), and what the engine said
+    about it — a caption, the hosting site's name, its pixel size, and which engine found it."""
+
+    title: str
+    image_url: str
+    page_url: str
+    thumbnail_url: str = ""
+    source: str = ""
+    resolution: str = ""
+    engine: str = ""
+    filesize: str = ""
+
+    @property
+    def site(self) -> str:
+        """The site that serves the file: its registrable domain, so Commons and Wikipedia rows
+        both read as wikimedia.org, the host a rate limit actually comes from."""
+        host = _host_of(self.image_url)
+        if not host:
+            return ""
+        return get_fld("http://" + host, fail_silently=True) or host
+
+
+def _host_of(url: str) -> str:
+    try:
+        return _site_host(urlsplit(url.strip()).hostname or "")
+    except ValueError:
+        return ""
+
+
+# Formats no picture tool can take (fetch_image and save_file keep PNG, JPEG, GIF and WebP):
+# Commons answers with SVG drawings and TIFF/PDF/DjVu originals, each a dead lead whose
+# refusal ("didn't return an image") points the model at the wrong cause.
+_UNUSABLE_FORMATS = ("svg", "tif", "tiff", "pdf", "djvu", "xcf")
+
+
+def _unusable_format(image_url: str, declared: str) -> bool:
+    ext = urlsplit(image_url).path.rsplit(".", 1)[-1].lower() if "." in image_url else ""
+    words = declared.lower().replace("/", " ").replace("+", " ").split()
+    return ext in _UNUSABLE_FORMATS or any(w in _UNUSABLE_FORMATS for w in words)
+
+
+def _spread_by_site(hits: list[ImageHit]) -> list[ImageHit]:
+    """`hits` re-ordered round-robin across the sites that serve their files, keeping each
+    site's own order. One prolific index (Commons answers every animal query with dozens of
+    rows) used to fill the whole list, so a rate limit on that one host left nothing else to
+    try. Grouped by the file's site, not the page's: a Wikipedia page and a Commons page both
+    serve from upload.wikimedia.org, and that is where a 429 comes from."""
+    by_site: dict[str, list[ImageHit]] = {}
+    for hit in hits:
+        by_site.setdefault(hit.site, []).append(hit)
+    spread: list[ImageHit] = []
+    queues = list(by_site.values())
+    while queues:
+        spread += [q.pop(0) for q in queues]
+        queues = [q for q in queues if q]
+    return spread
 
 
 # SearXNG's recency filter values (`time_range`) — the coarse windows the engines support,
@@ -852,6 +914,9 @@ class SearxngClient:
         self._science_cache: TTLCache[tuple[str, str, int], list[ScienceHit]] | None = (
             self._new_cache(cache_ttl_s, clock)
         )
+        self._image_cache: TTLCache[tuple[str, str, int], list[ImageHit]] | None = self._new_cache(
+            cache_ttl_s, clock
+        )
 
     @staticmethod
     def _new_cache(cache_ttl_s: float, clock: Callable[[], float]) -> TTLCache | None:
@@ -1091,4 +1156,60 @@ class SearxngClient:
         ]
         if self._science_cache is not None and hits:
             self._science_cache[key] = hits
+        return hits
+
+    async def search_images(
+        self,
+        query: str,
+        limit: int = _DEFAULT_LIMIT,
+        *,
+        exclude_domains: tuple[str, ...] = (),
+    ) -> list[ImageHit]:
+        """Search SearXNG's IMAGES category — Google/Brave/Qwant images, Openverse, Flickr,
+        Unsplash and Wikimedia Commons (deploy/searxng/settings.yml) — and return each picture's
+        direct address with the page it came from. Without it the only way to a real photo was a
+        page that names its own image files, which in practice meant Commons alone, and one
+        rate-limited host then ended the hunt. Rows with no direct image address are dropped,
+        duplicates of one image are folded, and the rest are spread across their sites
+        (`_spread_by_site`) before the limit, so the list offers several sources rather than one
+        index's top rows. `exclude_domains` drops a site's hits (a host that is rate-limiting the
+        box), matched on both the page and the image host. Raises WebSearchError like `search`."""
+        key = (query.strip(), ",".join(exclude_domains), limit)
+        if self._image_cache is not None and (cached := self._image_cache.get(key)) is not None:
+            return cached
+        body = await self._query(query, categories="images")
+        drop = SearchOptions(exclude_domains=exclude_domains)
+        rows = body.get("results")
+        seen: set[str] = set()
+        found: list[ImageHit] = []
+        for r in rows if isinstance(rows, list) else []:
+            if not isinstance(r, dict):
+                continue
+            image_url = str(r.get("img_src") or "").strip()
+            if image_url.startswith("//"):
+                image_url = "https:" + image_url
+            if not image_url.startswith(("http://", "https://")) or image_url in seen:
+                continue
+            if _unusable_format(image_url, str(r.get("img_format") or "")):
+                continue
+            page_url = str(r.get("url") or "").strip() or image_url
+            if not (drop.admits(page_url) and drop.admits(image_url)):
+                continue
+            seen.add(image_url)
+            thumb = str(r.get("thumbnail_src") or "").strip()
+            found.append(
+                ImageHit(
+                    title=str(r.get("title") or "").strip() or page_url,
+                    image_url=image_url,
+                    page_url=page_url,
+                    thumbnail_url=thumb if thumb.startswith(("http://", "https://")) else "",
+                    source=str(r.get("source") or "").strip(),
+                    resolution=str(r.get("resolution") or "").strip(),
+                    engine=str(r.get("engine") or "").strip(),
+                    filesize=str(r.get("filesize") or "").strip(),
+                )
+            )
+        hits = _spread_by_site(found)[: max(limit, 0)]
+        if self._image_cache is not None and hits:
+            self._image_cache[key] = hits
         return hits

@@ -54,6 +54,7 @@ STEP_LABELS: dict[str, str] = {
     "news_search": "Searched the news",
     "news_feed": "Read a news feed",
     "science_search": "Searched scientific papers",
+    "image_search": "Searched for photos",
     "public_records": "Searched public records",
     "portal_search": "Searched public portals",
     "grokipedia": "Consulted Grokipedia",

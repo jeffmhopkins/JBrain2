@@ -102,6 +102,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
         | {
             "news",
             "science_search",
+            "image_search",
             "current_time",
             "wait",
             "reminder",
@@ -798,8 +799,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v101",
-            "36817ed03ac6645e277a66103aa3f3ad5c5ceb5fce4321449bc900398507e3ac",
+            "agent-jerv-v102",
+            "b22cc5270714875a3a1ea8c4c03189f0e1245a2e4203085a62872e422bfa05c5",
         ),
         "archivist": (
             "agent-archivist-v16",

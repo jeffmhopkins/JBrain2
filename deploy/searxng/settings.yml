@@ -118,3 +118,30 @@ engines:
     disabled: false
   - name: google scholar
     disabled: false
+  # Image-category engines for the `image_search` tool (SearxngClient.search_images queries
+  # ?categories=images). Before it, jerv's only route to a picture file was a page that names
+  # its own files, which in practice meant Wikimedia Commons alone, so one 429 from
+  # upload.wikimedia.org ended a photo hunt (2026-12-19, a sheepshead for a fishing video).
+  # The spread is the fix: two general image indexes the stock config leaves off (Google,
+  # Qwant), two open-licence collections with their own APIs (Openverse, Flickr), beside the
+  # defaults that already serve the category (Brave, Unsplash, Commons). They serve the
+  # `images` category only, so they never dilute a general web_search.
+  - name: google images
+    disabled: false
+  - name: qwant images
+    disabled: false
+  - name: openverse
+    disabled: false
+  - name: flickr
+    disabled: false
+  # Named to keep it ON explicitly: Commons is a good source, just not the only one.
+  - name: wikicommons.images
+    disabled: false
+  # Same vqd/CAPTCHA wall as `duckduckgo` above (its image engine fetches the token from the
+  # same blocked endpoint), so it would fail every query from this box.
+  - name: duckduckgo images
+    disabled: true
+  # Off for the reason `bing` is: from this box Bing answers the query's first word only, and
+  # a "brown pelican" search full of brown things would pass for a healthy image blend.
+  - name: bing images
+    disabled: true
