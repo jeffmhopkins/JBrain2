@@ -109,6 +109,17 @@ def test_duckduckgo_is_disabled_explicitly() -> None:
     assert engines.get("duckduckgo", {}).get("disabled") is True
 
 
+def test_image_search_spreads_across_several_image_engines() -> None:
+    """2026-12-19: hunting a photo, jerv could only reach Wikimedia Commons, and a run of 429s
+    from it ended the hunt. image_search asks the images category, so it must have several
+    independent indexes on, and the two that fail from this IP explicitly off."""
+    engines = {e["name"]: e for e in _settings().get("engines", [])}
+    for name in ("google images", "qwant images", "openverse", "flickr", "wikicommons.images"):
+        assert engines.get(name, {}).get("disabled") is False, f"{name} must be enabled"
+    for name in ("duckduckgo images", "bing images"):
+        assert engines.get(name, {}).get("disabled") is True, f"{name} must be disabled"
+
+
 def test_arxiv_has_a_raised_per_engine_timeout() -> None:
     # arXiv's export API routinely edges past the global 6s request_timeout and gets dropped,
     # so it carries its own higher timeout (up to max_request_timeout) to actually contribute.
@@ -154,6 +165,14 @@ _KNOWN_SEARXNG_ENGINES = frozenset(
         "semantic scholar",
         "crossref",
         "google scholar",
+        # Image-category engines (image_search) — SearXNG built-ins.
+        "google images",
+        "qwant images",
+        "openverse",
+        "flickr",
+        "wikicommons.images",
+        "duckduckgo images",  # listed only to turn it OFF, like duckduckgo
+        "bing images",  # listed only to turn it OFF, like bing
     }
 )
 

@@ -862,6 +862,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "web_search",
         "news",
         "science_search",
+        "image_search",
         "web_fetch",
         "current_location",
         "weather",
@@ -1363,8 +1364,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "wait.tool": (
             "wait",
-            1,
-            "56e82891a0f931821f2bd2cc0ddaa9dee8052965d304d983b987b60afa92079d",
+            2,
+            "ec4bcb4472e52b950318a7b788f734ab9b97d6df5cc02ca15870e367ff8943c3",
         ),
         # v2: dice_at_least / dice_at_most / dice_exactly, and a bad probability is a bad formula.
         "calculate.tool": (
@@ -1424,6 +1425,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "science_search",
             1,
             "f14a716caf625961f96daf93fcf920b1f19c4fb05048bd0d3a11cb74df058824",
+        ),
+        # Real photos over SearXNG's images category, direct image addresses from many sites.
+        "image_search.tool": (
+            "image_search",
+            1,
+            "437dd8b55b1a6058dcb0c0804de4456d2c77e2c45e596d9c260d7c53803fc5f2",
         ),
         "moltbook.tool": (
             "moltbook",
@@ -1689,17 +1696,18 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "ac55cbd7d99e633eeb30c462f999e5263d87de3c7f12af2a4a4b3fa4f73d5f28",
         ),
-        # v3 points at save_file for a picture or file kept for the work.
+        # v3 points at save_file for a picture or file kept for the work; v4 at image_search,
+        # and off a host that answers 429.
         "fetch_image.tool": (
             "fetch_image",
-            3,
-            "39a0c11dd92d705546d004b12b31354e63d508b09616d50ccb89de96b525dede",
+            4,
+            "c4d3f6b7452b8659b4f37042c4ae52fd540f7f3dc469f20b56f811cdb8f23fd0",
         ),
         # Keep a web picture or file in the chat's Artifacts, or list a page's pictures.
         "save_file.tool": (
             "save_file",
-            1,
-            "a7312272e9dcbb1308ddc06cecc89f8762ac9dc49deeb2ed9fa4ca793eb61b67",
+            2,
+            "2e3d05183c2683d296f0e4532666e077fa7ac551cbfcb8c1af79078586165c06",
         ),
         "compare_images.tool": (
             "compare_images",
@@ -1891,8 +1899,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "reminder.tool": (
             "reminder",
-            1,
-            "216dcd1a27de9ca22d65a18b9922f64c95d27cf4ea4fbe0ac1b976308d4358f4",
+            2,
+            "e8dca10146df41d79de5281612cddabc1db430c56f31bdacfe900d69ad2f79e3",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

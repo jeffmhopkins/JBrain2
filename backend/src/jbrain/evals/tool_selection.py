@@ -82,7 +82,7 @@ EXPLAIN_TOOL = LlmTool(
 AUTHORED: dict[str, str] = {
     "web_search": (
         "Search the web: the general lookup when nothing more specific fits. For current news "
-        "use news; for papers, science_search."
+        "use news; for papers, science_search; for photos, image_search."
     ),
     "web_fetch": (
         "Open a specific URL and read what that page says. Never guess or build a URL "
@@ -178,6 +178,10 @@ AUTHORED: dict[str, str] = {
     ),
     "science_search": (
         "Search papers and studies: 'what does the research say', 'any studies on X'."
+    ),
+    "image_search": (
+        "Find real photos of something on the web: 'show me a picture of a sheepshead', "
+        "'get photos of the pier for the video'."
     ),
     "spawn_subagent": (
         "Send several sandboxed helpers to research parts of a question at once, then write "

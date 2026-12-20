@@ -817,6 +817,40 @@ def build_web_handlers(
         )
         return ToolOutput(header + "\n" + "\n".join(lines) + note, web_sources=web_sources)
 
+    async def image_search_tool(arguments: dict, ctx: ToolContext) -> str:
+        query = str(arguments.get("query", "")).strip()
+        if not query:
+            return "image_search needs a `query`: what the picture should show."
+        limit = max(1, min(int(arguments.get("limit", 8) or 8), _MAX_LIMIT))
+        excluded = domain_list(arguments.get("exclude_sites"))
+        if emit:
+            emit("web_search", f"images: {query}")
+        try:
+            hits = await search.search_images(query, limit, exclude_domains=excluded)
+        except WebSearchError as exc:
+            return str(exc)
+        if not hits:
+            return (
+                f"No images for '{query}'. Try plainer terms (the common name, or the species'"
+                " Latin name for a plant or animal), or web_search for a page about it and"
+                " save_file that page's URL to list its pictures."
+            )
+        lines = []
+        for h in hits:
+            site = h.source or normalize_host(h.page_url) or normalize_host(h.image_url)
+            meta = " · ".join(p for p in (site, h.resolution) if p)
+            lines.append(f"- {h.title}  [{meta}]\n  image: {h.image_url}\n  page: {h.page_url}")
+        sites = {normalize_host(h.image_url) for h in hits}
+        header = (
+            f"Image results from {len(sites)} site(s). Each `image:` address goes straight to"
+            " fetch_image (to look) or save_file (to keep); `page:` is where it was published,"
+            " the citation. A caption is a lead, not proof of what the picture shows: look at it"
+            " before you use it. If one site refuses or rate-limits, take a result from another"
+            " site instead of retrying it:"
+        )
+        web_sources = tuple(WebSource(url=h.page_url, title=h.title) for h in hits)
+        return ToolOutput(header + "\n" + "\n".join(lines), web_sources=web_sources)
+
     async def news_feed_tool(arguments: dict, ctx: ToolContext) -> str:
         # Curated per-category RSS/Atom pull (docs/plans/NEWS_FEED_PLAN.md): dated article leads,
         # newest-first, with the FULL body inline for feeds that carry it.
@@ -1163,6 +1197,7 @@ def build_web_handlers(
         "web_search": web_search_tool,
         "news": news_tool,
         "science_search": science_search_tool,
+        "image_search": image_search_tool,
         "web_fetch": web_fetch_tool,
     }
     # Only offer read_artifact when there's a store behind it — otherwise its sidecar has no

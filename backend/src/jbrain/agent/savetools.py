@@ -32,7 +32,7 @@ from urllib.parse import unquote, urlsplit
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain.agent import url_provenance
+from jbrain.agent import host_throttle, url_provenance
 from jbrain.agent.attachments import TurnAttachmentRepo, is_allowed_media_type
 from jbrain.agent.brainevents import BrainEmit
 from jbrain.agent.chat_images import (
@@ -257,12 +257,14 @@ def build_save_file_handlers(
         refused = url_provenance.refusal(url, ctx.seen_sites)
         if refused is not None:
             return ToolOutput(refused, result_brief=url_provenance.REFUSAL_BRIEF, failed=True)
+        if (throttled := host_throttle.refusal(url, ctx)) is not None:
+            return ToolOutput(throttled, result_brief=host_throttle.REFUSAL_BRIEF, failed=True)
         if emit:
             emit("web_fetch", url)
         try:
             got = await fetcher.fetch_file(url, max_bytes=MAX_SAVE_BYTES, page_bytes=_PAGE_BYTES)
         except WebFetchError as exc:
-            return str(exc)
+            return host_throttle.failure(url, exc, ctx)
         source = (WebSource(url=url, title=url, read=True),)
         if is_page(got.body, got.content_type):
             html = got.body.decode("utf-8", errors="replace")

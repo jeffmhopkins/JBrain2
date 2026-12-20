@@ -458,6 +458,10 @@ class ToolContext:
     # loop reuses one ToolContext for a whole turn, and the default_factory gives each turn
     # its own memo, so the scope is exactly "this run"; only failed fetches ever land here.
     failed_fetches: dict[str, int] = field(default_factory=dict)
+    # Per-turn memo of hosts that answered a picture or file fetch with HTTP 429, read by
+    # `fetch_image`/`save_file` (agent/host_throttle.py) to send the model to another site
+    # instead of the next file on a host that is refusing the box.
+    throttled_hosts: set[str] = field(default_factory=set)
     # Per-turn memo of sites whose web_fetch said they need a browser (registrable domain →
     # why: gated, js_shell, thin), written by web_fetch from the result's own flags and read
     # by `browse`'s fetch-first gate (agent/browse_gate.py). Per turn for the same reason as

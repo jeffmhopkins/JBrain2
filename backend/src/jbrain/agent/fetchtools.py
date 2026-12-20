@@ -23,7 +23,7 @@ import asyncio
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain.agent import url_provenance
+from jbrain.agent import host_throttle, url_provenance
 from jbrain.agent.brainevents import BrainEmit
 from jbrain.agent.chat_images import (
     PICTURE_LIFETIME,
@@ -63,13 +63,15 @@ def build_fetch_image_handlers(
         refused = url_provenance.refusal(url, ctx.seen_sites)
         if refused is not None:
             return ToolOutput(refused, result_brief=url_provenance.REFUSAL_BRIEF)
+        if (throttled := host_throttle.refusal(url, ctx)) is not None:
+            return ToolOutput(throttled, result_brief=host_throttle.REFUSAL_BRIEF)
         show = arguments.get("show", True) is not False
         if emit:
             emit("web_fetch", url)
         try:
             content_type, data = await fetcher.fetch_bytes(url)
         except WebFetchError as exc:
-            return str(exc)
+            return host_throttle.failure(url, exc, ctx)
         # Strict allowlist: refuse anything that isn't one of the web image formats BEFORE
         # storing it or handing it to the vision model (an HTML error page / redirect stub
         # would otherwise masquerade as an image). persist_chat_image then bounds the
