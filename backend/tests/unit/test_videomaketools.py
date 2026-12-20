@@ -932,3 +932,6 @@ def test_picture_clips_meeting_end_to_end_get_a_crossfade_hint() -> None:
     # A page that fades nothing in from 0 cuts hard on purpose.
     assert crossfade_gap_hint((_CLIPS % "3").replace("opacity:0", "opacity:0.5")) is None
     assert crossfade_gap_hint("<div class='clip' data-start='x'><img></div>") is None
+    # A self-closing or stray end tag inside a clip does not lose the clip.
+    odd = (_CLIPS % "3").replace('<div class="f">', '<div class="f"><br/></b>')
+    assert crossfade_gap_hint(odd) == hint

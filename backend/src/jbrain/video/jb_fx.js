@@ -1243,11 +1243,13 @@
         prev.fx[kind] = prev.fx[kind] || CUTFX[kind]();
       }
       if (kind === "crossfade" || kind === "morph") {
-        // Only the shot on top fades; the one under it stays opaque until the blend ends.
-        // Fading both at once let the backdrop through mid-cut, a dip toward black (2026-12-19).
+        // The shot on top fades in over the one under it, which stays opaque until the new
+        // one nearly covers it: fading both at once let the backdrop through mid-cut, a dip
+        // toward black (2026-12-19). It still fades over the last 30%, not in one frame, so a
+        // shot that leaves bars or cutouts uncovered does not pop off there.
         if (onTop(e, a)) {
           tw(tl, e, FROM0, TO1, d, c, "power1.inOut");
-          tw(tl, a, TO1, FROM0, quick, c + d - quick, "none", false);
+          tw(tl, a, TO1, FROM0, d * 0.3, c + d * 0.7, "power1.in", false);
         } else {
           tw(tl, e, FROM0, TO1, quick, c);
           tw(tl, a, TO1, FROM0, d, c, "power1.inOut", false);

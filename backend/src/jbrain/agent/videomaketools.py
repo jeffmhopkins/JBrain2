@@ -341,7 +341,7 @@ class _PictureClips(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = {k: v or "" for k, v in attrs}
-        if tag in _PICTURE or a.get("data-asset"):
+        if tag in _PICTURE:
             for _, clip, seen in self._open:
                 if clip:
                     seen[0] = True
@@ -357,6 +357,10 @@ class _PictureClips(HTMLParser):
         self._open.append((tag, clip, [False]))
 
     def handle_endtag(self, tag: str) -> None:
+        # `<br/>` arrives as a start and an end tag, and a stray `</b>` matches nothing: either
+        # would otherwise pop every open clip before its picture is seen.
+        if tag in _VOID or all(t != tag for t, _, _ in self._open):
+            return
         while self._open:
             open_tag, clip, seen = self._open.pop()
             if clip and seen[0]:

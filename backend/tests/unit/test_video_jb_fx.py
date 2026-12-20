@@ -1349,14 +1349,14 @@ const order = (ids) => ids.map((id, i) => Object.assign(makeEl("", id),
 const run = (shots) => { const tl = makeTl(8);
   JBFX.slides(tl, shots, {to: 8, kenBurns: false, duration: 0.6, transition: "crossfade"});
   return tl.tweens.filter((t) => "autoAlpha" in t[1])
-    .map((t) => [t[3], t[1].autoAlpha, +t[2].toFixed(3), t[1].duration]); };
+    .map((t) => [t[3], t[1].autoAlpha, +t[2].toFixed(3), +t[1].duration.toFixed(3)]); };
 const fwd = order(["a", "b"]), rev = order(["b", "a"]);
 console.log(JSON.stringify({plain: run(["a", "b"].map((id) => makeEl("", id))),
   fwd: run(fwd), rev: run([rev[1], rev[0]])}));
 """,
         with_track=False,
     )
-    on_top = [["a", 1, 0, 0.001], ["b", 1, 4, 0.6], ["a", 0, 4.599, 0.001]]
+    on_top = [["a", 1, 0, 0.001], ["b", 1, 4, 0.6], ["a", 0, 4.42, 0.18]]
     assert got["plain"] == got["fwd"] == on_top
     # A shot that comes in under the old one is shown at once while the old one fades away.
     assert got["rev"] == [["a", 1, 0, 0.001], ["b", 1, 4, 0.001], ["a", 0, 4, 0.6]]
