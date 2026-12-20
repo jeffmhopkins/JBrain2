@@ -689,7 +689,12 @@ def build_video_make_handlers(
                         f"Stills were taken at {taken} s, but this model cannot see pictures;"
                         " go by the lint findings."
                     )
-        parts.append("Next: make_video with this draft_id, or check_video with draft_id and edits.")
+        if not errors:
+            # The renderer refuses a page with lint errors, so make_video is offered only once
+            # the page lints clean (the model rendered a broken draft on 2026-12-17).
+            parts.append(
+                "Next: make_video with this draft_id, or check_video with draft_id and edits."
+            )
         brief = f"{errors} errors" if errors else "lint clean"
         if images:
             brief += f" · {len(images)} stills"

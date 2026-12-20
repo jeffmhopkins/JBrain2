@@ -426,7 +426,7 @@ and the owner asked for no UI design work here.
 | **V0** spike | the `videorender` image and fenced service, its job API, compose and Ops wiring, the CI build gate and topology test, the probe routes, corrected htmlrender comments. A fixture with a GSAP timeline, CSS Ken Burns, a track, a carved narration line and spectrum bars. Measured on the box: minutes per minute of 1080p30 at 4 and 8 workers, peak RSS per worker, Jerv's tokens per second during a render, lint and snapshot latency, a 10-minute page. The egress test: the page and the compiler both fail to reach `api`, the sidecar's own port, `169.254.169.254`, a public IP, Google Fonts, npm and posthog | the fixture renders on the box and plays on the owner's phone, with the numbers recorded here; or §2's fallback is chosen and recorded |
 | **V1** api plumbing | `audio_data.py` with its ACE-Step validation, narration in the owner's voice, the three tables with RLS tests and blob references, project assembly with the URL refusal, the render job with boot re-attach and push on finish, routes, JShare, the card and Artifacts tile | coverage gates met; a project posted through the debug API lands as a card that seeks on iOS |
 | **V2** Jerv's tools | `video_assets`, `make_video` with the six recipes, `check_video` with drafts and find/replace, `read_video`, the bounded loop, rules and defaults in the prompt, `ASSISTANT.md` and `DESIGN.md` entries | "here are four photos and this MP3, make the video" yields a video cut on the bar from two tool calls, with no question back |
-| **V3** tuning | real asks through the debug console's agent turn (slideshow, narrated story, lyric video, spectrum visualizer, chart story, a free-form idea) | each recipe ask lands on its first full render, and a free-form one within the bounded loop |
+| **V3** tuning | real asks through the debug console's agent turn (slideshow, narrated story, lyric video, spectrum visualizer, chart story, a free-form idea) | each recipe ask lands on its first full render, and a free-form one lands without the owner stepping in |
 
 V1 needs V0's go. V2 needs V1. V3 needs V2.
 
@@ -491,7 +491,8 @@ building it:
 - Narration is placed over the recipe's own length, re-spread when an asked length differs
   from what `video_assets` assumed; a line that cannot fit is refused, never trimmed.
 - The check loop is bounded per chat as well as per draft: 6 new drafts and 3 stills rounds an
-  hour, counting only `check_video`'s drafts (`video_drafts.origin`).
+  hour, counting only `check_video`'s drafts (`video_drafts.origin`). (These bounds went on
+  2026-12-20; see §5.)
 - The delivery bitrate for long videos was not changed in V2 and moves to V3 tuning.
 
 **V3 progress (2026-12-15).** The first real ask through the debug console's agent turn (four

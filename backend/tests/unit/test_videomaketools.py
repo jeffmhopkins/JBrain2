@@ -499,7 +499,7 @@ async def test_lint_errors_after_many_revisions_still_ask_for_a_fix() -> None:
         "check_video",
         {"draft_id": str(draft.id), "edits": [{"find": ">two<", "replace": ">deux<"}]},
     )
-    assert "Fix them with check_video draft_id" in out
+    assert "Fix them with check_video draft_id" in out and "make_video" not in out
     assert draft.rounds == 10 and rig.sidecar.snapshot_calls == []
 
 

@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 18
+version: 19
 permission: web
 side_effecting: true
 cost_class: expensive
