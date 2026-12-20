@@ -15,7 +15,7 @@ import pytest
 from jbrain.agent.agents import AGENTS
 from jbrain.agent.priming import DISK_PRIMED_PERSONAS, RUNTIME_PROMPT_PERSONAS
 from jbrain.agent.toolregistry import ToolRegistry
-from jbrain.llm import kv_prefix, warm_keeper
+from jbrain.llm import kv_prefix, local_catalog, warm_keeper
 from jbrain.llm.kv_prefix import ChatSlotTakenError, PrefixCandidate
 from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.llm.router import LlmRouter
@@ -1182,3 +1182,84 @@ async def test_a_prime_under_the_save_floor_is_marked_too_small() -> None:
     router.converse = short  # type: ignore[method-assign]
     assert await keeper.reconcile_once() is True
     assert store.too_small == [store.reused[0].fingerprint]
+
+
+# ---- an engine that keeps its own prompt cache (Gufo) ----------------------------------------
+
+
+def _gufo_keeper(
+    slots: list[dict[str, object]] | None = None,
+) -> tuple[WarmKeeper, _FakeGateway, _FakeRouter]:
+    served = local_catalog.GUFO_QWEN4_ID
+    gateway = _FakeGateway(running={served})
+    live = slots if slots is not None else [{"id": i, "is_processing": False} for i in range(4)]
+
+    async def read(_served: str) -> list[dict[str, object]]:
+        return live
+
+    gateway.slots = read  # type: ignore[attr-defined]
+    router = _FakeRouter(served, gateway)
+    return _keeper(router=router, gateway=gateway), gateway, router
+
+
+async def test_gufo_resends_jervs_prefix_once_the_refresh_interval_has_passed() -> None:
+    """Gufo drops checkpoints as other chats fill its cache, and nothing here can see it: a
+    prime sent once after a load left the next new chat re-reading the whole prompt."""
+    keeper, _gateway, router = _gufo_keeper()
+    assert await keeper.reconcile_once() is True  # the first prime
+    assert await keeper.reconcile_once() is True  # too soon to resend
+    assert len(router.converses) == 1
+    keeper._self_cached_at -= warm_keeper.SELF_CACHED_REPRIME_S
+    assert await keeper.reconcile_once() is True
+    assert len(router.converses) == 2
+    assert router.converses[1]["system"] == router.converses[0]["system"]
+    assert router.converses[1]["tools"] == router.converses[0]["tools"]
+    assert router.pinned[-1] == (SlotRole.INTERACTIVE, None)  # never pinned on Gufo
+    assert await keeper.reconcile_once() is True  # the clock restarted at the resend
+    assert len(router.converses) == 2
+
+
+async def test_gufo_never_resends_while_a_request_runs_there() -> None:
+    busy: list[dict[str, object]] = [{"id": 0, "is_processing": True}]
+    keeper, _gateway, router = _gufo_keeper(slots=busy)
+    assert await keeper.reconcile_once() is True
+    keeper._self_cached_at -= warm_keeper.SELF_CACHED_REPRIME_S
+    assert await keeper.reconcile_once() is True
+    assert len(router.converses) == 1
+    busy[0]["is_processing"] = False
+    assert await keeper.reconcile_once() is True
+    assert len(router.converses) == 2
+
+
+async def test_gufo_reads_an_unreadable_slots_as_busy() -> None:
+    keeper, gateway, router = _gufo_keeper()
+    assert await keeper.reconcile_once() is True
+
+    async def broken(_served: str) -> list[dict[str, object]]:
+        raise RuntimeError("gateway down")
+
+    gateway.slots = broken  # type: ignore[attr-defined]
+    keeper._self_cached_at -= warm_keeper.SELF_CACHED_REPRIME_S
+    assert await keeper.reconcile_once() is True
+    assert len(router.converses) == 1
+
+
+async def test_a_failed_gufo_resend_waits_out_the_interval() -> None:
+    keeper, _gateway, router = _gufo_keeper()
+    assert await keeper.reconcile_once() is True
+    keeper._self_cached_at -= warm_keeper.SELF_CACHED_REPRIME_S
+    router.fail = True
+    assert await keeper.reconcile_once() is True  # settled: the memo still names the prime
+    router.fail = False
+    assert await keeper.reconcile_once() is True
+    assert len(router.converses) == 1
+
+
+async def test_a_slot_pinning_engine_never_takes_the_gufo_resend() -> None:
+    gw = _FakeGateway(running={"gpt-oss-120b"})
+    r = _FakeRouter("gpt-oss-120b")
+    keeper = _keeper(router=r, gateway=gw)
+    assert await keeper.reconcile_once() is True
+    keeper._self_cached_at -= warm_keeper.SELF_CACHED_REPRIME_S
+    assert await keeper.reconcile_once() is True
+    assert len(r.converses) == 1
