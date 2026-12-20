@@ -27,14 +27,25 @@ def _settings(**kw: Any) -> Settings:
     return Settings(**kw)
 
 
+class _RouteView:
+    """`llm_settings` as the route alone sees it, with its re-stamp counted. Patching the
+    module itself also counted the re-stamps the app's own boot tasks run before a model
+    load, and on a slow CI runner those landed inside a test and broke `calls == []`."""
+
+    def __init__(self, seen: list[str]) -> None:
+        self._seen = seen
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(llm_settings, name)
+
+    async def regen_gateway_config(self, _settings: Any, _store: Any) -> None:
+        self._seen.append("regen")
+
+
 @pytest.fixture
 def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
-
-    async def _fake(_settings: Any, _store: Any) -> None:
-        seen.append("regen")
-
-    monkeypatch.setattr(llm_settings, "_regen_gateway_config", _fake)
+    monkeypatch.setattr("jbrain.api.llm_internal.llm_settings", _RouteView(seen))
     monkeypatch.setattr(llm_settings, "_last_regen_error", None)
     return seen
 
