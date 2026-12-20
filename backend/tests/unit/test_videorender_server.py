@@ -194,6 +194,8 @@ def test_a_draft_paints_the_untouched_page_at_a_third_the_scale(
     assert (tmp_path / "page.html").read_text() == page
     env = json.loads((tmp_path / "env.json").read_text())
     assert float(env["JB_DRAFT_SCALE"]) * 1920 == pytest.approx(640)
+    # HyperFrames' HDR route refuses a scale under 1, so a draft is always SDR.
+    assert "--sdr" in json.loads((tmp_path / "argv.json").read_text())
 
 
 def test_a_standard_render_sets_no_draft_scale(client: TestClient, tmp_path: Path) -> None:
@@ -201,6 +203,7 @@ def test_a_standard_render_sets_no_draft_scale(client: TestClient, tmp_path: Pat
     job = _wait(client, client.post("/jobs", content=project).json()["id"])
     assert job["state"] == "done"
     assert "JB_DRAFT_SCALE" not in json.loads((tmp_path / "env.json").read_text())
+    assert "--sdr" not in json.loads((tmp_path / "argv.json").read_text())
 
 
 @pytest.mark.parametrize(

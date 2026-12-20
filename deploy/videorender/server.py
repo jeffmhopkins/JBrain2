@@ -453,6 +453,10 @@ async def _run_job(job: Job) -> None:
         # A lint error fails the job in a second instead of a render that cannot succeed.
         "--strict",
     ]  # fmt: skip
+    if scale:
+        # HyperFrames' HDR compositor refuses any scale but 1, so a page holding an HDR clip
+        # (an iPhone video) would fail as a draft; a review copy in SDR is the same frames.
+        cmd.append("--sdr")
     watchdog: asyncio.Task[None] | None = None
     try:
         job.proc = await _spawn(

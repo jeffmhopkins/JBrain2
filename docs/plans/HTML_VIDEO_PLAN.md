@@ -292,7 +292,8 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    `JB_DRAFT_SCALE`, which the sidecar's `draft_scale` sets for a draft render alone (the
    build fails if the pinned release loses that line). A scale other than 1 takes
    HyperFrames' screenshot capture rather than BeginFrame (BeginFrame ignores the scale), so
-   the saving is in raster, encode and file size: a 60 s 1080p lyrics page took 76 s at
+   the saving is in raster, encode and file size, and a draft renders `--sdr` because the HDR
+   compositor refuses a scale under 1 (an HDR clip is tone-mapped in the draft only): a 60 s 1080p lyrics page took 76 s at
    standard and 29 s as a draft. A first cut shrank the page instead (the root's size cut to
    a third, its children zoomed back down, 12 s for the same page) and was dropped because
    `vw`/`vh` and `innerWidth` saw the small viewport. The row keeps the page's size, so the
