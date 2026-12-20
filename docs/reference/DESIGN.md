@@ -1955,7 +1955,8 @@ local append with an amber "pending sync" chip until the outbox clears.
   prompt from cache*. **Prompt cache** under it reads the RAM cache's size, the share of
   prompt tokens served from cache since Gufo started, and that nothing is saved to the SSD on
   this engine yet. Its **Disk cache** tab (`disk.engine_disk_tier` false) says the engine
-  keeps its prompt cache in RAM only, so nothing on the SSD serves the chat, gives each other
+  keeps its prompt prefixes in its own RAM cache, so nothing on the SSD is used by the chat and
+  the files listed are prefixes the other engines saved, gives each other
   engine's leftover share a line (*41.0 GB left by the Pooled engine, used again if you switch
   back*), and keeps the two lists, with no budget headline or bar. The meter and the sheet read
   tokens in the same binary k for a power-of-two window (they said 112k and 109k for one

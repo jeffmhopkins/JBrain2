@@ -982,8 +982,8 @@ function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading:
     return (
       <>
         <p className="ctxs-sub">
-          This chat's engine keeps its prompt cache in RAM only, so nothing on the SSD serves it.
-          Its disk cache stays off until a chat can opt out of being saved.
+          Gufo keeps its prompt prefixes in its own RAM cache, so nothing on the SSD is used by this
+          chat. The files below are prefixes the other engines saved.
         </p>
         {held.map((e) => (
           <p key={e.engine} className="ctxs-sub ctxs-engine-other">
