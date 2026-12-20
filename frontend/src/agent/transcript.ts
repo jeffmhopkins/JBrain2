@@ -175,7 +175,7 @@ export interface DraftCall {
    * paces its reveal on this count, since the trimmed tail's front is not stable. */
   typed: number;
   /** The round's calls written before this one, which wait to run until the round ends: each
-   * keeps its own line under the live one, since a header that only named the newest call
+   * keeps its own line above the live one, since a header that only named the newest call
    * read as each call wiping the last (owner, 2026-12-20). Omitted for the round's first. */
   written?: readonly WrittenCall[];
 }
