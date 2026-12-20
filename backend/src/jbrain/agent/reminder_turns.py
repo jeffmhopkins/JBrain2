@@ -67,6 +67,13 @@ def notification(reminder: Reminder) -> Notification:
     )
 
 
+def reminder_marker(reminder: Reminder) -> dict[str, str]:
+    """The turn's divider: which reminder went off and when it was due. It rides the turn's
+    `continuation` slot, which a plan step fills with `{"step", "of"}`; the keys tell them
+    apart."""
+    return {"reminder": reminder.message, "fire_at": reminder.fire_at.isoformat()}
+
+
 def reminder_conversation(
     reminder: Reminder,
     recent: str,
@@ -244,6 +251,10 @@ class ReminderRunner:
             announce(self.runs, pid, sid, run_id, "started")
             acc = TranscriptAccumulator()
             live.acc = acc
+            # The chat draws "Reminder went off" above this turn, as it draws a plan step's
+            # divider (owner 2026-12-20: "so it's obvious of when that timer went off").
+            marker = reminder_marker(reminder)
+            live.continuation = marker
             status, stop_reason, steps, cost = "error", "error", 0, 0
             # Set before the task is made, so the turn's tools read this reminder's depth.
             depth_token = reminder_depth.set(reminder.depth)
@@ -286,6 +297,7 @@ class ReminderRunner:
                         assistant_text=executed.result.text,
                         tools=executed.tools,
                         reasoning=executed.reasoning,
+                        continuation=marker,
                     )
             except asyncio.CancelledError:
                 current = asyncio.current_task()
@@ -305,6 +317,7 @@ class ReminderRunner:
                             assistant_text=acc.answer_text,
                             tools=acc.tool_steps(),
                             reasoning=acc.reasoning_text,
+                            continuation=marker,
                         )
                 live.finish()
             with contextlib.suppress(Exception):

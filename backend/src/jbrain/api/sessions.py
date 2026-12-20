@@ -16,7 +16,7 @@ from typing import Any, Literal, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 from jbrain import model_calls
 from jbrain.agent import chat_shares, context_view
@@ -284,8 +284,9 @@ class TurnOut(BaseModel):
     # Why an assistant turn's run ended ("end_turn", "repetition", "budget", ...), so a
     # reopened failed turn still shows its failure; null for user turns and run-less turns.
     stop_reason: str | None = None
-    # A plan auto-continuation turn's `{"step": n, "of": m}`, drawn as the "Continuing plan"
-    # divider above it; null for every turn the owner started.
+    # A plan auto-continuation turn's `{"step": n, "of": m}` or a reminder turn's
+    # `{"reminder": words, "fire_at": iso}`, drawn as the divider above it; null for every
+    # turn the owner started.
     continuation: dict[str, Any] | None = None
 
 
@@ -451,6 +452,34 @@ async def snooze_reminder(
     try:
         moved = await _reminders(request).snooze(
             ctx, session_id, key, minutes=minutes, now=datetime.now(UTC)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if moved is None:
+        raise HTTPException(status_code=404, detail="no such reminder")
+    return ReminderOut.of(moved)
+
+
+class ReminderMove(BaseModel):
+    # The edit sheet's new time; it must carry its offset so "3:00 PM" means the owner's 3:00.
+    fire_at: AwareDatetime
+
+
+@router.patch("/{session_id}/reminders/{reminder_id}")
+async def move_reminder(
+    request: Request,
+    principal: PrincipalDep,
+    session_id: str,
+    reminder_id: str,
+    body: ReminderMove,
+) -> ReminderOut:
+    """Set one of this chat's pending reminders to a new time (the strip's edit sheet)."""
+    _chat_key(session_id)
+    key = _reminder_key(reminder_id)
+    ctx = await _reminder_ctx(request, principal, session_id)
+    try:
+        moved = await _reminders(request).reschedule(
+            ctx, session_id, key, fire_at=body.fire_at, now=datetime.now(UTC)
         )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

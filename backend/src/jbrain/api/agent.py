@@ -2470,8 +2470,9 @@ class LiveRunOut(BaseModel):
     # What the owner said to begin the turn, which the stored transcript holds only once it
     # ends: an attaching client shows it as his bubble ("" for a turn he did not type).
     question: str = ""
-    # A plan auto-continuation's `{"step": n, "of": m}`, so the attaching client draws the
-    # "Continuing plan" divider above the step as it streams; null for any other turn.
+    # A plan auto-continuation's `{"step": n, "of": m}` or a reminder turn's
+    # `{"reminder", "fire_at"}`, so the attaching client draws its divider as it streams; null
+    # for any other turn.
     continuation: dict[str, Any] | None = None
 
 

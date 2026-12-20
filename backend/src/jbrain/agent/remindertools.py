@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextvars
 import re
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
 from typing import Final
@@ -183,9 +184,42 @@ class ReminderRepo:
     async def snooze(
         self, ctx: SessionContext, session_id: str, reminder_id: str, *, minutes: int, now: datetime
     ) -> Reminder | None:
-        """Push a pending reminder of this chat `minutes` past the later of its time and now,
-        the chat strip's +5. One that already pinged the phone pings again at the new time.
-        None when there is none by that id; ValueError past `MAX_AHEAD`."""
+        """Push a pending reminder of this chat `minutes` past the later of its time and now.
+        One that already pinged the phone pings again at the new time. None when there is none
+        by that id; ValueError past `MAX_AHEAD`."""
+        return await self._move(
+            ctx,
+            session_id,
+            reminder_id,
+            lambda cur: max(cur, now) + timedelta(minutes=minutes),
+            now=now,
+        )
+
+    async def reschedule(
+        self,
+        ctx: SessionContext,
+        session_id: str,
+        reminder_id: str,
+        *,
+        fire_at: datetime,
+        now: datetime,
+    ) -> Reminder | None:
+        """Set a pending reminder of this chat to go off at `fire_at`, the strip's edit sheet.
+        None when there is none by that id; ValueError for a time not after now or past
+        `MAX_AHEAD`."""
+        if fire_at <= now:
+            raise ValueError("pick a time later than now")
+        return await self._move(ctx, session_id, reminder_id, lambda _cur: fire_at, now=now)
+
+    async def _move(
+        self,
+        ctx: SessionContext,
+        session_id: str,
+        reminder_id: str,
+        to: Callable[[datetime], datetime],
+        *,
+        now: datetime,
+    ) -> Reminder | None:
         async with scoped_session(self._maker, ctx) as session:
             row = (
                 await session.execute(
@@ -200,10 +234,11 @@ class ReminderRepo:
             ).scalar_one_or_none()
             if row is None:
                 return None
-            fire_at = max(row.fire_at, now) + timedelta(minutes=minutes)
+            fire_at = to(row.fire_at)
             if fire_at - now > MAX_AHEAD:
                 raise ValueError("a reminder can be at most 30 days ahead")
             row.fire_at = fire_at
+            # A moved reminder pings the phone again at its new time.
             row.notified_at = None
             await session.flush()
             return _info(row)

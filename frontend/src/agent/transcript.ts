@@ -9,9 +9,9 @@ import type {
   ChatEvent,
   EntityRef,
   FactWrite,
-  PlanContinuation,
   PlanEntry,
   ProposalRef,
+  TurnMarker,
   ViewPayload,
   WebSource,
 } from "./types";
@@ -224,9 +224,9 @@ export interface TranscriptMessage {
   compacted?: boolean;
   /** A Coder turn's plan as it stands now: each `plan` event replaces the last whole. */
   plan?: PlanEntry[];
-  /** Set on a turn the approved plan started by itself after its pause between steps: the
-   * chat draws "Continuing plan · step n of m" above it. */
-  continuation?: PlanContinuation;
+  /** Set on a turn the approved plan started by itself after its pause between steps, or a
+   * reminder started when it went off: the chat draws a divider above it. */
+  continuation?: TurnMarker;
   /** Files the owner attached to this (user) turn — rendered as compact chips
    * inside the bubble, above the text. Empty/absent on assistant turns. */
   attachments?: ChatAttachment[];
