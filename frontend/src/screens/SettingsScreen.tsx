@@ -876,6 +876,7 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
   // every mutation sends the FULL map. Optimistic: the local map updates before the write lands.
   function saveLexicon(next: Record<string, string>) {
     setLexicon(next);
+    emitReadAloudSettings({ pronunciation_lexicon: next });
     void api.updateSettings({ pronunciation_lexicon: next }).catch(() => {});
   }
 

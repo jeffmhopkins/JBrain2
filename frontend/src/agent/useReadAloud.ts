@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import { useForeground } from "../visibility";
+import { applyPronunciation } from "./pronounce";
 import { onReadAloudSettings } from "./readAloudBus";
 import { chunkStream, engineForVoice, readingProfile, speakable } from "./speakable.js";
 
@@ -146,6 +147,10 @@ export function useReadAloud(): ReadAloud {
     robot: false,
   });
 
+  // The owner's word list. The box respells its own clips; the phone's voice never reaches
+  // it, so a Native utterance (or a fallback to it) respells here (pronounce.ts).
+  const lexiconRef = useRef<Record<string, string>>({});
+
   const playingRef = useRef<string | null>(null);
   // The turn currently being streamed to the engine, and how far (in stripped chars)
   // it has been dispatched — the cursor a `feed` advances so it only speaks new text.
@@ -225,6 +230,7 @@ export function useReadAloud(): ReadAloud {
           chorus: s.brain_answer_chorus ?? false,
           robot: s.brain_answer_robot ?? false,
         };
+        lexiconRef.current = s.pronunciation_lexicon ?? {};
         const eng: ReadAloudEngine = s.brain_read_aloud_engine === "native" ? "native" : "piper";
         engineRef.current = eng;
         setEngine(eng);
@@ -260,6 +266,7 @@ export function useReadAloud(): ReadAloud {
           fxRef.current.chorus = patch.brain_answer_chorus;
         if (typeof patch.brain_answer_robot === "boolean")
           fxRef.current.robot = patch.brain_answer_robot;
+        if (patch.pronunciation_lexicon) lexiconRef.current = patch.pronunciation_lexicon;
       }),
     [],
   );
@@ -378,7 +385,7 @@ export function useReadAloud(): ReadAloud {
   // A Web Speech utterance carrying the owner's speed + pitch (native can't do chorus/robot). Web
   // Speech pitch is a 0–2 multiplier (1 = normal), so map the semitone setting to a frequency ratio.
   const newUtterance = useCallback((text: string): SpeechSynthesisUtterance => {
-    const utt = new SpeechSynthesisUtterance(text);
+    const utt = new SpeechSynthesisUtterance(applyPronunciation(text, lexiconRef.current));
     const fx = fxRef.current;
     utt.rate = Math.max(0.1, Math.min(10, fx.speed));
     utt.pitch = Math.max(0, Math.min(2, 2 ** (fx.pitch / 12)));

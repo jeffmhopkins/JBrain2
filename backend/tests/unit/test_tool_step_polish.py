@@ -334,6 +334,7 @@ _AUTHORS_BRIEF = {
     "update_task",
     "save_report",
     "write_document",
+    "pronunciation",
     "news_briefing",
     "pad_read",
     "pad_write",

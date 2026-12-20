@@ -3214,7 +3214,9 @@ const TERM_LINES = 14;
  * nothing runs; the owner's next message, once there is one, is its answer. */
 function askState(fb: FullBrain, i: number): CoderAskState | null {
   const m = fb.messages[i];
-  if (!m || m.role !== "assistant" || !m.views.some((v) => v.view === "coder_ask")) return null;
+  // The pronunciation picker's "More like B" chips answer the same way the Coder's ask does.
+  const asks = (v: { view: string }) => v.view === "coder_ask" || v.view === "pronunciation_picker";
+  if (!m || m.role !== "assistant" || !m.views.some(asks)) return null;
   const next = fb.messages[i + 1];
   return {
     live: i === fb.messages.length - 1 && !fb.busy,

@@ -268,6 +268,15 @@
     "source": "ASSISTANT.md, write_document"
   },
   {
+    "name": "teach_pronunciation",
+    "probe": "you keep saying Titusville with a 'tit', it's TIGHT-us-ville. fix how you say it",
+    "expect": [
+      "pronunciation"
+    ],
+    "tests": "a mispronounced word is the pronunciation picker, not an apology",
+    "source": "ASSISTANT.md, pronunciation"
+  },
+  {
     "name": "desk_panel",
     "probe": "put 'pick up the kids at 3' on my desk panel",
     "expect": [
