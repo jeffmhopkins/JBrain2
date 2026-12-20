@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any
 import structlog
 
 from jbrain.agent.chat_images import model_view
+from jbrain.agent.contracts import StripStill, ToolProgressEvent
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.padtools import EditError, apply_edits, has_pad
 from jbrain.db.session import scoped_session
@@ -537,14 +538,37 @@ def build_video_make_handlers(
         async with scoped_session(maker, ctx.session) as session:
             return await videos.get(session, video_id)
 
+    def tick(ctx: ToolContext, row: GeneratedVideo, sent: list[int]) -> None:
+        """One progress tick. `sent` holds how many stills last went out: the strip is a few
+        hundred KB, so a tick carries it only when it has changed (a page that reconnects
+        mid-render gets it from the turn's replay)."""
+        done, total = row.frames_done or 0, row.frames_total or 0
+        strip = service.strip(row.id)
+        if ctx.emit_event is None or strip is None:
+            if ctx.emit_progress is not None:
+                ctx.emit_progress(done, total, None, "frames")
+            return
+        fresh = len(strip.stills) != sent[0]
+        sent[0] = len(strip.stills)
+        ctx.emit_event(
+            ToolProgressEvent(
+                tool_call_id="",
+                step=done,
+                total=total,
+                label="frames",
+                fps=strip.fps,
+                strip=[StripStill(t=t, src=src) for t, src in strip.stills] if fresh else None,
+            )
+        )
+
     async def follow(ctx: ToolContext, row: GeneratedVideo) -> GeneratedVideo:
         deadline = time.monotonic() + wait_s
+        sent = [0]
         while (remaining := deadline - time.monotonic()) > 0:
             if await service.wait(row.id, min(progress_s, remaining)):
                 break
             row = await reload(ctx, row.id) or row
-            if ctx.emit_progress is not None:
-                ctx.emit_progress(row.frames_done or 0, row.frames_total or 0, None, "frames")
+            tick(ctx, row, sent)
         return await reload(ctx, row.id) or row
 
     async def make_video_tool(arguments: dict, ctx: ToolContext) -> str:

@@ -9,7 +9,10 @@ follow limit, and pages and manifests taken only from the chat's own rows or as 
 from __future__ import annotations
 
 import asyncio
+import base64
+import contextlib
 import hashlib
+import io
 import json
 import uuid
 from collections.abc import Iterator
@@ -20,6 +23,7 @@ from typing import Any
 
 import httpx
 import pytest
+from PIL import Image
 
 from jbrain import blob_refs
 from jbrain.db.session import SessionContext
@@ -1084,3 +1088,108 @@ async def test_an_original_that_cannot_be_fetched_still_makes_a_video() -> None:
     assert await rig.service.wait(row.id, 5) is True
     assert row.status == "ready" and row.blob_sha256 is not None
     assert (row.source_sha256, row.source_size_bytes) == (None, None)
+
+
+def test_strip_times_take_the_middle_of_each_span() -> None:
+    assert render.strip_times(8.0, 4) == [1.0, 3.0, 5.0, 7.0]
+    assert len(render.strip_times(53.0)) == render.STRIP_STILLS
+    assert render.strip_times(0.0) == []
+
+
+def test_strip_thumb_is_a_small_jpeg_or_nothing() -> None:
+    out = io.BytesIO()
+    Image.new("RGB", (1920, 1080), (10, 200, 10)).save(out, format="PNG")
+    uri = render.strip_thumb(out.getvalue())
+    assert uri is not None and uri.startswith("data:image/jpeg;base64,")
+    with Image.open(io.BytesIO(base64.b64decode(uri.split(",", 1)[1]))) as thumb:
+        assert thumb.size == (render.STRIP_WIDTH, 216)
+    assert render.strip_thumb(b"not a picture") is None
+
+
+async def test_a_render_goes_on_without_a_strip_when_snapshots_fail() -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(10, 900)])
+    row = await _start(rig, fps=24)
+    live = rig.service._live[row.id]
+    for _ in range(200):
+        if live.strip_task is not None and live.strip_task.done():
+            break
+        await asyncio.sleep(0.01)
+    # The fake answers /snapshots 404: the card gets no pictures, the render runs on.
+    assert live.strip_task is not None and live.strip_task.done()
+    assert rig.service.strip(row.id) == render.RenderStrip(fps=24)
+    assert row.status == "rendering"
+    await rig.service.cancel(row.id)
+    assert rig.service.strip(uuid.uuid4()) is None
+    await rig.service.close()
+
+
+async def test_a_strip_still_being_taken_is_cancelled_when_the_render_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(10, 900)])
+    asked = asyncio.Event()
+
+    async def slow(*_a: Any, **_k: Any) -> list[tuple[float, bytes]]:
+        asked.set()
+        await asyncio.sleep(60)
+        return []
+
+    monkeypatch.setattr(rig.service._client, "snapshots", slow)
+    row = await _start(rig)
+    await asyncio.wait_for(asked.wait(), 5)
+    task = rig.service._live[row.id].strip_task
+    assert task is not None
+    await rig.service.cancel(row.id)
+    assert await rig.service.wait(row.id, 5) is True
+    with contextlib.suppress(asyncio.CancelledError):
+        await asyncio.wait_for(task, 1)
+    assert task.cancelled()
+    await rig.service.close()
+
+
+async def test_a_malformed_snapshot_answer_only_leaves_the_card_bare(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(10, 900)])
+
+    async def broken(*_a: Any, **_k: Any) -> list[tuple[float, bytes]]:
+        raise KeyError("png_base64")
+
+    monkeypatch.setattr(rig.service._client, "snapshots", broken)
+    row = await _start(rig)
+    task = None
+    for _ in range(200):
+        task = rig.service._live[row.id].strip_task
+        if task is not None and task.done():
+            break
+        await asyncio.sleep(0.01)
+    assert task is not None and task.exception() is None
+    assert rig.service.strip(row.id) == render.RenderStrip(fps=30)
+    await rig.service.cancel(row.id)
+    await rig.service.close()
+
+
+async def test_shutdown_cancels_a_strip_still_being_taken(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(10, 900)])
+    asked = asyncio.Event()
+
+    async def slow(*_a: Any, **_k: Any) -> list[tuple[float, bytes]]:
+        asked.set()
+        await asyncio.sleep(60)
+        return []
+
+    monkeypatch.setattr(rig.service._client, "snapshots", slow)
+    row = await _start(rig)
+    await asyncio.wait_for(asked.wait(), 5)
+    task = rig.service._live[row.id].strip_task
+    assert task is not None
+    await rig.service.close()
+    with contextlib.suppress(asyncio.CancelledError):
+        await asyncio.wait_for(task, 1)
+    assert task.cancelled()

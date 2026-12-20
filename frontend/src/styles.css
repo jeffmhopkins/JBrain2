@@ -17186,6 +17186,226 @@ button.small {
   border-radius: var(--r-pill);
   transition: width 200ms ease-out;
 }
+/* make_video's live card (VideoRenderStatus): a one-line pill with the frame the render has
+   reached, which opens into a monitor over a filmstrip of the whole video. */
+.fb-shell .fb-vrender {
+  position: relative;
+  margin: calc(6px * var(--font-scale)) 0 calc(2px * var(--font-scale));
+}
+.fb-shell .fb-vrender-pill {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  width: 100%;
+  padding: calc(5px * var(--font-scale)) calc(14px * var(--font-scale))
+    calc(5px * var(--font-scale)) calc(5px * var(--font-scale));
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.fb-shell .fb-vrender-thumb {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: calc(56px * var(--font-scale));
+  height: calc(32px * var(--font-scale));
+  border-radius: var(--r-pill) calc(6px * var(--font-scale)) calc(6px * var(--font-scale))
+    var(--r-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.fb-shell .fb-vrender-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.fb-shell .fb-vrender-spin {
+  width: calc(14px * var(--font-scale));
+  height: calc(14px * var(--font-scale));
+  border-radius: var(--r-pill);
+  border: 2px solid var(--steel-tint);
+  border-top-color: var(--steel);
+  animation: spin-rot 0.8s linear infinite;
+}
+.fb-shell .fb-vrender-mid {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(5px * var(--font-scale));
+}
+.fb-shell .fb-vrender-line {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(8px * var(--font-scale));
+  white-space: nowrap;
+}
+.fb-shell .fb-vrender-line b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.fb-shell .fb-vrender-left {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.fb-shell .fb-vrender-bar {
+  display: block;
+  position: relative;
+  height: calc(4px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.fb-shell .fb-vrender-fill {
+  display: block;
+  height: 100%;
+  background: var(--steel);
+  border-radius: var(--r-pill);
+  transition: width 200ms ease-out;
+}
+.fb-shell .fb-vrender-bar.is-indeterminate .fb-vrender-fill {
+  width: 30%;
+  animation: fb-vrender-sweep 1.4s ease-in-out infinite;
+}
+@keyframes fb-vrender-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+.fb-shell .fb-vrender-mon {
+  position: relative;
+  margin: calc(6px * var(--font-scale)) 0 calc(2px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  overflow: hidden;
+  font-size: var(--fs-secondary);
+}
+.fb-shell .fb-vrender-screen {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0;
+  background: var(--bg);
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.fb-shell .fb-vrender-screen img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.fb-shell .fb-vrender-badge,
+.fb-shell .fb-vrender-tc {
+  position: absolute;
+  top: calc(8px * var(--font-scale));
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--font-scale));
+  padding: calc(2px * var(--font-scale)) calc(9px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--scrim);
+  backdrop-filter: blur(4px);
+  color: var(--text);
+  font-size: var(--fs-micro);
+}
+.fb-shell .fb-vrender-badge {
+  left: calc(8px * var(--font-scale));
+}
+.fb-shell .fb-vrender-dot {
+  width: calc(7px * var(--font-scale));
+  height: calc(7px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--rose);
+  animation: fb-vrender-blink 1.4s ease-in-out infinite;
+}
+@keyframes fb-vrender-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+.fb-shell .fb-vrender-tc {
+  right: calc(8px * var(--font-scale));
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.fb-shell .fb-vrender-strip {
+  --pad: calc(4px * var(--font-scale));
+  position: relative;
+  display: flex;
+  gap: 1px;
+  height: calc(34px * var(--font-scale));
+  padding: var(--pad);
+}
+.fb-shell .fb-vrender-strip > span:not(.fb-vrender-head) {
+  flex: 1;
+  min-width: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.fb-shell .fb-vrender-strip img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  filter: grayscale(1) brightness(0.35);
+  transition: filter 400ms ease-out;
+}
+.fb-shell .fb-vrender-strip .is-done img {
+  filter: none;
+}
+.fb-shell .fb-vrender-head {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--pad) + var(--at, 0) * (100% - 2 * var(--pad)) - 1px * var(--font-scale));
+  width: calc(2px * var(--font-scale));
+  background: var(--steel);
+  box-shadow: 0 0 0 3px var(--steel-tint);
+  transition: left 200ms ease-out;
+}
+.fb-shell .fb-vrender-mon > .fb-vrender-bar {
+  margin: calc(8px * var(--font-scale)) calc(12px * var(--font-scale)) 0;
+}
+.fb-shell .fb-vrender-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(8px * var(--font-scale));
+  padding: calc(8px * var(--font-scale)) calc(12px * var(--font-scale));
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+/* Said, not shown: the card's own text changes every tick, so a screen reader follows this. */
+.fb-shell .fb-vrender-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-shell .fb-vrender-dot,
+  .fb-shell .fb-vrender-spin,
+  .fb-shell .fb-vrender-bar.is-indeterminate .fb-vrender-fill {
+    animation: none;
+  }
+}
 /* deep_research phase checklist + live report pane (DeepResearchProgress). Gives the
    "dark" orchestration stages a visible position, and streams the report while it's
    written. */
