@@ -6,7 +6,8 @@
 // time it takes to write and a wrap adds nothing. The streaming text keeps one line of runway
 // under it (`[data-stream-live]` / `[data-stream-runway]` in styles.css) so the newest line is always in view, and what
 // is left (a paragraph break, a card landing, a tool call starting) is eased out over a few
-// frames, never jumped.
+// frames, never jumped. The chat's own answer goes one further (`LiveRunway`): its runway is
+// eased, so the chat holds its foot and the card's height is what glides.
 
 import { type RefObject, useLayoutEffect, useRef } from "react";
 
@@ -62,6 +63,202 @@ export function followTarget(foot: number, fill: number, lh: number): number {
 }
 
 /**
+ * A value that glides to its target on a critically damped spring: the speed is continuous, so
+ * a target that climbs in steps (a word at a time, a slice of words at once) comes out as one
+ * even rise, and it never passes the target. `tau` is the spring's time constant; under a
+ * steady climb the value trails by twice that.
+ */
+export class Glide {
+  private x: number | null = null;
+  private v = 0;
+
+  get value(): number | null {
+    return this.x;
+  }
+
+  set(x: number | null): void {
+    this.x = x;
+    this.v = 0;
+  }
+
+  /** Shift value and target alike: what both are measured against moved. */
+  shift(by: number): void {
+    if (this.x !== null) this.x += by;
+  }
+
+  step(target: number, dt: number, tau: number): number {
+    if (this.x === null || dt <= 0) {
+      this.x ??= target;
+      return this.x;
+    }
+    const y = this.x - target;
+    const w = 1 / tau;
+    const k = this.v + w * y;
+    const e = Math.exp(-w * dt);
+    const next = (y + k * dt) * e;
+    this.v = (this.v - k * w * dt) * e;
+    // Carried past by speed left over from a target that stopped short, or arrived.
+    const crossed = y !== 0 && Math.sign(next) !== Math.sign(y);
+    if (crossed || (Math.abs(next) < 0.05 && Math.abs(this.v) < 0.005)) {
+      this.x = target;
+      this.v = 0;
+    } else this.x = target + next;
+    return this.x;
+  }
+
+  get moving(): boolean {
+    return this.v !== 0;
+  }
+}
+
+/** What a runway reports each frame: `deficit` is how far the text has outrun the eased height
+ *  (the box sits that far short of its foot until the ease catches up), `moving` whether the
+ *  ease has further to go. */
+export interface Growth {
+  deficit: number;
+  moving: boolean;
+}
+
+// Room kept under the newest line beyond what is written of it, in lines: about what the ease
+// trails by on a fast stream, so the text's own growth is taken out of the runway rather than
+// pushed past the box's foot.
+const RESERVE_LINES = 0.5;
+// The ease's time constant is as long as the reserve allows: the ease trails by twice its time
+// constant at the text's speed, so a slow stream is smoothed over longer than a fast one and
+// neither outruns its reserve. Text that comes in slices is spread over about the wait for the
+// next slice, even past the reserve.
+const TAU_MIN_MS = 40;
+const TAU_MAX_MS = 140;
+const SLICE_TAU_MAX_MS = 100;
+// How long the text's speed is averaged over.
+const RATE_MS = 500;
+// Further off than this (a rewrap, text replaced) is not followed, only landed on.
+const JUMP_LINES = 12;
+
+/**
+ * The runway under one box's streaming text, eased. The text lands in steps (a word, a wrapped
+ * line, a slice of words at once), and a box pinned to its foot showed every step as a jolt
+ * (owner 2026-12-20: "it doesn't fluidly scroll, it kind of jitters"). So the element's height
+ * is eased instead: the runway (`--live-runway` on the element marked `data-live-runway`) is
+ * the eased height less the text's own. Text that lands takes its room out of the runway and
+ * nothing moves; the runway then grows back by the pixel, every frame, and that is the only
+ * motion. When the stream ends the runway eases shut rather than dropping the card a line.
+ */
+export class LiveRunway {
+  private el: HTMLElement | null = null;
+  private applied = 0;
+  private readonly glide = new Glide();
+  private last = 0;
+  private target = 0;
+  private grewAt = 0;
+  private gap = TAU_MIN_MS;
+  /** The text's smoothed speed, px per ms, and the target it was last measured from. */
+  private rate = 0;
+  private seen = 0;
+
+  /** The text's own height and where the eased height is headed, or null with no layout. */
+  private measure(md: HTMLElement | null): { text: number; target: number; lh: number } | null {
+    if (md !== this.el && md) {
+      this.clear();
+      this.el = md;
+    }
+    const el = this.el;
+    if (!el) return null;
+    if (!el.isConnected) {
+      this.clear();
+      return null;
+    }
+    const height = el.getBoundingClientRect().height;
+    // A DOM with no layout (a test's) has nothing to ease.
+    if (height === 0) return null;
+    const text = height - this.applied;
+    const lh = lineHeight(el);
+    const target = md ? text + (lineFill(el) + RESERVE_LINES) * lh : text;
+    return { text, target, lh };
+  }
+
+  private write(text: number): number {
+    const el = this.el;
+    const eased = this.glide.value;
+    if (!el || eased === null) return 0;
+    const runway = Math.max(0, Math.round((eased - text) * 100) / 100);
+    if (runway !== this.applied || !el.hasAttribute("data-live-runway")) {
+      el.setAttribute("data-live-runway", "");
+      el.style.setProperty("--live-runway", `${runway}px`);
+      this.applied = runway;
+    }
+    return Math.max(0, text - eased);
+  }
+
+  private clear(): void {
+    this.el?.removeAttribute("data-live-runway");
+    this.el?.style.removeProperty("--live-runway");
+    this.el = null;
+    this.applied = 0;
+    this.glide.set(null);
+    this.last = 0;
+    this.rate = 0;
+  }
+
+  /** After a delta, before it paints: the text's growth comes out of the runway, so the frame
+   *  shows the new words and moves nothing. `md` is the streaming text, null once it settles. */
+  hold(md: HTMLElement | null): void {
+    const m = this.measure(md);
+    if (!m) return;
+    this.begin();
+    this.write(m.text);
+  }
+
+  /** Text seen for the first time eases up from nothing, its first words included: they are
+   *  growth like any other, and landing them moved the box a line in one frame. */
+  private begin(): void {
+    if (this.glide.value === null) this.glide.set(0);
+  }
+
+  /** Land where the ease is headed at once: reduced motion, or nobody is at the foot. */
+  jump(md: HTMLElement | null): void {
+    const m = this.measure(md);
+    if (!m) return;
+    this.glide.set(m.target);
+    this.last = 0;
+    this.write(m.text);
+    if (!md) this.clear();
+  }
+
+  /** One frame of the ease. */
+  step(md: HTMLElement | null, now: number): Growth | null {
+    const m = this.measure(md);
+    if (!m) return null;
+    this.begin();
+    if (Math.abs(m.target - (this.glide.value ?? 0)) > JUMP_LINES * m.lh) this.glide.set(m.target);
+    if (Math.abs(m.target - this.target) > 0.5) {
+      if (this.grewAt) this.gap = this.gap * 0.7 + Math.min(300, now - this.grewAt) * 0.3;
+      this.grewAt = now;
+      this.target = m.target;
+    }
+    const dt = this.last ? Math.min(64, now - this.last) : 16;
+    this.last = now;
+    const a = Math.min(1, dt / RATE_MS);
+    this.rate += (Math.max(0, m.target - this.seen) / dt - this.rate) * a;
+    this.seen = m.target;
+    const byReserve = this.rate > 0 ? (RESERVE_LINES * m.lh) / (2 * this.rate) : TAU_MAX_MS;
+    const tau = Math.max(
+      TAU_MIN_MS,
+      Math.min(SLICE_TAU_MAX_MS, this.gap / 2),
+      Math.min(TAU_MAX_MS, byReserve),
+    );
+    const eased = this.glide.step(m.target, dt, tau);
+    const deficit = this.write(m.text);
+    const moving = eased !== m.target || this.glide.moving;
+    if (!md && !moving) {
+      this.clear();
+      return null;
+    }
+    return { deficit, moving };
+  }
+}
+
+/**
  * Follows the foot of a scrolling box. `request()` after anything that may have grown it; the
  * follower eases there over the next frames and stops once it arrives. `live()` names the text
  * streaming at the box's end, if any: while it does, the box follows that text by the pixel.
@@ -80,11 +277,31 @@ export class FootFollower {
     /** Whether the reader is still at the foot: checked every frame, so a reader who scrolls up
      *  mid-follow is let go at once rather than pulled back down. */
     private readonly stuck: () => boolean = () => true,
-    /** Whether the box now grows by the pixel on its own (a runway as tall as the newest line
-     *  is written, sized by this call): then it is held on its foot while near it, since easing
-     *  what already moves smoothly only trails it, and the trail hid what sits under the text. */
-    private readonly grows: () => boolean = () => false,
+    /** Sizes the box's eased runway (`LiveRunway`) for the frame at `now`, or lands it at once
+     *  when `now` is null. While it answers, the box already grows by the pixel on its own, so
+     *  it is held on its foot (less the runway's deficit) while near it: easing what already
+     *  moves smoothly only trails it, and the trail hid what sits under the text. */
+    private readonly grows: (now: number | null) => Growth | null = () => null,
+    /** Takes the part of a pixel the scroll could not show. A browser lands a scroll on a whole
+     *  CSS pixel, so a slow climb showed as frames that moved one pixel and frames that moved
+     *  none, plainest on a dense 120 Hz screen (owner 2026-12-20). While the runway eases, the
+     *  host shifts the box by this remainder (`shiftBySubpixel`) and the text moves by the
+     *  device pixel instead. Zero whenever the follow rests. */
+    private readonly fine?: (px: number) => void,
   ) {}
+
+  /** How far the box's true foot lies past the whole pixel its scroll range ends on. */
+  private footRemainder(): number {
+    const b = this.box;
+    const end = b.lastElementChild;
+    if (!end) return 0;
+    const pad = Number.parseFloat(getComputedStyle(b).paddingBottom) || 0;
+    const bottom =
+      end.getBoundingClientRect().bottom - b.getBoundingClientRect().top - b.clientTop + pad;
+    const d = bottom + b.scrollTop - b.scrollHeight;
+    // Anything larger is not rounding (an end that is not the last thing laid out): leave it.
+    return Math.abs(d) <= 1 ? d : 0;
+  }
 
   private target(): number {
     const b = this.box;
@@ -106,7 +323,7 @@ export class FootFollower {
   snap(): void {
     this.cancel();
     // Sized here too: under reduced motion every re-pin is a snap, a rewrap's included.
-    this.grows();
+    this.grows(null);
     const text = this.live();
     this.pos = text ? this.target() : null;
     this.write(text ? this.target() : this.box.scrollHeight);
@@ -131,6 +348,7 @@ export class FootFollower {
   cancel(): void {
     if (this.raf !== null) cancelAnimationFrame(this.raf);
     this.raf = null;
+    this.fine?.(0);
   }
 
   private tick = (now: number): void => {
@@ -139,29 +357,53 @@ export class FootFollower {
     const moved = this.pos !== null && Math.abs(this.pos - this.box.scrollTop) > 2;
     if (!this.stuck() || moved) {
       this.pos = null;
+      this.fine?.(0);
+      // Nobody is following: the runway lands rather than stopping part-way through its ease.
+      try {
+        this.grows(null);
+      } catch {
+        // Unmeasurable: it is sized again at the next delta.
+      }
       return;
     }
     let target: number;
-    let held = false;
+    let growth: Growth | null = null;
+    let pos = this.pos ?? this.box.scrollTop;
+    let remainder = 0;
     try {
-      held = this.grows();
+      growth = this.grows(now);
       target = this.target();
+      // Short of the foot by what the runway has yet to ease, but never back up the box to
+      // get there: it waits where it is until the ease passes it.
+      if (growth?.deficit) target = Math.max(Math.min(target, pos), target - growth.deficit);
+      if (growth && this.fine) remainder = this.footRemainder();
     } catch {
       // A measurement that fails lands on the foot, as before the follow existed.
       this.snap();
       return;
     }
-    let pos = this.pos ?? this.box.scrollTop;
     const dt = this.last ? Math.min(64, now - this.last) : 16;
     this.last = now;
     const tau = target - pos > CATCH_UP_PX ? CATCH_UP_MS : EASE_MS;
     pos += (target - pos) * (1 - Math.exp(-dt / tau));
-    if (Math.abs(target - pos) < (held ? CATCH_UP_PX : 0.5)) pos = target;
+    if (Math.abs(target - pos) < (growth ? CATCH_UP_PX : 0.5)) pos = target;
     this.write(pos);
     // Where the box really landed (it clamps), so the next frame's check compares like with like.
     this.pos = this.box.scrollTop;
-    if (pos !== target) this.raf = requestAnimationFrame(this.tick);
+    const going = pos !== target || growth?.moving === true;
+    this.fine?.(growth && going ? this.pos - (pos + remainder) : 0);
+    if (going) this.raf = requestAnimationFrame(this.tick);
   };
+}
+
+/** Shift a followed box by the part of a pixel its scroll could not show (`FootFollower`'s
+ *  `fine`), to the nearest device pixel so its text stays sharp. The shift makes the box a
+ *  layer of its own for as long as it lasts, so it is cleared the moment the follow rests. */
+export function shiftBySubpixel(box: HTMLElement, px: number): void {
+  const dpr = window.devicePixelRatio || 1;
+  const snapped = Math.round(px * dpr) / dpr;
+  const value = snapped === 0 || Math.abs(snapped) > 1 ? "" : `0 ${snapped}px`;
+  if (box.style.translate !== value) box.style.translate = value;
 }
 
 /**
