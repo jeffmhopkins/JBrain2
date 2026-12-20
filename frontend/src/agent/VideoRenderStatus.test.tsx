@@ -13,6 +13,9 @@ function tool(progress?: ToolActivity["progress"]): ToolActivity {
   return { id: "v1", name: "make_video", args: {}, progress } as ToolActivity;
 }
 
+const SHOW = "Show the video's frames";
+const HIDE = "Hide the video's frames";
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -41,11 +44,12 @@ describe("timeLeft", () => {
 
 describe("VideoRenderStatus", () => {
   it("starts as a pill with a sweeping bar before the first frame", () => {
-    render(<VideoRenderStatus tool={tool({ step: 0, total: 0, label: "frames" })} />);
-    expect(screen.getByText("Starting the render")).toBeInTheDocument();
-    const bar = screen.getByRole("progressbar", { name: "Rendering the video" });
-    expect(bar).toHaveClass("is-indeterminate");
-    expect(bar).not.toHaveAttribute("aria-valuenow");
+    const { container } = render(
+      <VideoRenderStatus tool={tool({ step: 0, total: 0, label: "frames" })} />,
+    );
+    expect(screen.getAllByText("Starting the render").length).toBeGreaterThan(0);
+    expect(container.querySelector(".fb-vrender-bar")).toHaveClass("is-indeterminate");
+    expect(screen.getByRole("button", { name: SHOW })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("says where in the video the render is, with the reached still", () => {
@@ -55,8 +59,19 @@ describe("VideoRenderStatus", () => {
       />,
     );
     expect(screen.getByText("0:10 of 0:30")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "33");
+    expect(container.querySelector<HTMLElement>(".fb-vrender-fill")?.style.width).toBe("33%");
     expect(container.querySelector(".fb-vrender-thumb img")).toHaveAttribute("src", STRIP[1]?.src);
+  });
+
+  it("tells a screen reader every tenth of the way, not every tick", () => {
+    const { rerender } = render(
+      <VideoRenderStatus tool={tool({ step: 300, total: 900, label: "frames", fps: 30 })} />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Rendering, 30%");
+    rerender(
+      <VideoRenderStatus tool={tool({ step: 320, total: 900, label: "frames", fps: 30 })} />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Rendering, 30%");
   });
 
   it("falls back to a percentage without a frame rate", () => {
@@ -64,27 +79,50 @@ describe("VideoRenderStatus", () => {
     expect(screen.getByText("25%")).toBeInTheDocument();
   });
 
-  it("opens into the monitor and its filmstrip, and closes again", () => {
+  it("draws only image data URIs", () => {
+    const { container } = render(
+      <VideoRenderStatus
+        tool={tool({
+          step: 300,
+          total: 900,
+          label: "frames",
+          fps: 30,
+          strip: [{ t: 1, src: "https://example.com/x.jpg" }],
+        })}
+      />,
+    );
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("opens into the monitor and its filmstrip, and closes again on the same button", () => {
     const { container } = render(
       <VideoRenderStatus
         tool={tool({ step: 300, total: 900, label: "frames", fps: 30, strip: STRIP })}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /Show the frames/ }));
+    const button = screen.getByRole("button", { name: SHOW });
+    button.focus();
+    fireEvent.click(button);
     expect(screen.getByAltText("The video at 0:09")).toBeInTheDocument();
     expect(screen.getByText("0:10 / 0:30")).toBeInTheDocument();
     expect(screen.getByText("Frame 300 of 900 · 33%")).toBeInTheDocument();
     const cells = container.querySelectorAll(".fb-vrender-strip > span:not(.fb-vrender-head)");
     expect([...cells].map((c) => c.classList.contains("is-done"))).toEqual([true, true, false]);
-    fireEvent.click(screen.getByRole("button", { name: "Hide the frames" }));
-    expect(screen.getByRole("button", { name: /Show the frames/ })).toBeInTheDocument();
+    const open = screen.getByRole("button", { name: HIDE });
+    expect(open).toBe(button);
+    expect(open).toHaveAttribute("aria-expanded", "true");
+    expect(document.activeElement).toBe(open);
+    fireEvent.click(open);
+    expect(screen.getByRole("button", { name: SHOW })).toBe(button);
   });
 
   it("shows a bar in the monitor until the stills arrive", () => {
-    render(<VideoRenderStatus tool={tool({ step: 10, total: 900, label: "frames", fps: 30 })} />);
-    fireEvent.click(screen.getByRole("button", { name: /Show the frames/ }));
+    const { container } = render(
+      <VideoRenderStatus tool={tool({ step: 10, total: 900, label: "frames", fps: 30 })} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: SHOW }));
     expect(screen.getByText("Pictures of the video are on their way")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar")).toBeInTheDocument();
+    expect(container.querySelector(".fb-vrender-mon > .fb-vrender-bar")).not.toBeNull();
   });
 
   it("says it is finishing once every frame is made", () => {
@@ -93,7 +131,7 @@ describe("VideoRenderStatus", () => {
         tool={tool({ step: 900, total: 900, label: "frames", fps: 30, strip: STRIP })}
       />,
     );
-    expect(screen.getByText("Finishing the video")).toBeInTheDocument();
+    expect(screen.getAllByText("Finishing the video").length).toBeGreaterThan(0);
   });
 
   it("shows a time left once the render has a rate", () => {

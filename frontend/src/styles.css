@@ -17189,11 +17189,14 @@ button.small {
 /* make_video's live card (VideoRenderStatus): a one-line pill with the frame the render has
    reached, which opens into a monitor over a filmstrip of the whole video. */
 .fb-shell .fb-vrender {
+  position: relative;
+  margin: calc(6px * var(--font-scale)) 0 calc(2px * var(--font-scale));
+}
+.fb-shell .fb-vrender-pill {
   display: flex;
   align-items: center;
   gap: calc(10px * var(--font-scale));
   width: 100%;
-  margin: calc(6px * var(--font-scale)) 0 calc(2px * var(--font-scale));
   padding: calc(5px * var(--font-scale)) calc(14px * var(--font-scale))
     calc(5px * var(--font-scale)) calc(5px * var(--font-scale));
   background: var(--surface);
@@ -17279,6 +17282,7 @@ button.small {
   }
 }
 .fb-shell .fb-vrender-mon {
+  position: relative;
   margin: calc(6px * var(--font-scale)) 0 calc(2px * var(--font-scale));
   border: 1px solid var(--border);
   border-radius: var(--r-card);
@@ -17369,8 +17373,8 @@ button.small {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: calc(var(--pad) + var(--at, 0) * (100% - 2 * var(--pad)) - 1px);
-  width: 2px;
+  left: calc(var(--pad) + var(--at, 0) * (100% - 2 * var(--pad)) - 1px * var(--font-scale));
+  width: calc(2px * var(--font-scale));
   background: var(--steel);
   box-shadow: 0 0 0 3px var(--steel-tint);
   transition: left 200ms ease-out;
@@ -17386,8 +17390,18 @@ button.small {
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
+/* Said, not shown: the card's own text changes every tick, so a screen reader follows this. */
+.fb-shell .fb-vrender-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 @media (prefers-reduced-motion: reduce) {
   .fb-shell .fb-vrender-dot,
+  .fb-shell .fb-vrender-spin,
   .fb-shell .fb-vrender-bar.is-indeterminate .fb-vrender-fill {
     animation: none;
   }

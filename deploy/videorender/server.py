@@ -803,12 +803,15 @@ async def delete_job(job_id: str) -> JobOut:
     return out
 
 
-async def _one_shot(request: Request, cmd_tail: list[str], timeout: float) -> tuple[Path, str]:
+async def _one_shot(
+    request: Request, cmd_tail: list[str], timeout: float, *, keep_free: int = 0
+) -> tuple[Path, str]:
     """Unpack a project into its own scratch dir and run one short CLI command over it. Lint
     and snapshots run beside a render, so they never wait for one; at most MAX_ONE_SHOTS at
-    once, because each is its own Chrome under the render's memory limit."""
+    once, because each is its own Chrome under the render's memory limit. `keep_free` slots
+    are left for others: a caller that can do without its answer takes only a spare one."""
     global _one_shots
-    if _one_shots >= MAX_ONE_SHOTS:
+    if _one_shots >= MAX_ONE_SHOTS - keep_free:
         raise HTTPException(409, "too many checks running; try again in a moment")
     _one_shots += 1
     work = SCRATCH / f"q-{uuid.uuid4().hex}"
@@ -855,7 +858,11 @@ async def lint(request: Request) -> dict[str, object]:
 
 
 @app.post("/snapshots")
-async def snapshots(request: Request, at: str = Query(min_length=1)) -> dict[str, object]:
+async def snapshots(
+    request: Request, at: str = Query(min_length=1), spare: bool = Query(False)
+) -> dict[str, object]:
+    """Stills at `at` seconds. `spare` is the api's filmstrip for a render's progress card,
+    a nicety: it is refused unless a slot stays free for check_video's own checks."""
     try:
         times = [round(float(t), 3) for t in at.split(",")]
     except ValueError as exc:
@@ -867,6 +874,7 @@ async def snapshots(request: Request, at: str = Query(min_length=1)) -> dict[str
         request,
         ["snapshot", "--at", ",".join(f"{t:g}" for t in times), "--no-end", "--keep", "-o", shots],
         SNAPSHOT_TIMEOUT_S,
+        keep_free=1 if spare else 0,
     )
     try:
         found = []

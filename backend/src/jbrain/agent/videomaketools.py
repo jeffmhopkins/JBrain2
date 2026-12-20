@@ -75,9 +75,6 @@ _SIZES = {"landscape": (1920, 1080), "portrait": (1080, 1920), "square": (1080, 
 _ASPECTS = {"16:9": "landscape", "9:16": "portrait", "1:1": "square"}
 WAIT_S = 240.0
 PROGRESS_S = 2.0
-# The filmstrip is a few hundred KB, so a tick carries it only when it has changed and, for a
-# page that reconnected mid-render, again this often.
-STRIP_RESEND_S = 20.0
 # Two lint-fix rounds and one after the stills (plan §5).
 MAX_REVISIONS = 3
 # Per chat, per hour: a new draft starts its own revision count, so these bound the loop itself.
@@ -473,21 +470,18 @@ def build_video_make_handlers(
         async with scoped_session(maker, ctx.session) as session:
             return await videos.get(session, video_id)
 
-    def tick(ctx: ToolContext, row: GeneratedVideo, sent: list[float]) -> None:
-        """One progress tick. `sent` is when the strip last went out and how many stills it
-        held, so an unchanged strip is not sent every two seconds."""
+    def tick(ctx: ToolContext, row: GeneratedVideo, sent: list[int]) -> None:
+        """One progress tick. `sent` holds how many stills last went out: the strip is a few
+        hundred KB, so a tick carries it only when it has changed (a page that reconnects
+        mid-render gets it from the turn's replay)."""
         done, total = row.frames_done or 0, row.frames_total or 0
         strip = service.strip(row.id)
         if ctx.emit_event is None or strip is None:
             if ctx.emit_progress is not None:
                 ctx.emit_progress(done, total, None, "frames")
             return
-        now = time.monotonic()
-        fresh = bool(strip.stills) and (
-            len(strip.stills) != sent[1] or now - sent[0] >= STRIP_RESEND_S
-        )
-        if fresh:
-            sent[:] = [now, len(strip.stills)]
+        fresh = len(strip.stills) != sent[0]
+        sent[0] = len(strip.stills)
         ctx.emit_event(
             ToolProgressEvent(
                 tool_call_id="",
@@ -501,7 +495,7 @@ def build_video_make_handlers(
 
     async def follow(ctx: ToolContext, row: GeneratedVideo) -> GeneratedVideo:
         deadline = time.monotonic() + wait_s
-        sent = [0.0, 0.0]
+        sent = [0]
         while (remaining := deadline - time.monotonic()) > 0:
             if await service.wait(row.id, min(progress_s, remaining)):
                 break

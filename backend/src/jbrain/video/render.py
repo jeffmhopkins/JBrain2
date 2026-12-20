@@ -227,7 +227,7 @@ def strip_thumb(png: bytes) -> str | None:
             image.thumbnail((STRIP_WIDTH, STRIP_WIDTH))
             out = io.BytesIO()
             image.convert("RGB").save(out, "JPEG", quality=STRIP_QUALITY)
-    except (UnidentifiedImageError, OSError, ValueError):
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError):
         return None
     return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii")
 
@@ -486,6 +486,9 @@ class _Live:
     queued: bool = True
     cancelled: bool = False
     strip: tuple[tuple[float, str], ...] = ()
+    # The snapshot call filling `strip`: it holds a copy of the project, so it is cancelled
+    # when the render ends rather than left to finish for a card no one is watching.
+    strip_task: asyncio.Task[None] | None = field(default=None, repr=False)
 
 
 def _row_message(exc: BaseException) -> str:
@@ -831,12 +834,13 @@ class VideoRenderService:
         if not times or len(project) > STRIP_MAX_PROJECT_BYTES:
             return
         try:
-            stills = await self._client.snapshots(project, times)
-        except VideoRenderError as exc:
+            # `spare`: the sidecar refuses it unless a check slot stays free, so check_video's
+            # lint and stills never wait on a picture for the progress card.
+            stills = await self._client.snapshots(project, times, spare=True)
+            thumbs = await asyncio.to_thread(lambda: [(t, strip_thumb(png)) for t, png in stills])
+        except Exception as exc:  # noqa: BLE001 - a nicety: no failure here reaches the render
             log.info("video.strip_skipped", error=str(exc))
             return
-        del project
-        thumbs = await asyncio.to_thread(lambda: [(t, strip_thumb(png)) for t, png in stills])
         live.strip = tuple(sorted((t, uri) for t, uri in thumbs if uri is not None))
 
     async def _run(self, video_id: uuid.UUID, live: _Live) -> None:
@@ -862,7 +866,7 @@ class VideoRenderService:
                 project, limit_s, seconds = await self._pack(live)
                 job = await self._start_job(project, live, deadline=deadline)
                 # Started first, so the stills never hold back the render itself.
-                self._spawn(self._take_strip(live, project, seconds))
+                live.strip_task = asyncio.create_task(self._take_strip(live, project, seconds))
                 del project
                 live.job_id, live.queued = job.id, False
                 await self._drive(video_id, live, job, until=time.monotonic() + limit_s)
@@ -1067,6 +1071,8 @@ class VideoRenderService:
     async def _ended(self, video_id: uuid.UUID, live: _Live, *, ok: bool) -> None:
         live.done.set()
         self._live.pop(video_id, None)
+        if live.strip_task is not None:
+            live.strip_task.cancel()
         if not live.notify:
             return
         title, ref = "", ""

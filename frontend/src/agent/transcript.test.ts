@@ -634,7 +634,6 @@ describe("applyEvent reducer", () => {
       step: 40,
       total: 900,
       label: "frames",
-      fps: 30,
     });
     expect(ms[0]?.tools[0]?.progress).toEqual({
       step: 40,

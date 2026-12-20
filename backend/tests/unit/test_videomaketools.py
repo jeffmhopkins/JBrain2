@@ -126,6 +126,7 @@ class Sidecar(FakeSidecar):
     findings: list[dict[str, Any]] = field(default_factory=list)
     lint_status: int = 200
     snapshot_calls: list[str] = field(default_factory=list)
+    snapshot_spare: list[str | None] = field(default_factory=list)
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/lint":
@@ -135,6 +136,7 @@ class Sidecar(FakeSidecar):
         if request.url.path == "/snapshots":
             at = request.url.params["at"]
             self.snapshot_calls.append(at)
+            self.snapshot_spare.append(request.url.params.get("spare"))
             stills = [{"t": float(t), "png_base64": _b64(_png())} for t in at.split(",")]
             return httpx.Response(200, json={"stills": stills})
         return super().handler(request)
@@ -328,7 +330,8 @@ async def test_a_render_streams_its_frame_rate_and_filmstrip(recipe_calls: list)
     assert len(strip) == render.STRIP_STILLS
     assert all(s.src.startswith("data:image/jpeg;base64,") for s in strip)
     assert [s.t for s in strip] == sorted(s.t for s in strip)
-    assert len(rig.sidecar.snapshot_calls) == 1
+    # The strip takes only a spare check slot, so check_video's own stills never wait on it.
+    assert rig.sidecar.snapshot_spare == ["1"]
     await rig.service.close()
 
 

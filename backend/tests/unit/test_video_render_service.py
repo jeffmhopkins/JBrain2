@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import io
 import json
@@ -1109,15 +1110,63 @@ async def test_a_render_goes_on_without_a_strip_when_snapshots_fail() -> None:
     rig = await _rig()
     rig.sidecar.scripts.append([_running(10, 900)])
     row = await _start(rig, fps=24)
-    for _ in range(50):
-        if rig.sidecar.jobs:
+    live = rig.service._live[row.id]
+    for _ in range(200):
+        if live.strip_task is not None and live.strip_task.done():
             break
         await asyncio.sleep(0.01)
-    await asyncio.sleep(0.05)
-    strip = rig.service.strip(row.id)
     # The fake answers /snapshots 404: the card gets no pictures, the render runs on.
-    assert strip == render.RenderStrip(fps=24)
+    assert live.strip_task is not None and live.strip_task.done()
+    assert rig.service.strip(row.id) == render.RenderStrip(fps=24)
     assert row.status == "rendering"
     await rig.service.cancel(row.id)
     assert rig.service.strip(uuid.uuid4()) is None
+    await rig.service.close()
+
+
+async def test_a_strip_still_being_taken_is_cancelled_when_the_render_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(10, 900)])
+    asked = asyncio.Event()
+
+    async def slow(*_a: Any, **_k: Any) -> list[tuple[float, bytes]]:
+        asked.set()
+        await asyncio.sleep(60)
+        return []
+
+    monkeypatch.setattr(rig.service._client, "snapshots", slow)
+    row = await _start(rig)
+    await asyncio.wait_for(asked.wait(), 5)
+    task = rig.service._live[row.id].strip_task
+    assert task is not None
+    await rig.service.cancel(row.id)
+    assert await rig.service.wait(row.id, 5) is True
+    with contextlib.suppress(asyncio.CancelledError):
+        await asyncio.wait_for(task, 1)
+    assert task.cancelled()
+    await rig.service.close()
+
+
+async def test_a_malformed_snapshot_answer_only_leaves_the_card_bare(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(10, 900)])
+
+    async def broken(*_a: Any, **_k: Any) -> list[tuple[float, bytes]]:
+        raise KeyError("png_base64")
+
+    monkeypatch.setattr(rig.service._client, "snapshots", broken)
+    row = await _start(rig)
+    task = None
+    for _ in range(200):
+        task = rig.service._live[row.id].strip_task
+        if task is not None and task.done():
+            break
+        await asyncio.sleep(0.01)
+    assert task is not None and task.exception() is None
+    assert rig.service.strip(row.id) == render.RenderStrip(fps=30)
+    await rig.service.cancel(row.id)
     await rig.service.close()

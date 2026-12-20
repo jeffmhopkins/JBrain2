@@ -1525,7 +1525,7 @@ describe("FullBrainSurface", () => {
 
     await screen.findByText("0:10 of 0:40");
     expect(document.querySelector(".fb-toolstatus")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Show the frames/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Show the video's frames" }));
     expect(screen.getByAltText("The video at 0:02")).toBeInTheDocument();
     release();
   });

@@ -437,8 +437,13 @@ export function applyEvent(
                 ...(event.label ? { label: event.label } : {}),
                 ...(event.phases ? { phases: event.phases } : {}),
                 ...(event.reasoning ? { reasoning: event.reasoning } : {}),
-                ...(event.fps ? { fps: event.fps } : {}),
-                // The strip is sent only now and then: a tick without one keeps the last.
+                // The frame rate and strip are kept across ticks that leave them out: the
+                // strip is sent only when it changes, and a fallback tick carries neither.
+                ...(event.fps
+                  ? { fps: event.fps }
+                  : t.progress?.fps
+                    ? { fps: t.progress.fps }
+                    : {}),
                 ...(event.strip
                   ? { strip: event.strip }
                   : t.progress?.strip

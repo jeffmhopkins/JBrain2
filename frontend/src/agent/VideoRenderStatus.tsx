@@ -50,7 +50,8 @@ export function VideoRenderStatus({ tool }: { tool: ToolActivity }): ReactNode {
   const step = p?.step ?? 0;
   const total = p?.total ?? 0;
   const fps = p?.fps ?? 0;
-  const strip = p?.strip ?? [];
+  // Only an image data URI is drawn: the api authors these, and nothing else may reach src.
+  const strip = (p?.strip ?? []).filter((s) => s.src.startsWith("data:image/"));
   const counted = total > 0;
   const finishing = counted && step >= total;
   const pct = counted ? Math.min(100, Math.round((step / total) * 100)) : 0;
@@ -78,72 +79,65 @@ export function VideoRenderStatus({ tool }: { tool: ToolActivity }): ReactNode {
         ? `${fmtTime(at)} of ${fmtTime(length)}`
         : `${pct}%`;
   const frames = counted ? `Frame ${step.toLocaleString()} of ${total.toLocaleString()}` : "";
-  const toggle = () => setOpen((o) => !o);
+  // A screen reader hears the render every tenth of the way, not every two-second tick.
+  const said = !counted
+    ? "Starting the render"
+    : finishing
+      ? "Finishing the video"
+      : `Rendering, ${Math.floor(pct / 10) * 10}%`;
 
+  // The bars are drawn for the eye; the status line below says the same to a screen reader.
   const bar = (
-    // biome-ignore lint/a11y/useFocusableInteractive: a progressbar is a live status region.
-    <span
-      className={`fb-vrender-bar${counted ? "" : " is-indeterminate"}`}
-      role="progressbar"
-      aria-label="Rendering the video"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={counted ? pct : undefined}
-    >
+    <span className={`fb-vrender-bar${counted ? "" : " is-indeterminate"}`} aria-hidden="true">
       <span className="fb-vrender-fill" style={counted ? { width: `${pct}%` } : undefined} />
     </span>
   );
 
-  if (!open) {
-    return (
-      <button
-        type="button"
-        className="fb-vrender"
-        aria-expanded={false}
-        aria-label={`Rendering, ${where}. Show the frames`}
-        onClick={toggle}
-      >
-        <span className="fb-vrender-thumb">
-          {current ? <img src={current.src} alt="" /> : <span className="fb-vrender-spin" />}
-        </span>
-        <span className="fb-vrender-mid">
-          <output className="fb-vrender-line" aria-live="polite">
-            <span>
-              Rendering · <b>{where}</b>
-            </span>
-            {left && <span className="fb-vrender-left">{left}</span>}
-          </output>
-          {bar}
-        </span>
-      </button>
-    );
-  }
-
+  // One button in both states, so a tap that opens or closes the card keeps its focus.
   return (
-    <div className="fb-vrender-mon">
+    <div className={open ? "fb-vrender-mon" : "fb-vrender"}>
       <button
         type="button"
-        className="fb-vrender-screen"
-        aria-expanded={true}
-        aria-label="Hide the frames"
-        onClick={toggle}
+        className={open ? "fb-vrender-screen" : "fb-vrender-pill"}
+        aria-expanded={open}
+        aria-label={open ? "Hide the video's frames" : "Show the video's frames"}
+        onClick={() => setOpen((o) => !o)}
       >
-        {current ? (
-          <img src={current.src} alt={`The video at ${fmtTime(current.t)}`} />
+        {open ? (
+          <>
+            {current ? (
+              <img src={current.src} alt={`The video at ${fmtTime(current.t)}`} />
+            ) : (
+              <span className="fb-vrender-wait">Pictures of the video are on their way</span>
+            )}
+            <span className="fb-vrender-badge">
+              <span className="fb-vrender-dot" />
+              {finishing ? "Finishing" : "Rendering"}
+            </span>
+            {fps > 0 && counted && (
+              <span className="fb-vrender-tc">
+                {fmtTime(at)} / {fmtTime(length)}
+              </span>
+            )}
+          </>
         ) : (
-          <span className="fb-vrender-wait">Pictures of the video are on their way</span>
-        )}
-        <span className="fb-vrender-badge">
-          <span className="fb-vrender-dot" />
-          {finishing ? "Finishing" : "Rendering"}
-        </span>
-        {fps > 0 && counted && (
-          <span className="fb-vrender-tc">
-            {fmtTime(at)} / {fmtTime(length)}
-          </span>
+          <>
+            <span className="fb-vrender-thumb">
+              {current ? <img src={current.src} alt="" /> : <span className="fb-vrender-spin" />}
+            </span>
+            <span className="fb-vrender-mid">
+              <span className="fb-vrender-line">
+                <span>
+                  Rendering · <b>{where}</b>
+                </span>
+                {left && <span className="fb-vrender-left">{left}</span>}
+              </span>
+              {bar}
+            </span>
+          </>
         )}
       </button>
-      {strip.length > 0 && (
+      {open && strip.length > 0 && (
         <div className="fb-vrender-strip" aria-hidden="true">
           {strip.map((s) => (
             <span key={s.t} className={s.t <= at ? "is-done" : undefined}>
@@ -158,10 +152,15 @@ export function VideoRenderStatus({ tool }: { tool: ToolActivity }): ReactNode {
           )}
         </div>
       )}
-      {strip.length === 0 && bar}
-      <output className="fb-vrender-meta" aria-live="polite">
-        <span>{frames ? `${frames} · ${pct}%` : where}</span>
-        {left && <span>{left}</span>}
+      {open && strip.length === 0 && bar}
+      {open && (
+        <div className="fb-vrender-meta" aria-hidden="true">
+          <span>{frames ? `${frames} · ${pct}%` : where}</span>
+          {left && <span>{left}</span>}
+        </div>
+      )}
+      <output className="fb-vrender-said" aria-live="polite">
+        {said}
       </output>
     </div>
   );
