@@ -432,6 +432,12 @@ _SONG = "[Verse]\nThe kettle sings\n[Chorus]\nStay a while"
         (["ace-step-1.5-xl-turbo", "yue2-3b"], {}, "ace-step-1.5-xl-turbo"),
         # Only YuE2 on: a song still goes to it.
         (["yue2-3b"], {"lyrics": _SONG}, "yue2-3b"),
+        # ... but what it can't take leaves the core to say ACE-Step is switched off.
+        (["yue2-3b"], {"lyrics": _SONG, "language": "es"}, None),
+        # Lyrics that only say there are none are an instrumental.
+        (_ALL, {"lyrics": "instrumental"}, "ace-step-1.5-turbo"),
+        (_ALL, {"lyrics": "(No vocals)"}, "ace-step-1.5-turbo"),
+        (_ALL, {"lyrics": "[Intro]\nnone\n[Outro]"}, "ace-step-1.5-turbo"),
         # Nothing on: the core refuses with its reason.
         ([], {"lyrics": _SONG}, None),
     ],

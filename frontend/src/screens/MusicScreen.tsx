@@ -875,11 +875,15 @@ export function MusicScreen({
   }
 
   // Lyrics move the default model to YuE2, which sings best (owner, 2026-12-20: "anytime we
-  // have vocals try and do yue2"). Only from the untouched default: a pick of XL stays XL, and
-  // going back to Instrumental leaves an owner's YuE2 alone, with its note that it still sings.
+  // have vocals try and do yue2"), when it can take the song as jerv's routing does: a language
+  // it sings, in 4/4. Only from the untouched default: a pick of XL stays XL, and going back to
+  // Instrumental leaves an owner's YuE2 alone, with its note that it still sings.
   function followVocals(vocals: boolean): void {
-    const now = formRef.current.model;
-    if (vocals && now === "standard" && yue2Ready && !offModels.has("yue2")) pickModel("yue2");
+    const now = formRef.current;
+    const fits = YUE2_LANGUAGES.some((l) => l.code === now.language) && now.sig === "4";
+    if (vocals && fits && now.model === "standard" && yue2Ready && !offModels.has("yue2")) {
+      pickModel("yue2");
+    }
   }
 
   // A reused track's model, when this box still offers it.

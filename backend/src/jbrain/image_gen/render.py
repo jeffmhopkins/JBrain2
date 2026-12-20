@@ -503,7 +503,7 @@ class ImageRenderService:
                 usable.append(model_id)
         return usable
 
-    async def _music_entry(self, model: str | None) -> str:
+    async def music_model(self, model: str | None) -> str:
         """The model a stored render runs: the one named, refused when it is switched off, or for
         a blank the first ACE-Step model switched on (a blank never means YuE2: make_loop and the
         launcher's older clients send one and need a bar grid)."""
@@ -796,8 +796,9 @@ class ImageRenderService:
         longer score, from there to its own end (Y6, "make it longer").
 
         A model switched off in Settings is refused here, before any spend, so every caller
-        (jerv's tools, the Music screen, a song's edit) sees the same switch."""
-        model = await self._music_entry(model)
+        (jerv's tools, the Music screen, a song's edit) sees the same switch. The debug probe
+        (`render_music` / `generate` directly) is the owner's diagnostic and skips it."""
+        model = await self.music_model(model)
         entry = catalog.get(model)
         gufo = entry is not None and entry.backend == GUFO_BACKEND
         if score is not None and not gufo:

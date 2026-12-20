@@ -91,6 +91,19 @@ _MUSIC_ARG = {
     "yue2-3b": "yue2 (the default for songs with lyrics)",
 }
 
+
+def _music_arg(model_id: str, off: frozenset[str]) -> str:
+    """The argument, with which model a blank picks for an instrumental as the switches stand:
+    XL takes over when standard is off."""
+    xl = "ace-step-1.5-xl-turbo"
+    if MUSIC_MODEL in off and xl not in off:
+        if model_id == MUSIC_MODEL:
+            return "standard"
+        if model_id == xl:
+            return "xl (the default for instrumentals while standard is off)"
+    return _MUSIC_ARG.get(model_id, model_id)
+
+
 _RESEARCH = (
     "When you research prompting, search for the model by its exact name (for example"
     ' "FLUX.2 klein prompt guide" or "ACE-Step 1.5 caption tags"), not generic "AI image'
@@ -159,7 +172,7 @@ def report(render: ImageRenderService, off: frozenset[str] = frozenset()) -> str
     parts.append("Music models (generate_music, make_loop; pick with the `model` argument):")
     for m in music:
         parts.append(
-            f"{_line(m, render.installed(m.id), m.id in off)} model={_MUSIC_ARG.get(m.id, m.id)}."
+            f"{_line(m, render.installed(m.id), m.id in off)} model={_music_arg(m.id, off)}."
         )
     parts.append(
         f"Length {MUSIC_MIN_S:g} to {MUSIC_MAX_S:g} s; BPM, key and metre are arguments. YuE2 is"

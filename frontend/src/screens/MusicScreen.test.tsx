@@ -1029,4 +1029,17 @@ describe("MusicScreen", () => {
       "true",
     );
   });
+
+  it("Lyrics keep a 3/4 song on ACE-Step, since YuE2's score sets its own metre", async () => {
+    stubFetch({ yue2: "ready" });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    await screen.findByRole("button", { name: "YuE2" });
+    fireEvent.click(screen.getByRole("button", { name: "Derelict" }));
+    expect(screen.getByRole("button", { name: "3/4" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Lyrics" }));
+    expect(screen.getByRole("button", { name: "Standard" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
 });

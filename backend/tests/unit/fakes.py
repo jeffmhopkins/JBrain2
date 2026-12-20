@@ -892,7 +892,14 @@ class FakeSettingsStore:
         return await SqlSettingsStore.gen_models_off(self, ctx)  # type: ignore[arg-type]
 
     async def set_gen_model_off(self, ctx: object, model_id: str, off: bool) -> frozenset[str]:
-        return await SqlSettingsStore.set_gen_model_off(self, ctx, model_id, off)  # type: ignore[arg-type]
+        # The SQL store does this in one statement; in memory there is no race to close.
+        now = set(await self.gen_models_off(ctx))
+        if off:
+            now.add(model_id)
+        else:
+            now.discard(model_id)
+        self.values["gen_models_off"] = sorted(now)
+        return frozenset(now)
 
     async def llm_slot_idle_timeout_min(self, ctx: object) -> int:
         stored = self.values.get("llm_slot_idle_timeout_min", 720)

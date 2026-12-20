@@ -748,9 +748,21 @@ def _yue2_language(arguments: dict) -> str | None:
     return value or None
 
 
+# A lyrics field that only says there are none, as a model writes it: "instrumental",
+# "(no vocals)", "[none]".
+_NO_WORDS = re.compile(
+    r"[\[(]?\s*(instrumental|no\s+(vocals?|lyrics|words|singing)|none|n/?a)\s*[\])]?\.?",
+    re.IGNORECASE,
+)
+
+
 def _sings(lyrics: str | None) -> bool:
-    """Whether the lyrics have a line to sing: section tags alone are an instrumental."""
-    return bool(lyrics) and lyric_fit.counts(lyrics or "")[0] > 0
+    """Whether the lyrics have a line to sing: section tags alone, or a line that only says
+    there are no words, are an instrumental."""
+    if not lyrics or lyric_fit.counts(lyrics)[0] == 0:
+        return False
+    lines = [x.strip() for x in lyrics.splitlines() if x.strip()]
+    return not all(_NO_WORDS.fullmatch(x) or lyric_fit.counts(x)[0] == 0 for x in lines)
 
 
 def _default_model(arguments: dict, usable: list[str]) -> str | None:
@@ -766,12 +778,14 @@ def _default_model(arguments: dict, usable: list[str]) -> str | None:
         return first_ace
     language = str(arguments.get("language") or "").strip().lower()
     seconds = arguments.get("seconds")
-    if ace and language and language not in YUE2_LANGUAGES:
+    # What YuE2 can't take is ACE-Step's; with both ACE-Step models off, None lets the core
+    # say so rather than YuE2's refusal pointing at models that are switched off.
+    if language and language not in YUE2_LANGUAGES:
         return first_ace
-    if ace and isinstance(seconds, int | float) and seconds > YUE2_MAX_S:
+    if isinstance(seconds, int | float) and seconds > YUE2_MAX_S:
         return first_ace
     # Its score sets the metre, so an asked-for 3/4 or 6/8 is ACE-Step's to play.
-    if ace and str(arguments.get("time_signature") or "").strip() not in ("", "4"):
+    if str(arguments.get("time_signature") or "").strip() not in ("", "4"):
         return first_ace
     return YUE2_MODEL
 

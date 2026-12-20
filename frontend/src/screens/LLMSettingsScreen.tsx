@@ -3257,15 +3257,16 @@ function optInAction(m: ImageModelInfo, own: ImageProvisionStatus | null): Provi
 }
 
 // A music model's on/off switch (owner, 2026-12-20). Off keeps the weights; the Music screen and
-// jerv pass the model over and every render refuses it. Shown as switched at once, then the
-// drawer's own reload confirms it; a failed save puts it back.
+// jerv pass the model over and every render refuses it. Shown as switched at once; the drawer's
+// reload only moves it when the stored value itself changes, so a saved flip never snaps back
+// while that reload is on its way. A failed save puts it back.
 function ModelSwitch({ model, onDone }: { model: ImageModelInfo; onDone: () => void }) {
   const [on, setOn] = useState(!model.off);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    if (!saving) setOn(!model.off);
-  }, [model.off, saving]);
+    setOn(!model.off);
+  }, [model.off]);
   const name = model.label.split(" · ")[0];
   async function flip(): Promise<void> {
     const next = !on;

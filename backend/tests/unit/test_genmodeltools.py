@@ -103,6 +103,12 @@ def test_report_says_which_models_the_owner_switched_off() -> None:
     assert "SWITCHED OFF" not in other
 
 
+def test_xl_is_named_the_instrumental_default_while_standard_is_off() -> None:
+    text = _report({m.id for m in catalog.CATALOG}, frozenset({"ace-step-1.5-turbo"}))
+    assert "model=xl (the default for instrumentals while standard is off)." in text
+    assert "model=standard." in text
+
+
 async def test_handler_reads_the_switches_on_every_call() -> None:
     """A switch flipped in Settings shows on jerv's very next call, with no restart."""
     fake = _Render({m.id for m in catalog.CATALOG})
