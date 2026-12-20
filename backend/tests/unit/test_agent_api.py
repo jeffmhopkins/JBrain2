@@ -2932,7 +2932,68 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v102") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v103") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+
+
+def test_a_jerv_turn_says_how_helpers_run_and_no_other_persona_is_told(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """jerv cannot see the engine, and the same `spawn_subagent` call either returns at once or
+    holds the turn; the line before its message says which, read by spawn's own check."""
+    from jbrain.api import agent as agent_api
+
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-j", "", "active", (), (), NOW, NOW, agent="jerv"))
+    sessions_store.add(AgentSessionInfo("sess-t", "", "active", (), (), NOW, NOW, agent="teacher"))
+    router, fake = _capturing_router()
+    client.app.state.llm_router = router  # type: ignore[attr-defined]
+    modes = iter([True, False])
+
+    async def fake_streams(_router: object) -> bool:
+        return next(modes)
+
+    monkeypatch.setattr(agent_api, "streams_together", fake_streams)
+
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "one"})
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "two"})
+    client.post("/api/chat", json={"session_id": "sess-t", "message": "three"})
+
+    def lines(call: int) -> list[str]:
+        texts = [getattr(m, "text", "") for m in fake.stream_calls[call]["messages"]]
+        return [t for t in texts if t.startswith("[helpers this turn")]
+
+    assert lines(0)[-1] == agent_api.helpers_block(True)
+    # The newest line is this turn's: an engine switched mid-chat is followed.
+    assert lines(1)[-1] == agent_api.helpers_block(False)
+    assert lines(2) == []
+
+
+def test_a_failed_engine_read_says_helpers_run_one_at_a_time(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.api import agent as agent_api
+
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-j", "", "active", (), (), NOW, NOW, agent="jerv"))
+    router, fake = _capturing_router()
+    client.app.state.llm_router = router  # type: ignore[attr-defined]
+
+    async def broken(_router: object) -> bool:
+        raise RuntimeError("supervisor unreachable")
+
+    monkeypatch.setattr(agent_api, "streams_together", broken)
+
+    resp = client.post("/api/chat", json={"session_id": "sess-j", "message": "hi"})
+
+    assert resp.status_code == 200
+    texts = [getattr(m, "text", "") for m in fake.stream_calls[0]["messages"]]
+    assert agent_api.helpers_block(False) in texts
 
 
 def _note_write_registry() -> ToolRegistry:

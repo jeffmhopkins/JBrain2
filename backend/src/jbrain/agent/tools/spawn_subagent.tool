@@ -1,6 +1,6 @@
 ---
 name: spawn_subagent
-version: 8
+version: 9
 permission: web
 cost_class: expensive
 params:
@@ -9,7 +9,7 @@ params:
     tasks:
       type: array
       description: >-
-        One or more child sub-agents launched in parallel, each given its own brief,
+        The helpers to start, one per independent part, each given its own brief and
         each returning a summary.
       items:
         type: object
@@ -23,9 +23,10 @@ params:
           brief:
             type: string
             description: >-
-              What this child should do. Write it as a clear, self-contained task —
-              the child cannot see this conversation, only the brief, so include the
-              question and any context it needs.
+              A self-contained task. The helper sees only this text, never the
+              conversation. Give the question in full, what to bring back, where this
+              part ends, and any dates or names it needs. Never include the owner's
+              location, personal facts or notes.
           label:
             type: string
             description: A short display name for this child (e.g. "HNSW tuning").
@@ -48,15 +49,17 @@ params:
   required: [tasks]
 examples:
   - tasks:
-      - {persona: "research", brief: "Find the current men's marathon world record and when it was set, with a source.", label: "marathon WR"}
-  - tasks:
       - {persona: "research", brief: "Summarize recent reporting on company X's Q2 earnings.", label: "earnings"}
       - {persona: "research", brief: "Find analyst reactions to company X's Q2 guidance.", label: "guidance"}
+      - {persona: "research", brief: "Find how company X's two closest competitors did in the same quarter.", label: "competitors"}
 ---
-Start web-sandboxed helpers on INDEPENDENT parts of a question. In a chat they run in
-the background, up to three at once beside you, and this call returns right away with
-their ids: keep working on your own part, then call `wait_subagents` to read what they
-found and compose the answer yourself. Each helper runs on its own fresh context with the
+Start web-sandboxed helpers on INDEPENDENT parts of a question: three or more parts,
+each needing about five or more searches or page reads, each doable from its brief
+alone. The "[helpers this turn …]" line in the chat says how they run. Beside you: this
+call returns right away with their ids, you keep working on your own part, then call
+`wait_subagents` to read what they found and compose the answer yourself. One at a
+time: this call does not return until every helper is done, so use it only when the
+owner asks for helpers. Each helper runs on its own fresh context with the
 same web tools you have (no knowledge base, no location, no memory) and returns ONLY a
 summary as data: you cite and synthesize it.
 

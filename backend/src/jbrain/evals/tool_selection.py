@@ -15,6 +15,12 @@ before calling is exactly what mode (b) asks for; such picks are also counted ap
 cut off by its token cap, and a call that failed, are errors, never a pick: a model that ran
 out of room before choosing has not chosen "no tool".
 
+A case can instead name the tools that are a WRONG first move (`avoid`), for a rule about
+when not to reach for something: any other pick passes, since a helper-shaped question jerv
+should work itself has many right first moves. A case may also fix how helpers run this turn
+(`helpers`: `beside` or `serial`), which decides the "[helpers this turn …]" line the probe is
+sent with; without it the line says what the box would really do, as a chat turn's does.
+
 A case none of whose expected tools the box offers (the radio, music or video tools on a box
 without that hardware or service) is skipped and reported as such, not scored as a miss.
 
@@ -46,6 +52,7 @@ CASES_DIR = Path(__file__).parent / "tool_selection_cases"
 NO_TOOL = "(none)"
 
 Mode = Literal["today", "b"]
+HelperMode = Literal["beside", "serial"]
 MODES: tuple[Mode, ...] = ("today", "b")
 
 DEFAULT_HOT: frozenset[str] = frozenset({"web_search", "web_fetch"})
@@ -213,6 +220,9 @@ class SelectionCase:
     expect: tuple[str, ...]
     tests: str
     source: str = ""
+    # Wrong first moves. Scored only when `expect` is empty: then any other pick passes.
+    avoid: tuple[str, ...] = ()
+    helpers: HelperMode | None = None
 
 
 def load_cases(persona: str = "jerv") -> list[SelectionCase]:
@@ -222,9 +232,11 @@ def load_cases(persona: str = "jerv") -> list[SelectionCase]:
         SelectionCase(
             name=c["name"],
             probe=c["probe"],
-            expect=tuple(c["expect"]),
+            expect=tuple(c.get("expect", ())),
             tests=c["tests"],
             source=c.get("source", ""),
+            avoid=tuple(c.get("avoid", ())),
+            helpers=c.get("helpers"),
         )
         for c in raw
     ]
@@ -283,7 +295,10 @@ def first_pick(calls: Sequence[tuple[str, dict[str, Any]]]) -> tuple[str, bool]:
 
 
 def offered_case(case: SelectionCase, offered: Collection[str]) -> bool:
-    """Whether the box offers at least one right answer for `case`, so it can be scored."""
+    """Whether the box offers at least one right answer for `case`, so it can be scored. An
+    avoid-only case needs a tool it avoids on offer, or it would pass without being asked."""
+    if not case.expect:
+        return any(a in offered for a in case.avoid)
     return any(e == NO_TOOL or e in offered for e in case.expect)
 
 
@@ -291,6 +306,7 @@ def offered_case(case: SelectionCase, offered: Collection[str]) -> bool:
 class CaseResult:
     name: str
     expect: tuple[str, ...]
+    avoid: tuple[str, ...] = ()
     picks: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     input_tokens: list[int] = field(default_factory=list)
@@ -303,6 +319,8 @@ class CaseResult:
 
     @property
     def passes(self) -> int:
+        if not self.expect:
+            return sum(1 for p in self.picks if p not in self.avoid)
         return sum(1 for p in self.picks if p in self.expect)
 
     def pick_counts(self) -> dict[str, int]:
@@ -313,11 +331,12 @@ class CutOff(Exception):
     """The reply hit its token cap before it finished: no choice was made."""
 
 
-# One converse: (system, tools, the owner's message) -> (the calls as (name, arguments),
-# prompt tokens). The api layer supplies it over the LLM router, so this module never touches
-# a provider; it raises `CutOff` for a reply that ran out of room.
+# One converse: (system, tools, the owner's message, the case's helper mode) -> (the calls as
+# (name, arguments), prompt tokens). The api layer supplies it over the LLM router, so this
+# module never touches a provider; it raises `CutOff` for a reply that ran out of room.
 Converse = Callable[
-    [str, Sequence[LlmTool], str], Awaitable[tuple[list[tuple[str, dict[str, Any]]], int]]
+    [str, Sequence[LlmTool], str, HelperMode | None],
+    Awaitable[tuple[list[tuple[str, dict[str, Any]]], int]],
 ]
 
 
@@ -333,10 +352,10 @@ async def run_cases(
     keeping a failed call as an error rather than a miss so a crash never reads as a choice."""
     results: list[CaseResult] = []
     for case in cases:
-        result = CaseResult(name=case.name, expect=case.expect)
+        result = CaseResult(name=case.name, expect=case.expect, avoid=case.avoid)
         for _ in range(repeats):
             try:
-                calls, prompt_tokens = await converse(system, tools, case.probe)
+                calls, prompt_tokens = await converse(system, tools, case.probe, case.helpers)
             except CutOff:
                 result.errors.append("cut off at the token cap before choosing")
                 continue
