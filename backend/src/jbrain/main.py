@@ -22,7 +22,7 @@ from jbrain.agent.brainevents import (
 )
 from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
-from jbrain.agent.casttools import build_cast_handlers
+from jbrain.agent.casttools import build_cast_handlers, cast_artifacts
 from jbrain.agent.continuation import (
     InChatSteps,
     PlanContinuationRunner,
@@ -1883,6 +1883,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             granted=settings_store.cast_granted,
             meta=lambda: meta_line(settings_store, "jerv"),
             proposals=app.state.agent_proposals,
+            # A track or video to play, read as `run_python`'s artifacts are; `say` in the
+            # read-aloud voice (JPANEL_CAST_PLAN.md K3).
+            fetch=cast_artifacts(app.state),
+            speak=app.state.panel_notices.voice_wav,
         )
         app.state.agent_registry = build_registry(
             app.state.search_service,

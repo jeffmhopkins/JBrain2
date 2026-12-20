@@ -220,11 +220,19 @@ class Fleet:
         return {"id": key, **out}
 
     def cast(
-        self, key: str, url: str, seconds: int, title: str, mime: str = "image/png"
+        self,
+        key: str,
+        url: str,
+        seconds: int,
+        title: str,
+        mime: str = "image/png",
+        long: bool = False,
     ) -> dict[str, Any]:
         """A notice: the same gate, cast and quit as a test, under the notice's title.
-        `cast_id` names it for `stop`."""
-        seconds = gate.clamp_notice_seconds(seconds)
+        `long` is a clip, which may run as long as it plays (K3). `cast_id` names it for
+        `stop`."""
+        clamp = gate.clamp_media_seconds if long else gate.clamp_notice_seconds
+        seconds = clamp(seconds)
         out = self._play(self._get(key), url, seconds, title, "notice", mime)
         return {"id": key, **out}
 

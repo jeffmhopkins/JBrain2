@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { INLINE_KINDS, InlineProposal, shownKeystrokes } from "./InlineProposal";
+import { INLINE_KINDS, InlineProposal, castPlays, shownKeystrokes } from "./InlineProposal";
 import type { EnactResult, ProposalDetail } from "./types";
 
 describe("INLINE_KINDS", () => {
@@ -610,5 +610,18 @@ describe("a cast card", () => {
       expect(screen.getByRole("button", { name: "Cast just once" })).not.toBeDisabled(),
     );
     expect(enactProposal).not.toHaveBeenCalled();
+  });
+});
+
+describe("castPlays", () => {
+  it("says what a cast with sound or motion plays, and for how long", () => {
+    expect(castPlays({ video: "genvideo:1", runs_s: 240 })).toBe(
+      "Plays the video, with its sound · 4 min",
+    );
+    expect(castPlays({ sound: "music:1", runs_s: 45 })).toBe(
+      "Plays the track over this picture · 45 s",
+    );
+    expect(castPlays({ say: "Dinner is ready", runs_s: 3 })).toBe("Says it aloud · 3 s");
+    expect(castPlays({ say: "", sound: "", video: "" })).toBe("");
   });
 });

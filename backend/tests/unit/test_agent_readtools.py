@@ -2239,10 +2239,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "72299688bd493e0ce43920d9c8722a06ed6c70c3dfc8bc0ef481e977b5eb5c40",
         ),
         # A picture on one of the house's TVs, on the owner's card (agent/casttools.py).
+        # v2: a track, an announcement or a video too (K3).
         "cast_to_tv.tool": (
             "cast_to_tv",
-            1,
-            "98bb1da29a6fb8551d3800b9d8a4aa3a0b8f77774adfd5794d75beace1559158",
+            2,
+            "735f60342af60d88bfa2e483a7af45bab1df632d2fe4040d0b088f55a7636653",
         ),
         "mc_server_status.tool": (
             "mc_server_status",
