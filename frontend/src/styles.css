@@ -10910,7 +10910,7 @@ button.small {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.fb-shell .rem-snooze,
+.fb-shell .rem-edit-btn,
 .fb-shell .rem-cancel {
   flex: none;
   display: inline-flex;
@@ -10925,10 +10925,10 @@ button.small {
   font-size: var(--fs-micro);
   cursor: pointer;
 }
-.fb-shell .rem-snooze {
+.fb-shell .rem-edit-btn {
   color: var(--text);
 }
-.fb-shell .rem-snooze:disabled,
+.fb-shell .rem-edit-btn:disabled,
 .fb-shell .rem-cancel:disabled {
   opacity: 0.5;
 }
@@ -10937,6 +10937,13 @@ button.small {
   color: var(--text-3);
   font-size: var(--fs-micro);
   text-align: center;
+}
+/* Each listed reminder drains its own bar like the head's, so every wait reads at a glance. */
+.fb-shell .rem-row .rem-bar {
+  margin: calc(4px * var(--font-scale)) 0 calc(6px * var(--font-scale));
+}
+.fb-shell .rem-row .rem-main {
+  padding-top: calc(6px * var(--font-scale));
 }
 .fb-shell .rem-tuck-link {
   margin-left: calc(10px * var(--font-scale));
@@ -42500,4 +42507,76 @@ button.lyc-pill {
   font-size: 11px;
   font-weight: 400;
   opacity: 0.8;
+}
+
+/* The reminder edit sheet (owner 2026-12-20): nudges, a date-time field, Save. It is portaled
+   out of the chat, so its rules are not under .fb-shell. */
+.rem-edit {
+  display: flex;
+  flex-direction: column;
+  gap: calc(14px * var(--font-scale));
+  padding-bottom: calc(16px * var(--font-scale));
+}
+.rem-edit-msg {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-note);
+}
+.rem-edit-nudges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(8px * var(--font-scale));
+}
+.rem-edit-nudge,
+.rem-edit-cancel,
+.rem-edit-save {
+  min-height: 44px;
+  padding: 0 calc(16px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+}
+.rem-edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--font-scale));
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+.rem-edit-field input {
+  min-height: 44px;
+  padding: 0 calc(12px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-body);
+  color-scheme: inherit;
+}
+.rem-edit-error {
+  margin: 0;
+  color: var(--danger-text);
+  font-size: var(--fs-micro);
+}
+.rem-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: calc(8px * var(--font-scale));
+}
+.rem-edit-cancel {
+  background: none;
+}
+.rem-edit-save {
+  border-color: color-mix(in srgb, var(--amber) 35%, transparent);
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.rem-edit-nudge:disabled,
+.rem-edit-save:disabled {
+  opacity: 0.5;
 }

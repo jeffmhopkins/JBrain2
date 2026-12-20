@@ -64,23 +64,69 @@ describe("the reminder strip", () => {
     expect(screen.getByText("2 set in this chat")).toBeInTheDocument();
   });
 
-  it("snoozes and cancels from the open list, then reads the list again and tells the host", async () => {
+  it("moves and cancels from the open list, then reads the list again and tells the host", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     const list = vi
       .spyOn(api, "listReminders")
       .mockResolvedValueOnce([oven, laundry])
       .mockResolvedValue([laundry]);
-    const snooze = vi.spyOn(api, "snoozeReminder").mockResolvedValue(oven);
+    const move = vi.spyOn(api, "moveReminder").mockResolvedValue(oven);
     const cancel = vi.spyOn(api, "cancelReminder").mockResolvedValue();
     const changed = vi.fn();
     render(<ReminderStrip sessionId="s1" refreshKey="0" onChanged={changed} />);
     fireEvent.click(await screen.findByRole("button", { expanded: false }));
-    fireEvent.click(screen.getByLabelText("Snooze Check the oven five minutes"));
-    await waitFor(() => expect(snooze).toHaveBeenCalledWith("s1", "r1", 5));
+    // The pencil opens the edit sheet; a nudge counts from the reminder's own time.
+    fireEvent.click(screen.getByLabelText("Change the time of Check the oven"));
+    expect(screen.getByRole("dialog", { name: "Change reminder" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "+15 min" }));
+    await waitFor(() =>
+      expect(move).toHaveBeenCalledWith(
+        "s1",
+        "r1",
+        new Date(NOW + (85 + 15 * 60) * 1000).toISOString(),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     fireEvent.click(screen.getByLabelText("Cancel Move the laundry"));
     await waitFor(() => expect(cancel).toHaveBeenCalledWith("s1", "r2"));
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThanOrEqual(3));
     // The Chats list's timer chip re-reads after each one.
     await waitFor(() => expect(changed).toHaveBeenCalledTimes(2));
+  });
+
+  it("the edit sheet sets any later time, refuses a past one, and stays open on a failure", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    vi.spyOn(api, "listReminders").mockResolvedValue([oven]);
+    const move = vi
+      .spyOn(api, "moveReminder")
+      .mockRejectedValueOnce(new Error("409"))
+      .mockResolvedValue(oven);
+    render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+    fireEvent.click(await screen.findByRole("button", { expanded: false }));
+    fireEvent.click(screen.getByLabelText("Change the time of Check the oven"));
+    const field = screen.getByLabelText("Go off at");
+    fireEvent.change(field, { target: { value: "2026-12-19T09:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("alert").textContent).toBe("Pick a time later than now.");
+    expect(move).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "2026-12-19T18:30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Couldn't change that reminder.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(move).toHaveBeenLastCalledWith("s1", "r1", new Date("2026-12-19T18:30").toISOString());
+  });
+
+  it("every listed reminder drains a bar of the time it has left", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    vi.spyOn(api, "listReminders").mockResolvedValue([oven, laundry]);
+    const { container } = render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+    fireEvent.click(await screen.findByRole("button", { expanded: false }));
+    const bars = [...container.querySelectorAll<HTMLElement>(".rem-bar i")];
+    // The head and one bar per row; the oven has 85 s of its 120 s left.
+    expect(bars).toHaveLength(3);
+    expect(Number.parseFloat(bars[0]?.style.width ?? "")).toBeCloseTo((85 / 120) * 100, 0);
+    expect(Number.parseFloat(bars[1]?.style.width ?? "")).toBeCloseTo((85 / 120) * 100, 0);
   });
 
   it("says so when a cancel fails, and keeps the reminder", async () => {

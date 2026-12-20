@@ -55,6 +55,19 @@ class FakeReminderRepo:
             out[r.session_id] = (n + 1, min(at, r.fire_at))
         return out
 
+    async def reschedule(  # type: ignore[no-untyped-def]
+        self, ctx, session_id, reminder_id, *, fire_at, now
+    ):
+        self.calls.append(("reschedule", fire_at))
+        cur = self.rows.get(reminder_id)
+        if cur is None:
+            return None
+        if fire_at <= now:
+            raise ValueError("pick a time later than now")
+        moved = replace(cur, fire_at=fire_at)
+        self.rows[reminder_id] = moved
+        return moved
+
     async def cancel(self, ctx: SessionContext, session_id: str, reminder_id: str) -> bool:
         self.calls.append(("cancel", reminder_id))
         return self.rows.pop(reminder_id, None) is not None
@@ -154,6 +167,26 @@ def test_snooze_moves_it_later(
     assert datetime.fromisoformat(got.json()["fire_at"]) >= FIRE + timedelta(minutes=5)
     assert client.post(f"{_base()}/{RID}/snooze", json={"minutes": 61}).status_code == 422
     assert client.post(f"{_base()}/{RID}/snooze", json={"minutes": 0}).status_code == 422
+
+
+def test_the_edit_sheet_sets_a_new_time(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    reminders: FakeReminderRepo,
+) -> None:
+    login(client, repo)
+    later = datetime.now(UTC) + timedelta(hours=2)
+    got = client.patch(f"{_base()}/{RID}", json={"fire_at": later.isoformat()})
+    assert got.status_code == 200
+    assert datetime.fromisoformat(got.json()["fire_at"]) == later
+    past = datetime.now(UTC) - timedelta(minutes=1)
+    assert client.patch(f"{_base()}/{RID}", json={"fire_at": past.isoformat()}).status_code == 409
+    # A time with no offset is ambiguous, so it is refused before the repo sees it.
+    naive = client.patch(f"{_base()}/{RID}", json={"fire_at": "2026-12-20T15:00:00"})
+    assert naive.status_code == 422
+    gone = "6f1c1f9e-0000-4000-8000-0000000000bb"
+    assert client.patch(f"{_base()}/{gone}", json={"fire_at": later.isoformat()}).status_code == 404
+    assert [c[0] for c in reminders.calls] == ["reschedule"] * 3
 
 
 def test_snooze_past_the_limit_or_of_a_gone_reminder(

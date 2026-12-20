@@ -6939,6 +6939,16 @@ export const mockFetch: typeof fetch = async (input, init) => {
       list.splice(i, 1);
       return new Response(null, { status: 204 });
     }
+    if (!remindersPath[3] && method === "PATCH") {
+      const { fire_at } = JSON.parse(String(init?.body ?? "{}")) as { fire_at?: string };
+      if (!fire_at || Date.parse(fire_at) <= Date.now()) {
+        return json({ detail: "pick a time later than now" }, 409);
+      }
+      const moved = { ...(list[i] as ChatReminder), fire_at, notified: false };
+      list[i] = moved;
+      list.sort((a, b) => Date.parse(a.fire_at) - Date.parse(b.fire_at));
+      return json(moved);
+    }
     if (remindersPath[3] && method === "POST") {
       const { minutes = 5 } = JSON.parse(String(init?.body ?? "{}")) as { minutes?: number };
       const cur = list[i] as ChatReminder;

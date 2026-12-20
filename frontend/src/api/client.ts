@@ -9536,6 +9536,14 @@ export const api = {
     return (await (await request(path, jsonInit("POST", { minutes }))).json()) as ChatReminder;
   },
 
+  /** Set a reminder to go off at a new time (the strip's edit sheet). */
+  async moveReminder(sessionId: string, id: string, fireAt: string): Promise<ChatReminder> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/reminders/${encodeURIComponent(id)}`;
+    return (await (
+      await request(path, jsonInit("PATCH", { fire_at: fireAt }))
+    ).json()) as ChatReminder;
+  },
+
   /** Take back a reminder before its turn runs. */
   async cancelReminder(sessionId: string, id: string): Promise<void> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/reminders/${encodeURIComponent(id)}`;

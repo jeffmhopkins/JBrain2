@@ -199,6 +199,21 @@ async def test_snooze_moves_a_pending_reminder_and_rearms_its_ping(
     with pytest.raises(ValueError):
         await repo.snooze(health, session_id, far.id, minutes=5, now=NOW)
 
+    # The edit sheet's absolute time: firewalled the same way, and it re-arms the ping.
+    at = NOW + timedelta(hours=3)
+    assert (
+        await repo.reschedule(
+            read_context(pid, ("general",)), session_id, due.id, fire_at=at, now=NOW
+        )
+        is None
+    )
+    set_to = await repo.reschedule(health, session_id, due.id, fire_at=at, now=NOW)
+    assert set_to is not None and set_to.fire_at == at and set_to.notified_at is None
+    with pytest.raises(ValueError):
+        await repo.reschedule(health, session_id, due.id, fire_at=NOW, now=NOW)
+    with pytest.raises(ValueError):
+        await repo.reschedule(health, session_id, due.id, fire_at=NOW + timedelta(days=31), now=NOW)
+
     assert await repo.cancel(health, session_id, due.id)
     assert await repo.snooze(health, session_id, due.id, minutes=5, now=NOW) is None
 

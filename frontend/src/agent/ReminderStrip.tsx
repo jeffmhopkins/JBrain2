@@ -5,7 +5,8 @@
 
 import { type ReactNode, type TouchEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type ChatReminder, api } from "../api/client";
-import { BellIcon, ChevronRightIcon, XIcon } from "../components/icons";
+import { BellIcon, ChevronRightIcon, PencilIcon, XIcon } from "../components/icons";
+import { ReminderEditSheet } from "./ReminderEditSheet";
 
 interface Props {
   sessionId: string;
@@ -119,7 +120,18 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   const [tucked, setTucked] = useState(() => readTucked(sessionId));
   // The strip's rightward drag in px while a finger is on it; null when none is.
   const [drag, setDrag] = useState<number | null>(null);
-  const start = useRef<{ x: number; y: number; swiping: boolean | null } | null>(null);
+  // `dx` is the drag as last seen: a fast flick can end before React re-renders the state.
+  const start = useRef<{ x: number; y: number; dx: number; swiping: boolean | null } | null>(null);
+  const [editing, setEditing] = useState<ChatReminder | null>(null);
+  // Tucking or untucking swaps the focused control for the other one; focus follows it.
+  const bellRef = useRef<HTMLButtonElement | null>(null);
+  const headRef = useRef<HTMLButtonElement | null>(null);
+  const tuckedByHand = useRef(false);
+  useEffect(() => {
+    if (!tuckedByHand.current) return;
+    tuckedByHand.current = false;
+    (tucked ? bellRef : headRef).current?.focus();
+  }, [tucked]);
   // A drag that moved ends in a click on the head; that click must not open the list.
   const dragged = useRef(false);
   const stripRef = useRef<HTMLElement | null>(null);
@@ -184,24 +196,36 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
 
   if (!soonest) return null;
 
-  const act = async (r: ChatReminder, kind: "snooze" | "cancel") => {
+  const settle = async (id: string) => {
+    setBusy((b) => {
+      const next = new Set(b);
+      next.delete(id);
+      return next;
+    });
+    await load();
+    onChanged?.();
+  };
+
+  const cancel = async (r: ChatReminder) => {
     setBusy((b) => new Set(b).add(r.id));
     setError(null);
     try {
-      if (kind === "snooze") await api.snoozeReminder(sessionId, r.id, 5);
-      else await api.cancelReminder(sessionId, r.id);
+      await api.cancelReminder(sessionId, r.id);
     } catch {
-      setError(
-        kind === "snooze" ? "Couldn't move that reminder." : "Couldn't cancel that reminder.",
-      );
+      setError("Couldn't cancel that reminder.");
     } finally {
-      setBusy((b) => {
-        const next = new Set(b);
-        next.delete(r.id);
-        return next;
-      });
-      await load();
-      onChanged?.();
+      await settle(r.id);
+    }
+  };
+
+  // The sheet shows its own error and stays open on a failure, so this one rethrows.
+  const move = async (r: ChatReminder, fireAt: string) => {
+    setBusy((b) => new Set(b).add(r.id));
+    setError(null);
+    try {
+      await api.moveReminder(sessionId, r.id, fireAt);
+    } finally {
+      await settle(r.id);
     }
   };
 
@@ -209,6 +233,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   const more = items.length - 1;
 
   const tuck = (next: boolean) => {
+    tuckedByHand.current = true;
     setTucked(next);
     setOpen(false);
     writeTucked(sessionId, next);
@@ -218,6 +243,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
     const left = due(soonest) ? "going off now" : `next in ${countdown(soonest.fire_at, now)}`;
     return (
       <button
+        ref={bellRef}
         type="button"
         className={`rem-tuck${due(soonest) ? " ringing" : ""}`}
         aria-label={`Show reminders: ${items.length} set, ${left}`}
@@ -241,9 +267,11 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
 
   // Only a mostly sideways, rightward drag is the tuck; anything else is a tap or a scroll.
   const onTouchStart = (e: TouchEvent) => {
+    // The edit sheet is portaled, but its touches still bubble here through React.
+    if (editing) return;
     const t = e.touches[0];
     if (!t) return;
-    start.current = { x: t.clientX, y: t.clientY, swiping: null };
+    start.current = { x: t.clientX, y: t.clientY, dx: 0, swiping: null };
     dragged.current = false;
   };
   const onTouchMove = (e: TouchEvent) => {
@@ -258,11 +286,13 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
     }
     if (!s0.swiping) return;
     dragged.current = true;
-    setDrag(Math.max(0, dx));
+    s0.dx = Math.max(0, dx);
+    setDrag(s0.dx);
   };
   const onTouchEnd = () => {
     const width = stripRef.current?.offsetWidth ?? 0;
-    const far = drag !== null && width > 0 && drag > width * TUCK_SHARE;
+    const moved = start.current?.swiping ? start.current.dx : 0;
+    const far = width > 0 && moved > width * TUCK_SHARE;
     start.current = null;
     setDrag(null);
     if (far) tuck(true);
@@ -288,6 +318,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
       onTouchCancel={onTouchEnd}
     >
       <button
+        ref={headRef}
         type="button"
         className="rem-head"
         aria-expanded={open}
@@ -307,9 +338,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
             <span className="rem-msg">{soonest.message}</span>
             <span className="rem-at"> · {clock(soonest.fire_at, now)}</span>
           </span>
-          <span className="rem-bar" aria-hidden="true">
-            <i style={{ width: `${progress(soonest, now) * 100}%` }} />
-          </span>
+          <TimeLeftBar r={soonest} now={now} />
         </span>
         {more > 0 && !open ? <span className="rem-more">+{more}</span> : null}
         <span className="rem-count">
@@ -332,21 +361,22 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
                   {clock(r.fire_at, now)} ·{" "}
                   {due(r) ? "going off" : `in ${countdown(r.fire_at, now)}`}
                 </span>
+                <TimeLeftBar r={r} now={now} />
               </span>
               <button
                 type="button"
-                className="rem-snooze"
+                className="rem-edit-btn"
                 disabled={busy.has(r.id)}
-                onClick={() => void act(r, "snooze")}
-                aria-label={`Snooze ${r.message} five minutes`}
+                onClick={() => setEditing(r)}
+                aria-label={`Change the time of ${r.message}`}
               >
-                +5 min
+                <PencilIcon size={16} />
               </button>
               <button
                 type="button"
                 className="rem-cancel"
                 disabled={busy.has(r.id)}
-                onClick={() => void act(r, "cancel")}
+                onClick={() => void cancel(r)}
                 aria-label={`Cancel ${r.message}`}
               >
                 <XIcon size={16} />
@@ -363,6 +393,23 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
           </li>
         </ul>
       ) : null}
+      {editing ? (
+        <ReminderEditSheet
+          reminder={editing}
+          onMove={(fireAt) => move(editing, fireAt)}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
     </section>
+  );
+}
+
+/** How much of a reminder's wait is left: a bar that drains from the right toward the left
+ *  (owner 2026-12-20), full when it was set and empty when it goes off. */
+function TimeLeftBar({ r, now }: { r: ChatReminder; now: number }): ReactNode {
+  return (
+    <span className="rem-bar" aria-hidden="true">
+      <i style={{ width: `${(1 - progress(r, now)) * 100}%` }} />
+    </span>
   );
 }
