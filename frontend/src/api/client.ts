@@ -22,6 +22,7 @@ import type {
   ProposalDetail,
   RunAnnouncement,
   SessionCreate,
+  StripStill,
   TranscriptTurn,
 } from "../agent/types";
 import type { AprsCommandState, AprsLogState, AprsToggleResult } from "../aprsLog";
@@ -4453,6 +4454,13 @@ export interface GeneratedVideoStatus {
   quality: "draft" | "standard";
   recipe: string | null;
   error: string | null;
+}
+
+/** A render's live filmstrip (`GET /api/videos/{id}/strip`): empty until its stills are taken,
+ *  and once the api no longer follows the render. */
+export interface GeneratedVideoStrip {
+  fps: number;
+  stills: StripStill[];
 }
 
 /** One rendered track — the library row, the result, and what Reuse reads back.
@@ -10547,6 +10555,11 @@ export const api = {
   async getGeneratedVideo(id: string): Promise<GeneratedVideoStatus> {
     const response = await request(`/api/videos/${encodeURIComponent(id)}`);
     return (await response.json()) as GeneratedVideoStatus;
+  },
+
+  async getGeneratedVideoStrip(id: string): Promise<GeneratedVideoStrip> {
+    const response = await request(`/api/videos/${encodeURIComponent(id)}/strip`);
+    return (await response.json()) as GeneratedVideoStrip;
   },
 
   /** Re-render a draft at standard quality; answers with the NEW video's status. */

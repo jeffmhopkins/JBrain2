@@ -150,6 +150,7 @@ _UNTAGGED_OK = frozenset(
         "traveller_rules_read",
         # The chat's own video, made from what the chat itself was given: nothing past it.
         "read_video",
+        "video_status",
         # The chat's own pad: text the agent wrote in this chat, nothing past it.
         "pad_read",
         # Writers: facts/entities carry their domain, or `domain` is a required argument.

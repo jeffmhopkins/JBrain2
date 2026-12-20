@@ -180,6 +180,7 @@ _AUTHORS_BRIEF = {
     "check_video",
     "make_video",
     "read_video",
+    "video_status",
     "wait_subagents",
     "watch_video",
     "video_assets",

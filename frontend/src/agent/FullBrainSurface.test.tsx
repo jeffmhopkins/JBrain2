@@ -1515,38 +1515,6 @@ describe("FullBrainSurface", () => {
     release();
   });
 
-  it("shows a video render as its own pill, which opens into the monitor", async () => {
-    let release: () => void = () => {};
-    const held = new Promise<void>((r) => {
-      release = r;
-    });
-    const strip = [{ t: 2, src: "data:image/jpeg;base64,AAA" }];
-    async function* answer(): AsyncGenerator<ChatEvent> {
-      yield { type: "tool_call", id: "v1", name: "make_video", arguments: { recipe: "slideshow" } };
-      yield {
-        type: "tool_progress",
-        tool_call_id: "v1",
-        step: 300,
-        total: 1200,
-        label: "frames",
-        fps: 30,
-        strip,
-      };
-      await held;
-      yield { type: "done", stop_reason: "end_turn" };
-    }
-    render(<Harness d={deps({ chat: answer })} />);
-    await waitFor(() => screen.getByLabelText("Conversation"));
-    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "make it" } });
-    fireEvent.click(screen.getByRole("button", { name: "send" }));
-
-    await screen.findByText("0:10 of 0:40");
-    expect(document.querySelector(".fb-toolstatus")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show the video's frames" }));
-    expect(screen.getByAltText("The video at 0:02")).toBeInTheDocument();
-    release();
-  });
-
   it("leaves the count off when the phase's label already carries it", async () => {
     let release: () => void = () => {};
     const held = new Promise<void>((r) => {

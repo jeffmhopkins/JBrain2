@@ -194,6 +194,7 @@ def test_another_principals_video_is_a_404_on_every_route(rig: Rig) -> None:
         ("GET", "/video"),
         ("GET", "/download"),
         ("GET", "/poster"),
+        ("GET", "/strip"),
         ("DELETE", ""),
         ("POST", "/full-quality"),
         ("POST", "/share"),
@@ -202,6 +203,25 @@ def test_another_principals_video_is_a_404_on_every_route(rig: Rig) -> None:
         assert resp.status_code == 404, (method, path)
     assert theirs.id in rig.videos.rows
     assert rig.client.get("/api/videos/not-a-uuid").status_code == 404
+
+
+def test_the_strip_is_empty_once_no_render_is_followed(rig: Rig) -> None:
+    row = _ready(rig)
+    assert rig.client.get(f"/api/videos/{row.id}/strip").json() == {"fps": row.fps, "stills": []}
+
+
+def test_the_strip_carries_a_live_render_s_stills(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = rig.videos.add(status="rendering")
+    still = (1.5, "data:image/jpeg;base64,AA==")
+
+    def strip(video_id: uuid.UUID) -> render.RenderStrip | None:
+        return render.RenderStrip(fps=24, stills=(still,)) if video_id == row.id else None
+
+    monkeypatch.setattr(rig.service, "strip", strip)
+    body = rig.client.get(f"/api/videos/{row.id}/strip").json()
+    assert body == {"fps": 24, "stills": [{"t": 1.5, "src": still[1]}]}
 
 
 def test_the_video_is_served_whole_and_by_range(rig: Rig) -> None:
