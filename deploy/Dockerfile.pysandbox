@@ -48,10 +48,13 @@ RUN python -c "import server" \
     assert r['ok'] and r['result'] == '45' and r['stdout'].strip() == 'hello', r" \
  && rm -f /tmp/build-check.json
 
-# Runs as a non-root user with no home of its own. `nobody` exists in the base image; the
-# scratch tmpfs is mounted world-writable by compose, which is the only place this needs to
-# write.
-USER nobody
+# Runs as a non-root user with no home of its own, and a uid no other sidecar uses: the
+# kernel counts RLIMIT_NPROC per uid across the whole host, so sharing `nobody` (65534) with
+# the stems sidecar's torch threads would eat this one's process limit, and an OpenCV decode
+# would read as an empty video. The scratch tmpfs is mounted world-writable by compose, which
+# is the only place this needs to write.
+RUN useradd --system --no-create-home --uid 10020 --shell /usr/sbin/nologin pysbx
+USER pysbx
 
 # The libraries' real uses, through the server's own run path and rlimits as the user that
 # serves: an import-only check passed while pandas.read_csv and an OpenCV decode failed.

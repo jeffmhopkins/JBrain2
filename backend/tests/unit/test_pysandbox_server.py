@@ -397,7 +397,8 @@ def test_every_containment_chip_names_a_control_that_is_really_declared() -> Non
         "pinned libraries": _all_pinned(dockerfile)
         and not any(n in dockerfile.lower() for n in ('"requests', '"httpx', '"aiohttp')),
         # Non-root, with nothing to escalate to.
-        "no root": "USER nobody" in dockerfile
+        "no root": "USER pysbx" in dockerfile
+        and "--uid 10020" in dockerfile
         and sandbox.get("cap_drop") == ["ALL"]
         and "no-new-privileges:true" in sandbox.get("security_opt", []),
     }
@@ -801,7 +802,19 @@ def test_every_run_is_held_to_one_thread() -> None:
 
 def test_the_image_checks_the_libraries_real_uses_as_the_serving_user() -> None:
     dockerfile = (_DEPLOY / "Dockerfile.pysandbox").read_text()
-    assert dockerfile.index("USER nobody") < dockerfile.index("RUN python libcheck.py")
+    assert dockerfile.index("USER pysbx") < dockerfile.index("RUN python libcheck.py")
     check = (_SANDBOX / "libcheck.py").read_text()
     for use in ("pd.read_csv", "sf.write", "Image.open", "cv2.VideoCapture", "server._execute"):
         assert use in check
+
+
+def test_the_sandbox_runs_as_a_uid_no_other_sidecar_uses() -> None:
+    """RLIMIT_NPROC counts a uid across the host: a shared uid shares the process limit."""
+    mine = re.search(r"--uid (\d+)", (_DEPLOY / "Dockerfile.pysandbox").read_text())
+    assert mine is not None
+    for other in _DEPLOY.glob("Dockerfile.*"):
+        if other.name == "Dockerfile.pysandbox":
+            continue
+        text = other.read_text()
+        assert f"--uid {mine.group(1)}" not in text and f"USER {mine.group(1)}" not in text
+        assert "USER nobody" not in text or mine.group(1) != "65534"

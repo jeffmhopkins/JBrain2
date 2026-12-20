@@ -128,7 +128,9 @@ def artifact_inputs(
             return bool(KIND_TOOLS[k] & held)
 
         want = "video" if kind == "genvideo" else kind
-        if want and not (may(want) or (want == "video" and may("att"))):
+        # `video:` is a made video or an uploaded one (the panel keys both so); `genvideo:` is
+        # only the made one.
+        if want and not (may(want) or (kind == "video" and may("att"))):
             return (
                 f"artifacts: this assistant has no tool that works with {kind}: artifacts,"
                 f" so it can't load {ref}."
