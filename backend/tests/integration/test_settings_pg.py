@@ -674,3 +674,43 @@ async def test_the_owners_compaction_levels_round_trip_and_junk_keeps_the_defaul
     await store.set_llm_compact_level(OWNER, LLM_COMPACT_SUGGEST_TOKENS_KEY, 0)
     await store.upsert(OWNER, LLM_COMPACT_FORCE_TOKENS_KEY, True)
     assert await store.llm_compact_override(OWNER) == CompactOverride()
+
+
+async def test_music_model_switches_round_trip_and_two_at_once_both_land(
+    maker: async_sessionmaker[AsyncSession],
+) -> None:
+    """The owner's per-model switches (`gen_models_off`): one statement each, so two rows
+    flipped at the same moment both stick, and junk starts over from none off."""
+    import asyncio
+
+    from jbrain.settings_store import GEN_MODELS_OFF_KEY
+
+    store = SqlSettingsStore(maker)
+    assert await store.gen_models_off(OWNER) == frozenset()
+    # The first switch inserts the row.
+    assert await store.set_gen_model_off(OWNER, "yue2-3b", True) == {"yue2-3b"}
+    # Off twice is still one entry; back on removes only that one.
+    assert await store.set_gen_model_off(OWNER, "yue2-3b", True) == {"yue2-3b"}
+    await asyncio.gather(
+        *(
+            store.set_gen_model_off(OWNER, m, True)
+            for m in ("ace-step-1.5-turbo", "ace-step-1.5-xl-turbo")
+        )
+    )
+    assert await store.gen_models_off(OWNER) == {
+        "yue2-3b",
+        "ace-step-1.5-turbo",
+        "ace-step-1.5-xl-turbo",
+    }
+    await asyncio.gather(
+        store.set_gen_model_off(OWNER, "yue2-3b", False),
+        store.set_gen_model_off(OWNER, "ace-step-1.5-turbo", False),
+    )
+    assert await store.gen_models_off(OWNER) == {"ace-step-1.5-xl-turbo"}
+    assert await store.get(OWNER, GEN_MODELS_OFF_KEY) == ["ace-step-1.5-xl-turbo"]
+    # A stored value that isn't a list reads as none off, and the next switch replaces it.
+    await store.upsert(OWNER, GEN_MODELS_OFF_KEY, {"yue2-3b": True})
+    assert await store.gen_models_off(OWNER) == frozenset()
+    assert await store.set_gen_model_off(OWNER, "yue2-3b", True) == {"yue2-3b"}
+    await store.set_gen_model_off(OWNER, "yue2-3b", False)
+    assert await store.get(OWNER, GEN_MODELS_OFF_KEY) == []

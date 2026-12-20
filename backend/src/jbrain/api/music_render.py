@@ -735,6 +735,8 @@ async def _render_row(
         # Refused before the lend: a render the core would refuse must not unload the
         # language model for nothing.
         raise RenderValidationError(f"{entry.label.split(' · ')[0]} isn't offered yet.")
+    # A model switched off in Settings likewise, before the lend.
+    await _render(request).music_model(body.model)
     async with _lender(request).lend():
         return await _render_one(body, owner, request, on_progress)
 

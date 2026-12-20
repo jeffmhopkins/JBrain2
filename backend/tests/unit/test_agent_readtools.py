@@ -1631,10 +1631,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v2: up to 480 s (owner, 2026-12-14: "5 to 8 minutes").
         # v4: a song with no length is sized to its lyrics; one too short for them is refused.
         # v6: YuE2 is offered (YUE2_MUSIC_PLAN Y1): `model: yue2` and how it differs.
+        # v7: no `model` sends a song with lyrics to YuE2 and the rest to ACE-Step; YuE2 never
+        # takes an instrumental; an ACE song that missed goes to YuE2, an instrumental to xl.
         "generate_music.tool": (
             "generate_music",
-            6,
-            "a329354c0c059e9b59c8c8b884605b078b3df1dea5a1d8b008bd8f412853c4f4",
+            7,
+            "b10828631b55a8a75ac3cae2de821a1a6e2f8450cc7f1f4f7f11110ce715fa16",
         ),
         # v2: a caption on an attached photo goes through render_html by its id now.
         # v3: ...on a canvas page, since render_html folded into canvas (FIGURE_TOOL_PLAN F2).

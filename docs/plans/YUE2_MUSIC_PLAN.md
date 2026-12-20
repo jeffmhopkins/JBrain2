@@ -1,6 +1,6 @@
 # YuE2 on Gufo: a third, switchable music model beside ACE-Step
 
-> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** Y0✅ Y1✅ Y2🟡 Y3🟡 Y4◻️ Y5🟡 Y6🟡
+> **Status:** In progress · **Last verified:** 2026-12-20 · **Waves:** Y0✅ Y1✅ Y2🟡 Y3🟡 Y4◻️ Y5🟡 Y6🟡
 
 **Built (Y0, done):** the catalog entry (`yue2-3b`, opt-in and probe-only, a
 `gufo` backend with no workflow, pinned revisions) and the weight sync's nested folders, revision
@@ -20,6 +20,26 @@ probe: `POST /api/debug/image/music-probe/start` with `model=yue2-3b`, the only 
 render it, reports the real length, the score and its header, the audio's own beat
 (`audio_bpm`, the onset check), Gufo's phase timings and telemetry. Next: Y1, measuring it on
 the box (Ops → Update, then Download on YuE2's row, then the probe).
+
+**Which model, and the owner's switches (2026-12-20):** the owner asked first for YuE2 as the
+default, then for ACE-Step by default with YuE2 for "any dedicated song with lyrics", XL when
+an instrumental misses, and on/off switches for the three models. YuE2 sang over ambient beds
+asked for with no lyrics on the box, although Gufo's docs say leaving the lyrics out is an
+instrumental; the YuE team's own instrumental workflow (`skills/yue2-music/instrumental` in
+their repo) plans the score, moves every note of its vocal voice into the instrumental voice
+and renders from that score, and still says to listen for vocal leakage. So:
+`generate_music` (v7) with no `model` sends a song with sung lines to YuE2 when it is usable
+(installed, switched on, wired) and can take it (en or zh, at most 360 s, 4/4), and everything
+else to the first ACE-Step model switched on; `model: yue2` with no sung line is refused; the
+tool tells jerv an ACE-Step song that missed goes to YuE2 next and an instrumental that missed
+to `xl`, never YuE2. The switches are `app.settings` key `gen_models_off` (catalog ids),
+`PUT /api/settings/image/models/{id}/switch` (music models only), a switch on each music row
+under Settings → On-box models → Image models, read per request by the render core
+(`ImageRenderService._music_entry` refuses an off model before any spend, and a blank model is
+the first ACE-Step model on), by the Music screen (an off model leaves the model row; Lyrics
+move the untouched Standard to YuE2) and by `generation_models`, which marks an off model.
+The instrumental workflow is a candidate follow-up: our driver already has `plan_only` and
+`score`, but it wants testing on the box first.
 
 **Built ahead of Y1 (Y2, held off by `probe_only`):** migration 0326 (`finish`, `score_abc`,
 insert-only) with its RLS test; `ImageRenderService.music` storing a YuE2 song with the score

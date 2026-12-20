@@ -462,6 +462,9 @@ def _generate(row: GeneratedMusic, checker: LyricChecker | None, repo: _Repo) ->
         async def music(self, ctx: SessionContext, **kw: Any) -> GeneratedMusic:
             return row
 
+        async def usable_music_models(self) -> list[str]:
+            return []
+
     handlers = build_music_make_handlers(
         cast(Any, _Render()),
         cast(Any, _NoBlobs()),
