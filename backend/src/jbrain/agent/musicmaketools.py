@@ -19,6 +19,7 @@ sentence for the model, not a stack trace.
 
 from __future__ import annotations
 
+import asyncio
 import math
 import re
 from dataclasses import dataclass
@@ -57,7 +58,7 @@ from jbrain.image_gen.render import (
     RenderValidationError,
 )
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
-from jbrain.music import abc_reshape, edit_plan, loop_store, lyric_fit, splice, stems
+from jbrain.music import abc_reshape, edit_plan, levels, loop_store, lyric_fit, splice, stems
 from jbrain.music import loop as looper
 from jbrain.music.lyric_checker import LyricChecker
 from jbrain.music.title import clean_title
@@ -210,7 +211,7 @@ def build_music_make_handlers(
             )
         except stems.StemsError as exc:
             return str(exc)
-        return _shown_mix(row, stems.mix_label(gains))
+        return _shown_mix(row, stems.mix_label(gains), await _measure(row))
 
     async def track_score_tool(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
         music_id = str(arguments.get("music_id") or "").strip()
@@ -277,8 +278,9 @@ def build_music_make_handlers(
             )
         except _RENDER_ERRORS as exc:
             return _failure(exc)
+        heard = await _measure(row)
         if lyric_checker is None or not lyric_checker.wants(row):
-            return _shown(row)
+            return _shown(row, heard=heard)
         # The song isn't finished until jerv knows which lines it sang: holding the call for
         # the check lets the turn offer another take instead of calling a short song done.
         key = str(row.id)
@@ -286,15 +288,51 @@ def build_music_make_handlers(
         if ctx.emit_progress is not None:
             ctx.emit_progress(0, 0, None, "Checking the lyrics")
         if not await lyric_checker.wait(key, _LYRICS_WAIT_S):
-            return _shown(row, checking=True)
+            return _shown(row, checking=True, heard=heard)
         async with scoped_session(maker, ctx.session) as session:
             checked = await repo.get(session, key)
         found = checked.lyric_check if checked else None
         if not found or found.get("state") not in ("done", "failed"):
             # The check ended without storing a verdict (it logged why): leave it to
             # track_lyrics rather than return a result that reads as complete.
-            return _shown(row, checking=True)
-        return _shown(row, check=found)
+            return _shown(row, checking=True, heard=heard)
+        return _shown(row, check=found, heard=heard)
+
+    async def _measure(row: GeneratedMusic) -> levels.Levels | None:
+        """The track's levels, or None when its audio can't be read: the silence check is a
+        warning on top of a render, never a reason to lose one."""
+        try:
+            return await asyncio.to_thread(_levels_of, await blob_store.get(row.blob_sha256))
+        except (FileNotFoundError, looper.LoopError) as exc:
+            log.warning("music.levels_unread", music_id=str(row.id), error=str(exc))
+            return None
+
+    async def track_levels_tool(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
+        music_id = str(arguments.get("music_id") or "").strip()
+        if not music_id:
+            return "Give the music_id of a track (or the song's name as the Music screen shows it)."
+        row = await _find(ctx, music_id)
+        if isinstance(row, str):
+            return row
+        try:
+            heard = await asyncio.to_thread(_levels_of, await blob_store.get(row.blob_sha256))
+        except FileNotFoundError:
+            return "That track's audio is missing from the box."
+        except looper.LoopError as exc:
+            return str(exc)
+        try:
+            # The decoded length, not the row's: an MP3's stored length can be off by a frame,
+            # and the timeline must reach the audio's real end.
+            start, end, step = _span(arguments, heard.duration_s)
+        except _Invalid as exc:
+            return str(exc)
+        head = (
+            f"Levels of {row.title or 'the track'} (music_id {row.id}, {heard.duration_s:.1f} s)."
+        )
+        parts = [head, levels.report(heard, step_s=step, start_s=start, end_s=end)]
+        if (warned := levels.problem(heard, pointer=False)) is not None:
+            parts.append(warned)
+        return ToolOutput("\n".join(parts), result_brief=levels.brief(heard) or "no silence")
 
     async def make_loop_tool(arguments: dict, ctx: ToolContext) -> str:
         source_id = str(arguments.get("source_music_id") or "").strip()
@@ -414,6 +452,7 @@ def build_music_make_handlers(
         "generate_music": generate_music_tool,
         "make_loop": make_loop_tool,
         "song_versions": song_versions_tool,
+        "track_levels": track_levels_tool,
     }
     # A score edit only once YuE2 is offered (Y1 lifts `probe_only`), so jerv is never handed a
     # tool that can only refuse; `remove` works on any track wherever the stems sidecar is.
@@ -1041,7 +1080,13 @@ def music_view(row: GeneratedMusic) -> ViewPayload:
     )
 
 
-def _shown(row: GeneratedMusic, *, checking: bool = False, check: dict | None = None) -> ToolOutput:
+def _shown(
+    row: GeneratedMusic,
+    *,
+    checking: bool = False,
+    check: dict | None = None,
+    heard: levels.Levels | None = None,
+) -> ToolOutput:
     metre = _METRE_LABELS.get(row.timesignature, row.timesignature)
     sung = f"sung in {row.language}" if row.lyrics else "instrumental"
     summary = (
@@ -1070,7 +1115,47 @@ def _shown(row: GeneratedMusic, *, checking: bool = False, check: dict | None = 
         summary += " " + lyrics_verdict(check)
         if check.get("state") == "done":
             brief += f" · {lyrics_brief(check)}"
+    summary, brief = _with_silence(summary, brief, heard)
     return ToolOutput(summary, view=music_view(row), result_brief=brief)
+
+
+def _levels_of(data: bytes) -> levels.Levels:
+    audio, rate = looper.decode(data)
+    return levels.measure(audio, rate)
+
+
+def _with_silence(summary: str, brief: str, heard: levels.Levels | None) -> tuple[str, str]:
+    """The render's result with its silence check: a warning when the music stops early or
+    has holes, one clause when it plays through (so jerv can say it was checked)."""
+    if heard is None:
+        return summary, brief
+    warned = levels.problem(heard)
+    if warned is None:
+        return summary + " Silence check: sound plays through to the end.", brief
+    return summary + " " + warned, f"{brief} · {levels.brief(heard)}"
+
+
+# The finest a `track_levels` timeline steps, and how many rows it shows at most.
+_LEVEL_STEP_MIN_S = 0.1
+_LEVEL_ROWS = 90
+
+
+def _span(arguments: dict, duration_s: float) -> tuple[float, float, float]:
+    """`(start, end, step)` for a `track_levels` timeline: the whole track unless a window is
+    asked for, stepped so it fits `_LEVEL_ROWS` rows."""
+    start = _number(arguments, "start_s") or 0.0
+    end = _number(arguments, "end_s")
+    end = duration_s if end is None else min(end, duration_s)
+    if start < 0 or end <= start:
+        raise _Invalid(
+            f"start_s must be 0 or more and end_s after it, inside the track's {duration_s:.1f} s."
+        )
+    asked = _number(arguments, "step_s")
+    least = max(_LEVEL_STEP_MIN_S, (end - start) / _LEVEL_ROWS)
+    if asked is None:
+        asked = max(1.0, least)
+    # Up to the next tenth, so the rounding never adds a row past the cap.
+    return start, end, math.ceil(max(least, asked) * 10 - 1e-9) / 10
 
 
 def lyrics_verdict(found: dict) -> str:
@@ -1171,7 +1256,7 @@ def _gains(arguments: dict) -> dict[str, float]:
     return gains
 
 
-def _shown_mix(row: GeneratedMusic, label: str) -> ToolOutput:
+def _shown_mix(row: GeneratedMusic, label: str, heard: levels.Levels | None) -> ToolOutput:
     summary = (
         f"Mix made and shown (music_id {row.id}, {label}, from the exact take of track"
         f" {row.source_id}: every other note is as it was played). The owner can play it,"
@@ -1179,7 +1264,8 @@ def _shown_mix(row: GeneratedMusic, label: str) -> ToolOutput:
         " Stems are pulled apart by a model, so a faint trace of what was taken out can"
         " remain in loud passages. Do not paste a link."
     )
-    return ToolOutput(summary, view=music_view(row), result_brief=label)
+    summary, brief = _with_silence(summary, label, heard)
+    return ToolOutput(summary, view=music_view(row), result_brief=brief)
 
 
 def _seam_words(score: looper.SeamScore) -> str:

@@ -16,11 +16,14 @@ sandbox is a calculator for what the model already has in front of it, not somew
 paste a note body, a lab result, a location fix or an email. It has no way to fetch anything
 itself, so the only way owner data reaches it is if a caller puts it there — which is why the
 handler (`jbrain.agent.pythontools`) passes the model's snippet and, when the model asks, the
-chat's pad: files the model itself wrote, the same text it could have typed into the snippet.
+chat's pad: files the model itself wrote, the same text it could have typed into the snippet;
+and, by music_id, tracks the box itself rendered (`audio/`), decoded to WAV for the stdlib's
+`wave`: jerv's own output, not a note, a lab value or a message.
 """
 
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 
 import httpx
@@ -106,10 +109,12 @@ class PySandboxClient:
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         files: dict[str, str] | None = None,
         versions: dict[str, str] | None = None,
+        audio: dict[str, bytes] | None = None,
     ) -> Ran:
         """Execute `code` in the sandbox and return what it produced. `files` (the chat's pad)
         start in its working folder, and the ones it made or changed come back; `versions` (earlier
-        versions of them, keyed `name@n`) sit read-only under `versions/`."""
+        versions of them, keyed `name@n`) sit read-only under `versions/`, and `audio` (WAVs by
+        file name) under `audio/`."""
         if not self._base_url:
             raise PySandboxError("the Python sandbox is not configured on this instance")
         if not code.strip():
@@ -126,6 +131,8 @@ class PySandboxClient:
             payload["files"] = files
         if versions:
             payload["versions"] = versions
+        if audio:
+            payload["audio"] = {k: base64.b64encode(v).decode("ascii") for k, v in audio.items()}
         try:
             async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client:
                 response = await client.post(f"{self._base_url}/run", json=payload)

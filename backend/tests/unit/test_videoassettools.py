@@ -194,7 +194,7 @@ def _analysis(duration: float = 120.0, bpm: float = 96.0, confidence: float = 0.
         beats=beats,
         downbeats=beats[::4],
         downbeat_confidence=confidence,
-        rms=np.zeros(frames),
+        rms=np.full(frames, 0.5),
         onset=np.zeros(frames),
         bands=np.zeros((frames, 16)),
         band_edges_hz=tuple(float(i) for i in range(17)),
@@ -824,3 +824,33 @@ async def test_probe_clip_reads_duration_and_size(
 
     monkeypatch.setattr(vat, "run_media_proc", garbage)
     assert await vat._probe_clip(tmp_path / "c") == (4.5, None, None)
+
+
+async def test_a_bed_whose_music_stops_early_is_named_in_every_summary(env: _Env) -> None:
+    # The owner's 90 s bed that "likely contains a lot of silence" (2026-12-20).
+    a = _analysis(duration=90.0)
+    rms = np.concatenate([np.full(30 * 50, 0.6), np.zeros(30 * 40)])
+    env.analysis = AudioAnalysis(**{**a.__dict__, "rms": rms})
+    env.attachments.add(ATT_SONG, env.blobs.add(b"ID3 mp3 bytes"), "audio/mpeg", size=13)
+
+    out = await env.call(audio=ATT_SONG)
+
+    assert env.manifest()["track"]["silences"] == [[50.0, 90.0]]
+    assert "WARNING, the track is silent at 0:50.0-1:30.0: its music stops at 0:50.0" in out
+    again = await env.call()
+    assert "its music stops at 0:50.0" in again
+
+
+async def test_a_bed_that_plays_through_carries_no_silences(env: _Env) -> None:
+    env.attachments.add(ATT_SONG, env.blobs.add(b"ID3 mp3 bytes"), "audio/mpeg", size=13)
+    out = await env.call(audio=ATT_SONG)
+    assert "silences" not in env.manifest()["track"] and "WARNING" not in out
+
+
+async def test_a_bed_that_is_only_a_faint_noise_floor_is_silent(env: _Env) -> None:
+    a = _analysis(duration=30.0)
+    env.analysis = AudioAnalysis(**{**a.__dict__, "rms": np.full(900, 0.6), "peak_dbfs": -80.0})
+    env.attachments.add(ATT_SONG, env.blobs.add(b"ID3 mp3 bytes"), "audio/mpeg", size=13)
+    out = await env.call(audio=ATT_SONG)
+    assert env.manifest()["track"]["silences"] == [[0.0, 30.0]]
+    assert "WARNING, the track is silent at 0:00.0-0:30.0." in out

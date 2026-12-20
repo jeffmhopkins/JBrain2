@@ -69,7 +69,7 @@ from jbrain.agent.portaltools import build_portal_handlers
 from jbrain.agent.priming import persona_prompts
 from jbrain.agent.proposals import ProposalRepo
 from jbrain.agent.publicrecordstools import build_public_records_handlers
-from jbrain.agent.pythontools import build_python_handlers
+from jbrain.agent.pythontools import build_python_handlers, music_audio
 from jbrain.agent.readtools import build_registry
 from jbrain.agent.reminder_turns import ReminderRunner, run_reminder_loop
 from jbrain.agent.remindertools import ReminderRepo
@@ -1734,7 +1734,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # without one drops the sidecar from the registry and no persona is offered a tool
         # that would only ever report itself unavailable.
         python_handlers = (
-            build_python_handlers(app.state.pysandbox, maker)
+            build_python_handlers(
+                app.state.pysandbox,
+                maker,
+                # `audio`: the box's rendered tracks as WAVs, for analysis jerv can't hear.
+                tracks=music_audio(app.state.generated_music_repo, app.state.blob_store, maker),
+            )
             if app.state.pysandbox.configured
             else None
         )

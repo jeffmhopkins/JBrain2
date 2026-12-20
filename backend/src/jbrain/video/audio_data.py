@@ -13,12 +13,14 @@ wide, and a cut that lands a frame late on a kick is visible.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import math
 import re
 import shutil
 import subprocess
 import tempfile
+import wave
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -93,6 +95,8 @@ class AudioAnalysis:
     onset: np.ndarray  # (frames,), 0..1
     bands: np.ndarray  # (frames, BAND_COUNT), 0..1, low to high
     band_edges_hz: tuple[float, ...]
+    # The samples' own peak, which the normalized envelopes no longer carry; None when unknown.
+    peak_dbfs: float | None = None
 
     @property
     def frames(self) -> int:
@@ -112,7 +116,7 @@ class AudioAnalysis:
 # ---- decode ------------------------------------------------------------------------------
 
 
-def _decode_cmd(src: Path) -> list[str]:
+def _decode_cmd(src: Path, *, rate: int = RATE, fmt: str = "s16le") -> list[str]:
     # One second past the cap, so a track over it is seen as over it rather than cut to fit.
     return [
         "ffmpeg",
@@ -129,9 +133,9 @@ def _decode_cmd(src: Path) -> list[str]:
         "-ac",
         "1",
         "-ar",
-        str(RATE),
+        str(rate),
         "-f",
-        "s16le",
+        fmt,
         "-acodec",
         "pcm_s16le",
         "pipe:1",
@@ -182,6 +186,34 @@ async def decode_async(audio: bytes) -> np.ndarray:
         except (OSError, TimeoutError) as exc:
             raise AudioDataError(f"ffmpeg did not finish: {type(exc).__name__}") from None
     return _pcm(code, out, err)
+
+
+async def wav_async(audio: bytes, *, rate: int) -> bytes:
+    """`audio` as a mono 16-bit WAV at `rate`, for code that reads it with the stdlib's `wave`
+    (`run_python`'s `audio`). Cancel-safe like `decode_async`. Wrapped here rather than by
+    ffmpeg: a piped WAV header can't carry its length, and `wave` would then report none."""
+    _check_input(audio)
+    with tempfile.TemporaryDirectory(prefix="jbrain-audio-") as tmp:
+        src = Path(tmp) / "track"
+        src.write_bytes(audio)
+        try:
+            code, out, err = await run_media_proc(
+                _decode_cmd(src, rate=rate), timeout_s=_DECODE_TIMEOUT_S
+            )
+        except (OSError, TimeoutError) as exc:
+            raise AudioDataError(f"ffmpeg did not finish: {type(exc).__name__}") from None
+    if code != 0:
+        why = err.decode("utf-8", "replace").strip()[-200:]
+        raise AudioDataError(f"ffmpeg could not read the audio: {why}")
+    if len(out) > MAX_SECONDS * rate * 2:
+        raise AudioDataError(f"The audio is over {MAX_SECONDS / 60:g} minutes.")
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(out[: len(out) // 2 * 2])
+    return buf.getvalue()
 
 
 # ---- analysis ----------------------------------------------------------------------------
@@ -235,6 +267,7 @@ def analyze_samples(
         onset=_normalize(onset[:, None])[:, 0],
         bands=_normalize(bands),
         band_edges_hz=tuple(round(float(e), 1) for e in edges),
+        peak_dbfs=round(20.0 * math.log10(float(np.max(np.abs(x))) + 1e-10), 1),
     )
 
 

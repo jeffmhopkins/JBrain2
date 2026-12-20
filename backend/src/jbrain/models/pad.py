@@ -33,8 +33,9 @@ MAX_VERSIONS = 20
 MAX_TOTAL_BYTES = 8_000_000
 MAX_HISTORY_BYTES = 6_000_000
 MAX_CHAT_HISTORY_BYTES = 24_000_000
-# The folder run_python puts earlier versions in (`versions/<name>@<n>`): never a file's name.
-RESERVED = frozenset({"versions"})
+# The folders run_python puts earlier versions (`versions/<name>@<n>`) and tracks
+# (`audio/<name>.wav`) in: never a file's name.
+RESERVED = frozenset({"versions", "audio"})
 # A plain file name: what run_python sees as a file in its working folder, so no folders,
 # and the `pad:<name>` reference reads it unambiguously.
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")

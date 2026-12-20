@@ -115,7 +115,15 @@ OPTIONAL_IMAGE_TOOLS = frozenset({"analyze_image", "generate_image", "edit_image
 # dropped from the registry without it. `track_lyrics` also needs the box's whisper, and
 # `edit_music` and `track_score` a YuE2 that is offered (not probe-only).
 OPTIONAL_MUSIC_TOOLS = frozenset(
-    {"generate_music", "make_loop", "track_lyrics", "edit_music", "track_score", "song_versions"}
+    {
+        "generate_music",
+        "make_loop",
+        "track_lyrics",
+        "track_levels",
+        "edit_music",
+        "track_score",
+        "song_versions",
+    }
 )
 # `generation_models` reports what those image and music tools run on (agent/genmodeltools.py),
 # on the same gate: with no on-box generation there is nothing to report.
