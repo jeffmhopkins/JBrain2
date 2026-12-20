@@ -1,0 +1,113 @@
+<!doctype html><html data-theme="dark"><head><meta charset="utf-8">
+<title>Teach Jerv a pronunciation</title><link rel="stylesheet" href="shared.css"><link rel="stylesheet" href="coder.css">
+<style>
+body { background:#08090a; padding:28px; margin:0; }
+.cap { max-width:390px; }
+.pk { background:var(--surface); border:1px solid var(--border); border-radius:var(--r-card); overflow:hidden; font-size:var(--fs-secondary); }
+.pk-h { display:flex; align-items:center; gap:8px; padding:10px 12px 8px; border-bottom:1px solid var(--border); }
+.pk-h b { font-size:var(--fs-body); }
+.pk-h .sp { flex:1; }
+.pk-row { display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--border); }
+.pk-row:last-of-type { border-bottom:0; }
+.pk-row.now { color:var(--text-2); background:var(--surface-2); }
+.pk-row.best { background:var(--steel-tint); }
+.lt { width:20px; height:20px; border-radius:6px; background:var(--surface-2); color:var(--text-2); display:inline-flex; align-items:center; justify-content:center; font-size:var(--fs-micro); font-weight:600; flex:none; }
+.best .lt { background:var(--steel); color:#0e0f11; }
+.say { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
+.say .w { font-weight:600; }
+.say .ipa { font-size:var(--fs-micro); color:var(--text-3); }
+.play { width:30px; height:30px; border-radius:50%; border:1px solid var(--border); background:var(--surface-2); color:var(--text); display:inline-flex; align-items:center; justify-content:center; font-size:11px; flex:none; }
+.play.on { border-color:var(--steel); color:var(--steel); }
+.ctx { font-size:var(--fs-micro); color:var(--text-2); border:1px solid var(--border); border-radius:var(--r-pill); padding:4px 8px; white-space:nowrap; }
+.use { font-size:var(--fs-micro); font-weight:600; color:var(--steel-text); background:var(--steel-tint); border:1px solid var(--steel); border-radius:var(--r-pill); padding:4px 10px; }
+.pk-f { display:flex; gap:6px; flex-wrap:wrap; padding:9px 12px 11px; border-top:1px solid var(--border); background:var(--surface-composer); }
+.pk-f .g { font-size:var(--fs-micro); color:var(--text-2); border:1px dashed var(--border); border-radius:var(--r-pill); padding:4px 9px; }
+.typed { display:flex; gap:6px; padding:8px 12px; border-top:1px solid var(--border); }
+.typed .in { flex:1; border:1px solid var(--border); border-radius:var(--r-input); padding:6px 9px; color:var(--text-3); font-size:var(--fs-micro); }
+.prev { display:flex; align-items:center; gap:8px; padding:7px 12px; color:var(--text-3); font-size:var(--fs-micro); border-bottom:1px solid var(--border); }
+.saved { display:flex; align-items:center; gap:8px; padding:10px 12px; background:var(--green-tint); }
+.saved .ck { color:var(--ok-text); font-weight:700; }
+.saved .say .w { color:var(--text); }
+.undo { font-size:var(--fs-micro); color:var(--text-2); border:1px solid var(--border); border-radius:var(--r-pill); padding:4px 10px; }
+.where { display:flex; gap:5px; flex-wrap:wrap; padding:8px 12px 10px; }
+.wave { display:flex; align-items:center; gap:3px; height:26px; }
+.wave i { width:3px; border-radius:2px; background:var(--steel); display:block; }
+.vbub { font-size:var(--fs-secondary); line-height:1.45; }
+.vbub .who { font-size:var(--fs-micro); color:var(--text-3); margin-bottom:2px; display:block; }
+.vrow { display:flex; align-items:center; gap:8px; }
+.mic { width:64px; height:64px; border-radius:50%; background:var(--steel-tint); border:1px solid var(--steel); display:flex; align-items:center; justify-content:center; margin:0 auto; }
+.mic svg { width:26px; height:26px; stroke:var(--steel); fill:none; stroke-width:2; }
+.hl { color:var(--steel-text); font-weight:600; }
+</style></head><body>
+<p class="dir">Teach Jerv how to say a word</p>
+<p class="dirsub">One new agent tool, <code>pronunciation</code>. Jerv renders a few respellings on the box and hands back a picker card; you tap ▷ to hear each one, alone or in a sentence, and tap Use. Your tap is the approval, so nothing is saved until you pick. Say "closer to B" and Jerv makes a new round from B. The saved word goes into the same list as Settings → Read-aloud voice, so chat read-aloud, video narration and the panel all pick it up.</p>
+<div class="row4">
+
+<!-- A -->
+<div><p class="cap">A · You tell Jerv in plain words. It plays how it says the word now, then three tries.</p>
+<div class="phone"><div class="hdr"><button class="ib"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button><span class="ttl2"><span>Titusville</span><span class="br">▾</span></span><span class="badge n">Full Brain</span></div>
+<div class="chatbg"><div class="chat">
+<div class="umsg">You keep saying Titusville with a "tit". It's TIGHT-us-ville, like the word tight.</div>
+<div class="ai">
+<div class="astrip"><span class="chip work on">⚙ Worked <span class="n">· 1 step</span></span></div>
+<div>Here's how I say it now and three tries. Tap ▷ to hear each one, or "in a sentence" to hear it in a real sentence.</div>
+<div class="pk">
+<div class="pk-h"><b>How should I say "Titusville"?</b><span class="sp"></span><span class="badge n">Round 1</span></div>
+<div class="pk-row now"><span class="lt">·</span><div class="say"><span class="w">Titusville</span><span class="ipa">how I say it today</span></div><span class="play">▶</span></div>
+<div class="pk-row"><span class="lt">A</span><div class="say"><span class="w">Tight us ville</span><span class="ipa">TYT-us-vil</span></div><span class="ctx">in a sentence</span><span class="play on">❚❚</span><span class="use">Use</span></div>
+<div class="pk-row"><span class="lt">B</span><div class="say"><span class="w">Tytus vill</span><span class="ipa">TY-tus-vil</span></div><span class="ctx">in a sentence</span><span class="play">▶</span><span class="use">Use</span></div>
+<div class="pk-row"><span class="lt">C</span><div class="say"><span class="w">Tie tuss ville</span><span class="ipa">TY-tuss-vil</span></div><span class="ctx">in a sentence</span><span class="play">▶</span><span class="use">Use</span></div>
+<div class="typed"><span class="in">Or type how it sounds…</span><span class="play">▶</span></div>
+<div class="pk-f"><span class="g">More like A</span><span class="g">More like B</span><span class="g">None of these</span></div>
+</div></div>
+</div><div class="comp"><div class="in">Message Jerv…</div></div></div></div></div>
+
+<!-- B -->
+<div><p class="cap">B · Narrowing it down. "B but shorter at the end" makes a new round from B, and round 1 folds up.</p>
+<div class="phone"><div class="hdr"><button class="ib"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button><span class="ttl2"><span>Titusville</span><span class="br">▾</span></span><span class="badge n">Full Brain</span></div>
+<div class="chatbg"><div class="chat">
+<div class="umsg">B is close but the "ville" drags. Shorter at the end.</div>
+<div class="ai">
+<div class="astrip"><span class="chip work on">⚙ Worked <span class="n">· 1 step</span></span></div>
+<div>Three takes on B with a shorter ending. I marked the one I think you mean.</div>
+<div class="pk">
+<div class="pk-h"><b>How should I say "Titusville"?</b><span class="sp"></span><span class="badge steel">Round 2</span></div>
+<div class="prev">Round 1 · A, B, C · you said B was close <span style="flex:1"></span>›</div>
+<div class="pk-row best"><span class="lt">D</span><div class="say"><span class="w">Tytus vil</span><span class="ipa">TY-tus-vil · short end</span></div><span class="ctx">in a sentence</span><span class="play">▶</span><span class="use">Use</span></div>
+<div class="pk-row"><span class="lt">E</span><div class="say"><span class="w">Tytes vul</span><span class="ipa">TY-tes-vul</span></div><span class="ctx">in a sentence</span><span class="play">▶</span><span class="use">Use</span></div>
+<div class="pk-row"><span class="lt">F</span><div class="say"><span class="w">Tightus vil</span><span class="ipa">TYT-us-vil · one beat</span></div><span class="ctx">in a sentence</span><span class="play">▶</span><span class="use">Use</span></div>
+<div class="typed"><span class="in">Or type how it sounds…</span><span class="play">▶</span></div>
+<div class="pk-f"><span class="g">More like D</span><span class="g">Slower</span><span class="g">Back to round 1</span></div>
+</div></div>
+</div><div class="comp"><div class="in">Message Jerv…</div></div></div></div></div>
+
+<!-- C -->
+<div><p class="cap">C · Tapping Use saves it. The card turns into a receipt with Undo, and says where the word now applies.</p>
+<div class="phone"><div class="hdr"><button class="ib"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button><span class="ttl2"><span>Titusville</span><span class="br">▾</span></span><span class="badge n">Full Brain</span></div>
+<div class="chatbg"><div class="chat">
+<div class="umsg">B is close but the "ville" drags. Shorter at the end.</div>
+<div class="ai"><div class="pk">
+<div class="pk-h"><b>Titusville</b><span class="sp"></span><span class="badge ok">Saved</span></div>
+<div class="saved"><span class="ck">✓</span><div class="say"><span class="w">Tytus vil</span><span class="ipa">picked D in round 2</span></div><span class="play">▶</span><span class="undo">Undo</span></div>
+<div class="where"><span class="badge n">Chat read-aloud</span><span class="badge n">Video narration</span><span class="badge n">Panel</span><span class="badge n">Notices</span></div>
+</div>
+<div>Got it. "Titusville" now comes out as Tytus vil everywhere the box speaks. You have 4 saved words; they're under Settings → Read-aloud voice.</div>
+</div>
+<div class="umsg">Do the same for Merritt Island, it mumbles "Merritt".</div>
+<div class="ai"><div class="astrip"><span class="chip work on">⚙ Working <span class="n">· rendering 3 tries</span></span></div></div>
+</div><div class="comp"><div class="in">Message Jerv…</div></div></div></div></div>
+
+<!-- D -->
+<div><p class="cap">D · Hands-free. On read-aloud or the panel there's no card to tap, so Jerv speaks each option and you say the letter.</p>
+<div class="phone"><div class="hdr"><button class="ib"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button><span class="ttl2"><span>Voice</span><span class="br">▾</span></span><span class="badge steel">Listening</span></div>
+<div class="chatbg"><div class="chat" style="gap:14px">
+<div class="vbub"><span class="who">You</span>You're saying Titusville wrong. It's tight, like tight.</div>
+<div class="vbub"><span class="who">Jerv</span>Okay. Right now I say <span class="hl">Titusville</span>. Option A: <span class="hl">Tight us ville</span>. Option B: <span class="hl">Tytus vil</span>. Option C: <span class="hl">Tie tuss ville</span>. Which one?</div>
+<div class="vbub"><span class="who">You</span>Say B again.</div>
+<div class="vbub"><span class="who">Jerv</span>B: <span class="hl">Tytus vil</span>. As in: "I'm heading to <span class="hl">Tytus vil</span> tomorrow."</div>
+<div class="vbub"><span class="who">You</span>Yeah, B. Save that.</div>
+<div class="ai"><div class="pk"><div class="saved"><span class="ck">✓</span><div class="say"><span class="w">Titusville → Tytus vil</span><span class="ipa">saved by voice · Undo in this chat</span></div><span class="play">▶</span></div></div>
+<div class="vrow"><div class="wave"><i style="height:8px"></i><i style="height:16px"></i><i style="height:22px"></i><i style="height:12px"></i><i style="height:18px"></i><i style="height:9px"></i><i style="height:14px"></i></div><span class="micro dim">"Saved. I'll say Tytus vil from now on."</span></div></div>
+</div><div class="comp" style="padding:14px"><div class="mic"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div></div></div></div></div>
+
+</div></body></html>
