@@ -1656,12 +1656,19 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "23cda2fa2962f0da4da1f9e6f0f1fec2b13a0836951689b33f20339ba4e93997",
         ),
         # v3: spectrum takes two colors to blend ("purple and cyan"). v4: no longer says the
-        # render cannot be watched; the result says whether it can. v5: a draft is a third the
-        # size and much faster, offered first for a long video's review.
+        # render cannot be watched; the result says whether it can. v5: returns as the render
+        # starts, and points at video_status. v6: a draft is a third the size and much
+        # faster, offered first for a long video's review.
         "make_video.tool": (
             "make_video",
-            5,
-            "269c7ae82acdc47612f1b98196055aa0422ced66774531b5aff29e79844cacde",
+            6,
+            "f2dc9083f5d0f2d9c1548cd6df106364bf7012e5be1a604a546cd4639d55f1b0",
+        ),
+        # Where a render started in the chat stands, checked while the turn does other work.
+        "video_status.tool": (
+            "video_status",
+            1,
+            "3a338462277146aedb03c9a99067755c3d7bc7a53b926a62cf0ffbaf62b5d691",
         ),
         # v11: data-shots lists, per-shot transitions with dip and morph, fadeIn, endCard,
         # lyrics, and a kenBurns that lasts its shot. v12: "gl:<Name>" shader cuts and glCut.

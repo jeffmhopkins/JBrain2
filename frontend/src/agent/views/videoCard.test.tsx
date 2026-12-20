@@ -101,31 +101,41 @@ describe("generated_video card", () => {
     expect(screen.getByText("12.0 MB stream")).toBeInTheDocument();
   });
 
-  it("polls a render in flight until it is ready, then swaps the player in", async () => {
+  it("follows a render in flight live until it is ready, then swaps the player in", async () => {
     vi.useFakeTimers();
     const get = vi
       .spyOn(api, "getGeneratedVideo")
       .mockResolvedValueOnce(card({ status: "rendering", progress: 0.5, frames_done: 450 }))
       .mockResolvedValueOnce(card());
+    const strip = vi
+      .spyOn(api, "getGeneratedVideoStrip")
+      .mockResolvedValue({ fps: 30, stills: [{ t: 3, src: "data:image/jpeg;base64,AAA" }] });
     const { container } = show(
       card({ status: "rendering", progress: 0.1, frames_done: 90, duration_s: null }),
     );
+    const fill = () => container.querySelector<HTMLElement>(".fb-vrender-fill")?.style.width;
     expect(container.querySelector("video")).toBeNull();
-    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("10");
-    expect(screen.getByText(/frame 90 of 900/)).toBeInTheDocument();
+    expect(fill()).toBe("10%");
+    expect(screen.getByText("0:03 of 0:30")).toBeInTheDocument();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(VIDEO_POLL_MS);
     });
-    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("50");
+    expect(fill()).toBe("50%");
+    expect(container.querySelector(".fb-vrender-thumb img")).toHaveAttribute(
+      "src",
+      "data:image/jpeg;base64,AAA",
+    );
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(VIDEO_POLL_MS);
     });
     expect(container.querySelector("video")).not.toBeNull();
-    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(container.querySelector(".fb-vrender")).toBeNull();
     expect(get).toHaveBeenCalledTimes(2);
     expect(get).toHaveBeenCalledWith(ID);
+    // The stills came on the first ask, so the strip is not asked for again.
+    expect(strip).toHaveBeenCalledTimes(1);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(VIDEO_POLL_MS * 3);
@@ -158,7 +168,7 @@ describe("generated_video card", () => {
     // The file is a third the page's size; the row keeps the page's for the full render.
     expect(screen.getByText("320×180")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Render full quality/ }));
-    await waitFor(() => expect(screen.getByRole("progressbar")).toBeInTheDocument());
+    await waitFor(() => expect(container.querySelector(".fb-vrender")).not.toBeNull());
     expect(full).toHaveBeenCalledWith(ID);
     expect(container.querySelector("video")).toBeNull();
   });

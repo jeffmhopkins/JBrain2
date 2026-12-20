@@ -1,6 +1,6 @@
 ---
 name: make_video
-version: 5
+version: 6
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -45,6 +45,6 @@ For a page of your own, write it with `check_video` and pass its `draft_id` here
 page itself. A render takes about a second for every 2-3 seconds of 1080p video, a draft
 about a fifth of that. For a video over a minute or so, render `quality="draft"` first so the
 owner can watch it and ask for changes; the full render comes from the card's Render full
-quality, or make_video again once they approve. The tool
-waits up to 4 minutes and then hands over to the card, which updates and notifies the owner.
-The result says whether you can watch the render yourself.
+quality, or make_video again once they approve. The tool returns as soon as it starts: the
+card follows the render and becomes the player, and the owner is notified when it is done.
+Do other work meanwhile, and check on it with `video_status`.

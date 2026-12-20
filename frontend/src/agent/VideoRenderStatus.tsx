@@ -1,19 +1,18 @@
-// The live card for jerv's make_video while the sidecar renders (owner, 2026-12-19: "D, but if
-// I click on it, expand to B"). Collapsed it is one line: the frame the render has reached, where
-// that is in the video, a bar and a time left. Tapped, it opens into a monitor: that frame big,
-// over a filmstrip of the whole video that fills in as the render passes each still.
+// The live view of a video while the sidecar renders, drawn inside its generated_video card
+// (owner, 2026-12-19: "D, but if I click on it, expand to B"). Collapsed it is one line: the
+// frame the render has reached, where that is in the video, a bar and a time left. Tapped, it
+// opens into a monitor: that frame big, over a filmstrip of the whole video that fills in as the
+// render passes each still.
 //
 // The stills are snapshots the api takes of the page beside the render (the render pipes its
 // frames into FFmpeg, so none sits on disk to show); the page is deterministic, so the still at
 // a time is the frame the render makes there. They arrive a few seconds into the render, and
-// the card is a plain counted bar until then.
+// the card is a plain counted bar until then. make_video returns as the render starts, so the
+// card feeds this from the status and strip routes, not from the tool's progress.
 
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { fmtTime } from "../screens/MusicPlayer";
-import type { ToolActivity } from "./transcript";
 import type { StripStill } from "./types";
-
-export const VIDEO_RENDER_TOOL_NAMES = new Set(["make_video"]);
 
 // A time left read off fewer seconds than this swings wildly, so none is shown before it.
 const ETA_MIN_MS = 4000;
@@ -45,13 +44,19 @@ export function timeLeft(
   return s < 60 ? `~${s}s left` : `~${Math.round(s / 60)}m left`;
 }
 
-export function VideoRenderStatus({ tool }: { tool: ToolActivity }): ReactNode {
-  const p = tool.progress;
-  const step = p?.step ?? 0;
-  const total = p?.total ?? 0;
-  const fps = p?.fps ?? 0;
+export function VideoRenderStatus({
+  step,
+  total,
+  fps = 0,
+  strip: stills = [],
+}: {
+  step: number;
+  total: number;
+  fps?: number;
+  strip?: StripStill[];
+}): ReactNode {
   // Only an image data URI is drawn: the api authors these, and nothing else may reach src.
-  const strip = (p?.strip ?? []).filter((s) => s.src.startsWith("data:image/"));
+  const strip = stills.filter((s) => s.src.startsWith("data:image/"));
   const counted = total > 0;
   const finishing = counted && step >= total;
   const pct = counted ? Math.min(100, Math.round((step / total) * 100)) : 0;

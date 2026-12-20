@@ -12,7 +12,6 @@ import type {
   PlanContinuation,
   PlanEntry,
   ProposalRef,
-  StripStill,
   ViewPayload,
   WebSource,
 } from "./types";
@@ -128,9 +127,6 @@ export interface ToolActivity {
     /** The writer's live "thinking" tail (the briefing engine streams it during a long think),
      * shown as a collapsible disclosure in the active phase; absent for non-reasoning phases. */
     reasoning?: string;
-    /** make_video's frame rate and filmstrip (`ToolProgressEvent.fps` / `strip`). */
-    fps?: number;
-    strip?: StripStill[];
   };
   /** The last live preview frame, kept after the result settles so the final image
    * view can show it as a placeholder until the full-res image loads — no blank gap
@@ -437,18 +433,6 @@ export function applyEvent(
                 ...(event.label ? { label: event.label } : {}),
                 ...(event.phases ? { phases: event.phases } : {}),
                 ...(event.reasoning ? { reasoning: event.reasoning } : {}),
-                // The frame rate and strip are kept across ticks that leave them out: the
-                // strip is sent only when it changes, and a fallback tick carries neither.
-                ...(event.fps
-                  ? { fps: event.fps }
-                  : t.progress?.fps
-                    ? { fps: t.progress.fps }
-                    : {}),
-                ...(event.strip
-                  ? { strip: event.strip }
-                  : t.progress?.strip
-                    ? { strip: t.progress.strip }
-                    : {}),
               },
             }
           : t,

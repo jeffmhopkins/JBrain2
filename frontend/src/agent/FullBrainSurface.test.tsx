@@ -159,6 +159,23 @@ describe("FullBrainSurface", () => {
     expect(getTranscript).toHaveBeenCalledWith("s1");
   });
 
+  it("takes the chat's sub-pixel shift off on a click or key, which may open an overlay", async () => {
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [{ role: "assistant", content: "Recap.", tools: [] }],
+    );
+    render(<Harness d={deps({ getTranscript })} />);
+    const chat = await waitFor(() => screen.getByLabelText("Conversation"));
+    await waitFor(() => expect(screen.getByText("Recap.")).toBeInTheDocument());
+    // The shift is a transform, and a transformed chat is what a `position: fixed` popover
+    // inside it would be placed against.
+    chat.style.translate = "0 0.5px";
+    fireEvent.click(screen.getByText("Recap."));
+    expect(chat.style.translate).toBe("");
+    chat.style.translate = "0 0.5px";
+    fireEvent.keyDown(chat, { key: "Enter" });
+    expect(chat.style.translate).toBe("");
+  });
+
   it("draws the continuing-plan divider above an auto-continued step only", async () => {
     const getTranscript = vi.fn(
       async (): Promise<TranscriptTurn[]> => [
@@ -1495,38 +1512,6 @@ describe("FullBrainSurface", () => {
     expect(status?.classList.contains("is-counted")).toBe(true);
     const fill = status?.querySelector<HTMLElement>(".fb-toolstatus-fill");
     expect(fill?.style.width).toBe("26%");
-    release();
-  });
-
-  it("shows a video render as its own pill, which opens into the monitor", async () => {
-    let release: () => void = () => {};
-    const held = new Promise<void>((r) => {
-      release = r;
-    });
-    const strip = [{ t: 2, src: "data:image/jpeg;base64,AAA" }];
-    async function* answer(): AsyncGenerator<ChatEvent> {
-      yield { type: "tool_call", id: "v1", name: "make_video", arguments: { recipe: "slideshow" } };
-      yield {
-        type: "tool_progress",
-        tool_call_id: "v1",
-        step: 300,
-        total: 1200,
-        label: "frames",
-        fps: 30,
-        strip,
-      };
-      await held;
-      yield { type: "done", stop_reason: "end_turn" };
-    }
-    render(<Harness d={deps({ chat: answer })} />);
-    await waitFor(() => screen.getByLabelText("Conversation"));
-    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "make it" } });
-    fireEvent.click(screen.getByRole("button", { name: "send" }));
-
-    await screen.findByText("0:10 of 0:40");
-    expect(document.querySelector(".fb-toolstatus")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show the video's frames" }));
-    expect(screen.getByAltText("The video at 0:02")).toBeInTheDocument();
     release();
   });
 

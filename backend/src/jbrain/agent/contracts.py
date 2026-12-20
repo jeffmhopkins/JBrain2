@@ -437,13 +437,6 @@ class PlanEvent(BaseModel):
     entries: list[PlanEntry]
 
 
-class StripStill(BaseModel):
-    """One still of a rendering video's filmstrip: `t` seconds into the video."""
-
-    t: float
-    src: str
-
-
 class ToolProgressEvent(BaseModel):
     """A progress tick a still-running tool emitted mid-execution. Image generation
     streams ComfyUI's sampling progress + a sharpening preview (`step`/`total` are the
@@ -471,12 +464,6 @@ class ToolProgressEvent(BaseModel):
     # working during a long think instead of a frozen "Writing…" with an empty pane (the 7-minute
     # blank this fixed). Display-only, ephemeral, never the answer; None for non-reasoning phases.
     reasoning: str | None = None
-    # make_video's render: its frame rate, so the card can say where in the video the render
-    # is, and a filmstrip of stills of the page (backend-authored JPEG data URIs, like
-    # `preview`). The strip is sent only when it changes (a reconnect replays it from the turn's
-    # buffer); a tick without it keeps the last one.
-    fps: int | None = None
-    strip: list[StripStill] | None = None
 
 
 class JobEnqueuedEvent(BaseModel):

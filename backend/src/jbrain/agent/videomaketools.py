@@ -1,19 +1,24 @@
-"""jerv's `make_video`, `check_video` and `read_video` tools: a chat's video, rendered from HTML
-on the `videorender` sidecar (docs/plans/HTML_VIDEO_PLAN.md §5). `video_assets`
+"""jerv's `make_video`, `video_status`, `check_video` and `read_video` tools: a chat's video,
+rendered from HTML on the `videorender` sidecar (docs/plans/HTML_VIDEO_PLAN.md §5). `video_assets`
 (agent/videoassettools.py) gathers what they render; this module never takes an asset or a
 page by sha. A page comes in as text, a recipe, or a draft of the same chat, and assets only
 as the chat's own current manifest, so the render layer's rule (`jbrain.video.render`) holds
 from the model's side too.
 
-`make_video` hands the render to `VideoRenderService` and waits up to four minutes, reporting
-frames as a tool step; a longer render returns the card while it runs, and the service
-notifies the owner when it ends. `check_video` is the authoring loop for a free-form page:
-store it as a draft, lint it and take stills, at most three revisions per draft, and per chat
-at most six new drafts and three rounds of stills an hour (new drafts would otherwise reset the
-per-draft bound), so a page that will not come right ends in a recipe or a render as it is,
-never an endless loop. `make_video` renders whatever draft exists; only `check_video` refuses.
-`read_video` gives an outline and a fresh draft of a stored video, never the page itself,
-which would pour thousands of tokens back into context.
+`make_video` hands the render to `VideoRenderService` and returns at once with the card, which
+follows the render live and becomes the player when it lands; the service notifies the owner
+then. The turn is free meanwhile: `video_status` says where a render is, and jerv waits with
+`wait` between checks when it wants the finished video before going on. A tool that waited
+itself either held the turn for the whole render or handed over mid-render on a promise ("I'll
+watch it once it's done") the model could not keep.
+
+`check_video` is the authoring loop for a free-form page: store it as a draft, lint it and take
+stills, at most three revisions per draft, and per chat at most six new drafts and three rounds
+of stills an hour (new drafts would otherwise reset the per-draft bound), so a page that will
+not come right ends in a recipe or a render as it is, never an endless loop. `make_video`
+renders whatever draft exists; only `check_video` refuses. `read_video` gives an outline and a
+fresh draft of a stored video, never the page itself, which would pour thousands of tokens back
+into context.
 
 Every failure is a sentence for the model.
 """
@@ -33,7 +38,6 @@ from typing import TYPE_CHECKING, Any
 import structlog
 
 from jbrain.agent.chat_images import model_view
-from jbrain.agent.contracts import StripStill, ToolProgressEvent
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.padtools import EditError, apply_edits, has_pad
 from jbrain.db.session import scoped_session
@@ -80,8 +84,6 @@ log = structlog.get_logger()
 # page) is full size too; the sidecar renders a draft at a third of that size each way.
 _SIZES = {"landscape": (1920, 1080), "portrait": (1080, 1920), "square": (1080, 1080)}
 _ASPECTS = {"16:9": "landscape", "9:16": "portrait", "1:1": "square"}
-WAIT_S = 240.0
-PROGRESS_S = 2.0
 # Two lint-fix rounds and one after the stills (plan §5).
 MAX_REVISIONS = 3
 # Per chat, per hour: a new draft starts its own revision count, so these bound the loop itself.
@@ -425,7 +427,9 @@ def _scene(scene: dict[str, object]) -> str:
     return line
 
 
-def _rendered(row: GeneratedVideo, *, can_watch: bool = False) -> ToolOutput:
+def _rendered(row: GeneratedVideo, *, can_watch: bool = False, card: bool = True) -> ToolOutput:
+    """The sentence for a render where it now stands. `card` is False for a status check: the
+    chat already shows make_video's card, which follows the render by itself."""
     size = brief_size = f"{row.width}x{row.height}"
     if row.quality == "draft":
         small = "x".join(str(side) for side in draft_size(row.width, row.height))
@@ -448,18 +452,21 @@ def _rendered(row: GeneratedVideo, *, can_watch: bool = False) -> ToolOutput:
     elif row.status == "rendering":
         frames = f"{row.frames_done} of {row.frames_total} frames" if row.frames_total else ""
         text = (
-            f"Video {row.id} is still rendering{f' ({frames})' if frames else ''}. The card is"
-            " shown and will update when it is done, and the owner is notified then: tell the"
-            " owner that, and don't wait or call make_video again for it."
+            f"Video {row.id} is rendering{f' ({frames})' if frames else ''}. Its card in the"
+            " chat follows the render and becomes the player when it is done, and the owner is"
+            " notified then. It renders on its own, about a second for every 2-3 seconds of"
+            " video: carry on with anything else the ask needs. To see where it is, call"
+            f" video_status video_id={row.id}; to have the finished video before going on,"
+            " wait 30-120 seconds and check again. Don't call make_video again for it."
         )
-        brief = "still rendering"
+        brief = "rendering"
     else:
         text = (
             f"The video failed: {row.error or 'the renderer could not make it'}. Run its page"
             " through check_video to see the lint findings and stills, or use a recipe."
         )
         brief = "failed"
-    return ToolOutput(text, view=video_view(row), result_brief=brief)
+    return ToolOutput(text, view=video_view(row) if card else None, result_brief=brief)
 
 
 class StillsLog:
@@ -502,11 +509,9 @@ def build_video_make_handlers(
     drafts: VideoDraftRepo,
     videos: GeneratedVideoRepo,
     pad: PadRepo | None = None,
-    wait_s: float = WAIT_S,
-    progress_s: float = PROGRESS_S,
 ) -> dict[str, ToolHandler]:
     """main.py builds these only when the videorender sidecar is configured, so a box without
-    it drops all three from the registry."""
+    it drops them all from the registry."""
     # Drafts that have had their snapshot round. In memory rather than on the row because it
     # only spares the box a second Chrome pass: the row's revision counter is the real bound,
     # so a restart that forgets this costs one more set of stills, never an endless loop.
@@ -542,43 +547,6 @@ def build_video_make_handlers(
     async def current_manifest(ctx: ToolContext, chat: uuid.UUID) -> VideoAssets | None:
         async with scoped_session(maker, ctx.session) as session:
             return await assets.latest(session, chat)
-
-    async def reload(ctx: ToolContext, video_id: uuid.UUID) -> GeneratedVideo | None:
-        async with scoped_session(maker, ctx.session) as session:
-            return await videos.get(session, video_id)
-
-    def tick(ctx: ToolContext, row: GeneratedVideo, sent: list[int]) -> None:
-        """One progress tick. `sent` holds how many stills last went out: the strip is a few
-        hundred KB, so a tick carries it only when it has changed (a page that reconnects
-        mid-render gets it from the turn's replay)."""
-        done, total = row.frames_done or 0, row.frames_total or 0
-        strip = service.strip(row.id)
-        if ctx.emit_event is None or strip is None:
-            if ctx.emit_progress is not None:
-                ctx.emit_progress(done, total, None, "frames")
-            return
-        fresh = len(strip.stills) != sent[0]
-        sent[0] = len(strip.stills)
-        ctx.emit_event(
-            ToolProgressEvent(
-                tool_call_id="",
-                step=done,
-                total=total,
-                label="frames",
-                fps=strip.fps,
-                strip=[StripStill(t=t, src=src) for t, src in strip.stills] if fresh else None,
-            )
-        )
-
-    async def follow(ctx: ToolContext, row: GeneratedVideo) -> GeneratedVideo:
-        deadline = time.monotonic() + wait_s
-        sent = [0]
-        while (remaining := deadline - time.monotonic()) > 0:
-            if await service.wait(row.id, min(progress_s, remaining)):
-                break
-            row = await reload(ctx, row.id) or row
-            tick(ctx, row, sent)
-        return await reload(ctx, row.id) or row
 
     async def make_video_tool(arguments: dict, ctx: ToolContext) -> str:
         chat = _chat(ctx)
@@ -654,9 +622,20 @@ def build_video_make_handlers(
             )
         except VideoProjectError as exc:
             return _start_failed(exc)
-        if ctx.emit_progress is not None:
-            ctx.emit_progress(0, 0, None, "frames")
-        return _rendered(await follow(ctx, row), can_watch="watch_video" in ctx.agent_tools)
+        return _rendered(row)
+
+    async def video_status_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
+        chat = _chat(ctx)
+        if chat is None:
+            return _NO_CHAT
+        wanted = _text(arguments, "video_id").lower()
+        if len(wanted) < _PREFIX_MIN or not _HEX_PREFIX.match(wanted):
+            return "video_id must be a video id from this chat, or its first 8+ characters."
+        async with scoped_session(maker, ctx.session) as session:
+            row = await find_chat_video(session, videos, wanted, chat)
+        if isinstance(row, str):
+            return row
+        return _rendered(row, can_watch="watch_video" in ctx.agent_tools, card=False)
 
     async def check_video_tool(arguments: dict, ctx: ToolContext) -> str:
         chat = _chat(ctx)
@@ -929,6 +908,7 @@ def build_video_make_handlers(
 
     return {
         "make_video": make_video_tool,
+        "video_status": video_status_tool,
         "check_video": check_video_tool,
         "read_video": read_video_tool,
     }

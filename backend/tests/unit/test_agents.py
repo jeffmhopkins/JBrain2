@@ -122,6 +122,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "analyze_video",
             "video_assets",
             "make_video",
+            "video_status",
             "check_video",
             "read_video",
             "watch_video",
@@ -799,8 +800,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v104",
-            "27039e251bf6b79382148fca04d6e0845d3c59124978193f32af5bf4e31e8503",
+            "agent-jerv-v105",
+            "43f81dfc2df1da3c7def903d09205c464fcf53479cd096d2620aa488e5c69192",
         ),
         "archivist": (
             "agent-archivist-v16",
