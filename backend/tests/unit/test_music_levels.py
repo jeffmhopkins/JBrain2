@@ -197,6 +197,9 @@ class _Render:
     async def music(self, ctx: SessionContext, **kw: Any) -> GeneratedMusic:
         return self.row
 
+    async def usable_music_models(self) -> list[str]:
+        return []
+
 
 class _Repo:
     def __init__(self, row: GeneratedMusic | None) -> None:
