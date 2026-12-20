@@ -286,10 +286,11 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    `looks` (CRF 16), `draft` its `draft` (x264 ultrafast, CRF 28), which saves the encode but
    not the frame capture. A draft page renders at the `data-width`/`data-height` its root
    declares, whatever `aspect` says. It reports
-   its progress live and waits for the render to end (queue and the service's follow bound
-   included), so Jerv's turn never goes on while it runs: a 4-minute wait let a long render
-   hand over at 6,494 of 7,770 frames and the turn end on a promise to watch it later. Only
-   a render past that bound returns the card while it is still running. The live card (`VideoRenderStatus`) is a one-line pill: the frame the
+   its progress live and waits for the render to end, so Jerv's turn never goes on while it
+   runs: a 4-minute wait let a long render hand over at 6,494 of 7,770 frames and the turn
+   end on a promise to watch it later. The wait is the service's own bound (queue wait plus
+   follow), capped five minutes short of the turn's wall clock (`TURN_WALL_CLOCK`); only a
+   render past that returns the card while it is still running. The live card (`VideoRenderStatus`) is a one-line pill: the frame the
    render has reached, where that is in the video (`0:14 of 0:53`), a bar and a time left.
    Tapped, it opens into a monitor over a filmstrip of the whole video that fills in as the
    render passes each still. The stills are 8 sidecar snapshots of the page (384 px JPEGs)

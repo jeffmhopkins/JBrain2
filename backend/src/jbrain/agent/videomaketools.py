@@ -38,6 +38,7 @@ from jbrain.agent.contracts import StripStill, ToolProgressEvent
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.padtools import EditError, apply_edits, has_pad
 from jbrain.db.session import scoped_session
+from jbrain.models.agent import TURN_WALL_CLOCK
 from jbrain.models.pad import PadError, PadRepo
 from jbrain.models.video import (
     GeneratedVideo,
@@ -79,8 +80,11 @@ _SIZES = {"landscape": (1920, 1080), "portrait": (1080, 1920), "square": (1080, 
 _ASPECTS = {"16:9": "landscape", "9:16": "portrait", "1:1": "square"}
 # The whole render, queue included: a tool that hands over mid-render lets the turn end on a
 # promise ("I'll watch it once it's done") the model can never keep, seen live at 6,494 of
-# 7,770 frames. The service stops any render by then, so this only backstops a hung wait.
-WAIT_S = QUEUE_WAIT_S + MAX_FOLLOW_S
+# 7,770 frames. The service stops any render by its own bound; the turn's wall clock is
+# shorter than the longest such bound, so the tool hands over the card a few minutes before
+# the turn would be cut off mid-call, rather than the turn ending as a timeout.
+_TURN_HEADROOM_S = 300.0
+WAIT_S = min(QUEUE_WAIT_S + MAX_FOLLOW_S, TURN_WALL_CLOCK.total_seconds() - _TURN_HEADROOM_S)
 PROGRESS_S = 2.0
 # Two lint-fix rounds and one after the stills (plan §5).
 MAX_REVISIONS = 3

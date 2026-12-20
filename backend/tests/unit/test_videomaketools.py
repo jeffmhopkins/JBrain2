@@ -34,6 +34,7 @@ from jbrain.agent.videomaketools import (
     snapshot_times,
 )
 from jbrain.db.session import SessionContext
+from jbrain.models.agent import TURN_WALL_CLOCK
 from jbrain.models.video import VideoAssets, VideoDraft
 from jbrain.video import render
 from jbrain.video.recipes import RecipeError, RecipePage
@@ -369,9 +370,12 @@ async def test_a_draft_renders_by_its_id_only_in_its_own_chat() -> None:
     assert len(rig.videos.rows) == 1
 
 
-def test_the_tool_waits_as_long_as_the_service_can_run_a_render() -> None:
-    # A shorter wait hands over mid-render and the turn ends on a promise it cannot keep.
-    assert videomaketools.WAIT_S >= render.QUEUE_WAIT_S + render.MAX_FOLLOW_S
+def test_the_tool_waits_as_long_as_a_turn_can_run() -> None:
+    # A shorter wait hands over mid-render and the turn ends on a promise it cannot keep; a
+    # longer one is cut off by the turn's own wall clock mid-call.
+    turn_s = TURN_WALL_CLOCK.total_seconds()
+    assert turn_s - 600 <= videomaketools.WAIT_S < turn_s
+    assert videomaketools.WAIT_S <= render.QUEUE_WAIT_S + render.MAX_FOLLOW_S
 
 
 async def test_make_video_returns_only_once_the_render_is_done(recipe_calls: list) -> None:
