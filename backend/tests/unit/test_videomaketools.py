@@ -369,6 +369,22 @@ async def test_a_draft_renders_by_its_id_only_in_its_own_chat() -> None:
     assert len(rig.videos.rows) == 1
 
 
+def test_the_tool_waits_as_long_as_the_service_can_run_a_render() -> None:
+    # A shorter wait hands over mid-render and the turn ends on a promise it cannot keep.
+    assert videomaketools.WAIT_S >= render.QUEUE_WAIT_S + render.MAX_FOLLOW_S
+
+
+async def test_make_video_returns_only_once_the_render_is_done(recipe_calls: list) -> None:
+    rig = _rig(wait_s=30.0)
+    running = [{"state": "running", "done": n, "total": 900} for n in range(0, 900, 30)]
+    rig.sidecar.scripts.append([*running, {"state": "done", "done": 900, "total": 900}])
+    out = await rig.call("make_video", {"recipe": "slideshow"})
+    assert out.startswith("Video made and shown")
+    assert len(rig.progress) > 1
+    (row,) = rig.videos.rows.values()
+    assert row.status == "ready"
+
+
 async def test_a_long_render_returns_the_card_while_it_runs(recipe_calls: list) -> None:
     rig = _rig(wait_s=0.1)
     rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])

@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-20 (a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-20 (make_video waits for the whole render, not 4 minutes, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -286,8 +286,10 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    `looks` (CRF 16), `draft` its `draft` (x264 ultrafast, CRF 28), which saves the encode but
    not the frame capture. A draft page renders at the `data-width`/`data-height` its root
    declares, whatever `aspect` says. It reports
-   its progress live and waits up to 4 minutes. A longer render returns the card while it
-   is still running. The live card (`VideoRenderStatus`) is a one-line pill: the frame the
+   its progress live and waits for the render to end (queue and the service's follow bound
+   included), so Jerv's turn never goes on while it runs: a 4-minute wait let a long render
+   hand over at 6,494 of 7,770 frames and the turn end on a promise to watch it later. Only
+   a render past that bound returns the card while it is still running. The live card (`VideoRenderStatus`) is a one-line pill: the frame the
    render has reached, where that is in the video (`0:14 of 0:53`), a bar and a time left.
    Tapped, it opens into a monitor over a filmstrip of the whole video that fills in as the
    render passes each still. The stills are 8 sidecar snapshots of the page (384 px JPEGs)

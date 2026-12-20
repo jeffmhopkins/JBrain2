@@ -43,5 +43,5 @@ the owner about settings first; the defaults are chosen for that.
 
 For a page of your own, write it with `check_video` and pass its `draft_id` here, never the
 page itself. A render takes about a second for every 2-3 seconds of 1080p video; the tool
-waits up to 4 minutes and then hands over to the card, which updates and notifies the owner.
-The result says whether you can watch the render yourself.
+waits until it is done, so its result is the finished video (or why it failed). The result
+says whether you can watch the render yourself.

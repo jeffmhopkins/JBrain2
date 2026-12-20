@@ -5,8 +5,9 @@ page by sha. A page comes in as text, a recipe, or a draft of the same chat, and
 as the chat's own current manifest, so the render layer's rule (`jbrain.video.render`) holds
 from the model's side too.
 
-`make_video` hands the render to `VideoRenderService` and waits up to four minutes, reporting
-frames as a tool step; a longer render returns the card while it runs, and the service
+`make_video` hands the render to `VideoRenderService` and waits for it to end, reporting
+frames as a tool step, so the turn goes on only with the finished video in hand. Only a render
+that outlives the service's own bound returns the card while it runs, and the service then
 notifies the owner when it ends. `check_video` is the authoring loop for a free-form page:
 store it as a draft, lint it and take stills, at most three revisions per draft, and per chat
 at most six new drafts and three rounds of stills an hour (new drafts would otherwise reset the
@@ -56,7 +57,9 @@ from jbrain.video.recipes import (
     with_track,
 )
 from jbrain.video.render import (
+    MAX_FOLLOW_S,
     MAX_HTML_BYTES,
+    QUEUE_WAIT_S,
     VideoBusyError,
     VideoProjectError,
     VideoRenderService,
@@ -74,7 +77,10 @@ log = structlog.get_logger()
 # page) is full size too; quality only picks the sidecar's encoder preset.
 _SIZES = {"landscape": (1920, 1080), "portrait": (1080, 1920), "square": (1080, 1080)}
 _ASPECTS = {"16:9": "landscape", "9:16": "portrait", "1:1": "square"}
-WAIT_S = 240.0
+# The whole render, queue included: a tool that hands over mid-render lets the turn end on a
+# promise ("I'll watch it once it's done") the model can never keep, seen live at 6,494 of
+# 7,770 frames. The service stops any render by then, so this only backstops a hung wait.
+WAIT_S = QUEUE_WAIT_S + MAX_FOLLOW_S
 PROGRESS_S = 2.0
 # Two lint-fix rounds and one after the stills (plan §5).
 MAX_REVISIONS = 3
