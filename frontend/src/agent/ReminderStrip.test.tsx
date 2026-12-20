@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type ChatReminder, api } from "../api/client";
-import { ReminderStrip, countdown, progress } from "./ReminderStrip";
+import { ApiError, type ChatReminder, api } from "../api/client";
+import { ReminderStrip, countdown, progress, readTucked } from "./ReminderStrip";
 
 const NOW = Date.parse("2026-12-19T15:31:35");
 const at = (sec: number) => new Date(NOW + sec * 1000).toISOString();
@@ -64,23 +64,86 @@ describe("the reminder strip", () => {
     expect(screen.getByText("2 set in this chat")).toBeInTheDocument();
   });
 
-  it("snoozes and cancels from the open list, then reads the list again and tells the host", async () => {
+  it("moves and cancels from the open list, then reads the list again and tells the host", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     const list = vi
       .spyOn(api, "listReminders")
       .mockResolvedValueOnce([oven, laundry])
       .mockResolvedValue([laundry]);
-    const snooze = vi.spyOn(api, "snoozeReminder").mockResolvedValue(oven);
+    const move = vi.spyOn(api, "moveReminder").mockResolvedValue(oven);
     const cancel = vi.spyOn(api, "cancelReminder").mockResolvedValue();
     const changed = vi.fn();
     render(<ReminderStrip sessionId="s1" refreshKey="0" onChanged={changed} />);
     fireEvent.click(await screen.findByRole("button", { expanded: false }));
-    fireEvent.click(screen.getByLabelText("Snooze Check the oven five minutes"));
-    await waitFor(() => expect(snooze).toHaveBeenCalledWith("s1", "r1", 5));
+    // The pencil opens the edit sheet; a nudge counts from the reminder's own time.
+    fireEvent.click(screen.getByLabelText("Change the time of Check the oven"));
+    expect(screen.getByRole("dialog", { name: "Change reminder" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "+15 min" }));
+    await waitFor(() =>
+      expect(move).toHaveBeenCalledWith(
+        "s1",
+        "r1",
+        new Date(NOW + (85 + 15 * 60) * 1000).toISOString(),
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     fireEvent.click(screen.getByLabelText("Cancel Move the laundry"));
     await waitFor(() => expect(cancel).toHaveBeenCalledWith("s1", "r2"));
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThanOrEqual(3));
     // The Chats list's timer chip re-reads after each one.
     await waitFor(() => expect(changed).toHaveBeenCalledTimes(2));
+  });
+
+  it("the edit sheet sets any later time, refuses a past one, and stays open on a failure", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    vi.spyOn(api, "listReminders").mockResolvedValue([oven]);
+    const move = vi
+      .spyOn(api, "moveReminder")
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new ApiError(409, "a reminder can be at most 30 days ahead"))
+      .mockResolvedValue(oven);
+    render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+    fireEvent.click(await screen.findByRole("button", { expanded: false }));
+    fireEvent.click(screen.getByLabelText("Change the time of Check the oven"));
+    const field = screen.getByLabelText("Go off at");
+    fireEvent.change(field, { target: { value: "2026-12-19T09:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("alert").textContent).toBe("Pick a time later than now.");
+    expect(move).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: "2026-12-19T18:30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Couldn't change that reminder.")).toBeInTheDocument();
+    // A refusal says why.
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("A reminder can be at most 30 days ahead.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(move).toHaveBeenLastCalledWith("s1", "r1", new Date("2026-12-19T18:30").toISOString());
+  });
+
+  it("closes the sheet when its reminder leaves the list", async () => {
+    vi.spyOn(api, "listReminders")
+      .mockResolvedValueOnce([oven, laundry])
+      .mockResolvedValue([laundry]);
+    const { rerender } = render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+    fireEvent.click(await screen.findByRole("button", { expanded: false }));
+    fireEvent.click(screen.getByLabelText("Change the time of Check the oven"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    // The oven went off: the next read no longer has it.
+    rerender(<ReminderStrip sessionId="s1" refreshKey="1" />);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("every listed reminder drains a bar of the time it has left", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    vi.spyOn(api, "listReminders").mockResolvedValue([oven, laundry]);
+    const { container } = render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+    fireEvent.click(await screen.findByRole("button", { expanded: false }));
+    const bars = [...container.querySelectorAll<HTMLElement>(".rem-bar i")];
+    // The head and one bar per row; the oven has 85 s of its 120 s left.
+    expect(bars).toHaveLength(3);
+    expect(Number.parseFloat(bars[0]?.style.width ?? "")).toBeCloseTo((85 / 120) * 100, 0);
+    expect(Number.parseFloat(bars[1]?.style.width ?? "")).toBeCloseTo((85 / 120) * 100, 0);
   });
 
   it("says so when a cancel fails, and keeps the reminder", async () => {
@@ -112,5 +175,71 @@ describe("the reminder strip", () => {
       await vi.advanceTimersByTimeAsync(31_000);
     });
     expect(list.mock.calls.length).toBeGreaterThanOrEqual(due + 2);
+  });
+
+  describe("tucked away", () => {
+    afterEach(() => localStorage.clear());
+
+    const swipe = (el: Element, dx: number, dy = 0) => {
+      fireEvent.touchStart(el, { touches: [{ clientX: 20, clientY: 20 }] });
+      fireEvent.touchMove(el, { touches: [{ clientX: 20 + dx, clientY: 20 + dy }] });
+      fireEvent.touchEnd(el);
+    };
+
+    it("a swipe right tucks the strip into a ringed bell, remembered per chat", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+      vi.spyOn(api, "listReminders").mockResolvedValue([oven, laundry]);
+      render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+      const strip = await screen.findByRole("region", { name: "Reminders in this chat" });
+      vi.spyOn(strip, "offsetWidth", "get").mockReturnValue(300);
+      swipe(strip, 150);
+      const bell = screen.getByRole("button", { name: /^Show reminders: 2 set, next in 1:2\d$/ });
+      expect(screen.queryByRole("region")).not.toBeInTheDocument();
+      expect(bell.textContent).toContain("2");
+      // The ring is as full as the soonest one is far along (35 s of its 120 s).
+      const fill = bell.querySelector(".rem-ring-fill");
+      const [on, all] = (fill?.getAttribute("stroke-dasharray") ?? "").split(" ").map(Number);
+      expect((on ?? 0) / (all ?? 1)).toBeCloseTo(35 / 120, 2);
+      expect(readTucked("s1")).toBe(true);
+      expect(readTucked("s2")).toBe(false);
+
+      fireEvent.click(bell);
+      expect(screen.getByRole("region", { name: "Reminders in this chat" })).toBeInTheDocument();
+      expect(readTucked("s1")).toBe(false);
+    });
+
+    it("a short, leftward or mostly vertical drag leaves it, and does not open the list", async () => {
+      vi.spyOn(api, "listReminders").mockResolvedValue([oven]);
+      render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+      const strip = await screen.findByRole("region", { name: "Reminders in this chat" });
+      vi.spyOn(strip, "offsetWidth", "get").mockReturnValue(300);
+      swipe(strip, 60);
+      swipe(strip, -200);
+      swipe(strip, 120, 200);
+      expect(screen.getByRole("region")).toBeInTheDocument();
+      expect(readTucked("s1")).toBe(false);
+      // The click a real drag ends in is swallowed rather than opening the list.
+      swipe(strip, 60);
+      fireEvent.click(screen.getByRole("button", { expanded: false }));
+      expect(screen.getByRole("button", { expanded: false })).toBeInTheDocument();
+    });
+
+    it("opens tucked when it was left that way, rings when due, and the list can tuck it", async () => {
+      localStorage.setItem("jb.reminders.tucked.s1", "1");
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW + 90_000 });
+      vi.spyOn(api, "listReminders").mockResolvedValue([oven]);
+      const { unmount } = render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+      const bell = await screen.findByRole("button", {
+        name: "Show reminders: 1 set, going off now",
+      });
+      expect(bell).toHaveClass("ringing");
+      expect(screen.getByText("Check the oven · going off")).toBeInTheDocument();
+      unmount();
+      localStorage.clear();
+      render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+      fireEvent.click(await screen.findByRole("button", { expanded: false }));
+      fireEvent.click(screen.getByRole("button", { name: "Tuck away" }));
+      expect(readTucked("s1")).toBe(true);
+    });
   });
 });

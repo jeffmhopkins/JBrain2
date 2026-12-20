@@ -181,6 +181,28 @@ describe("FullBrainSurface", () => {
     expect(dividers[0]?.nextElementSibling?.textContent).toContain("Song rendered.");
   });
 
+  it("draws a reminder divider above the turn a reminder started", async () => {
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [
+        { role: "user", content: "check in hourly", tools: [] },
+        { role: "assistant", content: "Set five.", tools: [] },
+        {
+          role: "assistant",
+          content: "Weather is GO.",
+          tools: [],
+          continuation: { reminder: "Hourly update", fire_at: new Date().toISOString() },
+        },
+      ],
+    );
+    render(<Harness d={deps({ getTranscript })} />);
+    await waitFor(() => expect(screen.getByText("Weather is GO.")).toBeInTheDocument());
+    const [divider, ...rest] = [...document.querySelectorAll(".fb-reminder-off")];
+    expect(rest).toHaveLength(0);
+    expect(divider?.textContent).toMatch(/^Reminder went off · .+ · Hourly update$/);
+    expect(divider?.textContent).not.toContain("Continuing plan");
+    expect(divider?.nextElementSibling?.textContent).toContain("Weather is GO.");
+  });
+
   it("shows a code_run step's view INSTEAD of repeating it as prose", async () => {
     // Found by rendering the real app, not by a test: the step drew its `code_run` view and
     // then the fixed cascade printed the model-facing summary underneath it — the same

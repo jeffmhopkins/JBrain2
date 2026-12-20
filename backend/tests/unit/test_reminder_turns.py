@@ -174,6 +174,11 @@ async def test_a_due_reminder_notifies_then_runs_its_turn() -> None:
     assert call["depth"] == 1  # the turn's tools see which link of a chain they are
     assert "Retry the urls" in call["conversation"][-1].text
     assert transcript.answers[0]["assistant_text"] == "Retried them."
+    # The chat draws a divider naming the reminder above its turn.
+    assert transcript.answers[0]["continuation"] == {
+        "reminder": "Retrying images",
+        "fire_at": NOW.isoformat(),
+    }
     assert runlog.finished[0]["status"] == "done"
     assert runner.live_turns == {}
     assert reminder_depth.get() is None
@@ -235,6 +240,8 @@ async def test_the_turn_is_live_while_it_runs_and_stoppable() -> None:
     assert list(runner.live_turns) == ["run-1"]
     live = runner.live_turns["run-1"]
     assert isinstance(live, _LiveTurn) and live.session_id == "chat-1"
+    # An attaching client gets the divider too, before anything is recorded.
+    assert live.continuation is not None and live.continuation["reminder"] == "Retrying images"
     assert live.task is not None
     live.task.cancel()
     await asyncio.gather(*runner._turns)

@@ -23,7 +23,7 @@ import {
 import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/client";
 import { TakeControlButton } from "../coder/JervDesktopSheet";
 import { FadeIn } from "../components/FadeIn";
-import { FileIcon, ImageIcon } from "../components/icons";
+import { BellIcon, FileIcon, ImageIcon } from "../components/icons";
 import { OverlayRootContext } from "../components/overlayRoot";
 import {
   FootFollower,
@@ -47,7 +47,7 @@ import { INLINE_KINDS, InlineProposal } from "./InlineProposal";
 import { MUSIC_TOOL_NAMES, MusicComposeStatus } from "./MusicComposeStatus";
 import { ProposalTree } from "./ProposalTree";
 import { QuestionBlock } from "./QuestionBlock";
-import { ReminderStrip } from "./ReminderStrip";
+import { ReminderStrip, clock } from "./ReminderStrip";
 import type { ReportReadAloud } from "./ReportPlayer";
 import { SessionsPanel } from "./SessionsPanel";
 import { SubagentFan } from "./SubagentFan";
@@ -106,6 +106,8 @@ import type {
   EntityRef,
   PlanContinuation,
   ProposalRef,
+  ReminderWentOff,
+  TurnMarker,
   ViewPayload,
   WebSource,
 } from "./types";
@@ -524,7 +526,7 @@ export function AgentTranscript({
             {fb.messages.map((m, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
               <CoderAskContext.Provider key={i} value={askState(fb, i)}>
-                {m.continuation ? <PlanContinueDivider continuation={m.continuation} /> : null}
+                {m.continuation ? <TurnDivider marker={m.continuation} /> : null}
                 <Bubble
                   // Transcript is append-only; the positional key is stable.
                   // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
@@ -712,6 +714,31 @@ export function ProposalSheet({
         />
       )}
     </aside>
+  );
+}
+
+/** The divider above a turn the owner did not start: a plan step or a reminder going off. */
+export function TurnDivider({ marker }: { marker: TurnMarker }): ReactNode {
+  return "reminder" in marker ? (
+    <ReminderDivider marker={marker} />
+  ) : (
+    <PlanContinueDivider continuation={marker} />
+  );
+}
+
+/** The hairline above the turn a reminder started when it went off, so the owner sees when the
+ * timer fired and why jerv spoke unasked (owner 2026-12-20). Amber, the reminder's colour. */
+export function ReminderDivider({ marker }: { marker: ReminderWentOff }): ReactNode {
+  return (
+    <div className="fb-plan-continue fb-reminder-off">
+      <span className="fb-plan-continue-lab">
+        <span className="fb-reminder-off-mark" aria-hidden="true">
+          <BellIcon size={11} />
+        </span>
+        Reminder went off · {clock(marker.fire_at, Date.now())}
+        {marker.reminder ? <span className="fb-reminder-off-msg"> · {marker.reminder}</span> : null}
+      </span>
+    </div>
   );
 }
 
@@ -1569,7 +1596,7 @@ function Bubble({
   const wrotePlan =
     !message.streaming &&
     runs.length === 0 &&
-    !message.continuation &&
+    !(message.continuation && "step" in message.continuation) &&
     message.views.some((v) => v.view === "plan_card" && planWrites.has(v.tool_call_id ?? ""));
   const activityLine =
     message.reasoning || draft || message.tools.length > 0 || settledAnswer || streamingAudio ? (
