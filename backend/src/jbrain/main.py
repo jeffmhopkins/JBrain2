@@ -2257,6 +2257,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 transcript=app.state.agent_transcript,
                 blobs=app.state.blob_store,
                 settings_store=app.state.settings_store,
+                inline_videos=getattr(app.state, "inline_videos", None),
             ),
         )
         plan_continuation_task = asyncio.create_task(

@@ -38,8 +38,9 @@ import structlog
 from sqlalchemy import func, select
 
 from jbrain import model_calls
-from jbrain.agent import chat_replay, desktoptools, jcontroltools, jstreamtools
+from jbrain.agent import chat_replay, desktoptools, history_replay, jcontroltools, jstreamtools
 from jbrain.agent.agents import agent_for
+from jbrain.agent.attachments import attachment_scopes
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.clock import now_block
 from jbrain.agent.contracts import HistoryCompactedEvent
@@ -55,6 +56,7 @@ from jbrain.agent.plantools import (
 from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
+from jbrain.agent.transcript_store import carry_image_cap
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import LlmMessage, UserMessage, local_catalog
 from jbrain.llm.slot_roles import SlotRole
@@ -72,6 +74,7 @@ from jbrain.models.plan import (
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+    from jbrain.agent.inline_video import InlineVideos
     from jbrain.agent.runlog import AgentRunLog
     from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
     from jbrain.llm import LlmRouter
@@ -183,9 +186,11 @@ class InChatSteps:
     tokens alone. Measured on the box (2026-12-19): four steps run on their own short brief left
     ~70k tokens of work the chat had never read, and the owner's next message waited 35 s
     reading it. On a slot-pinning engine the step would re-read the chat into the scheduled
-    slot instead, so the brief stays (`_continuation_conversation`). A chat that carries an
-    image or clip of the owner's keeps the brief too: /chat anchors those between a turn's
-    messages, which this prompt does not reproduce."""
+    slot instead, so the brief stays (`_continuation_conversation`). The owner's earlier
+    pictures and clips are anchored at their turns as /chat places them
+    (`chat_replay.carried_media`): a chat with a photo kept the brief until that was shared, and
+    the owner's question after a two-step video plan waited 15 s reading 25k tokens of steps
+    (toy squirrel chat, 2026-12-20)."""
 
     maker: async_sessionmaker[AsyncSession]
     router: LlmRouter
@@ -193,6 +198,8 @@ class InChatSteps:
     transcript: AgentTranscript
     blobs: BlobStore
     settings_store: SqlSettingsStore | None = None
+    # The clip service /chat carries earlier clips with; None where the box cannot transcode.
+    inline_videos: InlineVideos | None = None
 
     async def applies(self, owner_ctx: SessionContext, sid: str) -> bool:
         try:
@@ -202,8 +209,6 @@ class InChatSteps:
             effort = await self.router.effective_reasoning_effort("agent.turn")
             if not await self._chat_ran_on(owner_ctx, sid, provider, model, effort):
                 return False
-            media = await self.transcript.recent_image_turns(owner_ctx, sid)
-            media += await self.transcript.recent_video_turns(owner_ctx, sid)
             # Before the prompt is built, which may compact the chat: a step that then kept
             # its brief would have compacted it for nothing (`_names_on_request_tool`).
             turns = await self.transcript.load(owner_ctx, sid)
@@ -212,7 +217,7 @@ class InChatSteps:
         except Exception:  # noqa: BLE001 - unsure keeps the brief, which always works
             log.warning("plan.in_chat_unresolved", session_id=sid, exc_info=True)
             return False
-        return not media
+        return True
 
     async def _chat_ran_on(
         self, owner_ctx: SessionContext, sid: str, provider: str, model: str, effort: str | None
@@ -253,6 +258,7 @@ class InChatSteps:
         not be offered them: JStream's confirm waits for a later turn, which a step would be."""
         try:
             window = await self.router.context_window("agent.turn", slot_role=SlotRole.SCHEDULED)
+            can_see_images = await self.router.supports_vision("agent.turn")
             override = None
             if self.settings_store is not None:
                 with contextlib.suppress(Exception):
@@ -267,18 +273,54 @@ class InChatSteps:
                 context_window=window,
                 pending_chars=sum(len(m.text) for m in own),
                 override=override,
-                can_see_images=await self.router.supports_vision("agent.turn"),
+                can_see_images=can_see_images,
             )
+            if replay is None:
+                return None
+            entries, compacted = replay
+            # `applies` checked the stored words; the replay's spelling of them is what /chat
+            # reads.
+            if _names_on_request_tool([e.text for e in entries if e.role == "user"]):
+                return None
+            anchored = await self._carried(owner_ctx, sid, entries, window, can_see_images)
         except Exception:  # noqa: BLE001 - the brief always works
             log.warning("plan.in_chat_prompt_failed", session_id=sid, exc_info=True)
             return None
-        if replay is None:
+        if anchored is None:
             return None
-        entries, compacted = replay
-        # `applies` checked the stored words; the replay's spelling of them is what /chat reads.
-        if _names_on_request_tool([e.text for e in entries if e.role == "user"]):
+        return [*chat_replay.history_messages(entries, anchored), *own], window, compacted
+
+    async def _carried(
+        self,
+        owner_ctx: SessionContext,
+        sid: str,
+        entries: Sequence[history_replay.Entry],
+        window: int,
+        can_see_images: bool,
+    ) -> dict[int, chat_replay.Anchor] | None:
+        """The owner's earlier pictures and clips at their turns, as /chat anchors them for a
+        follow-up with no attachments of its own. None keeps the brief: a picture whose turn the
+        replay does not hold rides /chat's own last message, which a step has no copy of."""
+        if not can_see_images:
+            return {}
+        info = await self.sessions.get(owner_ctx, sid)
+        if info is None:
             return None
-        return [*chat_replay.history_messages(entries), *own], window, compacted
+        # /chat reads attachments under the session's own scopes plus their stamped domain.
+        ctx = read_context(owner_ctx.principal_id, attachment_scopes(info.domain_scopes))
+        sees_video = await self.router.supports_video("agent.turn")
+        media = await chat_replay.carried_media(
+            self.transcript,
+            self.blobs,
+            self.inline_videos,
+            ctx,
+            sid,
+            [(e.role, e.text) for e in entries],
+            cap=carry_image_cap(window),
+            context_window=window,
+            can_see_video=self.inline_videos is not None and sees_video,
+        )
+        return None if media.unanchored else media.anchored
 
     async def wire(
         self,

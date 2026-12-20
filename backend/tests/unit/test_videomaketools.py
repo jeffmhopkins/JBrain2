@@ -27,6 +27,7 @@ from jbrain.agent.videomaketools import (
     MAX_REVISIONS,
     apply_edits,
     build_video_make_handlers,
+    crossfade_gap_hint,
     declared_duration,
     gl_cut_hint,
     jbfx_hint,
@@ -954,3 +955,28 @@ def test_a_shader_cut_the_library_lacks_gets_a_hint() -> None:
     )
     assert own is not None and "Wobble, Fizz" in own and "they crossfade" in own
     assert gl_cut_hint("<script>JBFX.glCut(tl, a, b, {name: 'gl:CrossWarp'});</script>") is None
+
+
+_CLIPS = """<div id="root" class="clip" data-composition-id="main" data-start="0" data-duration="9">
+<div id="a" class="clip" data-start="0" data-duration="3"><img src="assets/a.png"></div>
+<div id="b" class="clip" data-start="3" data-duration="%s"><div class="f"><img src="b.png"></div>
+</div><div id="c" class="clip" data-start="5.6" data-duration="3.4"><img src="c.png"></div>
+<p id="l1" class="clip" data-start="6" data-duration="1">a line</p>
+<p id="l2" class="clip" data-start="7" data-duration="1">the next</p></div>
+<script>tl.fromTo('#b .f',{opacity:0},{opacity:1,duration:.4},3)</script>"""
+
+
+def test_picture_clips_meeting_end_to_end_get_a_crossfade_hint() -> None:
+    # Clips abutting at 3 s with the next one faded in from 0 dipped every cut of a lyric
+    # video to black (2026-12-19); b runs on past c's start, so that cut is a real blend.
+    hint = crossfade_gap_hint(_CLIPS % "3")
+    assert hint is not None and "(#b starts as the one before it ends)" in hint
+    assert "JBFX.slides" in hint
+    # Text lines meeting end to end are ordinary; overlapping pictures need no hint.
+    assert crossfade_gap_hint(_CLIPS.replace('data-start="3"', 'data-start="2.6"') % "3.4") is None
+    # A page that fades nothing in from 0 cuts hard on purpose.
+    assert crossfade_gap_hint((_CLIPS % "3").replace("opacity:0", "opacity:0.5")) is None
+    assert crossfade_gap_hint("<div class='clip' data-start='x'><img></div>") is None
+    # A self-closing or stray end tag inside a clip does not lose the clip.
+    odd = (_CLIPS % "3").replace('<div class="f">', '<div class="f"><br/></b>')
+    assert crossfade_gap_hint(odd) == hint
