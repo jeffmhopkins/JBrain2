@@ -56,6 +56,8 @@ describe("buildSpeedLines", () => {
     );
     const alone = buildSpeedLines([pt(0, 10_000, null, 127)], [], grid, 100_000);
     expect(together.decode.d).toBe(alone.decode.d);
+    // Once they finish the chip still says their sum, level with the line.
+    expect(together.decode.last).toBeCloseTo(127);
   });
 
   it("adds two running calls' speeds into the chip", () => {

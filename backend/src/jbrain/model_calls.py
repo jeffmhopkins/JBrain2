@@ -1111,7 +1111,11 @@ async def attribution(
 # last twenty minutes): the window is cut into this many bins on the wall clock and each
 # bin keeps its newest call. Bins on the clock, not every k-th call, so a poll keeps the
 # same calls as the last one and the line holds still; the newest call is always kept.
+# Beside it a bin keeps the calls still running when it started, up to `_SPEED_OVERLAP` in
+# all: the graph adds up calls that ran at once, so thinning helpers spawned together to
+# one would draw one helper's speed (owner, 2026-12-20).
 _SPEED_POINTS = 400
+_SPEED_OVERLAP = 8
 
 
 async def call_trace(
@@ -1274,16 +1278,21 @@ async def speed(
                                decode_tps, date_bin(make_interval(secs => :bin), started_at,
                                         timestamptz 'epoch') AS bin
                         FROM r WHERE prefill_tps IS NOT NULL OR decode_tps IS NOT NULL
+                    ), ranked AS (
+                        SELECT b.*, row_number() OVER w AS rn,
+                               first_value(started_at) OVER w AS newest_at
+                        FROM binned b
+                        WINDOW w AS (PARTITION BY model, bin ORDER BY started_at DESC)
                     ), kept AS (
-                        SELECT DISTINCT ON (model, bin)
-                               model, started_at, first_token_at, ended_at, prefill_tps,
+                        SELECT model, started_at, first_token_at, ended_at, prefill_tps,
                                decode_tps
-                        FROM binned ORDER BY model, bin, started_at DESC
+                        FROM ranked
+                        WHERE rn = 1 OR (rn <= :overlap AND ended_at > newest_at)
                     )
                     SELECT * FROM kept ORDER BY model, started_at
                     """  # noqa: S608 - fixed SQL fragments, every value is bound
                 ),
-                {**params, "bin": seconds / _SPEED_POINTS},
+                {**params, "bin": seconds / _SPEED_POINTS, "overlap": _SPEED_OVERLAP},
             )
         ).all()
         traced = (

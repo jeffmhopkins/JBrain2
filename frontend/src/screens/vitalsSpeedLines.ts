@@ -150,10 +150,9 @@ export function buildSpeedLines(
     // finished one.
     const writing = spans.filter((s) => s.live);
     const liveSum = writing.length === 0 ? null : writing.reduce((x, s) => x + s.v, 0);
-    const lastFinished = spans
-      .filter((s) => !s.live && s.end > grid.startMs)
-      .sort((a, b) => b.end - a.end)[0];
-    const last = (nowLive ? traced?.now : null) ?? liveSum ?? lastFinished?.v ?? null;
+    // With nothing running it reads the newest column, the line's own height: calls that
+    // ran together drew their sum there, and the last of them alone would say a third of it.
+    const last = (nowLive ? traced?.now : null) ?? liveSum ?? newest?.v ?? null;
     // A read in progress sits at its own speed, not its column's average so far, so the
     // chip's height matches its number.
     const atY = nowLive && last !== null ? last : newest?.v;
