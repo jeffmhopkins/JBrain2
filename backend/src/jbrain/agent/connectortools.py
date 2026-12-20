@@ -15,6 +15,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.agent.casttools import CAST_OP
 from jbrain.agent.jcontroltools import ACT_OP as JCONTROL_ACT_OP
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.mergetools import entity_merge_executor
@@ -129,6 +130,7 @@ def build_leaf_executor(
     maker: async_sessionmaker[AsyncSession],
     minecraft_config: Any = None,
     jcontrol: LeafExecutor | None = None,
+    cast_tv: LeafExecutor | None = None,
 ) -> LeafExecutor:
     """The Proposal executor, dispatching by leaf op: an egress_call fires the
     connector; a merge_entities leaf folds one entity into another through the
@@ -158,6 +160,12 @@ def build_leaf_executor(
             if jcontrol is None:
                 raise LeafRefused("JControl isn't set up on this box")
             await jcontrol(ctx, proposal, node)
+        elif node.op == CAST_OP:
+            # The owner approved a picture Jerv staged for one TV (agent/casttools.py). Never
+            # the note fallthrough: without the executor the card is refused.
+            if cast_tv is None:
+                raise LeafRefused("casting isn't set up on this box")
+            await cast_tv(ctx, proposal, node)
         elif node.op == "merge_entities":
             await merge(ctx, proposal, node)
         elif node.op == "predicate_resolve":

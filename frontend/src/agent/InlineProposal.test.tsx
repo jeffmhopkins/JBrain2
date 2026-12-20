@@ -515,3 +515,100 @@ describe("a JControl card", () => {
     expect(shownKeystrokes("a\r\nb")).toBe("a⏎\nb");
   });
 });
+
+describe("a cast card", () => {
+  const card = (woke = false): ProposalDetail => ({
+    id: "p2",
+    kind: "cast",
+    status: "staged",
+    domain: "general",
+    title: "Cast to Parents",
+    nodes: [
+      {
+        id: "c1",
+        parent_id: null,
+        type: "leaf",
+        op: "cast_frame",
+        label: "Cast to Parents",
+        preview: { tv_id: "tv-p", tv_name: "Parents", image: "img-9", woke },
+        deps: [],
+        status: "pending",
+      },
+    ],
+  });
+
+  function renderCast(woke = false, grant = vi.fn(async () => undefined)) {
+    const decideNode = vi.fn(async () => undefined);
+    const enactProposal = vi.fn(async () => ok({ enacted: ["c1"] }));
+    render(
+      <InlineProposal
+        proposalId="p2"
+        onOutcome={vi.fn(async () => true)}
+        getProposal={async () => card(woke)}
+        decideNode={decideNode}
+        editNode={vi.fn(async () => undefined)}
+        enactProposal={enactProposal}
+        grantCast={grant}
+      />,
+    );
+    return { decideNode, enactProposal, grant };
+  }
+
+  it("is acted on inline, showing the frame the TV gets", async () => {
+    expect(INLINE_KINDS.has("cast")).toBe(true);
+    renderCast();
+    const img = await screen.findByAltText("What goes on the TV: Cast to Parents");
+    expect(img.getAttribute("src")).toContain("img-9");
+    expect(screen.queryByText(/stays on/)).toBeNull();
+  });
+
+  it("says an off TV will wake and stay on", async () => {
+    renderCast(true);
+    expect(await screen.findByText(/turns it on, and it stays on/)).toBeInTheDocument();
+  });
+
+  it("casts once in one tap, with no grant", async () => {
+    const { decideNode, enactProposal, grant } = renderCast();
+    fireEvent.click(await screen.findByRole("button", { name: "Cast just once" }));
+    await waitFor(() => expect(enactProposal).toHaveBeenCalledWith("p2"));
+    expect(decideNode).toHaveBeenCalledWith("p2", "c1", "approve");
+    expect(grant).not.toHaveBeenCalled();
+  });
+
+  it("grants the chat that TV before it casts", async () => {
+    const order: string[] = [];
+    const grant = vi.fn(async () => {
+      order.push("grant");
+    });
+    const { enactProposal } = renderCast(false, grant);
+    enactProposal.mockImplementation(async () => {
+      order.push("enact");
+      return ok({ enacted: ["c1"] });
+    });
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Cast, and don't ask again for this TV in this chat",
+      }),
+    );
+    await waitFor(() => expect(order).toEqual(["grant", "enact"]));
+    expect(grant).toHaveBeenCalledWith("p2");
+  });
+
+  it("casts nothing when the grant fails", async () => {
+    const { enactProposal } = renderCast(
+      false,
+      vi.fn(async () => {
+        throw new Error("409");
+      }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Cast, and don't ask again for this TV in this chat",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Cast just once" })).not.toBeDisabled(),
+    );
+    expect(enactProposal).not.toHaveBeenCalled();
+  });
+});

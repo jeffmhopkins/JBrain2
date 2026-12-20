@@ -528,7 +528,7 @@ def _picture(shot_id: str) -> dict[str, Any]:
     return seen if shot_id.startswith("shot-") else seen | {"image": shot_id}
 
 
-def _card_scope(ctx: ToolContext) -> tuple[str, SessionContext]:
+def card_scope(ctx: ToolContext) -> tuple[str, SessionContext]:
     """The domain an approval card is filed under, and the context that can write it.
 
     A chat whose reads are narrowed to domains files the card in one of them (text a
@@ -661,7 +661,7 @@ def build_jcontrol_handlers(
             label=label,
             preview={"via": via, "pc": pc, "tool": tool, **shown},
         )
-        domain, stager = _card_scope(ctx)
+        domain, stager = card_scope(ctx)
         spec = ProposalSpec(
             kind="jcontrol",  # = PROPOSAL_KIND; a literal so the CHECK test sees it
             domain=domain,

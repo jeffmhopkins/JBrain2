@@ -19062,6 +19062,25 @@ button.small {
   box-shadow: 0 0 0 2px rgb(0 0 0 / 0.6);
   pointer-events: none;
 }
+/* A cast card's frame, 16:9 as the TV gets it (InlineProposal CastFrame). */
+.fb-shell .ip-cast {
+  margin-top: calc(6px * var(--font-scale));
+  display: grid;
+  gap: calc(4px * var(--font-scale));
+}
+.fb-shell .ip-cast img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  display: block;
+  background: #000;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.fb-shell .ip-cast-note {
+  color: var(--warn);
+  font-size: calc(12px * var(--font-scale));
+}
 .fb-shell .ip-leaf.corrected .ip-value-text {
   border-color: var(--warn);
 }

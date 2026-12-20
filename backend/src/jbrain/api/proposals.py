@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.agent.casttools import cast_executor
 from jbrain.agent.connectortools import build_leaf_executor
 from jbrain.agent.jcontroltools import jcontrol_executor
 from jbrain.agent.proposals import ProposalRepo, enact_outcome_summary
@@ -180,6 +181,20 @@ def _jcontrol_executor(request: Request) -> Any:
     return jcontrol_executor(sidecar, store.jcontrol_enabled, store.jcontrol_write)
 
 
+def _cast_executor(request: Request) -> Any:
+    """Casts an approved cast card's frame, when the box has the cast service."""
+    state = request.app.state
+    casts = getattr(state, "cast_notices", None)
+    if casts is None:
+        return None
+    return cast_executor(
+        casts,
+        maker=state.session_maker,
+        blobs=state.blob_store,
+        images=state.agent_image_repo,
+    )
+
+
 @router.post("/{proposal_id}/enact")
 async def enact_proposal(request: Request, principal: OwnerDep, proposal_id: str) -> EnactOut:
     repo = get_proposals(request)
@@ -193,6 +208,7 @@ async def enact_proposal(request: Request, principal: OwnerDep, proposal_id: str
         cast("async_sessionmaker[AsyncSession]", request.app.state.session_maker),
         request.app.state.settings,
         _jcontrol_executor(request),
+        _cast_executor(request),
     )
     ctx = ctx_for(principal)
     try:

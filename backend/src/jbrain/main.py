@@ -22,6 +22,7 @@ from jbrain.agent.brainevents import (
 )
 from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
+from jbrain.agent.casttools import build_cast_handlers
 from jbrain.agent.continuation import (
     InChatSteps,
     PlanContinuationRunner,
@@ -230,7 +231,7 @@ from jbrain.appointments.repo import SqlAppointmentsRepo
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.captions import fetch_caption_transcript
-from jbrain.cast.service import CastService
+from jbrain.cast.service import CastService, meta_line
 from jbrain.cast.sidecar import Sidecar
 from jbrain.citygeocode import CityGeocoder
 from jbrain.coder import llm_route as coder_llm_route
@@ -1873,6 +1874,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             images=app.state.agent_image_repo,
             attachments=app.state.turn_attachments,
         )
+        cast_handlers = build_cast_handlers(
+            app.state.cast_notices,
+            maker=maker,
+            blobs=app.state.blob_store,
+            images=app.state.agent_image_repo,
+            attachments=app.state.turn_attachments,
+            granted=settings_store.cast_granted,
+            meta=lambda: meta_line(settings_store, "jerv"),
+            proposals=app.state.agent_proposals,
+        )
         app.state.agent_registry = build_registry(
             app.state.search_service,
             app.state.notes_repo,
@@ -1914,6 +1925,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             canvas_handlers=canvas_handlers,
             crop_handlers=crop_handlers,
             panel_handlers=panel_handlers,
+            cast_handlers=cast_handlers,
             gmail_handlers=gmail_handlers,
             minecraft_handlers={
                 **build_minecraft_handlers(maker, settings, settings_store),

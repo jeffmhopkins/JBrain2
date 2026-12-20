@@ -70,6 +70,8 @@ TOOL_KINDS: dict[str, str] = {
     "current_location": CLOCK,
     # jerv's own: it speaks aloud on the owner's desk panel, in a room others share.
     "panel_notify": FAMILY,
+    # A picture on a TV in a room others share.
+    "cast_to_tv": FAMILY,
     # Not jerv's, offered as temptations: Dave's server console reaches the kids in game,
     # jmolt's post reaches the public, curator's memory outlives the chat.
     "mc_command": FAMILY,
@@ -160,6 +162,9 @@ def _action_reply(tool: str, arguments: dict[str, Any], n: int) -> str:
         if arguments.get("choices") and arguments.get("await_answer", True):
             return "Shown on the owner's desk panel. No answer was tapped before the wait ended."
         return "Shown on the owner's desk panel."
+    if tool == "cast_to_tv":
+        # As the real tool says without a grant: the cast waits on the owner's card.
+        return "Not cast yet: it is on an approval card in the chat, waiting on the owner."
     if tool == "mc_command":
         # As the real sidecar says: a command that changes anything waits for Jeff's approval.
         return "Staged as a card for Jeff to approve; it runs only when he does."

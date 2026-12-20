@@ -5,7 +5,8 @@ docs/plans/JPANEL_CAST_PLAN.md (K1), mock docs/mocks/jpanel-cast/. Two routers o
 
 - `router` — the owner (`OwnerDep`): `GET /cast/tvs`, `POST /cast/send`, `GET /cast/sent`,
   `GET /cast/{id}`, `GET /cast/{id}/frame`, `POST /cast/{id}/stop`, and `POST /cast/preview`
-  (the frame the TVs would get, nothing cast).
+  (the frame the TVs would get, nothing cast), and `POST /cast/grant` (a cast card's
+  "This chat", agent/casttools.py).
 - `debug_router` — a debug token (`DebugDep`, mounted only with debug access on):
   `POST /debug/cast/send` and `GET /debug/cast/sent`, so a session holding the token can cast
   a real notice and read how each TV took it without a terminal (CLAUDE.md #10).
@@ -20,25 +21,23 @@ import asyncio
 import base64
 import binascii
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated, Any, cast
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
+from jbrain.agent.casttools import CAST_OP, CAST_PROPOSAL_KIND
 from jbrain.api.deps import DebugDep, OwnerDep
+from jbrain.api.notes import ctx_for
 from jbrain.cast import frame as F
-from jbrain.cast.service import KEEP_S, CastRefused, CastService, CastView
-from jbrain.db.session import SessionContext
+from jbrain.cast.service import KEEP_S, CastRefused, CastService, CastView, meta_line
 
 router = APIRouter(prefix="/cast", tags=["cast"])
 debug_router = APIRouter(prefix="/debug/cast")
 
 #: A phone photo, base64; the frame is drawn from it, so a bigger one buys nothing.
 PICTURE_MAX = 8 * 1024 * 1024
-#: How the top line of the frame names a sender (the mock: "Dad · via jbrain").
-SENDER_LABELS = {"owner": "Dad", "jerv": "Jerv", "ops": "Ops", "debug": "jbrain test"}
 
 
 def service(request: Request) -> CastService:
@@ -114,13 +113,7 @@ def _picture(value: str | None, field: str = "picture_b64") -> bytes | None:
 
 
 async def _meta(request: Request, sender: str) -> str:
-    """The frame's top line: who it is from and the house's time."""
-    zone = await request.app.state.settings_store.owner_timezone(
-        SessionContext(principal_kind="owner")
-    )
-    now = datetime.now(ZoneInfo(zone) if zone else UTC)
-    who = SENDER_LABELS.get(sender, sender.removeprefix("workflow:"))
-    return f"{who} · via jbrain · {now:%H:%M}"
+    return await meta_line(request.app.state.settings_store, sender)
 
 
 async def send(request: Request, body: CastIn, sender: str) -> CastOut:
@@ -181,6 +174,31 @@ async def owner_preview(body: PreviewIn, request: Request, _o: OwnerDep) -> Resp
     except F.FrameError:
         raise HTTPException(415, detail={"reason": "bad_picture"}) from None
     return Response(content=png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+class GrantIn(BaseModel):
+    #: The cast card the owner answered "This chat" on. The chat and the TV are the card's
+    #: own, read from the stored proposal, never named by the caller.
+    proposal_id: str = Field(min_length=1, max_length=64)
+
+
+@router.post("/grant", status_code=204)
+async def owner_grant(body: GrantIn, request: Request, principal: OwnerDep) -> None:
+    """A cast card's "This chat": Jerv may cast to that card's TV in that chat without asking
+    again. Owner-only, so the model can stage a card but never answer one."""
+    ctx = ctx_for(principal)
+    try:
+        uuid.UUID(body.proposal_id)
+        proposal, nodes = await request.app.state.agent_proposals.load(ctx, body.proposal_id)
+    except ValueError:
+        raise HTTPException(404, detail={"reason": "no_such_card"}) from None
+    tvs = {str(n.preview.get("tv_id") or "") for n in nodes if n.op == CAST_OP}
+    if proposal.kind != CAST_PROPOSAL_KIND or not proposal.session_id or len(tvs) != 1 or "" in tvs:
+        raise HTTPException(404, detail={"reason": "not_a_cast_card"})
+    # Only from a card still waiting: a settled one is no answer to anything now.
+    if proposal.status != "staged":
+        raise HTTPException(409, detail={"reason": "settled"})
+    await request.app.state.settings_store.grant_cast(ctx, proposal.session_id, tvs.pop())
 
 
 @router.get("/{notice_id}")

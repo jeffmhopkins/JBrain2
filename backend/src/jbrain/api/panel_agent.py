@@ -463,6 +463,8 @@ _PROPOSAL_VERBS: dict[str, str] = {
     "intake-link": "make an intake link",
     "remove-research-report": "remove a research report",
     "remove-library-video": "remove a saved video",
+    "cast": "cast a picture to a TV",
+    "jcontrol": "act on your PC",
 }
 _QUESTION_CHARS = 140
 
