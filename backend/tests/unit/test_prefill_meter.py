@@ -221,7 +221,8 @@ async def test_writing_slots_are_timed_off_the_engines_count_per_model() -> None
         "oss": [],
     }
     await box.tick(meter)
-    assert meter.decode_now() == {"qwen": pytest.approx(30.0)}  # (20 + 40) / 2 streams
+    # Summed: three helpers on one model drew one helper's speed (owner, 2026-12-20).
+    assert meter.decode_now() == {"qwen": pytest.approx(60.0)}  # 20 + 40
 
 
 async def test_the_box_wide_output_sums_every_writing_slot_of_every_model() -> None:

@@ -485,7 +485,7 @@ def test_decode_columns_count_writing_from_the_first_word() -> None:
     assert cols["m"] == [30.0, 20.0, None]
 
 
-def test_decode_columns_pool_concurrent_calls_and_skip_a_restarted_count() -> None:
+def test_decode_columns_sum_concurrent_calls_and_skip_a_restarted_count() -> None:
     t0 = datetime(2026, 1, 1, tzinfo=UTC).timestamp()
     cols = model_calls._decode_columns(
         [
@@ -498,8 +498,29 @@ def test_decode_columns_pool_concurrent_calls_and_skip_a_restarted_count() -> No
         10,
         2,
     )
-    assert cols["m"] == [30.0, None]
+    # Two streams writing at once add up: 600 tokens in the 10 s either was writing.
+    assert cols["m"] == [60.0, None]
     assert cols["n"] == [50.0, None]
+
+
+def test_decode_columns_time_staggered_calls_by_the_seconds_any_was_writing() -> None:
+    t0 = datetime(2026, 1, 1, tzinfo=UTC).timestamp()
+    cols = model_calls._decode_columns(
+        [
+            # 0-6 s at 50/s, and 4-10 s at 25/s: 450 tokens over the 10 s some call wrote.
+            _traced("m", [[0, 0], [6_000, 300]]),
+            SimpleNamespace(
+                **{
+                    **vars(_traced("m", [[0, 0], [6_000, 150]])),
+                    "started_at": datetime(2026, 1, 1, 0, 0, 4, tzinfo=UTC),
+                }
+            ),
+        ],
+        t0,
+        10,
+        1,
+    )
+    assert cols["m"] == [45.0]
 
 
 def test_decode_columns_leave_a_sliver_of_writing_untimed() -> None:
