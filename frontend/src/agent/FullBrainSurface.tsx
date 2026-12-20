@@ -297,6 +297,11 @@ export function AgentTranscript({
   const follower = useRef<FootFollower | null>(null);
   const runway = useRef<LiveRunway | null>(null);
   runway.current ??= new LiveRunway();
+  // The answer the sub-pixel shift is off for: the one streaming when the reader last touched
+  // the chat. A touch may open something `position: fixed` inside it (a computation's popover),
+  // and the shift's transform would place that against the chat instead of the screen.
+  const touchedAnswer = useRef<HTMLElement | null>(null);
+  const liveNow = useRef<HTMLElement | null>(null);
   const followFoot = useCallback((el: HTMLElement, now = false) => {
     if (follower.current?.box !== el) {
       follower.current?.cancel();
@@ -311,15 +316,26 @@ export function AgentTranscript({
         () => stickRef.current,
         (at) => {
           const md = liveAnswer(el);
+          liveNow.current = md;
           if (at !== null) return runway.current?.step(md, at) ?? null;
           runway.current?.jump(md);
           return null;
         },
-        (px) => shiftBySubpixel(el, px),
+        (px) =>
+          shiftBySubpixel(
+            el,
+            touchedAnswer.current && touchedAnswer.current === liveNow.current ? null : px,
+          ),
       );
     }
     if (now) follower.current.snap();
     else follower.current.request();
+  }, []);
+  const holdShift = useCallback(() => {
+    const el = chatRef.current;
+    if (!el) return;
+    touchedAnswer.current = liveAnswer(el);
+    if (touchedAnswer.current) shiftBySubpixel(el, null);
   }, []);
   const followedSession = useRef<string | undefined>(undefined);
   function onChatScroll(): void {
@@ -514,6 +530,8 @@ export function AgentTranscript({
           aria-label="Conversation"
           ref={attachChat}
           onScroll={onChatScroll}
+          onPointerDownCapture={holdShift}
+          onKeyDownCapture={holdShift}
         >
           {fb.messages.map((m, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript

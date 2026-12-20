@@ -1757,8 +1757,10 @@ at the text's speed, and it is stepped by elapsed time, so a 120 Hz screen gets 
 of the same glide. Text that outruns the eased height (a paragraph break, a slice of several
 lines) leaves the chat short of its foot by that much until the ease catches up, never backing
 up. A browser lands a scroll on a whole CSS pixel, so while the runway eases the chat is shifted
-by the remainder to the nearest device pixel (`shiftBySubpixel`, a `translate` cleared the moment
-the follow rests). When the stream ends the runway eases shut instead of dropping the card.
+by the remainder to the nearest device pixel (`shiftBySubpixel`, a `translate` taken off the
+moment the follow rests). The shift is also off for the rest of an answer once the reader touches
+the chat: a touch can open something `position: fixed` inside it (a computation's popover), which
+a transformed chat would place against itself instead of the screen. When the stream ends the runway eases shut instead of dropping the card.
 Anything taller landing mid-answer is still eased by the follow. Prose with a card after it is
 done, so it keeps no runway, and the line under a code block or table cell still steps, since
 its lines do not wrap across the answer's width.

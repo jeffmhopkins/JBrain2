@@ -154,7 +154,8 @@ export class LiveRunway {
   private gap = TAU_MIN_MS;
   /** The text's smoothed speed, px per ms, and the target it was last measured from. */
   private rate = 0;
-  private seen = 0;
+  private seen: number | null = null;
+  private age = 0;
 
   /** The text's own height and where the eased height is headed, or null with no layout. */
   private measure(md: HTMLElement | null): { text: number; target: number; lh: number } | null {
@@ -198,6 +199,8 @@ export class LiveRunway {
     this.glide.set(null);
     this.last = 0;
     this.rate = 0;
+    this.seen = null;
+    this.grewAt = 0;
   }
 
   /** After a delta, before it paints: the text's growth comes out of the runway, so the frame
@@ -221,6 +224,8 @@ export class LiveRunway {
     if (!m) return;
     this.glide.set(m.target);
     this.last = 0;
+    // Landed, not written: none of it counts toward the text's speed.
+    this.seen = m.target;
     this.write(m.text);
     if (!md) this.clear();
   }
@@ -236,10 +241,16 @@ export class LiveRunway {
       this.grewAt = now;
       this.target = m.target;
     }
-    const dt = this.last ? Math.min(64, now - this.last) : 16;
+    // A frame after a rest (the follow stopped and started again) is one frame, not the rest.
+    const since = now - this.last;
+    const dt = this.last && since <= 64 ? Math.max(1, since) : 16;
     this.last = now;
-    const a = Math.min(1, dt / RATE_MS);
-    this.rate += (Math.max(0, m.target - this.seen) / dt - this.rate) * a;
+    // Averaged over the stream so far until that is longer than the window: a speed still
+    // climbing from nothing read every stream as slow, and its first lines fell behind.
+    this.age = this.seen === null ? 0 : this.age + dt;
+    const a = Math.min(1, dt / Math.max(dt, Math.min(RATE_MS, this.age)));
+    const grew = Math.max(0, m.target - (this.seen ?? m.target));
+    this.rate += (grew / dt - this.rate) * a;
     this.seen = m.target;
     const byReserve = this.rate > 0 ? (RESERVE_LINES * m.lh) / (2 * this.rate) : TAU_MAX_MS;
     const tau = Math.max(
@@ -286,8 +297,8 @@ export class FootFollower {
      *  CSS pixel, so a slow climb showed as frames that moved one pixel and frames that moved
      *  none, plainest on a dense 120 Hz screen (owner 2026-12-20). While the runway eases, the
      *  host shifts the box by this remainder (`shiftBySubpixel`) and the text moves by the
-     *  device pixel instead. Zero whenever the follow rests. */
-    private readonly fine?: (px: number) => void,
+     *  device pixel instead. Null once the follow rests: the shift comes off. */
+    private readonly fine?: (px: number | null) => void,
   ) {}
 
   /** How far the box's true foot lies past the whole pixel its scroll range ends on. */
@@ -348,7 +359,7 @@ export class FootFollower {
   cancel(): void {
     if (this.raf !== null) cancelAnimationFrame(this.raf);
     this.raf = null;
-    this.fine?.(0);
+    this.fine?.(null);
   }
 
   private tick = (now: number): void => {
@@ -357,7 +368,7 @@ export class FootFollower {
     const moved = this.pos !== null && Math.abs(this.pos - this.box.scrollTop) > 2;
     if (!this.stuck() || moved) {
       this.pos = null;
-      this.fine?.(0);
+      this.fine?.(null);
       // Nobody is following: the runway lands rather than stopping part-way through its ease.
       try {
         this.grows(null);
@@ -376,7 +387,8 @@ export class FootFollower {
       // Short of the foot by what the runway has yet to ease, but never back up the box to
       // get there: it waits where it is until the ease passes it.
       if (growth?.deficit) target = Math.max(Math.min(target, pos), target - growth.deficit);
-      if (growth && this.fine) remainder = this.footRemainder();
+      // The scroll range's rounding only shows with the box on its foot.
+      else if (growth && this.fine) remainder = this.footRemainder();
     } catch {
       // A measurement that fails lands on the foot, as before the follow existed.
       this.snap();
@@ -391,18 +403,20 @@ export class FootFollower {
     // Where the box really landed (it clamps), so the next frame's check compares like with like.
     this.pos = this.box.scrollTop;
     const going = pos !== target || growth?.moving === true;
-    this.fine?.(growth && going ? this.pos - (pos + remainder) : 0);
+    this.fine?.(growth && going ? this.pos - (pos + remainder) : null);
     if (going) this.raf = requestAnimationFrame(this.tick);
   };
 }
 
 /** Shift a followed box by the part of a pixel its scroll could not show (`FootFollower`'s
- *  `fine`), to the nearest device pixel so its text stays sharp. The shift makes the box a
- *  layer of its own for as long as it lasts, so it is cleared the moment the follow rests. */
-export function shiftBySubpixel(box: HTMLElement, px: number): void {
+ *  `fine`), to the nearest device pixel so its text stays sharp; null takes the shift off.
+ *  A shift of nothing is still written while the follow runs: a box that gained and lost its
+ *  transform from frame to frame would be re-layered each time. While shifted the box is what
+ *  its `position: fixed` descendants are placed against, so a host with any open passes null. */
+export function shiftBySubpixel(box: HTMLElement, px: number | null): void {
   const dpr = window.devicePixelRatio || 1;
-  const snapped = Math.round(px * dpr) / dpr;
-  const value = snapped === 0 || Math.abs(snapped) > 1 ? "" : `0 ${snapped}px`;
+  const snapped = px === null ? 0 : Math.round(px * dpr) / dpr;
+  const value = px === null || Math.abs(snapped) > 1 ? "" : `0 ${snapped}px`;
   if (box.style.translate !== value) box.style.translate = value;
 }
 

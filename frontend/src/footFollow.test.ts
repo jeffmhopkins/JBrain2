@@ -149,7 +149,7 @@ describe("following by the pixel", () => {
     const end = document.createElement("div");
     el.append(end);
     end.getBoundingClientRect = () => ({ bottom: height - 0.25 - top }) as DOMRect;
-    const fine: number[] = [];
+    const fine: (number | null)[] = [];
     const f = new FootFollower(
       el,
       () => null,
@@ -166,14 +166,14 @@ describe("following by the pixel", () => {
     expect(fine.at(-1)).toBeCloseTo(0.25);
     moving = false;
     step();
-    expect(fine.at(-1)).toBe(0);
+    expect(fine.at(-1)).toBeNull();
     expect(frames.length).toBe(0);
   });
 
   it("lands the runway when the reader lets go mid-ease", () => {
     let stuck = true;
     const asked: (number | null)[] = [];
-    const fine: number[] = [];
+    const fine: (number | null)[] = [];
     const el = box(1000);
     const f = new FootFollower(
       el,
@@ -191,7 +191,7 @@ describe("following by the pixel", () => {
     stuck = false;
     step();
     expect(asked.at(-1)).toBeNull();
-    expect(fine.at(-1)).toBe(0);
+    expect(fine.at(-1)).toBeNull();
     expect(frames.length).toBe(0);
   });
 
@@ -423,6 +423,21 @@ describe("LiveRunway", () => {
     expect(el.style.getPropertyValue("--live-runway")).toBe("");
   });
 
+  it("does not count text landed by a jump toward the text's speed", () => {
+    let h = 3000;
+    const el = text(() => h);
+    const r = new LiveRunway();
+    r.jump(el);
+    // A word's worth lands: were the 3000px counted as one frame's writing, the ease would
+    // run at its shortest and cover most of this in a frame.
+    h = 3004;
+    r.hold(el);
+    const before = total(el, h);
+    r.step(el, 16);
+    r.step(el, 32);
+    expect(total(el, h) - before).toBeLessThan(0.3);
+  });
+
   it("lands at once on jump, and clears a settled text's runway", () => {
     const el = text(() => 100);
     const r = new LiveRunway();
@@ -458,11 +473,12 @@ describe("shiftBySubpixel", () => {
     const el = document.createElement("div");
     shiftBySubpixel(el, 0.3);
     expect(el.style.translate).toBe("0 0.5px");
+    // Nothing to shift mid-follow keeps the transform, so the box is not re-layered per frame.
     shiftBySubpixel(el, 0.1);
-    expect(el.style.translate).toBe("");
+    expect(el.style.translate).toBe("0 0px");
     shiftBySubpixel(el, -0.6);
     expect(el.style.translate).toBe("0 -0.5px");
-    shiftBySubpixel(el, 0);
+    shiftBySubpixel(el, null);
     expect(el.style.translate).toBe("");
   });
 });
