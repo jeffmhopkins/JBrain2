@@ -158,6 +158,12 @@ def _replayable(step: dict[str, Any]) -> bool:
     return bool(step.get("id")) and bool(step.get("name"))
 
 
+def replayed_error(step: dict[str, Any]) -> bool:
+    """Whether a stored step goes back to the model as an error: as it went the first time,
+    so a `failed` step (shown failed, read as a plain result) keeps the cached prefix."""
+    return step.get("ok") is False and not step.get("failed")
+
+
 def result_text(step: dict[str, Any]) -> str:
     summary = str(step.get("summary") or "")
     if len(summary) > MAX_RESULT_CHARS:
@@ -448,7 +454,7 @@ def _assistant_messages(turn: TurnRecord, *, full: bool) -> tuple[LlmMessage, ..
                         content=(
                             result_text(s) if full and s.get("name") not in NEVER_REPLAYED else STUB
                         ),
-                        is_error=s.get("ok") is False,
+                        is_error=replayed_error(s),
                     )
                     for s in round_steps
                 )
@@ -547,7 +553,7 @@ def _exact_messages(
                             if c.name in NEVER_REPLAYED
                             else str(steps[c.id].get("summary") or "") + str(suffixes.get(c.id, ""))
                         ),
-                        is_error=steps[c.id].get("ok") is False,
+                        is_error=replayed_error(steps[c.id]),
                         images=(
                             () if c.name in NEVER_REPLAYED else _shown(pictures.get(c.id), images)
                         ),

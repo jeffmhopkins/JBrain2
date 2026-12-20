@@ -371,6 +371,9 @@ class ToolResultEvent(BaseModel):
     # Empty where the row's result is already carried structurally (`sources`, `facts`,
     # `entities`, `web_sources`) and the PWA phrases it from those instead.
     result_brief: str = ""
+    # `ok` is False only for the owner's row (`ToolOutput.failed`): the model read a plain
+    # result, so a reopened turn must replay it as one, not as an error.
+    failed: bool = False
     # Structured notes the tool surfaced (search hits, the note read), for the
     # response's source cards; empty for tools that cite nothing.
     sources: list[NoteSource] = Field(default_factory=list)

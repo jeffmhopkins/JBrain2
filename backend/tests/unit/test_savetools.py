@@ -340,6 +340,8 @@ async def test_a_fetch_error_is_said_plainly() -> None:
         {"url": "https://cdn.example/x.mp3"}, _ctx()
     )
     assert out == "that page could not be fetched"
+    # The owner's step row reads it as failed, not "Saved from the web" with a tick.
+    assert isinstance(out, ToolOutput) and out.failed and out.result_brief == "nothing saved"
 
 
 async def test_an_unseen_address_is_refused_before_any_fetch() -> None:
@@ -348,6 +350,7 @@ async def test_an_unseen_address_is_refused_before_any_fetch() -> None:
     seen.add_url("https://elsewhere.example/")
     out = await _tool(fetcher)({"url": "https://invented.example/a.mp4"}, _ctx(seen=seen))
     assert out.startswith("Refused") and fetcher.calls == []
+    assert isinstance(out, ToolOutput) and out.failed
 
 
 async def test_it_needs_a_url_and_a_chat() -> None:

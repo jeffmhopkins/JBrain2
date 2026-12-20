@@ -239,6 +239,15 @@ def build_save_file_handlers(
     """`save_file`, bound to the shared fetcher, image storage and chat attachments."""
 
     async def save_file_tool(arguments: dict, ctx: ToolContext) -> str:
+        out = await save(arguments, ctx)
+        if isinstance(out, ToolOutput):
+            return out
+        # Every bare-text answer is a save that didn't happen (a 429, a refused type, a file
+        # too big). Left as a plain result its step row ticked "Saved from the web", and the
+        # owner went looking in Artifacts for a file that was never kept.
+        return ToolOutput(out, failed=True, result_brief="nothing saved")
+
+    async def save(arguments: dict, ctx: ToolContext) -> str:
         url = str(arguments.get("url", "")).strip()
         if not url:
             return "save_file needs a url."
@@ -247,7 +256,7 @@ def build_save_file_handlers(
             return "save_file keeps a file in a chat, and this run has no chat."
         refused = url_provenance.refusal(url, ctx.seen_sites)
         if refused is not None:
-            return ToolOutput(refused, result_brief=url_provenance.REFUSAL_BRIEF)
+            return ToolOutput(refused, result_brief=url_provenance.REFUSAL_BRIEF, failed=True)
         if emit:
             emit("web_fetch", url)
         try:

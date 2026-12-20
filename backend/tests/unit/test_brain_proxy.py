@@ -50,7 +50,11 @@ def _install_fake_httpx(
             calls.append((url, params))
             return handler(url, params)
 
-    monkeypatch.setattr("jbrain.api.brain.httpx.AsyncClient", _FakeClient)
+    # On brain.py's own `httpx` name only: patching `httpx.AsyncClient` itself also caught the
+    # app's boot tasks (the gateway's `/running` poll), whose GETs landed in `calls` on a slow
+    # CI runner.
+    shim = type("_Httpx", (), {"AsyncClient": _FakeClient, "HTTPError": httpx.HTTPError})
+    monkeypatch.setattr("jbrain.api.brain.httpx", shim)
     return calls
 
 
