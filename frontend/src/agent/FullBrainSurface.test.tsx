@@ -159,6 +159,23 @@ describe("FullBrainSurface", () => {
     expect(getTranscript).toHaveBeenCalledWith("s1");
   });
 
+  it("takes the chat's sub-pixel shift off on a click or key, which may open an overlay", async () => {
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [{ role: "assistant", content: "Recap.", tools: [] }],
+    );
+    render(<Harness d={deps({ getTranscript })} />);
+    const chat = await waitFor(() => screen.getByLabelText("Conversation"));
+    await waitFor(() => expect(screen.getByText("Recap.")).toBeInTheDocument());
+    // The shift is a transform, and a transformed chat is what a `position: fixed` popover
+    // inside it would be placed against.
+    chat.style.translate = "0 0.5px";
+    fireEvent.click(screen.getByText("Recap."));
+    expect(chat.style.translate).toBe("");
+    chat.style.translate = "0 0.5px";
+    fireEvent.keyDown(chat, { key: "Enter" });
+    expect(chat.style.translate).toBe("");
+  });
+
   it("draws the continuing-plan divider above an auto-continued step only", async () => {
     const getTranscript = vi.fn(
       async (): Promise<TranscriptTurn[]> => [

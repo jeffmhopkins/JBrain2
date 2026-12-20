@@ -24,7 +24,13 @@ import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/clien
 import { TakeControlButton } from "../coder/JervDesktopSheet";
 import { FadeIn } from "../components/FadeIn";
 import { FileIcon, ImageIcon } from "../components/icons";
-import { FootFollower, lineFill, lineHeight, useFootFollow, useStickToFoot } from "../footFollow";
+import {
+  FootFollower,
+  LiveRunway,
+  shiftBySubpixel,
+  useFootFollow,
+  useStickToFoot,
+} from "../footFollow";
 import { useHeightGlide } from "../heightGlide";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
@@ -242,23 +248,19 @@ interface Props {
 // Boxes inside the chat that scroll and follow their own streaming text: their text is theirs.
 const OWN_FOLLOW = ".fb-sa-sum, .fb-sa-trace, .fb-drp-report, .fb-thinking-trace";
 
-// The answer streaming at the chat's end, which the chat follows by the pixel (footFollow.ts).
-// The chat itself pins to its foot; the pixel follow lives in the answer's runway
-// (`--fb-live-fill`, styles.css), which is as tall as its newest line is written. The card then
-// grows by the pixel and the wrap's new line takes back what the runway gave, so its bottom sits
-// still at the chat's bottom. A fixed line of runway with the view easing through it sent the
-// card's bottom up and down a line at every wrap (owner 2026-12-19: "kept jumping up and down
-// one line at a time vs being fluidly at the bottom").
+// The answer streaming at the chat's end. The chat itself pins to its foot; the motion lives in
+// the answer's runway (`LiveRunway`, footFollow.ts), which eases the card's height toward its
+// text plus as much of a line as its newest line is written. The card then grows by the pixel
+// and the wrap's new line takes back what the runway gave, so its bottom sits still at the
+// chat's bottom. A fixed line of runway with the view easing through it sent the card's bottom
+// up and down a line at every wrap (owner 2026-12-19: "kept jumping up and down one line at a
+// time vs being fluidly at the bottom"), and a runway sized straight off the newest line moved
+// the chat a step with every word (owner 2026-12-20: "it kind of jitters").
 function liveAnswer(el: HTMLElement): HTMLElement | null {
   const live = [...el.querySelectorAll<HTMLElement>(".md[data-stream-live]")].filter(
     (md) => !md.closest(OWN_FOLLOW),
   );
-  const md = live[live.length - 1] ?? null;
-  const fill = md ? `${lineFill(md) * lineHeight(md)}px` : "0px";
-  // Written only on a change: an unchanged one still invalidates the chat's style every frame.
-  if (el.style.getPropertyValue("--fb-live-fill") !== fill)
-    el.style.setProperty("--fb-live-fill", fill);
-  return md;
+  return live[live.length - 1] ?? null;
 }
 
 /** The transcript itself — the scrolling column of turns plus the live status line
@@ -293,6 +295,19 @@ export function AgentTranscript({
   // Our own scroll is the baseline the next one is measured from, so a reader's move up reads
   // as one even when the browser coalesced the follow's own scroll event away.
   const follower = useRef<FootFollower | null>(null);
+  const runway = useRef<LiveRunway | null>(null);
+  runway.current ??= new LiveRunway();
+  // The sub-pixel shift is off from the reader's first click or key in the chat until the next
+  // turn is added. Either may open something `position: fixed` inside the chat (a computation's
+  // popover, a card's sheet), which stays open as the reply streams on, and the shift's
+  // transform would place it against the chat instead of the screen. A drag to scroll is not a
+  // click, so it keeps the shift.
+  const shiftHeld = useRef(false);
+  const turns = useRef(fb.messages.length);
+  if (turns.current !== fb.messages.length) {
+    turns.current = fb.messages.length;
+    shiftHeld.current = false;
+  }
   const followFoot = useCallback((el: HTMLElement, now = false) => {
     if (follower.current?.box !== el) {
       follower.current?.cancel();
@@ -305,11 +320,21 @@ export function AgentTranscript({
           lastTopRef.current = top;
         },
         () => stickRef.current,
-        () => liveAnswer(el) !== null,
+        (at) => {
+          const md = liveAnswer(el);
+          if (at !== null) return runway.current?.step(md, at) ?? null;
+          runway.current?.jump(md);
+          return null;
+        },
+        (px) => shiftBySubpixel(el, shiftHeld.current ? null : px),
       );
     }
     if (now) follower.current.snap();
     else follower.current.request();
+  }, []);
+  const holdShift = useCallback(() => {
+    shiftHeld.current = true;
+    if (chatRef.current) shiftBySubpixel(chatRef.current, null);
   }, []);
   const followedSession = useRef<string | undefined>(undefined);
   function onChatScroll(): void {
@@ -343,9 +368,13 @@ export function AgentTranscript({
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run per transcript change; the effect reads the DOM.
   useLayoutEffect(() => {
     const el = chatRef.current;
-    // Sized here too, not only by the follow: the commit paints with this delta's runway before
-    // the follow's next frame, and a reader scrolled up stops the follow but still reads the text.
-    if (el) liveAnswer(el);
+    // Sized here too, not only by the follow: the commit paints before the follow's next frame,
+    // so the text this delta added comes out of the runway and the frame moves nothing. A
+    // reader scrolled up has no follow running, and gets the runway landed.
+    if (el) {
+      if (stickRef.current) runway.current?.hold(liveAnswer(el));
+      else runway.current?.jump(liveAnswer(el));
+    }
     if (!el || !stickRef.current) return;
     // A chat just opened lands on its newest turn at once; a growing one is followed.
     const opened = followedSession.current !== fb.active?.id;
@@ -500,6 +529,9 @@ export function AgentTranscript({
           aria-label="Conversation"
           ref={attachChat}
           onScroll={onChatScroll}
+          onClickCapture={holdShift}
+          onContextMenuCapture={holdShift}
+          onKeyDownCapture={holdShift}
         >
           {fb.messages.map((m, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
