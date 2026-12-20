@@ -72,7 +72,6 @@ describe("VideoRenderStatus", () => {
         {...{
           step: 300,
           total: 900,
-          label: "frames",
           fps: 30,
           strip: [{ t: 1, src: "https://example.com/x.jpg" }],
         }}

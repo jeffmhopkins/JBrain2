@@ -100,6 +100,8 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     failures.current = 0;
+    // A full-quality re-render is a new id: its own stills, not the last render's.
+    setStrip([]);
     // The stills are taken once, a few seconds in: asked for until they come, never after.
     let stills = false;
     const tick = async () => {

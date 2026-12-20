@@ -408,10 +408,10 @@ async def test_video_status_takes_only_a_video_of_this_chat() -> None:
     rig = _rig()
     bad = await rig.call("video_status", {"video_id": "abc"})
     assert bad.startswith("video_id must be a video id from this chat")
-    assert await rig.call("video_status", {"video_id": str(uuid.uuid4())}) != ""
+    miss = "No video with that id is in this chat."
+    assert await rig.call("video_status", {"video_id": str(uuid.uuid4())}) == miss
     theirs = rig.videos.add(status="ready", agent_session_id=OTHER_CHAT)
-    out = await rig.call("video_status", {"video_id": str(theirs.id)})
-    assert not out.startswith("Video made")
+    assert await rig.call("video_status", {"video_id": str(theirs.id)}) == miss
     assert await rig.call("video_status", {"video_id": str(theirs.id)}, chat=None) == (
         videomaketools._NO_CHAT
     )
