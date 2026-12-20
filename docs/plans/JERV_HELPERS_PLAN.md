@@ -1,6 +1,6 @@
 # Jerv helpers — up to four streams in a chat turn
 
-> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** H1✅ H2✅ C1✅ H3◻️
+> **Status:** In progress · **Last verified:** 2026-12-20 · **Waves:** H1✅ H2✅ C1✅ P1✅ H3◻️
 
 The owner asked on 2026-12-19 to allow sub-agents again, cleanly: "I want to be able to run 4
 concurrent streams if it would be useful from within a chat from jerv coordinator", then "4
@@ -48,7 +48,7 @@ reads real helper sizes and brings a lower cap to the owner only if the pool is 
 | Where parallel | Gufo and cloud routes. On any other local engine a helper beside jerv would be a second stream the engine cannot batch, so there `spawn_subagent` blocks as it always did. |
 | Plan steps | A plan continuation hop is a streaming root turn too, so it gets a crew; its helpers end with the hop, under the same caps. |
 | What helpers hold | Unchanged: web-only `research` leaves, no memory, no location, no domain data, the parent⊆child clamp and the shared tree budget. |
-| When jerv uses them | Three or more independent parts, or when the owner asks for helpers. Never for one or two lookups. |
+| When jerv uses them | All four: helpers run beside jerv this turn, three or more independent parts, about five or more searches or reads a part, and each part doable from a brief alone. The owner asking for helpers overrides the first three. Never for one or two lookups (P1). |
 
 ## 4. Design
 
@@ -59,8 +59,8 @@ reads real helper sizes and brings a lower cap to the owner only if the pool is 
 - **`spawn_subagent` v8.** With a crew on the `ToolContext`, the admitted fan is minted and
   announced as before, started as crew tasks, and the call returns the helper ids at once.
   Every event a helper emits is stamped with the spawn call's id, since it keeps arriving while
-  later calls run. Off the streaming root turn (`run()`, buffer-retry, plan hops) it blocks as
-  before.
+  later calls run. Off a streaming root turn (`run()`, buffer-retry) it blocks as
+  before; a plan hop is a streaming root turn (`root_tree=True`), so it gets a crew.
 - **`wait_subagents` v1.** `ids` (default: every unread helper) and `first` (return when any is
   done). Each finished helper's summary is returned once, framed as data, with the
   `subagent_synthesis` view; still-running helpers are named. It is in `NEVER_DEFAULT` and the
@@ -72,7 +72,7 @@ reads real helper sizes and brings a lower cap to the owner only if the pool is 
   loop makes for it: the summaries arrive as a tool result (data, never the owner's voice,
   framed exactly as the tool frames them, failures tagged), the round is recorded like any tool
   round so a reopened chat replays the whole answer, and jerv gets one more round. It needs a
-  step and budget left, and it is a safety net: the prompt (`agent-jerv-v100`) has jerv call
+  step and budget left, and it is a safety net: the prompt (since `agent-jerv-v100`) has jerv call
   `wait_subagents` before answering.
 - **Closing.** `run_stream` closes any merged model stream, then the crew, in its `finally`;
   `/chat` and the task runner hold the stream in `aclosing`, so a consumer error ends the
@@ -128,10 +128,51 @@ of the brainstorm at once. Built in one PR (`backend/src/jbrain/agent/crew.py`, 
   (`POST /chat/runs/{id}/helpers/{child}/stop`), which ends that helper alone; jerv reads the
   stop in its news.
 
+**P1 — when jerv reaches for helpers (built 2026-12-20).** The owner asked for the prompt to be
+checked against published work on sub-agent spawning and against this system. What it found:
+jerv was never told whether helpers run beside it, so on Standard or Pooled a fan it expected to
+run in the background held the turn; nothing sized a part; and nothing kept the owner's details
+out of a brief. Sources: Anthropic's research-system post (one agent and 3 to 10 tool calls for
+a simple fact-find, 10 to 15 calls a subagent), "Towards a Science of Scaling Agent Systems"
+(arXiv 2512.08296: parallel parts gain, sequential ones lose 39 to 70%), Cognition's "Don't
+Build Multi-Agents" (a subagent without the parent's context misreads its part), and an
+edge-model study (MDPI Electronics 15(21) 5119) whose best small orchestrator still
+mis-delegated in 18.3% of runs, which is why the rule is fed a fact and measured, not only
+written.
+
+- **The line.** Each jerv `/chat` turn carries "[helpers this turn …]" beside the date line
+  (`spawn.helpers_block`, `api/agent.py`), chosen by `spawn.streams_together`, the check
+  `spawn_subagent` makes. It says what happens (beside jerv, up to three; or one at a time and
+  the call does not return until all are done) and never names an engine, so it holds for a
+  cloud route and when `_BATCHING_ENGINES` changes. A failed read says one at a time. A plan
+  hop and a reminder turn add no line of their own (an in-chat hop still replays earlier
+  turns' lines, which the prompt calls history: only the line just before the owner's current
+  message counts), and there jerv starts helpers only when the plan or the owner calls for them.
+- **The prompt (`agent-jerv-v103`).** The passage is reordered as decide, start, work, finish.
+  Decide asks for all four of the decisions-table conditions. "Three or more parts" stays: on
+  Gufo two equal jobs together take 76% of the serial time and four take 56% (G0), so one helper
+  beside jerv saves a quarter at best. A brief says the question, what to bring back, where the
+  part ends and what the helper needs from the chat, and never the owner's location, personal
+  facts or notes. Helpers that disagree are named or checked.
+- **`spawn_subagent` v9.** The one-helper lookup example is gone (it showed what the prompt
+  forbids), the body states both run modes, and `brief` says what a brief holds.
+- **The eval.** 20 `helpers_*` cases in `evals/tool_selection_cases/jerv.json`, run by
+  `POST /api/debug/tool-eval`: six that should fan (one of them the owner asking while helpers
+  run one at a time) and fourteen that should not (one or two lookups, small parts, dependent
+  stages, parts that need the chat or the owner's details, and fan-shaped questions under the
+  one-at-a-time line). A case may name wrong first moves (`avoid`) and fix the line
+  (`helpers`). Not yet run on the box: the first run is the baseline for H3.
+
+Left for the owner to pick (ranked in the report): a cost line on a blocking fan's result, a
+code guard on a blocking fan, a required `deliverable` field a task, and a size target for a
+helper's summary.
+
 **H3 — measured on the box.** A three-helper turn on Gufo: wall clock against serial, per-stream
 decode, peak pool use, and whether any request queued. Four-user decode on the Pooled engine
-decides whether it joins `_BATCHING_ENGINES`. An eval of jerv's helper use: it keeps a part for
-itself, never redoes a helper's part, and calls `wait_subagents` before answering.
+decides whether it joins `_BATCHING_ENGINES`. Three streams on Gufo (jerv plus two helpers, the
+smallest fan P1 allows) are unmeasured. The P1 eval run on the box, and an eval of jerv's helper
+use past the first call: it keeps a part for itself, never redoes a helper's part, and calls
+`wait_subagents` before answering.
 
 ## 6. Security
 

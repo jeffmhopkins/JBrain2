@@ -56,6 +56,7 @@ from jbrain.agent.grounding import (
 from jbrain.agent.loop import SYSTEM_STRENGTH, TURN_MAX_TOKENS
 from jbrain.agent.priming import prime_inputs
 from jbrain.agent.session import AgentSessionInfo
+from jbrain.agent.spawn import helpers_block, streams_together
 from jbrain.agent.tool_usage import MAX_DAYS as TOOL_USAGE_MAX_DAYS
 from jbrain.agent.tool_usage import tool_usage
 from jbrain.agent.toolregistry import ToolRegistry
@@ -783,6 +784,8 @@ class ToolEvalRequest(BaseModel):
 class ToolEvalCaseOut(BaseModel):
     name: str
     expect: list[str]
+    # Wrong first moves, for a case with no `expect`: any other pick passed.
+    avoid: list[str] = Field(default_factory=list)
     passes: int
     runs: int
     # Every first pick and how often, so a near-miss reads differently from a scatter.
@@ -1819,14 +1822,23 @@ async def _run_tool_eval(
     skipped = [c.name for c in cases if not tool_selection.offered_case(c, offered)]
     cases = [c for c in cases if c.name not in skipped]
     date_line = UserMessage(text=now_block(None))
+    # A case that fixes no helper mode is sent what a chat turn on this box would carry.
+    box_beside = "spawn_subagent" in offered and await streams_together(router_)
 
     async def converse(
-        sys_prompt: str, offered_tools: Sequence[LlmTool], user_text: str
+        sys_prompt: str,
+        offered_tools: Sequence[LlmTool],
+        user_text: str,
+        helpers: tool_selection.HelperMode | None,
     ) -> tuple[list[tuple[str, dict[str, Any]]], int]:
+        lead = [date_line]
+        if "spawn_subagent" in offered:
+            beside = box_beside if helpers is None else helpers == "beside"
+            lead.append(UserMessage(text=helpers_block(beside)))
         turn = await router_.converse(
             task,
             system=sys_prompt,
-            messages=[date_line, UserMessage(text=user_text)],
+            messages=[*lead, UserMessage(text=user_text)],
             tools=offered_tools,
             max_tokens=TURN_MAX_TOKENS,
             strength=SYSTEM_STRENGTH,
@@ -1855,6 +1867,7 @@ async def _run_tool_eval(
             ToolEvalCaseOut(
                 name=r.name,
                 expect=list(r.expect),
+                avoid=list(r.avoid),
                 passes=r.passes,
                 runs=r.runs,
                 picks=r.pick_counts(),

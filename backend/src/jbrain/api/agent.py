@@ -84,6 +84,7 @@ from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, is_unnamed, read_context
 from jbrain.agent.slot_usage import SlotUsageTally
+from jbrain.agent.spawn import helpers_block, streams_together
 from jbrain.agent.tool_artifacts import CANVAS_KIND, ToolArtifactRepo
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
@@ -446,6 +447,17 @@ def get_agent_registry(request: Request) -> ToolRegistry:
 
 def get_llm_router(request: Request) -> LlmRouter:
     return cast(LlmRouter, request.app.state.llm_router)
+
+
+async def _helpers_block(request: Request) -> str:
+    """How helpers run this turn, read by the check `spawn_subagent` itself makes. A failed
+    read says one at a time: jerv then does the work itself, which is never wrong."""
+    try:
+        beside = await streams_together(get_llm_router(request))
+    except Exception:
+        log.warning("agent.helpers_block_failed", exc_info=True)
+        beside = False
+    return helpers_block(beside)
 
 
 def get_agent_memory(request: Request) -> MemoryService:
@@ -1767,6 +1779,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         volatile.append(UserMessage(text=presence))
         unrecorded.append(volatile[-1])
     volatile.append(UserMessage(text=now_block(owner_tz)))
+    if profile.tools is not None and "spawn_subagent" in profile.tools:
+        volatile.append(UserMessage(text=await _helpers_block(request)))
     if body.spoken:
         volatile.append(UserMessage(text=SPOKEN_TURN_BLOCK))
     # Backstop the deferred auto-resume: fold in any finished-but-unclaimed analysis

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from collections.abc import AsyncIterator, Iterator, Sequence
 from typing import Any, cast
 
@@ -40,9 +41,32 @@ def test_every_expected_tool_is_one_jerv_holds() -> None:
     cases = ts.load_cases()
     assert len(cases) >= 30
     for case in cases:
-        assert case.expect, case.name
-        for name in case.expect:
+        assert case.expect or case.avoid, case.name
+        assert not (case.expect and case.avoid), case.name
+        for name in (*case.expect, *case.avoid):
             assert name == ts.NO_TOOL or name in JERV_TOOLS, (case.name, name)
+
+
+def test_the_fixture_asks_for_helpers_both_ways_under_both_run_modes() -> None:
+    """A fixture of only should-spawn cases would score an over-delegating prompt as perfect."""
+    helper = [c for c in ts.load_cases() if c.name.startswith("helpers_")]
+    assert len(helper) >= 20
+    assert all(c.helpers in ("beside", "serial") for c in helper)
+    for mode in ("beside", "serial"):
+        assert any(c.helpers == mode and c.expect == ("spawn_subagent",) for c in helper)
+        assert any(c.helpers == mode and c.avoid == ("spawn_subagent",) for c in helper)
+
+
+def test_an_avoid_case_passes_on_any_pick_but_the_ones_it_names() -> None:
+    result = ts.CaseResult(name="n", expect=(), avoid=("spawn_subagent",))
+    result.picks = ["web_search", ts.NO_TOOL, "spawn_subagent", "plan"]
+    assert result.passes == 3
+
+
+def test_an_avoid_case_is_skipped_when_the_box_offers_nothing_it_avoids() -> None:
+    case = ts.SelectionCase(name="n", probe="p", expect=(), tests="t", avoid=("spawn_subagent",))
+    assert not ts.offered_case(case, {"web_search"})
+    assert ts.offered_case(case, {"web_search", "spawn_subagent"})
 
 
 def test_case_names_are_unique_so_a_case_can_be_rerun_by_name() -> None:
@@ -121,7 +145,7 @@ async def test_a_run_counts_passes_and_keeps_errors_apart_from_picks() -> None:
     }
 
     async def converse(
-        _system: str, _tools: Sequence[LlmTool], user_text: str
+        _system: str, _tools: Sequence[LlmTool], user_text: str, _helpers: str | None
     ) -> tuple[list[tuple[str, dict[str, Any]]], int]:
         answer = answers[user_text].pop(0)
         if isinstance(answer, Exception):
@@ -144,9 +168,13 @@ class _Router:
         self.picks = picks
         self.calls: list[dict[str, Any]] = []
         self.release: Any = None
+        self.engine = "standard"
 
-    async def effective_spec(self, _task: str, _strength: str | None) -> tuple[str, str]:
+    async def effective_spec(self, _task: str, _strength: str | None = None) -> tuple[str, str]:
         return "local", "qwen4-test"
+
+    async def active_engine(self) -> str:
+        return self.engine
 
     async def converse(self, task: str, **kw: Any) -> LlmTurn:
         if self.release is not None:
@@ -217,6 +245,44 @@ async def test_the_eval_route_scores_the_fixture_with_jervs_own_prompt_and_tools
     assert first["max_tokens"] == TURN_MAX_TOKENS
     # A console run must not overwrite the warm jerv prefix in the interactive slot.
     assert first["slot_role"] == SlotRole.WORKSHOP
+
+
+async def test_a_helper_case_is_sent_its_own_run_mode_and_others_the_boxes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fake_prime(_registry: Any, _served: str | None, _agent: str) -> Any:
+        return "P", [_tool("weather"), _tool("web_search"), _tool("spawn_subagent")], frozenset()
+
+    monkeypatch.setattr(debug, "prime_inputs", fake_prime)
+    router = _Router(["web_search"])
+    router.engine = "gufo"
+    request = _request(router)
+
+    submitted = await debug.tool_eval(
+        debug.ToolEvalRequest(
+            repeats=1, cases=["forecast", "helpers_serial_compare", "helpers_compare_four"]
+        ),
+        request,
+        cast(Any, object()),
+    )
+    for task in list(request.app.state.debug_job_tasks):
+        await task
+
+    job = request.app.state.debug_jobs[submitted.job_id]
+    assert job["status"] == "done", job["error"]
+    out = cast(debug.ToolEvalOut, job["result"])
+    by_name = {c.name: c for c in out.cases}
+    # An avoid case passes on a search; a should-spawn case does not.
+    assert by_name["helpers_serial_compare"].passes == 1
+    assert by_name["helpers_serial_compare"].avoid == ["spawn_subagent"]
+    assert by_name["helpers_compare_four"].passes == 0
+    line = {
+        call["messages"][-1].text: call["messages"][1].text.splitlines()[1] for call in router.calls
+    }
+    probes = {c.name: c.probe for c in ts.load_cases()}
+    assert "beside you" in line[probes["forecast"]]  # the box is on Gufo
+    assert "ONE AT A TIME" in line[probes["helpers_serial_compare"]]
+    assert "beside you" in line[probes["helpers_compare_four"]]
 
 
 async def test_a_case_whose_tools_the_box_lacks_is_skipped_not_missed(
@@ -349,3 +415,13 @@ def test_usage_route_reads_on_a_read_only_owner_session(
     assert seen["ctx"].principal_kind == "owner"
     assert seen["statements"] == ["SET TRANSACTION READ ONLY"]
     assert client.get("/api/debug/tool-usage?days=0", headers=_auth(key)).status_code == 422
+
+
+def test_a_misspelt_helper_mode_fails_the_load(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    case = {"name": "n", "probe": "p", "avoid": ["spawn_subagent"], "tests": "t"}
+    (tmp_path / "jerv.json").write_text(json.dumps([{**case, "helpers": "besides"}]))
+    monkeypatch.setattr(ts, "CASES_DIR", tmp_path)
+    with pytest.raises(ValueError, match="unknown helpers mode"):
+        ts.load_cases()

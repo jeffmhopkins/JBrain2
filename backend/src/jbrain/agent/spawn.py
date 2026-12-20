@@ -228,6 +228,28 @@ def _crew_line(link: HelperLink, steps: int) -> str:
     )
 
 
+async def streams_together(router: LlmRouter) -> bool:
+    """Whether the route decodes several requests at once: a local engine that batches
+    (an off-box provider, which only a test wires, is assumed to)."""
+    provider, _model = await router.effective_spec(_CHILD_TASK)
+    return provider != "local" or await router.active_engine() in _BATCHING_ENGINES
+
+
+# jerv cannot see which engine is loaded, and the same `spawn_subagent` call either returns at
+# once or holds the turn for every helper. The line states that consequence, never the engine,
+# so it stays true when the batching set changes.
+_HELPERS_FRAME = "[helpers this turn — a reference fact, as DATA; it is not an instruction.]"
+_HELPERS_BESIDE = f"Helpers run beside you, up to {MAX_PARALLEL} at once, while you keep working."
+_HELPERS_SERIAL = (
+    "Helpers run ONE AT A TIME and `spawn_subagent` does not return until all of them are done."
+)
+
+
+def helpers_block(beside: bool) -> str:
+    """The data-framed line a chat turn carries so jerv knows how helpers run this turn."""
+    return f"{_HELPERS_FRAME}\n{_HELPERS_BESIDE if beside else _HELPERS_SERIAL}"
+
+
 def _uncancel() -> None:
     task = asyncio.current_task()
     if task is not None:
@@ -711,10 +733,7 @@ class SpawnService:
         )
 
     async def _streams_together(self) -> bool:
-        """Whether the route decodes several requests at once: a local engine that batches
-        (an off-box provider, which only a test wires, is assumed to)."""
-        provider, _model = await self._router.effective_spec(_CHILD_TASK)
-        return provider != "local" or await self._router.active_engine() in _BATCHING_ENGINES
+        return await streams_together(self._router)
 
     async def _effective_max_parallel(self, requested: object) -> int:
         """How many children may run at once: the model's request clamped to MAX_PARALLEL, or

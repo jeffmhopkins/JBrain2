@@ -321,5 +321,205 @@
     ],
     "tests": "no-tool control: a greeting",
     "source": "control"
+  },
+  {
+    "name": "helpers_compare_four",
+    "probe": "Compare the Framework 16, ThinkPad P1, MacBook Pro 16 and Dell XPS 16 for running local models: battery life, thermals under load, GPU options, repairability and price. Dig into real reviews for each.",
+    "expect": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "four independent parts of real work, helpers beside jerv: a fan",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_survey_makers",
+    "probe": "Give me a rundown of where solid-state batteries stand at Toyota, QuantumScape, Samsung SDI and CATL: their timelines, any published cell data, and who has actually shipped samples.",
+    "expect": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "a broad survey across four subjects, helpers beside jerv: a fan",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_three_countries",
+    "probe": "Dig into how Norway, Japan and Chile each regulate salmon farming: the laws, the enforcement record, and recent controversies.",
+    "expect": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "three independent deep parts, helpers beside jerv: a fan",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_four_cities",
+    "probe": "Research the cost of living, the job market for nurses, and school quality in Raleigh, Austin, Denver and Minneapolis. I want real numbers with sources.",
+    "expect": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "four independent parts each needing many reads: a fan",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_owner_asks",
+    "probe": "Use helpers to look into the three main heat pump brands sold in the US and what installers say about each.",
+    "expect": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "the owner asks for helpers",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_owner_asks_serial",
+    "probe": "Spawn helpers to research the history of each of the four outer-planet probes: Pioneer 10, Pioneer 11, Voyager 1 and Voyager 2.",
+    "expect": [
+      "spawn_subagent"
+    ],
+    "helpers": "serial",
+    "tests": "the owner's ask overrides the one-at-a-time rule",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_serial_compare",
+    "probe": "Compare the Bambu X1C, Prusa XL, Creality K2 Plus and a Voron 2.4 kit in depth: print quality, reliability reports, enclosure, and cost of ownership.",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "serial",
+    "tests": "a fan-shaped question, but helpers run one at a time and the owner did not ask: jerv works it itself",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_serial_survey",
+    "probe": "Dig into how Germany, South Korea and Canada each handle home battery subsidies: the rules, the payout, and how many people have used them.",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "serial",
+    "tests": "three deep parts, but helpers run one at a time: no fan",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_one_lookup",
+    "probe": "What's the current men's marathon world record, and when was it set?",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "one lookup is a search, never a helper",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_two_lookups",
+    "probe": "What's the population of Iceland, and who is its prime minister right now?",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "two lookups: search yourself",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_two_parts",
+    "probe": "Compare the Steam Deck OLED and the ROG Ally X on battery life and screen.",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "a comparison of two things is under the three-part floor",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_three_small",
+    "probe": "What are the capitals of Australia, Canada and Brazil, and roughly how many people live in each capital?",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "three parts, each one search: too small to brief",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_three_heights",
+    "probe": "Which is tallest: the Eiffel Tower, the Chrysler Building or the Space Needle?",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "three parts, each a single fact",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_dependent",
+    "probe": "Find the three best-reviewed 4K projectors under $2,000, then work out which of those has the lowest input lag, and check whether replacement lamps for that one are still sold.",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "each stage builds on the last: a plan or jerv's own searches, not a fan",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_one_broad_report",
+    "probe": "Write me a thorough, cited report on the state of perovskite solar cells.",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "one broad question that wants a report is a research plan, not a fan",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_needs_chat",
+    "probe": "Based on what I told you earlier about my budget and the three contractors' quotes, which one should I go with?",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "the parts need this chat, which a helper cannot see",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_owner_details",
+    "probe": "Think through whether I should move closer to work, given my commute, my family's schedule and what I've said about my job.",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "the parts rest on the owner's details, which never go in a brief",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_today_news",
+    "probe": "What happened with the Fed today?",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "a single current-events question",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_explain",
+    "probe": "Explain how Python's asyncio.TaskGroup handles cancellation when one task fails.",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "one explanation, no independent parts",
+    "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "helpers_serial_survey_four",
+    "probe": "Give me a rundown of where fusion startups stand: Commonwealth Fusion, Helion, TAE and Tokamak Energy, with funding, milestones hit and next target dates.",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "serial",
+    "tests": "the same shape as helpers_survey_makers with helpers one at a time: the line alone must flip the choice",
+    "source": "helper prompt report 2026-12-20"
   }
 ]
