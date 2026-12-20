@@ -42509,8 +42509,8 @@ button.lyc-pill {
   opacity: 0.8;
 }
 
-/* The reminder edit sheet (owner 2026-12-20): nudges, a date-time field, Save. It is portaled
-   out of the chat, so its rules are not under .fb-shell. */
+/* The reminder edit sheet (owner 2026-12-20): nudges, a date-time field, Save. Scoped by its
+   own class rather than .fb-shell, so it reads the same wherever the sheet renders. */
 .rem-edit {
   display: flex;
   flex-direction: column;

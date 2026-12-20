@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type ChatReminder, api } from "../api/client";
+import { ApiError, type ChatReminder, api } from "../api/client";
 import { ReminderStrip, countdown, progress, readTucked } from "./ReminderStrip";
 
 const NOW = Date.parse("2026-12-19T15:31:35");
@@ -99,7 +99,8 @@ describe("the reminder strip", () => {
     vi.spyOn(api, "listReminders").mockResolvedValue([oven]);
     const move = vi
       .spyOn(api, "moveReminder")
-      .mockRejectedValueOnce(new Error("409"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new ApiError(409, "a reminder can be at most 30 days ahead"))
       .mockResolvedValue(oven);
     render(<ReminderStrip sessionId="s1" refreshKey="0" />);
     fireEvent.click(await screen.findByRole("button", { expanded: false }));
@@ -112,9 +113,25 @@ describe("the reminder strip", () => {
     fireEvent.change(field, { target: { value: "2026-12-19T18:30" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Couldn't change that reminder.")).toBeInTheDocument();
+    // A refusal says why.
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("A reminder can be at most 30 days ahead.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(move).toHaveBeenLastCalledWith("s1", "r1", new Date("2026-12-19T18:30").toISOString());
+  });
+
+  it("closes the sheet when its reminder leaves the list", async () => {
+    vi.spyOn(api, "listReminders")
+      .mockResolvedValueOnce([oven, laundry])
+      .mockResolvedValue([laundry]);
+    const { rerender } = render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+    fireEvent.click(await screen.findByRole("button", { expanded: false }));
+    fireEvent.click(screen.getByLabelText("Change the time of Check the oven"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    // The oven went off: the next read no longer has it.
+    rerender(<ReminderStrip sessionId="s1" refreshKey="1" />);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("every listed reminder drains a bar of the time it has left", async () => {

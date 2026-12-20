@@ -2433,7 +2433,8 @@ the left until it goes off. The pencil opens the **Change reminder** sheet
 (`agent/ReminderEditSheet.tsx`): the words, **+5 min / +15 min / +1 hour** nudges (from the
 reminder's time, or from now once due), a *Go off at* date-time field and Save; a past time
 is refused in the sheet and a failed save keeps it open with the reason. Moving a reminder
-pings the phone again at the new time. Route: `PATCH …/reminders/{rid}` with an
+pings the phone again at the new time; its bar still counts from when it was first set (the
+turn's brief names that time), so a reminder pushed out late reads part-drained. Route: `PATCH …/reminders/{rid}` with an
 offset-carrying `fire_at` (`ReminderRepo.reschedule`); the older `…/snooze` stays.
 
 **Tucked away** (owner 2026-12-20, binding mock `docs/mocks/timer-indicator/strip-collapse.html`).

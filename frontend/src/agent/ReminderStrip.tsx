@@ -229,11 +229,17 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
     }
   };
 
+  // The sheet follows the live list: a reminder that went off or was canceled meanwhile
+  // takes its sheet with it, rather than leaving it to reopen on the next one.
+  const editTarget = editing ? (items.find((r) => r.id === editing.id) ?? null) : null;
   const due = (r: ChatReminder) => Date.parse(r.fire_at) <= now;
   const more = items.length - 1;
 
   const tuck = (next: boolean) => {
-    tuckedByHand.current = true;
+    // Only a tuck from a focused control moves focus; a swipe must not steal the composer's.
+    const el = document.activeElement;
+    tuckedByHand.current =
+      el !== null && (stripRef.current?.contains(el) === true || bellRef.current === el);
     setTucked(next);
     setOpen(false);
     writeTucked(sessionId, next);
@@ -267,7 +273,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
 
   // Only a mostly sideways, rightward drag is the tuck; anything else is a tap or a scroll.
   const onTouchStart = (e: TouchEvent) => {
-    // The edit sheet is portaled, but its touches still bubble here through React.
+    // The edit sheet renders inside the strip, so its touches would drive the swipe.
     if (editing) return;
     const t = e.touches[0];
     if (!t) return;
@@ -393,10 +399,10 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
           </li>
         </ul>
       ) : null}
-      {editing ? (
+      {editTarget ? (
         <ReminderEditSheet
-          reminder={editing}
-          onMove={(fireAt) => move(editing, fireAt)}
+          reminder={editTarget}
+          onMove={(fireAt) => move(editTarget, fireAt)}
           onClose={() => setEditing(null)}
         />
       ) : null}

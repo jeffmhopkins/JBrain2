@@ -3,7 +3,7 @@
 // case, and a date-time field for any other time; it replaced the row's bare +5 min.
 
 import { type ReactNode, useState } from "react";
-import type { ChatReminder } from "../api/client";
+import { ApiError, type ChatReminder } from "../api/client";
 import { Sheet } from "../components/Sheet";
 
 const NUDGES: { label: string; minutes: number }[] = [
@@ -11,6 +11,12 @@ const NUDGES: { label: string; minutes: number }[] = [
   { label: "+15 min", minutes: 15 },
   { label: "+1 hour", minutes: 60 },
 ];
+
+/** The server's words for a refused move ("a reminder can be at most 30 days ahead"). */
+function reason(exc: unknown): string | null {
+  if (!(exc instanceof ApiError) || exc.status !== 409 || !exc.message) return null;
+  return `${exc.message.charAt(0).toUpperCase()}${exc.message.slice(1)}.`;
+}
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -46,8 +52,8 @@ export function ReminderEditSheet({ reminder, onMove, onClose }: Props): ReactNo
     try {
       await onMove(new Date(ms).toISOString());
       onClose();
-    } catch {
-      setError("Couldn't change that reminder.");
+    } catch (exc) {
+      setError(reason(exc) ?? "Couldn't change that reminder.");
       setSaving(false);
     }
   };

@@ -104,6 +104,8 @@ def test_reminder_routes_require_the_owner(
     assert client.get(_base()).status_code == 401
     assert client.post(f"{_base()}/{RID}/snooze").status_code == 401
     assert client.delete(f"{_base()}/{RID}").status_code == 401
+    later = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    assert client.patch(f"{_base()}/{RID}", json={"fire_at": later}).status_code == 401
     assert reminders.calls == []
 
 
@@ -152,6 +154,9 @@ def test_an_unknown_or_malformed_chat_is_not_found(
     other = "6f1c1f9e-0000-4000-8000-0000000000ff"
     assert client.get(f"/api/sessions/{other}/reminders").status_code == 404
     assert client.delete(f"{_base()}/not-a-uuid").status_code == 404
+    later = {"fire_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat()}
+    assert client.patch(f"/api/sessions/{other}/reminders/{RID}", json=later).status_code == 404
+    assert client.patch(f"{_base()}/not-a-uuid", json=later).status_code == 404
     assert reminders.calls == []
 
 
