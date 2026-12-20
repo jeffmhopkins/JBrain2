@@ -235,7 +235,11 @@ export class LiveRunway {
     const m = this.measure(md);
     if (!m) return null;
     this.begin();
-    if (Math.abs(m.target - (this.glide.value ?? 0)) > JUMP_LINES * m.lh) this.glide.set(m.target);
+    if (Math.abs(m.target - (this.glide.value ?? 0)) > JUMP_LINES * m.lh) {
+      this.glide.set(m.target);
+      // Landed, not written: none of it counts toward the text's speed.
+      this.seen = m.target;
+    }
     if (Math.abs(m.target - this.target) > 0.5) {
       if (this.grewAt) this.gap = this.gap * 0.7 + Math.min(300, now - this.grewAt) * 0.3;
       this.grewAt = now;
