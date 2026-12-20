@@ -9,6 +9,7 @@ never handed back), not T2's recipes.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import re
 import uuid
@@ -168,8 +169,18 @@ class Rig:
     async def call(self, name: str, args: dict[str, Any], **ctx: Any) -> str:
         return await self.tools[name](args, self.ctx(**ctx))
 
+    async def render(self, args: dict[str, Any]) -> tuple[ToolOutput, ToolOutput]:
+        """make_video's answer as it starts, then video_status's once the render is over."""
+        started = await self.call("make_video", args)
+        assert isinstance(started, ToolOutput), started
+        video_id = list(self.videos.rows)[-1]
+        assert await self.service.wait(video_id, 5.0)
+        status = await self.call("video_status", {"video_id": str(video_id)})
+        assert isinstance(status, ToolOutput), status
+        return started, status
 
-def _rig(*, wait_s: float = 5.0, url: str = "http://videorender") -> Rig:
+
+def _rig(*, url: str = "http://videorender") -> Rig:
     sidecar = Sidecar()
     blobs = MemBlobs()
     videos, assets, drafts, pad = FakeVideos(), Assets(), Drafts(), FakePad()
@@ -193,8 +204,6 @@ def _rig(*, wait_s: float = 5.0, url: str = "http://videorender") -> Rig:
         drafts=drafts,  # type: ignore[arg-type]
         videos=videos,  # type: ignore[arg-type]
         pad=pad,  # type: ignore[arg-type]
-        wait_s=wait_s,
-        progress_s=0.02,
     )
     return Rig(tools, service, sidecar, videos, assets, drafts, blobs, pad)
 
@@ -231,9 +240,9 @@ async def test_a_recipe_renders_with_the_chats_current_assets(recipe_calls: list
     rig.assets.add({"pictures": [{"name": "old.jpg"}]})
     current = rig.assets.add({"pictures": []})
     rig.sidecar.scripts.append(_done())
-    out = await rig.call("make_video", {"recipe": "slideshow", "params": {"title": "Beach Day"}})
+    started, out = await rig.render({"recipe": "slideshow", "params": {"title": "Beach Day"}})
 
-    assert isinstance(out, ToolOutput) and out.startswith("Video made and shown")
+    assert out.startswith("Video made and shown")
     assert recipe_calls == [
         {
             "recipe": "slideshow",
@@ -247,10 +256,10 @@ async def test_a_recipe_renders_with_the_chats_current_assets(recipe_calls: list
     assert row.manifest_id == current.id and row.agent_session_id == CHAT
     assert rig.blobs.data[row.html_sha256].decode() == PAGE
     assert rig.sidecar.started == [{"fps": "30", "quality": "standard"}]
-    assert out.view is not None and out.view.view == "generated_video"
-    assert out.view.data["video_id"] == str(row.id)
-    assert out.result_brief == "0:03 · 1920x1080"
-    assert rig.progress[0] == (0, 0, "frames")
+    # The card comes with make_video's answer; a status check shows no second one.
+    assert started.view is not None and started.view.view == "generated_video"
+    assert started.view.data["video_id"] == str(row.id)
+    assert out.view is None and out.result_brief == "0:03 · 1920x1080"
 
 
 async def test_params_may_arrive_as_json_text_and_a_draft_quality_page_is_full_size(
@@ -258,8 +267,7 @@ async def test_params_may_arrive_as_json_text_and_a_draft_quality_page_is_full_s
 ) -> None:
     rig = _rig()
     rig.sidecar.scripts.append(_done())
-    out = await rig.call(
-        "make_video",
+    _, out = await rig.render(
         {
             "recipe": "Slideshow",
             "params": '{"cut_on": "beat"}',
@@ -284,8 +292,8 @@ async def test_a_draft_renders_at_the_size_its_page_declares() -> None:
     )
     draft = rig.drafts.add(await rig.blobs.put(tall.encode()))
     rig.sidecar.scripts.append(_done())
-    out = await rig.call(
-        "make_video", {"draft_id": str(draft.id), "aspect": "landscape", "quality": "draft"}
+    _, out = await rig.render(
+        {"draft_id": str(draft.id), "aspect": "landscape", "quality": "draft"}
     )
     assert out.startswith("Video made and shown")
     (row,) = rig.videos.rows.values()
@@ -296,28 +304,25 @@ async def test_a_draft_renders_at_the_size_its_page_declares() -> None:
     assert len(rig.videos.rows) == 1
 
 
-async def test_a_render_streams_its_frame_rate_and_filmstrip(recipe_calls: list) -> None:
-    rig = _rig(wait_s=0.4)
-    rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
-    events: list[Any] = []
-    ctx = ToolContext(
-        session=OWNER,
-        scopes=(),
-        agent_session_id=str(CHAT),
-        agent_tools=frozenset({"pad_read"}),
-        emit_event=events.append,
-    )
-    await rig.tools["make_video"]({"recipe": "slideshow"}, ctx)
+async def _strip(rig: Rig, video_id: uuid.UUID) -> tuple[tuple[float, str], ...]:
+    for _ in range(200):
+        strip = rig.service.strip(video_id)
+        if strip is not None and strip.stills:
+            return strip.stills
+        await asyncio.sleep(0.01)
+    return ()
 
-    assert events and all(e.label == "frames" and e.fps == 30 for e in events)
-    assert (events[-1].step, events[-1].total) == (30, 900)
-    with_strip = [e for e in events if e.strip]
-    # The strip goes out once it is taken, not on every tick after.
-    assert len(with_strip) == 1 and len(events) > 1
-    (strip,) = [e.strip for e in with_strip]
-    assert len(strip) == render.STRIP_STILLS
-    assert all(s.src.startswith("data:image/jpeg;base64,") for s in strip)
-    assert [s.t for s in strip] == sorted(s.t for s in strip)
+
+async def test_a_render_takes_a_filmstrip_for_its_card(recipe_calls: list) -> None:
+    rig = _rig()
+    rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
+    await rig.call("make_video", {"recipe": "slideshow"})
+    (row,) = rig.videos.rows.values()
+
+    stills = await _strip(rig, row.id)
+    assert len(stills) == render.STRIP_STILLS
+    assert all(src.startswith("data:image/jpeg;base64,") for _, src in stills)
+    assert [t for t, _ in stills] == sorted(t for t, _ in stills)
     # The strip takes only a spare check slot, so check_video's own stills never wait on it.
     assert rig.sidecar.snapshot_spare == ["1"]
     await rig.service.close()
@@ -327,15 +332,14 @@ async def test_a_big_project_renders_without_a_filmstrip(
     recipe_calls: list, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(render, "STRIP_MAX_PROJECT_BYTES", 1)
-    rig = _rig(wait_s=0.2)
+    rig = _rig()
     rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
-    events: list[Any] = []
-    ctx = ToolContext(
-        session=OWNER, scopes=(), agent_session_id=str(CHAT), emit_event=events.append
-    )
-    await rig.tools["make_video"]({"recipe": "slideshow"}, ctx)
-    assert events and not any(e.strip for e in events)
+    await rig.call("make_video", {"recipe": "slideshow"})
+    (row,) = rig.videos.rows.values()
+    await asyncio.sleep(0.2)
     assert rig.sidecar.snapshot_calls == []
+    strip = rig.service.strip(row.id)
+    assert strip is not None and strip.stills == ()
     await rig.service.close()
 
 
@@ -346,7 +350,7 @@ async def test_a_draft_renders_by_its_id_only_in_its_own_chat() -> None:
     theirs = rig.drafts.add(sha, chat=OTHER_CHAT)
     rig.sidecar.scripts.append(_done())
 
-    out = await rig.call("make_video", {"draft_id": str(mine.id), "title": "Mine"})
+    _, out = await rig.render({"draft_id": str(mine.id), "title": "Mine"})
     assert out.startswith("Video made and shown")
     (row,) = rig.videos.rows.values()
     assert row.recipe is None and row.title == "Mine" and row.html_sha256 == sha
@@ -356,25 +360,54 @@ async def test_a_draft_renders_by_its_id_only_in_its_own_chat() -> None:
     assert len(rig.videos.rows) == 1
 
 
-async def test_a_long_render_returns_the_card_while_it_runs(recipe_calls: list) -> None:
-    rig = _rig(wait_s=0.1)
+async def test_make_video_returns_as_soon_as_the_render_starts(recipe_calls: list) -> None:
+    rig = _rig()
     rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
     out = await rig.call("make_video", {"recipe": "slideshow"})
-    assert "still rendering (30 of 900 frames)" in out and "notified" in out
-    assert isinstance(out, ToolOutput) and out.result_brief == "still rendering"
+    assert isinstance(out, ToolOutput) and out.result_brief == "rendering"
+    assert "is rendering" in out and "notified" in out
+    # The turn is told it is free, and how to check or wait on the render itself.
+    assert "carry on" in out and "video_status" in out and "wait" in out
     assert out.view is not None and out.view.data["status"] == "rendering"
-    assert (30, 900, "frames") in rig.progress
+    assert rig.progress == []
     (row,) = rig.videos.rows.values()
-    # The tool moved on, so the service notifies when the render ends.
     live = rig.service.live(row.id)
     assert live is not None and live["notify"] is True
     await rig.service.close()
 
 
+async def test_video_status_says_where_a_render_stands(recipe_calls: list) -> None:
+    rig = _rig()
+    rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
+    await rig.call("make_video", {"recipe": "slideshow"})
+    (row,) = rig.videos.rows.values()
+    for _ in range(200):
+        if (rig.videos.rows[row.id].frames_done or 0) > 0:
+            break
+        await asyncio.sleep(0.01)
+    out = await rig.call("video_status", {"video_id": str(row.id)[:8]})
+    assert isinstance(out, ToolOutput) and out.view is None
+    assert "is rendering (30 of 900 frames)" in out
+    await rig.service.close()
+
+
+async def test_video_status_takes_only_a_video_of_this_chat() -> None:
+    rig = _rig()
+    bad = await rig.call("video_status", {"video_id": "abc"})
+    assert bad.startswith("video_id must be a video id from this chat")
+    miss = "No video with that id is in this chat."
+    assert await rig.call("video_status", {"video_id": str(uuid.uuid4())}) == miss
+    theirs = rig.videos.add(status="ready", agent_session_id=OTHER_CHAT)
+    assert await rig.call("video_status", {"video_id": str(theirs.id)}) == miss
+    assert await rig.call("video_status", {"video_id": str(theirs.id)}, chat=None) == (
+        videomaketools._NO_CHAT
+    )
+
+
 async def test_a_failed_render_says_why_and_what_next(recipe_calls: list) -> None:
     rig = _rig()
     rig.sidecar.scripts.append([{"state": "failed", "error": "chrome died"}])
-    out = await rig.call("make_video", {"recipe": "slideshow"})
+    _, out = await rig.render({"recipe": "slideshow"})
     assert out.startswith("The video failed: the renderer could not make this video.")
     assert "check_video" in out
     assert isinstance(out, ToolOutput) and out.result_brief == "failed"
@@ -773,7 +806,7 @@ async def test_four_photos_and_an_mp3_make_a_video_cut_on_the_downbeats(
     assert gathered.startswith("Video assets saved"), gathered
 
     rig.sidecar.scripts.append(_done())
-    out = await rig.call("make_video", {"recipe": "slideshow"})
+    _, out = await rig.render({"recipe": "slideshow"})
     assert out.startswith("Video made and shown"), out
     (row,) = rig.videos.rows.values()
     page = rig.blobs.data[row.html_sha256].decode()

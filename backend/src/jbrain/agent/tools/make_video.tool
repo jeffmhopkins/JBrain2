@@ -1,6 +1,6 @@
 ---
 name: make_video
-version: 4
+version: 5
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -42,6 +42,6 @@ cuts on the bar when the beat is clear, and shows the pictures in the order give
 the owner about settings first; the defaults are chosen for that.
 
 For a page of your own, write it with `check_video` and pass its `draft_id` here, never the
-page itself. A render takes about a second for every 2-3 seconds of 1080p video; the tool
-waits up to 4 minutes and then hands over to the card, which updates and notifies the owner.
-The result says whether you can watch the render yourself.
+page itself. A render takes about a second for every 2-3 seconds of 1080p video. The tool returns as
+soon as it starts: the card follows the render and becomes the player, and the owner is
+notified when it is done. Do other work meanwhile, and check on it with `video_status`.
