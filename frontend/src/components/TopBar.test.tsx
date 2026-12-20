@@ -87,7 +87,7 @@ describe("the top bar's timer chip", () => {
       <TopBar syncStatus="synced" timers={{ at, count: 5, title: "Starship", onOpen }} />,
     );
     expect(container.querySelector(".timer-chip")?.textContent).toBe("56 min·5");
-    screen.getByRole("button", { name: "Timers going in Starship: open it" }).click();
+    screen.getByRole("button", { name: "5 timers, next in 56 min in Starship: open it" }).click();
     expect(onOpen).toHaveBeenCalled();
   });
 });

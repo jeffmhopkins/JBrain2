@@ -1,4 +1,4 @@
-import { TimerChip } from "../agent/TimerChip";
+import { TimerChip, timerLabel } from "../agent/TimerChip";
 import type { SyncStatus } from "../notes/useNotes";
 import { EngineBanner } from "./EngineBanner";
 import { TopBarVitals } from "./TopBarVitals";
@@ -61,23 +61,24 @@ export function TopBar({
           reached by swiping up on the omnibox, and a sub-screen climbs a level via
           the back chevron or the back gesture — see docs/reference/DESIGN.md. */}
         <div className="top-bar-right">
+          {/* Comes and goes, so it sits left of the vitals like the note button: the chart stays
+            put while the chip grows or goes. */}
+          {timers && (
+            <button
+              type="button"
+              className="timers-btn"
+              aria-label={`${timerLabel(timers.at, timers.count, Date.now())} in ${timers.title || "another chat"}: open it`}
+              onClick={timers.onOpen}
+            >
+              <TimerChip at={timers.at} count={timers.count} />
+            </button>
+          )}
           {/* Beside the vitals rather than in the composer's icon row, where it sat next
             to Attach. Attach is a control you reach for; this is a READOUT of what the
             box is doing, which is what the rest of this cluster already is.
             Outermost, because it comes and goes: a slot that appears and disappears
             between the wordmark and the chart would shove the chart sideways every time
             a lease starts or ends. On the edge it only ever grows the row. */}
-          {/* Comes and goes like the note button, so it sits on the outer edge too. */}
-          {timers && (
-            <button
-              type="button"
-              className="timers-btn"
-              aria-label={`Timers going in ${timers.title || "another chat"}: open it`}
-              onClick={timers.onOpen}
-            >
-              <TimerChip at={timers.at} count={timers.count} />
-            </button>
-          )}
           {note && (
             <button
               type="button"

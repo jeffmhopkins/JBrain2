@@ -23,10 +23,14 @@ export function useTicker(at: string): number {
   const [now, setNow] = useState(() => Date.now());
   const left = Date.parse(at) - now;
   const fast = left < FAST_UNDER_MS;
+  // Once due it reads "now" until its turn starts (a busy chat or the night hold can keep it
+  // there a while); the session reload that follows brings the next time, so stop ticking.
+  const due = left <= 0;
   useEffect(() => {
+    if (due) return;
     const id = window.setInterval(() => setNow(Date.now()), fast ? 1000 : 15_000);
     return () => window.clearInterval(id);
-  }, [fast]);
+  }, [fast, due]);
   return now;
 }
 

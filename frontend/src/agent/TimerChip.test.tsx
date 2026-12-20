@@ -44,6 +44,32 @@ describe("TimerChip", () => {
   });
 });
 
+describe("TimerChip ticking", () => {
+  it("moves from minutes to a per-second count across the ten-minute mark", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    render(<TimerChip at={new Date(NOW + 10 * 60_000 + 5_000).toISOString()} count={1} />);
+    const chip = screen.getByRole("img");
+    expect(chip.textContent).toBe("10 min");
+    act(() => {
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(chip.textContent).toBe("9:50");
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(chip.textContent).toBe("9:49");
+  });
+
+  it("stops ticking once due", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    render(<TimerChip at={new Date(NOW - 1000).toISOString()} count={2} />);
+    expect(screen.getByRole("img").textContent).toBe("now·2");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 describe("soonestTimed", () => {
   it("picks the other chat whose timer fires first", () => {
     const soon = new Date(NOW + 60_000).toISOString();
