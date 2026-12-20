@@ -10938,6 +10938,107 @@ button.small {
   font-size: var(--fs-micro);
   text-align: center;
 }
+.fb-shell .rem-tuck-link {
+  margin-left: calc(10px * var(--font-scale));
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+/* The strip swiped away (owner's pick, docs/mocks/timer-indicator/strip-collapse.html): one
+   bell floating at the chat's top right, its ring filling as the soonest reminder nears and a
+   badge for how many are set. It floats so the strip's row goes back to the transcript. */
+.fb-shell .rem-strip {
+  transition: transform 0.18s ease, opacity 0.18s ease;
+  touch-action: pan-y;
+}
+.fb-shell .rem-tuck {
+  position: absolute;
+  top: calc(6px * var(--font-scale));
+  right: calc(14px * var(--font-scale));
+  z-index: 3;
+  width: calc(46px * var(--font-scale));
+  height: calc(46px * var(--font-scale));
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  animation: rem-tuck-in 0.18s ease;
+}
+@keyframes rem-tuck-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-shell .rem-tuck {
+    animation: none;
+  }
+}
+.fb-shell .rem-tuck .rem-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.fb-shell .rem-ring-track {
+  stroke: var(--border);
+}
+.fb-shell .rem-ring-fill {
+  stroke: var(--warn);
+  transition: stroke-dasharray 1s linear;
+}
+.fb-shell .rem-tuck .rem-bell {
+  color: var(--warn-text);
+}
+.fb-shell .rem-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: calc(15px * var(--font-scale));
+  padding: 0 calc(4px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--warn);
+  /* Dark ink on amber in both themes: the light theme's --bg would sit too pale on it. */
+  color: #1a1408;
+  font-size: calc(10px * var(--font-scale));
+  font-weight: 700;
+  line-height: calc(15px * var(--font-scale));
+  text-align: center;
+}
+.fb-shell .rem-tuck.ringing {
+  border-color: color-mix(in srgb, var(--amber) 60%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 18%, transparent), 0 6px 18px
+    rgba(0, 0, 0, 0.45);
+}
+.fb-shell .rem-tip {
+  position: absolute;
+  right: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: 60vw;
+  padding: calc(4px * var(--font-scale)) calc(9px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .fb-shell .fb-empty,
 .fb-shell .panel-empty {
   margin: auto;
@@ -14386,6 +14487,30 @@ button.small {
 .fb-shell .fb-plan-continue-mark {
   margin-right: calc(5px * var(--font-scale));
   font-size: 0.8em;
+}
+/* A reminder's turn: the plan divider's hairline, in the reminder's amber. The words may be
+   long, so the label ellipsizes rather than pushing the rules off. */
+.fb-shell .fb-reminder-off {
+  color: var(--warn-text);
+}
+.fb-shell .fb-reminder-off .fb-plan-continue-lab {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fb-shell .fb-reminder-off::before,
+.fb-shell .fb-reminder-off::after {
+  min-width: calc(16px * var(--font-scale));
+}
+.fb-shell .fb-reminder-off-mark {
+  display: inline-flex;
+  vertical-align: -1px;
+  margin-right: calc(5px * var(--font-scale));
+}
+.fb-shell .fb-reminder-off-msg {
+  color: var(--text-2);
 }
 
 /* The between-steps plan countdown (JERV_PLANNING_TOOL_PLAN.md): a calm amber line whose

@@ -18,12 +18,12 @@ import type {
   Decision,
   EnactResult,
   LiveRun,
-  PlanContinuation,
   ProposalDetail,
   RunAnnouncement,
   SessionCreate,
   StripStill,
   TranscriptTurn,
+  TurnMarker,
 } from "../agent/types";
 import type { AprsCommandState, AprsLogState, AprsToggleResult } from "../aprsLog";
 import type { AprsRoster, AprsStationDetail } from "../aprsStations";
@@ -9711,7 +9711,7 @@ export const api = {
         frame_index: number;
         elapsed_ms?: number;
         question?: string;
-        continuation?: PlanContinuation | null;
+        continuation?: TurnMarker | null;
       };
       return {
         runId: body.run_id,

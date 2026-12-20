@@ -6845,12 +6845,21 @@ export const mockFetch: typeof fetch = async (input, init) => {
   // a note the box has not read yet.
   if (path === "/api/sessions" && method === "GET") {
     const scanning = new URLSearchParams(globalThis.location?.search ?? "").has("mcscan");
-    return json([
-      ...(scanning
-        ? [DAVE_SCAN_SESSION, DAVE_SESSION, NOTE_SESSION]
-        : [RENDERS_SESSION, DAVE_SESSION, NOTE_SESSION]),
-      ...coderAgentSessions(),
-    ]);
+    // The Chats rows' timer chips: the renders chat holds the strip's two reminders, and the
+    // Dave chat one more, so the top bar shows a chip from either side.
+    const soon = (min: number) => new Date(Date.now() + min * 60_000).toISOString();
+    const timers: Record<string, { reminder_count: number; next_reminder_at: string }> = {
+      [RENDERS_SESSION.id]: { reminder_count: 2, next_reminder_at: soon(2) },
+      [DAVE_SESSION.id]: { reminder_count: 1, next_reminder_at: soon(25) },
+    };
+    return json(
+      [
+        ...(scanning
+          ? [DAVE_SCAN_SESSION, DAVE_SESSION, NOTE_SESSION]
+          : [RENDERS_SESSION, DAVE_SESSION, NOTE_SESSION]),
+        ...coderAgentSessions(),
+      ].map((s) => ({ ...s, ...timers[String(s.id)] })),
+    );
   }
   if (/^\/api\/sessions\/[^/]+\/context$/.test(path) && method === "GET") {
     return json(sessionContextView());

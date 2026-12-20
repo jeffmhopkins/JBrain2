@@ -3,7 +3,7 @@
 // them, so they stay in view while the transcript scrolls: the soonest one with a live
 // countdown, and a tap opens every one this chat holds with +5 min and cancel.
 
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, type TouchEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type ChatReminder, api } from "../api/client";
 import { BellIcon, ChevronRightIcon, XIcon } from "../components/icons";
 
@@ -20,6 +20,62 @@ interface Props {
 const DUE_POLL_MS = 15_000;
 /** After the soonest one's time, read again this long after so the server has stamped it. */
 const AFTER_DUE_MS = 3_000;
+/** A rightward drag past this share of the strip's width tucks it away; less springs back. */
+const TUCK_SHARE = 1 / 3;
+/** A drag counts as a swipe, not a tap, once it moves this far. */
+const DRAG_SLOP_PX = 8;
+
+const tuckKey = (sessionId: string) => `jb.reminders.tucked.${sessionId}`;
+
+/** Whether the owner tucked this chat's strip into its bell (owner's pick, 2026-12-20, mock
+ *  `docs/mocks/timer-indicator/strip-collapse.html`). Kept per chat, on this device. */
+export function readTucked(sessionId: string): boolean {
+  try {
+    return localStorage.getItem(tuckKey(sessionId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeTucked(sessionId: string, tucked: boolean): void {
+  try {
+    if (tucked) localStorage.setItem(tuckKey(sessionId), "1");
+    else localStorage.removeItem(tuckKey(sessionId));
+  } catch {
+    // Private mode or a full store: the tuck still holds until the chat is left.
+  }
+}
+
+/** The tucked bell's ring: a circle that fills as the soonest reminder nears. */
+function Ring({ frac }: { frac: number }): ReactNode {
+  const size = 46;
+  const stroke = 3.5;
+  const r = (size - stroke) / 2 - 1;
+  const c = 2 * Math.PI * r;
+  const mid = size / 2;
+  return (
+    <svg
+      className="rem-ring"
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      aria-hidden="true"
+    >
+      <circle cx={mid} cy={mid} r={r} className="rem-ring-track" strokeWidth={stroke} fill="none" />
+      <circle
+        cx={mid}
+        cy={mid}
+        r={r}
+        className="rem-ring-fill"
+        strokeWidth={stroke}
+        fill="none"
+        strokeLinecap="round"
+        strokeDasharray={`${(c * frac).toFixed(1)} ${c.toFixed(1)}`}
+        transform={`rotate(-90 ${mid} ${mid})`}
+      />
+    </svg>
+  );
+}
 
 export function clock(iso: string, now: number): string {
   const at = new Date(iso);
@@ -60,6 +116,13 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
+  const [tucked, setTucked] = useState(() => readTucked(sessionId));
+  // The strip's rightward drag in px while a finger is on it; null when none is.
+  const [drag, setDrag] = useState<number | null>(null);
+  const start = useRef<{ x: number; y: number; swiping: boolean | null } | null>(null);
+  // A drag that moved ends in a click on the head; that click must not open the list.
+  const dragged = useRef(false);
+  const stripRef = useRef<HTMLElement | null>(null);
   // The host keys the strip on its chat, so a reply landing after it unmounts is dropped.
   const live = useRef(true);
   useEffect(() => {
@@ -145,13 +208,96 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   const due = (r: ChatReminder) => Date.parse(r.fire_at) <= now;
   const more = items.length - 1;
 
+  const tuck = (next: boolean) => {
+    setTucked(next);
+    setOpen(false);
+    writeTucked(sessionId, next);
+  };
+
+  if (tucked) {
+    const left = due(soonest) ? "going off now" : `next in ${countdown(soonest.fire_at, now)}`;
+    return (
+      <button
+        type="button"
+        className={`rem-tuck${due(soonest) ? " ringing" : ""}`}
+        aria-label={`Show reminders: ${items.length} set, ${left}`}
+        onClick={() => tuck(false)}
+      >
+        <Ring frac={progress(soonest, now)} />
+        <span className={`rem-bell${due(soonest) ? " ringing" : ""}`}>
+          <BellIcon size={18} />
+        </span>
+        <span className="rem-badge" aria-hidden="true">
+          {items.length}
+        </span>
+        {due(soonest) ? (
+          <span className="rem-tip" aria-hidden="true">
+            {soonest.message} · going off
+          </span>
+        ) : null}
+      </button>
+    );
+  }
+
+  // Only a mostly sideways, rightward drag is the tuck; anything else is a tap or a scroll.
+  const onTouchStart = (e: TouchEvent) => {
+    const t = e.touches[0];
+    if (!t) return;
+    start.current = { x: t.clientX, y: t.clientY, swiping: null };
+    dragged.current = false;
+  };
+  const onTouchMove = (e: TouchEvent) => {
+    const s0 = start.current;
+    const t = e.touches[0];
+    if (!s0 || !t) return;
+    const dx = t.clientX - s0.x;
+    const dy = t.clientY - s0.y;
+    if (s0.swiping === null) {
+      if (Math.abs(dx) < DRAG_SLOP_PX && Math.abs(dy) < DRAG_SLOP_PX) return;
+      s0.swiping = dx > 0 && Math.abs(dx) > Math.abs(dy);
+    }
+    if (!s0.swiping) return;
+    dragged.current = true;
+    setDrag(Math.max(0, dx));
+  };
+  const onTouchEnd = () => {
+    const width = stripRef.current?.offsetWidth ?? 0;
+    const far = drag !== null && width > 0 && drag > width * TUCK_SHARE;
+    start.current = null;
+    setDrag(null);
+    if (far) tuck(true);
+  };
+  const dragStyle =
+    drag === null
+      ? undefined
+      : {
+          transform: `translateX(${drag}px)`,
+          opacity: Math.max(0.3, 1 - drag / Math.max(1, stripRef.current?.offsetWidth ?? 1)),
+          transition: "none",
+        };
+
   return (
-    <section className={`rem-strip${open ? " open" : ""}`} aria-label="Reminders in this chat">
+    <section
+      ref={stripRef}
+      className={`rem-strip${open ? " open" : ""}`}
+      aria-label="Reminders in this chat"
+      style={dragStyle}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={onTouchEnd}
+    >
       <button
         type="button"
         className="rem-head"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          if (dragged.current) {
+            dragged.current = false;
+            return;
+          }
+          setOpen((o) => !o);
+        }}
       >
         <span className={`rem-bell${due(soonest) ? " ringing" : ""}`}>
           <BellIcon size={16} />
@@ -207,7 +353,14 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
               </button>
             </li>
           ))}
-          <li className="rem-foot">{error ?? `${items.length} set in this chat`}</li>
+          <li className="rem-foot">
+            <span>{error ?? `${items.length} set in this chat`}</span>
+            {error ? null : (
+              <button type="button" className="rem-tuck-link" onClick={() => tuck(true)}>
+                Tuck away
+              </button>
+            )}
+          </li>
         </ul>
       ) : null}
     </section>

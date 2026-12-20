@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type ChatReminder, api } from "../api/client";
-import { ReminderStrip, countdown, progress } from "./ReminderStrip";
+import { ReminderStrip, countdown, progress, readTucked } from "./ReminderStrip";
 
 const NOW = Date.parse("2026-12-19T15:31:35");
 const at = (sec: number) => new Date(NOW + sec * 1000).toISOString();
@@ -112,5 +112,71 @@ describe("the reminder strip", () => {
       await vi.advanceTimersByTimeAsync(31_000);
     });
     expect(list.mock.calls.length).toBeGreaterThanOrEqual(due + 2);
+  });
+
+  describe("tucked away", () => {
+    afterEach(() => localStorage.clear());
+
+    const swipe = (el: Element, dx: number, dy = 0) => {
+      fireEvent.touchStart(el, { touches: [{ clientX: 20, clientY: 20 }] });
+      fireEvent.touchMove(el, { touches: [{ clientX: 20 + dx, clientY: 20 + dy }] });
+      fireEvent.touchEnd(el);
+    };
+
+    it("a swipe right tucks the strip into a ringed bell, remembered per chat", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+      vi.spyOn(api, "listReminders").mockResolvedValue([oven, laundry]);
+      render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+      const strip = await screen.findByRole("region", { name: "Reminders in this chat" });
+      vi.spyOn(strip, "offsetWidth", "get").mockReturnValue(300);
+      swipe(strip, 150);
+      const bell = screen.getByRole("button", { name: /^Show reminders: 2 set, next in 1:2\d$/ });
+      expect(screen.queryByRole("region")).not.toBeInTheDocument();
+      expect(bell.textContent).toContain("2");
+      // The ring is as full as the soonest one is far along (35 s of its 120 s).
+      const fill = bell.querySelector(".rem-ring-fill");
+      const [on, all] = (fill?.getAttribute("stroke-dasharray") ?? "").split(" ").map(Number);
+      expect((on ?? 0) / (all ?? 1)).toBeCloseTo(35 / 120, 2);
+      expect(readTucked("s1")).toBe(true);
+      expect(readTucked("s2")).toBe(false);
+
+      fireEvent.click(bell);
+      expect(screen.getByRole("region", { name: "Reminders in this chat" })).toBeInTheDocument();
+      expect(readTucked("s1")).toBe(false);
+    });
+
+    it("a short, leftward or mostly vertical drag leaves it, and does not open the list", async () => {
+      vi.spyOn(api, "listReminders").mockResolvedValue([oven]);
+      render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+      const strip = await screen.findByRole("region", { name: "Reminders in this chat" });
+      vi.spyOn(strip, "offsetWidth", "get").mockReturnValue(300);
+      swipe(strip, 60);
+      swipe(strip, -200);
+      swipe(strip, 120, 200);
+      expect(screen.getByRole("region")).toBeInTheDocument();
+      expect(readTucked("s1")).toBe(false);
+      // The click a real drag ends in is swallowed rather than opening the list.
+      swipe(strip, 60);
+      fireEvent.click(screen.getByRole("button", { expanded: false }));
+      expect(screen.getByRole("button", { expanded: false })).toBeInTheDocument();
+    });
+
+    it("opens tucked when it was left that way, rings when due, and the list can tuck it", async () => {
+      localStorage.setItem("jb.reminders.tucked.s1", "1");
+      vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW + 90_000 });
+      vi.spyOn(api, "listReminders").mockResolvedValue([oven]);
+      const { unmount } = render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+      const bell = await screen.findByRole("button", {
+        name: "Show reminders: 1 set, going off now",
+      });
+      expect(bell).toHaveClass("ringing");
+      expect(screen.getByText("Check the oven · going off")).toBeInTheDocument();
+      unmount();
+      localStorage.clear();
+      render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+      fireEvent.click(await screen.findByRole("button", { expanded: false }));
+      fireEvent.click(screen.getByRole("button", { name: "Tuck away" }));
+      expect(readTucked("s1")).toBe(true);
+    });
   });
 });
