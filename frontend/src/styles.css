@@ -32203,6 +32203,43 @@ button.task-band:active {
   color: var(--steel);
 }
 
+/* A chat's timers going (owner's pick A, docs/mocks/timer-indicator/): the soonest one's
+   countdown in amber, the reminder strip's register, on a Chats row and in the top bar. */
+.timer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4px * var(--font-scale));
+  padding: calc(2px * var(--font-scale)) calc(8px * var(--font-scale)) calc(2px * var(--font-scale))
+    calc(6px * var(--font-scale));
+  border: 1px solid color-mix(in srgb, var(--amber) 32%, transparent);
+  border-radius: var(--r-pill);
+  background: var(--amber-tint);
+  color: var(--warn-text);
+  font-size: calc(11px * var(--font-scale));
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.timer-chip-t,
+.timer-chip-n {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+/* The chip is small; the button around it keeps a full-size tap target (DESIGN.md floor). */
+.timers-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin: -8px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.timers-btn .timer-chip {
+  font-size: calc(12px * var(--font-scale));
+}
+
 /* The note button in the top bar's right cluster: the door from a note's conversation to
    the note itself. Quiet (`--text-2`, the readout register beside it) — the conversation
    is where the owner is, and this is the reference, not the destination. */

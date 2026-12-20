@@ -136,6 +136,13 @@ class FakeAgentSessions:
         self._by_id.pop(session_id, None)
 
 
+class FakeNoReminders:
+    """The Chats list asks which chats hold timers; none do here."""
+
+    async def summary(self, ctx: object) -> dict:
+        return {}
+
+
 class FakeRunLog:
     """Doubles as both the run-log writer and the bound step recorder."""
 
@@ -346,6 +353,7 @@ def client(
     with TestClient(app) as test_client:
         app.state.auth_repo = repo
         app.state.agent_sessions = sessions_store
+        app.state.reminders = FakeNoReminders()
         app.state.agent_runlog = runlog
         app.state.agent_transcript = transcript
         app.state.turn_attachments = chat_attachments

@@ -629,6 +629,7 @@ export function FullBrainSurface({
           key={fb.active.id}
           sessionId={fb.active.id}
           refreshKey={`${fb.messages.length}:${fb.busy ? 1 : 0}`}
+          onChanged={fb.reloadSessions}
         />
       ) : null}
       <AgentTranscript

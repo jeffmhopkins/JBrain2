@@ -73,3 +73,21 @@ describe("the engine banner under the top bar", () => {
     resetEngineStore();
   });
 });
+
+describe("the top bar's timer chip", () => {
+  it("is absent when no other chat has timers going", () => {
+    const { container } = render(<TopBar syncStatus="synced" />);
+    expect(container.querySelector(".timer-chip")).toBeNull();
+  });
+
+  it("shows the soonest countdown and opens that chat", () => {
+    const onOpen = vi.fn();
+    const at = new Date(Date.now() + 56 * 60_000 + 10_000).toISOString();
+    const { container } = render(
+      <TopBar syncStatus="synced" timers={{ at, count: 5, title: "Starship", onOpen }} />,
+    );
+    expect(container.querySelector(".timer-chip")?.textContent).toBe("56 min·5");
+    screen.getByRole("button", { name: "5 timers, next in 56 min in Starship: open it" }).click();
+    expect(onOpen).toHaveBeenCalled();
+  });
+});

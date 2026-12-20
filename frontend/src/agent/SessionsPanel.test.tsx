@@ -617,6 +617,29 @@ describe("SessionsPanel", () => {
     expect(screen.getByText("1 staged")).toBeInTheDocument();
   });
 
+  it("a chat with timers going shows the soonest countdown in place of its turn count", () => {
+    const at = new Date(Date.now() + 56 * 60_000 + 10_000).toISOString();
+    render(
+      <SessionsPanel
+        sessions={[
+          session({ turn_count: 2, reminder_count: 5, next_reminder_at: at }),
+          session({ id: "s2", title: "Weather", turn_count: 1 }),
+        ]}
+        onOpen={vi.fn()}
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={vi.fn()}
+        onUnarchive={vi.fn()}
+        onRescope={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("img", { name: "5 timers, next in 56 min" })).toBeInTheDocument();
+    expect(screen.queryByText("2 turns")).not.toBeInTheDocument();
+    expect(screen.getByText("1 turn")).toBeInTheDocument();
+  });
+
   it("the rail's scope action re-scopes the chat (and doesn't open it)", () => {
     const onOpen = vi.fn();
     const onRescope = vi.fn();

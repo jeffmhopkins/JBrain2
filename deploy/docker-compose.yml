@@ -1558,7 +1558,8 @@ services:
   #   server.py sets, so a runaway hits a MemoryError it can report before it hits an OOM
   #   kill it cannot.
   # And it holds NOTHING: no database URL, no owner data, no blob volume, no Docker socket.
-  # The api never sends it note bodies or any other owner content — only the model's snippet.
+  # The api never sends it note bodies or any other owner content beyond the model's snippet,
+  # its pad, and the chat's own artifacts it names (run_python `artifacts`).
   #
   # Stock stack (no profile), like htmlrender/rapidocr: a plain `up -d` — which is what a PWA
   # update runs — brings it up with no CLI step, because the owner has no terminal (CLAUDE.md
@@ -1576,14 +1577,16 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=${PYSANDBOX_SCRATCH_SIZE:-256m},mode=1777
-    mem_limit: ${PYSANDBOX_MEM_LIMIT:-1g}
+    # 2g with 1 GB a run: numpy, scipy, pandas and OpenCV imported take a few hundred MB of
+    # address space before a snippet decodes one frame.
+    mem_limit: ${PYSANDBOX_MEM_LIMIT:-2g}
     pids_limit: 128
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
       PYSANDBOX_TIMEOUT_SECONDS: ${PYSANDBOX_TIMEOUT_SECONDS:-10}
       PYSANDBOX_MAX_TIMEOUT_SECONDS: ${PYSANDBOX_MAX_TIMEOUT_SECONDS:-60}
-      PYSANDBOX_MEMORY_LIMIT_MB: ${PYSANDBOX_MEMORY_LIMIT_MB:-512}
+      PYSANDBOX_MEMORY_LIMIT_MB: ${PYSANDBOX_MEMORY_LIMIT_MB:-1024}
       PYSANDBOX_MAX_CONCURRENT: ${PYSANDBOX_MAX_CONCURRENT:-4}
     networks: [sandbox]
 
