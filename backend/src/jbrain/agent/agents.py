@@ -155,6 +155,8 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "make_loop",
         # Which lyric lines a sung track sang, and when (music/lyric_check.py).
         "track_lyrics",
+        # How loud a track is over time and where it is silent (music/levels.py).
+        "track_levels",
         # Change a stored song (YUE2_MUSIC_PLAN Y3/Y5/Y6): its score, words, style, one part,
         # key, tempo or length re-rendered, or instruments taken out of the exact take; and its
         # ABC score read first. Registered since Y3 but never allowlisted, so jerv could not

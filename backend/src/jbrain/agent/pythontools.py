@@ -12,7 +12,9 @@ feature, not plumbing — see that module and `deploy/pysandbox/server.py` for w
 shipped, and `docs/archive/EXACT_MATH_TOOLS_PLAN.md` for the decision record.
 
 **It is sent the model's snippet and nothing else**, plus, with `pad: true`, the chat's pad:
-files the model itself wrote (agent/padtools.py). No note body, no lab value, no location
+files the model itself wrote (agent/padtools.py), and with `audio`, tracks the box rendered
+(`generated_music`, read under the owner's RLS session) as WAVs under `audio/`, so the code can
+measure what jerv cannot hear (owner, 2026-12-20). No note body, no lab value, no location
 fix, no session context — the sandbox has no way to fetch anything, so the only owner data
 that could ever reach it is data a handler put there, and this one puts none of its own. That is why
 the tool is `web`-classed: not because it egresses (it cannot), but because `web` is the
@@ -24,6 +26,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 import structlog
@@ -44,6 +47,18 @@ from jbrain.pysandbox import (
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    from jbrain.models.music import GeneratedMusicRepo
+    from jbrain.storage import BlobStore
+
+# A track for `audio`: its file name under audio/ and WAV bytes, or why it can't be had.
+TrackAudio = Callable[[ToolContext, str], Awaitable[tuple[str, bytes] | str]]
+
+# The sidecar's own cap (deploy/pysandbox/server.py MAX_AUDIO_FILES).
+MAX_AUDIO_TRACKS = 4
+# Plenty for loudness, beats and the band under 11 kHz, at 44 KB a second: a 6 minute song is
+# 16 MB, and stdlib-only code still gets through it inside the time limit.
+AUDIO_RATE = 22050
 
 log = structlog.get_logger()
 
@@ -208,15 +223,46 @@ def _size(n: int) -> str:
     return f"{n} B" if n < 1000 else f"{n / 1000:.1f} KB"
 
 
+def music_audio(
+    repo: GeneratedMusicRepo, blobs: BlobStore, maker: async_sessionmaker[AsyncSession]
+) -> TrackAudio:
+    """`audio`'s tracks: a `generated_music` row by id (or its first 8 characters) under the
+    owner's session, decoded to `AUDIO_RATE` mono WAV."""
+    from jbrain.video import audio_data  # noqa: PLC0415 - video imports agent tools at startup
+
+    async def fetch(ctx: ToolContext, raw: str) -> tuple[str, bytes] | str:
+        ref = raw.strip().lower()
+        if not re.fullmatch(r"[0-9a-f-]{8,36}", ref):
+            return f"audio: {raw!r} is not a music_id."
+        async with scoped_session(maker, ctx.session) as session:
+            row = await repo.get(session, ref) if len(ref) == 36 else None
+            row = row or await repo.get_by_prefix(session, ref)
+        if row is None:
+            return f"audio: no track {raw}; use a music_id a music tool gave."
+        try:
+            data = await blobs.get(row.blob_sha256)
+            wav = await audio_data.wav_async(data, rate=AUDIO_RATE)
+        except FileNotFoundError:
+            return f"audio: track {raw}'s audio is missing from the box."
+        except audio_data.AudioDataError as exc:
+            return f"audio: track {raw}: {exc}"
+        return f"{str(row.id)[:8]}.wav", wav
+
+    return fetch
+
+
 def build_python_handlers(
     sandbox: PySandboxClient,
     maker: async_sessionmaker[AsyncSession] | None = None,
     pad: PadRepo | None = None,
+    *,
+    tracks: TrackAudio | None = None,
 ) -> dict[str, ToolHandler]:
     """The `run_python` tool. Built only when a sandbox URL is configured; otherwise the
     sidecar is dropped from the registry and the tool simply does not exist on that box
     (the same graceful degrade as the image/transcribe tools). With `maker`, a call with
-    `pad: true` works on the chat's pad files (agent/padtools.py)."""
+    `pad: true` works on the chat's pad files (agent/padtools.py); with `tracks`, `audio` puts
+    music tracks under audio/."""
     pads = pad or PadRepo()
 
     async def load_pad(
@@ -270,6 +316,24 @@ def build_python_handlers(
             return f"pad: nothing was saved: {exc}"
         return "pad: saved " + ", ".join(saved) + "."
 
+    async def load_audio(ctx: ToolContext, raw: object) -> dict[str, bytes] | str:
+        ids = [raw] if isinstance(raw, str) else raw
+        if not isinstance(ids, list) or not all(isinstance(i, str) and i.strip() for i in ids):
+            return "audio: give a list of music_ids, so nothing ran."
+        if tracks is None:
+            return "audio: this box renders no music, so there is no track to load; nothing ran."
+        if len(ids) > MAX_AUDIO_TRACKS:
+            return f"audio: at most {MAX_AUDIO_TRACKS} tracks a run, so nothing ran."
+        if ctx.emit_progress is not None:
+            ctx.emit_progress(0, 0, None, "Decoding the audio")
+        out: dict[str, bytes] = {}
+        for music_id in dict.fromkeys(ids):
+            got = await tracks(ctx, music_id)
+            if isinstance(got, str):
+                return got + " Nothing ran."
+            out[got[0]] = got[1]
+        return out
+
     async def run_python_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
         code = str(arguments.get("code", ""))
         timeout = _requested_timeout(arguments.get("timeout_seconds"))
@@ -285,8 +349,16 @@ def build_python_handlers(
             if isinstance(loaded, str):
                 return loaded
             chat, files, old, base = loaded
+        audio: dict[str, bytes] = {}
+        if arguments.get("audio") not in (None, "", []):
+            got = await load_audio(ctx, arguments.get("audio"))
+            if isinstance(got, str):
+                return got
+            audio = got
         try:
-            ran = await sandbox.run(code, timeout_seconds=timeout, files=files, versions=old)
+            ran = await sandbox.run(
+                code, timeout_seconds=timeout, files=files, versions=old, audio=audio or None
+            )
         except PySandboxError as exc:
             # The sandbox being unreachable is not the model's mistake, so the message says
             # what to do about it rather than inviting a retry of the same call.
@@ -303,6 +375,15 @@ def build_python_handlers(
             # container logs is a domain-firewall hole for no debugging gain.
         )
         text = format_run(ran)
+        if audio:
+            text += "\naudio: " + ", ".join(
+                f"audio/{name} ({len(data) / 1e6:.1f} MB)" for name, data in audio.items()
+            )
+            if not ran.ok and "audio/" in (ran.error or "") and "FileNotFound" in (ran.error or ""):
+                text += (
+                    " — not found in the sandbox: it is older than `audio` (Ops → Update"
+                    " brings it up to date)."
+                )
         if chat is not None:
             # Saved even when the code failed partway: what it wrote before the error is
             # work, and the report names every file, so nothing changes unseen.

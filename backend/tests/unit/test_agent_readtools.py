@@ -1375,10 +1375,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v2: checks are asserts, and a failed check means the numbers are not reported.
         # v3: `pad` and `versions`, the chat's pad files in the working folder.
+        # v4: `audio`, music tracks as WAVs under audio/ (owner, 2026-12-20).
         "run_python.tool": (
             "run_python",
-            3,
-            "273c90347c35709fec8dd50d224bf72a8dfce0c3b943d00f85e4612f0d451625",
+            4,
+            "86134061d99b8ed20e20f0a1a9e2f9e670684e895bacd8edb446067c8afb63c4",
         ),
         # The chat's pad (agent/padtools.py): text files kept, read by line, edited in
         # place and versioned, so long work is never retyped from memory.
@@ -1591,6 +1592,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "track_lyrics",
             1,
             "160a54467b8f521a38c66667d6fc1fa35e7f72505aec074db0bd3c8f086e4abf",
+        ),
+        # Where a track is silent, and its loudness over time (owner, 2026-12-20).
+        "track_levels.tool": (
+            "track_levels",
+            1,
+            "c62214cfc000e331ff2248bf09e006fa7b2ff8d3ab86edc310e9b079c56bdf45",
         ),
         # YuE2's song edits (YUE2_MUSIC_PLAN Y3): one call carries the whole change (owner,
         # 2026-12-18: "make sure agent tool is updated to be not peacemeal").

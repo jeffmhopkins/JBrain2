@@ -38,6 +38,7 @@ from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.db.session import scoped_session
 from jbrain.media import INPUT_PROTOCOLS, probe_duration_s, run_media_proc
+from jbrain.music import levels
 from jbrain.video import audio_data, narration
 from jbrain.video.recipes import AUTO_CAP_S
 from jbrain.video.render import MAX_ENTRIES
@@ -359,6 +360,11 @@ def build_video_asset_handlers(
         }
         if sung:
             entry["lyric_lines"] = len(sung)
+        # A bed whose music stops early reads as a full-length file everywhere else (owner,
+        # 2026-12-20), so its silences travel with it and every summary names them.
+        heard = levels.from_envelope(analysis.rms, analysis.fps, analysis.duration_s)
+        if levels.problem(heard) is not None:
+            entry["silences"] = [[s.start_s, s.end_s] for s in heard.silences]
         return entry
 
     async def _speak(lines: list[str], ctx: ToolContext) -> list[dict[str, Any]]:
@@ -588,8 +594,9 @@ def _track_line(track: dict[str, Any]) -> str:
     downbeats = [float(d) for d in track.get("downbeats") or []]
     confidence = float(track.get("downbeat_confidence") or 0)
     head = f"Track: {track['name']} {duration:.1f} s ({_clock(duration)})"
+    silence = _silence_words(track, duration)
     if bpm <= 0:
-        return f"{head}, no steady beat (recipes cut evenly)."
+        return f"{head}, no steady beat (recipes cut evenly).{silence}"
     gaps = [b - a for a, b in zip(downbeats, downbeats[1:], strict=False)]
     bar_s = statistics.median(gaps) if gaps else audio_data.BEATS_PER_BAR * 60.0 / bpm
     trust = ""
@@ -603,8 +610,24 @@ def _track_line(track: dict[str, Any]) -> str:
     lyrics = f" {sung} sung lines are timed for JBFX.lyrics." if sung else ""
     return (
         f"{head}, {bpm:g} BPM, {len(downbeats)} bars, downbeat confidence {confidence:.2f}"
-        f"{trust}; bar every {bar_s:.2f} s; bars at {shown}{more} s.{lyrics}"
+        f"{trust}; bar every {bar_s:.2f} s; bars at {shown}{more} s.{lyrics}{silence}"
     )
+
+
+def _silence_words(track: dict[str, Any], duration: float) -> str:
+    spans = [(float(a), float(b)) for a, b in track.get("silences") or []]
+    if not spans:
+        return ""
+    shown = "; ".join(f"{levels.clock(a)}-{levels.clock(b)}" for a, b in spans[:6])
+    said = f" WARNING, the track is silent at {shown}"
+    a, b = spans[-1]
+    if b >= duration - 0.2 and a > 0:
+        said += (
+            f": its music stops at {levels.clock(a)}. End the video by then, or give video_assets"
+            " another track for a longer one; don't lay narration over the silence as if music"
+            " were under it"
+        )
+    return said + "."
 
 
 def narration_view(manifest_id: str, lines: list[dict[str, Any]]) -> ViewPayload:

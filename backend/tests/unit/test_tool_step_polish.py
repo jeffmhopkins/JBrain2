@@ -170,6 +170,7 @@ _AUTHORS_BRIEF = {
     "name_artifact",
     "find_artifacts",
     "track_lyrics",
+    "track_levels",
     "mc_gates_beacons",
     "add_list_item",
     "add_source_exclusion",

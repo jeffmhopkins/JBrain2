@@ -13,7 +13,8 @@ image.
 
 **What the api may send, and what it may never send.** Code, a timeout and, when the model
 asks, the chat's pad files: text the model itself wrote into the pad, which reaches the
-scratch directory as files and leaves with it. Never owner content a handler fetched: a note
+scratch directory as files and leaves with it; and tracks it names (`audio/`), WAVs the api
+decoded from the music the box itself rendered. Never owner content a handler fetched: a note
 body, a lab result, a location fix or an email is not something to paste into a sandbox,
 and the tool's handler is written so it cannot. The model composes a snippet (and its pad)
 from what it already has in context; the sandbox has no way to fetch anything else.
@@ -33,6 +34,7 @@ the model can act on.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import ctypes
 import json
@@ -114,6 +116,11 @@ PAD_QUEUE_TIMEOUT_SECONDS = 30.0
 _pad_lock = asyncio.Lock()
 MAX_PAD_FILES = 24
 MAX_PAD_FILE_BYTES = 1_000_000
+# Tracks the api decoded for `run_python`'s `audio` (16-bit mono WAV), under `audio/`: a few
+# minutes each at 22 kHz. Bytes the api made from jerv's own renders, never fetched by the code.
+MAX_AUDIO_FILES = 4
+MAX_AUDIO_BYTES = 48_000_000
+AUDIO_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.wav")
 
 
 class RunRequest(BaseModel):
@@ -121,6 +128,8 @@ class RunRequest(BaseModel):
     timeout_seconds: float = Field(default=DEFAULT_TIMEOUT_SECONDS, gt=0)
     files: dict[str, str] | None = None
     versions: dict[str, str] | None = None
+    # name -> base64 WAV.
+    audio: dict[str, str] | None = None
 
 
 class RunResponse(BaseModel):
@@ -184,13 +193,16 @@ async def run(request: RunRequest) -> RunResponse:
         )
     if (refused := _refuse_files(request.files) or _refuse_versions(request.versions)) is not None:
         return RunResponse(error=refused)
+    audio = _decoded_audio(request.audio)
+    if isinstance(audio, str):
+        return RunResponse(error=audio)
     timeout = min(request.timeout_seconds, MAX_TIMEOUT_SECONDS)
-    alone = request.files is not None or bool(request.versions)
+    alone = request.files is not None or bool(request.versions) or bool(audio)
     held = await _take_slots(MAX_CONCURRENT if alone else 1)
     if held == 0:
         return RunResponse(error="BusyError: the sandbox is busy — try again in a moment")
     try:
-        return await _execute(request.code, timeout, request.files, request.versions)
+        return await _execute(request.code, timeout, request.files, request.versions, audio)
     finally:
         for _ in range(held):
             _slots.release()
@@ -297,11 +309,30 @@ def _refuse_files(files: dict[str, str] | None) -> str | None:
     if len(files) > MAX_PAD_FILES:
         return f"ValueError: at most {MAX_PAD_FILES} files"
     for name, text in files.items():
-        if not PAD_NAME.fullmatch(name) or name == "versions":
+        if not PAD_NAME.fullmatch(name) or name in ("versions", "audio"):
             return f"ValueError: {name!r} is not a plain file name"
         if len(text.encode("utf-8")) > MAX_PAD_FILE_BYTES:
             return f"ValueError: {name} is over {MAX_PAD_FILE_BYTES // 1_000_000} MB"
     return None
+
+
+def _decoded_audio(audio: dict[str, str] | None) -> dict[str, bytes] | str:
+    """The tracks as bytes, or the one line saying why they are refused."""
+    if not audio:
+        return {}
+    if len(audio) > MAX_AUDIO_FILES:
+        return f"ValueError: at most {MAX_AUDIO_FILES} audio files"
+    out: dict[str, bytes] = {}
+    for name, data in audio.items():
+        if not AUDIO_NAME.fullmatch(name):
+            return f"ValueError: {name!r} is not an audio file name"
+        try:
+            out[name] = base64.b64decode(data, validate=True)
+        except ValueError:
+            return f"ValueError: {name} is not base64"
+    if sum(len(b) for b in out.values()) > MAX_AUDIO_BYTES:
+        return f"ValueError: the audio is over {MAX_AUDIO_BYTES // 1_000_000} MB in all"
+    return out
 
 
 def _refuse_versions(versions: dict[str, str] | None) -> str | None:
@@ -356,9 +387,10 @@ async def _execute(
     timeout: float,
     files: dict[str, str] | None = None,
     versions: dict[str, str] | None = None,
+    audio: dict[str, bytes] | None = None,
 ) -> RunResponse:
     started = time.monotonic()
-    pad = files is not None or bool(versions)
+    pad = files is not None or bool(versions) or bool(audio)
     # Swept and cleared before the scratch exists: a stray still alive when it was made could
     # plant a link in it, named like a pad file, for the files to be written through.
     if pad and SWEEP:
@@ -369,7 +401,7 @@ async def _execute(
     # snippet cannot overwrite the envelope that reports on it.
     result_path = f"{scratch}.json"
     try:
-        _place(scratch, files, versions)
+        _place(scratch, files, versions, audio)
         process = await asyncio.create_subprocess_exec(
             # -I: isolated mode — no user site-packages, no PYTHON* environment, no cwd on
             # sys.path. The last of those matters most: without it a file the snippet wrote
@@ -409,7 +441,12 @@ async def _execute(
         Path(result_path).unlink(missing_ok=True)
 
 
-def _place(scratch: str, files: dict[str, str] | None, versions: dict[str, str] | None) -> None:
+def _place(
+    scratch: str,
+    files: dict[str, str] | None,
+    versions: dict[str, str] | None,
+    audio: dict[str, bytes] | None = None,
+) -> None:
     for name, text in (files or {}).items():
         Path(scratch, name).write_bytes(text.encode("utf-8"))
     if versions:
@@ -418,6 +455,11 @@ def _place(scratch: str, files: dict[str, str] | None, versions: dict[str, str] 
         Path(scratch, "versions").mkdir(exist_ok=True)
         for name, text in versions.items():
             Path(scratch, "versions", name).write_bytes(text.encode("utf-8"))
+    if audio:
+        # A folder, so `_changed_files` (plain names only) never reads a track back.
+        Path(scratch, "audio").mkdir(exist_ok=True)
+        for name, data in audio.items():
+            Path(scratch, "audio", name).write_bytes(data)
 
 
 def _read_result(result_path: str, returncode: int | None, started: float) -> RunResponse:

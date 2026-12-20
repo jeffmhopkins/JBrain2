@@ -11,13 +11,19 @@ timeout case, which is given a deliberately short deadline.
 
 from __future__ import annotations
 
+import base64
 import importlib.util
+import io
 import json
+import math
 import shutil
+import struct
 import subprocess
 import sys
 import types
+import wave
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -602,3 +608,87 @@ async def test_a_pad_run_holds_every_slot_and_a_plain_run_one(
     assert await server._take_slots(total) == total
     for _ in range(total):
         server._slots.release()
+
+
+# --- Tracks under audio/ -------------------------------------------------------
+
+
+def _wav(seconds: float = 1.0) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        frames = int(8000 * seconds)
+        w.writeframes(
+            b"".join(struct.pack("<h", int(8000 * math.sin(i / 10))) for i in range(frames))
+        )
+    return buf.getvalue()
+
+
+def test_tracks_are_read_with_the_stdlib_and_never_read_back(tmp_path: Path) -> None:
+    server = _load_server()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    server._place(str(scratch), {"notes.md": "x"}, None, {"0a1b2c3d.wav": _wav()})
+    code = (
+        "import wave, array\n"
+        "w = wave.open('audio/0a1b2c3d.wav')\n"
+        "x = array.array('h', w.readframes(w.getnframes()))\n"
+        "open('audio/0a1b2c3d.wav', 'wb').write(b'scribbled')\n"
+        "(w.getframerate(), len(x), max(x) > 7000)\n"
+    )
+    ran = _run(code, tmp_path)
+    assert ran["ok"] is True and ran["result"] == "(8000, 8000, True)"
+    assert server._changed_files(str(scratch), {"notes.md": "x"}) == {}
+
+
+@pytest.mark.parametrize(
+    ("audio", "said"),
+    [
+        ({"../x.wav": "AAAA"}, "not an audio file name"),
+        ({"a.mp3": "AAAA"}, "not an audio file name"),
+        ({"a.wav": "!!not base64"}, "not base64"),
+        ({f"t{i}.wav": "AAAA" for i in range(5)}, "at most 4 audio files"),
+    ],
+)
+def test_bad_tracks_are_refused_before_anything_runs(audio: dict, said: str) -> None:
+    server = _load_server()
+    assert said in server._decoded_audio(audio)
+    assert server._decoded_audio(None) == {}
+    assert server._decoded_audio({"a.wav": "AAAA"}) == {"a.wav": b"\x00\x00\x00"}
+
+
+def test_tracks_over_the_size_cap_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    server = _load_server()
+    monkeypatch.setattr(server, "MAX_AUDIO_BYTES", 2)
+    assert "MB in all" in server._decoded_audio({"a.wav": "AAAA"})
+
+
+def test_a_pad_file_cannot_take_the_tracks_folder_name() -> None:
+    server = _load_server()
+    assert "not a plain file name" in server._refuse_files({"audio": "x"})
+
+
+@pytest.mark.asyncio
+async def test_a_run_with_tracks_holds_every_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+    server = _load_server()
+    held: list[int] = []
+
+    async def take(count: int) -> int:
+        held.append(count)
+        for _ in range(count):
+            await server._slots.acquire()
+        return count
+
+    async def execute(*args: Any) -> object:
+        return server.RunResponse(ok=True, result=repr(sorted(args[4])))
+
+    monkeypatch.setattr(server, "_take_slots", take)
+    monkeypatch.setattr(server, "_execute", execute)
+    out = await server.run(
+        server.RunRequest(code="1", audio={"a.wav": base64.b64encode(b"RIFF").decode()})
+    )
+    assert out.ok and out.result == "['a.wav']" and held == [server.MAX_CONCURRENT]
+    refused = await server.run(server.RunRequest(code="1", audio={"../a.wav": "AAAA"}))
+    assert "not an audio file name" in (refused.error or "")
