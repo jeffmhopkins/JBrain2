@@ -65,6 +65,9 @@ async def test_reminder_domain_firewall(
     assert session_id not in {r.session_id for r in await repo.claim_notify(general, now=NOW)}
     # The full owner context the firing loop runs under reaches every domain.
     assert [r.session_id for r in await repo.due_turns(owner, now=NOW)].count(session_id) == 1
+    # The Chats list's timer counts follow the same firewall.
+    assert session_id not in await repo.summary(general)
+    assert (await repo.summary(owner))[session_id] == (1, NOW)
 
 
 async def test_scoped_principal_cannot_stamp_out_of_scope_domain(
@@ -129,6 +132,7 @@ async def test_jerv_chat_reminder_lifecycle(
     assert (soon.prompt, soon.depth) == ("Retry the images", 1)
     assert soon.created_at is not None
     assert [r.message for r in await repo.pending(ctx, session_id)] == ["soon", "later"]
+    assert (await repo.summary(owner))[session_id] == (2, soon.fire_at)
 
     # The owner-wide claims see other tests' reminders in the shared database: count this chat's.
     def mine(rows: list[Reminder]) -> list[str]:
@@ -153,6 +157,8 @@ async def test_jerv_chat_reminder_lifecycle(
     assert await repo.cancel(ctx, session_id, later.id)
     assert not await repo.cancel(ctx, session_id, later.id)
     assert await repo.pending(ctx, session_id) == []
+    # Run and canceled reminders leave the chat's timer count.
+    assert session_id not in await repo.summary(owner)
     # A canceled reminder never announces.
     assert mine(await repo.claim_notify(owner, now=NOW + timedelta(hours=2))) == []
 

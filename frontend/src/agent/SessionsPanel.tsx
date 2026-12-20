@@ -12,6 +12,7 @@ import { LinkIcon, PencilIcon, SearchIcon, TrashIcon } from "../components/icons
 import { getFontScale } from "../fontScale";
 import { type Drag, beginDrag, endDrag, moveDrag } from "../notes/swipe";
 import { ChatShareSheet } from "./ChatShareSheet";
+import { TimerChip } from "./TimerChip";
 import type { AgentSession, SessionCreate } from "./types";
 
 // Backend domain codes paired with their calm display labels (DESIGN.md speaks
@@ -705,7 +706,11 @@ function SessionRow({
                       <span className="fb-sr-only">shared</span>
                     </span>
                   ) : null}
-                  {session.turn_count ? (
+                  {session.reminder_count && session.next_reminder_at ? (
+                    // Timers going: the chip takes the turn count's place, since when the
+                    // next one fires is what this row is worth a glance for now.
+                    <TimerChip at={session.next_reminder_at} count={session.reminder_count} />
+                  ) : session.turn_count ? (
                     <span className="r-turns">
                       {session.turn_count} turn{session.turn_count === 1 ? "" : "s"}
                     </span>

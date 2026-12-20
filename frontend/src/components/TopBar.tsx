@@ -1,3 +1,4 @@
+import { TimerChip } from "../agent/TimerChip";
 import type { SyncStatus } from "../notes/useNotes";
 import { EngineBanner } from "./EngineBanner";
 import { TopBarVitals } from "./TopBarVitals";
@@ -23,6 +24,9 @@ interface TopBarProps {
    *  because the icon IS the lease — its presence and the radio being held are one
    *  fact rather than two that can disagree. Undefined the rest of the time. */
   radio?: { onOpen: () => void } | undefined;
+  /** Another chat has timers going: the soonest one's chip, and a tap opens that chat. The
+   *  open chat's own timers are on its pinned strip, so they never put a chip here. */
+  timers?: { at: string; count: number; title: string; onOpen: () => void } | undefined;
 }
 
 export function TopBar({
@@ -33,6 +37,7 @@ export function TopBar({
   note,
   onOpenVitals,
   radio,
+  timers,
 }: TopBarProps) {
   return (
     <>
@@ -62,6 +67,17 @@ export function TopBar({
             Outermost, because it comes and goes: a slot that appears and disappears
             between the wordmark and the chart would shove the chart sideways every time
             a lease starts or ends. On the edge it only ever grows the row. */}
+          {/* Comes and goes like the note button, so it sits on the outer edge too. */}
+          {timers && (
+            <button
+              type="button"
+              className="timers-btn"
+              aria-label={`Timers going in ${timers.title || "another chat"}: open it`}
+              onClick={timers.onOpen}
+            >
+              <TimerChip at={timers.at} count={timers.count} />
+            </button>
+          )}
           {note && (
             <button
               type="button"

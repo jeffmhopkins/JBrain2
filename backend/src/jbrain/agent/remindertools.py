@@ -146,6 +146,24 @@ class ReminderRepo:
             )
         return [_info(r) for r in rows]
 
+    async def summary(self, ctx: SessionContext) -> dict[str, tuple[int, datetime]]:
+        """Each chat with reminders whose turn has not run → (how many, the soonest), for the
+        Chats list's timer chip. One grouped read, counts and times only: the words stay
+        behind the chat's own strip."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                await session.execute(
+                    select(
+                        ChatReminder.session_id,
+                        func.count(),
+                        func.min(ChatReminder.fire_at),
+                    )
+                    .where(*_open())
+                    .group_by(ChatReminder.session_id)
+                )
+            ).all()
+        return {str(sid): (int(n), at) for sid, n, at in rows}
+
     async def cancel(self, ctx: SessionContext, session_id: str, reminder_id: str) -> bool:
         """Take back a reminder of this chat whose turn has not run; False when there is none
         by that id (already run, already canceled, another chat's, or out of scope)."""
