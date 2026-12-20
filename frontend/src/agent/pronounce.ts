@@ -16,8 +16,12 @@ export function applyPronunciation(text: string, lexicon: Record<string, string>
   if (words.length === 0) return text;
   words.sort((a, b) => b.length - a.length);
   const lower = new Map(words.map((w) => [w.toLowerCase(), lexicon[w] ?? w]));
-  // \b on both sides, as Python's re does it, so "Titusvilles" is left alone.
-  const re = new RegExp(`\\b(?:${words.map(escapeRe).join("|")})\\b`, "gi");
+  // Python's \b knows every letter; JS's knows only ASCII, so "Zoë" would never match. The
+  // lookarounds are the box's word boundary in Unicode, so "Titusvilles" is still left alone.
+  const re = new RegExp(
+    `(?<![\\p{L}\\p{N}_])(?:${words.map(escapeRe).join("|")})(?![\\p{L}\\p{N}_])`,
+    "giu",
+  );
   return text.replace(re, (m) => lower.get(m.toLowerCase()) ?? m);
 }
 

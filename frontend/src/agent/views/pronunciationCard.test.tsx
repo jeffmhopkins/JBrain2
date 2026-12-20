@@ -147,11 +147,40 @@ describe("pronunciation_picker", () => {
     expect(await screen.findByText("picked C")).toBeTruthy();
   });
 
+  it("stays a picker when today's saving is one of its options", async () => {
+    lexicon = { Titusville: "Tytus vil" };
+    show("pronunciation_picker", { ...PICKER, current: "Tytus vil" });
+    const use = screen.getByRole("button", { name: "Use A: Tight us ville" }) as HTMLButtonElement;
+    await waitFor(() => expect(use.disabled).toBe(false));
+    expect(screen.queryByText("Saved")).toBeNull();
+    await act(async () => fireEvent.click(use));
+    expect(await screen.findByText("picked A")).toBeTruthy();
+  });
+
+  it("drops a sample the owner stopped while the box was still rendering it", async () => {
+    let land: (b: Blob) => void = () => {};
+    brainTts.mockImplementation(
+      () =>
+        new Promise<Blob>((r) => {
+          land = r;
+        }),
+    );
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play");
+    show("pronunciation_picker", PICKER);
+    const b = screen.getByRole("button", { name: "Play B: Tytus vil" }) as HTMLButtonElement;
+    await waitFor(() => expect(b.disabled).toBe(false));
+    fireEvent.click(b);
+    fireEvent.click(screen.getByRole("button", { name: "Stop B: Tytus vil" }));
+    await act(async () => land(new Blob(["wav"])));
+    expect(play).not.toHaveBeenCalled();
+  });
+
   it("offers the next round only while its turn is the chat's last", async () => {
     const send = vi.fn();
     show("pronunciation_picker", PICKER, { live: true, answer: undefined, send });
     fireEvent.click(screen.getByRole("button", { name: "More like B" }));
-    expect(send).toHaveBeenCalledWith("More like B (Tytus vil) for Titusville.");
+    // A fixed sentence: none of the model's text goes out as the owner's words.
+    expect(send).toHaveBeenCalledWith("More like option B.");
     fireEvent.click(screen.getByRole("button", { name: "None of these" }));
     expect(send.mock.calls.at(-1)?.[0]).toContain("None of these");
     cleanup();

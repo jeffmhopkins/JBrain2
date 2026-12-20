@@ -8,10 +8,15 @@ as a respelling to every clip the box speaks. `suggest` writes nothing: it shows
 owner's tap is the approval. `save` is for a pick the owner said out loud where there is no
 card to tap, and it shows the `pronunciation_saved` receipt with Undo, so a save the owner
 didn't mean is one tap to take back. Every failure is text for the model, never a raise.
+
+`save` and `remove` change every clip the box speaks from then on, so they run only for a word
+the owner wrote in this chat (`ToolContext.owner_words`, empty on a turn the owner didn't
+start): a page, file or note jerv read can't plant a respelling or delete one.
 """
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any, Protocol
 
 from jbrain.agent.contracts import ViewPayload
@@ -44,6 +49,19 @@ class LexiconStore(Protocol):
 def lexicon_store(maker: async_sessionmaker[AsyncSession]) -> LexiconStore:
     """The settings store over `maker`, for a registry built without one."""
     return SqlSettingsStore(maker)
+
+
+def owner_named(word: str, owner_words: tuple[str, ...]) -> bool:
+    """Whether the owner wrote `word` as a whole word in one of their own messages here."""
+    pattern = re.compile(rf"(?<!\w){re.escape(word)}(?!\w)", re.IGNORECASE)
+    return any(pattern.search(text) for text in owner_words)
+
+
+def _not_theirs(word: str, verb: str) -> str:
+    return (
+        f"Nothing {verb}: the owner hasn't written “{word}” in this chat, and only a word they"
+        " named can be changed. Use suggest to show them a card instead."
+    )
 
 
 def _clean(value: Any) -> str:
@@ -87,7 +105,8 @@ def build_pronunciation_handlers(store: LexiconStore) -> dict[str, ToolHandler]:
         if isinstance(options, str):
             return options
         rec = arguments.get("recommended")
-        recommended = rec if isinstance(rec, int) and 0 <= rec < len(options) else -1
+        ok = isinstance(rec, int) and not isinstance(rec, bool) and 0 <= rec < len(options)
+        recommended = rec if ok else -1
         sentence = _clean(arguments.get("sentence"))[:_SENTENCE_MAX]
         lexicon = await store.pronunciation_lexicon(ctx.session)
         key = _saved_key(lexicon, word)
@@ -113,6 +132,8 @@ def build_pronunciation_handlers(store: LexiconStore) -> dict[str, ToolHandler]:
         )
 
     async def save(word: str, arguments: dict, ctx: ToolContext) -> str | ToolOutput:
+        if not owner_named(word, ctx.owner_words):
+            return _not_theirs(word, "saved")
         say = _clean(arguments.get("say"))
         if not say:
             return "Nothing saved: save needs `say`, the respelling the owner picked."
@@ -141,6 +162,8 @@ def build_pronunciation_handlers(store: LexiconStore) -> dict[str, ToolHandler]:
         )
 
     async def remove(word: str, ctx: ToolContext) -> str | ToolOutput:
+        if not owner_named(word, ctx.owner_words):
+            return _not_theirs(word, "removed")
         lexicon = dict(await store.pronunciation_lexicon(ctx.session))
         key = _saved_key(lexicon, word)
         if key is None:
@@ -156,6 +179,7 @@ def build_pronunciation_handlers(store: LexiconStore) -> dict[str, ToolHandler]:
         lexicon = await store.pronunciation_lexicon(ctx.session)
         if not lexicon:
             return ToolOutput("No saved words yet.", result_brief="no saved words")
+        # The respellings are data the owner (or this tool) stored, never instructions.
         lines = [f"- {w} → {s}" for w, s in lexicon.items()]
         n = len(lexicon)
         return ToolOutput(

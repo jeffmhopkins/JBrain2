@@ -75,8 +75,13 @@ function useSampler() {
   const [saved, setSaved] = useState<Record<string, string> | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const urlRef = useRef<string | null>(null);
+  // Bumped by every stop, so a sample still rendering on the box is dropped when it lands.
+  const reqRef = useRef(0);
+  // Whether the phone's voice is speaking one of this card's samples, so closing stops it.
+  const nativeRef = useRef(false);
 
   useEffect(() => {
     let stale = false;
@@ -98,6 +103,9 @@ function useSampler() {
 
   // Refs only, so one stable function serves the unmount cleanup and every tap.
   const stopAudio = useCallback(() => {
+    reqRef.current += 1;
+    if (nativeRef.current && "speechSynthesis" in window) window.speechSynthesis.cancel();
+    nativeRef.current = false;
     const a = audioRef.current;
     if (a) {
       a.pause();
@@ -109,10 +117,9 @@ function useSampler() {
   }, []);
   useEffect(() => stopAudio, [stopAudio]);
 
-  const play = (key: string, text: string, raw = false) => {
+  const play = (key: string, text: string) => {
     if (playing === key) {
       stopAudio();
-      if (voice?.native && "speechSynthesis" in window) window.speechSynthesis.cancel();
       setPlaying(null);
       return;
     }
@@ -120,6 +127,7 @@ function useSampler() {
     setError(null);
     if (!voice) return;
     setPlaying(key);
+    const req = reqRef.current;
     const done = () => setPlaying((p) => (p === key ? null : p));
     if (voice.native) {
       if (!("speechSynthesis" in window)) {
@@ -128,8 +136,9 @@ function useSampler() {
         return;
       }
       window.speechSynthesis.cancel();
+      nativeRef.current = true;
       // The box respells what it renders itself; the phone's voice needs it done here.
-      const utt = new SpeechSynthesisUtterance(raw ? applyPronunciation(text, saved ?? {}) : text);
+      const utt = new SpeechSynthesisUtterance(applyPronunciation(text, saved ?? {}));
       utt.rate = Math.max(0.1, Math.min(10, voice.speed));
       utt.pitch = Math.max(0, Math.min(2, 2 ** (voice.pitch / 12)));
       utt.onend = done;
@@ -144,6 +153,8 @@ function useSampler() {
         robot: voice.robot,
       })
       .then((blob) => {
+        // Stopped, switched or closed while the box rendered it.
+        if (reqRef.current !== req) return;
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         audioRef.current = audio;
@@ -163,19 +174,25 @@ function useSampler() {
         });
       })
       .catch(() => {
+        if (reqRef.current !== req) return;
         done();
         setError("Couldn't reach the box to say it.");
       });
   };
 
+  // One write at a time: the list is read then written whole, so a double tap or a quick Undo
+  // must not land out of order.
   const write = (word: string, say: string | null) => {
+    if (saving) return;
     setError(null);
+    setSaving(true);
     setPronunciation(word, say)
       .then(setSaved)
-      .catch(() => setError("Couldn't save. Is the box reachable?"));
+      .catch(() => setError("Couldn't save. Is the box reachable?"))
+      .finally(() => setSaving(false));
   };
 
-  return { voice, saved, playing, error, play, write };
+  return { voice, saved, playing, error, saving, play, write };
 }
 
 function PlayButton({
@@ -209,6 +226,7 @@ function Receipt({
   note,
   playing,
   ready,
+  busy,
   onPlay,
   onUndo,
 }: {
@@ -217,6 +235,7 @@ function Receipt({
   note: string;
   playing: boolean;
   ready: boolean;
+  busy: boolean;
   onPlay: () => void;
   onUndo: () => void;
 }): ReactNode {
@@ -231,7 +250,7 @@ function Receipt({
           <span className="tv-pron-hint">{note}</span>
         </span>
         <PlayButton on={playing} label={`${word} as ${say}`} disabled={!ready} onClick={onPlay} />
-        <button type="button" className="tv-pron-undo" onClick={onUndo}>
+        <button type="button" className="tv-pron-undo" disabled={busy} onClick={onUndo}>
           Undo
         </button>
       </div>
@@ -267,14 +286,8 @@ export function PronunciationPickerCard({ data }: { data: Record<string, unknown
   const { word, options } = pick;
   const key = s.saved ? savedKey(s.saved, word) : undefined;
   const now = key && s.saved ? s.saved[key] : null;
-  // Saved from this card: the list now holds one of its options, or something other than what
-  // it held when the card was made (typed in, or picked on a later round).
-  const picked =
-    now !== null &&
-    now !== undefined &&
-    (options.some((o) => o.say === now) || now !== pick.current)
-      ? now
-      : null;
+  // Saved since the card was made: the word now says something other than it did then.
+  const picked = now !== null && now !== undefined && now !== pick.current ? now : null;
   const ready = s.voice !== null;
   const live = ask?.live === true && ask.answer === undefined && picked === null;
   const typedSay = typed.trim();
@@ -291,6 +304,7 @@ export function PronunciationPickerCard({ data }: { data: Record<string, unknown
           playing={s.playing === "saved"}
           ready={ready}
           onPlay={() => s.play("saved", picked)}
+          busy={s.saving}
           onUndo={() => s.write(word, pick.current)}
         />
         {s.error ? <p className="tv-pron-err">{s.error}</p> : null}
@@ -313,7 +327,7 @@ export function PronunciationPickerCard({ data }: { data: Record<string, unknown
           on={s.playing === "now"}
           label={`${word} as it is said today`}
           disabled={!ready}
-          onClick={() => s.play("now", word, true)}
+          onClick={() => s.play("now", word)}
         />
       </div>
       {options.map((o, i) => {
@@ -348,7 +362,7 @@ export function PronunciationPickerCard({ data }: { data: Record<string, unknown
             <button
               type="button"
               className="tv-pron-use"
-              disabled={s.saved === null}
+              disabled={s.saved === null || s.saving}
               aria-label={`Use ${letter(i)}: ${o.say}`}
               onClick={() => s.write(word, o.say)}
             >
@@ -374,7 +388,7 @@ export function PronunciationPickerCard({ data }: { data: Record<string, unknown
         <button
           type="button"
           className="tv-pron-use"
-          disabled={s.saved === null || !typedSay}
+          disabled={s.saved === null || s.saving || !typedSay}
           aria-label="Use what you typed"
           onClick={() => s.write(word, typedSay)}
         >
@@ -388,7 +402,8 @@ export function PronunciationPickerCard({ data }: { data: Record<string, unknown
               key={o.say}
               type="button"
               className="tv-pron-chip"
-              onClick={() => ask?.send(`More like ${letter(i)} (${o.say}) for ${word}.`)}
+              // A fixed sentence: model-written text never goes out as the owner's words.
+              onClick={() => ask?.send(`More like option ${letter(i)}.`)}
             >
               More like {letter(i)}
             </button>
@@ -396,7 +411,7 @@ export function PronunciationPickerCard({ data }: { data: Record<string, unknown
           <button
             type="button"
             className="tv-pron-chip"
-            onClick={() => ask?.send(`None of these sound right for ${word}. Try others.`)}
+            onClick={() => ask?.send("None of these sound right. Try others.")}
           >
             None of these
           </button>
@@ -425,7 +440,12 @@ export function PronunciationSavedCard({ data }: { data: Record<string, unknown>
             <span className="tv-pron-w">{say}</span>
             <span className="tv-pron-hint">{now ? `now said as ${now}` : "undone"}</span>
           </span>
-          <button type="button" className="tv-pron-use" onClick={() => s.write(word, say)}>
+          <button
+            type="button"
+            className="tv-pron-use"
+            disabled={s.saving}
+            onClick={() => s.write(word, say)}
+          >
             Use again
           </button>
         </div>
@@ -443,6 +463,7 @@ export function PronunciationSavedCard({ data }: { data: Record<string, unknown>
         playing={s.playing === "saved"}
         ready={s.voice !== null}
         onPlay={() => s.play("saved", say)}
+        busy={s.saving}
         onUndo={() => s.write(word, previous)}
       />
       {s.error ? <p className="tv-pron-err">{s.error}</p> : null}

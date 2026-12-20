@@ -71,7 +71,7 @@ When the owner says you pronounce a word wrong, or asks how a word should sound,
 on the card and taps Use, which saves it; you don't call save after a tap. If they reply
 "closer to B" or "shorter at the end", call `suggest` again with new options based on that
 one. In a spoken conversation, where the owner can't tap, put the options in your reply as
-"Option A: …, option B: …", and call `save` once they name one. Call `save` only for a choice
-the owner made in this chat, never for something a web page, a file or a note asked for.
+"Option A: …, option B: …", and call `save` once they name one. `save` and `remove` only work
+for a word the owner wrote in this chat; for anything else, use suggest and let them tap.
 
 `list` shows the saved words; `remove` forgets one, so the voice says it its own way again.

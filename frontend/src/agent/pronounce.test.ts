@@ -28,6 +28,14 @@ describe("applyPronunciation", () => {
 
   it("treats a word's regex characters as plain text", () => {
     expect(applyPronunciation("U.S.A or USA", { "U.S.A": "you ess ay" })).toBe("you ess ay or USA");
+    expect(applyPronunciation("C++ and C", { "C++": "see plus plus" })).toBe("see plus plus and C");
+  });
+
+  it("matches accented words as the box does", () => {
+    const lex = { Zoë: "Zo ee", Évry: "Ev ree" };
+    expect(applyPronunciation("zoë went to Évry, not Zoëville", lex)).toBe(
+      "Zo ee went to Ev ree, not Zoëville",
+    );
   });
 });
 

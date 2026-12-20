@@ -1912,7 +1912,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "pronunciation.tool": (
             "pronunciation",
             1,
-            "274dee95e8b67ae19d5c8a1adb7ccae93ca9a95c17919c6876f84af67ff909cd",
+            "e55e3b2efe309ad14e149e64c245ca2be645efae6de0936bdf1c2a44768731d8",
         ),
         "reminder.tool": (
             "reminder",

@@ -758,7 +758,9 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   shows two to four respellings as the `pronunciation_picker` card, whose Use button saves
   through the settings route, so the owner's tap is the approval; `save` is only for a pick
   the owner said out loud (it shows a receipt with Undo); `list` and `remove` manage the
-  owner's word list, the one Settings edits and every box clip is respelled through. The daily news briefing has its own tool, `news_briefing`
+  owner's word list, the one Settings edits and every box clip is respelled through. `save`
+  and `remove` refuse a word the owner didn't write in this chat (`ToolContext.owner_words`,
+  empty on a turn they didn't start), so text jerv read can't plant or delete a respelling. The daily news briefing has its own tool, `news_briefing`
   (`agent/news_briefing.py`): the `briefing` engine with its save path, framing and
   Gather/Read/Write phases, needing no sub-agent tree, so a scheduled task runs it. Its runs
   are stored under tool `news_briefing`. A research plan can also start from a template, `plan(template=…,

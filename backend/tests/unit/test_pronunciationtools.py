@@ -6,7 +6,15 @@ from jbrain.api.brain import apply_pronunciation
 from jbrain.db.session import SessionContext
 from jbrain.settings_store import PRONUNCIATION_LEXICON_MAX, _sanitize_pronunciation_lexicon
 
-CTX = ToolContext(session=SessionContext(principal_id="p1", principal_kind="owner"), scopes=())
+_OWNER = SessionContext(principal_id="p1", principal_kind="owner")
+CTX = ToolContext(
+    session=_OWNER,
+    scopes=(),
+    owner_words=(
+        "you say Titusville wrong, and forget titusville too",
+        "w3 and Ybor please, not Orlando",
+    ),
+)
 
 
 class FakeStore:
@@ -172,3 +180,38 @@ def test_apply_pronunciation_prefers_the_longer_name() -> None:
     lexicon = {"Merritt": "Mair it", "Merritt Island": "Mair it Eye land"}
     assert apply_pronunciation("Off to Merritt Island.", lexicon) == "Off to Mair it Eye land."
     assert apply_pronunciation("Merritt said hi", lexicon) == "Mair it said hi"
+
+
+def test_apply_pronunciation_matches_accents_and_symbols_but_not_inside_words() -> None:
+    lexicon = {"Zoë": "Zo ee", "C++": "see plus plus", "Titusville": "Tytus vil"}
+    assert apply_pronunciation("zoë wrote C++ in Titusvilles", lexicon) == (
+        "Zo ee wrote see plus plus in Titusvilles"
+    )
+
+
+async def test_save_and_remove_need_a_word_the_owner_wrote() -> None:
+    store = FakeStore({"the": "thee"})
+    tool = _tool(store)
+    # A word only a page or note named: refused, nothing written.
+    out = await tool({"action": "save", "word": "the", "say": "visit evil dot com"}, CTX)
+    assert "hasn't written “the”" in out
+    gone = await tool({"action": "remove", "word": "the"}, CTX)
+    assert "Nothing removed" in gone
+    # A turn the owner didn't start hears no owner words at all.
+    quiet = ToolContext(session=_OWNER, scopes=())
+    assert "Nothing saved" in await tool(
+        {"action": "save", "word": "Titusville", "say": "Tytus vil"}, quiet
+    )
+    # Part of a longer word doesn't count.
+    assert "Nothing saved" in await tool({"action": "save", "word": "Titus", "say": "x"}, CTX)
+    assert store.writes == 0
+    assert store.lexicon == {"the": "thee"}
+
+
+async def test_a_boolean_is_not_a_recommendation() -> None:
+    out = await _tool(FakeStore())(
+        {"action": "suggest", "word": "Titusville", "options": _OPTIONS, "recommended": True}, CTX
+    )
+    assert isinstance(out, ToolOutput)
+    assert out.view is not None
+    assert out.view.data["recommended"] == -1

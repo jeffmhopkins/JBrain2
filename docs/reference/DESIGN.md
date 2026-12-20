@@ -3791,7 +3791,7 @@ a row per option lettered A to D (the agent's pick in the steel tint with a fill
 respelling over the stress hint, *in a sentence* when the agent's sentence holds the word, a
 round play button and a steel **Use** pill; then a field to type one's own with its own play
 and Use. While the card's turn is the chat's last, a foot of dashed chips (*More like A* …
-*None of these*) sends the next message, as the Coder's ask card does (`CoderAskContext`).
+*None of these*) sends a fixed sentence (*More like option B.*) as the next message, as the Coder's ask card does (`CoderAskContext`); no model text goes out as the owner's words.
 Samples play in the owner's read-aloud voice and effects (the box voice through
 `/api/brain/tts`, or the phone's own voice respelled on the device when read-aloud is Native),
 one at a time with the other chat players. **Use** writes the word list through
