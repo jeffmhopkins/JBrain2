@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-19 (Gufo takes a clip as its frames; pictures are its fallback, §5) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-19 (a crossfade holds the outgoing shot opaque under the incoming one, so cuts never dip to black) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -619,6 +619,10 @@ shots' pictures as textures, each placed where layout has it that frame, so Ken 
 `object-fit` carry through and text above the shots stays above the cut. Nothing captures the
 DOM and nothing is kept between frames, so it stays a pure function of t; without WebGL, or
 for a name not listed, the cut is a crossfade, and `check_video` hints at the unknown name.
+A crossfade fades only the shot on top while the one under it stays opaque until the blend
+ends: fading both let the backdrop through mid-cut, a dip toward black (2026-12-19). For the
+same reason `check_video` hints when a hand-timed page's picture clips meet end to end, since
+a clip vanishes at the end of its window and a fade-in there starts from the backdrop.
 `JBFX.glCut` does the same between any two elements. Measured at 1080p on 4 cores: 31 to
 612 ms a frame, so a 0.8 s cut adds 1 to 15 s of render; `check_video` lists each one's
 cost. Effects that keep state between frames (Milkdrop/Butterchurn feedback, particle sims)

@@ -326,21 +326,7 @@ def gl_cut_hint(page: str) -> str | None:
 
 
 _VOID = frozenset(
-    [
-        "area",
-        "base",
-        "br",
-        "col",
-        "embed",
-        "hr",
-        "img",
-        "input",
-        "link",
-        "meta",
-        "source",
-        "track",
-        "wbr",
-    ]
+    "area base br col embed hr img input link meta source track wbr".split()  # noqa: SIM905
 )
 _PICTURE = frozenset(("img", "video", "canvas"))
 
