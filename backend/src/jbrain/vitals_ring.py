@@ -93,7 +93,7 @@ class VitalsRing:
     prefill speed that second (`llm.prefill_meter`), None while nothing reads a prompt: kept
     beside the load so the vitals graph's prefill line has a past at one-second detail, as
     the load does, instead of one number per call. Its `decode` is each writing model's decode
-    speed that second, the mean over its streams, for the decode line the same way. Its
+    speed that second, its streams summed, for the decode line the same way. Its
     `output` is the box-wide decode speed, every writing slot summed, for the top bar."""
 
     def __init__(self, size: int = RING_SAMPLES) -> None:

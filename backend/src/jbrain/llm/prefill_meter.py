@@ -37,11 +37,12 @@ model with a finished call in the window, so a long chat answer on a model with 
 finished in the last 15 minutes drew no decode line while the top bar showed it writing
 (owner, 2026-12-17). A busy slot that has decoded a token is writing; its `n_decoded` is the
 engine's exact count, timed between the reads it moved, as prefill is. The reading is kept
-PER MODEL, since the graph follows one model and a small model's background job averaged in
-would read as the chat speeding up; within a model it is the mean over its streams, not the
-sum, which for one call is the speed its own row reports. The top bar asks the other question,
-how fast the WHOLE box is writing (owner, 2026-12-19: two research helpers on one model read as
-one helper's speed), so `output_reading` is the sum over every writing slot of every model.
+PER MODEL, since the graph follows one model and a small model's background job counted in
+would read as the chat speeding up; within a model it is the SUM over its streams, how fast
+that model is writing in all (owner, 2026-12-20: three helpers on one model drew one helper's
+speed while the top bar read their total). The top bar asks the wider question, how fast the
+WHOLE box is writing (owner, 2026-12-19), so `output_reading` is the sum over every writing
+slot of every model.
 
 Best-effort: a model that cannot be read is skipped, and a meter that cannot read anything
 reports no speed rather than raising into the stream that carries it."""
@@ -129,7 +130,7 @@ class PrefillMeter:
         return self._value
 
     def decode_reading(self) -> dict[str, float] | None:
-        """Tokens/sec each model is writing at, the mean over its writing slots, or None. Asked
+        """Tokens/sec each model is writing at, summed over its writing slots, or None. Asked
         beside `reading`, which keeps the sampler running, so it never starts one itself."""
         if self._value_at is None or self._clock() - self._value_at > _STALE_S:
             return None
@@ -200,8 +201,8 @@ class PrefillMeter:
         return total if total > 0 else None
 
     def decode_now(self) -> dict[str, float] | None:
-        """The latest pass's decode speed per model: the mean over its slots that had one."""
-        speeds = {model: sum(v) / len(v) for model, v in self._streams.items() if v}
+        """The latest pass's decode speed per model: its slots that had one, summed."""
+        speeds = {model: sum(v) for model, v in self._streams.items() if v}
         return speeds or None
 
     def output_now(self) -> float | None:

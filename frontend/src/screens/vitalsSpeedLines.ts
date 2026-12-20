@@ -9,9 +9,11 @@
 // many calls; that is two averages over one stretch of time, not two things at once.
 //
 // Per column, not per call: a busy box runs a call every few seconds (a creature thinking
-// between chat turns), and a step per call drew a saw of spikes. Each column is the mean
-// of its calls weighted by how long each ran in it, on the graph's own anchored grid, so a
-// column keeps its value from one poll to the next.
+// between chat turns), and a step per call drew a saw of spikes. Each column is the tokens
+// its calls moved over the time ANY of them ran in it, on the graph's own anchored grid, so
+// a column keeps its value from one poll to the next. Calls running at once add up: three
+// helpers writing together draw the model's whole speed, as the top bar reads it, not one
+// helper's (owner, 2026-12-20); calls one after another still draw their own speeds.
 //
 // Two measures a decade apart (prefill ~450 t/s, decode ~40) share no honest linear axis,
 // so each line has its own scale and band, and the numbers ride as chips at the right edge
@@ -80,7 +82,7 @@ export function buildSpeedLines(
       const [at, end] = phase(kind, c.started_ms, c.first_token_ms, boxNow);
       spans.push({ at, end, v, live: kind === "decode" });
     }
-    const weight = new Array<number>(grid.n).fill(0);
+    const covered: [number, number][][] = Array.from({ length: grid.n }, () => []);
     const sum = new Array<number>(grid.n).fill(0);
     const live = new Array<boolean>(grid.n).fill(false);
     const gridEnd = grid.startMs + grid.n * grid.stepMs;
@@ -96,12 +98,14 @@ export function buildSpeedLines(
       for (let i = first; i <= lastCol; i++) {
         const c0 = grid.startMs + i * grid.stepMs;
         // A call too short to measure against the column still counts, at a sliver.
-        const ms = Math.max(1, Math.min(s.end, c0 + grid.stepMs) - Math.max(s.at, c0));
-        weight[i] = (weight[i] ?? 0) + ms;
+        const lo = Math.max(s.at, c0);
+        const ms = Math.max(1, Math.min(s.end, c0 + grid.stepMs) - lo);
+        covered[i]?.push([lo, lo + ms]);
         sum[i] = (sum[i] ?? 0) + s.v * ms;
         if (s.live) live[i] = true;
       }
     }
+    const weight = covered.map(union);
     const cols: { i: number; v: number; live: boolean }[] = [];
     const nowLive = traced?.now != null;
     if (nowLive) live[grid.n - 1] = true;
@@ -142,12 +146,14 @@ export function buildSpeedLines(
       else d += step;
     });
     const newest = [...cols].reverse().find((c) => c.live) ?? cols[cols.length - 1] ?? null;
-    // The chip reads the running call's own speed, not its column's blend with a finished one.
-    const liveCall = spans.filter((s) => s.live).sort((a, b) => b.at - a.at)[0];
+    // The chip reads the running calls' own speeds together, not their column's blend with a
+    // finished one.
+    const writing = spans.filter((s) => s.live);
+    const liveSum = writing.length === 0 ? null : writing.reduce((x, s) => x + s.v, 0);
     const lastFinished = spans
       .filter((s) => !s.live && s.end > grid.startMs)
       .sort((a, b) => b.end - a.end)[0];
-    const last = (nowLive ? traced?.now : null) ?? liveCall?.v ?? lastFinished?.v ?? null;
+    const last = (nowLive ? traced?.now : null) ?? liveSum ?? lastFinished?.v ?? null;
     // A read in progress sits at its own speed, not its column's average so far, so the
     // chip's height matches its number.
     const atY = nowLive && last !== null ? last : newest?.v;
@@ -159,6 +165,18 @@ export function buildSpeedLines(
     };
   };
   return { prefill: line("prefill"), decode: line("decode") };
+}
+
+/** Milliseconds at least one of `spans` covers: overlapping calls count their time once. */
+function union(spans: [number, number][]): number {
+  let total = 0;
+  let reach = Number.NEGATIVE_INFINITY;
+  for (const [lo, hi] of [...spans].sort((a, b) => a[0] - b[0])) {
+    if (hi <= reach) continue;
+    total += hi - Math.max(lo, reach);
+    reach = hi;
+  }
+  return total;
 }
 
 /** The stretch of a call one speed covers: reading up to its first word, writing after.

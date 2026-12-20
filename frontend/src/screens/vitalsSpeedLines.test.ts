@@ -46,6 +46,25 @@ describe("buildSpeedLines", () => {
     expect(decode.d).toMatch(/^M0,([\d.]+)L0,\1L1,\1M1,\1L1,\1L2,\1$/);
   });
 
+  it("adds up calls writing at once, as the top bar does", () => {
+    // Three helpers on one model drew one helper's speed (owner, 2026-12-20).
+    const together = buildSpeedLines(
+      [pt(0, 10_000, null, 40), pt(0, 10_000, null, 45), pt(0, 10_000, null, 42)],
+      [],
+      grid,
+      100_000,
+    );
+    const alone = buildSpeedLines([pt(0, 10_000, null, 127)], [], grid, 100_000);
+    expect(together.decode.d).toBe(alone.decode.d);
+  });
+
+  it("adds two running calls' speeds into the chip", () => {
+    const run = (at: number, v: number) =>
+      ({ started_ms: at, first_token_ms: at + 1000, prefill_tps: 500, decode_tps: v }) as ModelCall;
+    const { decode } = buildSpeedLines([], [run(80_000, 40), run(82_000, 45)], grid, 95_000);
+    expect(decode.last).toBe(85);
+  });
+
   it("breaks at any column with no call, never sloping across idle time", () => {
     const { decode } = buildSpeedLines(
       [pt(0, 9000, null, 40), pt(20_000, 29_000, null, 30)],

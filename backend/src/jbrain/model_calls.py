@@ -1157,12 +1157,14 @@ def _decode_columns(
     """Each model's decode speed per column of the graph's grid, from its calls' output over
     time: the tokens written in a column over the seconds spent writing there, so a call that
     slowed as its context grew draws as a line that sinks, not one flat average. Concurrent
-    calls pool, which is their mean speed per stream. A column with under a second of
+    calls add up: their tokens count over the seconds ANY of them was writing, so three
+    helpers on one model draw the model's whole speed, not one helper's (owner, 2026-12-20),
+    while a lone call still reads its own speed. A column with under a second of
     writing (a tenth of a wide column) is left empty rather than drawn from a sliver. A
     running call's trace counts characters over four until it settles to the server's
     count, so its newest columns can shift a little when it finishes."""
     tokens: dict[str, list[float]] = {}
-    secs: dict[str, list[float]] = {}
+    spans: dict[str, list[list[tuple[float, float]]]] = {}
     for row in rows:
         trace = [list(p) for p in (row.token_trace or [])]
         if not trace:
@@ -1174,7 +1176,7 @@ def _decode_columns(
             if trace[0][1] > 0 and first < trace[0][0]:
                 trace.insert(0, [first, 0])
         tk = tokens.setdefault(row.model, [0.0] * buckets)
-        sc = secs.setdefault(row.model, [0.0] * buckets)
+        sp = spans.setdefault(row.model, [[] for _ in range(buckets)])
         for a, b in zip(trace, trace[1:], strict=False):
             ta, tb, dn = t0 + a[0] / 1000, t0 + b[0] / 1000, b[1] - a[1]
             if tb <= ta or dn < 0:
@@ -1183,18 +1185,28 @@ def _decode_columns(
             last_col = min(buckets - 1, -int(-(tb - start) // step) - 1)
             for i in range(first_col, last_col + 1):
                 c0 = start + i * step
-                overlap = min(tb, c0 + step) - max(ta, c0)
-                if overlap > 0:
-                    tk[i] += dn * overlap / (tb - ta)
-                    sc[i] += overlap
+                lo, hi = max(ta, c0), min(tb, c0 + step)
+                if hi > lo:
+                    tk[i] += dn * (hi - lo) / (tb - ta)
+                    sp[i].append((lo, hi))
     floor = min(1.0, step / 10)
-    return {
-        model: [
-            round(tokens[model][i] / s, 1) if s >= floor else None
-            for i, s in enumerate(secs[model])
+    out: dict[str, list[float | None]] = {}
+    for model, cols in spans.items():
+        secs = [_covered(c) for c in cols]
+        out[model] = [
+            round(tokens[model][i] / s, 1) if s >= floor else None for i, s in enumerate(secs)
         ]
-        for model in secs
-    }
+    return out
+
+
+def _covered(spans: list[tuple[float, float]]) -> float:
+    """Seconds at least one of `spans` covers: overlapping writing counted once."""
+    total, reach = 0.0, float("-inf")
+    for lo, hi in sorted(spans):
+        if hi > reach:
+            total += hi - max(lo, reach)
+            reach = hi
+    return total
 
 
 async def speed(
