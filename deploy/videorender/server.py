@@ -26,6 +26,7 @@ import codecs
 import contextlib
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -70,6 +71,12 @@ MIN_FREE_BYTES = int(os.environ.get("VIDEORENDER_MIN_FREE_GB", "8")) * 1024**3
 MAX_ONE_SHOTS = 2
 DISK_CHECK_SECONDS = 2.0
 QUALITIES = {"draft": "draft", "standard": "looks"}
+# A draft paints the page at a third of its size each way (640x360 for 1080p), for the owner
+# to review a long video before its full render. Measured on a 60 s 1080p lyrics page: 76 s
+# at standard, 29 s as a draft. The layout is the full render's exactly (`draft_scale`).
+DRAFT_DIVISOR = 3
+# Read by the image's patch of HyperFrames' device-scale resolver (Dockerfile.videorender).
+DRAFT_SCALE_ENV = "JB_DRAFT_SCALE"
 # Libraries every project gets at fixed paths, so a page loads `vendor/gsap.min.js` (and
 # whichever plugins it wants) and the api never ships a copy. GSAP and d3 are pinned in our
 # own package.json so core and plugins are always one version; GSAP is the release
@@ -247,12 +254,14 @@ def _child_env(work: Path) -> dict[str, str]:
     return env
 
 
-async def _spawn(cmd: list[str], work: Path, **kwargs: object) -> asyncio.subprocess.Process:
+async def _spawn(
+    cmd: list[str], work: Path, *, extra_env: dict[str, str] | None = None, **kwargs: object
+) -> asyncio.subprocess.Process:
     """The CLI in its own process group: node starts Chrome workers and ffmpeg, and a kill
     has to reach all of them, not leave them rendering into a deleted directory."""
     return await asyncio.create_subprocess_exec(
         *cmd,
-        env=_child_env(work),
+        env={**_child_env(work), **(extra_env or {})},
         cwd=str(work),
         start_new_session=True,
         **kwargs,  # type: ignore[arg-type]
@@ -394,9 +403,44 @@ def video_seconds(index_html: str) -> float:
         return 60.0
 
 
+_ROOT_TAG = re.compile(r"<[A-Za-z][\w-]*\b[^>]*\bdata-composition-id=[^>]*>")
+
+
+def _dimension(tag: str, name: str) -> int | None:
+    found = re.search(rf"""\s{name}\s*=\s*(["']?)(\d+)\1""", tag)
+    return int(found.group(2)) if found else None
+
+
+def draft_scale(html: str) -> float | None:
+    """The device scale a draft renders at, or None for a page whose root declares no size.
+
+    The page itself is not touched: Chrome lays it out at its own size, so `vw`, `vh`,
+    `innerWidth` and every pixel come out exactly as in the full render, and only paints it
+    at this scale. HyperFrames has no flag for a scale under 1 (its `--resolution` presets
+    only supersample up), so the image patches its resolver to read `JB_DRAFT_SCALE`."""
+    match = _ROOT_TAG.search(html)
+    if match is None:
+        return None
+    width, height = (
+        _dimension(match.group(0), "data-width"),
+        _dimension(match.group(0), "data-height"),
+    )
+    if width is None or height is None or min(width, height) < DRAFT_DIVISOR * 2:
+        return None
+    # Even sides, as x264's 4:2:0 needs; half up, as the PWA's Math.round does, so the card
+    # shows this very size. HyperFrames multiplies both sides by one scale and rounds, so the
+    # scale is the middle of the range that rounds each side onto its own; a page shaped so
+    # that no one scale lands both renders its draft full size.
+    small = [max(2, math.floor(side / DRAFT_DIVISOR / 2 + 0.5) * 2) for side in (width, height)]
+    low = max((small[0] - 0.5) / width, (small[1] - 0.5) / height)
+    high = min((small[0] + 0.5) / width, (small[1] + 0.5) / height)
+    return (low + high) / 2 if low < high else None
+
+
 async def _run_job(job: Job) -> None:
     project = job.dir / "project"
     html = (project / "index.html").read_text(errors="replace")
+    scale = draft_scale(html) if job.quality == "draft" else None
     seconds = min(video_seconds(html), MAX_VIDEO_SECONDS)
     timeout = BASE_TIMEOUT_S + SECONDS_PER_VIDEO_SECOND * seconds
     cmd = [
@@ -409,10 +453,18 @@ async def _run_job(job: Job) -> None:
         # A lint error fails the job in a second instead of a render that cannot succeed.
         "--strict",
     ]  # fmt: skip
+    if scale:
+        # HyperFrames' HDR compositor refuses any scale but 1, so a page holding an HDR clip
+        # (an iPhone video) would fail as a draft; a review copy in SDR is the same frames.
+        cmd.append("--sdr")
     watchdog: asyncio.Task[None] | None = None
     try:
         job.proc = await _spawn(
-            cmd, job.dir, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
+            cmd,
+            job.dir,
+            extra_env={DRAFT_SCALE_ENV: f"{scale:.9f}"} if scale else None,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
         )
         if job.state == "cancelled":  # deleted while it was starting: _kill had no process
             await _kill(job)

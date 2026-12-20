@@ -1657,11 +1657,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v3: spectrum takes two colors to blend ("purple and cyan"). v4: no longer says the
         # render cannot be watched; the result says whether it can. v5: returns as the render
-        # starts, and points at video_status.
+        # starts, and points at video_status. v6: a draft is a third the size and much
+        # faster, offered first for a long video's review.
         "make_video.tool": (
             "make_video",
-            5,
-            "39e890119a884e81e227b792b9e78684f3326a373996230b5fe3db4cd9813731",
+            6,
+            "e73d8e0b6fd9ba2ca73284604ee9b54300f787c637f851d07dce2db152dd878a",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         "video_status.tool": (

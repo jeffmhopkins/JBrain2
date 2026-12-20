@@ -165,6 +165,8 @@ describe("generated_video card", () => {
     );
     const { container } = show(card({ quality: "draft", width: 960, height: 540 }));
     expect(screen.getByText("draft")).toBeInTheDocument();
+    // The file is a third the page's size; the row keeps the page's for the full render.
+    expect(screen.getByText("320×180")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Render full quality/ }));
     await waitFor(() => expect(container.querySelector(".fb-vrender")).not.toBeNull());
     expect(full).toHaveBeenCalledWith(ID);

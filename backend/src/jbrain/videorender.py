@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import io
+import math
 import re
 import tarfile
 from collections.abc import AsyncGenerator
@@ -31,6 +32,18 @@ _TIMEOUT = httpx.Timeout(30.0, read=260.0)
 MAX_PROJECT_BYTES = 1024 * 1024 * 1024
 MAX_SNAPSHOTS = 8
 QUALITIES = frozenset({"draft", "standard"})
+# A draft renders at a third of the page's size each way, sides rounded to even; mirrors the
+# sidecar's `draft_page` and the PWA's video card.
+DRAFT_DIVISOR = 3
+
+
+def draft_size(width: int, height: int) -> tuple[int, int]:
+    # Half up, not Python's half-to-even round, to match the sidecar and the PWA.
+    return (
+        max(2, math.floor(width / DRAFT_DIVISOR / 2 + 0.5) * 2),
+        max(2, math.floor(height / DRAFT_DIVISOR / 2 + 0.5) * 2),
+    )
+
 
 # An absolute http(s) URL anywhere, or a protocol-relative one in src/href/url().
 _REMOTE = re.compile(

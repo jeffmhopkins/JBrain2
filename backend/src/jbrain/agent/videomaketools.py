@@ -63,7 +63,13 @@ from jbrain.video.render import (
     build_project,
 )
 from jbrain.video.view import video_view
-from jbrain.videorender import MAX_SNAPSHOTS, VideoRenderClient, VideoRenderError, pack_project
+from jbrain.videorender import (
+    MAX_SNAPSHOTS,
+    VideoRenderClient,
+    VideoRenderError,
+    draft_size,
+    pack_project,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -71,7 +77,7 @@ if TYPE_CHECKING:
 log = structlog.get_logger()
 
 # Every page is built at full size, so the card's "Render full quality" of a draft (the same
-# page) is full size too; quality only picks the sidecar's encoder preset.
+# page) is full size too; the sidecar renders a draft at a third of that size each way.
 _SIZES = {"landscape": (1920, 1080), "portrait": (1080, 1920), "square": (1080, 1080)}
 _ASPECTS = {"16:9": "landscape", "9:16": "portrait", "1:1": "square"}
 _HOUR_S = 3600.0
@@ -112,7 +118,7 @@ def _quality(arguments: dict) -> str:
     quality = _text(arguments, "quality").lower() or "standard"
     if quality not in ("standard", "draft"):
         raise _Invalid(
-            "quality must be standard or draft (the same size, a faster and rougher encode)."
+            "quality must be standard or draft (a third the size, for a quick review first)."
         )
     return quality
 
@@ -415,12 +421,15 @@ def _scene(scene: dict[str, object]) -> str:
 def _rendered(row: GeneratedVideo, *, can_watch: bool = False, card: bool = True) -> ToolOutput:
     """The sentence for a render where it now stands. `card` is False for a status check: the
     chat already shows make_video's card, which follows the render by itself."""
-    size = f"{row.width}x{row.height}"
+    size = brief_size = f"{row.width}x{row.height}"
+    if row.quality == "draft":
+        small = "x".join(str(side) for side in draft_size(row.width, row.height))
+        size, brief_size = f"a {small} draft of the {size} page", f"{small} draft"
     if row.status == "ready":
         text = (
             f"Video made and shown (video_id {row.id}, {_clock(row.duration_s)}, {size},"
             f" {row.quality}). The owner can play, download and share it from the card"
-            + ("; a draft-quality card also offers Full quality" if row.quality == "draft" else "")
+            + ("; its card also offers Render full quality" if row.quality == "draft" else "")
             + (
                 ". You can watch it with watch_video to check how it came out; do not paste a link."
                 if can_watch
@@ -430,7 +439,7 @@ def _rendered(row: GeneratedVideo, *, can_watch: bool = False, card: bool = True
             + " To change it, read_video gives a draft to edit, or make_video again with other"
             " params."
         )
-        brief = f"{_clock(row.duration_s)} · {size}"
+        brief = f"{_clock(row.duration_s)} · {brief_size}"
     elif row.status == "rendering":
         frames = f"{row.frames_done} of {row.frames_total} frames" if row.frames_total else ""
         text = (

@@ -62,6 +62,7 @@ if cmd == "render":
     out.write_bytes(b"\\x00\\x00\\x00\\x18ftypmp42fake-video")
     Path(os.environ["VR_TEST_OUT"], "env.json").write_text(json.dumps(dict(os.environ)))
     Path(os.environ["VR_TEST_OUT"], "argv.json").write_text(json.dumps(sys.argv))
+    Path(os.environ["VR_TEST_OUT"], "page.html").write_text(page)
 elif cmd == "lint" and "HANG" in page:
     time.sleep(60)
 elif cmd == "lint":
@@ -171,6 +172,81 @@ def test_a_job_renders_reports_progress_and_serves_the_video(
     job_dir = server.SCRATCH / job["id"]
     assert not (job_dir / "project").exists()
     assert not (job_dir / "tmp").exists()
+
+
+_SIZED = (
+    '<div id="root" data-composition-id="v" data-start="0" data-duration="3"'
+    ' data-width="{}" data-height="{}"><div class="k"></div></div>'
+)
+
+
+def test_a_draft_paints_the_untouched_page_at_a_third_the_scale(
+    client: TestClient, tmp_path: Path
+) -> None:
+    """The owner reviews a long video as a quick draft before its full render, and the draft
+    must lay out exactly as the final: the page goes to the CLI as written, and only the
+    device scale the image's HyperFrames patch reads changes."""
+    page = _SIZED.format(1920, 1080)
+    job = _wait(
+        client, client.post("/jobs?quality=draft", content=_tar({"index.html": page})).json()["id"]
+    )
+    assert job["state"] == "done"
+    assert (tmp_path / "page.html").read_text() == page
+    env = json.loads((tmp_path / "env.json").read_text())
+    assert float(env["JB_DRAFT_SCALE"]) * 1920 == pytest.approx(640)
+    # HyperFrames' HDR route refuses a scale under 1, so a draft is always SDR.
+    assert "--sdr" in json.loads((tmp_path / "argv.json").read_text())
+
+
+def test_a_standard_render_sets_no_draft_scale(client: TestClient, tmp_path: Path) -> None:
+    project = _tar({"index.html": _SIZED.format(1920, 1080)})
+    job = _wait(client, client.post("/jobs", content=project).json()["id"])
+    assert job["state"] == "done"
+    assert "JB_DRAFT_SCALE" not in json.loads((tmp_path / "env.json").read_text())
+    assert "--sdr" not in json.loads((tmp_path / "argv.json").read_text())
+
+
+@pytest.mark.parametrize(
+    ("size", "frame"),
+    [
+        ((1920, 1080), (640, 360)),
+        ((1080, 1920), (360, 640)),
+        ((1080, 1080), (360, 360)),
+        # x264 refuses an odd side; both sides land on the even ones the card shows.
+        ((1280, 720), (426, 240)),
+        ((640, 360), (214, 120)),
+        # 723 / 6 is 40.5: half up, as the PWA's Math.round, not Python's half-to-even.
+        ((723, 723), (242, 242)),
+    ],
+)
+def test_a_draft_frame_is_a_third_with_even_sides(
+    server: types.ModuleType, size: tuple[int, int], frame: tuple[int, int]
+) -> None:
+    from jbrain.videorender import draft_size
+
+    scale = server.draft_scale(_SIZED.format(*size))
+    # HyperFrames' own arithmetic: each side times the one scale, rounded.
+    assert (round(size[0] * scale), round(size[1] * scale)) == frame
+    assert draft_size(*size) == frame
+
+
+def test_the_root_size_is_read_whatever_its_quoting(server: types.ModuleType) -> None:
+    page = "<main data-height='1920' data-composition-id=\"p\" data-width=1080></main>"
+    assert server.draft_scale(page) == pytest.approx(1 / 3)
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        '<div data-composition-id="v" data-duration="3">no size</div>',
+        "<div>no root</div>",
+        _SIZED.format(4, 4),
+    ],
+)
+def test_a_page_without_a_usable_size_renders_full_size(
+    server: types.ModuleType, html: str
+) -> None:
+    assert server.draft_scale(html) is None
 
 
 def test_only_one_render_runs_at_a_time(client: TestClient) -> None:

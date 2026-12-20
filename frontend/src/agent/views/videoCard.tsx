@@ -26,6 +26,9 @@ export const VIDEO_POLL_MS = 2000;
 // A blip is not a failure: the render runs on the box regardless. Only a run of misses means
 // the row is gone (deleted, or the box can't be reached), and then the card says so.
 const MAX_POLL_FAILURES = 5;
+// A draft renders at a third of its page's size each way, sides rounded to even; mirrors
+// jbrain.videorender.draft_size. The row keeps the page's size for its full render.
+const draftSide = (side: number): number => Math.max(2, Math.round(side / 3 / 2) * 2);
 
 function statusOf(data: Record<string, unknown>): GeneratedVideoStatus | null {
   const id = typeof data.video_id === "string" ? data.video_id : "";
@@ -180,13 +183,18 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
     );
   }
 
+  const draft = video.quality === "draft";
   const meta = [
     video.duration_s != null && video.duration_s > 0 ? fmtTime(video.duration_s) : "",
-    video.width && video.height ? `${video.width}×${video.height}` : "",
+    video.width && video.height
+      ? draft
+        ? `${draftSide(video.width)}×${draftSide(video.height)}`
+        : `${video.width}×${video.height}`
+      : "",
     video.size_bytes
       ? `${fmtSize(video.size_bytes)}${video.source_size_bytes ? " stream" : ""}`
       : "",
-    video.quality === "draft" ? "draft" : "full quality",
+    draft ? "draft" : "full quality",
   ].filter(Boolean);
 
   const pct = Math.round(video.progress * 100);
