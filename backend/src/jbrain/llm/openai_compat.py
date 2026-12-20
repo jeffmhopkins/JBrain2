@@ -15,7 +15,15 @@ from typing import Any, cast
 import httpx
 import structlog
 
-from jbrain.llm import live, local_catalog, mkv_frames, pin_audit, repetition, slot_roles
+from jbrain.llm import (
+    cache_capture,
+    live,
+    local_catalog,
+    mkv_frames,
+    pin_audit,
+    repetition,
+    slot_roles,
+)
 from jbrain.llm.errors import (
     LlmBadResponseError,
     LlmStreamInterruptedError,
@@ -334,6 +342,7 @@ class OpenAiCompatClient:
         self._apply_reasoning(payload, reasoning_effort)
         self._apply_sampling(payload, sampling)
         self._apply_slot(payload, id_slot)
+        self._apply_cache_capture(payload)
         # A reasoning model served with `--reasoning-format deepseek` splits its `<think>`
         # trace onto its own channel, which the turn carries apart from `text`, so a
         # one-shot's thinking never reads as its answer.
@@ -422,7 +431,13 @@ class OpenAiCompatClient:
             kwargs["preserve_thinking"] = True
         self._apply_sampling(payload, sampling)
         self._apply_slot(payload, id_slot)
+        self._apply_cache_capture(payload)
         return payload
+
+    def _apply_cache_capture(self, payload: dict[str, Any]) -> None:
+        # Gufo's own field; the router scopes it to Gufo, and a cloud API never sees it.
+        if self.provider == "local":
+            cache_capture.apply(payload)
 
     def _apply_slot(self, payload: dict[str, Any], id_slot: int | None) -> None:
         # llama-server's own field; a cloud OpenAI-compatible API would reject or misread it.
