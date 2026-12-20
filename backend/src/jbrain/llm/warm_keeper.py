@@ -437,8 +437,9 @@ class WarmKeeper:
 
     async def _refresh_self_cached(self, served: str, system: str, tools: list[LlmTool]) -> None:
         """Send jerv's prefix again on an engine that keeps its own prompt cache, at most every
-        `SELF_CACHED_REPRIME_S` and only while no request is running there, so a resend that
-        misses never prefills under a turn."""
+        `SELF_CACHED_REPRIME_S` and only while `/slots` shows no request running there. A turn
+        between tool rounds reads idle too, and Gufo gives no quiet clock to wait on; that costs
+        little, because a live chat keeps the shared prefix fresh, so the resend is a hit."""
         if time.monotonic() - self._self_cached_at < SELF_CACHED_REPRIME_S:
             return
         if await self._engine_busy(served):

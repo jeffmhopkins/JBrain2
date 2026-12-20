@@ -1257,6 +1257,11 @@ async def test_a_failed_gufo_resend_waits_out_the_interval() -> None:
 
 async def test_a_slot_pinning_engine_never_takes_the_gufo_resend() -> None:
     gw = _FakeGateway(running={"gpt-oss-120b"})
+
+    async def idle(_served: str) -> list[dict[str, object]]:
+        return [{"id": 0, "is_processing": False}]
+
+    gw.slots = idle  # type: ignore[attr-defined]  # so only the engine check can refuse
     r = _FakeRouter("gpt-oss-120b")
     keeper = _keeper(router=r, gateway=gw)
     assert await keeper.reconcile_once() is True
