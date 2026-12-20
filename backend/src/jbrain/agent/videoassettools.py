@@ -59,7 +59,9 @@ log = structlog.get_logger()
 Analyze = Callable[..., Awaitable[audio_data.AudioAnalysis]]
 ProbeClip = Callable[[Path], Awaitable[tuple[float | None, int | None, int | None]]]
 
-MAX_PICTURES = 40
+# Not a render limit: the sidecar takes 2,000 files and 1 GB a project, which stays the real
+# ceiling. This only stops a runaway list; 40 was too few for a music video (owner, 2026-12-20).
+MAX_PICTURES = 200
 MAX_CLIPS = 8
 # §7: 100 MB per audio or video file.
 MAX_MEDIA_BYTES = 100 * 1024 * 1024

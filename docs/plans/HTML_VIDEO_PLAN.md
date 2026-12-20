@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-20 (the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-20 (a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -241,7 +241,9 @@ They are wired at startup when `videorender_url` is set (default
 to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
 
 1. **`video_assets`**: gathers the material. It takes:
-   - pictures: chat image ids, attachment ids, or 8-character prefixes
+   - pictures: chat image ids, attachment ids, or 8-character prefixes, up to 200 (40 was
+     too few for a music video, owner 2026-12-20; the sidecar's 1 GB and 2,000 files per
+     project are the real ceiling)
    - video clips: attachment ids
    - audio: an attachment or a `generated_music` id
    - narration lines
@@ -255,7 +257,7 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
      recipe of another length (a `seconds`, or a clip slideshow shorter than its default)
      places the lines again over its own length on the same beats and bars, and refuses only
      when the lines one after another cannot fit: a line is never dropped or trimmed.
-   - at most 64 assets in all, the render's limit, checked before any speech is made
+   - at most 256 assets in all, the render's limit, checked before any speech is made
 
    The manifest is stored per chat (`app.video_assets`). Called with nothing, it also lists
    the chat's last three pages (`draft_id`, revisions left), its last three videos

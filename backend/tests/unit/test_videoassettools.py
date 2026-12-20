@@ -449,9 +449,9 @@ async def test_a_picture_over_40_megapixels_is_refused(env: _Env) -> None:
     assert "over 40 megapixels" in out
 
 
-async def test_more_than_40_pictures_is_refused(env: _Env) -> None:
-    out = await env.call(pictures=[f"{i:08x}" for i in range(41)])
-    assert out == "`pictures` takes at most 40; 41 were given."
+async def test_more_than_200_pictures_is_refused(env: _Env) -> None:
+    out = await env.call(pictures=[f"{i:08x}" for i in range(201)])
+    assert out == "`pictures` takes at most 200; 201 were given."
 
 
 async def test_a_bad_list_is_a_sentence(env: _Env) -> None:
@@ -524,14 +524,24 @@ async def test_nothing_given_lists_the_chats_pages_videos_and_script(env: _Env) 
     assert "draft_id" not in out and '"And finally."' not in out
 
 
-async def test_keep_past_the_cap_is_refused(env: _Env) -> None:
-    for n in range(40):
-        row_id = f"dddd{n:04x}-0000-4000-8000-000000000000"
+async def test_57_pictures_fit_in_one_video(env: _Env) -> None:
+    ids = [f"dddd{n:04x}-0000-4000-8000-000000000000" for n in range(57)]
+    for n, row_id in enumerate(ids):
         _image(env, _jpeg(10 + n, 10), row_id)
-        await env.call(pictures=[row_id])
-    _image(env, _jpeg(99, 10), IMG1)
+    await env.call(pictures=ids[:40])
+    out = await env.call(pictures=ids[40:])
+    assert out.startswith("Video assets saved")
+    assert len(env.manifest()["pictures"]) == 57
+
+
+async def test_keep_past_the_cap_is_refused(env: _Env) -> None:
+    ids = [f"dddd{n:04x}-0000-4000-8000-000000000000" for n in range(200)]
+    for n, row_id in enumerate(ids):
+        _image(env, _jpeg(10 + n, 10), row_id)
+    await env.call(pictures=ids)
+    _image(env, _jpeg(9, 9), IMG1)
     out = await env.call(pictures=[IMG1])
-    assert "at most 40 pictures" in out and "keep=false" in out
+    assert "at most 200 pictures" in out and "would be 201" in out and "keep=false" in out
 
 
 async def test_no_chat_is_refused(env: _Env) -> None:
@@ -741,7 +751,11 @@ async def test_too_many_narration_lines_in_total_is_refused_before_speaking(env:
     assert len(env.spoken) == spoken and len(env.assets.saved) == 1
 
 
-async def test_more_assets_than_a_render_takes_is_refused_before_speaking(env: _Env) -> None:
+async def test_more_assets_than_a_render_takes_is_refused_before_speaking(
+    env: _Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The per-kind caps keep the total under the render's; a lower one shows the check bites.
+    monkeypatch.setattr(vat, "MAX_ENTRIES", 64)
     for n in range(40):
         row_id = f"dddd{n:04x}-0000-4000-8000-000000000000"
         _image(env, _jpeg(10 + n, 10), row_id)

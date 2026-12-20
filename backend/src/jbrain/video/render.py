@@ -76,7 +76,9 @@ log = structlog.get_logger(__name__)
 MAX_HTML_BYTES = 2 * 1024 * 1024
 # Per audio or video file (plan §7); pictures are held to 40 MP where they are taken in.
 MAX_ASSET_BYTES = 100 * 1024 * 1024
-MAX_ENTRIES = 64
+# Every picture, clip, narration line and the track together fit under this, so it binds only
+# if one of those caps is raised; the sidecar's own ceiling is 2,000 files.
+MAX_ENTRIES = 256
 # Renders this process holds at once: the one on the renderer and one waiting.
 MAX_LIVE = 2
 QUEUE_WAIT_S = 600.0
