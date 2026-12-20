@@ -89,6 +89,19 @@ async def get_video(video_id: str, owner: OwnerDep, request: Request) -> dict[st
     return video_status(await _video(request, owner, video_id))
 
 
+@router.get("/{video_id}/strip")
+async def get_strip(video_id: str, owner: OwnerDep, request: Request) -> dict[str, Any]:
+    """The live card's frame rate and filmstrip while the render runs: backend-authored JPEG
+    data URIs of the page at even times. Empty until the stills are taken and once this
+    process no longer follows the render; the card asks until it has them, then stops."""
+    row = await _video(request, owner, video_id)
+    service = getattr(request.app.state, "video_render", None)
+    strip = service.strip(row.id) if service is not None else None
+    if strip is None:
+        return {"fps": row.fps, "stills": []}
+    return {"fps": strip.fps, "stills": [{"t": t, "src": src} for t, src in strip.stills]}
+
+
 async def _file(
     request: Request, sha: str | None, media_type: str, what: str, *, filename: str | None = None
 ) -> FileResponse:

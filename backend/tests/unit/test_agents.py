@@ -122,6 +122,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "analyze_video",
             "video_assets",
             "make_video",
+            "video_status",
             "check_video",
             "read_video",
             "watch_video",

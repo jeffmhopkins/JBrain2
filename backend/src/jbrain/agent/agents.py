@@ -174,6 +174,7 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # one back for editing. Dropped from the registry on a box without the sidecar.
         "video_assets",
         "make_video",
+        "video_status",
         "check_video",
         "read_video",
         # Watch a render or an attached video in jerv's own context, a span at a time. Hidden

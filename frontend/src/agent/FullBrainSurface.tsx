@@ -44,7 +44,6 @@ import { ReminderStrip } from "./ReminderStrip";
 import type { ReportReadAloud } from "./ReportPlayer";
 import { SessionsPanel } from "./SessionsPanel";
 import { SubagentFan } from "./SubagentFan";
-import { VIDEO_RENDER_TOOL_NAMES, VideoRenderStatus } from "./VideoRenderStatus";
 import { type Anchored, type AnswerRun, answerRuns } from "./answerRuns";
 import {
   type AskedQuestion,
@@ -1453,8 +1452,6 @@ function Bubble({
         />
       ) : MUSIC_TOOL_NAMES.has(it.tool.name) ? (
         <MusicComposeStatus key={it.key} tool={it.tool} />
-      ) : VIDEO_RENDER_TOOL_NAMES.has(it.tool.name) ? (
-        <VideoRenderStatus key={it.key} tool={it.tool} />
       ) : (
         <LiveToolStatus key={it.key} tool={it.tool} />
       );
