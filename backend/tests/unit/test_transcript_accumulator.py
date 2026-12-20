@@ -36,6 +36,18 @@ def test_records_text_and_reasoning_offsets_at_the_tool_call() -> None:
     assert step["reasoning_offset"] == len("let me think")
 
 
+def test_a_shown_failed_step_is_stored_as_failed() -> None:
+    acc = TranscriptAccumulator()
+    acc.feed(ToolCallEvent(id="c1", name="save_file", arguments={"url": "u"}))
+    acc.feed(ToolCallEvent(id="c2", name="search", arguments={"q": "x"}))
+    acc.feed(ToolResultEvent(tool_call_id="c1", ok=False, summary="429", failed=True))
+    acc.feed(ToolResultEvent(tool_call_id="c2", ok=True, summary="found"))
+    acc.feed(DoneEvent(stop_reason="end_turn"))
+    saved, searched = acc.tool_steps()
+    assert saved["ok"] is False and saved["failed"] is True
+    assert "failed" not in searched
+
+
 def test_offsets_stay_right_across_many_calls_and_a_reclassify() -> None:
     # The offsets are running counts, not a join per call: they must still match the text.
     acc = TranscriptAccumulator()

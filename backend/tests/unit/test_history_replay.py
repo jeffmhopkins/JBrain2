@@ -82,6 +82,15 @@ def test_a_failed_call_replays_as_an_error() -> None:
     assert result.is_error and result.content == "boom"
 
 
+def test_a_shown_failed_call_replays_as_the_plain_result_it_was() -> None:
+    # `ToolOutput.failed`: failed on the owner's row, a plain result to the model live, so
+    # its replay must match what the model read or the cached prefix breaks there.
+    step = {**_step("a", ok=False, summary="429"), "failed": True}
+    (_, assistant) = hr.build(_turns([step]), floor=0)
+    result = assistant.messages[1].results[0]  # type: ignore[union-attr]
+    assert not result.is_error and result.content == "429"
+
+
 def test_turns_before_the_floor_keep_their_calls_but_replay_stubs() -> None:
     turns = _turns([_step("old")], [_step("new")])
     entries = hr.build(turns, floor=4)

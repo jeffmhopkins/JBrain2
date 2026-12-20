@@ -654,7 +654,7 @@ async def test_a_failed_output_shows_failed_but_is_not_an_error() -> None:
     events = await collect(loop)
     results = [e for e in events if isinstance(e, ToolResultEvent)]
     assert [r.ok for r in results] == [False, False]
-    assert results[0].result_brief == "nothing saved"
+    assert results[0].result_brief == "nothing saved" and results[0].failed
     done = [e for e in events if isinstance(e, DoneEvent)]
     assert done and done[0].stop_reason == "end_turn"
 

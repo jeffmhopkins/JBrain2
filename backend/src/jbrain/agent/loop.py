@@ -708,6 +708,7 @@ def _persisted_step(
         "id": call.id,
         "name": call.name,
         "ok": dispatched.shown_ok,
+        **({"failed": True} if dispatched.failed else {}),
         "duration_ms": dispatched.duration_ms,
         "sources": [s.model_dump() for s in dispatched.sources],
         "text_offset": text_offset,
@@ -2240,6 +2241,7 @@ class AgentLoop:
                     truncated=dispatched.truncated,
                     args=dispatched.recorded_args,
                     result_brief=dispatched.result_brief,
+                    failed=dispatched.failed,
                 )
                 if dispatched.cite_note:
                     suffixes[call.id] = dispatched.cite_note
@@ -2631,6 +2633,7 @@ class AgentLoop:
                         truncated=dispatched.truncated,
                         args=dispatched.recorded_args,
                         result_brief=dispatched.result_brief,
+                        failed=dispatched.failed,
                     )
                 )
                 if dispatched.view is not None:

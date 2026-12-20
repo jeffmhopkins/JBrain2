@@ -201,6 +201,8 @@ class TranscriptAccumulator:
                 # you cannot go back and check, which is the whole point of having one.
                 if event.result_brief:
                     step["result_brief"] = event.result_brief
+                if event.failed:
+                    step["failed"] = True
                 # Web citation sources (jerv) — persisted so the favicon chips and
                 # their [^n] targets replay on reopen.
                 if event.web_sources:
