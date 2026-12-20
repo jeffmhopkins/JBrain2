@@ -486,6 +486,9 @@ async def test_a_running_call_reads_its_prompt_from_the_engine_until_its_usage(
     monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.02)
     async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m") as call:
         await _until_open(wired)
+        # A prefill shorter than `_rate`'s 50 ms floor reads no speed by design, and a fast
+        # database opens the row sooner than that.
+        await asyncio.sleep(0.06)
         call.progress(10)
         call.prompt_seen(input_tokens=30_000, cached_tokens=12_000)
         running: dict[str, object] = {"input_tokens": None}
