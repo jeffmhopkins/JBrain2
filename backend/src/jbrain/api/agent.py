@@ -18,7 +18,6 @@ import contextlib
 import json
 import time
 import uuid
-from bisect import bisect_left
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
@@ -52,7 +51,6 @@ from jbrain.agent.attachment_content import (
     decorated_history_text,
 )
 from jbrain.agent.attachments import (
-    AttachmentInfo,
     TurnAttachmentRepo,
     attachment_scopes,
     is_video_media_type,
@@ -68,7 +66,6 @@ from jbrain.agent.inline_video import (
     INLINE_VIDEO_BUDGET_TOKENS,
     InlineClip,
     InlineVideos,
-    carry_video_budget,
     clip_note,
 )
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
@@ -93,8 +90,6 @@ from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 from jbrain.agent.transcript_store import (
     AgentTranscript,
     carry_image_cap,
-    chunked_cut,
-    trim_carried,
 )
 from jbrain.agent.tree import TreeState
 from jbrain.analysis.clarify import (
@@ -1695,134 +1690,31 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # the client-supplied history falls back to that tail injection so the image is never
     # silently dropped. Excludes ids already attached THIS turn, and only runs for a
     # vision-capable turn (a text-only model would just drop the bytes).
-    anchored: dict[int, tuple[str, tuple[LlmImage, ...], tuple[LlmVideo, ...]]] = {}
+    anchored: dict[int, chat_replay.Anchor] = {}
     if can_see_images:
-        already = set(body.attachment_ids)
         cap = carry_image_cap(context_window)
         if not await _exact_replay(router, model_override):
             # A turn whose route can't be read gets the old shared ceiling.
             live_count = len(live_anchor[2]) if live_anchor is not None else 0
             cap = min(cap, max(0, MAX_IMAGES_PER_TURN - len(images) - live_count))
-        recent = trim_carried(
-            await get_agent_transcript(request).recent_image_turns(attachment_ctx, body.session_id),
-            cap,
-        )
         # On the local route its own budget, not what this turn's attachments left of
         # MAX_IMAGES_PER_TURN: that varies turn to turn, and a carried image falling off it
         # mid-history would force the full re-read that `trim_carried` exists to ration.
-        image_budget = cap
-        unanchored: list[AttachmentInfo] = []
-        # The transcript stores the owner's raw message, but the PWA's history entry for
-        # an image turn carries an id-reference suffix appended client-side (useFullBrain
-        # historyContent) — so exact equality would miss precisely the turns that have
-        # images, including a caption-less photo send whose raw text is "". Index the
-        # history ONCE (the arrays are client-sized) under both keys: the text before the
-        # marker for a decorated entry, and the verbatim text for any entry. Lookups are
-        # then O(log n) per window turn, so a large or adversarial history can't turn the
-        # matching into an event-loop-stalling scan (review, 2026-08-23).
-        marker = "\n\n[Images the owner attached this turn"
-        decorated_index: dict[str, list[int]] = {}
-        exact_index: dict[str, list[int]] = {}
-        for i, m in enumerate(history_text):
-            if m.role != "user":
-                continue
-            at = m.content.find(marker)
-            if at >= 0:
-                decorated_index.setdefault(m.content[:at], []).append(i)
-            exact_index.setdefault(m.content, []).append(i)
-
-        def _claim(content: str, floor: int) -> int | None:
-            # The first UNCLAIMED occurrence at/after the floor, preferring a decorated
-            # (image-bearing) entry over a plain one with the same text — so an image
-            # binds to its true turn, not to an image-less repeat of the same words.
-            for index_map in (decorated_index, exact_index):
-                positions = index_map.get(content)
-                if positions:
-                    at = bisect_left(positions, floor)
-                    if at < len(positions):
-                        return positions[at]
-            return None
-
-        # Claim OLDEST-first with a forward floor: the oldest matching occurrence never
-        # moves as the conversation grows, so an anchor keeps its position render-over-
-        # render — matching newest-first would drift the anchor onto each new repeat of
-        # the same text and re-break the cache (review, 2026-08-23). A window turn whose
-        # images are all excluded still consumes its claimed entry, so an older same-text
-        # turn can't be mis-attributed to it.
-        floor = 0
-        for content, infos in recent:  # oldest-first
-            claimed = _claim(content, floor)
-            if claimed is not None:
-                floor = claimed + 1
-            infos = [info for info in infos if info.id not in already]
-            if not infos:
-                continue
-            if claimed is None:
-                unanchored.extend(infos)
-                continue
-            anchor_images, anchor_note = await anchored_image_content(
-                get_blob_store(request), infos, image_budget=image_budget
-            )
-            if len(anchor_images) < len(infos):
-                # The shared budget starved this anchor (a heavy-attachment current turn).
-                # Route the overflow through the tail fallback rather than dropping it
-                # silently — the fallback shares the same budget, so this only ever helps —
-                # and say so, since a budget-starved anchor also changes bytes between
-                # renders (one extra re-encode when the budget recovers).
-                unanchored.extend(infos[len(anchor_images) :])
-                log.info(
-                    "chat.anchor_budget_starved",
-                    anchored=len(anchor_images),
-                    dropped_to_fallback=len(infos) - len(anchor_images),
-                )
-            if not anchor_images:
-                continue
-            image_budget -= len(anchor_images)
-            anchored[claimed] = (anchor_note, tuple(anchor_images), ())
-        if inline_videos is not None and can_see_video:
-            # An earlier turn's clip stays in view at its own turn, as its images do, under
-            # its own budget scaled to the context (not what this turn's clips left of
-            # INLINE_VIDEO_BUDGET_TOKENS, which varies turn to turn). Turns are matched
-            # oldest-first so an anchor keeps its place as the chat grows, and past the budget
-            # the oldest clips go in chunks (`chunked_cut`), never one per turn. A clip whose
-            # turn cannot be matched is not carried — on the volatile tail it would be re-read
-            # every turn; its id is still in the history text.
-            video_floor = 0
-            matched: list[tuple[int, AttachmentInfo, int]] = []
-            for content_text, video_infos in await get_agent_transcript(request).recent_video_turns(
-                attachment_ctx, body.session_id
-            ):
-                claimed = _claim(content_text, video_floor)
-                if claimed is None:
-                    continue
-                video_floor = claimed + 1
-                for info in video_infos:
-                    if info.id in already:
-                        continue
-                    # Budgeted on the cached charge, so a long chat never fetches the clips the
-                    # cut would throw away; a clip never built at its own turn is not carried.
-                    tokens = await inline_videos.built_tokens(attachment_ctx, info)
-                    if tokens is not None:
-                        matched.append((claimed, info, tokens))
-            # Halves, not quarters: one clip can be a quarter of the budget on its own, and
-            # quarter chunks would then cut on nearly every new clip.
-            cut = chunked_cut(
-                [tokens for _, _, tokens in matched], carry_video_budget(context_window), chunks=2
-            )
-            placed: dict[int, list[InlineClip]] = {}
-            for claimed, info, _tokens in matched[cut:]:
-                clip = await inline_videos.clip(
-                    attachment_ctx, info, budget=INLINE_VIDEO_BUDGET_TOKENS
-                )
-                if clip is not None:
-                    placed.setdefault(claimed, []).append(clip)
-            for claimed, clips in placed.items():
-                note, anchor_images, anchor_videos = anchored.get(claimed, ("", (), ()))
-                anchored[claimed] = (
-                    "\n\n".join(p for p in (note, clip_note(clips)) if p),
-                    anchor_images,
-                    (*anchor_videos, *(c.video for c in clips)),
-                )
+        carried_media = await chat_replay.carried_media(
+            get_agent_transcript(request),
+            get_blob_store(request),
+            inline_videos,
+            attachment_ctx,
+            body.session_id,
+            [(m.role, m.content) for m in history_text],
+            cap=cap,
+            context_window=context_window,
+            can_see_video=can_see_video,
+            already=frozenset(body.attachment_ids),
+        )
+        anchored = carried_media.anchored
+        unanchored = carried_media.unanchored
+        image_budget = carried_media.image_budget
         if unanchored:
             carried, carried_notes = await carry_forward_content(
                 get_blob_store(request), unanchored, image_budget=image_budget
