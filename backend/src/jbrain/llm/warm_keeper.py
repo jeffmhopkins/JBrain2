@@ -39,6 +39,10 @@ conversation slots idle past the owner's timeout (`release_idle_conversations`).
 never a second prime: a ~60 s prefill right after a load competed with the owner's first turn,
 which is why F3a dropped role priming.
 
+On an engine that keeps its own prompt cache (Gufo, `pins_slots=False`) there are no slots to
+tend and nothing here can see whether that cache still holds jerv's prefix, so a settled tick
+sends the prime again every `SELF_CACHED_REPRIME_S` while the engine is idle.
+
 Best-effort throughout: a down gateway, a full box, the code-mode hold, or a failed prime is
 logged and retried on the next tick, never raised into boot or a turn.
 """
@@ -47,6 +51,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection
 
 import structlog
@@ -94,6 +99,12 @@ DISK_RESTORED_ROLES: tuple[SlotRole, ...] = (SlotRole.SCHEDULED,)
 PERSONA_PRIME_QUIET_S = 600.0
 # A persona prime that fails is tried this many times per identity per api start.
 PERSONA_PRIME_TRIES = 3
+# How often jerv's prefix is sent again on an engine that keeps its own prompt cache (Gufo).
+# Nothing here can see that cache, and it drops checkpoints as other chats and helpers fill it,
+# so a prime sent once after a load went stale and the next new chat re-read the whole ~50k
+# prompt in the foreground (owner, 2026-12-20). A resend that still hits costs a restore and a
+# token; one that misses puts the prefix back while the box is idle instead of under a turn.
+SELF_CACHED_REPRIME_S = 600.0
 
 
 class WarmKeeper:
@@ -177,6 +188,8 @@ class WarmKeeper:
         # per identity per api life, never a retry loop against a save that keeps failing.
         self._persona_tried: set[tuple[str, str]] = set()
         self._persona_failures: dict[tuple[str, str], int] = {}
+        # When jerv's prefix last reached an engine that keeps its own cache (monotonic).
+        self._self_cached_at = float("-inf")
         if kv_prefix is not None:
             # A chat claiming jerv's warm slot leaves jerv to re-warm: tick now.
             kv_prefix.add_rewarm_listener(self._on_rewarm_due)
@@ -275,6 +288,8 @@ class WarmKeeper:
                         log.warning("warm_keeper.kv_restore_failed", model=served, exc_info=True)
                 if local_catalog.slot_pool_of(served) is not None:
                     await self._tend_pooled_roles(served, system, tools, effort)
+            if not local_catalog.pins_slots(served):
+                await self._refresh_self_cached(served, system, tools)
             return True  # already primed with the current tool set — leave any live conversation be
         # Bring the WEIGHTS up before priming, when the model is cold.
         #
@@ -382,6 +397,7 @@ class WarmKeeper:
             log.info("warm_keeper.prime_superseded", model=served)
             return False
         self._primed = want
+        self._self_cached_at = time.monotonic()
         # Persist what was just primed, in the same breath — the only moment the slot
         # provably holds exactly this prefix, identified by the prime's own token count.
         if self._kv_prefix is not None:
@@ -418,6 +434,37 @@ class WarmKeeper:
             return
         if verdict is not None:
             log.info("warm_keeper.gate_probe", model=served, verdict=verdict)
+
+    async def _refresh_self_cached(self, served: str, system: str, tools: list[LlmTool]) -> None:
+        """Send jerv's prefix again on an engine that keeps its own prompt cache, at most every
+        `SELF_CACHED_REPRIME_S` and only while `/slots` shows no request running there. A turn
+        between tool rounds reads idle too, and Gufo gives no quiet clock to wait on; that costs
+        little, because a live chat keeps the shared prefix fresh, so the resend is a hit."""
+        if time.monotonic() - self._self_cached_at < SELF_CACHED_REPRIME_S:
+            return
+        if await self._engine_busy(served):
+            return
+        self._self_cached_at = time.monotonic()
+        turn = await self._prime(served, system, tools, WARM_ROLE, None)
+        if turn is None:
+            return
+        usage = turn.usage
+        log.info(
+            "warm_keeper.self_cache_refreshed",
+            model=served,
+            input_tokens=usage.input_tokens,
+            cached_tokens=usage.cached_tokens,
+            # A miss is the cache having dropped jerv's prefix: this resend just put it back.
+            missed=usage.cached_tokens < usage.input_tokens // 2,
+        )
+
+    async def _engine_busy(self, served: str) -> bool:
+        """Whether any request is running on `served`, or `/slots` cannot say."""
+        try:
+            slots = await self._gateway.slots(served)
+        except Exception:  # noqa: BLE001 — unreadable reads as busy: no blind prefill
+            return True
+        return any(isinstance(s, dict) and s.get("is_processing") for s in slots)
 
     def _pooled(self, served: str) -> bool:
         return self._kv_prefix is not None and local_catalog.slot_pool_of(served) is not None
