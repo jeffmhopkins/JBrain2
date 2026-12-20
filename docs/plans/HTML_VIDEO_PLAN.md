@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-20 (make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-20 (`check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -260,7 +260,7 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    - at most 256 assets in all, the render's limit, checked before any speech is made
 
    The manifest is stored per chat (`app.video_assets`). Called with nothing, it also lists
-   the chat's last three pages (`draft_id`, revisions left), its last three videos
+   the chat's last three pages (`draft_id`), its last three videos
    (`video_id`, title, status, length) and each narration line's words. A plan's continuation
    turn starts from the plan alone, without the chat, so this is how it finds the page an
    earlier turn checked instead of asking the owner for the id.
@@ -309,13 +309,13 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    `draft_id` of its page. It does not return the page itself, so it doesn't pour 8k tokens
    back into context.
 
-**The loop is bounded.** A draft takes 3 revisions (2 lint fixes and 1 after the stills) and
-one round of stills. A new draft would start its own count, so a chat also starts at most 6
-drafts through `check_video` (`VideoDraftRepo.count_recent`; `read_video`'s copies, marked by
-`video_drafts.origin`, are not counted) and takes at most 3 rounds of stills an hour. Past any
-of these, `check_video` refuses, pointing to `make_video` with the draft as it is or to the
-nearest recipe, and Jerv says so to the owner rather than looping. `make_video` itself never
-refuses on these bounds: it renders whatever draft exists.
+**The loop is Jerv's to end.** `check_video` sets no count of revisions, new drafts or
+rounds of stills: every lint-clean check takes stills, so Jerv can look again after each
+change. The owner dropped the earlier caps (3 revisions a draft, 6 drafts and 3 rounds of
+stills a chat an hour) because they cut heavy work short and left Jerv rendering blind
+(2026-12-20). When fixes stop converging, Jerv renders the draft as it is or falls back to
+the nearest recipe and says so; the turn's own tool budget is the hard stop. `make_video`
+renders whatever draft exists.
 
 **Authoring rules** (tool files and `agent/prompts/jerv.prompt`, version bumped):
 - the HyperFrames schema
@@ -455,7 +455,7 @@ and the owner asked for no UI design work here.
 | **V0** spike | the `videorender` image and fenced service, its job API, compose and Ops wiring, the CI build gate and topology test, the probe routes, corrected htmlrender comments. A fixture with a GSAP timeline, CSS Ken Burns, a track, a carved narration line and spectrum bars. Measured on the box: minutes per minute of 1080p30 at 4 and 8 workers, peak RSS per worker, Jerv's tokens per second during a render, lint and snapshot latency, a 10-minute page. The egress test: the page and the compiler both fail to reach `api`, the sidecar's own port, `169.254.169.254`, a public IP, Google Fonts, npm and posthog | the fixture renders on the box and plays on the owner's phone, with the numbers recorded here; or §2's fallback is chosen and recorded |
 | **V1** api plumbing | `audio_data.py` with its ACE-Step validation, narration in the owner's voice, the three tables with RLS tests and blob references, project assembly with the URL refusal, the render job with boot re-attach and push on finish, routes, JShare, the card and Artifacts tile | coverage gates met; a project posted through the debug API lands as a card that seeks on iOS |
 | **V2** Jerv's tools | `video_assets`, `make_video` with the six recipes, `check_video` with drafts and find/replace, `read_video`, the bounded loop, rules and defaults in the prompt, `ASSISTANT.md` and `DESIGN.md` entries | "here are four photos and this MP3, make the video" yields a video cut on the bar from two tool calls, with no question back |
-| **V3** tuning | real asks through the debug console's agent turn (slideshow, narrated story, lyric video, spectrum visualizer, chart story, a free-form idea) | each recipe ask lands on its first full render, and a free-form one within the bounded loop |
+| **V3** tuning | real asks through the debug console's agent turn (slideshow, narrated story, lyric video, spectrum visualizer, chart story, a free-form idea) | each recipe ask lands on its first full render, and a free-form one lands without the owner stepping in |
 
 V1 needs V0's go. V2 needs V1. V3 needs V2.
 
@@ -520,7 +520,8 @@ building it:
 - Narration is placed over the recipe's own length, re-spread when an asked length differs
   from what `video_assets` assumed; a line that cannot fit is refused, never trimmed.
 - The check loop is bounded per chat as well as per draft: 6 new drafts and 3 stills rounds an
-  hour, counting only `check_video`'s drafts (`video_drafts.origin`).
+  hour, counting only `check_video`'s drafts (`video_drafts.origin`). (These bounds went on
+  2026-12-20; see §5.)
 - The delivery bitrate for long videos was not changed in V2 and moves to V3 tuning.
 
 **V3 progress (2026-12-15).** The first real ask through the debug console's agent turn (four
@@ -601,8 +602,8 @@ showed four ways a page's own use of `jb-fx.js` went wrong without any error:
 - `captions` sat at 8% up, under a 2.39:1 `letterbox`'s bottom bar. They now sit above the bar,
   whichever is placed first.
 
-`check_video` spells out those options. On a draft's last revision with lint errors it now
-says to start a new draft, not "render it as it is", which the renderer refuses.
+`check_video` spells out those options. (A draft's "last revision" went with the caps on
+2026-12-20, so a page with lint errors is now always told to fix them.)
 
 **FX library from real use (2026-12-17).** Eighteen pages across the owner's video chats made
 about 280 raw GSAP calls for every 70 into `JBFX`, mostly rebuilding what the library almost

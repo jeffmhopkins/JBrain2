@@ -13,12 +13,10 @@ itself either held the turn for the whole render or handed over mid-render on a 
 watch it once it's done") the model could not keep.
 
 `check_video` is the authoring loop for a free-form page: store it as a draft, lint it and take
-stills, at most three revisions per draft, and per chat at most six new drafts and three rounds
-of stills an hour (new drafts would otherwise reset the per-draft bound), so a page that will
-not come right ends in a recipe or a render as it is, never an endless loop. `make_video`
-renders whatever draft exists; only `check_video` refuses. `read_video` gives an outline and a
-fresh draft of a stored video, never the page itself, which would pour thousands of tokens back
-into context.
+stills. It sets no count of revisions, drafts or stills: the owner wants jerv to decide when a
+page has been looked at enough (2026-12-20), and the turn's own tool budget is what ends a loop.
+`make_video` renders whatever draft exists. `read_video` gives an outline and a fresh draft of a
+stored video, never the page itself, which would pour thousands of tokens back into context.
 
 Every failure is a sentence for the model.
 """
@@ -31,7 +29,6 @@ import time
 import uuid
 from collections import deque
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Any
 
@@ -55,7 +52,6 @@ from jbrain.video.recipes import (
     RECIPES,
     RecipeError,
     build_recipe,
-    nearest_recipe,
     outline_from_html,
     with_track,
 )
@@ -78,11 +74,6 @@ log = structlog.get_logger()
 # page) is full size too; quality only picks the sidecar's encoder preset.
 _SIZES = {"landscape": (1920, 1080), "portrait": (1080, 1920), "square": (1080, 1080)}
 _ASPECTS = {"16:9": "landscape", "9:16": "portrait", "1:1": "square"}
-# Two lint-fix rounds and one after the stills (plan §5).
-MAX_REVISIONS = 3
-# Per chat, per hour: a new draft starts its own revision count, so these bound the loop itself.
-MAX_DRAFTS_PER_HOUR = 6
-MAX_STILLS_PER_HOUR = 3
 _HOUR_S = 3600.0
 MIN_SNAPSHOTS = 3
 DEFAULT_SNAPSHOTS = 4
@@ -461,10 +452,10 @@ def _rendered(row: GeneratedVideo, *, can_watch: bool = False, card: bool = True
 
 
 class StillsLog:
-    """Each chat's rounds of stills in the last hour. In memory: a restart forgets an hour's
-    count at worst, while the drafts' own count lives in the database. A chat's entry goes
-    once its hour has passed and a read never makes one, so the log holds only chats with a
-    round this hour rather than every chat the box has seen."""
+    """Each chat's events in the last hour (`watch_video`'s watches). In memory: a restart
+    forgets an hour's count at worst. A chat's entry goes once its hour has passed and a read
+    never makes one, so the log holds only chats with an event this hour rather than every
+    chat the box has seen."""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self.times: dict[uuid.UUID, deque[float]] = {}
@@ -503,11 +494,6 @@ def build_video_make_handlers(
 ) -> dict[str, ToolHandler]:
     """main.py builds these only when the videorender sidecar is configured, so a box without
     it drops them all from the registry."""
-    # Drafts that have had their snapshot round. In memory rather than on the row because it
-    # only spares the box a second Chrome pass: the row's revision counter is the real bound,
-    # so a restart that forgets this costs one more set of stills, never an endless loop.
-    snapped: set[uuid.UUID] = set()
-    stills_log = StillsLog()
     pad_files = pad or PadRepo()
 
     async def to_pad(
@@ -660,20 +646,6 @@ def build_video_make_handlers(
                     page = await _page(blobs, found.html_sha256)
                 except VideoProjectError as exc:
                     return f"The draft's page cannot be read: {exc}."
-                if found.rounds >= MAX_REVISIONS:
-                    return (
-                        f"Draft {found.id} has had its {MAX_REVISIONS} revisions. Don't revise"
-                        " it again: render it with make_video as it is, fix its page in the pad"
-                        ' and start a new draft from it (check_video html="pad:<name>"), or use'
-                        f' recipe="{nearest_recipe(page)}", and tell the owner which.'
-                    ) + await to_pad(
-                        ctx,
-                        chat,
-                        f"video-{str(found.id)[:8]}.html",
-                        page,
-                        "check_video, out of revisions",
-                        keep=True,
-                    )
                 if replacing:
                     page = arguments["html"] if isinstance(arguments["html"], str) else ""
                     if not page.strip():
@@ -703,11 +675,9 @@ def build_video_make_handlers(
                     page = arguments["html"] if isinstance(arguments["html"], str) else ""
                     if not page.strip():
                         return "html must be the page's text."
-                    fallback = f'recipe="{nearest_recipe(page)}"'
                 else:
                     width, height = _size(arguments)
                     recipe, params = _recipe(arguments)
-                    fallback = f'recipe="{recipe}" with other params'
                     try:
                         page = build_recipe(
                             recipe,
@@ -718,16 +688,6 @@ def build_video_make_handlers(
                         ).html
                     except RecipeError as exc:
                         return str(exc)
-                async with scoped_session(maker, ctx.session) as session:
-                    recent = await drafts.count_recent(
-                        session, chat, since=datetime.now(UTC) - timedelta(seconds=_HOUR_S)
-                    )
-                if recent >= MAX_DRAFTS_PER_HOUR:
-                    return (
-                        f"This chat has started {recent} video drafts in the last hour, the most"
-                        " it may. Don't start another: render an existing one with make_video"
-                        f" as it is, or use make_video {fallback}, and tell the owner which."
-                    )
                 if len(page.encode()) > MAX_HTML_BYTES:
                     return "The page is over 2 MB; make it smaller (no inline media)."
                 sha = await blobs.put(page.encode())
@@ -737,8 +697,7 @@ def build_video_make_handlers(
                     )
         except (_Invalid, EditError) as exc:
             return str(exc)
-        left = MAX_REVISIONS - draft.rounds
-        head = f"Draft {draft.id} stored ({left} revision{'s' if left != 1 else ''} left)."
+        head = f"Draft {draft.id} stored."
         if mode == "recipe":
             # One file per recipe, so trying recipes does not fill the pad: a new try is a
             # new version of it.
@@ -778,32 +737,8 @@ def build_video_make_handlers(
             if hint:
                 parts.append(hint)
         images: list = []
-        if errors and left <= 0:
-            # The renderer refuses a page with lint errors, so "render it as it is" would only
-            # fail: the model did exactly that with a draft its last edit broke (2026-12-17).
-            parts.append(
-                "The renderer refuses a page with lint errors and this draft has no revisions"
-                " left, so make_video cannot render it. Fix the page in the pad and start a new"
-                " draft from it, never by typing the page out again, or use make_video"
-                f' recipe="{nearest_recipe(page)}".'
-                + await to_pad(
-                    ctx,
-                    chat,
-                    f"video-{str(draft.id)[:8]}.html",
-                    page,
-                    "check_video, out of revisions",
-                )
-            )
-        elif errors:
+        if errors:
             parts.append("Fix them with check_video draft_id + edits before taking stills.")
-        elif draft.id in snapped:
-            parts.append("Its stills were already taken once; render it with make_video.")
-        elif stills_log.this_hour(chat) >= MAX_STILLS_PER_HOUR:
-            parts.append(
-                f"This chat has had its {MAX_STILLS_PER_HOUR} rounds of stills this hour, so none"
-                " were taken: render it with make_video as it is, or use"
-                f' recipe="{nearest_recipe(page)}", and tell the owner which.'
-            )
         else:
             try:
                 times = snapshot_times(arguments, duration or 10.0)
@@ -815,8 +750,6 @@ def build_video_make_handlers(
                 log.info("agent.check_video.snapshots_failed", error=str(exc))
                 parts.append(f"The stills could not be taken ({exc}).")
             else:
-                snapped.add(draft.id)
-                stills_log.add(chat)
                 taken = ", ".join(f"{t:g}" for t, _ in stills)
                 if ctx.can_see_images:
                     images = [v for _, png in stills if (v := model_view(png)) is not None]
@@ -826,12 +759,12 @@ def build_video_make_handlers(
                         f"Stills were taken at {taken} s, but this model cannot see pictures;"
                         " go by the lint findings."
                     )
-        if left > 0:
+        if not errors:
+            # The renderer refuses a page with lint errors, so make_video is offered only once
+            # the page lints clean (the model rendered a broken draft on 2026-12-17).
             parts.append(
                 "Next: make_video with this draft_id, or check_video with draft_id and edits."
             )
-        elif not errors:
-            parts.append("No revisions are left: render it with make_video as it is.")
         brief = f"{errors} errors" if errors else "lint clean"
         if images:
             brief += f" · {len(images)} stills"

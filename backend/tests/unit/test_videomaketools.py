@@ -15,7 +15,6 @@ import re
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -25,7 +24,6 @@ from PIL import Image
 from jbrain.agent import videomaketools
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.videomaketools import (
-    MAX_REVISIONS,
     apply_edits,
     build_video_make_handlers,
     crossfade_gap_hint,
@@ -81,17 +79,6 @@ class Assets(FakeAssets):
 
 
 class Drafts(FakeDrafts):
-    async def count_recent(
-        self, session: Any, agent_session_id: uuid.UUID, *, since: datetime
-    ) -> int:
-        return sum(
-            1
-            for r in self.rows.values()
-            if r.agent_session_id == agent_session_id
-            and r.origin != "read"
-            and (r.created_at is None or r.created_at >= since)
-        )
-
     async def create(
         self,
         session: Any,
@@ -480,7 +467,7 @@ async def test_a_new_page_becomes_a_linted_draft_with_stills_for_a_seeing_model(
     (draft,) = rig.drafts.rows.values()
     assert draft.agent_session_id == CHAT and draft.manifest_id == current.id
     assert rig.blobs.data[draft.html_sha256].decode() == PAGE
-    assert out.startswith(f"Draft {draft.id} stored ({MAX_REVISIONS} revisions left).")
+    assert out.startswith(f"Draft {draft.id} stored.")
     assert "The page declares 12 s." in out and "Lint is clean." in out
     assert rig.sidecar.snapshot_calls == ["1.5,4.5,7.5,10.5"]
     assert isinstance(out, ToolOutput) and len(out.images) == 4
@@ -528,7 +515,7 @@ async def test_editor_only_warnings_are_counted_in_one_line_not_listed() -> None
     )
 
 
-async def test_edits_revise_the_draft_and_the_snapshot_round_runs_once() -> None:
+async def test_edits_revise_the_draft_and_take_fresh_stills() -> None:
     rig = _rig()
     await rig.call("check_video", {"html": PAGE})
     (draft,) = rig.drafts.rows.values()
@@ -536,10 +523,10 @@ async def test_edits_revise_the_draft_and_the_snapshot_round_runs_once() -> None
         "check_video",
         {"draft_id": str(draft.id), "edits": [{"find": ">two<", "replace": ">deux<"}]},
     )
-    assert out.startswith(f"Draft {draft.id} stored (2 revisions left).")
+    assert out.startswith(f"Draft {draft.id} stored.")
     assert draft.rounds == 1 and ">deux<" in rig.blobs.data[draft.html_sha256].decode()
-    assert "already taken once" in out
-    assert len(rig.sidecar.snapshot_calls) == 1
+    assert isinstance(out, ToolOutput) and len(out.images) == 4
+    assert len(rig.sidecar.snapshot_calls) == 2
 
 
 async def test_a_find_must_occur_exactly_once_and_nothing_lands_otherwise() -> None:
@@ -561,12 +548,12 @@ async def test_a_find_must_occur_exactly_once_and_nothing_lands_otherwise() -> N
     assert draft.rounds == 0 and draft.html_sha256 == sha
 
 
-async def test_a_draft_takes_three_revisions_then_points_at_a_recipe() -> None:
+async def test_a_draft_takes_as_many_revisions_as_the_model_wants() -> None:
+    # The owner wants jerv, not a fixed count, to decide when a page is done (2026-12-20).
     rig = _rig()
     sha = await rig.blobs.put(PAGE.encode())
     draft = rig.drafts.add(sha)
-    out = ""
-    for n in range(MAX_REVISIONS):
+    for n in range(6):
         out = await rig.call(
             "check_video",
             {
@@ -574,24 +561,16 @@ async def test_a_draft_takes_three_revisions_then_points_at_a_recipe() -> None:
                 "edits": [{"find": f"two{'!' * n}<", "replace": f"two{'!' * (n + 1)}<"}],
             },
         )
-        assert "stored" in out
-    assert "No revisions are left" in out
-    refused = await rig.call(
-        "check_video",
-        {"draft_id": str(draft.id), "edits": [{"find": "two", "replace": "three"}]},
-    )
-    # Two text scenes and no pictures: a title card is the nearest recipe, not a slideshow.
-    assert "had its 3 revisions" in refused and 'recipe="title_card"' in refused
-    assert draft.rounds == MAX_REVISIONS
+        assert out.startswith(f"Draft {draft.id} stored.")
+        assert isinstance(out, ToolOutput) and len(out.images) == 4
+        assert "Next: make_video with this draft_id" in out
+    assert draft.rounds == 6 and len(rig.sidecar.snapshot_calls) == 6
 
 
-async def test_a_last_revision_that_fails_lint_asks_for_a_new_draft_not_a_render() -> None:
-    # Told "render it as it is" over a lint error, the model called make_video and the
-    # renderer refused the page (2026-12-17).
+async def test_lint_errors_after_many_revisions_still_ask_for_a_fix() -> None:
     rig = _rig()
-    sha = await rig.blobs.put(PAGE.encode())
-    draft = rig.drafts.add(sha)
-    draft.rounds = MAX_REVISIONS - 1
+    draft = rig.drafts.add(await rig.blobs.put(PAGE.encode()))
+    draft.rounds = 9
     rig.sidecar.findings = [
         {"code": "gsap_animates_clip_element", "severity": "error", "message": "autoAlpha"}
     ]
@@ -599,13 +578,8 @@ async def test_a_last_revision_that_fails_lint_asks_for_a_new_draft_not_a_render
         "check_video",
         {"draft_id": str(draft.id), "edits": [{"find": ">two<", "replace": ">deux<"}]},
     )
-    assert "make_video cannot render it" in out and "never by typing the page out" in out
-    assert "render it with make_video as it is" not in out
-    assert "Fix them with check_video draft_id" not in out
-    # The broken page waits in the pad, so the fix is an edit, not a page recalled.
-    name = f"video-{str(draft.id)[:8]}.html"
-    assert rig.pad.files[CHAT][name] == PAGE.replace(">two<", ">deux<")
-    assert f'html="pad:{name}"' in out
+    assert "Fix them with check_video draft_id" in out and "make_video" not in out
+    assert draft.rounds == 10 and rig.sidecar.snapshot_calls == []
 
 
 async def test_a_whole_new_page_revises_a_draft() -> None:
@@ -613,7 +587,7 @@ async def test_a_whole_new_page_revises_a_draft() -> None:
     draft = rig.drafts.add(await rig.blobs.put(PAGE.encode()))
     fixed = PAGE.replace(">two<", ">deux<")
     out = await rig.call("check_video", {"draft_id": str(draft.id), "html": fixed})
-    assert f"Draft {draft.id} stored (2 revisions left)." in out
+    assert f"Draft {draft.id} stored." in out
     assert rig.blobs.data[draft.html_sha256].decode() == fixed
     assert len(rig.drafts.rows) == 1
     both = await rig.call(
@@ -623,15 +597,6 @@ async def test_a_whole_new_page_revises_a_draft() -> None:
     assert both.startswith("edits go with a draft_id alone")
     blank = await rig.call("check_video", {"draft_id": str(draft.id), "html": "  "})
     assert blank == "html must be the page's text." and draft.rounds == 1
-
-
-async def test_a_spent_draft_points_at_the_pad() -> None:
-    rig = _rig()
-    draft = rig.drafts.add(await rig.blobs.put(PAGE.encode()))
-    draft.rounds = MAX_REVISIONS
-    out = await rig.call("check_video", {"draft_id": str(draft.id), "html": PAGE})
-    assert "has had its 3 revisions" in out
-    assert 'check_video html="pad:<name>"' in out
 
 
 async def test_another_chats_draft_is_a_miss() -> None:
@@ -786,44 +751,15 @@ def test_edits_and_durations() -> None:
     assert declared_duration("<div>") is None
 
 
-# ---- the per-chat bound -----------------------------------------------------------------------
+# ---- no per-chat bound -----------------------------------------------------------------------
 
 
-async def test_new_drafts_past_the_hourly_bound_are_refused_with_a_way_out(
-    recipe_calls: list,
-) -> None:
+async def test_new_drafts_and_stills_are_not_capped_per_hour() -> None:
     rig = _rig()
-    sha = await rig.blobs.put(PAGE.encode())
-    old = rig.drafts.add(sha, created_at=datetime.now(UTC) - timedelta(hours=2))
-    rig.drafts.add("0" * 64, chat=OTHER_CHAT)
-    for _ in range(videomaketools.MAX_DRAFTS_PER_HOUR):
-        assert "stored" in await rig.call("check_video", {"html": PAGE}, see=False)
-    refused = await rig.call("check_video", {"html": PAGE})
-    assert refused.startswith("This chat has started 6 video drafts in the last hour")
-    assert 'make_video recipe="title_card"' in refused and "as it is" in refused
-    from_recipe = await rig.call("check_video", {"recipe": "slideshow"})
-    assert 'make_video recipe="slideshow" with other params' in from_recipe
-    assert len(rig.drafts.rows) == videomaketools.MAX_DRAFTS_PER_HOUR + 2
-    # make_video still renders whatever draft exists.
-    rig.sidecar.scripts.append(_done())
-    assert "is rendering" in await rig.call("make_video", {"draft_id": str(old.id)})
-
-
-async def test_stills_past_the_hourly_bound_are_skipped_with_a_way_out() -> None:
-    rig = _rig()
-    for _ in range(videomaketools.MAX_STILLS_PER_HOUR):
+    for _ in range(8):
         out = await rig.call("check_video", {"html": PAGE})
         assert isinstance(out, ToolOutput) and len(out.images) == 4
-    out = await rig.call("check_video", {"html": PAGE})
-    assert "had its 3 rounds of stills this hour" in out and 'recipe="title_card"' in out
-    assert isinstance(out, ToolOutput) and out.images == ()
-    assert len(rig.sidecar.snapshot_calls) == videomaketools.MAX_STILLS_PER_HOUR
-    # Another chat has its own rounds.
-    other = await rig.call("check_video", {"html": PAGE}, chat=OTHER_CHAT)
-    assert isinstance(other, ToolOutput) and len(other.images) == 4
-
-
-# ---- end to end: four photos and an MP3 --------------------------------------------------------
+    assert len(rig.drafts.rows) == 8 and len(rig.sidecar.snapshot_calls) == 8
 
 
 async def test_four_photos_and_an_mp3_make_a_video_cut_on_the_downbeats(
@@ -911,16 +847,6 @@ def test_the_stills_log_forgets_a_chat_whose_hour_has_passed() -> None:
     now[0] += 3601.0
     assert log.this_hour(CHAT) == 0
     assert not log.times  # the emptied chat's key goes with its last round
-
-
-async def test_read_videos_copies_do_not_count_toward_the_hourly_bound() -> None:
-    rig = _rig()
-    sha = await rig.blobs.put(PAGE.encode())
-    row = rig.videos.add(html_sha256=sha, recipe=None)
-    for _ in range(videomaketools.MAX_DRAFTS_PER_HOUR + 1):
-        assert "holds its page" in await rig.call("read_video", {"video_id": str(row.id)})
-    assert {d.origin for d in rig.drafts.rows.values()} == {"read"}
-    assert "stored" in await rig.call("check_video", {"html": PAGE}, see=False)
 
 
 async def test_a_page_that_forgot_the_track_is_told_it_plays_anyway() -> None:

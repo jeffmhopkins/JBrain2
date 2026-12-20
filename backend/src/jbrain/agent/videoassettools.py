@@ -36,7 +36,6 @@ from jbrain.agent.chat_images import (
 )
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.agent.videomaketools import MAX_REVISIONS
 from jbrain.db.session import scoped_session
 from jbrain.media import INPUT_PROTOCOLS, probe_duration_s, run_media_proc
 from jbrain.video import audio_data, narration
@@ -272,8 +271,7 @@ def build_video_asset_handlers(
         out: list[str] = []
         if pages:
             shown = "; ".join(
-                f"draft_id {d.id} ({'from read_video' if d.origin == 'read' else 'checked'},"
-                f" {max(0, MAX_REVISIONS - d.rounds)} revision(s) left)"
+                f"draft_id {d.id} ({'from read_video' if d.origin == 'read' else 'checked'})"
                 for d in pages
             )
             out.append(f"Pages in this chat, last worked on first: {shown}.")
