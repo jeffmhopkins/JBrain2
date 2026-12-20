@@ -23,6 +23,7 @@ import {
   PlusIcon,
   RepeatIcon,
 } from "../../components/icons";
+import { OverlayRootContext } from "../../components/overlayRoot";
 import { canOpenSongPage, openSongPage } from "../../musicSongNav";
 import {
   LyricCheckPanel,
@@ -261,91 +262,94 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
       )}
       {sheet !== "shut" &&
         createPortal(
-          <Sheet title={name} onClose={close}>
-            <div className="tv-music-rows">
-              {canOpenSongPage() && (
+          // Already out of the chat, on the body: it keeps its place there.
+          <OverlayRootContext.Provider value={null}>
+            <Sheet title={name} onClose={close}>
+              <div className="tv-music-rows">
+                {canOpenSongPage() && (
+                  <button
+                    type="button"
+                    className="tv-music-act"
+                    onClick={() => {
+                      close();
+                      openSongPage(track.id);
+                    }}
+                  >
+                    <MusicIcon size={20} /> <span>Song page</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`tv-music-act${loop ? " on" : ""}`}
+                  aria-label="Loop"
+                  aria-pressed={loop}
+                  onClick={() => setLoop((v) => !v)}
+                >
+                  <RepeatIcon size={20} /> <span>Loop</span>
+                  <small>{loop ? "On" : "Off"}</small>
+                </button>
+                <button type="button" className="tv-music-act" onClick={() => void download(track)}>
+                  <DownloadIcon size={20} />{" "}
+                  <span>{saveFailed ? "Download failed, retry" : "Download"}</span>
+                </button>
+                {added ? (
+                  <output className="tv-music-act on">
+                    <CheckIcon size={20} /> <span>In library</span>
+                  </output>
+                ) : (
+                  <button
+                    type="button"
+                    className="tv-music-act"
+                    disabled={adding === "busy"}
+                    onClick={() => void addToLibrary(track)}
+                  >
+                    <PlusIcon size={20} />{" "}
+                    <span>{adding === "failed" ? "Add failed, retry" : "Add to library"}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className="tv-music-act"
-                  onClick={() => {
-                    close();
-                    openSongPage(track.id);
-                  }}
+                  disabled={drawing === "busy"}
+                  onClick={() => void makeCover(track)}
                 >
-                  <MusicIcon size={20} /> <span>Song page</span>
+                  <ImageIcon size={20} />{" "}
+                  <span>
+                    {drawing === "busy" ? "Drawing…" : hasCover ? "New cover" : "Make cover"}
+                  </span>
                 </button>
-              )}
-              <button
-                type="button"
-                className={`tv-music-act${loop ? " on" : ""}`}
-                aria-label="Loop"
-                aria-pressed={loop}
-                onClick={() => setLoop((v) => !v)}
-              >
-                <RepeatIcon size={20} /> <span>Loop</span>
-                <small>{loop ? "On" : "Off"}</small>
-              </button>
-              <button type="button" className="tv-music-act" onClick={() => void download(track)}>
-                <DownloadIcon size={20} />{" "}
-                <span>{saveFailed ? "Download failed, retry" : "Download"}</span>
-              </button>
-              {added ? (
-                <output className="tv-music-act on">
-                  <CheckIcon size={20} /> <span>In library</span>
-                </output>
-              ) : (
-                <button
-                  type="button"
-                  className="tv-music-act"
-                  disabled={adding === "busy"}
-                  onClick={() => void addToLibrary(track)}
-                >
-                  <PlusIcon size={20} />{" "}
-                  <span>{adding === "failed" ? "Add failed, retry" : "Add to library"}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                className="tv-music-act"
-                disabled={drawing === "busy"}
-                onClick={() => void makeCover(track)}
-              >
-                <ImageIcon size={20} />{" "}
-                <span>
-                  {drawing === "busy" ? "Drawing…" : hasCover ? "New cover" : "Make cover"}
-                </span>
-              </button>
-              {coverNote && (
-                <p className="tv-music-note" role="alert">
-                  {coverNote}
-                </p>
-              )}
-            </div>
-            <LyricCheckPanel
-              key={track.id}
-              track={track}
-              player={player}
-              lyric={lyric}
-              startOpen={sheet === "lyrics"}
-            />
-            <div className="tv-music-det">
-              <p>{track.prompt}</p>
-              {/* The timed sheet above already lists a checked song's words. */}
-              {track.lyrics && !lines.length && (
-                <pre className="tv-music-lyrics">{tidyLyrics(track.lyrics)}</pre>
-              )}
-              <div className="tv-music-meta">
-                {frame.map((f) => (
-                  <span key={f}>{f}</span>
-                ))}
-                <span>seed {track.seed}</span>
-                <span>{modelLabel(track.model)}</span>
-                {track.renderSeconds > 0 && (
-                  <span>rendered in {Math.round(track.renderSeconds)} s</span>
+                {coverNote && (
+                  <p className="tv-music-note" role="alert">
+                    {coverNote}
+                  </p>
                 )}
               </div>
-            </div>
-          </Sheet>,
+              <LyricCheckPanel
+                key={track.id}
+                track={track}
+                player={player}
+                lyric={lyric}
+                startOpen={sheet === "lyrics"}
+              />
+              <div className="tv-music-det">
+                <p>{track.prompt}</p>
+                {/* The timed sheet above already lists a checked song's words. */}
+                {track.lyrics && !lines.length && (
+                  <pre className="tv-music-lyrics">{tidyLyrics(track.lyrics)}</pre>
+                )}
+                <div className="tv-music-meta">
+                  {frame.map((f) => (
+                    <span key={f}>{f}</span>
+                  ))}
+                  <span>seed {track.seed}</span>
+                  <span>{modelLabel(track.model)}</span>
+                  {track.renderSeconds > 0 && (
+                    <span>rendered in {Math.round(track.renderSeconds)} s</span>
+                  )}
+                </div>
+              </div>
+            </Sheet>
+          </OverlayRootContext.Provider>,
           document.body,
         )}
       <audio

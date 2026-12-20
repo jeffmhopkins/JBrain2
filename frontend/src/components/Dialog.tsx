@@ -6,6 +6,7 @@
 
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from "react";
 import { useBackLayer } from "../backLayers";
+import { useOverlayRoot } from "./overlayRoot";
 
 interface DialogProps {
   title: string;
@@ -32,6 +33,7 @@ export function Dialog({
   onCancel,
 }: DialogProps) {
   const id = useId();
+  const inRoot = useOverlayRoot();
   const panelRef = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
 
@@ -80,7 +82,7 @@ export function Dialog({
     }
   }
 
-  return (
+  return inRoot(
     // biome-ignore lint/a11y/useKeyWithClickEvents: scrim tap is a pointer enhancement; Escape is the keyboard path.
     <div
       className="dialog-scrim"
@@ -119,6 +121,6 @@ export function Dialog({
           </button>
         </div>
       </dialog>
-    </div>
+    </div>,
   );
 }
