@@ -234,6 +234,16 @@ export interface ToolProgressEvent {
    * its `<think>` trace here) — so a long think shows the model working, not a frozen empty pane.
    * Display-only, ephemeral, never the answer; absent for non-reasoning phases. */
   reasoning?: string | null;
+  /** make_video's render: its frame rate, so the card can say where in the video it is. */
+  fps?: number | null;
+  /** make_video's filmstrip: stills of the page by time (backend-authored JPEG data URIs).
+   * Sent when it changes and now and then; a tick without it keeps the last one. */
+  strip?: StripStill[] | null;
+}
+/** One still of a rendering video's filmstrip, `t` seconds into the video. */
+export interface StripStill {
+  t: number;
+  src: string;
 }
 export interface JobEnqueuedEvent {
   type: "job_enqueued";

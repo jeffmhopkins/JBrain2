@@ -615,6 +615,36 @@ describe("applyEvent reducer", () => {
     });
   });
 
+  it("keeps a render's filmstrip across ticks that leave it out", () => {
+    const strip = [{ t: 3, src: "data:image/jpeg;base64,AAA" }];
+    let ms: TranscriptMessage[] = [streaming()];
+    ms = applyEvent(ms, { type: "tool_call", id: "m1", name: "make_video", arguments: {} });
+    ms = applyEvent(ms, {
+      type: "tool_progress",
+      tool_call_id: "m1",
+      step: 10,
+      total: 900,
+      label: "frames",
+      fps: 30,
+      strip,
+    });
+    ms = applyEvent(ms, {
+      type: "tool_progress",
+      tool_call_id: "m1",
+      step: 40,
+      total: 900,
+      label: "frames",
+      fps: 30,
+    });
+    expect(ms[0]?.tools[0]?.progress).toEqual({
+      step: 40,
+      total: 900,
+      label: "frames",
+      fps: 30,
+      strip,
+    });
+  });
+
   it("ignores progress for an unknown tool call", () => {
     let ms: TranscriptMessage[] = [streaming()];
     ms = applyEvent(ms, { type: "tool_progress", tool_call_id: "ghost", step: 1, total: 4 });

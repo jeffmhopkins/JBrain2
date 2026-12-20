@@ -9,7 +9,9 @@ follow limit, and pages and manifests taken only from the chat's own rows or as 
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
+import io
 import json
 import uuid
 from collections.abc import Iterator
@@ -20,6 +22,7 @@ from typing import Any
 
 import httpx
 import pytest
+from PIL import Image
 
 from jbrain import blob_refs
 from jbrain.db.session import SessionContext
@@ -1084,3 +1087,37 @@ async def test_an_original_that_cannot_be_fetched_still_makes_a_video() -> None:
     assert await rig.service.wait(row.id, 5) is True
     assert row.status == "ready" and row.blob_sha256 is not None
     assert (row.source_sha256, row.source_size_bytes) == (None, None)
+
+
+def test_strip_times_take_the_middle_of_each_span() -> None:
+    assert render.strip_times(8.0, 4) == [1.0, 3.0, 5.0, 7.0]
+    assert len(render.strip_times(53.0)) == render.STRIP_STILLS
+    assert render.strip_times(0.0) == []
+
+
+def test_strip_thumb_is_a_small_jpeg_or_nothing() -> None:
+    out = io.BytesIO()
+    Image.new("RGB", (1920, 1080), (10, 200, 10)).save(out, format="PNG")
+    uri = render.strip_thumb(out.getvalue())
+    assert uri is not None and uri.startswith("data:image/jpeg;base64,")
+    with Image.open(io.BytesIO(base64.b64decode(uri.split(",", 1)[1]))) as thumb:
+        assert thumb.size == (render.STRIP_WIDTH, 216)
+    assert render.strip_thumb(b"not a picture") is None
+
+
+async def test_a_render_goes_on_without_a_strip_when_snapshots_fail() -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(10, 900)])
+    row = await _start(rig, fps=24)
+    for _ in range(50):
+        if rig.sidecar.jobs:
+            break
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)
+    strip = rig.service.strip(row.id)
+    # The fake answers /snapshots 404: the card gets no pictures, the render runs on.
+    assert strip == render.RenderStrip(fps=24)
+    assert row.status == "rendering"
+    await rig.service.cancel(row.id)
+    assert rig.service.strip(uuid.uuid4()) is None
+    await rig.service.close()

@@ -306,6 +306,48 @@ async def test_a_draft_renders_at_the_size_its_page_declares() -> None:
     assert len(rig.videos.rows) == 1
 
 
+async def test_a_render_streams_its_frame_rate_and_filmstrip(recipe_calls: list) -> None:
+    rig = _rig(wait_s=0.4)
+    rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
+    events: list[Any] = []
+    ctx = ToolContext(
+        session=OWNER,
+        scopes=(),
+        agent_session_id=str(CHAT),
+        agent_tools=frozenset({"pad_read"}),
+        emit_event=events.append,
+    )
+    await rig.tools["make_video"]({"recipe": "slideshow"}, ctx)
+
+    assert events and all(e.label == "frames" and e.fps == 30 for e in events)
+    assert (events[-1].step, events[-1].total) == (30, 900)
+    with_strip = [e for e in events if e.strip]
+    # The strip goes out once it is taken, not on every tick after.
+    assert len(with_strip) == 1 and len(events) > 1
+    (strip,) = [e.strip for e in with_strip]
+    assert len(strip) == render.STRIP_STILLS
+    assert all(s.src.startswith("data:image/jpeg;base64,") for s in strip)
+    assert [s.t for s in strip] == sorted(s.t for s in strip)
+    assert len(rig.sidecar.snapshot_calls) == 1
+    await rig.service.close()
+
+
+async def test_a_big_project_renders_without_a_filmstrip(
+    recipe_calls: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(render, "STRIP_MAX_PROJECT_BYTES", 1)
+    rig = _rig(wait_s=0.2)
+    rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
+    events: list[Any] = []
+    ctx = ToolContext(
+        session=OWNER, scopes=(), agent_session_id=str(CHAT), emit_event=events.append
+    )
+    await rig.tools["make_video"]({"recipe": "slideshow"}, ctx)
+    assert events and not any(e.strip for e in events)
+    assert rig.sidecar.snapshot_calls == []
+    await rig.service.close()
+
+
 async def test_a_draft_renders_by_its_id_only_in_its_own_chat() -> None:
     rig = _rig()
     sha = await rig.blobs.put(PAGE.encode())

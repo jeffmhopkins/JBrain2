@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 import structlog
 
 from jbrain.agent.chat_images import model_view
+from jbrain.agent.contracts import StripStill, ToolProgressEvent
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.padtools import EditError, apply_edits, has_pad
 from jbrain.db.session import scoped_session
@@ -74,6 +75,9 @@ _SIZES = {"landscape": (1920, 1080), "portrait": (1080, 1920), "square": (1080, 
 _ASPECTS = {"16:9": "landscape", "9:16": "portrait", "1:1": "square"}
 WAIT_S = 240.0
 PROGRESS_S = 2.0
+# The filmstrip is a few hundred KB, so a tick carries it only when it has changed and, for a
+# page that reconnected mid-render, again this often.
+STRIP_RESEND_S = 20.0
 # Two lint-fix rounds and one after the stills (plan §5).
 MAX_REVISIONS = 3
 # Per chat, per hour: a new draft starts its own revision count, so these bound the loop itself.
@@ -469,14 +473,40 @@ def build_video_make_handlers(
         async with scoped_session(maker, ctx.session) as session:
             return await videos.get(session, video_id)
 
+    def tick(ctx: ToolContext, row: GeneratedVideo, sent: list[float]) -> None:
+        """One progress tick. `sent` is when the strip last went out and how many stills it
+        held, so an unchanged strip is not sent every two seconds."""
+        done, total = row.frames_done or 0, row.frames_total or 0
+        strip = service.strip(row.id)
+        if ctx.emit_event is None or strip is None:
+            if ctx.emit_progress is not None:
+                ctx.emit_progress(done, total, None, "frames")
+            return
+        now = time.monotonic()
+        fresh = bool(strip.stills) and (
+            len(strip.stills) != sent[1] or now - sent[0] >= STRIP_RESEND_S
+        )
+        if fresh:
+            sent[:] = [now, len(strip.stills)]
+        ctx.emit_event(
+            ToolProgressEvent(
+                tool_call_id="",
+                step=done,
+                total=total,
+                label="frames",
+                fps=strip.fps,
+                strip=[StripStill(t=t, src=src) for t, src in strip.stills] if fresh else None,
+            )
+        )
+
     async def follow(ctx: ToolContext, row: GeneratedVideo) -> GeneratedVideo:
         deadline = time.monotonic() + wait_s
+        sent = [0.0, 0.0]
         while (remaining := deadline - time.monotonic()) > 0:
             if await service.wait(row.id, min(progress_s, remaining)):
                 break
             row = await reload(ctx, row.id) or row
-            if ctx.emit_progress is not None:
-                ctx.emit_progress(row.frames_done or 0, row.frames_total or 0, None, "frames")
+            tick(ctx, row, sent)
         return await reload(ctx, row.id) or row
 
     async def make_video_tool(arguments: dict, ctx: ToolContext) -> str:
