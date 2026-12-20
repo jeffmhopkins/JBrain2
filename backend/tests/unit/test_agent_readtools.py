@@ -1649,10 +1649,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # HTML video (HTML_VIDEO_PLAN.md §5). video_assets v2: called with nothing, it also lists
         # the chat's pages, videos and narration words, for a turn that cannot see their ids.
+        # v3: up to 200 pictures, was 40.
         "video_assets.tool": (
             "video_assets",
-            2,
-            "11437890c8805e79825d1a2f27bf51d7038b467b9308c867a432972c65475665",
+            3,
+            "23cda2fa2962f0da4da1f9e6f0f1fec2b13a0836951689b33f20339ba4e93997",
         ),
         # v3: spectrum takes two colors to blend ("purple and cyan"). v4: no longer says the
         # render cannot be watched; the result says whether it can.

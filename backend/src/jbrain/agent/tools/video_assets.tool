@@ -1,6 +1,6 @@
 ---
 name: video_assets
-version: 2
+version: 3
 permission: web
 side_effecting: true
 cost_class: standard
@@ -11,7 +11,7 @@ params:
   properties:
     pictures:
       type: array
-      description: "The pictures for the video, in the order the owner gave them (up to 40): image ids from this chat (generated, edited, grabbed or fetched) or attachment ids of photos the owner attached. The first 8 characters of an id are enough. Never a file hash."
+      description: "The pictures for the video, in the order the owner gave them (up to 200): image ids from this chat (generated, edited, grabbed or fetched) or attachment ids of photos the owner attached. The first 8 characters of an id are enough. Never a file hash."
       items:
         type: string
     clips:
