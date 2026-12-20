@@ -452,6 +452,11 @@ async def test_checking_needs_whisper_and_lyrics() -> None:
     assert no_words.value.status_code == 400
 
 
+class _NoBlobs:
+    async def get(self, sha256: str) -> bytes:
+        raise FileNotFoundError(sha256)
+
+
 def _generate(row: GeneratedMusic, checker: LyricChecker | None, repo: _Repo) -> Any:
     class _Render:
         async def music(self, ctx: SessionContext, **kw: Any) -> GeneratedMusic:
@@ -459,7 +464,7 @@ def _generate(row: GeneratedMusic, checker: LyricChecker | None, repo: _Repo) ->
 
     handlers = build_music_make_handlers(
         cast(Any, _Render()),
-        cast(Any, None),
+        cast(Any, _NoBlobs()),
         cast(Any, repo),
         cast(Any, None),
         lyric_checker=checker,

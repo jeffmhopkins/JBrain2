@@ -86,8 +86,15 @@ def _ctx(**kw: Any) -> ToolContext:
     return cast(ToolContext, _Ctx(**kw))
 
 
+class _NoBlobs:
+    """A blob store holding nothing: the silence check reads no audio and stays quiet."""
+
+    async def get(self, sha256: str) -> bytes:
+        raise FileNotFoundError(sha256)
+
+
 def _tool(render: _Render):
-    return build_music_make_handlers(*cast(Any, (render, None, None, None)))["generate_music"]
+    return build_music_make_handlers(*cast(Any, (render, _NoBlobs(), None, None)))["generate_music"]
 
 
 @pytest.mark.asyncio

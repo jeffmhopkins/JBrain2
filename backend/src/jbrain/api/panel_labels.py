@@ -144,6 +144,7 @@ STEP_LABELS: dict[str, str] = {
     "track_score": "Read a song's score",
     "song_versions": "Looked at a song's versions",
     "track_lyrics": "Checked a song's lyrics",
+    "track_levels": "Checked a track for silence",
     "generation_models": "Checked the generation models",
     "analyze_video": "Analyzed a video",
     "video_assets": "Gathered video assets",

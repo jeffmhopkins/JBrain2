@@ -114,6 +114,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "generate_music",
             "make_loop",
             "track_lyrics",
+            "track_levels",
             "edit_music",
             "track_score",
             "song_versions",

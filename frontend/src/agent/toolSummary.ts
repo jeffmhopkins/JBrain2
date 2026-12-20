@@ -208,6 +208,7 @@ const STEP_LABELS: Record<string, string> = {
   track_score: "Read a song's score",
   song_versions: "Looked at a song's versions",
   track_lyrics: "Checked a song's lyrics",
+  track_levels: "Checked a track for silence",
   generation_models: "Checked the generation models",
   edit_image: "Edited a picture",
   analyze_video: "Analyzed a video",
@@ -648,6 +649,8 @@ const NO_INLINE: ReadonlySet<string> = new Set([
   "generation_models",
   // a track's id says nothing on its own; the brief carries how many lines were sung
   "track_lyrics",
+  // a track's id; the brief says whether, and where, it goes silent
+  "track_levels",
   // the same: only a track's id, and the brief carries its tempo and key
   "track_score",
   // a song's id or name; the brief says how many versions, or which one was kept

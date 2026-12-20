@@ -1,6 +1,6 @@
 ---
 name: run_python
-version: 3
+version: 4
 permission: web
 params:
   type: object
@@ -30,11 +30,20 @@ params:
         Earlier versions of pad files to read beside them, each as name@N (pad_read
         history=true lists them): they appear read-only as versions/<name>@<N>, to copy a
         section back from. Implies pad.
+    audio:
+      type: array
+      items: {type: string}
+      description: >-
+        Music tracks to analyze, by music_id (a generate_music, edit_music or make_loop
+        result; 8 characters are enough), at most 4: each is in the working folder as
+        audio/<first 8 of its id>.wav, 16-bit mono at 22050 Hz, read with the stdlib's
+        `wave` and `array`.
   required: [code]
 examples:
   - {code: "from statistics import median, mean\nvalues = [12, 7, 3, 19, 4, 8]\nprint(\"mean\", mean(values))\nmedian(values)"}
   - {code: "from datetime import date\n(date(2026, 12, 25) - date(2026, 9, 18)).days"}
   - {code: "from pathlib import Path\npage = Path(\"video.html\").read_text()\nshots = \"\".join(f'<div class=\"shot\" data-start=\"{i * 4}\">{i}</div>\\n' for i in range(12))\nPath(\"video.html\").write_text(page.replace(\"<!-- SHOTS -->\", shots))", pad: true}
+  - {code: "import wave, array, math\nw = wave.open(\"audio/0a1b2c3d.wav\")\nrate = w.getframerate()\nx = array.array(\"h\", w.readframes(w.getnframes()))\nfor t in range(0, len(x) // rate, 5):\n    s = x[t * rate:(t + 1) * rate]\n    rms = math.sqrt(sum(v * v for v in s) / len(s)) / 32768\n    print(t, round(20 * math.log10(rms + 1e-9), 1))", audio: ["0a1b2c3d"], timeout_seconds: 30}
   - {code: "rows = [(\"rent\", 1450), (\"power\", 98), (\"water\", 41)]\ntotal = sum(amount for _, amount in rows)\nfor name, amount in rows:\n    print(f\"{name:8} {amount:6} {amount / total:6.1%}\")\ntotal"}
 ---
 Run a short Python program and get back what it printed and what it evaluated to. This is
@@ -52,7 +61,7 @@ It is a sealed calculator. The standard library only — no numpy, no pandas, no
 and **no network, no files outside its working folder, and no other programs**:
 `import requests`, `open("/etc/passwd")` and `os.system(...)` are all refused, immediately
 and by name. It cannot read the owner's notes, the web, or anything else; the only data it
-has is the data you type into the snippet, and your pad when you ask for it. So bring the numbers with you — write them into the code as literals — and never
+has is the data you type into the snippet, and your pad and tracks when you ask for them. So bring the numbers with you — write them into the code as literals — and never
 assume it can go and look something up.
 
 With `pad: true` the chat's pad files (pad_write, pad_edit) are in the working folder:
@@ -62,6 +71,12 @@ build the repetitive parts of a long file (shot lists, keyframes, tables) withou
 and to change many places in a file at once. `versions: ["video.html@3"]` adds that earlier
 version as `versions/video.html@3`, to copy a section back from it; what you write there is
 not saved.
+
+With `audio`, music tracks are there too, as audio/<id>.wav (16-bit mono, 22050 Hz), for
+what you cannot hear: loudness over time, where it goes silent, a spectrum, its beats.
+`wave.open("audio/<id>.wav")` and `array.array("h", w.readframes(w.getnframes()))` give the
+samples (no numpy): work a second or a window at a time, and raise `timeout_seconds` for a
+long track. For loudness and silence alone, `track_levels` is quicker.
 
 Each call is a fresh process with nothing carried over: no variables, no imports and, outside
 the pad, no files from the call before. Write each snippet to stand on its own. It is stopped

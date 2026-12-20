@@ -8,11 +8,21 @@ model what it needs to fix its next attempt.
 
 from __future__ import annotations
 
+import base64
+import io
 import json
+import shutil
+import uuid
+import wave
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
 
 import httpx
+import numpy as np
 import pytest
+import soundfile as sf
 
+from jbrain.agent import pythontools
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.pythontools import (
     MAX_BRIEF_CHARS,
@@ -34,8 +44,12 @@ from jbrain.pysandbox import (
 )
 
 
-def _ctx() -> ToolContext:
-    return ToolContext(session=SessionContext(principal_id="p", principal_kind="owner"), scopes=())
+def _ctx(tools: frozenset[str] = frozenset({"track_levels"})) -> ToolContext:
+    return ToolContext(
+        session=SessionContext(principal_id="p", principal_kind="owner"),
+        scopes=(),
+        agent_tools=tools,
+    )
 
 
 def _client(handler, url: str = "http://pysandbox:8000") -> PySandboxClient:
@@ -324,3 +338,149 @@ def test_a_failed_run_still_carries_its_error_into_the_view() -> None:
     view = run_view(Ran(ok=False, error="ZeroDivisionError (line 1)"), "1/0", 10.0)
     assert view.data["ok"] is False
     assert view.data["error"] == "ZeroDivisionError (line 1)"
+
+
+# --- Tracks under audio/ (owner, 2026-12-20) ------------------------------------------------
+
+
+async def _tracks_ok(_ctx: ToolContext, music_id: str) -> tuple[str, bytes] | str:
+    return f"{music_id[:8]}.wav", b"RIFF" + music_id.encode()
+
+
+@pytest.mark.asyncio
+async def test_audio_sends_each_named_track_as_base64() -> None:
+    seen: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"ok": True, "result": "1"})
+
+    tool = build_python_handlers(_client(handler), tracks=_tracks_ok)["run_python"]
+    out = await tool({"code": "1", "audio": ["0a1b2c3d", "0a1b2c3d", "ffffffff"]}, _ctx())
+    assert {k: base64.b64decode(v) for k, v in seen["body"]["audio"].items()} == {
+        "0a1b2c3d.wav": b"RIFF0a1b2c3d",
+        "ffffffff.wav": b"RIFFffffffff",
+    }
+    assert "audio: audio/0a1b2c3d.wav (0.0 MB), audio/ffffffff.wav (0.0 MB)" in str(out)
+
+
+@pytest.mark.asyncio
+async def test_a_single_track_id_as_a_string_is_taken() -> None:
+    seen: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"ok": True})
+
+    tool = build_python_handlers(_client(handler), tracks=_tracks_ok)["run_python"]
+    await tool({"code": "1", "audio": "0a1b2c3d"}, _ctx())
+    assert list(seen["body"]["audio"]) == ["0a1b2c3d.wav"]
+
+
+async def _tracks_missing(_ctx: ToolContext, music_id: str) -> tuple[str, bytes] | str:
+    return f"audio: no track {music_id}; use a music_id a music tool gave."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("audio", "tracks", "said"),
+    [
+        ([1], _tracks_ok, "give a list of music_ids"),
+        (["a", "b", "c", "d", "e"], _tracks_ok, "at most 4 tracks"),
+        (["0a1b2c3d"], None, "this box renders no music"),
+        (
+            ["0a1b2c3d"],
+            _tracks_missing,
+            "no track 0a1b2c3d; use a music_id a music tool gave. Nothing ran.",
+        ),
+    ],
+)
+async def test_bad_audio_runs_nothing(audio: object, tracks: object, said: str) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("nothing should run")
+
+    tool = build_python_handlers(_client(handler), tracks=tracks)["run_python"]  # type: ignore[arg-type]
+    assert said in str(await tool({"code": "1", "audio": audio}, _ctx()))
+
+
+@pytest.mark.asyncio
+async def test_an_older_sandbox_without_audio_is_named() -> None:
+    body = {"ok": False, "error": "FileNotFoundError: [Errno 2] No such file: 'audio/0a1b2c3d.wav'"}
+    tool = build_python_handlers(_responding(body), tracks=_tracks_ok)["run_python"]
+    out = str(await tool({"code": "1", "audio": ["0a1b2c3d"]}, _ctx()))
+    assert "older than `audio` (Ops → Update" in out
+
+
+@pytest.mark.asyncio
+async def test_music_audio_decodes_a_track_to_a_wav_by_its_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("no ffmpeg")
+    row_id = uuid.UUID("0a1b2c3d-0000-4000-8000-0000000000ee")
+    buf = io.BytesIO()
+    sf.write(buf, np.zeros(44100, np.float32), 44100, format="FLAC")
+    blobs = {"sha": buf.getvalue()}
+
+    class _Repo:
+        async def get(self, _s: object, music_id: str):
+            return (
+                SimpleNamespace(id=row_id, blob_sha256="sha") if music_id == str(row_id) else None
+            )
+
+        async def get_by_prefix(self, _s: object, prefix: str):
+            return (
+                SimpleNamespace(id=row_id, blob_sha256="sha")
+                if str(row_id).startswith(prefix)
+                else None
+            )
+
+    class _Blobs:
+        async def get(self, sha: str) -> bytes:
+            if sha not in blobs:
+                raise FileNotFoundError(sha)
+            return blobs[sha]
+
+    @asynccontextmanager
+    async def scoped(_maker: object, _ctx: object):
+        yield None
+
+    monkeypatch.setattr(pythontools, "scoped_session", scoped)
+    fetch = pythontools.music_audio(_Repo(), _Blobs(), None)  # type: ignore[arg-type]
+    got = await fetch(_ctx(), "0A1B2C3D")
+    assert not isinstance(got, str)
+    name, wav = got
+    assert name == "0a1b2c3d.wav"
+    with wave.open(io.BytesIO(wav)) as w:
+        assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, 22050)
+        assert abs(w.getnframes() - 22050) < 100
+    assert "not a music_id" in str(await fetch(_ctx(), "../x"))
+    assert "no track ffffffff" in str(await fetch(_ctx(), "ffffffff"))
+    blobs.clear()
+    assert "missing from the box" in str(await fetch(_ctx(), str(row_id)))
+    blobs["sha"] = b"junk"
+    assert "ffmpeg could not read" in str(await fetch(_ctx(), str(row_id)))
+
+
+@pytest.mark.asyncio
+async def test_audio_is_only_for_a_turn_with_music_tools() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("nothing should run")
+
+    tool = build_python_handlers(_client(handler), tracks=_tracks_ok)["run_python"]
+    out = await tool({"code": "1", "audio": ["0a1b2c3d"]}, _ctx(frozenset({"run_python"})))
+    assert "no music tools" in str(out)
+
+
+@pytest.mark.asyncio
+async def test_tracks_over_the_sidecars_size_cap_are_never_sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("nothing should run")
+
+    monkeypatch.setattr(pythontools, "MAX_AUDIO_BYTES", 20)
+    tool = build_python_handlers(_client(handler), tracks=_tracks_ok)["run_python"]
+    out = await tool({"code": "1", "audio": ["0a1b2c3d", "ffffffff"]}, _ctx())
+    assert "pass fewer, so nothing ran" in str(out)
