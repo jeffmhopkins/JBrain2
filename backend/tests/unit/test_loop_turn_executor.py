@@ -81,6 +81,9 @@ class _FakeAcc:
     def record_round(self, _round: object) -> None:
         return None
 
+    def open_round(self, _round: object) -> None:
+        return None
+
 
 async def _effort(_key: str) -> str:
     return "medium"
@@ -152,6 +155,7 @@ async def test_a_turns_rounds_reach_its_accumulator(monkeypatch: pytest.MonkeyPa
         acc=acc,  # type: ignore[arg-type]
     )
     assert _FakeLoop.seen_kwargs.get("on_round") == acc.record_round
+    assert _FakeLoop.seen_kwargs.get("on_calls") == acc.open_round
 
 
 @pytest.mark.asyncio

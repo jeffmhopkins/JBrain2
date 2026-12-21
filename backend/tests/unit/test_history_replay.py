@@ -6,7 +6,7 @@ import dataclasses
 from jbrain.agent import history_replay as hr
 from jbrain.agent.attachments import AttachmentInfo
 from jbrain.agent.transcript_store import TurnRecord
-from jbrain.llm import AssistantMessage, LlmImage, ToolResultMessage, UserMessage
+from jbrain.llm import AssistantMessage, LlmImage, LlmVideo, ToolResultMessage, UserMessage
 
 
 def _step(i: str, name: str = "grab_frame", *, offset: int = 0, summary: str = "", ok=True):  # type: ignore[no-untyped-def]
@@ -269,7 +269,7 @@ def _pictured() -> list[TurnRecord]:
 def test_a_result_that_showed_pictures_shows_them_again() -> None:
     turns = _pictured()
     assert hr.image_digests(turns, 0) == {"s1", "s2"}
-    (_, assistant) = hr.build(turns, 0, exact=True, images={"s1": "AAA=", "s2": "BBB="})
+    (_, assistant) = hr.build(turns, 0, exact=True, media={"s1": "AAA=", "s2": "BBB="})
     shown = [
         r.images for m in assistant.messages if isinstance(m, ToolResultMessage) for r in m.results
     ]
@@ -277,7 +277,7 @@ def test_a_result_that_showed_pictures_shows_them_again() -> None:
 
 
 def test_a_picture_that_cannot_be_read_drops_its_whole_set() -> None:
-    (_, assistant) = hr.build(_pictured(), 0, exact=True, images={"s1": "AAA="})
+    (_, assistant) = hr.build(_pictured(), 0, exact=True, media={"s1": "AAA="})
     assert all(
         r.images == ()
         for m in assistant.messages
@@ -289,7 +289,7 @@ def test_a_picture_that_cannot_be_read_drops_its_whole_set() -> None:
 def test_a_compacted_turn_names_and_shows_no_pictures() -> None:
     turns = _pictured()
     assert hr.image_digests(turns, 3) == set()
-    (_, assistant) = hr.build(turns, 3, exact=True, images={"s1": "AAA=", "s2": "BBB="})
+    (_, assistant) = hr.build(turns, 3, exact=True, media={"s1": "AAA=", "s2": "BBB="})
     assert all(
         r.images == ()
         for m in assistant.messages
@@ -303,7 +303,7 @@ def test_a_malformed_picture_record_replays_the_result_without_it() -> None:
     broken = {**(turns[1].wire or {}), "images": {"b": [{"sha": "s1"}], "c": "nope"}}
     turns[1] = dataclasses.replace(turns[1], wire=broken)
     assert hr.image_digests(turns, 0) == set()
-    (_, assistant) = hr.build(turns, 0, exact=True, images={"s1": "AAA="})
+    (_, assistant) = hr.build(turns, 0, exact=True, media={"s1": "AAA="})
     assert all(
         r.images == ()
         for m in assistant.messages
@@ -684,3 +684,27 @@ def test_the_owners_auto_level_is_where_a_chat_compacts_by_itself() -> None:
     assert hr.advance_floor(turns, 0, exact=True) == 0
     lowered = CompactOverride(force=int(size * hr.EXACT_CONTEXT_WINDOW) - 1024)
     assert hr.advance_floor(turns, 0, exact=True, override=lowered) > 0
+
+
+def test_a_result_that_showed_a_clip_shows_it_again_and_counts_it() -> None:
+    plain = _wired()
+    clip = {"media_type": "video/mp4", "sha": "v1", "seconds": 20.0}
+    wire = {**(plain[1].wire or {}), "videos": {"b": [clip], "c": [{"sha": "v2"}]}}
+    turns = [plain[0], dataclasses.replace(plain[1], wire=wire)]
+    assert hr.video_digests(turns, 0) == {"v1"} and hr.image_digests(turns, 0) == set()
+    (_, assistant) = hr.build(turns, 0, exact=True, media={"v1": "AAA="})
+    shown = [
+        r.videos for m in assistant.messages if isinstance(m, ToolResultMessage) for r in m.results
+    ]
+    assert shown == [(), (LlmVideo("video/mp4", "AAA=", 20.0),), ()]
+    # 20 frames, one a second, merged in pairs, with the one ffmpeg may add.
+    grown = hr._turn_chars(turns[1], exact=True) - hr._turn_chars(plain[1], exact=True)
+    assert grown == 11 * hr.PICTURE_TOKENS * hr.CHARS_PER_TOKEN
+    # A route that takes no video is handed no bytes, and replays the text alone.
+    (_, blind) = hr.build(turns, 0, exact=True)
+    assert all(
+        r.videos == ()
+        for m in blind.messages
+        if isinstance(m, ToolResultMessage)
+        for r in m.results
+    )

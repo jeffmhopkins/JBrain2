@@ -193,13 +193,10 @@ class ToolResult:
     is_error: bool = False
     # Pictures the tool returned for the model to look at itself (a JControl screenshot),
     # sent only to a vision route. A later turn's exact replay shows them again
-    # (`TranscriptAccumulator`), unless they are for this turn only.
+    # (`TranscriptAccumulator`).
     images: Sequence[LlmImage] = ()
-    # The pictures are for this turn's later steps only: a later turn's replay shows the
-    # result without them, as it does a clip, and re-reads the chat from that result on.
-    images_this_turn_only: bool = False
     # A clip the tool returned for the model to watch (`watch_video`), sent only to a route
-    # that takes video natively; never kept for a later turn.
+    # that takes video natively, and replayed like the pictures.
     videos: Sequence[LlmVideo] = ()
 
 

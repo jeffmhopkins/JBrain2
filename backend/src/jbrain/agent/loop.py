@@ -593,7 +593,6 @@ class ToolOutput(str):
     result_brief: str
     images: tuple[LlmImage, ...]
     videos: tuple[LlmVideo, ...]
-    images_this_turn_only: bool
     failed: bool
 
     def __new__(
@@ -613,7 +612,6 @@ class ToolOutput(str):
         result_brief: str = "",
         images: tuple[LlmImage, ...] = (),
         videos: tuple[LlmVideo, ...] = (),
-        images_this_turn_only: bool = False,
         failed: bool = False,
     ) -> "ToolOutput":
         out = super().__new__(cls, content)
@@ -648,9 +646,6 @@ class ToolOutput(str):
         # A clip for the model itself, sent only when the route takes video
         # (`AgentLoop.see_tool_videos`), otherwise dropped.
         out.videos = videos
-        # The pictures are not kept for a later turn's replay (`watch_video`'s: a turn of
-        # watching would otherwise ride every later turn of the chat).
-        out.images_this_turn_only = images_this_turn_only
         # The tool answered but did not do the thing (a save the site refused with a 429):
         # the owner's step row must not tick it. The model still gets an ordinary result,
         # not an error, so a run of retries can't trip `max_consecutive_tool_errors`.
@@ -1628,6 +1623,7 @@ class AgentLoop:
         run_id: str | None = None,
         cite_computations: bool = False,
         on_round: Callable[[RoundRecord], None] | None = None,
+        on_calls: Callable[[RoundRecord], None] | None = None,
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
         on_crew: Callable[[HelperCrew], None] | None = None,
@@ -1658,7 +1654,9 @@ class AgentLoop:
 
         `on_round` receives each model round as the next one is sent it — the tool rounds once
         their results are in, then the answer — so the transcript can replay the turn exactly
-        (`RoundRecord`); a round that never reached a later prompt is not reported.
+        (`RoundRecord`); a round that never reached a later prompt is not reported. `on_calls`
+        receives a tool round as its calls start, so a turn cut before their results are in
+        still replays the calls the engine already holds.
 
         `context_window`, when given, drives a `UsageEvent` emitted after each model
         turn so the PWA can show a live context-usage meter (None suppresses it, so a
@@ -1696,6 +1694,7 @@ class AgentLoop:
             run_id=run_id,
             cite_computations=cite_computations,
             on_round=on_round,
+            on_calls=on_calls,
             seen_seed=seen_seed,
             seen_sites=seen_sites,
             crew=crew,
@@ -1738,6 +1737,7 @@ class AgentLoop:
         run_id: str | None = None,
         cite_computations: bool = False,
         on_round: Callable[[RoundRecord], None] | None = None,
+        on_calls: Callable[[RoundRecord], None] | None = None,
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
         crew: HelperCrew | None = None,
@@ -2104,6 +2104,8 @@ class AgentLoop:
                 wait_call = ToolCall(f"join_{uuid.uuid4().hex[:24]}", WAIT_TOOL, {})
                 turn = replace(turn, tool_calls=(wait_call,), stop_reason="tool_use")
                 messages.append(_step_message(turn))
+                if on_calls is not None:
+                    on_calls(RoundRecord.of(turn))
                 yield ToolCallEvent(id=wait_call.id, name=wait_call.name, arguments={})
                 started = time.monotonic()
                 # Ends early when a helper asks or the owner sends a note: with no timeout, it
@@ -2231,6 +2233,8 @@ class AgentLoop:
                 return
 
             messages.append(_step_message(turn))
+            if on_calls is not None:
+                on_calls(RoundRecord.of(turn))
             results: list[ToolResult] = []
             any_error = False
             deferred_seen: DeferredRef | None = None
@@ -2378,12 +2382,9 @@ class AgentLoop:
                     )
             messages.append(ToolResultMessage(results=results))
             if on_round is not None:
-                shown = {
-                    r.tool_call_id: tuple(r.images)
-                    for r in results
-                    if r.images and not r.images_this_turn_only
-                }
-                on_round(RoundRecord.of(turn, suffixes, shown))
+                images = {r.tool_call_id: tuple(r.images) for r in results if r.images}
+                videos = {r.tool_call_id: tuple(r.videos) for r in results if r.videos}
+                on_round(RoundRecord.of(turn, suffixes, images, videos))
 
             if halt_seen is not None:
                 # A tool ENDED the turn (`ask_owner`: the note now waits on the owner).
@@ -2974,7 +2975,6 @@ class AgentLoop:
             content=str(observation),
             is_error=False,
             images=out.images if out and tool_ctx.can_see_images else (),
-            images_this_turn_only=bool(out and out.images_this_turn_only),
             videos=out.videos if out and tool_ctx.can_see_video else (),
         )
         if tool_ctx.seen_sites is not None:

@@ -3054,37 +3054,33 @@ async def test_a_tools_pictures_reach_the_model_only_when_it_can_see(can_see: bo
     assert len(fed_back.images) == (1 if can_see else 0)
 
 
-async def test_pictures_for_this_turn_only_are_shown_but_not_kept_for_replay() -> None:
-    # watch_video's pictures on a picture-only engine: seen by this turn's later steps, and
-    # left out of the round a later turn replays, as a clip is.
+async def test_a_clip_a_tool_shows_is_kept_for_replay_beside_its_pictures() -> None:
     async def watch(args: dict, ctx: ToolContext) -> ToolOutput:
-        picture = (LlmImage("image/jpeg", "aGk="),)
-        return ToolOutput("watched", images=picture, images_this_turn_only=True)
+        return ToolOutput("watched", videos=(LlmVideo("video/mp4", "aGk=", 3.0),))
 
+    calls = (ToolCall("c1", "shot", {}), ToolCall("c2", "peek", {}))
     turns = [
-        LlmTurn(
-            "",
-            (ToolCall("c1", "shot", {}), ToolCall("c2", "peek", {})),
-            "tool_use",
-            LlmUsage(1, 1),
-        ),
+        LlmTurn("", calls, "tool_use", LlmUsage(1, 1)),
         LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
     ]
-    router, fake = stream_router_with(turns)
+    router, _ = stream_router_with(turns)
     loop = AgentLoop(router, registry_with(_picture_tool(), make_tool("peek", watch)))
     loop.see_tool_images(True)
+    loop.see_tool_videos(True)
     rounds: list[Any] = []
+    opened: list[Any] = []
     async for _ in loop.run_stream(
         session=OWNER,
         scopes=("general",),
         conversation=[UserMessage(text="look")],
         on_round=rounds.append,
+        on_calls=opened.append,
     ):
         pass
-    kept, watched = fake.stream_calls[1]["messages"][-1].results
-    assert len(kept.images) == 1 and not kept.images_this_turn_only
-    assert len(watched.images) == 1 and watched.images_this_turn_only
     assert set(rounds[0].images) == {"c1"}
+    assert rounds[0].videos == {"c2": (LlmVideo("video/mp4", "aGk=", 3.0),)}
+    # The tool round is announced as its calls start; the answer has none to announce.
+    assert [o.calls for o in opened] == [calls]
 
 
 async def test_watch_video_is_offered_to_a_route_that_watches_as_pictures() -> None:
