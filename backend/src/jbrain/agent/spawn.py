@@ -53,25 +53,22 @@ from jbrain.agent.contracts import (
 )
 from jbrain.agent.crew import (
     HELPER_TOOLS,
-    NEVER_HELPER_TOOLS,
     NOTE_MAX,
     HelperCrew,
     HelperLink,
     HelperStats,
     clip,
 )
+from jbrain.agent.crewroles import NEVER_CREW_TOOLS, role_for
 from jbrain.agent.loop import AgentLoop, Guardrails, ToolContext, ToolOutput
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, read_context
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.agent.tree import (
-    CHILD_MAX_COST_TOKENS,
-    CHILD_WALL_CLOCK_S,
     MAX_CHILDREN_PER_PARENT,
     MAX_PARALLEL,
     TreeState,
-    child_steps_for,
 )
 from jbrain.db.session import SessionContext
 from jbrain.llm import LlmRouter, UserMessage
@@ -762,15 +759,16 @@ class SpawnService:
         # persona is validated ∈ SUBAGENT_PERSONAS, so agent_for never falls back to
         # the KB-capable curator here.
         profile = agent_for(persona)
+        role = role_for(persona)
         # Parent⊆child clamp: the child can hold at most the parent's effective tools,
-        # intersected with its persona's allowlist. Passed as the child loop's
+        # intersected with its role's allowlist. Passed as the child loop's
         # tools_allow and refused at dispatch.
-        child_tools = effective_child_tools(profile.tools, ctx.agent_tools)
+        child_tools = effective_child_tools(role.tools, ctx.agent_tools)
         if link is not None:
             # Its crew tools reach only the crew, so they sit outside the clamp, and only a
             # helper with a crew to talk to holds them.
             child_tools = child_tools | HELPER_TOOLS
-        child_tools = child_tools - NEVER_HELPER_TOOLS
+        child_tools = child_tools - NEVER_CREW_TOOLS
         child_depth = ctx.depth + 1
         async with sem:
             # Now actually running (the session was minted + announced up front): flip
@@ -867,8 +865,8 @@ class SpawnService:
                 # child gets a long chain to search/read/synthesize); the wall-clock and
                 # token caps are generous backstops above it.
                 guardrails=Guardrails(
-                    max_steps=child_steps_for(plan.effort),
-                    max_cost_tokens=CHILD_MAX_COST_TOKENS,
+                    max_steps=role.steps_for(plan.effort),
+                    max_cost_tokens=role.max_cost_tokens,
                 ),
                 slot_role=_CHILD_SLOT_ROLE,
             )
@@ -878,7 +876,7 @@ class SpawnService:
                 UserMessage(
                     text=brief_text
                     if link is None
-                    else brief_text + _crew_line(link, child_steps_for(plan.effort))
+                    else brief_text + _crew_line(link, role.steps_for(plan.effort))
                 ),
             ]
 
@@ -939,9 +937,9 @@ class SpawnService:
             # ran on to the per-child cap × batches).
             # Computed before the try so it's always bound for the timeout handler below.
             _tree_left = tree.seconds_left()
-            child_timeout = CHILD_WALL_CLOCK_S
+            child_timeout = role.wall_clock_s
             if _tree_left is not None:
-                child_timeout = min(CHILD_WALL_CLOCK_S, _tree_left)
+                child_timeout = min(role.wall_clock_s, _tree_left)
             try:
                 result = await asyncio.wait_for(
                     loop.run(

@@ -817,7 +817,8 @@ async def test_a_helpers_own_tools_reach_jerv_and_the_crew(
 async def test_a_helper_gets_its_crew_tools_and_never_an_approval_tool(
     service: SpawnService,
 ) -> None:
-    from jbrain.agent.crew import HELPER_TOOLS, NEVER_HELPER_TOOLS
+    from jbrain.agent.crew import HELPER_TOOLS
+    from jbrain.agent.crewroles import NEVER_CREW_TOOLS
 
     crew = HelperCrew(call_id="spawn-1")
     ctx = _crew_ctx(crew, [])
@@ -828,7 +829,7 @@ async def test_a_helper_gets_its_crew_tools_and_never_an_approval_tool(
     assert allowed >= HELPER_TOOLS
     # Approvals come back through jerv (owner 2026-12-19): no plan, no question card.
     assert not allowed & {"plan", "update_task", "ask_owner", "spawn_subagent"}
-    assert not allowed & NEVER_HELPER_TOOLS
+    assert not allowed & NEVER_CREW_TOOLS
     assert call["helper"] is not None
     brief = call["conversation"][-1].text
     assert "one of jerv's helpers" in brief and "The other helpers are: Beta" in brief

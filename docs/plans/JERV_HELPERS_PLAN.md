@@ -122,7 +122,7 @@ of the brainstorm at once. Built in one PR (`backend/src/jbrain/agent/crew.py`, 
   hears of it). Its brief ends with its step budget and the other helpers' labels.
 - **Approvals come back through jerv** (owner 2026-12-19: "approvals need to come back through
   the originating agent coordinator"). A helper never holds `plan`, `update_task`, `ask_owner`,
-  `spawn_subagent` or jerv's crew tools, whatever its persona lists (`NEVER_HELPER_TOOLS`); a
+  `spawn_subagent` or jerv's crew tools, whatever its persona lists (`NEVER_CREW_TOOLS`, `agent/crewroles.py`); a
   decision it needs goes to jerv by `ask_jerv`, and only jerv brings one to the owner.
 - **The prompts.** `agent-jerv-v101` teaches the rhythm (start, work, look, steer, wait with a
   timeout, read every helper before answering); `agent-research-v22` teaches the three tools.

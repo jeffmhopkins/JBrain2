@@ -31,14 +31,6 @@ JERV_CREW_TOOLS = frozenset({WAIT_TOOL, CHECK_TOOL, STOP_TOOL, MESSAGE_TOOL})
 # A helper's crew tools. They reach nothing outside the crew (no network, no data), so they
 # are added after the parent⊆child clamp, and only to a helper running beside jerv.
 HELPER_TOOLS = frozenset({"ask_jerv", "report_progress", "tell_helper"})
-# Never a helper's, whatever its persona lists or its parent holds (owner 2026-12-19: approvals
-# "need to come back through the originating agent"): a plan or a question card would wait on
-# the owner from a session the owner is not looking at, and spawning stays jerv's. A helper
-# that needs a decision asks jerv (`ask_jerv`), and only jerv brings one to the owner.
-NEVER_HELPER_TOOLS = frozenset(
-    {"plan", "update_task", "ask_owner", "spawn_subagent", *JERV_CREW_TOOLS}
-)
-
 # One helper note (a question, progress, a message) is a line or two, not a report.
 NOTE_MAX = 600
 # Per helper, each way: enough to steer a few times, too few to turn the turn into a chat.
