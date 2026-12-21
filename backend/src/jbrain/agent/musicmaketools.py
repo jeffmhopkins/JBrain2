@@ -22,16 +22,19 @@ from __future__ import annotations
 import asyncio
 import math
 import re
+import uuid
 from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import structlog
+from sqlalchemy import select
 
 from jbrain.agent.chat_images import CREW_TRACK_MISS, CrewReach, crew_reach, id_prefix
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.agent.renderqueue import admit_render, render_turn
+from jbrain.agent.musicrenders import ChatMusicRenders, MusicQueueFull, MusicRender
+from jbrain.agent.renderqueue import admit_render, refund_render, render_turn
 from jbrain.db.session import scoped_session
 from jbrain.image_gen import catalog
 from jbrain.image_gen.comfyui import (
@@ -60,6 +63,7 @@ from jbrain.image_gen.render import (
     NoRoomError,
     RenderValidationError,
 )
+from jbrain.models.agent import AgentSession
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
 from jbrain.music import abc_reshape, edit_plan, levels, loop_store, lyric_fit, splice, stems
 from jbrain.music import loop as looper
@@ -102,6 +106,14 @@ _MAX_LOOP_BARS = 256
 # Every failure the render core is documented to raise; anything else is a bug and
 # propagates to the loop's own handler rather than being dressed up as a sentence.
 _RENDER_ERRORS = (NoRoomError, ModelNotInstalledError, RenderValidationError, ImageGenError)
+_RENDER_MISS = "No music render with that id is in this chat."
+
+
+def _chat(ctx: ToolContext) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(ctx.agent_session_id) if ctx.agent_session_id else None
+    except ValueError:
+        return None
 
 
 def build_music_make_handlers(
@@ -112,11 +124,13 @@ def build_music_make_handlers(
     *,
     lyric_checker: LyricChecker | None = None,
     stems_client: stems.StemsClient | None = None,
+    renders: ChatMusicRenders | None = None,
 ) -> dict[str, ToolHandler]:
     """Wire the handlers to the shared render core (main.py builds these only when the ComfyUI
     gate built `render`, so a box without on-box generation drops these tools). `track_lyrics`
     is wired only with a lyric checker, which needs the box's whisper; `edit_music`'s `remove`
-    only with the stems sidecar."""
+    only with the stems sidecar. With `renders`, a chat's `generate_music` and score edits run
+    beside the turn (`agent/musicrenders.py`) and `music_status` and `stop_music` follow them."""
     yue2 = catalog.get(YUE2_MODEL)
     yue2_offered = yue2 is not None and not yue2.probe_only
 
@@ -124,6 +138,8 @@ def build_music_make_handlers(
         """The track by id, or by its library name when the owner named a song made on the
         Music screen, which no result in this chat ever gave an id for. A miss is the words
         to hand back. A builder names a track by id alone, within its crew's reach."""
+        if (still := _still_rendering(music_id)) is not None:
+            return still
         if (reach := crew_reach(ctx)) is not None:
             return await _crew_track(ctx, reach, music_id) or CREW_TRACK_MISS
         async with scoped_session(maker, ctx.session) as session:
@@ -148,6 +164,20 @@ def build_music_make_handlers(
         return (
             f"No track {music_id}. Use a music_id a generate_music or edit_music result gave,"
             " or the song's name as the Music screen shows it."
+        )
+
+    def _still_rendering(music_id: str) -> str | None:
+        """A track asked for by the id of a render still running has no row yet: say to wait
+        rather than call it a miss."""
+        prefix = music_id.strip().lower().removeprefix("music:")
+        if renders is None or not re.fullmatch(r"[0-9a-f-]{8,36}", prefix):
+            return None
+        found = renders.find(prefix)
+        if not isinstance(found, MusicRender) or found.state != "rendering":
+            return None
+        return (
+            f"Track {found.id} is still rendering, so it can't be used yet. Check it with"
+            " music_status, wait 30-120 seconds, and try again once it is made."
         )
 
     async def _crew_track(
@@ -303,6 +333,9 @@ def build_music_make_handlers(
 
     async def _render_and_show(kw: dict[str, Any], ctx: ToolContext, tool: str) -> str:
         model, seconds = kw["model"], kw["duration_s"]
+        chat = _chat(ctx)
+        if renders is not None and chat is not None:
+            return _start_in_background(kw, ctx, tool, chat)
         if refused := admit_render(ctx, tool):
             return refused
         try:
@@ -339,6 +372,142 @@ def build_music_make_handlers(
             # track_lyrics rather than return a result that reads as complete.
             return _shown(row, checking=True, heard=heard)
         return _shown(row, check=found, heard=heard)
+
+    def _start_in_background(
+        kw: dict[str, Any], ctx: ToolContext, tool: str, chat: uuid.UUID
+    ) -> ToolOutput | str:
+        """Start the render beside the turn and hand back its card at once. It takes no slot
+        in the turn's render queue (the render core makes one track at a time anyway), but
+        counts against the crew's caps like any render."""
+        assert renders is not None
+        if refused := admit_render(ctx, tool):
+            return refused
+        row_id = uuid.uuid4()
+
+        async def run(on_progress: OnProgress) -> GeneratedMusic:
+            row = await render.music(
+                ctx.session,
+                **kw,
+                on_progress=on_progress,
+                in_library=False,
+                agent_session_id=ctx.agent_session_id,
+                row_id=row_id,
+            )
+            if lyric_checker is not None and lyric_checker.wants(row):
+                # Started now so the verdict is in by the time anyone asks; the card shows it.
+                lyric_checker.start(ctx.session, str(row.id))
+            return row
+
+        title = str(kw.get("title") or "")
+        try:
+            # A builder's track notifies no one: jerv places it (BUILDER_AGENTS_PLAN B4c).
+            renders.start(
+                ctx.session, run, chat=chat, row_id=row_id, title=title, notify=ctx.depth == 0
+            )
+        except MusicQueueFull as exc:
+            refund_render(ctx, tool)
+            return f"Nothing was started: {exc}"
+        return ToolOutput(
+            f"Track {row_id} is rendering (music_id {row_id}). It renders on its own, so carry"
+            " on with anything else the ask needs; its card in the chat follows the render and"
+            " becomes the player when it is done"
+            + (", and the owner is notified then" if ctx.depth == 0 else "")
+            + f". To see where it is, call music_status music_id={row_id}; to have the"
+            " finished track before going on (to use it in a video, or to say it is done),"
+            " wait 30-120 seconds and check again. To end it (the wrong prompt, or the owner"
+            " says stop), call stop_music. Don't call generate_music again for it.",
+            view=rendering_view(row_id, kw, title),
+            result_brief="rendering",
+        )
+
+    async def _crew_render(ctx: ToolContext, wanted: str) -> MusicRender | str:
+        """A chat render by full id or prefix: the caller's own, or for jerv one its builders
+        started. Another chat's is a miss, as its tracks are."""
+        assert renders is not None
+        chat = _chat(ctx)
+        if chat is None:
+            return "Music renders are made in a chat; this turn has none."
+        prefix = wanted.strip().lower().removeprefix("music:")
+        if len(prefix) < 8 or not re.fullmatch(r"[0-9a-f-]+", prefix):
+            return "music_id must be a music_id from this chat, or its first 8+ characters."
+        found = renders.find(prefix)
+        if isinstance(found, str):
+            return found
+        if found is None:
+            return _RENDER_MISS
+        if found.chat == chat:
+            return found
+        if ctx.depth == 0:
+            async with scoped_session(maker, ctx.session) as session:
+                parent = await session.scalar(
+                    select(AgentSession.parent_session_id).where(AgentSession.id == found.chat)
+                )
+            if parent == chat:
+                return found
+        return _RENDER_MISS
+
+    async def music_status_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
+        wanted = str(arguments.get("music_id") or "")
+        found = await _crew_render(ctx, wanted)
+        if found == _RENDER_MISS:
+            # Finished long enough ago to be forgotten here: its row answers for it.
+            stored = await _find(ctx, wanted.strip().lower().removeprefix("music:"))
+            if isinstance(stored, GeneratedMusic) and stored.agent_session_id is not None:
+                return _shown(stored, heard=await _measure(stored), card=False)
+            return (
+                f"{_RENDER_MISS} A render still running when the box restarted is lost; start"
+                " it again with generate_music."
+            )
+        if isinstance(found, str):
+            return found
+        if found.state == "rendering":
+            where = (
+                f" ({found.done}% done)"
+                if found.total == 100
+                else f" (step {found.done} of {found.total})"
+                if found.total
+                else " (waiting for the music model)"
+            )
+            return ToolOutput(
+                f"Track {found.id} is still rendering{where}. Carry on with other work, or"
+                " wait 30-120 seconds and check again.",
+                result_brief="rendering",
+            )
+        if found.state == "stopped":
+            return ToolOutput(
+                f"Track {found.id} was stopped before it finished; nothing was kept.",
+                result_brief="stopped",
+            )
+        if found.state == "failed" or found.row is None:
+            return ToolOutput(found.error or "The render failed.", result_brief="failed")
+        row = found.row
+        heard = await _measure(row)
+        if lyric_checker is None or not lyric_checker.wants(row):
+            return _shown(row, heard=heard, card=False)
+        async with scoped_session(maker, ctx.session) as session:
+            checked = await repo.get(session, str(row.id))
+        verdict = checked.lyric_check if checked else None
+        if not verdict or verdict.get("state") not in ("done", "failed"):
+            return _shown(row, checking=True, heard=heard, card=False)
+        return _shown(row, check=verdict, heard=heard, card=False)
+
+    async def stop_music_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
+        assert renders is not None
+        found = await _crew_render(ctx, str(arguments.get("music_id") or ""))
+        if isinstance(found, str):
+            return found
+        if found.state == "rendering" and await renders.stop(found.id):
+            return ToolOutput(
+                f"Stopped the render of track {found.id}; nothing of it was kept. Its card in"
+                " the chat now says it was stopped. Start the one you want with generate_music.",
+                result_brief="stopped",
+            )
+        if found.state == "done":
+            return (
+                f"Track {found.id} had already finished, so there was nothing to stop; it is"
+                " kept. Say so if it is not the one to keep."
+            )
+        return f"Track {found.id} is not rendering ({found.error or found.state}): nothing to stop."
 
     async def _measure(row: GeneratedMusic) -> levels.Levels | None:
         """The track's levels, or None when its audio can't be read: the silence check is a
@@ -516,6 +685,9 @@ def build_music_make_handlers(
         handlers["edit_music"] = edit_music_tool
     if lyric_checker is not None:
         handlers["track_lyrics"] = track_lyrics_tool
+    if renders is not None:
+        handlers["music_status"] = music_status_tool
+        handlers["stop_music"] = stop_music_tool
     return handlers
 
 
@@ -1151,6 +1323,26 @@ def _song_progress(ctx: ToolContext) -> OnProgress | None:
     return on_progress
 
 
+def rendering_view(row_id: uuid.UUID, kw: dict[str, Any], title: str) -> ViewPayload:
+    """The `generated_music` card of a render still running: what was asked for, and the id
+    its row will carry. The card polls the render's status and swaps the player in."""
+    seconds = kw.get("duration_s")
+    return ViewPayload(
+        view="generated_music",
+        surface="inline",
+        data={
+            "music_id": str(row_id),
+            "status": "rendering",
+            "title": title,
+            "prompt": str(kw.get("prompt") or ""),
+            "duration_s": float(seconds) if isinstance(seconds, int | float) else 0.0,
+            "bpm": kw.get("bpm") or 0,
+            "model": str(kw.get("model") or ""),
+            "lyrics": str(kw.get("lyrics") or ""),
+        },
+    )
+
+
 def music_view(row: GeneratedMusic) -> ViewPayload:
     """The `generated_music` card: the row's musical frame only. No URL (invariant #9): the
     card builds the audio fetch from `music_id`."""
@@ -1183,7 +1375,10 @@ def _shown(
     checking: bool = False,
     check: dict | None = None,
     heard: levels.Levels | None = None,
+    card: bool = True,
 ) -> ToolOutput:
+    """The sentence for a stored track. `card` is False for a status check: the chat already
+    shows the render's card, which became the player by itself."""
     metre = _METRE_LABELS.get(row.timesignature, row.timesignature)
     sung = f"sung in {row.language}" if row.lyrics else "instrumental"
     summary = (
@@ -1213,7 +1408,7 @@ def _shown(
         if check.get("state") == "done":
             brief += f" · {lyrics_brief(check)}"
     summary, brief = _with_silence(summary, brief, heard)
-    return ToolOutput(summary, view=music_view(row), result_brief=brief)
+    return ToolOutput(summary, view=music_view(row) if card else None, result_brief=brief)
 
 
 def _levels_of(data: bytes) -> levels.Levels:
@@ -1377,6 +1572,11 @@ def _seam_words(score: looper.SeamScore) -> str:
     if score.click >= looper.CLICK_OK:
         parts.append("a click at the wrap")
     return "; ".join(parts) or "a rough join"
+
+
+def render_failure(exc: Exception) -> str:
+    """A background render's failure in the words the tool returns: the same mapping."""
+    return _failure(exc)
 
 
 def _failure(exc: Exception) -> str:

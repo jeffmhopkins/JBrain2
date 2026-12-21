@@ -1,6 +1,6 @@
 ---
 name: generate_music
-version: 7
+version: 8
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -88,7 +88,13 @@ A song needs room for its words: about two bars a sung line. ACE-Step silently d
 do not fit, so a `seconds` too short for the lyrics is refused with the length they need; leave
 `seconds` out for a song unless the owner asked for a length.
 
-A sung track's result comes after the box has listened to it (about another minute for three
-minutes of music): it says what share of the lyric lines were sung and names any it skipped.
-When lines were skipped, tell the owner which, and offer another take before calling the song
-done.
+In a chat the tool returns as soon as the render starts: its card follows the render and
+becomes the player, and the owner is notified when it is done. Do other work meanwhile, check
+on it with `music_status`, and when you need the finished track (to use it in a video, or to
+say it is done) `wait` 30-120 s and check again. End one that is no longer wanted (a wrong
+prompt, or the owner says stop) with `stop_music`.
+
+Once a sung track is done the box listens to it (about another minute for three minutes of
+music), and `music_status` then says what share of the lyric lines were sung and names any it
+skipped. When lines were skipped, tell the owner which, and offer another take before calling
+the song done.

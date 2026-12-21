@@ -125,6 +125,9 @@ OPTIONAL_MUSIC_TOOLS = frozenset(
         "edit_music",
         "track_score",
         "song_versions",
+        # A chat's renders run beside the turn (agent/musicrenders.py): followed and stopped.
+        "music_status",
+        "stop_music",
     }
 )
 # `generation_models` reports what those image and music tools run on (agent/genmodeltools.py),

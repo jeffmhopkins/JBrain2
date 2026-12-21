@@ -11,7 +11,13 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ApiError, type GeneratedMusicOut, api, musicFileExt } from "../../api/client";
+import {
+  ApiError,
+  type GeneratedMusicOut,
+  type MusicRenderStatus,
+  api,
+  musicFileExt,
+} from "../../api/client";
 import { Sheet } from "../../components/Sheet";
 import {
   AlertTriangleIcon,
@@ -83,7 +89,145 @@ function metreLabel(beats: string): string {
   return beats === "6" ? "6/8" : beats ? `${beats}/4` : "";
 }
 
+export const MUSIC_POLL_MS = 2000;
+// A blip is not a failure: the render runs on the box regardless. Only a run of misses means
+// the render is gone (the box restarted under it), and then the card says so.
+const MAX_POLL_FAILURES = 5;
+
 export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }): ReactNode {
+  // A track jerv started in the background arrives as its render; the card follows it and
+  // becomes the player with the stored track's slots once it lands.
+  if (data.status === "rendering") return <MusicRenderCard data={data} />;
+  return <MusicPlayerCard data={data} />;
+}
+
+function MusicRenderCard({ data }: { data: Record<string, unknown> }): ReactNode {
+  const id = typeof data.music_id === "string" ? data.music_id : "";
+  const [status, setStatus] = useState<MusicRenderStatus | null>(null);
+  const [lost, setLost] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [stopNote, setStopNote] = useState<string | null>(null);
+  const ended = status !== null && status.state !== "rendering";
+
+  useEffect(() => {
+    if (!id || ended || lost) return;
+    let stale = false;
+    let misses = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = (): void => {
+      api.getMusicRender(id).then(
+        (s) => {
+          if (stale) return;
+          misses = 0;
+          setStatus(s);
+          if (s.state === "rendering") timer = setTimeout(poll, MUSIC_POLL_MS);
+        },
+        (err: unknown) => {
+          if (stale) return;
+          misses += 1;
+          // A 404 is the box saying it has no such render: no use asking again.
+          if ((err instanceof ApiError && err.status === 404) || misses >= MAX_POLL_FAILURES) {
+            setLost(true);
+            return;
+          }
+          timer = setTimeout(poll, MUSIC_POLL_MS);
+        },
+      );
+    };
+    poll();
+    return () => {
+      stale = true;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [id, ended, lost]);
+
+  if (status?.state === "done" && status.track) return <MusicPlayerCard data={status.track} />;
+
+  const title = (typeof data.title === "string" && data.title) || firstTag(data.prompt) || "Track";
+  const step = status?.done ?? 0;
+  const total = status?.total ?? 0;
+  const pct = total > 0 ? Math.min(100, Math.round((step / total) * 100)) : 0;
+  const where = lost
+    ? "This render didn't finish (the box may have restarted)"
+    : status?.state === "stopped"
+      ? "Stopped before it finished"
+      : status?.state === "failed"
+        ? status.error || "The render failed."
+        : total === 100
+          ? `Composing · ${step}% done`
+          : total > 0
+            ? `Composing · step ${step} of ${total}`
+            : status?.label || "Waiting for the music model";
+  const running = !lost && (status === null || status.state === "rendering");
+
+  const stop = (): void => {
+    setStopping(true);
+    setStopNote(null);
+    api.stopMusicRender(id).then(
+      (r) => {
+        setStopping(false);
+        if (!r.stopped) setStopNote("It had already finished, so it was kept.");
+        // The next poll reads where it ended.
+        setStatus((s) => (s ? { ...s } : s));
+        api.getMusicRender(id).then(setStatus, () => undefined);
+      },
+      () => {
+        setStopping(false);
+        setStopNote("Couldn't stop it. Try again.");
+      },
+    );
+  };
+
+  // The look is the compose tracker's (MusicComposeStatus), which this card takes over once
+  // the tool has returned and the render runs on its own.
+  return (
+    <div className="tv-music tv-music-live">
+      <div className="tv-music-title">{title}</div>
+      {running && (
+        <>
+          {/* biome-ignore lint/a11y/useFocusableInteractive: a progressbar is a live status
+              region, not a focus target. */}
+          <div
+            className={`tv-task-bar${total > 0 ? "" : " is-indeterminate"}`}
+            role="progressbar"
+            aria-label="Composing"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={total > 0 ? pct : undefined}
+          >
+            <div className="tv-task-fill" style={total > 0 ? { width: `${pct}%` } : undefined} />
+          </div>
+          <output className="tv-music-meta" aria-live="polite">
+            <b>{stopping ? "Stopping…" : where}</b>
+          </output>
+          {!stopping && (
+            <div className="tv-music-acts">
+              <button type="button" className="tv-music-chip" onClick={stop}>
+                <span className="fb-genprev-sq" aria-hidden="true" /> Stop
+              </button>
+            </div>
+          )}
+        </>
+      )}
+      {!running && (
+        <p className="tv-music-note" role="alert">
+          {where}
+        </p>
+      )}
+      {stopNote && (
+        <p className="tv-music-note" role="alert">
+          {stopNote}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function firstTag(prompt: unknown): string {
+  return typeof prompt === "string" ? (prompt.split(",")[0]?.trim() ?? "") : "";
+}
+
+function MusicPlayerCard({ data }: { data: Record<string, unknown> }): ReactNode {
   const track = trackOf(data);
   const player = useTrackPlayer();
   // A seamless loop (make_loop) is made to repeat, so its card opens with Loop on.

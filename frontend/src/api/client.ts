@@ -4459,6 +4459,17 @@ export type MusicTimeSignature = "2" | "3" | "4" | "6";
 
 /** A `generate_video` render's status, as `GET /api/videos/{id}` and the `generated_video`
  *  view both carry it (HTML video plan V1 contract). */
+/** Where a chat track's render stands (`GET /api/music/renders/{id}`): its step while it runs,
+ * and the track's card slots once stored. */
+export interface MusicRenderStatus {
+  state: "rendering" | "done" | "failed" | "stopped";
+  done: number;
+  total: number;
+  label: string;
+  error: string;
+  track: Record<string, unknown> | null;
+}
+
 export interface GeneratedVideoStatus {
   video_id: string;
   title: string;
@@ -10640,6 +10651,20 @@ export const api = {
   async getGeneratedVideo(id: string): Promise<GeneratedVideoStatus> {
     const response = await request(`/api/videos/${encodeURIComponent(id)}`);
     return (await response.json()) as GeneratedVideoStatus;
+  },
+
+  async getMusicRender(id: string): Promise<MusicRenderStatus> {
+    const response = await request(`/api/music/renders/${encodeURIComponent(id)}`);
+    return (await response.json()) as MusicRenderStatus;
+  },
+
+  /** The card's Stop; `stopped` is false when the render finished first and kept its track. */
+  async stopMusicRender(id: string): Promise<{ stopped: boolean }> {
+    const response = await request(
+      `/api/music/renders/${encodeURIComponent(id)}/stop`,
+      jsonInit("POST", {}),
+    );
+    return (await response.json()) as { stopped: boolean };
   },
 
   async getGeneratedVideoStrip(id: string): Promise<GeneratedVideoStrip> {

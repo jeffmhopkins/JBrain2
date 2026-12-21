@@ -115,6 +115,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "generate_image",
             "edit_image",
             "generate_music",
+            "music_status",
+            "stop_music",
             "make_loop",
             "track_lyrics",
             "track_levels",
@@ -337,6 +339,7 @@ def test_builder_persona_is_research_plus_the_making_tools() -> None:
     shelf = {"view_images", "analyze_image", "find_artifacts", "name_artifact"}
     # The renders go through the turn's render queue (agent/renderqueue.py).
     renders = {"generate_image", "edit_image", "generate_music", "edit_music", "make_loop"}
+    renders |= {"music_status", "stop_music"}
     video = {"video_assets", "check_video", "make_video", "video_status", "stop_video", "wait"}
     assert frozenset({*making, *shelf, *renders, *video}) == BUILD_TOOLS
     assert builder.reads_knowledge_base is False
@@ -832,8 +835,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v116",
-            "f30d841d84ee26568f2379b56b71f19632dca547d41d50ac2dc46cddc4acc0d9",
+            "agent-jerv-v117",
+            "e0640951eafb71ad9076e5aa17184d47b8d60df7a2f7b302567891834043a38c",
         ),
         "archivist": (
             "agent-archivist-v16",
@@ -845,8 +848,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         ),
         # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
         "builder": (
-            "agent-builder-v7",
-            "f30da0a3a5784c4bfb272423e11d45caf2ba68d5d2a501b9c98d0a967fd607ca",
+            "agent-builder-v8",
+            "7824de46e74bfae008e4e39c75d4de147baf7c4962c262bb9e1d3c602a5c5d03",
         ),
         "intake": (
             "agent-intake-v2",

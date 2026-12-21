@@ -154,6 +154,8 @@ STEP_LABELS: dict[str, str] = {
     "make_video": "Made a video",
     "video_status": "Checked a render",
     "stop_video": "Stopped a render",
+    "music_status": "Checked a track",
+    "stop_music": "Stopped a track",
     "check_video": "Checked a video page",
     "read_video": "Read a video",
     "watch_video": "Watched a video",

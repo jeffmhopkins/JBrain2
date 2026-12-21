@@ -64,6 +64,8 @@ from jbrain.agent.minecraftwormhole import build_minecraft_wormhole_handlers
 from jbrain.agent.moltbooktools import build_moltbook_handlers
 from jbrain.agent.moltbookwritetools import build_moltbook_write_handlers
 from jbrain.agent.musicmaketools import build_music_make_handlers
+from jbrain.agent.musicmaketools import render_failure as music_failure
+from jbrain.agent.musicrenders import ChatMusicRenders
 from jbrain.agent.ocrtools import build_ocr_handlers
 from jbrain.agent.paneltools import build_panel_handlers
 from jbrain.agent.portaltools import build_portal_handlers
@@ -1500,6 +1502,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             # jerv's generate_music and make_loop: the Music launcher's render core, on the
             # same gate, and the loop toolkit over the tracks it stores.
+            # A chat's tracks render beside the turn; the card and the owner's Stop reach them
+            # through `app.state.music_renders` (api/music_render.py).
+            app.state.music_renders = ChatMusicRenders(
+                failure=music_failure, notify=app.state.notify_bus
+            )
             image_handlers |= build_music_make_handlers(
                 app.state.image_render,
                 app.state.blob_store,
@@ -1507,6 +1514,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 maker,
                 lyric_checker=app.state.lyric_checker,
                 stems_client=app.state.stems,
+                renders=app.state.music_renders,
             )
             # Which models those four run on, so jerv's prompt research names the real ones.
             image_handlers |= build_generation_model_handlers(app.state.image_render)
@@ -2475,6 +2483,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await app.state.drill_runner.shutdown()
         await app.state.rpg_runner.shutdown()
         await app.state.video_render.close()
+        if (music_renders := getattr(app.state, "music_renders", None)) is not None:
+            await music_renders.close()
         jmolt_night_loop_task.cancel()
         jmolt_sweep_loop_task.cancel()
         aprs_log_loop_task.cancel()
