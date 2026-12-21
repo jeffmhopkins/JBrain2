@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 20
+version: 21
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -59,6 +59,10 @@ data-duration, shown only inside that window: a crossfade between hand-timed cli
 them to overlap by the fade, the outgoing one held under the incoming one until it is
 opaque, or the cut dips to black. `vendor/gsap.min.js` in the head and one paused timeline
 as `window.__timelines.main` (or CSS animations). No timers, Math.random, network or http links.
+A script that throws stops there, so every tween after it never plays and the video pops
+where it should fade; check_video reports it as a `page_error`. Ids hold no dots (a start time
+like 12.97 makes `#cd12.97` a bad selector): number them, or use `getElementById`. A tween's
+duration is a length (end minus start), never an end time.
 Fonts "Noto Sans", "DejaVu Sans", "DejaVu Serif" ("Noto Serif" fails). Assets only as
 `assets/<name>` from video_assets. Audio plays only from an `<audio>` inside the root:
 `<audio id="track" src="assets/<track>" data-start="0" data-duration="S" data-volume="0.9">`.
