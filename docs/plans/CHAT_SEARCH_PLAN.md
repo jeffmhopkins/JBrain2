@@ -69,7 +69,8 @@ ordinary chat. It is the owner's own prompt and jerv's answer to it, it shows in
 be barred there.
 
 **Turning the flag off works at once, and forward only.** The next search can't see the chat.
-Words jerv already quoted into another chat stay in that chat.
+Words jerv already quoted into another chat stay in that chat, and can be found there unless it is
+barred too.
 
 ## The two gates
 
@@ -88,11 +89,11 @@ a message asks and a conversation grant is live, `conversation` wins. A turn get
 
 "The text of this message" is what the owner sent, read before the route rewrites it: answers to
 jerv's questions are rendered with jerv's own question text (`chat_answers_text`), which could
-otherwise do the asking. Words the owner types as an answer count; an option he taps does not.
-Only the current message counts. Earlier messages would let one old ask stand as direction for
-good, and stored `user` rows are not all the owner's: an approval's outcome text is saved as one
-(`_record_transcript`). So after **Don't allow**, jerv can't raise it again until the owner asks
-again.
+otherwise do the asking. Words the owner types as an answer count; an answer that matches one of
+the question's options does not. Only the current message counts. Earlier messages would let one
+old ask stand as direction for good, and stored `user` rows are not all the owner's: an approval's
+outcome text is saved as one (`_record_transcript`). So after **Don't allow**, jerv can't raise it
+again until the owner asks again.
 
 What counts as asking: "search / look through / check my past (old, previous, other, earlier)
 chats (conversations)", "what did we say (decide, pick) about … in another chat", "find the chat
@@ -126,7 +127,8 @@ view and ends the turn (`ToolOutput.halt` with `AWAITING_OWNER`, as jerv's quest
 do, which also holds a plan's next step), so the buttons are never offered under a running reply.
 Ending a turn cancels its helpers, so while any helper is running or unread the call records
 nothing and does not halt: it tells jerv to collect its helpers and call again, and the `asked`
-pass lasts the whole run.
+pass lasts the whole run. Once an ask is recorded, later calls in the same round are held, as a
+plan approval holds them (`HOLDING_HALTS`).
 
 | Answer | What it permits |
 |---|---|
@@ -159,7 +161,8 @@ doors closed.
   server-composed turn beside `proposal_outcome` and `deferred_outcome`: it makes `owner_authored`
   false, the server writes the model's text from the stored answer and ignores the client's, and
   it is recorded answer-only. Like `deferred_outcome` it skips the plan reset
-  (`cancel_and_reset`), so no answer to the pop-up restarts a plan the owner stopped.
+  (`cancel_and_reset`), so no answer to the pop-up restarts a plan the owner stopped while it
+  waited.
 - The route checks the ask belongs to this chat, then claims it with one `UPDATE … RETURNING`
   (answered, not ended, not claimed, and an **Allow** under 10 minutes old) *after* the busy and
   cap checks have admitted the turn. Two turns can't share one, and a 409 or 429 spends nothing.
@@ -292,12 +295,13 @@ old ask in history does not count; Don't allow then an unrelated message does no
 card's outcome claims nothing; two turns racing for one ask; a 409 spends nothing; a crashed run
 then a new message; two asks in one round; an ask while a helper runs loses no helper result and
 still raises the pop-up in that turn; a panel turn in an app chat that holds a grant still asks;
-Stop with two grants; a stopped plan stays stopped through each of the three answers; a mid-turn
-ask raises the pop-up in that turn and starts no other; after **Allow for rest of conversation**
-on one, a later message without the phrase can still search; a chat that searched has no file on
-disk; a tapped answer to a question of jerv's that names past chats does not count; the claimed
-turn is offered `search_chats` and no other on-request tool; a JStream step waiting for its yes is
-not confirmed by any answer to the pop-up; Full Brain is never offered it; a link refused while a
+Stop with two grants; a plan stopped while the pop-up waits stays stopped through each of the
+three answers; a call placed after the ask in the same round does not run; a mid-turn ask raises
+the pop-up in that turn and starts no other; after **Allow for rest of conversation** on one, a
+later message without the phrase can still search; a chat that searched has no file on disk; a
+tapped answer to a question of jerv's that names past chats does not count; the claimed turn is
+offered `search_chats` and no other on-request tool; a JStream step waiting for its yes is not
+confirmed by any answer to the pop-up; Full Brain is never offered it; a link refused while a
 search reply runs, and a search refused once a link exists; a chat that never asks is offered the
 same tools as today.
 
