@@ -124,7 +124,8 @@ def reminder_conversation(
             f" The next one is already set for {nxt[1].astimezone(zone):%H:%M}, so don't set"
             " another for it."
             if nxt
-            else " This is the last one."
+            else " This is the last one. A reminder's turn can't start another repeat, so if"
+            " the owner wanted it to go on, say it has ended and that they can ask for more."
         )
         series = (
             f" It repeats {every_words(reminder.every_minutes or 0)}: this is"

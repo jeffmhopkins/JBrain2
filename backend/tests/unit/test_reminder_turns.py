@@ -367,3 +367,4 @@ def test_a_repeating_reminder_says_where_it_is_in_its_series() -> None:
         _occurrence(2), "", "America/New_York", now=NOW + timedelta(hours=2)
     )
     assert "This is the last one." in last[-1].text
+    assert "can't start another repeat" in last[-1].text

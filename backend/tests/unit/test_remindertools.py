@@ -256,7 +256,8 @@ def test_a_repeat_needs_both_halves_within_bounds() -> None:
     assert "15 to 1440" in str(_repeat_from({"every_minutes": 5, "times": 3}))
     assert "15 to 1440" in str(_repeat_from({"every_minutes": 2000, "times": 3}))
     assert "2 to 24" in str(_repeat_from({"every_minutes": 60, "times": 1}))
-    assert "2 to 24" in str(_repeat_from({"every_minutes": 60, "times": 25}))
+    too_many = str(_repeat_from({"every_minutes": 60, "times": 25}))
+    assert "2 to 24" in too_many and "don't promise" in too_many
     assert "whole numbers" in str(_repeat_from({"every_minutes": 7.5, "times": 3}))
     assert "whole numbers" in str(_repeat_from({"every_minutes": True, "times": 3}))
     assert "whole numbers" in str(_repeat_from({"every_minutes": "hourly", "times": 3}))
