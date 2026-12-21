@@ -48,7 +48,9 @@ describe("fromTurn", () => {
         },
       ],
     });
-    expect(msg.notes).toEqual([{ id: "n1", text: "skip Estero", sentAt: 10_000, readAt: 12_000 }]);
+    expect(msg.notes).toEqual([
+      { id: "n1", text: "skip Estero", sentAt: 10_000, readAt: 12_000, readOn: "c2" },
+    ]);
     expect(fromTurn({ role: "assistant", content: "x", tools: [] }).notes).toBeUndefined();
   });
 
