@@ -92,10 +92,14 @@ class SupervisorComfyUi:
         except httpx.HTTPStatusError as exc:
             log.warning("image_gen.comfyui_restart_refused", status=exc.response.status_code)
             return False
-        except httpx.HTTPError as exc:
+        except (httpx.ReadTimeout, httpx.WriteTimeout) as exc:
             # A timed-out answer may still be a restart under way on the supervisor: wait it
             # out like one, or the next render meets a ComfyUI still coming back up.
             log.warning("image_gen.comfyui_restart_unanswered", error=str(exc))
+        except httpx.HTTPError as exc:
+            # Never sent (the supervisor unreachable): there is no restart to wait for.
+            log.warning("image_gen.comfyui_restart_failed", error=str(exc))
+            return False
         loop = asyncio.get_running_loop()
         deadline = loop.time() + self._ready_timeout_s
         while loop.time() < deadline:

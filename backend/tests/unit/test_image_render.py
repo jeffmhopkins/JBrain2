@@ -453,6 +453,17 @@ async def test_a_background_check_leaves_a_model_warmed_ahead_of_it(
     assert process.restarts == 0
 
 
+async def test_a_warm_song_does_not_keep_comfyuis_hold(tmp_path: Path, drops: list[str]) -> None:
+    """A warm YuE2 lives in llama-swap: ComfyUI's 8.8 GB beside it is pure waste, and the next
+    song (warm, so admission's own fallback is skipped) would be refused for it."""
+    process = _FakeComfyUiProcess(8.8)
+    svc, _, _, _ = _service(FakeImageGen(), _provision(tmp_path), comfyui_process=process)
+    svc._warm = catalog.get("yue2-3b")
+    svc.restart_held_in_background()
+    await _drain()
+    assert process.finished == 1
+
+
 async def test_relief_that_makes_room_lets_the_render_run(tmp_path: Path, drops: list[str]) -> None:
     """The first reading is short only because of an earlier render's page-cache residue;
     once dropped, the second reading fits and the render goes ahead."""

@@ -182,7 +182,10 @@ async def free_image_memory(
     try:
         await gateway.free()
     except ComfyUiGatewayError as exc:
-        raise HTTPException(status_code=502, detail=f"comfyui free failed: {exc}") from exc
+        # Unreachable because the render core is restarting it to free what it kept: that
+        # restart is the free the owner asked for, not a failure.
+        if render is None or not render.busy():
+            raise HTTPException(status_code=502, detail=f"comfyui free failed: {exc}") from exc
     # The render service may be holding the model warm on its idle timer; it is gone now, so
     # the next render must budget for a full load again.
     if render is not None:

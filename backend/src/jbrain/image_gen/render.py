@@ -1493,12 +1493,21 @@ class ImageRenderService:
             return
         task = asyncio.ensure_future(self._restart_held_locked())
         self._background.add(task)
-        task.add_done_callback(self._settings_free_done)
+        task.add_done_callback(self._restart_check_done)
+
+    def _restart_check_done(self, task: asyncio.Task[None]) -> None:
+        self._background.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            log.warning("image_gen.comfyui_restart_check_failed", error=str(task.exception()))
 
     async def _restart_held_locked(self) -> None:
+        # Settle before taking the lock, so a check that finds nothing never holds it (and
+        # never reads `busy` to a song cover's on-demand render) for longer than its reading.
+        await self._sleep(_COMFYUI_FREE_SETTLE_S)
         async with self._lock:
-            # A render queued ahead of this may have left its model warm: that hold is wanted.
-            if self._warm is not None:
+            # A render queued ahead of this may have left ComfyUI's model warm: that hold is
+            # wanted. A warm YuE2 lives in llama-swap, so ComfyUI's hold beside it is not.
+            if self._warm is not None and self._warm.backend == COMFYUI_BACKEND:
                 return
             await _to_completion(self._restart_comfyui_if_held())
 

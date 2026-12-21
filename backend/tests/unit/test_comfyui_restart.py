@@ -112,3 +112,13 @@ async def test_an_unanswered_restart_is_still_waited_out() -> None:
     comfyui = _comfyui([False, True])
     proc = SupervisorComfyUi(lambda: _supervisor(handle), _TOKEN, comfyui, sleep=_no_wait)
     assert await proc.restart() is True
+
+
+async def test_a_restart_never_sent_is_not_waited_out() -> None:
+    """Supervisor unreachable: nothing restarted, so the old ComfyUI answering proves nothing."""
+
+    def handle(_: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("supervisor down")
+
+    proc = SupervisorComfyUi(lambda: _supervisor(handle), _TOKEN, _comfyui([True]))
+    assert await proc.restart() is False
