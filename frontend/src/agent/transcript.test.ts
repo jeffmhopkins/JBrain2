@@ -1045,21 +1045,10 @@ describe("applyEvent reducer", () => {
 describe("foot-strip auto-expand state machine", () => {
   const none: ReadonlySet<FootSection> = new Set();
 
-  it("walks the owner's live-turn precedence: think, text, tool, think, settle", () => {
-    let s: FootSection = "none";
-    s = nextAutoSection(s, "think");
-    expect(s).toBe("think");
-    s = nextAutoSection(s, "text"); // answer arrives → thinking collapses
-    expect(s).toBe("none");
-    s = nextAutoSection(s, "tool"); // a tool with no thinking first → Worked opens
-    expect(s).toBe("work");
-    s = nextAutoSection(s, "think"); // thinking again → the trace wins
-    expect(s).toBe("think");
-    s = nextAutoSection(s, "tool"); // a call mid-thought stays in the trace
-    expect(s).toBe("think");
-    expect(nextAutoSection("work", "text")).toBe("none"); // answer resumes after a tool
-    expect(nextAutoSection("work", "settle")).toBe("none");
-    expect(nextAutoSection("think", "settle")).toBe("none");
+  it("opens the trace on thinking and holds it until the turn settles", () => {
+    // Owner 2026-12-21: no auto switch to Worked; the trace stays until settle.
+    expect(nextAutoSection("think")).toBe("think");
+    expect(nextAutoSection("settle")).toBe("none");
   });
 
   it("follows the auto target while the owner has touched nothing", () => {

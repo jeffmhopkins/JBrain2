@@ -2446,9 +2446,10 @@ describe("FullBrainSurface", () => {
     await screen.findByText(/Stopped: the model got stuck repeating itself again/);
   });
 
-  it("opens the trace for a call being written after the answer, then Worked when it lands", async () => {
+  it("opens the trace for a call being written after the answer, and closes it with no reasoning", async () => {
     // Every call streams its arguments first (`tool_call_delta`), so the draft must not hold
-    // the turn in "thinking": the trace opens for the draft, and the landed call opens Worked.
+    // the turn in "thinking": the trace opens for the draft. With no reasoning the landed
+    // call leaves it empty, so it closes — and Worked never opens on its own (owner 2026-12-21).
     const s = scriptedStream();
     render(<Harness d={deps({ chat: s.chat })} />);
     await waitFor(() => screen.getByLabelText("Conversation"));
@@ -2466,15 +2467,80 @@ describe("FullBrainSurface", () => {
 
     act(() => s.push({ type: "tool_call", id: "c1", name: "search", arguments: { q: "x" } }));
     const worked = await screen.findByRole("button", { name: /Work(ed|ing)/ });
-    await waitFor(() => expect(worked).toHaveAttribute("aria-expanded", "true"));
-    expect(document.querySelector(".fb-draft-tail")).toBeNull();
+    await waitFor(() => expect(document.querySelector(".fb-draft-tail")).toBeNull());
+    expect(worked).toHaveAttribute("aria-expanded", "false");
+    // With no reasoning the landed call leaves the trace nothing to show: the panel closes.
+    expect(document.querySelector(".fb-act-body.open")).toBeNull();
     act(() => s.push({ type: "done", stop_reason: "end_turn" }));
   });
 
-  it("auto-expands Worked for a tool called after the answer, then hands back to the trace", async () => {
-    // Owner's spec 2026-10-03: text collapses thinking; a tool called with no thinking
-    // first opens Worked on its live step; thinking again switches to the trace; text
-    // collapses it; settling leaves everything closed.
+  it("keeps the trace open when a reasoned turn's call lands", async () => {
+    const s = scriptedStream();
+    render(<Harness d={deps({ chat: s.chat })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "find it" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    act(() => s.push({ type: "reasoning_delta", text: "search for it" }));
+    act(() => s.push({ type: "text_delta", text: "Looking it up." }));
+    act(() =>
+      s.push({ type: "tool_call_delta", index: 0, name: "search", text: '{"q": "x"}', chars: 10 }),
+    );
+    act(() => s.push({ type: "tool_call", id: "c1", name: "search", arguments: { q: "x" } }));
+    const worked = await screen.findByRole("button", { name: /Work(ed|ing)/ });
+    await waitFor(() => expect(document.querySelector(".fb-draft-tail")).toBeNull());
+    const think = screen.getByRole("button", { name: /Thought/ });
+    expect(think).toHaveAttribute("aria-expanded", "true");
+    expect(worked).toHaveAttribute("aria-expanded", "false");
+    act(() => s.push({ type: "done", stop_reason: "end_turn" }));
+    await screen.findByRole("button", { name: "Copy response" });
+    expect(think).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("keeps the trace open when a picture landing moves the strip to the next bubble", async () => {
+    const s = scriptedStream();
+    render(<Harness d={deps({ chat: s.chat })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "a fox" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    act(() => s.push({ type: "reasoning_delta", text: "paint a fox" }));
+    act(() => s.push({ type: "text_delta", text: "Painting it now." }));
+    act(() =>
+      s.push(
+        { type: "tool_call", id: "g1", name: "generate_image", arguments: { prompt: "a fox" } },
+        { type: "tool_result", tool_call_id: "g1", ok: true, summary: "generated" },
+        {
+          type: "tool_view",
+          tool_call_id: "g1",
+          view: {
+            view: "generated_image",
+            surface: "inline",
+            data: { image_id: "img_1", kind: "generate", prompt: "a fox", width: 768, height: 768 },
+            refs: [],
+          },
+        },
+        { type: "text_delta", text: "Here's the fox." },
+      ),
+    );
+    await screen.findByText(/Here's the fox\./);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Thought/ })).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      ),
+    );
+    act(() => s.push({ type: "done", stop_reason: "end_turn" }));
+    await screen.findByRole("button", { name: "Copy response" });
+    expect(screen.getByRole("button", { name: /Thought/ })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+
+  it("stays on the trace through answer text and tools until the turn settles", async () => {
+    // Owner 2026-12-21: "stay on thinking until the turn ends and then minimize it", and
+    // Worked stays closed unless he opens it.
     const s = scriptedStream();
     render(<Harness d={deps({ chat: s.chat })} />);
     await waitFor(() => screen.getByLabelText("Conversation"));
@@ -2485,52 +2551,43 @@ describe("FullBrainSurface", () => {
     const think = await screen.findByRole("button", { name: /Thinking…/ });
     await waitFor(() => expect(think).toHaveAttribute("aria-expanded", "true"));
 
-    // think → text: the trace collapses.
+    // Answer text, then a tool with no thinking in front of it: the trace stays.
     act(() => s.push({ type: "text_delta", text: "Looking it up." }));
     await screen.findByText(/Looking it up\./);
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: /Thought/ })).toHaveAttribute(
-        "aria-expanded",
-        "false",
-      ),
-    );
-
-    // text → tool: Worked opens on the new, still-running step.
     act(() => s.push({ type: "tool_call", id: "c1", name: "search", arguments: {} }));
     const worked = await screen.findByRole("button", { name: /Work(ed|ing)/ });
-    await waitFor(() => expect(worked).toHaveAttribute("aria-expanded", "true"));
-    expect(document.querySelectorAll(".fb-act-view.show .fb-step")).toHaveLength(1);
-
-    // tool → think: the trace wins again and Worked folds back.
-    act(() => s.push({ type: "tool_result", tool_call_id: "c1", ok: true, summary: "1 note" }));
-    act(() => s.push({ type: "reasoning_delta", text: " which one?" }));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: /Thinking…/ })).toHaveAttribute(
-        "aria-expanded",
-        "true",
-      ),
-    );
+    expect(think).toHaveAttribute("aria-expanded", "true");
     expect(worked).toHaveAttribute("aria-expanded", "false");
 
-    // Another tool after text, then the answer resumes: Worked opens, then text collapses it.
+    act(() => s.push({ type: "tool_result", tool_call_id: "c1", ok: true, summary: "1 note" }));
+    act(() => s.push({ type: "reasoning_delta", text: " which one?" }));
     act(() => s.push({ type: "text_delta", text: " Checking one more." }));
     act(() => s.push({ type: "tool_call", id: "c2", name: "search", arguments: {} }));
-    await waitFor(() => expect(worked).toHaveAttribute("aria-expanded", "true"));
-    act(() => s.push({ type: "tool_result", tool_call_id: "c2", ok: true, summary: "ok" }));
-    act(() => s.push({ type: "text_delta", text: " The older one." }));
-    await screen.findByText(/The older one\./);
-    await waitFor(() => expect(worked).toHaveAttribute("aria-expanded", "false"));
+    await waitFor(() => expect(document.querySelectorAll(".fb-thinking-trace")).toHaveLength(1));
+    expect(think).toHaveAttribute("aria-expanded", "true");
+    expect(worked).toHaveAttribute("aria-expanded", "false");
 
-    // A last tool left open when the turn settles still ends collapsed.
-    act(() => s.push({ type: "tool_call", id: "c3", name: "search", arguments: {} }));
-    await waitFor(() => expect(worked).toHaveAttribute("aria-expanded", "true"));
+    // Settling collapses it.
     act(() => s.push({ type: "done", stop_reason: "end_turn" }));
     await screen.findByRole("button", { name: "Copy response" });
     expect(worked).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByRole("button", { name: /Thought/ })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
+    expect(think).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("never opens Worked on its own for a turn with no thinking", async () => {
+    const s = scriptedStream();
+    render(<Harness d={deps({ chat: s.chat })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "find it" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    act(() => s.push({ type: "text_delta", text: "Looking." }));
+    act(() => s.push({ type: "tool_call", id: "c1", name: "search", arguments: {} }));
+    const worked = await screen.findByRole("button", { name: /Work(ed|ing)/ });
+    expect(worked).toHaveAttribute("aria-expanded", "false");
+    act(() => s.push({ type: "done", stop_reason: "end_turn" }));
+    await screen.findByRole("button", { name: "Copy response" });
+    expect(worked).toHaveAttribute("aria-expanded", "false");
   });
 
   it("scrolls the open Worked pane to the newest step while the turn streams", async () => {
@@ -2545,7 +2602,8 @@ describe("FullBrainSurface", () => {
     act(() => s.push({ type: "text_delta", text: "Looking." }));
     act(() => s.push({ type: "tool_call", id: "c1", name: "search", arguments: {} }));
     const worked = await screen.findByRole("button", { name: /Work(ed|ing)/ });
-    await waitFor(() => expect(worked).toHaveAttribute("aria-expanded", "true"));
+    fireEvent.click(worked);
+    expect(worked).toHaveAttribute("aria-expanded", "true");
     const pane = document.querySelector<HTMLDivElement>(".fb-steps");
     if (!pane) throw new Error("no Worked pane");
     Object.defineProperty(pane, "scrollHeight", { configurable: true, value: 900 });
@@ -2673,37 +2731,32 @@ describe("FullBrainSurface", () => {
     fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "go" } });
     fireEvent.click(screen.getByRole("button", { name: "send" }));
 
+    act(() => s.push({ type: "reasoning_delta", text: "plan" }));
+    const think = await screen.findByRole("button", { name: /Thinking…/ });
+    await waitFor(() => expect(think).toHaveAttribute("aria-expanded", "true"));
+
+    // The owner closes the auto-opened trace: thinking again no longer re-opens it.
+    fireEvent.click(think);
+    expect(think).toHaveAttribute("aria-expanded", "false");
     act(() =>
       s.push(
         { type: "text_delta", text: "First." },
         { type: "tool_call", id: "c1", name: "search", arguments: {} },
+        { type: "tool_result", tool_call_id: "c1", ok: true, summary: "ok" },
+        { type: "reasoning_delta", text: "more" },
       ),
     );
     const worked = await screen.findByRole("button", { name: /Work(ed|ing)/ });
-    await waitFor(() => expect(worked).toHaveAttribute("aria-expanded", "true"));
-
-    // The owner closes the auto-opened Worked: a later tool no longer re-opens it.
-    fireEvent.click(worked);
-    expect(worked).toHaveAttribute("aria-expanded", "false");
-    act(() =>
-      s.push(
-        { type: "tool_result", tool_call_id: "c1", ok: true, summary: "ok" },
-        { type: "text_delta", text: " Second." },
-        { type: "tool_call", id: "c2", name: "search", arguments: {} },
-      ),
-    );
-    await waitFor(() => expect(document.querySelectorAll(".fb-step")).toHaveLength(2));
+    await waitFor(() => expect(think).toHaveTextContent("Thinking…"));
+    expect(think).toHaveAttribute("aria-expanded", "false");
     expect(worked).toHaveAttribute("aria-expanded", "false");
 
-    // He opens it again by hand: thinking resuming does not take it away, nor does settling.
+    // He opens Worked by hand: thinking resuming does not take it away, nor does settling.
     fireEvent.click(worked);
     act(() =>
-      s.push(
-        { type: "tool_result", tool_call_id: "c2", ok: true, summary: "ok" },
-        { type: "reasoning_delta", text: "hmm" },
-      ),
+      s.push({ type: "text_delta", text: " Second." }, { type: "reasoning_delta", text: "hmm" }),
     );
-    const think = await screen.findByRole("button", { name: /Thinking…/ });
+    await waitFor(() => expect(think).toHaveTextContent("Thinking…"));
     expect(think).toHaveAttribute("aria-expanded", "false");
     expect(worked).toHaveAttribute("aria-expanded", "true");
     act(() => s.push({ type: "text_delta", text: " Done." }, { type: "done", stop_reason: "x" }));

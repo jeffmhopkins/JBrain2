@@ -507,15 +507,14 @@ export function applyEvent(
       // Answer text means no call is being written: a cut stream retried unstreamed can come
       // back as a plain answer, and its abandoned draft must not sit above it.
       next.draftCall = undefined;
-      // The answer has begun — the thinking phase is over (collapse the disclosure).
+      // The answer has begun — the thinking phase is over (the trace stays open till settle).
       next.thinking = false;
       break;
     case "reasoning_delta":
       next.reasoning += event.text;
       // Reasoning is live thinking whenever it arrives — also AFTER answer text has
       // streamed. A model that interleaves the two (Qwen Flash-Next narrates, thinks, then
-      // narrates again) re-opens the disclosure here while its answer so far stays on screen;
-      // the next text_delta collapses it again.
+      // narrates again) is thinking again here while its answer so far stays on screen.
       next.thinking = true;
       break;
     case "reasoning_reclassify":
@@ -554,7 +553,7 @@ export function applyEvent(
         ...(written ? { written } : {}),
       };
       // `thinking` is left as it is: the trace shows the draft and opens for it on its own
-      // (ActivityLine), so a call landing after answer text still opens Worked.
+      // (ActivityLine).
       break;
     }
     case "loop_stopped":
@@ -905,26 +904,17 @@ export function unsent(messages: TranscriptMessage[] | undefined): boolean {
 /** Which body of a turn's foot strip is open: the reasoning trace, the tool steps, or neither. */
 export type FootSection = "none" | "think" | "work";
 
-/** What the live turn just did, as far as the foot strip cares: reasoning (re)started,
- * answer text arrived, a tool was called after the answer began with no thinking in front
- * of it, or the turn settled. */
-export type FootSignal = "think" | "text" | "tool" | "settle";
+/** What the live turn just did, as far as the foot strip cares: reasoning (or a tool call
+ * being written) started, or the turn settled. */
+export type FootSignal = "think" | "settle";
 
-/** The auto-expand state machine for a LIVE turn's foot strip (owner's spec, 2026-10-03).
- * Thinking opens the trace; answer text collapses whatever was auto-opened; a tool called
- * once the answer has started (no thinking first) opens the steps so the new call is seen
- * while it runs; thinking again switches back to the trace; settling collapses everything.
- * A tool inside a thinking phase keeps the trace — the trace already interleaves the call. */
-export function nextAutoSection(cur: FootSection, signal: FootSignal): FootSection {
-  switch (signal) {
-    case "think":
-      return "think";
-    case "tool":
-      return cur === "think" ? "think" : "work";
-    case "text":
-    case "settle":
-      return "none";
-  }
+/** The auto-expand state machine for a LIVE turn's foot strip (owner 2026-12-21: "stay on
+ * thinking until the turn ends and then minimize it"). Thinking opens the trace, and it stays
+ * open through answer text and tool calls until the turn settles, which collapses it. Worked
+ * never opens on its own: answer text followed by a tool used to switch the panel to it,
+ * which read as the strip jumping tabs mid-turn. */
+export function nextAutoSection(signal: FootSignal): FootSection {
+  return signal === "think" ? "think" : "none";
 }
 
 /** Fold an auto transition into what the panel shows. A section the owner toggled by hand
