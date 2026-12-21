@@ -12,8 +12,9 @@
 # Retention is by stamp, not mtime: every update used to archive blobs here, so a day of updates
 # used to keep a full ~1 GB blob tarball per run for 14 days (118 GB on the box,
 # 2026-10-04). Now: every backup from the last 48 h, then the newest per calendar
-# day back KEEP_DAYS days; an update's db-only dump never takes a day's slot. And a blob tarball is only written when the volume
-# changed since the newest one, so each dump records the tarball it pairs with in
+# day back KEEP_DAYS days; an update's db-only dump never takes a day's slot. And a
+# blob tarball is only written when the volume changed since the newest one, so each
+# dump records the tarball it pairs with in
 # `jbrain-<stamp>.blobs` (its own, or the reused one). restore.sh reads that; only a
 # dump from before the sidecar existed falls back to "newest tarball at or before",
 # and pruning never drops a tarball a kept dump pairs with.
