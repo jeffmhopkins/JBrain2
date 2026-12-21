@@ -13193,23 +13193,20 @@ button.small {
   text-transform: uppercase;
   border-radius: 4px;
   padding: 0 calc(4px * var(--font-scale));
-  color: var(--violet);
+  color: var(--violet-text);
   background: var(--violet-tint);
 }
 .fb-shell .fb-hl-role.b {
-  color: var(--amber);
+  color: var(--warn-text);
   background: var(--amber-tint);
 }
 .fb-shell .fb-hl-file {
   font-family: var(--font-mono);
   font-size: var(--fs-micro);
-  color: var(--amber);
+  color: var(--warn-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.fb-shell .fb-hl-lane.bld.running .fb-hl-pr i {
-  background: var(--amber);
 }
 .fb-shell .fb-hl-tx {
   font-size: var(--fs-micro);
@@ -15682,7 +15679,7 @@ button.small {
   border: 1px solid var(--border);
 }
 .fb-shell .tv-syn-ptag.bld {
-  color: var(--amber);
+  color: var(--warn-text);
   background: var(--amber-tint);
   border-color: color-mix(in srgb, var(--amber) 40%, var(--border));
   border-radius: 4px;

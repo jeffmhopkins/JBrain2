@@ -231,13 +231,16 @@ export function applyLabel(was: ArtifactLabel, c: LabelChange): ArtifactLabel {
 function useLabels(
   sessionId: string | undefined,
   messages: readonly TranscriptMessage[],
-): [Labels, Record<string, string>, (key: string, change: LabelChange) => void] {
+): [Labels, Record<string, string>, (key: string, change: LabelChange) => void, boolean] {
   const [labels, setLabels] = useState<Labels>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   // Every save takes the next number. Per key: the newest save's number, how many are
   // still out, and whether one was refused. A read keeps the shelf's own value for any key
   // saved since the read went out, so neither a slow reply nor an old read undoes a tap.
   const writes = useRef(0);
+  // Whether the box's labels have been read at least once: until then no tile can say it is
+  // unmarked.
+  const [loaded, setLoaded] = useState(false);
   const seq = useRef<Record<string, number>>({});
   const pending = useRef<Record<string, number>>({});
   const refused = useRef<Record<string, boolean>>({});
@@ -249,6 +252,7 @@ function useLabels(
       .listArtifactLabels(sid)
       .then((rows) => {
         if (!isLive()) return;
+        setLoaded(true);
         setLabels((cur) => {
           const next: Labels = Object.fromEntries(rows.map((r) => [r.key, r]));
           for (const key of Object.keys(seq.current)) {
@@ -315,7 +319,7 @@ function useLabels(
     },
     [sessionId, load],
   );
-  return [labels, errors, change];
+  return [labels, errors, change, loaded];
 }
 
 type CrewWork = { name: string; messages: TranscriptMessage[] };
@@ -362,7 +366,7 @@ export function ArtifactsPanel({
   // chat's own transcript doesn't hold.
   const crew = useCrew(sessionId, shown, messages);
   const everything = useMemo(() => withCrew(collectArtifacts(messages), crew), [messages, crew]);
-  const [labels, labelErrors, setLabel] = useLabels(sessionId, messages);
+  const [labels, labelErrors, setLabel, labelsLoaded] = useLabels(sessionId, messages);
   const [query, setQuery] = useState("");
   // Finals and Sources toggle on their own, so both on shows a chat's finals with their parts.
   const [roles, setRoles] = useState<("final" | "source")[]>([]);
@@ -550,6 +554,7 @@ export function ArtifactsPanel({
           onHold={labelled && canLabel(a.key) ? setMenu : undefined}
           onRatio={(r) => setRatios((cur) => (cur[a.key] === r ? cur : { ...cur, [a.key]: r }))}
           inPlan={open?.kind === "plan"}
+          labelsLoaded={labelsLoaded}
         />
       ))}
       <span className="art-grid-end" aria-hidden="true" />
@@ -711,13 +716,15 @@ export function ArtifactsPanel({
         )}
         {everything.length > 0 && artifacts.length === 0 && (
           <div className="panel-empty">
-            {roles.length === 1 && !query
-              ? roles[0] === "final"
-                ? "No finals yet. Tap ☆ Final on a finished piece to mark it."
-                : "No sources yet. Tap ◇ Source on a part a final was built from."
-              : roles.length === 2 && !query
-                ? "No finals or sources yet. Tap ☆ Final or ◇ Source in a piece's viewer."
-                : "Nothing matches."}
+            {crewOnly && !query
+              ? "Nothing the crew made matches."
+              : roles.length === 1 && !query
+                ? roles[0] === "final"
+                  ? "No finals yet. Tap ☆ Final on a finished piece to mark it."
+                  : "No sources yet. Tap ◇ Source on a part a final was built from."
+                : roles.length === 2 && !query
+                  ? "No finals or sources yet. Tap ☆ Final or ◇ Source in a piece's viewer."
+                  : "Nothing matches."}
           </div>
         )}
         <PadShelf files={padFiles} onOpen={setPadOpen} />
@@ -742,6 +749,7 @@ export function ArtifactsPanel({
                 onRatio={(r) =>
                   setRatios((cur) => (cur[a.key] === r ? cur : { ...cur, [a.key]: r }))
                 }
+                labelsLoaded={labelsLoaded}
               />
             ))}
             {/* Soaks up the last row's slack, so its tiles keep their row height. */}
@@ -773,6 +781,7 @@ function ArtifactTile({
   onHold,
   onRatio,
   inPlan = false,
+  labelsLoaded = false,
 }: {
   a: Artifact;
   label?: ArtifactLabel | undefined;
@@ -783,6 +792,8 @@ function ArtifactTile({
   onRatio: (ratio: number) => void;
   /** Shown inside its plan, where a "plan" tag would only repeat the heading. */
   inPlan?: boolean;
+  /** The labels have been read, so a crew piece with no role is known to be a draft. */
+  labelsLoaded?: boolean;
 }): ReactNode {
   const src = stillSrc(a);
   // A render's card is stored when the render starts, so its payload may say "rendering"
@@ -863,7 +874,7 @@ function ArtifactTile({
   // Made by a plan's step: the shelf says so, so a plan's work reads apart from the rest.
   const fromPlan = "plan" in a && Boolean(a.plan) && !inPlan;
   // A crew piece jerv hasn't marked final or source yet is a draft (mock 4).
-  const by = a.by ? `by ${a.by}${mark?.role ? "" : " · draft"}` : "";
+  const by = a.by ? `by ${a.by}${labelsLoaded && !mark?.role ? " · draft" : ""}` : "";
   const baseTag = made && fromPlan ? `${made} · plan` : made || (fromPlan ? "plan" : "");
   const tagText = baseTag && by ? `${baseTag} · ${by}` : baseTag || by;
   const kind = src ? made : kindText;

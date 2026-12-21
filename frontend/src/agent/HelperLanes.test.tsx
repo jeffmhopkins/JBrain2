@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
-import { HelperLanes, isCrewFan, laneLine } from "./HelperLanes";
+import { HelperLanes, isCrewFan, laneFile, laneLine } from "./HelperLanes";
 import type { SubagentFan as Fan, SubagentChild, ToolActivity } from "./transcript";
 
 function child(over: Partial<SubagentChild> & { childId: string }): SubagentChild {
@@ -203,5 +203,17 @@ describe("builder lanes", () => {
     const bar = lane.querySelector(".fb-hl-pr i") as HTMLElement;
     expect(bar.style.width).toBe("50%");
     expect(screen.getByRole("button", { name: /^Specs, helper, / }).className).not.toContain("bld");
+  });
+
+  it("names no file once the builder deleted it", () => {
+    const c = child({
+      childId: "b",
+      persona: "builder",
+      liveTrace: [
+        { kind: "tool", name: "pad_write", arg: "desk/a.html", ok: true },
+        { kind: "tool", name: "pad_delete", arg: "desk/a.html", ok: true },
+      ],
+    });
+    expect(laneFile(c)).toBe("");
   });
 });

@@ -16,8 +16,9 @@ import type { SubagentFan as Fan, SubagentChild, ToolActivity } from "./transcri
 // child's step cap (backend agent/tree.py CHILD_MAX_STEPS), so the bar reads "how far into
 // its budget", and a child that ends early simply jumps to full.
 const STEP_CAP = 42;
-// A builder's default step cap (backend agent/crewroles.py BUILDER): it has more room, so its
-// bar fills against its own budget rather than reading as overdue.
+// A builder's default step cap (backend agent/crewroles.py BUILDER, at no effort named; medium
+// and high give it more, which the fan event does not carry): its bar fills against its own
+// budget rather than a helper's.
 const BUILDER_STEP_CAP = 112;
 const LINE_MAX = 140;
 
@@ -55,9 +56,12 @@ export function laneFile(c: SubagentChild): string {
   const trace = c.liveTrace ?? [];
   for (let i = trace.length - 1; i >= 0; i -= 1) {
     const t = trace[i];
-    if (t?.kind !== "tool" || !MAKES.has(t.name) || !t.ok) continue;
+    if (t?.kind !== "tool" || !t.ok) continue;
     const name = t.arg.replace(/^pad:/, "").replace(/^desk:/, "desk/");
-    if (name.startsWith("desk/")) return name;
+    if (!name.startsWith("desk/")) continue;
+    // A file it deleted since is no longer the one it is on.
+    if (t.name === "pad_delete") return "";
+    if (MAKES.has(t.name)) return name;
   }
   return "";
 }

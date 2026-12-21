@@ -4520,8 +4520,9 @@ Artifacts panel lists desk files under their own **Desk · N** heading below the
 **Helpers and builders read apart** (`plans/BUILDER_AGENTS_PLAN.md` B3, mocks 1, 4 and 5 of
 `docs/mocks/builder-agents/`): each lane carries a role mark under its label (`.fb-hl-role`,
 *helper* in violet, *builder* in amber, the one place the lanes take a non-semantic color), and a
-builder's lane names the desk file it last wrote in amber mono (`.fb-hl-file`), its step bar
-amber while it works and filled against a builder's own 112 steps. The lane's label reads
+builder's lane names the desk file it last wrote in amber mono (`.fb-hl-file`, `--warn-text`
+like the mark's words, `--violet-text` for a helper's), its step bar steel as ever and filled
+against a builder's default 112 steps. The lane's label reads
 *Label, builder, state, on desk/file*. The settled roster's persona tag is amber for a builder
 and lists each member's desk files under its row (`.tv-syn-desk`). On the Artifacts shelf a
 crew piece's tag reads *by <member> · draft* until jerv marks it final or source, and a **▣ Crew**

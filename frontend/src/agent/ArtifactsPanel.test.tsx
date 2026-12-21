@@ -130,6 +130,33 @@ describe("ArtifactsPanel", () => {
     expect(crew).toHaveBeenCalledWith("s1");
   });
 
+  it("calls no crew piece a draft before the labels are read", async () => {
+    vi.spyOn(api, "listArtifactLabels").mockReturnValue(new Promise(() => {}));
+    const heron = {
+      view: "generated_image",
+      surface: "inline",
+      data: { image_id: "g9", prompt: "a heron" },
+      refs: [],
+    };
+    vi.spyOn(api, "getCrew").mockResolvedValue([
+      {
+        session_id: "c1",
+        title: "Heron page",
+        agent: "builder",
+        turns: [
+          {
+            role: "assistant",
+            content: "done",
+            tools: [{ id: "t1", name: "draw_image", ok: true, sources: [], view: heron }],
+          },
+        ],
+      },
+    ] as Awaited<ReturnType<typeof api.getCrew>>);
+    render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+    expect(await screen.findByText("by Heron page")).toBeInTheDocument();
+    expect(screen.queryByText(/· draft/)).toBeNull();
+  });
+
   it("reads the crew again when jerv's turn settles", async () => {
     vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
     const crew = vi.spyOn(api, "getCrew").mockResolvedValue([]);
