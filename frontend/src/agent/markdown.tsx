@@ -1272,6 +1272,7 @@ export function Markdown({
   onFlag,
   openFlag,
   streaming = false,
+  growing = streaming,
   harmonyCitations = false,
   marks,
   calcMarkers,
@@ -1306,6 +1307,10 @@ export function Markdown({
   /** The turn is still streaming: new words fade in (`streamFade.ts`), and a not-yet-complete
    * formula shows a "building math render…" placeholder instead of its raw source. */
   streaming?: boolean;
+  /** The text is being written right now, so it keeps a line of runway under it for the
+   * follow (footFollow.ts). Defaults to `streaming`; a live turn that has moved on to tools or
+   * reasoning passes false, or the reserved line sits as a blank band above its foot. */
+  growing?: boolean;
   /** This text's citations index a numbered sources list (a deep-research report), so a
    * gpt-oss harmony citation (【N†…】) is a REAL source ref — convert it to `[^N]` instead
    * of stripping it as browse noise. Off everywhere else. */
@@ -1374,7 +1379,7 @@ export function Markdown({
   return (
     // While it streams, the text is followed by the pixel and keeps a line of runway under it
     // (footFollow.ts): the attribute is both the follow's mark and the runway's.
-    <div className="md" ref={root} data-stream-live={streaming ? "" : undefined}>
+    <div className="md" ref={root} data-stream-live={growing ? "" : undefined}>
       {rendered}
       {stranded.length > 0 && (
         <p className="md-flag-fallback">
