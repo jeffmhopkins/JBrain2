@@ -2446,7 +2446,7 @@ describe("FullBrainSurface", () => {
     await screen.findByText(/Stopped: the model got stuck repeating itself again/);
   });
 
-  it("opens the trace for a call being written after the answer, and keeps it when it lands", async () => {
+  it("opens the trace for a call being written after the answer, and closes it with no reasoning", async () => {
     // Every call streams its arguments first (`tool_call_delta`), so the draft must not hold
     // the turn in "thinking": the trace opens for the draft and stays open once the call
     // lands — Worked never opens on its own (owner 2026-12-21).
@@ -2495,6 +2495,47 @@ describe("FullBrainSurface", () => {
     act(() => s.push({ type: "done", stop_reason: "end_turn" }));
     await screen.findByRole("button", { name: "Copy response" });
     expect(think).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("keeps the trace open when a picture landing moves the strip to the next bubble", async () => {
+    const s = scriptedStream();
+    render(<Harness d={deps({ chat: s.chat })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "a fox" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    act(() => s.push({ type: "reasoning_delta", text: "paint a fox" }));
+    act(() => s.push({ type: "text_delta", text: "Painting it now." }));
+    act(() =>
+      s.push(
+        { type: "tool_call", id: "g1", name: "generate_image", arguments: { prompt: "a fox" } },
+        { type: "tool_result", tool_call_id: "g1", ok: true, summary: "generated" },
+        {
+          type: "tool_view",
+          tool_call_id: "g1",
+          view: {
+            view: "generated_image",
+            surface: "inline",
+            data: { image_id: "img_1", kind: "generate", prompt: "a fox", width: 768, height: 768 },
+            refs: [],
+          },
+        },
+        { type: "text_delta", text: "Here's the fox." },
+      ),
+    );
+    await screen.findByText(/Here's the fox\./);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Thought/ })).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      ),
+    );
+    act(() => s.push({ type: "done", stop_reason: "end_turn" }));
+    await screen.findByRole("button", { name: "Copy response" });
+    expect(screen.getByRole("button", { name: /Thought/ })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
   });
 
   it("stays on the trace through answer text and tools until the turn settles", async () => {

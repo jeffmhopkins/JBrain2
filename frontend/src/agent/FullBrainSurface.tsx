@@ -2177,8 +2177,11 @@ function ActivityLine({
   // open; a section the owner toggles by hand is his for the rest of the turn.
   // A tool call being written streams at the end of the trace, so it opens the trace too.
   const drafting = draft !== undefined;
-  const [open, setOpen] = useState<FootSection>(thinking || drafting ? "think" : "none");
-  const autoRef = useRef<FootSection>(thinking || drafting ? "think" : "none");
+  // The strip remounts mid-turn (a picture landing moves the foot to the bubble after it), so
+  // a live turn that has reasoned starts on the trace, which stays open until it settles.
+  const [open, setOpen] = useState<FootSection>(
+    thinking || drafting || (streaming && reasoning !== "") ? "think" : "none",
+  );
   const ownedRef = useRef<Set<FootSection>>(new Set());
   const startRef = useRef<number | null>(null);
   const [ms, setMs] = useState<number | null>(null);
@@ -2204,8 +2207,7 @@ function ActivityLine({
     `fb-act-view${open === v ? " show" : open === "none" && lastView.current === v ? " was" : ""}`;
 
   const signal = (s: FootSignal) => {
-    const target = nextAutoSection(autoRef.current, s);
-    autoRef.current = target;
+    const target = nextAutoSection(s);
     setOpen((cur) => reconcileFoot(cur, target, ownedRef.current));
   };
   const openByHand = (section: Exclude<FootSection, "none">, toggle = true) => {
@@ -2275,7 +2277,8 @@ function ActivityLine({
     }),
     [],
   );
-  const followTrace = (thinking || drafting) && open === "think";
+  // Live tool rows land in the open trace after thinking ends too, so it follows them.
+  const followTrace = streaming && open === "think";
   useFootFollow(
     traceRef,
     traceLive,

@@ -507,15 +507,14 @@ export function applyEvent(
       // Answer text means no call is being written: a cut stream retried unstreamed can come
       // back as a plain answer, and its abandoned draft must not sit above it.
       next.draftCall = undefined;
-      // The answer has begun — the thinking phase is over (collapse the disclosure).
+      // The answer has begun — the thinking phase is over (the trace stays open till settle).
       next.thinking = false;
       break;
     case "reasoning_delta":
       next.reasoning += event.text;
       // Reasoning is live thinking whenever it arrives — also AFTER answer text has
       // streamed. A model that interleaves the two (Qwen Flash-Next narrates, thinks, then
-      // narrates again) re-opens the disclosure here while its answer so far stays on screen;
-      // the next text_delta collapses it again.
+      // narrates again) is thinking again here while its answer so far stays on screen.
       next.thinking = true;
       break;
     case "reasoning_reclassify":
@@ -554,7 +553,7 @@ export function applyEvent(
         ...(written ? { written } : {}),
       };
       // `thinking` is left as it is: the trace shows the draft and opens for it on its own
-      // (ActivityLine), so a call landing after answer text still opens Worked.
+      // (ActivityLine).
       break;
     }
     case "loop_stopped":
@@ -914,7 +913,7 @@ export type FootSignal = "think" | "settle";
  * open through answer text and tool calls until the turn settles, which collapses it. Worked
  * never opens on its own: answer text followed by a tool used to switch the panel to it,
  * which read as the strip jumping tabs mid-turn. */
-export function nextAutoSection(_cur: FootSection, signal: FootSignal): FootSection {
+export function nextAutoSection(signal: FootSignal): FootSection {
   return signal === "think" ? "think" : "none";
 }
 
