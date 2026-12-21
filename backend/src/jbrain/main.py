@@ -413,6 +413,7 @@ from jbrain.web.portals import FlDfsResolver, FlSunbizResolver
 from jbrain.web.tavily_health import NOTIFY_KIND as TAVILY_NOTIFY_KIND
 from jbrain.web.tavily_health import TavilyHealth
 from jbrain.web.youtube import youtube_page
+from jbrain.web.youtube_card import YouTubeCardFetcher
 from jbrain.wiki.actions import WIKI_SPECS
 from jbrain.wiki.lint import WIKI_LINT_SPEC
 from jbrain.wiki.readstore import WikiReadStore
@@ -1269,6 +1270,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Fetches a source site's favicon on-box for web citation chips, so the PWA
         # renders a tappable logo without ever touching the third-party host (#9).
         app.state.favicon_fetcher = FaviconFetcher()
+        # The thumbnail and title behind a chat reply's YouTube link card, fetched on-box.
+        app.state.youtube_card_fetcher = YouTubeCardFetcher()
         # jerv's weather lookup (docs/reference/DESIGN.md "weather_card tool-view") — a direct,
         # pinned Open-Meteo upstream, the same sandboxed-web posture as search. Merged
         # into the web handlers so it rides the existing `web` permission gate; the

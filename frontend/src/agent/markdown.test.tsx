@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { Markdown, harmonyToFootnotes, markSpots } from "./markdown";
+import { LinkHostContext, Markdown, harmonyToFootnotes, markSpots } from "./markdown";
 
 function html(text: string): string {
   return render(<Markdown text={text} />).container.innerHTML;
@@ -21,6 +21,37 @@ describe("Markdown", () => {
     const unsafe = html("[click](javascript:alert(1))");
     expect(unsafe).not.toContain("<a");
     expect(unsafe).toContain("click");
+  });
+
+  it("links a bare URL, leaving the punctuation after it in the prose", () => {
+    const out = html(
+      "Coverage: https://www.space.com/launches/2026-12-21-starship. Then (see https://x.com/a).",
+    );
+    expect(out).toContain(
+      '<a class="md-link" href="https://www.space.com/launches/2026-12-21-starship" target="_blank" rel="noreferrer noopener">https://www.space.com/launches/2026-12-21-starship</a>. Then (see',
+    );
+    expect(out).toContain('href="https://x.com/a"');
+    expect(out).toContain("</a>).");
+    expect(out).not.toContain("<time");
+  });
+
+  it("keeps a citation or calc marker glued onto a bare URL", () => {
+    const out = html(
+      "See https://example.com/page[^1] and https://example.com.[^2] then (https://x.com)[^3].",
+    );
+    expect(out).toContain('href="https://example.com/page"');
+    expect(out).toContain('href="https://example.com"');
+    expect(out).toContain('href="https://x.com"');
+    expect(out.match(/class="md-cite"/g)).toHaveLength(3);
+  });
+
+  it("names a bare URL's host on an untrusted surface", () => {
+    const { container } = render(
+      <LinkHostContext.Provider value={true}>
+        <Markdown text="go https://my-box@evil.example/x" />
+      </LinkHostContext.Provider>,
+    );
+    expect(container.querySelector(".md-link-host")?.textContent).toBe("evil.example");
   });
 
   it("never links a non-web scheme, whatever its case or padding", () => {
