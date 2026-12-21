@@ -535,14 +535,14 @@ class SpawnService:
         n = len(minted)
         builders = sum(role_for(plan.persona).name == "builder" for plan, _c in minted)
         # The PWA reads "N helpers started" from the brief (B3 names builders there too).
-        kinds = f"{n} helper{'' if n == 1 else 's'}"
+        cap = f"at most {MAX_PARALLEL} run at once"
         if builders:
-            kinds += (
-                f", {builders} of them builder{'' if builders == 1 else 's'} (at most"
-                f" {BUILDER.max_running} builders run at once)"
+            cap += (
+                f"; {builders} of them builder{'' if builders == 1 else 's'}, at most"
+                f" {BUILDER.max_running} of those at once"
             )
         return ToolOutput(
-            f"Started {kinds} (at most {MAX_PARALLEL} run at once):\n"
+            f"Started {n} helper{'' if n == 1 else 's'} ({cap}):\n"
             f"{lines}\n\nThey work while you do. Get on with your own part: news of them (one "
             "finished, asked you something, reported a finding) arrives with your tool results. "
             "Answer a question with `message_helper`, look in with `check_helpers`, stop one "
