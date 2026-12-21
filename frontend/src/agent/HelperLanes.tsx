@@ -6,7 +6,7 @@
 // steel running, green done, rose failed (DESIGN.md "Sub-agent spawning surfaces"); the role
 // mark is the one exception, helper violet and builder amber (BUILDER_AGENTS_PLAN B3, mock 1).
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { DeskSheet, isDesk, usePadFiles } from "./PadFiles";
 import { SubagentFan } from "./SubagentFan";
@@ -198,9 +198,12 @@ export function lanesAnchor(callId: string): string {
 export function HelperStartMarker({
   fan,
   callId,
+  pinned = false,
 }: {
   fan: Fan;
   callId: string;
+  /** The copy pinned over the chat's top (`PinnedHelperMarkers`): the lanes are above it. */
+  pinned?: boolean | undefined;
 }): ReactNode {
   const children = fan.children;
   if (children.length === 0) return null;
@@ -214,14 +217,16 @@ export function HelperStartMarker({
   return (
     <button
       type="button"
-      className="fb-hsm"
+      className={`fb-hsm${pinned ? " pinned" : ""}`}
+      // The copy in the answer is the one a pin looks for.
+      data-hsm={pinned ? undefined : callId}
       onClick={() => {
         const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
         document
           .getElementById(lanesAnchor(callId))
           ?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "nearest" });
       }}
-      aria-label={`${head}, ${ended} of ${n} done. ${allEnded ? "Show them below" : "Show their live work below"}`}
+      aria-label={`${head}, ${ended} of ${n} done. ${pinned ? "Show their live work" : allEnded ? "Show them below" : "Show their live work below"}`}
     >
       <span className={`fb-hsm-dot${ended === n ? " done" : ""}`} aria-hidden="true" />
       <span className="fb-hsm-tx">
@@ -234,9 +239,90 @@ export function HelperStartMarker({
         ))}
       </span>
       <span className="fb-hsm-jump" aria-hidden="true">
-        {allEnded ? "Below ↓" : "Live below ↓"}
+        {pinned ? "Live above ↑" : allEnded ? "Below ↓" : "Live below ↓"}
       </span>
     </button>
+  );
+}
+
+/** One spawn's crew, for the pin: its fan and the call that started it. */
+export interface LiveCrew {
+  fan: Fan;
+  callId: string;
+}
+
+/** Of the live crews, those still working whose marker and lanes have both gone above the
+ * chat's top edge: the reader has scrolled past where they work. */
+function crewsAbove(chat: HTMLElement, crews: readonly LiveCrew[]): string[] {
+  // Measured on every transcript change, so a chat with no working crew reads no layout.
+  const working = crews.filter((c) => c.fan.children.some((k) => k.status === "running"));
+  if (working.length === 0) return [];
+  const top = chat.getBoundingClientRect().top;
+  const out: string[] = [];
+  for (const c of working) {
+    const marker = chat.querySelector(`[data-hsm="${CSS.escape(c.callId)}"]`);
+    // No marker in the answer (a deep-research turn nests its fan instead): nothing to pin.
+    if (!marker) continue;
+    const lanes = document.getElementById(lanesAnchor(c.callId));
+    const bottom = Math.max(
+      marker.getBoundingClientRect().bottom,
+      lanes?.getBoundingClientRect().bottom ?? Number.NEGATIVE_INFINITY,
+    );
+    if (bottom <= top) out.push(c.callId);
+  }
+  return out;
+}
+
+/** Working helpers stay in view (owner 2026-12-21, pick B of `docs/mocks/helper-sticky/`
+ * with today's bar): once a crew's start marker and lanes scroll above the chat while any
+ * of its helpers works, the same marker pins over the chat's top, under the reminder strip.
+ * It lets go when the reader scrolls back to them or the last helper ends, and the marker
+ * in the answer is then the ordinary one again. Drawn beside the chat, not in it, since the
+ * chat is shifted by part of a pixel while a reply streams. */
+export function PinnedHelperMarkers({
+  chat,
+  crews,
+}: {
+  chat: HTMLElement | null;
+  crews: readonly LiveCrew[];
+}): ReactNode {
+  const [above, setAbove] = useState<readonly string[]>([]);
+  const measure = useCallback(() => {
+    const next = chat ? crewsAbove(chat, crews) : [];
+    setAbove((prev) =>
+      prev.length === next.length && prev.every((id, i) => id === next[i]) ? prev : next,
+    );
+  }, [chat, crews]);
+  // Each transcript change can move the marker (a reply streaming in below it) or end a helper.
+  useLayoutEffect(measure);
+  // The scroll listener reads the newest measure through a ref, so a streamed delta (a new
+  // crews array) does not re-subscribe it.
+  const latest = useRef(measure);
+  latest.current = measure;
+  useEffect(() => {
+    if (!chat) return;
+    let frame = 0;
+    const onScroll = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        latest.current();
+      });
+    };
+    chat.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      chat.removeEventListener("scroll", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [chat]);
+  const pinned = crews.filter((c) => above.includes(c.callId));
+  if (pinned.length === 0) return null;
+  return (
+    <div className="fb-hsm-pin">
+      {pinned.map((c) => (
+        <HelperStartMarker key={c.callId} fan={c.fan} callId={c.callId} pinned />
+      ))}
+    </div>
   );
 }
 

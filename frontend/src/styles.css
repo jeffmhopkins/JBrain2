@@ -10776,6 +10776,8 @@ button.small {
   overflow: hidden;
 }
 .fb-shell .fullbrain {
+  /* Hosts the pinned helpers' bar over the chat's top (.fb-hsm-pin). */
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -13330,6 +13332,38 @@ button.small {
 }
 .fb-shell .fb-hsm-segs i.failed {
   background: var(--rose);
+}
+/* Working helpers stay in view (owner 2026-12-21, docs/mocks/helper-sticky/): the same
+   marker, pinned over the chat's top once it and the lanes scroll above it, until the last
+   helper ends. Over the chat rather than in it, at the chat's own side padding. */
+.fb-shell .fb-hsm-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  padding: calc(2px * var(--font-scale)) calc(16px * var(--font-scale)) 0;
+  pointer-events: none;
+  animation: fb-hsm-pin-in 0.18s ease-out;
+}
+/* Beside the tucked reminder bell, never over it: the bell floats at the same top-right. */
+.fb-shell:has(> .rem-tuck) .fb-hsm-pin {
+  padding-right: calc(68px * var(--font-scale));
+}
+.fb-shell .fb-hsm-pin .fb-hsm {
+  pointer-events: auto;
+  box-shadow: var(--shadow-card);
+}
+@keyframes fb-hsm-pin-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-shell .fb-hsm-pin {
+    animation: none;
+  }
 }
 .fb-shell .fb-hsm-jump {
   flex: none;
