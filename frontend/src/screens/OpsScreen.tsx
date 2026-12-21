@@ -312,7 +312,8 @@ const GATE_HINT: Record<RestoreGate, string> = {
  *  Flash-Next keeps each chat conversation on disk across slot changes, restarts and engine
  *  switches, and how much disk the cache may use. Both apply at once — no Update needed. Each
  *  write is optimistic and put back on a refusal: a control that lies about what the box will
- *  do is worse than one that lags. */
+ *  do is worse than one that lags. Neither reaches Gufo, which has its own disk tier and writes
+ *  only primed prefixes to it (`llm/gufo_cache.py`), so both say which engine they are for. */
 function PromptCacheControls() {
   const [conversations, setConversations] = useState<boolean | null>(null);
   const [budget, setBudget] = useState<number | null>(null);
@@ -373,7 +374,8 @@ function PromptCacheControls() {
         <span className="settings-meta" style={{ margin: 0 }}>
           Keep chats on disk{" "}
           <span className="muted">
-            — research chats only; Brain chats never leave the database.
+            — on the Pooled engine, research chats only; Brain chats never leave the database. Gufo
+            keeps no chat on disk, whatever this says.
             {gate !== null && GATE_HINT[gate]}
           </span>
         </span>
@@ -393,7 +395,7 @@ function PromptCacheControls() {
         <span className="settings-meta" style={{ margin: 0 }}>
           Prompt cache disk{" "}
           <span className="muted">
-            — saved prompts and chats, per engine; the oldest chats go first.
+            — saved prompts and chats, per engine, Gufo aside; the oldest chats go first.
             {gate !== null && GATE_HINT[gate]}
           </span>
         </span>

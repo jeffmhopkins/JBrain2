@@ -621,7 +621,8 @@ The often-repeated "~60 s prefill" is the low end of that range, not its center.
 ## Operating it, with no terminal
 
 The owner's two knobs are in the PWA, Ops → Server update: **Keep chats on disk** (the
-conversation cache) and **Prompt cache disk** (the budget). Both apply at once.
+conversation cache) and **Prompt cache disk** (the budget). Both apply at once, and neither
+reaches Gufo.
 
 Everything else is the owner debug API (`runbooks/DEBUG_ACCESS.md` has the full reference):
 

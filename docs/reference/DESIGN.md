@@ -932,7 +932,8 @@ the engine-switch mock's.
   Stage/Load refusal's 409 detail shows under the row instead of failing silently.
 
 The **prompt cache's two owner knobs** (*Keep chats on disk*, *Prompt cache disk*) live on
-this page under the status, because they are about the engine. The update's engine switches
+this page under the status, because they are about the engine. Both say they leave Gufo out:
+it keeps only primed prefixes on a disk tier of its own, and no chat. The update's engine switches
 — *Track newest llama.cpp* and *Fast Qwen loads* — left the PWA with the segmented control:
 their stored values hold (Fast Qwen loads stays on — it builds the patched engine whose
 checkpoint sidecar Flash-Next's restore gate relies on).

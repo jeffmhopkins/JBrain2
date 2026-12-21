@@ -300,7 +300,9 @@ only 4 sessions load at 1M; and the client cut `/metrics` short.
 
 Second run (same day, 19 minutes): **the needle was found at 993,828 tokens** in 478 s (prefill
 1,928 tok/s at that depth, decode 94 tok/s after it); 297,629 tokens again at 2,631 tok/s. With
-our sampling and thinking on, 2 users together decode 153 tok/s and 4 users 208 (about 52
+"our" sampling and thinking on (temperature 0.6, which the probe sent and no call of ours does;
+chats run at 1.0, so these and the 117 tok/s single-user figure probably overstate ours; not yet
+measured), 2 users together decode 153 tok/s and 4 users 208 (about 52
 each). `gufo_shared_state_bytes` reads 26.1 GiB with no waits, pauses or preemptions. GTT rose
 from 41.7 GiB loaded to 64.7 GiB after the long requests, Gufo's RAM prompt cache filling its
 32 GiB budget (it refused one capture for capacity), which G2's pricing has to carry.
