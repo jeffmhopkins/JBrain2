@@ -1,6 +1,6 @@
 # cast — the house's Chromecast TVs
 
-> **Status:** Living · **Last verified:** 2026-12-20
+> **Status:** Living · **Last verified:** 2026-12-21
 
 The `cast` sidecar is the first build of jpanel Cast (`docs/mocks/jpanel-cast/README.md`): a
 spike that answers what each real TV reports before any notice is cast to one. It finds every
@@ -12,7 +12,8 @@ which the api posts here as a PNG or a JPEG (`POST /tvs/<id>/cast`, plan K1,
 (`POST /tvs/<id>/play`, the clip itself as the body, K3): it is written to disk as it arrives
 and served under a one-time `/media/<nonce>.mp4` with byte ranges, for as long as it plays.
 Each is quit when its time is up, or on `POST /tvs/<id>/stop`, but only while it is still ours
-on the screen.
+on the screen. An update (`"replace": true` on `/cast`, `replace=1` on `/play`) is
+let past the busy gate only while the screen still shows our own cast, and takes its place.
 
 | File | What it is |
 | --- | --- |
