@@ -13,9 +13,11 @@ import {
   type CSSProperties,
   Fragment,
   type ReactNode,
+  memo,
   useCallback,
   useContext,
   useEffect,
+  useInsertionEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -33,6 +35,7 @@ import {
   useFootFollow,
   useStickToFoot,
 } from "../footFollow";
+import { useStreamFrameMeter } from "../frameMeter";
 import { useHeightGlide } from "../heightGlide";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
@@ -544,6 +547,15 @@ export function AgentTranscript({
   // The helper's own turn is its first: a turn the owner asks it after it settles is an
   // ordinary exchange, drawn as one.
   const helperTurn = isHelperChat ? fb.messages.findIndex((m) => m.role === "assistant") : -1;
+  const actions = useRowActions({
+    fb,
+    onOpenNote,
+    onOpenEntity,
+    onProposalEnacted,
+  });
+  const rowReadAloud = useStableReadAloud(readAloud);
+  const streaming = fb.messages[fb.messages.length - 1]?.streaming === true;
+  useStreamFrameMeter(streaming, fb.messages.length);
 
   return (
     <div className="fullbrain" ref={setOverlayRoot}>
@@ -554,98 +566,33 @@ export function AgentTranscript({
             // A helper's chat is read for its working, not its answer: its thinking trace runs
             // the chat's full height rather than in the capped box a parent turn's foot keeps
             // (owner, 2026-12-21).
-            className={`fb-chat${isHelperChat ? " fb-helper-chat" : ""}`}
+            className={`fb-chat${isHelperChat ? " fb-helper-chat" : ""}${streaming ? " fb-streaming" : ""}`}
             aria-label="Conversation"
             ref={attachChat}
             onScroll={onChatScroll}
           >
             {fb.messages.map((m, i) => {
-              // jerv's turn drawn in pieces around the mid-turn messages it read, each where
-              // it read it; the last piece is the turn as the rest of this code knows it.
-              const parts =
-                helperTurn === i ? [{ message: m, notes: m.notes ?? [] }] : splitAtNotes(m);
+              const isLast = i === fb.messages.length - 1;
+              const next = fb.messages[i + 1];
               return (
-                // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
-                <CoderAskContext.Provider key={i} value={askState(fb, i)}>
-                  {m.continuation ? <TurnDivider marker={m.continuation} /> : null}
-                  {/* A helper's chat is its talk with jerv: the brief and jerv's words on
-                    jerv's side, its thinking, steps and questions on its own, then its
-                    answer as the turn's bubble (owner's pick A, docs/mocks/helper-chat/). */}
-                  {helperTurn === i && <HelperWork message={m} />}
-                  {parts.map((p, k) => {
-                    const last = k === parts.length - 1;
-                    const bubble =
-                      last && isHelperChat && i === 0 && m.role === "user" ? (
-                        <HelperSaid from="jerv" verb="jerv's brief" text={m.text} />
-                      ) : last && helperTurn === i && m.streaming && m.text === "" ? null : (
-                        <Bubble
-                          message={helperTurn === i ? helperAnswer(m) : p.message}
-                          // Every piece numbers its citations across the whole turn.
-                          whole={helperTurn === i ? undefined : m}
-                          // A turn that ended on `ask_owner` carries its question block. It is
-                          // LIVE only while it is the last turn — a reply after it is what
-                          // settles the set, live and on reopen alike (§3b I8/I9) — and a
-                          // settled block reads its answers back out of that reply's own Q/A
-                          // rendering, so nothing the owner answered lives only in a component.
-                          ask={last ? ask(fb.messages, i, fb.answers, fb.setAnswer) : undefined}
-                          noteDomainCode={threadDomain}
-                          onOpenNote={onOpenNote}
-                          onOpenEntity={onOpenEntity}
-                          onOpenProposal={fb.setOpenProposal}
-                          onProposalEnacted={onProposalEnacted}
-                          onProposalOutcome={(outcome) =>
-                            fb.send(outcome, { proposalOutcome: true })
-                          }
-                          onDeferredComplete={(msg) => {
-                            void fb.send(msg, { deferredOutcome: true });
-                          }}
-                          onPlanChanged={fb.reloadSessions}
-                          chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
-                          onStop={fb.stop}
-                          // Every session a turn links to (a helper's lane, the roster card's
-                          // rows) is a child of this chat, so it opens with this chat to
-                          // return to.
-                          onOpenSession={fb.openChild}
-                          chatId={fb.active?.id}
-                          // The message index doubles as the read-aloud turn key (append-only,
-                          // so it stays put for the turn's lifetime); the whole turn is read.
-                          audio={
-                            readAloud && last
-                              ? {
-                                  playing: readAloud.playing === String(i),
-                                  autoPlay: readAloud.autoPlay,
-                                  onToggle: () => readAloud.onToggle(String(i), m.text),
-                                  onToggleAuto: readAloud.onToggleAuto,
-                                }
-                              : undefined
-                          }
-                          // The raw keyed capability (not the turn-bound `audio`) so a card
-                          // inside the turn — the deep-research report — can play its own text
-                          // under its own key.
-                          readAloud={
-                            readAloud
-                              ? {
-                                  playing: readAloud.playing,
-                                  onToggle: readAloud.onToggle,
-                                  playSections: readAloud.playSections,
-                                  progress: readAloud.progress,
-                                }
-                              : undefined
-                          }
-                        />
-                      );
-                    return (
-                      // Keyed by piece: when a split appears mid-turn, what was the whole
-                      // bubble stays mounted as the first piece (its open disclosures, a
-                      // playing card, the helpers' lanes), and the piece after mounts new.
-                      // biome-ignore lint/suspicious/noArrayIndexKey: a turn's pieces only grow
-                      <Fragment key={k}>
-                        {bubble}
-                        {p.notes.length > 0 && <MidTurnNotes notes={p.notes} />}
-                      </Fragment>
-                    );
-                  })}
-                </CoderAskContext.Provider>
+                <TranscriptRow
+                  // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
+                  key={i}
+                  index={i}
+                  message={m}
+                  isLast={isLast}
+                  replyText={next?.role === "user" ? next.text : undefined}
+                  // Only the last turn's questions are live, so only it re-renders as they fill.
+                  answers={isLast ? fb.answers : NO_ANSWERS}
+                  isHelperTurn={helperTurn === i}
+                  isHelperBrief={isHelperChat && i === 0 && m.role === "user"}
+                  busy={fb.busy}
+                  chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
+                  chatId={fb.active?.id}
+                  noteDomainCode={threadDomain}
+                  readAloud={rowReadAloud}
+                  actions={actions}
+                />
               );
             })}
             {fb.messages.length === 0 && <p className="fb-empty">{emptyText}</p>}
@@ -673,6 +620,190 @@ export function AgentTranscript({
     </div>
   );
 }
+
+const NO_ANSWERS: Readonly<Record<string, string>> = {};
+
+/** What a turn can call back into the chat with. */
+interface RowActions {
+  send: (text: string) => void;
+  setAnswer: FullBrain["setAnswer"];
+  openNote: ((noteId: string) => void) | undefined;
+  openEntity: ((entityId: string) => void) | undefined;
+  openProposal: FullBrain["setOpenProposal"];
+  proposalEnacted: (() => void) | undefined;
+  proposalOutcome: (outcome: string) => Promise<boolean>;
+  deferredComplete: (message: string) => void;
+  planChanged: () => void;
+  stop: () => void;
+  openSession: FullBrain["openChild"];
+}
+
+/** One set of callbacks for the life of the transcript, each reaching the newest `fb` when it
+ * is called. `useFullBrain` hands back fresh closures on every streamed delta, and a settled
+ * turn that took them as props would re-render with each one. A host that offers no note or
+ * entity to open keeps offering none, so whether those exist is what the set is rebuilt on. */
+function useRowActions(now: {
+  fb: FullBrain;
+  onOpenNote: ((noteId: string) => void) | undefined;
+  onOpenEntity: ((entityId: string) => void) | undefined;
+  onProposalEnacted: (() => void) | undefined;
+}): RowActions {
+  const ref = useRef(now);
+  // Before any child's layout effect or event can call through it.
+  useInsertionEffect(() => {
+    ref.current = now;
+  });
+  const hasNote = now.onOpenNote !== undefined;
+  const hasEntity = now.onOpenEntity !== undefined;
+  const hasEnacted = now.onProposalEnacted !== undefined;
+  return useMemo(
+    () => ({
+      send: (text) => void ref.current.fb.send(text),
+      setAnswer: (id, answer) => ref.current.fb.setAnswer(id, answer),
+      openNote: hasNote ? (id) => ref.current.onOpenNote?.(id) : undefined,
+      openEntity: hasEntity ? (id) => ref.current.onOpenEntity?.(id) : undefined,
+      openProposal: (id) => ref.current.fb.setOpenProposal(id),
+      proposalEnacted: hasEnacted ? () => ref.current.onProposalEnacted?.() : undefined,
+      proposalOutcome: (outcome) => ref.current.fb.send(outcome, { proposalOutcome: true }),
+      deferredComplete: (text) => void ref.current.fb.send(text, { deferredOutcome: true }),
+      planChanged: () => ref.current.fb.reloadSessions(),
+      stop: () => ref.current.fb.stop(),
+      openSession: (id) => ref.current.fb.openChild(id),
+    }),
+    [hasNote, hasEntity, hasEnacted],
+  );
+}
+
+/** The host rebuilds the read-aloud object on every render; its parts only change when what is
+ * being spoken does. */
+function useStableReadAloud(readAloud: Props["readAloud"]): Props["readAloud"] {
+  const { playing, autoPlay, onToggle, onToggleAuto, playSections, progress } = readAloud ?? {};
+  return useMemo(
+    () =>
+      onToggle && onToggleAuto && playSections
+        ? {
+            playing: playing ?? null,
+            autoPlay: autoPlay ?? false,
+            onToggle,
+            onToggleAuto,
+            playSections,
+            progress: progress ?? null,
+          }
+        : undefined,
+    [playing, autoPlay, onToggle, onToggleAuto, playSections, progress],
+  );
+}
+
+/** One turn of the transcript. Memoized because a streamed delta hands the surface a new
+ * `messages` array many times a second in which only the last turn differs: without it every
+ * settled turn re-parsed its Markdown for each delta, so streaming slowed as a chat grew.
+ * Every prop must therefore keep its identity while the turn it describes is unchanged. */
+const TranscriptRow = memo(function TranscriptRow({
+  index,
+  message: m,
+  isLast,
+  replyText,
+  answers,
+  isHelperTurn,
+  isHelperBrief,
+  busy,
+  chatBusy,
+  chatId,
+  noteDomainCode,
+  readAloud,
+  actions,
+}: {
+  /** The position in the transcript, which doubles as the read-aloud turn key (append-only, so
+   * it stays put for the turn's lifetime). */
+  index: number;
+  message: TranscriptMessage;
+  isLast: boolean;
+  /** The owner's message right after this turn, which is what settles a question it asked. */
+  replyText: string | undefined;
+  answers: Readonly<Record<string, string>>;
+  isHelperTurn: boolean;
+  isHelperBrief: boolean;
+  busy: boolean;
+  chatBusy: boolean;
+  chatId: string | undefined;
+  noteDomainCode: string | null;
+  readAloud: Props["readAloud"];
+  actions: RowActions;
+}): ReactNode {
+  const askCard = useMemo(
+    () => askState(m, isLast && !busy, replyText, actions.send),
+    [m, isLast, busy, replyText, actions],
+  );
+  // jerv's turn drawn in pieces around the mid-turn messages it read, each where it read it;
+  // the last piece is the turn as the rest of this code knows it.
+  const parts = isHelperTurn ? [{ message: m, notes: m.notes ?? [] }] : splitAtNotes(m);
+  return (
+    <CoderAskContext.Provider value={askCard}>
+      {m.continuation ? <TurnDivider marker={m.continuation} /> : null}
+      {/* A helper's chat is its talk with jerv: the brief and jerv's words on jerv's side, its
+          thinking, steps and questions on its own, then its answer as the turn's bubble
+          (owner's pick A, docs/mocks/helper-chat/). */}
+      {isHelperTurn && <HelperWork message={m} />}
+      {parts.map((p, k) => {
+        const last = k === parts.length - 1;
+        const bubble =
+          last && isHelperBrief ? (
+            <HelperSaid from="jerv" verb="jerv's brief" text={m.text} />
+          ) : last && isHelperTurn && m.streaming && m.text === "" ? null : (
+            <Bubble
+              message={isHelperTurn ? helperAnswer(m) : p.message}
+              // Every piece numbers its citations across the whole turn.
+              whole={isHelperTurn ? undefined : m}
+              // A turn that ended on `ask_owner` carries its question block. It is LIVE only
+              // while it is the last turn — a reply after it is what settles the set, live and
+              // on reopen alike (§3b I8/I9) — and a settled block reads its answers back out of
+              // that reply's own Q/A rendering, so nothing the owner answered lives only in a
+              // component.
+              ask={last ? ask(m, isLast, replyText, answers, actions.setAnswer) : undefined}
+              noteDomainCode={noteDomainCode}
+              onOpenNote={actions.openNote}
+              onOpenEntity={actions.openEntity}
+              onOpenProposal={actions.openProposal}
+              onProposalEnacted={actions.proposalEnacted}
+              onProposalOutcome={actions.proposalOutcome}
+              onDeferredComplete={actions.deferredComplete}
+              onPlanChanged={actions.planChanged}
+              chatBusy={chatBusy}
+              onStop={actions.stop}
+              // Every session a turn links to (a helper's lane, the roster card's rows) is a
+              // child of this chat, so it opens with this chat to return to.
+              onOpenSession={actions.openSession}
+              chatId={chatId}
+              // The whole turn is read, whichever piece carries the control.
+              audio={
+                readAloud && last
+                  ? {
+                      playing: readAloud.playing === String(index),
+                      autoPlay: readAloud.autoPlay,
+                      onToggle: () => readAloud.onToggle(String(index), m.text),
+                      onToggleAuto: readAloud.onToggleAuto,
+                    }
+                  : undefined
+              }
+              // The raw keyed capability (not the turn-bound `audio`) so a card inside the
+              // turn — the deep-research report — can play its own text under its own key.
+              readAloud={readAloud}
+            />
+          );
+        return (
+          // Keyed by piece: when a split appears mid-turn, what was the whole bubble stays
+          // mounted as the first piece (its open disclosures, a playing card, the helpers'
+          // lanes), and the piece after mounts new.
+          // biome-ignore lint/suspicious/noArrayIndexKey: a turn's pieces only grow
+          <Fragment key={k}>
+            {bubble}
+            {p.notes.length > 0 && <MidTurnNotes notes={p.notes} />}
+          </Fragment>
+        );
+      })}
+    </CoderAskContext.Provider>
+  );
+});
 
 /** The whole home conversation surface: the transcript plus the two lateral panels
  * (Sessions right, Artifacts left) the omnibox's swipe shuttles, and the sheet a
@@ -1095,8 +1226,9 @@ function computations(message: TranscriptMessage): CalcTarget[] {
  * that, rather than a stop reason, is the test), and a frozen one reads its answers out
  * of the reply that settled it. */
 function ask(
-  messages: readonly TranscriptMessage[],
-  i: number,
+  message: TranscriptMessage,
+  live: boolean,
+  replyText: string | undefined,
   draft: Readonly<Record<string, string>>,
   onAnswer: (questionId: string, answer: string) => void,
 ):
@@ -1109,13 +1241,9 @@ function ask(
       onAnswer: (questionId: string, answer: string) => void;
     }
   | undefined {
-  const message = messages[i];
-  if (!message || message.role !== "assistant" || message.streaming) return undefined;
+  if (message.role !== "assistant" || message.streaming) return undefined;
   const { questions, answerable } = askStep(message);
   if (questions.length === 0) return undefined;
-  const live = i === messages.length - 1;
-  const reply = messages[i + 1];
-  const replyText = reply?.role === "user" ? reply.text : "";
   return {
     questions,
     live,
@@ -1124,11 +1252,11 @@ function ask(
     // either way, and its rows read out of the reply turn's own text by question STRING,
     // which a deploy-window step carries exactly as the ledger does.
     readOnly: live && !answerable,
-    answers: live ? draft : sentAnswers(questions, replyText),
+    answers: live ? draft : sentAnswers(questions, replyText ?? ""),
     // Not just the words — WHICH questions the reply actually answered. A frozen block
     // that assumes the set was answered tells the owner his open questions were settled,
     // and the agent's next turn re-asks them (R3f's second review, finding 1).
-    sent: live ? null : sentOutcomes(questions, replyText),
+    sent: live ? null : sentOutcomes(questions, replyText ?? ""),
     onAnswer,
   };
 }
@@ -3416,19 +3544,18 @@ function StepRow({
 // row per call with a "result" rung and the arguments behind a toggle.
 const TERM_LINES = 14;
 
-/** What an ask card in turn `i` may do: answer only while it is the chat's last turn and
- * nothing runs; the owner's next message, once there is one, is its answer. */
-function askState(fb: FullBrain, i: number): CoderAskState | null {
-  const m = fb.messages[i];
+/** What an ask card in turn `m` may do: answer only while it is the chat's last turn and
+ * nothing runs (`live`); the owner's next message, once there is one, is its answer. */
+function askState(
+  m: TranscriptMessage,
+  live: boolean,
+  answer: string | undefined,
+  send: (text: string) => void,
+): CoderAskState | null {
   // The pronunciation picker's "More like B" chips answer the same way the Coder's ask does.
   const asks = (v: { view: string }) => v.view === "coder_ask" || v.view === "pronunciation_picker";
-  if (!m || m.role !== "assistant" || !m.views.some(asks)) return null;
-  const next = fb.messages[i + 1];
-  return {
-    live: i === fb.messages.length - 1 && !fb.busy,
-    answer: next?.role === "user" ? next.text : undefined,
-    send: (text) => void fb.send(text),
-  };
+  if (m.role !== "assistant" || !m.views.some(asks)) return null;
+  return { live, answer, send };
 }
 
 export function CoderTerminal({ steps }: { steps: readonly ToolStep[] }): ReactNode {

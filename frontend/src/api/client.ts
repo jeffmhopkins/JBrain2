@@ -4121,6 +4121,17 @@ export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): voi
   unauthorizedHandler = handler;
 }
 
+/** One streamed reply's frame times on this device; the box logs it as `client.stream_frames`. */
+export interface StreamFrames {
+  turns: number;
+  duration_ms: number;
+  frames: number;
+  p50_ms: number;
+  p95_ms: number;
+  max_ms: number;
+  over_50ms: number;
+}
+
 export const MOCK_MODE = import.meta.env.VITE_MOCK === "1";
 
 // Resolve `fetch` at call time so test stubs (vi.stubGlobal) take effect.
@@ -11228,6 +11239,16 @@ export const api = {
       signal: abortAfter(25_000),
     });
     return ((await response.json()) as { text: string }).text;
+  },
+
+  // How smoothly this device drew one streamed reply (`frameMeter.ts`). Best-effort: a lost
+  // reading is not worth a word to the owner.
+  async reportStreamFrames(reading: StreamFrames): Promise<void> {
+    await request("/api/client/stream-frames", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(reading),
+    }).catch(() => undefined);
   },
 
   // NAME A PANEL, WITH NO CABLE. A panel's name lives on the box — `/flash` writes

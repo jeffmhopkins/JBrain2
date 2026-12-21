@@ -1,0 +1,64 @@
+import { renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "./api/client";
+import { summarizeFrames, useStreamFrameMeter } from "./frameMeter";
+
+describe("summarizeFrames", () => {
+  it("reads the typical frame, the slow tail and the count past 50 ms", () => {
+    const gaps = [...Array(95).fill(16), ...Array(5).fill(80)];
+    expect(summarizeFrames(gaps, 12)).toEqual({
+      turns: 12,
+      duration_ms: 1920,
+      frames: 100,
+      p50_ms: 16,
+      p95_ms: 80,
+      max_ms: 80,
+      over_50ms: 5,
+    });
+  });
+
+  it("says nothing about a reply too short to judge", () => {
+    expect(summarizeFrames([16, 16, 16], 2)).toBeNull();
+    expect(summarizeFrames([], 2)).toBeNull();
+  });
+});
+
+describe("useStreamFrameMeter", () => {
+  let queued: FrameRequestCallback[] = [];
+  const frame = (at: number): void => {
+    const due = queued;
+    queued = [];
+    for (const f of due) f(at);
+  };
+  beforeEach(() => {
+    queued = [];
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => queued.push(f));
+    vi.stubGlobal("cancelAnimationFrame", () => {
+      queued = [];
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("reports once, when the reply ends, and leaves out the time the app was hidden", () => {
+    const sent = vi.spyOn(api, "reportStreamFrames").mockResolvedValue(undefined);
+    const { rerender } = renderHook(({ on, turns }) => useStreamFrameMeter(on, turns), {
+      initialProps: { on: true, turns: 3 },
+    });
+    for (let t = 0; t <= 600; t += 20) frame(t);
+    document.dispatchEvent(new Event("visibilitychange"));
+    for (let t = 90_000; t <= 90_600; t += 20) frame(t);
+    expect(sent).not.toHaveBeenCalled();
+    rerender({ on: false, turns: 4 });
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(sent.mock.calls[0]?.[0]).toMatchObject({ turns: 4, duration_ms: 1200, max_ms: 20 });
+    expect(queued).toEqual([]);
+  });
+
+  it("asks for no frames while nothing streams", () => {
+    renderHook(() => useStreamFrameMeter(false, 3));
+    expect(queued).toEqual([]);
+  });
+});
