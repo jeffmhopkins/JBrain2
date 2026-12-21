@@ -356,6 +356,7 @@ function ownerNotes(t: TranscriptTurn): Pick<TranscriptMessage, "notes"> {
       text: n.text,
       sentAt: n.sent_at * 1000,
       readAt: n.read_at * 1000,
+      ...(tool.id ? { readOn: tool.id } : {}),
     })),
   );
   return notes.length ? { notes } : {};

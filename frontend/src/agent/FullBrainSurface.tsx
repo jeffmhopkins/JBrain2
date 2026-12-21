@@ -11,6 +11,7 @@
 
 import {
   type CSSProperties,
+  Fragment,
   type ReactNode,
   useCallback,
   useContext,
@@ -102,6 +103,7 @@ import {
   type TranscriptMessage,
   nextAutoSection,
   reconcileFoot,
+  splitAtNotes,
 } from "./transcript";
 import type {
   ChatAttachment,
@@ -533,73 +535,95 @@ export function AgentTranscript({
             ref={attachChat}
             onScroll={onChatScroll}
           >
-            {fb.messages.map((m, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
-              <CoderAskContext.Provider key={i} value={askState(fb, i)}>
-                {m.continuation ? <TurnDivider marker={m.continuation} /> : null}
-                {/* A helper's chat is its talk with jerv: the brief and jerv's words on
+            {fb.messages.map((m, i) => {
+              // jerv's turn drawn in pieces around the mid-turn messages it read, each where
+              // it read it; the last piece is the turn as the rest of this code knows it.
+              const parts =
+                helperTurn === i ? [{ message: m, notes: m.notes ?? [] }] : splitAtNotes(m);
+              return (
+                // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
+                <CoderAskContext.Provider key={i} value={askState(fb, i)}>
+                  {m.continuation ? <TurnDivider marker={m.continuation} /> : null}
+                  {/* A helper's chat is its talk with jerv: the brief and jerv's words on
                     jerv's side, its thinking, steps and questions on its own, then its
                     answer as the turn's bubble (owner's pick A, docs/mocks/helper-chat/). */}
-                {helperTurn === i && <HelperWork message={m} />}
-                {isHelperChat && i === 0 && m.role === "user" ? (
-                  <HelperSaid from="jerv" verb="jerv's brief" text={m.text} />
-                ) : helperTurn === i && m.streaming && m.text === "" ? null : (
-                  <Bubble
-                    // Transcript is append-only; the positional key is stable.
-                    // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
-                    key={i}
-                    message={helperTurn === i ? helperAnswer(m) : m}
-                    // A turn that ended on `ask_owner` carries its question block. It is LIVE
-                    // only while it is the last turn — a reply after it is what settles the
-                    // set, live and on reopen alike (§3b I8/I9) — and a settled block reads
-                    // its answers back out of that reply's own Q/A rendering, so nothing the
-                    // owner answered lives only in a component.
-                    ask={ask(fb.messages, i, fb.answers, fb.setAnswer)}
-                    noteDomainCode={threadDomain}
-                    onOpenNote={onOpenNote}
-                    onOpenEntity={onOpenEntity}
-                    onOpenProposal={fb.setOpenProposal}
-                    onProposalEnacted={onProposalEnacted}
-                    onProposalOutcome={(outcome) => fb.send(outcome, { proposalOutcome: true })}
-                    onDeferredComplete={(msg) => {
-                      void fb.send(msg, { deferredOutcome: true });
-                    }}
-                    onPlanChanged={fb.reloadSessions}
-                    chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
-                    onStop={fb.stop}
-                    // Every session a turn links to (a helper's lane, the roster card's rows) is
-                    // a child of this chat, so it opens with this chat to return to.
-                    onOpenSession={fb.openChild}
-                    chatId={fb.active?.id}
-                    // The positional key doubles as the read-aloud turn key (append-only,
-                    // so it stays put for the turn's lifetime).
-                    audio={
-                      readAloud
-                        ? {
-                            playing: readAloud.playing === String(i),
-                            autoPlay: readAloud.autoPlay,
-                            onToggle: () => readAloud.onToggle(String(i), m.text),
-                            onToggleAuto: readAloud.onToggleAuto,
+                  {helperTurn === i && <HelperWork message={m} />}
+                  {parts.map((p, k) => {
+                    const last = k === parts.length - 1;
+                    const bubble =
+                      last && isHelperChat && i === 0 && m.role === "user" ? (
+                        <HelperSaid from="jerv" verb="jerv's brief" text={m.text} />
+                      ) : last && helperTurn === i && m.streaming && m.text === "" ? null : (
+                        <Bubble
+                          message={helperTurn === i ? helperAnswer(m) : p.message}
+                          // Every piece numbers its citations across the whole turn.
+                          whole={helperTurn === i ? undefined : m}
+                          // A turn that ended on `ask_owner` carries its question block. It is
+                          // LIVE only while it is the last turn — a reply after it is what
+                          // settles the set, live and on reopen alike (§3b I8/I9) — and a
+                          // settled block reads its answers back out of that reply's own Q/A
+                          // rendering, so nothing the owner answered lives only in a component.
+                          ask={last ? ask(fb.messages, i, fb.answers, fb.setAnswer) : undefined}
+                          noteDomainCode={threadDomain}
+                          onOpenNote={onOpenNote}
+                          onOpenEntity={onOpenEntity}
+                          onOpenProposal={fb.setOpenProposal}
+                          onProposalEnacted={onProposalEnacted}
+                          onProposalOutcome={(outcome) =>
+                            fb.send(outcome, { proposalOutcome: true })
                           }
-                        : undefined
-                    }
-                    // The raw keyed capability (not the turn-bound `audio`) so a card inside the
-                    // turn — the deep-research report — can play its own text under its own key.
-                    readAloud={
-                      readAloud
-                        ? {
-                            playing: readAloud.playing,
-                            onToggle: readAloud.onToggle,
-                            playSections: readAloud.playSections,
-                            progress: readAloud.progress,
+                          onDeferredComplete={(msg) => {
+                            void fb.send(msg, { deferredOutcome: true });
+                          }}
+                          onPlanChanged={fb.reloadSessions}
+                          chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
+                          onStop={fb.stop}
+                          // Every session a turn links to (a helper's lane, the roster card's
+                          // rows) is a child of this chat, so it opens with this chat to
+                          // return to.
+                          onOpenSession={fb.openChild}
+                          chatId={fb.active?.id}
+                          // The message index doubles as the read-aloud turn key (append-only,
+                          // so it stays put for the turn's lifetime); the whole turn is read.
+                          audio={
+                            readAloud && last
+                              ? {
+                                  playing: readAloud.playing === String(i),
+                                  autoPlay: readAloud.autoPlay,
+                                  onToggle: () => readAloud.onToggle(String(i), m.text),
+                                  onToggleAuto: readAloud.onToggleAuto,
+                                }
+                              : undefined
                           }
-                        : undefined
-                    }
-                  />
-                )}
-                {m.notes && m.notes.length > 0 && <MidTurnNotes notes={m.notes} />}
-              </CoderAskContext.Provider>
-            ))}
+                          // The raw keyed capability (not the turn-bound `audio`) so a card
+                          // inside the turn — the deep-research report — can play its own text
+                          // under its own key.
+                          readAloud={
+                            readAloud
+                              ? {
+                                  playing: readAloud.playing,
+                                  onToggle: readAloud.onToggle,
+                                  playSections: readAloud.playSections,
+                                  progress: readAloud.progress,
+                                }
+                              : undefined
+                          }
+                        />
+                      );
+                    return (
+                      // Keyed by piece: when a split appears mid-turn, what was the whole
+                      // bubble stays mounted as the first piece (its open disclosures, a
+                      // playing card, the helpers' lanes), and the piece after mounts new.
+                      // biome-ignore lint/suspicious/noArrayIndexKey: a turn's pieces only grow
+                      <Fragment key={k}>
+                        {bubble}
+                        {p.notes.length > 0 && <MidTurnNotes notes={p.notes} />}
+                      </Fragment>
+                    );
+                  })}
+                </CoderAskContext.Provider>
+              );
+            })}
             {fb.messages.length === 0 && <p className="fb-empty">{emptyText}</p>}
             {/* A working helper's chat takes no message; this is its one control. */}
             {fb.helperRunning && (
@@ -1100,8 +1124,12 @@ function Bubble({
   readAloud,
   ask,
   noteDomainCode,
+  whole,
 }: {
   message: TranscriptMessage;
+  /** The whole turn, when `message` is one piece of it (`splitAtNotes`): `[^n]` and `[=n]`
+   * count across the turn, so a later piece's citations resolve against every step. */
+  whole?: TranscriptMessage | undefined;
   onOpenNote?: ((noteId: string) => void) | undefined;
   onOpenProposal?: ((proposalId: string) => void) | undefined;
   /** Refresh the home stream after an inline enact wrote a note. */
@@ -1260,10 +1288,13 @@ function Bubble({
   // A live sub-agent fan attaches to its spawn_subagent call; the bubble must stay up
   // to host it (computed here so the streaming guard below can honor it too).
   const hasLiveFan = message.tools.some((t) => t.fan);
+  // An earlier piece of a turn split at the owner's notes is settled, but its helpers run
+  // as long as the turn does.
+  const turn = whole ?? message;
   // The rich live accordion shows only WHILE the turn streams. On settle it gives way
   // to the persisted `subagent_synthesis` roster card (the same surface a reopen shows),
   // so live-finished and reloaded look identical — one consistent research surface.
-  const liveFanActive = hasLiveFan && message.streaming;
+  const liveFanActive = hasLiveFan && turn.streaming;
   // While the turn is still streaming, hold the whole bubble until the answer
   // text begins — tool calls alone shouldn't pop an empty Worked block ahead of
   // any prose. EXCEPT a reasoning model (show the live "Thinking…" disclosure), a
@@ -1279,7 +1310,10 @@ function Bubble({
     liveStatuses.length === 0 &&
     !hasLiveFan &&
     // A loop stop is told on the turn even before any answer.
-    !message.loops
+    !message.loops &&
+    // The piece after an owner's note shows its steps at once: the turn's words are above
+    // the note, so these steps are what jerv is doing about it.
+    !(whole !== undefined && whole !== message && message.tools.length > 0)
   ) {
     return null;
   }
@@ -1301,12 +1335,12 @@ function Bubble({
   // just notes); a web source (jerv) renders as a favicon that opens the page (handled
   // in Markdown). Within a tool, notes precede web precede entities, so a note-only
   // turn keeps its original numbering.
-  const citeTargets: CiteTarget[] = message.tools.flatMap((t) => [
+  const citeTargets: CiteTarget[] = turn.tools.flatMap((t) => [
     ...(t.sources ?? []).map((s): CiteTarget => ({ kind: "note", noteId: s.noteId })),
     ...(t.webSources ?? []).map((w): CiteTarget => ({ kind: "web", url: w.url, title: w.title })),
     ...(t.entities ?? []).map((e): CiteTarget => ({ kind: "entity", entityId: e.entity_id })),
   ]);
-  const calcTargets = computations(message);
+  const calcTargets = computations(turn);
   // Where the model stopped to use a tool, the answer says so (inline-tool-marks.html). Only
   // offsets inside the text revealed so far: a mark never runs ahead of the paced prose.
   // One parse of the text for every tool's spot (`markSpots`), not one per tool.
@@ -1340,9 +1374,7 @@ function Bubble({
   // they stay reachable as tappable links inside the Worked step that surfaced
   // them, so an oblique reference ("your wife") never spawns a loose pill.
   const entities = [
-    ...new Map(
-      message.tools.flatMap((t) => t.entities ?? []).map((e) => [e.entity_id, e]),
-    ).values(),
+    ...new Map(turn.tools.flatMap((t) => t.entities ?? []).map((e) => [e.entity_id, e])).values(),
   ];
 
   // A proposal the turn staged — surfaced in the answer itself (not buried in the
@@ -1408,9 +1440,9 @@ function Bubble({
   // image+research turn used to drop the fan when it took the image-split early return).
   // A Coder task call's fan stays after the turn and on reopen: its subagents are OpenCode
   // sessions in the sandbox, so no roster card or session of their own replaces it.
-  const deskMoved = message.tools.filter(
-    (t) => DESK_TOOLS.has(t.name) && t.ok !== undefined,
-  ).length;
+  // Over the whole turn: the lanes sit in the piece that started them, and a desk write
+  // after the owner's note must still refresh their Desk.
+  const deskMoved = turn.tools.filter((t) => DESK_TOOLS.has(t.name) && t.ok !== undefined).length;
   const fanBlocks = message.tools
     .filter((t) => t.fan && (liveFanActive || t.name.startsWith("coder.")))
     .map(
@@ -1423,7 +1455,7 @@ function Bubble({
             key={t.id}
             fan={t.fan}
             anchor={lanesAnchor(t.id)}
-            running={message.streaming}
+            running={turn.streaming}
             onStop={onStop}
             onOpen={onOpenSession}
             chatId={chatId}
@@ -1433,7 +1465,7 @@ function Bubble({
           <SubagentFan
             key={t.id}
             fan={t.fan}
-            running={message.streaming}
+            running={turn.streaming}
             onStop={onStop}
             // A Coder task call's children are OpenCode sessions inside the sandbox, not
             // jerv sessions: there is nothing here to open.

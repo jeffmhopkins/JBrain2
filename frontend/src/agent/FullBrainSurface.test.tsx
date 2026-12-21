@@ -159,6 +159,42 @@ describe("FullBrainSurface", () => {
     expect(getTranscript).toHaveBeenCalledWith("s1");
   });
 
+  it("splits jerv's turn where it read a mid-turn message, the message between", async () => {
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [
+        { role: "user", content: "launch news?", tools: [] },
+        {
+          role: "assistant",
+          content: "Four helpers are on it. Stopping them now.",
+          tools: [
+            { id: "c1", name: "web_search", ok: true, sources: [], text_offset: 23 },
+            {
+              id: "c2",
+              name: "wait_subagents",
+              ok: true,
+              sources: [],
+              text_offset: 23,
+              owner_notes: [{ id: "n1", text: "stop all the helpers", sent_at: 10, read_at: 12 }],
+            },
+            { id: "c3", name: "stop_helper", ok: true, sources: [], text_offset: 42 },
+          ],
+        },
+      ],
+    );
+    render(<Harness d={deps({ getTranscript })} />);
+    await waitFor(() => expect(screen.getByText("stop all the helpers")).toBeInTheDocument());
+    const order = Array.from(document.querySelectorAll(".fb-chat .bubble"), (b) =>
+      b.classList.contains("midturn") ? "note" : (b.textContent ?? ""),
+    );
+    const head = order.findIndex((t) => t.includes("Four helpers are on it."));
+    const note = order.indexOf("note");
+    const tail = order.findIndex((t) => t.includes("Stopping them now."));
+    expect(head).toBeGreaterThanOrEqual(0);
+    expect(note).toBeGreaterThan(head);
+    expect(tail).toBeGreaterThan(note);
+    expect(order[head]).not.toContain("Stopping them now.");
+  });
+
   it("draws a stored helper's chat as its talk with jerv, and a later ask as a plain turn", async () => {
     const getTranscript = vi.fn(
       async (): Promise<TranscriptTurn[]> => [
