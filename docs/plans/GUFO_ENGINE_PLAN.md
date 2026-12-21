@@ -518,14 +518,15 @@ snapshot payload version, so the first start on the new image discards the disk 
 G1 probe is owed again on the box before this image is trusted like the last one.
 
 **Pin bump to v0.44.0 (2026-12-21).** `PIN` moved from `50f23c7` to `6162ae2b`, the v0.44.0
-release, 77 commits later, and the ten patches were rebased onto it and regenerated. Two needed
+release, 77 commits later, and the ten patches were rebased onto it and regenerated. Three needed
 hands: 0004 and 0005 change the attention launchers beside block selection, which `gufo` #2250
 moved to `kernels_select.hip.cpp` (our patches never edited selection, so they now simply do not
 carry it), and 0009's parser tests sit beside #2185's. What meets our box: #2250 selects prompt
 rows without the score matrix from 64k tokens of context, so every long chat takes it (upstream
 measured +1.8% prefill at 256k, +13% at 512k and +32% at 1M on the Q8 build, with the same greedy
-output); it reads the pooled keys patch 0002 maps, only as far as the live blocks; #2238 writes a shared prompt target to disk as a
-branch point, which the keeper's primed prefixes are; #2203 adds each running request's draft
+output); it reads the pooled keys patch 0002 maps, only as far as the live blocks; #2250 also takes about 33 MiB more at load; #2238 writes a prompt target
+other requests share to disk as a branch point, so a primed prefix an earlier prompt shares is no
+longer skipped by the disk tier's spacing; #2203 adds each running request's draft
 acceptance to `/slots`. Owed on the box: the G1 probe with its GPU tests, and one
 prompt past 64k read on q8_0 K/V.
 
@@ -783,7 +784,7 @@ GTT is within 15% of its booking (else the overhead and cache figures move to th
   size. Raising the GTT is a host step the PWA cannot do; G0 reports it to the owner as a gap
   rather than working around it.
 - **Pre-1.0 churn and carried patches.** Gufo ships often and may break flags in a minor
-  release, and every pin bump rebases four patches. We pin a commit; the CI apply check, the
+  release, and every pin bump rebases ten patches. We pin a commit; the CI apply check, the
   render golden file and the switch's smoke test catch a break before the owner sees it.
 - **ROCm on this box.** G0's `gufo diagnose` and the G6 soak are the checks, and the llama.cpp
   engine is one switch away.
