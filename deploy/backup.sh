@@ -12,7 +12,7 @@
 # Retention is by stamp, not mtime: every update used to archive blobs here, so a day of updates
 # used to keep a full ~1 GB blob tarball per run for 14 days (118 GB on the box,
 # 2026-10-04). Now: every backup from the last 48 h, then the newest per calendar
-# day back KEEP_DAYS days. And a blob tarball is only written when the volume
+# day back KEEP_DAYS days; an update's db-only dump never takes a day's slot. And a blob tarball is only written when the volume
 # changed since the newest one, so each dump records the tarball it pairs with in
 # `jbrain-<stamp>.blobs` (its own, or the reused one). restore.sh reads that; only a
 # dump from before the sidecar existed falls back to "newest tarball at or before",
@@ -159,16 +159,18 @@ blobs_unchanged_since() { # DIR FP
   printf '%s\n' "$_last"
 }
 
-# Sourced by the tests for the functions above; nothing below runs.
 # True when the newest blob archive is younger than MAX_AGE_S. A database-only backup leans
 # on the nightly for the attachments, so with the nightly missing or failing (nothing on the
-# PWA would say) it archives them itself instead of never again.
+# PWA would say) it takes the full path itself instead of never again. On a box whose
+# attachments never change the newest archive simply ages; the full path then only
+# fingerprints and reuses it, which is cheap.
 blobs_archived_since() { # DIR NOW_EPOCH MAX_AGE_S
   _last="$(_stamps "$1" 'blobs-' '\.tar\.gz' | head -n 1)"
   [ -n "$_last" ] || return 1
   _ge "$(_stamp_num "$_last")" "$(_stamp_at $(($2 - $3)))"
 }
 
+# Sourced by the tests for the functions above; nothing below runs.
 if [ "${BACKUP_LIB_ONLY:-}" = 1 ]; then
   return 0 2>/dev/null || exit 0
 fi
@@ -177,8 +179,9 @@ cd "${JBRAIN_DIR:-/opt/jbrain2}"
 STAMP="$(date -u +%Y%m%d-%H%M%S)"
 DUMP_TMP="backups/.jbrain-$STAMP.dump.tmp"
 BLOB_TMP="backups/.blobs-$STAMP.tar.gz.tmp"
-# sha256 of no input: what a find that listed nothing (or failed mid-pipe) hashes to.
+# 36 h: a nightly missed once still leaves an update database-only.
 DB_ONLY_MAX_AGE_S=129600
+# sha256 of no input: what a find that listed nothing (or failed mid-pipe) hashes to.
 EMPTY_SHA=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 
 mkdir -p backups
@@ -194,8 +197,9 @@ docker compose exec -T db pg_dump -U jbrain -Fc jbrain > "$DUMP_TMP"
 PAIRED=none
 # The update's own backup is the database alone (BACKUP_DB_ONLY=1). An update changes the
 # schema and never the attachments, and re-compressing every attachment cost 11-15 minutes
-# of each update (measured 2026-12-21); the nightly backup still archives them. "none"
-# makes restore leave the live volume as it is, which for undoing an update is the point.
+# of each update (measured 2026-12-21); the nightly backup still archives them. "db-only"
+# is no stamp, so restore leaves the live volume as it is, which for undoing an update is
+# the point.
 if [ "${BACKUP_DB_ONLY:-}" = 1 ] && blobs_archived_since backups "$(date +%s)" "$DB_ONLY_MAX_AGE_S"; then
   echo "blobs not archived (database-only backup; the nightly backup keeps them)"
   PAIRED=db-only
