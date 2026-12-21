@@ -850,7 +850,13 @@ async def test_child_wall_clock_degrades_a_slow_child(monkeypatch: pytest.Monkey
             return AgentResult(text="late", stop_reason="end_turn", steps=1, cost_tokens=1)
 
     _FakeLoop.calls = []
-    monkeypatch.setattr(spawn_mod, "CHILD_WALL_CLOCK_S", 0.05)
+    from jbrain.agent import crewroles
+
+    monkeypatch.setitem(
+        crewroles._BY_PERSONA,  # type: ignore[arg-type]
+        "research",
+        crewroles.HELPER.extend(wall_clock_s=0.05),
+    )
     monkeypatch.setattr(spawn_mod, "AgentLoop", _SlowLoop)
     svc = SpawnService(
         router=_FakeRouter(),  # type: ignore[arg-type]

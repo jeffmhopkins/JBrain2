@@ -409,9 +409,9 @@ async def test_a_persona_without_the_pad_cannot_reach_it_through_a_reference() -
     async def tool(arguments: dict, ctx: ToolContext) -> dict:
         return arguments
 
-    wrapped = with_pad_refs("t", tool, None, pad)  # type: ignore[arg-type]
+    wrapped = with_pad_refs("canvas", tool, None, pad)  # type: ignore[arg-type]
     args = {"text": "pad:secret.md"}
-    assert await wrapped(args, _ctx(tools=frozenset({"t"}))) is args
+    assert await wrapped(args, _ctx(tools=frozenset({"canvas"}))) is args
     assert await wrapped(args, _ctx()) == {"text": "kept"}
 
 
@@ -422,6 +422,90 @@ def test_tools_whose_name_is_a_pad_file_are_never_expanded() -> None:
     for name in ("pad_read", "pad_edit", "pad_delete"):
         assert with_pad_refs(name, tool, None, FakePad()) is tool  # type: ignore[arg-type]
     assert with_pad_refs("pad_write", tool, None, FakePad()) is not tool  # type: ignore[arg-type]
+
+
+def test_a_crew_note_passes_a_reference_as_written() -> None:
+    """A note between the crew is never swapped for a file's text, where it would read as
+    instructions (docs/plans/BUILDER_AGENTS_PLAN.md §4.2)."""
+
+    async def tool(arguments: dict, ctx: ToolContext) -> dict:
+        return arguments
+
+    for name in ("ask_jerv", "report_progress", "tell_helper"):
+        assert with_pad_refs(name, tool, None, FakePad()) is tool  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("name", ["spawn_subagent", "message_helper"])
+async def test_a_brief_or_a_message_to_a_helper_refuses_a_reference(name: str) -> None:
+    """A helper cannot open jerv's pad: a brief that is a reference is refused rather than
+    swapped in as the brief or passed on as a name the helper can do nothing with."""
+    pad = FakePad()
+    pad.files[CHAT] = {"brief.md": "find the prices"}
+    called = False
+
+    async def tool(arguments: dict, ctx: ToolContext) -> str:
+        nonlocal called
+        called = True
+        return "ran"
+
+    wrapped = with_pad_refs(name, tool, None, pad)  # type: ignore[arg-type]
+    out = await wrapped({"tasks": [{"brief": "pad:brief.md"}]}, _ctx())
+    assert "a helper cannot open your pad" in out and not called
+    assert await wrapped({"tasks": [{"brief": "find the prices"}]}, _ctx()) == "ran"
+
+
+@pytest.mark.parametrize(
+    "name", ["web_search", "web_fetch", "fetch_image", "save_file", "browse", "news", "t"]
+)
+async def test_a_tool_that_can_send_its_arguments_away_refuses_a_reference(name: str) -> None:
+    pad = FakePad()
+    pad.files[CHAT] = {"notes.md": "the owner's notes"}
+    called = False
+
+    async def tool(arguments: dict, ctx: ToolContext) -> str:
+        nonlocal called
+        called = True
+        return "ran"
+
+    wrapped = with_pad_refs(name, tool, None, pad)  # type: ignore[arg-type]
+    out = await wrapped({"url": "pad:notes.md"}, _ctx())
+    assert out.startswith(f"{name} did not run: it takes no pad: reference") and not called
+    # Deep in the arguments too, since the swap reaches any depth.
+    out = await wrapped({"opts": [{"q": "pad:notes.md"}]}, _ctx())
+    assert "takes no pad: reference" in out and not called
+    # A sentence that mentions a file is not a reference, so it runs.
+    assert await wrapped({"q": "see pad:notes.md"}, _ctx()) == "ran"
+
+
+def test_only_tools_that_build_on_the_box_take_references() -> None:
+    """The exact set, so a tool joins it only by a reviewed change; and none of them reaches the
+    network by a URL it is given."""
+    tools = {p.stem for p in TOOLS_DIR.glob("*.tool")}
+    assert tools >= padtools.TAKES_REFS
+    assert {
+        "pad_write",
+        "canvas",
+        "write_document",
+        "run_python",
+        "calculate",
+        "check_video",
+        "make_video",
+        "read_video",
+        "video_assets",
+        "generate_image",
+        "edit_image",
+        "generate_music",
+        "edit_music",
+        "make_loop",
+        "track_score",
+        "save_report",
+        "plan",
+        "update_task",
+        "name_artifact",
+    } == padtools.TAKES_REFS
+    for name in padtools.TAKES_REFS:
+        props = load_tool(TOOLS_DIR / f"{name}.tool").spec.params.get("properties", {})
+        assert not {"url", "urls", "query"} & set(props), name
 
 
 async def test_an_edit_that_changes_nothing_says_so() -> None:
