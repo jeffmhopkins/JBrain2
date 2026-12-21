@@ -156,6 +156,9 @@ export class LiveRunway {
   private rate = 0;
   private seen: number | null = null;
   private age = 0;
+  /** The text whose runway last eased shut while its turn ran on: a turn's answer is let go
+   *  while the model calls a tool or reasons, and is taken up again when its words resume. */
+  private released: HTMLElement | null = null;
 
   /** The text's own height and where the eased height is headed, or null with no layout. */
   private measure(md: HTMLElement | null): { text: number; target: number; lh: number } | null {
@@ -192,6 +195,7 @@ export class LiveRunway {
   }
 
   private clear(): void {
+    if (this.el) this.released = this.el;
     this.el?.removeAttribute("data-live-runway");
     this.el?.style.removeProperty("--live-runway");
     this.el = null;
@@ -208,14 +212,16 @@ export class LiveRunway {
   hold(md: HTMLElement | null): void {
     const m = this.measure(md);
     if (!m) return;
-    this.begin();
+    this.begin(m.text);
     this.write(m.text);
   }
 
   /** Text seen for the first time eases up from nothing, its first words included: they are
-   *  growth like any other, and landing them moved the box a line in one frame. */
-  private begin(): void {
-    if (this.glide.value === null) this.glide.set(0);
+   *  growth like any other, and landing them moved the box a line in one frame. Text taken up
+   *  again is already on screen, so only its new words are growth: easing it up from nothing
+   *  held the view still for half a second, or landed its runway in one frame. */
+  private begin(text: number): void {
+    if (this.glide.value === null) this.glide.set(this.el === this.released ? text : 0);
   }
 
   /** Land where the ease is headed at once: reduced motion, or nobody is at the foot. */
@@ -234,7 +240,7 @@ export class LiveRunway {
   step(md: HTMLElement | null, now: number): Growth | null {
     const m = this.measure(md);
     if (!m) return null;
-    this.begin();
+    this.begin(m.text);
     if (Math.abs(m.target - (this.glide.value ?? 0)) > JUMP_LINES * m.lh) {
       this.glide.set(m.target);
       // Landed, not written: none of it counts toward the text's speed.

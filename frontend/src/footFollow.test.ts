@@ -423,6 +423,19 @@ describe("LiveRunway", () => {
     expect(el.style.getPropertyValue("--live-runway")).toBe("");
   });
 
+  it("takes text up again from where it stands once its runway eased shut mid-turn", () => {
+    const el = text(() => 200);
+    const r = new LiveRunway();
+    r.jump(el);
+    // A tool call: the answer is let go and its runway eases shut.
+    let now = 0;
+    while (r.step(null, now)) now += 16;
+    expect(el.hasAttribute("data-live-runway")).toBe(false);
+    // Its words resume: the text already on screen isn't growth, so nothing is held back.
+    r.hold(el);
+    expect(r.step(el, now + 16)?.deficit).toBe(0);
+  });
+
   it("lands at once on jump, and clears a settled text's runway", () => {
     const el = text(() => 100);
     const r = new LiveRunway();
