@@ -32,11 +32,11 @@ import structlog
 
 from jbrain import box_events, model_calls
 from jbrain.config import Settings
+from jbrain.llm import cache_capture, local_catalog, model_sampling, prefill, slot_roles
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_pool_guard as kv_pool_guard_mod
 from jbrain.llm import kv_prefix as kv_prefix_mod
 from jbrain.llm import live as live_parts
-from jbrain.llm import local_catalog, model_sampling, prefill, slot_roles
 from jbrain.llm.engine_effort import EngineEfforts
 from jbrain.llm.errors import LlmBadResponseError, LlmError, LlmStreamTruncatedError
 from jbrain.llm.openai_compat import OpenAiCompatClient
@@ -657,6 +657,7 @@ class LlmRouter:
         slot_placer: SlotPlacer | None = None,
     ):
         self._clients = clients
+        self._capture = cache_capture.CaptureGate()
         # Where a pooled call's slot comes from (jbrain.llm.slot_map): the api's disk store,
         # which keeps the slot map, or in the worker the broker that asks it. None: pooled
         # calls go unpinned.
@@ -1704,6 +1705,17 @@ class LlmRouter:
         chars: int,
     ) -> LlmResult:
         """`complete` once its route and slot are chosen."""
+
+        def capture() -> contextlib.AbstractContextManager[None]:
+            return self._capture.scoped(
+                slot_roles.role_for(task, slot_role),
+                provider,
+                model,
+                system=system,
+                json_schema=json_schema,
+                reasoning_effort=reasoning_effort,
+            )
+
         async with (
             self._slot_pin(
                 task,
@@ -1726,7 +1738,7 @@ class LlmRouter:
             # Only when sent, for the same reason: no existing fake takes `videos`.
             if videos:
                 slot_kw["videos"] = videos
-            with live_parts.listening(live.part):
+            with live_parts.listening(live.part), capture():
                 result = await client.complete(
                     model=model,
                     system=system,
@@ -1756,7 +1768,7 @@ class LlmRouter:
                     provider=provider,
                     model=model,
                 )
-                with live_parts.listening(live.part):
+                with live_parts.listening(live.part), capture():
                     result = await client.complete(
                         model=model,
                         system=system,
@@ -1913,7 +1925,17 @@ class LlmRouter:
                 detail=None,
             ) as live,
         ):
-            with live_parts.listening(live.part):
+            with (
+                live_parts.listening(live.part),
+                self._capture.scoped(
+                    slot_roles.role_for(task, slot_role),
+                    provider,
+                    model,
+                    system=system,
+                    tools=tools,
+                    reasoning_effort=reasoning_effort,
+                ),
+            ):
                 turn = await client.converse(
                     model=model,
                     system=system,
