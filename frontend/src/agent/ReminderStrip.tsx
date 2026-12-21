@@ -148,17 +148,15 @@ export function shortLeft(iso: string, now: number): string {
     .replace(/ min$/, "m");
 }
 
-/** Where each of the chat's reminders sits on one shared track, 0 to 1. The track runs from
- *  when the earliest of them was set to when the last goes off, so "now" walks rightward
- *  across it and a lone reminder fills like a single bar. */
+/** The shared track the head's timeline draws: from now to when the last reminder goes off,
+ *  as in the owner's mock, so one reminder set long ago can't squeeze the near ones together. */
 export function timelineSpan(
   items: readonly ChatReminder[],
   now: number,
 ): { start: number; end: number } | null {
   if (items.length === 0) return null;
   const end = Math.max(...items.map((r) => Date.parse(r.fire_at)));
-  const start = Math.min(now, ...items.map((r) => (r.created_at ? Date.parse(r.created_at) : now)));
-  return end > start ? { start, end } : null;
+  return end > now ? { start: now, end } : null;
 }
 
 export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): ReactNode {
@@ -437,7 +435,10 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
                 </span>
               ) : null}
             </span>
-            <span className={`rem-left${r.id === soonest.id ? " next" : ""}`}>
+            <span
+              className={`rem-left${r.id === soonest.id ? " next" : ""}`}
+              aria-label={due(r) ? "going off" : `in ${countdown(r.fire_at, now)}`}
+            >
               {due(r) ? "now" : shortLeft(r.fire_at, now)}
             </span>
             <button
@@ -481,36 +482,33 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   );
 }
 
-/** Labels closer than this share of the track would overlap, so the later one is left off. */
-const LABEL_GAP = 0.16;
+/** Only the next and the last reminder are labelled, and the last only this far along from
+ *  the next, so two clock times never print over each other on a narrow strip. */
+const LABEL_GAP = 0.35;
 
 /** Every reminder on one track (owner's pick B of `docs/mocks/timer-bars/`, 2026-12-21: per-row
- *  bars each counted from their own start, so a 51 min and a 1 h 51 min wait read alike). The
- *  fill is time gone by, a dot marks each reminder, the next one brightest, with its clock
- *  time under it. */
+ *  bars each counted from their own start, so a 51 min and a 1 h 51 min wait read alike). Its
+ *  left end is now, a dot marks each reminder, the next one amber, with its clock time under it. */
 function Timeline({ items, now }: { items: readonly ChatReminder[]; now: number }): ReactNode {
   const span = timelineSpan(items, now);
   if (!span) return null;
   const at = (ms: number) => Math.min(1, Math.max(0, (ms - span.start) / (span.end - span.start)));
-  let lastLabel = Number.NEGATIVE_INFINITY;
+  const xs = items.map((r) => at(Date.parse(r.fire_at)));
+  const last = items.length - 1;
+  const labelled = (n: number) =>
+    n === 0 || (n === last && (xs[last] ?? 0) - (xs[0] ?? 0) >= LABEL_GAP);
   return (
     <span className="rem-tl" aria-hidden="true">
-      <span className="rem-tl-track">
-        <i style={{ width: `${at(now) * 100}%` }} />
-      </span>
+      <span className="rem-tl-track" />
       {items.map((r, n) => {
-        const x = at(Date.parse(r.fire_at));
-        const label = x - lastLabel >= LABEL_GAP;
-        if (label) lastLabel = x;
-        const edge = x < 0.08 ? " start" : x > 0.92 ? " end" : "";
+        const x = xs[n] ?? 0;
+        const edge = x < 0.12 ? " start" : x > 0.88 ? " end" : "";
+        const next = n === 0 ? " next" : "";
         return (
           <span key={r.id}>
-            <span
-              className={`rem-tl-dot${n === 0 ? " next" : ""}`}
-              style={{ left: `${x * 100}%` }}
-            />
-            {label ? (
-              <span className={`rem-tl-tick${edge}${n === 0 ? " next" : ""}`} style={{ left: `${x * 100}%` }}>
+            <span className={`rem-tl-dot${next}`} style={{ left: `${x * 100}%` }} />
+            {labelled(n) ? (
+              <span className={`rem-tl-tick${edge}${next}`} style={{ left: `${x * 100}%` }}>
                 {clock(r.fire_at, now)}
               </span>
             ) : null}

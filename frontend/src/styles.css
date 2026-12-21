@@ -10943,8 +10943,8 @@ button.small {
   background: var(--amber-tint);
   color: var(--warn-text);
 }
-/* Every reminder on one track (owner's pick B, docs/mocks/timer-bars/): the fill is time gone
-   by, a dot marks each reminder, and the next one's dot is brightest. */
+/* Every reminder on one track from now (owner's pick B, docs/mocks/timer-bars/): a dot marks
+   each, and the next one's is amber and drawn over any reminder due at the same time. */
 .fb-shell .rem-tl {
   position: relative;
   display: block;
@@ -10961,12 +10961,16 @@ button.small {
   background: var(--border);
   overflow: hidden;
 }
-.fb-shell .rem-tl-track i {
-  display: block;
-  height: 100%;
-  background: var(--warn);
-  opacity: 0.55;
-  transition: width 1s linear;
+/* Now, at the track's left end. */
+.fb-shell .rem-tl::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 2px;
+  height: calc(11px * var(--font-scale));
+  border-radius: 1px;
+  background: var(--text-2);
 }
 .fb-shell .rem-tl-dot {
   position: absolute;
@@ -10980,6 +10984,7 @@ button.small {
   box-sizing: border-box;
 }
 .fb-shell .rem-tl-dot.next {
+  z-index: 1;
   background: var(--warn);
 }
 .fb-shell .rem-tl-tick.next {
@@ -13818,8 +13823,8 @@ button.small {
   outline-offset: -2px;
 }
 .fb-shell .bt-dot {
-  width: calc(11px * var(--font-scale));
-  height: calc(11px * var(--font-scale));
+  width: calc(9px * var(--font-scale));
+  height: calc(9px * var(--font-scale));
   border-radius: 999px;
   margin-top: calc(4px * var(--font-scale));
   background: var(--green);
@@ -16802,8 +16807,8 @@ button.small {
   border-bottom: 0;
 }
 .fb-shell .loc-seg-knob {
-  width: calc(11px * var(--font-scale));
-  height: calc(11px * var(--font-scale));
+  width: calc(9px * var(--font-scale));
+  height: calc(9px * var(--font-scale));
   margin-top: calc(4px * var(--font-scale));
   flex: none;
   border-radius: 50%;
