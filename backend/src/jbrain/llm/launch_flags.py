@@ -267,8 +267,9 @@ class LaunchFlagError(ValueError):
 #   --reasoning-budget  the server-wide thinking-token cap
 #   --max-pending       queued requests before Gufo answers 429
 #   --stall-timeout-ms  how long a request may make no progress before it is failed
-#   --log-level         info (Gufo's default) or debug, which logs why each checkpoint was
-#                       skipped (`GET /api/debug/llm/gufo-cache-log` reads both); no memory
+#   --log-level         info (Gufo's default) or debug, which adds shared-prefix waits and
+#                       disk-step refusals to the cache lines `GET /api/debug/llm/gufo-cache-log`
+#                       reads, and per-request lines that crowd them out of the log buffer
 # The cache sizes are left out: they are booked (`LocalModel.cache_ram_gb`), and G4 makes them
 # costed owner settings rather than free-form flags. The K/V type likewise (its own setting).
 _GUFO_MTP_GATES = ("--mtp-gate", "--mtp-alone-gate", "--mtp-sampled-gate", "--mtp-batch-drop")

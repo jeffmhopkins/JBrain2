@@ -54,7 +54,10 @@ prompt is an evicted checkpoint; one whose common prefix is short is a prompt th
 the same `identity_drift` the pooled engine's counters name. Gufo's own log adds which tier served
 each request (`event=acquire reuse=live|ram|disk|none`) and every RAM checkpoint it admitted or
 dropped and why (`event=retention`); `GET /api/debug/llm/gufo-cache-log` parses the gateway's
-last 100 KB of them, and the `--log-level debug` extra arg adds each skipped checkpoint's reason.
+last 100 KB of them (skipped and refused captures included); the `--log-level debug` extra arg
+adds shared-prefix waits and disk-step refusals, at the cost of per-request lines that crowd the
+buffer. Each verdict also says which tier served the call (`reuse`: live session, RAM
+checkpoint, disk or none) and how deep each tier held the prompt (`deepest_*_tokens`).
 
 What the Context sheet shows there comes from Gufo itself and from the box's record of its model
 calls, since its `/slots` reads 0 for an idle session and names no caller: the pool's held and

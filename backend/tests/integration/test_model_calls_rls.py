@@ -725,3 +725,21 @@ async def test_a_calls_cache_verdict_is_kept_and_traced_turn_by_turn(
     everything = await model_calls.cache_trace(wired, OWNER, seconds=3600)
     assert everything["by_reason"]["unreported"] == {"calls": 1, "fresh_tokens": 500}
     assert (await model_calls.cache_trace(wired, NON_OWNER, seconds=3600))["calls"] == 0
+
+
+async def test_the_cache_trace_narrows_to_one_chat_and_buckets_an_unexplained_miss(
+    wired: async_sessionmaker,
+) -> None:
+    for ref in ("chat:a", "chat:b"):
+        with model_calls.about(activity=model_calls.CHAT, kind="Chat", subject="t", ref=ref):
+            async with model_calls.track(model_calls.ASSISTANT, "turn", model="gufo") as call:
+                call.usage(
+                    input_tokens=100, output_tokens=1, cached_tokens=0, cache={"cache_hit": False}
+                )
+        await _settled()
+    found = await model_calls.cache_trace(wired, OWNER, seconds=3600, ref="chat:b")
+    assert [s["ref"] for s in found["streams"]] == ["chat:b"]
+    assert found["by_reason"] == {"miss": {"calls": 1, "fresh_tokens": 100}}
+    assert not found["truncated"]
+    capped = await model_calls.cache_trace(wired, OWNER, seconds=3600, limit=1)
+    assert capped["calls"] == 1 and capped["truncated"]

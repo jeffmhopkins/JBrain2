@@ -482,9 +482,11 @@ class Call:
             self._outcome["seen_input"] = input_tokens
             self._outcome["seen_cached"] = cached_tokens
 
-    def _cache(self, cache: Mapping[str, object] | None) -> None:
+    def _cache(self, cache: Mapping[str, object] | None, *, clear: bool) -> None:
         if cache:
             self._outcome["cache_trace"] = json.dumps(dict(cache), sort_keys=True)
+        elif clear:
+            self._outcome["cache_trace"] = None
 
     def usage(
         self,
@@ -502,7 +504,8 @@ class Call:
         engine's cache verdict is the last round's: a re-ask's verdict is the one that read
         the prompt the call kept."""
         out = self._outcome
-        self._cache(cache)
+        # A re-asked round without a verdict clears the first round's rather than keep it.
+        self._cache(cache, clear=True)
         for key, value in (
             ("input_tokens", input_tokens),
             ("output_tokens", output_tokens),
@@ -525,8 +528,9 @@ class Call:
         cache: Mapping[str, object] | None = None,
     ) -> None:
         """Like `usage`, but the latest report replaces the last: a proxied stream may repeat
-        its running usage on several events, and those are one call's, not several."""
-        self._cache(cache)
+        its running usage on several events, and those are one call's, not several. A verdict
+        stands until another replaces it: a later event may carry timings alone."""
+        self._cache(cache, clear=False)
         for key, value in (
             ("input_tokens", input_tokens),
             ("output_tokens", output_tokens),

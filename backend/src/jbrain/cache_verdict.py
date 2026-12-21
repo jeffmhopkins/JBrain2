@@ -37,7 +37,18 @@ _FLOATS = (
     "ttft_ms",
 )
 _BOOLS = ("cache_hit", "cache_disk_hit")
-_COMPONENT_INTS = ("remapped_bytes", "shared_payload_bytes")
+# `component_cache` says which tier served the call and how deep each held the prompt, which
+# the top-level fields give only on a miss.
+_COMPONENT_INTS = (
+    "remapped_bytes",
+    "shared_payload_bytes",
+    "deepest_live_tokens",
+    "deepest_ram_tokens",
+    "deepest_disk_tokens",
+    "selected_tokens",
+    "prefilled_tokens",
+)
+REUSE_TIERS = frozenset({"live", "ram", "disk", "none"})
 # Gufo's miss reasons; anything else is recorded as "other" so the column stays enumerable.
 MISS_REASONS = frozenset(
     {"no_checkpoint", "prefix_changed", "input_changed", "no_compatible_boundary", "disabled"}
@@ -80,6 +91,9 @@ def from_usage(usage: Any) -> dict[str, object] | None:
         for key in _COMPONENT_INTS:
             if (n := _count(component.get(key))) is not None:
                 out[key] = n
+        tier = component.get("reuse")
+        if isinstance(tier, str) and tier:
+            out["reuse"] = tier if tier in REUSE_TIERS else "other"
     return out or None
 
 
@@ -101,6 +115,9 @@ RETENTION_REASONS = (
     "explicit",
     "shutdown",
 )
+RETENTION_PURPOSES = ("retry", "history", "continuation", "branch_point")
+# Gufo's Logger stamps `%Y-%m-%d %H:%M:%S` in local time, then `[LEVEL] [component]`.
+_STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})")
 
 
 def _value(raw: str) -> object:
@@ -122,13 +139,15 @@ def parse_log_line(line: str) -> dict[str, object] | None:
     if "[cache]" not in line or "event=" not in line:
         return None
     head, _, body = line.partition("[cache]")
-    fields: dict[str, object] = {"at": head.split(" ", 1)[0]}
+    stamp = _STAMP.match(head)
+    fields: dict[str, object] = {"at": stamp.group(1) if stamp else None}
     for key, raw in _PAIR.findall(body):
         if key != "schema":
             fields[key] = _value(raw)
     if fields.get("event") == "retention":
         fields["action"] = _named(RETENTION_ACTIONS, fields.get("action"))
         fields["reason"] = _named(RETENTION_REASONS, fields.get("reason"))
+        fields["purpose"] = _named(RETENTION_PURPOSES, fields.get("purpose"))
     return fields
 
 

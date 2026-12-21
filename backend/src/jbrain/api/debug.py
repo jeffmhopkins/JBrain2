@@ -2457,8 +2457,10 @@ async def gufo_cache_log(
     (`acquire`: live, ram, disk or none), every RAM checkpoint admitted, removed or refused and
     why (`retention`), and refused or skipped captures, with counts. The buffer is llama-swap's
     last 100 KB of engine output, so this covers minutes to hours, never past a restart; the
-    per-call verdicts in `/llm/cache-trace` are the lasting record. Gufo's debug log level
-    (the `--log-level` launch flag) adds the reason each checkpoint was skipped. `events=false`
+    per-call verdicts in `/llm/cache-trace` are the lasting record. Skipped and refused captures
+    are logged at Gufo's default level; its debug level (the `--log-level` launch flag) adds
+    shared-prefix waits and disk-step refusals, and per-request lines that push cache lines out
+    of the buffer sooner. `events=false`
     returns the counts alone. 409 when Gufo is not the engine running."""
     engine = await _active_engine(request)
     if engine != llm_engine.GUFO:
