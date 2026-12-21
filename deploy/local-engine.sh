@@ -435,7 +435,8 @@ local_engine_select() {
         # Uninstalled (or never installed): the pre-build release already removed its
         # container; drop the image too, so backing out from the PWA leaves nothing behind.
         docker image rm "$(local_engine_image "$_le_alt")" >/dev/null 2>&1 || true
-        # Gufo's cache volume too (its weight digests), so an uninstall leaves nothing of it.
+        # Gufo's cache volume too (its weight digests and primed prefixes), so an uninstall
+        # leaves nothing of it.
         if [ "$_le_alt" = gufo ]; then
           docker volume rm "${COMPOSE_PROJECT_NAME:-jbrain}_gufo_cache" >/dev/null 2>&1 || true
         fi

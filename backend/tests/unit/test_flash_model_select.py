@@ -464,11 +464,11 @@ def test_the_engine_read_prices_every_gufo_pool_and_kv_type(owner_box: tuple[Any
     assert body["gufo_model"] == local_catalog.GUFO_QWEN4_ID
     gufo = rows[local_catalog.GUFO_QWEN4_ID]
     assert gufo["installed"] is False
-    assert gufo["pool_choices"] == [1048576, 1572864, 2097152]
+    assert gufo["pool_choices"] == [1048576, 1572864, 2097152, 2621440, 3145728]
     assert gufo["kv_type"] == gufo["default_kv_type"] == "q8_0"
     assert sorted(gufo["kv_types"]) == ["f16", "q8_0", "q8_fit", "q8_mix", "q8_mix_fit"]
     choices = {(c["pool_cells"], c["kv_type"]): c["load_gb"] for c in gufo["load_choices"]}
-    assert len(choices) == 15
+    assert len(choices) == 25  # five pools by five K/V types
     # The served shape's figure is the one load_gb reports, and f16 costs more at every size.
     assert choices[(gufo["pool_cells"], "q8_0")] == gufo["load_gb"]
     for cells in gufo["pool_choices"]:

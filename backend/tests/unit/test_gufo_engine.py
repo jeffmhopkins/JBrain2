@@ -125,7 +125,7 @@ def test_the_entry_is_its_own_gufo_shape_not_a_copy_of_the_llama_cpp_one() -> No
     assert gufo.default_kv_type == local_catalog.GUFO_KV_Q8_0
     pool = gufo.kv_pool
     assert pool is not None and pool is slot_roles.GUFO_QWEN4_POOL
-    assert pool.cell_choices == (1_048_576, 1_572_864, 2_097_152)
+    assert pool.cell_choices == (1_048_576, 1_572_864, 2_097_152, 2_621_440, 3_145_728)
     assert pool.n_ctx == 2_097_152 and pool.n_slots == 14
     assert gufo.context_window == slot_roles.QWEN4_CTX_TRAIN
 
@@ -160,9 +160,10 @@ def test_an_unsaved_pool_is_priced_at_its_default_size_not_the_context_window() 
 @pytest.mark.parametrize(
     ("kv_type", "pool_gb", "total_gb"),
     [
-        # GUFO_ENGINE_PLAN §3: ~25 GiB of pool and ~69 GiB in all at q8_0; ~45 and ~89 at F16.
-        (local_catalog.GUFO_KV_Q8_0, 24.8, 68.7),
-        (local_catalog.GUFO_KV_F16, 45.4, 89.3),
+        # GUFO_ENGINE_PLAN §3: ~25 GiB of pool at q8_0, ~45 at F16; the totals are §3's ~69
+        # and ~89 less the 16 GiB RAM cache, which is off, plus Gufo's 0.5 GiB disk backing.
+        (local_catalog.GUFO_KV_Q8_0, 24.8, 53.2),
+        (local_catalog.GUFO_KV_F16, 45.4, 73.8),
     ],
 )
 def test_every_pricing_function_follows_the_kv_type(
@@ -175,8 +176,8 @@ def test_every_pricing_function_follows_the_kv_type(
     assert local_catalog._kv_gb(gufo, window, 14) == pytest.approx(pool_gb, abs=0.1)
     assert local_catalog.footprint_gb(gufo, window) == pytest.approx(total_gb, abs=0.2)
     host, device = local_catalog.declared_gb(gufo, window)
-    # The RAM prefix cache is host-only; everything else reaches the GPU.
-    assert host - device == pytest.approx(16.0, abs=0.01)
+    # The disk tier's capture backing is host-only; everything else reaches the GPU.
+    assert host - device == pytest.approx(local_catalog.GUFO_DISK_CAPTURE_BACKING_GB, abs=0.01)
     assert host == pytest.approx(total_gb, abs=0.2)
     # A load books the device column: no llama.cpp vision warmup on Gufo.
     assert local_catalog.load_footprint_gb(gufo, window) == pytest.approx(device, abs=0.01)
@@ -415,12 +416,26 @@ def test_a_flag_left_without_its_value_is_refused(gufo: bool) -> None:
             launch_flags.validate(args, gufo=gufo)
 
 
-def test_the_launch_line_keeps_no_disk_prompt_cache(tmp_path: Path) -> None:
-    # A disk tier would persist firewalled-domain chats past kv_conversation.cache_allowed.
+def test_the_launch_line_turns_the_ram_cache_off_and_the_disk_tier_on(tmp_path: Path) -> None:
+    """Owner, 2026-12-21: the RAM cache's memory goes to the pool, and the disk tier holds the
+    keeper's primed prefixes (every other request says `cache_persist: false`). Gufo reads a
+    `0` RAM budget as automatic (up to 32 GiB, never booked), so it must say `off`."""
     _lay_down(tmp_path)
     text = llama_swap_config.render(_manifest(), str(tmp_path), engine=engines.GUFO)
-    assert "--cache-ram-bytes" in text
-    assert "--cache-disk" not in text
+    gufo = local_catalog.get(local_catalog.GUFO_QWEN4_ID)
+    assert gufo is not None
+    assert "--cache-ram-bytes off" in text and "--cache-ram-bytes 0" not in text
+    disk = f"{llama_swap_config.GUFO_PROMPT_CACHE_DIR}/{gufo.id}"
+    assert f"--cache-disk {disk} --cache-disk-bytes {32 * 1024**3}" in text
+    # Its booking keeps only the backing Gufo pins for disk captures.
+    assert local_catalog.engine_cache_host_gb(gufo) == local_catalog.GUFO_DISK_CAPTURE_BACKING_GB
+
+
+def test_an_entry_with_a_ram_cache_books_it() -> None:
+    flash = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
+    # Flash-Next on Gufo keeps its small RAM cache beside the shared disk tier.
+    assert flash is not None and flash.cache_ram_gb > 0 and flash.cache_disk_gb > 0
+    assert local_catalog.engine_cache_host_gb(flash) == flash.cache_ram_gb
 
 
 # --- the linked install (GUFO_ENGINE_PLAN G2 "Weights") -----------------------------------

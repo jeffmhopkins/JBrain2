@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ContextSlot, SessionContextView } from "../api/client";
 import { ContextSheet, fmtCells, fmtSpan, fmtWhen } from "./ContextSheet";
@@ -75,7 +81,13 @@ const VIEW: SessionContextView = {
         used: 98_304,
         last_used: ago(560),
       }),
-      slot({ slot: 5, state: "warm", label: "jerv chat", used: 29_696, holds: "warm_prefix" }),
+      slot({
+        slot: 5,
+        state: "warm",
+        label: "jerv chat",
+        used: 29_696,
+        holds: "warm_prefix",
+      }),
       slot({ slot: 6, state: "free", role: "free", label: "Free", used: 0 }),
       slot({ slot: 7, state: "free", role: "free", label: "Free", used: 0 }),
     ],
@@ -84,8 +96,18 @@ const VIEW: SessionContextView = {
     total_bytes: 3.5 * 1024 ** 3,
     budget_bytes: 40 * 1024 ** 3,
     engines: [
-      { engine: "Pooled", bytes: 3 * 1024 ** 3, budget_bytes: 40 * 1024 ** 3, current: true },
-      { engine: "Standard", bytes: 0.5 * 1024 ** 3, budget_bytes: 40 * 1024 ** 3, current: false },
+      {
+        engine: "Pooled",
+        bytes: 3 * 1024 ** 3,
+        budget_bytes: 40 * 1024 ** 3,
+        current: true,
+      },
+      {
+        engine: "Standard",
+        bytes: 0.5 * 1024 ** 3,
+        budget_bytes: 40 * 1024 ** 3,
+        current: false,
+      },
     ],
     conversations_enabled: true,
     conversations: [
@@ -151,12 +173,25 @@ const USAGE = { used: 40_000, base: 30_000, window: 1_048_576 };
 
 describe("ContextSheet", () => {
   it("shows this chat's share, the whole pool's, and the pool in four parts", async () => {
-    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => VIEW} />);
+    render(
+      <ContextSheet
+        sessionId="s"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => VIEW}
+      />,
+    );
     await screen.findByText("Qwen4 35B-A3B · Pooled engine · reasoning High");
     // This chat: 184k + 478k of the 2M pool = 32%; everything: 1016k = 50%.
-    expect(screen.getByText("This chat").parentElement).toHaveTextContent("32%");
-    expect(screen.getByText("This chat").parentElement).toHaveTextContent("in 2 slots");
-    expect(screen.getByText("Whole KV pool").parentElement).toHaveTextContent("50%");
+    expect(screen.getByText("This chat").parentElement).toHaveTextContent(
+      "32%",
+    );
+    expect(screen.getByText("This chat").parentElement).toHaveTextContent(
+      "in 2 slots",
+    );
+    expect(screen.getByText("Whole KV pool").parentElement).toHaveTextContent(
+      "50%",
+    );
     const legend = document.querySelector(".ctxs-legend") as HTMLElement;
     expect(legend).toHaveTextContent("This chat 662k");
     expect(legend).toHaveTextContent("Other conversations 306k");
@@ -166,7 +201,14 @@ describe("ContextSheet", () => {
   });
 
   it("lists warm prefixes as chips, with the free slots counted", async () => {
-    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => VIEW} />);
+    render(
+      <ContextSheet
+        sessionId="s"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => VIEW}
+      />,
+    );
     const warm = await screen.findByLabelText("Warm and ready");
     expect(within(warm).getByText("Ingest and analysis")).toBeInTheDocument();
     expect(within(warm).getByText("jerv chat")).toBeInTheDocument();
@@ -174,10 +216,21 @@ describe("ContextSheet", () => {
   });
 
   it("queues idle conversations oldest first, with time left, and working ones below", async () => {
-    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => VIEW} />);
+    render(
+      <ContextSheet
+        sessionId="s"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => VIEW}
+      />,
+    );
     const list = await screen.findByRole("list", { name: "Release order" });
     const items = within(list).getAllByRole("listitem");
-    expect(items.map((r) => r.querySelector(".ctxs-name")?.textContent ?? r.textContent)).toEqual([
+    expect(
+      items.map(
+        (r) => r.querySelector(".ctxs-name")?.textContent ?? r.textContent,
+      ),
+    ).toEqual([
       "Taxes 2026",
       "Garden layout",
       "Research and sub-agents",
@@ -192,7 +245,9 @@ describe("ContextSheet", () => {
     expect(research).toHaveTextContent("this chat");
     expect(research).toHaveTextContent("idle 9 min · 11 h 51 min left");
     // The amber bar is the time left before the timeout.
-    const clock = garden?.querySelector(".ctxs-clock .ctxs-fill") as HTMLElement;
+    const clock = garden?.querySelector(
+      ".ctxs-clock .ctxs-fill",
+    ) as HTMLElement;
     expect(clock.style.width).toMatch(/^73\.6/);
     // Working now: never released, so no clock and no time left.
     expect(mine).toHaveTextContent("this chat");
@@ -200,16 +255,36 @@ describe("ContextSheet", () => {
     expect(mine).not.toHaveTextContent("left");
     expect(mine?.querySelector(".ctxs-clock")).toBeNull();
     // The chip says "working now"; the dot inside the row's button is decoration.
-    expect(mine?.querySelector(".ctxs-busy")).toHaveAttribute("aria-hidden", "true");
+    expect(mine?.querySelector(".ctxs-busy")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
   });
 
   it("puts a conversation unused since the box restarted first, with no clock", async () => {
     const pool = VIEW.pool as NonNullable<SessionContextView["pool"]>;
-    const unknown = slot({ slot: 8, state: "conversation", title: "Old chat", used: 4096 });
-    const view = { ...VIEW, pool: { ...pool, slots: [...pool.slots, unknown] } };
-    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => view} />);
+    const unknown = slot({
+      slot: 8,
+      state: "conversation",
+      title: "Old chat",
+      used: 4096,
+    });
+    const view = {
+      ...VIEW,
+      pool: { ...pool, slots: [...pool.slots, unknown] },
+    };
+    render(
+      <ContextSheet
+        sessionId="s"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => view}
+      />,
+    );
     const list = await screen.findByRole("list", { name: "Release order" });
-    const [first, second] = within(list).getAllByRole("listitem") as HTMLElement[];
+    const [first, second] = within(list).getAllByRole(
+      "listitem",
+    ) as HTMLElement[];
     // The box counts a slot with no last use as the oldest: it goes first.
     expect(first).toHaveTextContent("Old chat");
     expect(first).toHaveTextContent("released next");
@@ -219,17 +294,28 @@ describe("ContextSheet", () => {
     expect(second).toHaveTextContent("Taxes 2026");
     fireEvent.click(within(first as HTMLElement).getByRole("button"));
     expect(first).toHaveTextContent("last used not since the box restarted");
-    expect(first).toHaveTextContent("Released oldest first if a turn needs room.");
+    expect(first).toHaveTextContent(
+      "Released oldest first if a turn needs room.",
+    );
   });
 
   it("opens a row to say when it goes and whether it was saved", async () => {
-    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => VIEW} />);
+    render(
+      <ContextSheet
+        sessionId="s"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => VIEW}
+      />,
+    );
     const list = await screen.findByRole("list", { name: "Release order" });
     const garden = within(list).getByRole("button", { name: /Garden layout/ });
     expect(garden).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(garden);
     expect(garden).toHaveAttribute("aria-expanded", "true");
-    const detail = document.getElementById(garden.getAttribute("aria-controls") ?? "");
+    const detail = document.getElementById(
+      garden.getAttribute("aria-controls") ?? "",
+    );
     expect(detail).toHaveClass("ctxs-detail");
     const row = garden.closest("li") as HTMLElement;
     expect(row).toHaveTextContent("jerv chat A · last used 3 h 10 min ago");
@@ -239,7 +325,9 @@ describe("ContextSheet", () => {
     expect(row).toHaveTextContent("⤒ Saved to disk · 152k");
     const mine = within(list).getByRole("button", { name: /Slot plans/ });
     fireEvent.click(mine);
-    expect(mine.closest("li")).toHaveTextContent("Never released while working.");
+    expect(mine.closest("li")).toHaveTextContent(
+      "Never released while working.",
+    );
   });
 
   it("sets the idle timeout from the sheet and counts time left against the pick", async () => {
@@ -268,7 +356,9 @@ describe("ContextSheet", () => {
     expect(setIdleTimeout).toHaveBeenCalledWith(360);
     expect(select.value).toBe("360");
     const list = screen.getByRole("list", { name: "Release order" });
-    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("idle 9 h 20 min · due now");
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent(
+      "idle 9 h 20 min · due now",
+    );
   });
 
   it("shows what the box stored once the pick is saved, even when it differs", async () => {
@@ -278,7 +368,10 @@ describe("ContextSheet", () => {
       // next read after the save wins over the pick.
       const pool = VIEW.pool as NonNullable<SessionContextView["pool"]>;
       let stored = 720;
-      const load = vi.fn(async () => ({ ...VIEW, pool: { ...pool, idle_timeout_s: stored * 60 } }));
+      const load = vi.fn(async () => ({
+        ...VIEW,
+        pool: { ...pool, idle_timeout_s: stored * 60 },
+      }));
       const setIdleTimeout = vi.fn(async () => {
         stored = 450;
         return {};
@@ -327,7 +420,12 @@ describe("ContextSheet", () => {
     const pool = VIEW.pool as NonNullable<SessionContextView["pool"]>;
     const odd = { ...VIEW, pool: { ...pool, idle_timeout_s: 450 * 60 } };
     const { unmount } = render(
-      <ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => odd} />,
+      <ContextSheet
+        sessionId="s"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => odd}
+      />,
     );
     const select = (await screen.findByLabelText(
       "Release idle conversations after",
@@ -336,13 +434,29 @@ describe("ContextSheet", () => {
     expect(select.selectedOptions[0]).toHaveTextContent("7 h 30 min");
     unmount();
     const none = { ...VIEW, pool: { ...pool, idle_timeout_s: null } };
-    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => none} />);
+    render(
+      <ContextSheet
+        sessionId="s"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => none}
+      />,
+    );
     await screen.findByRole("list", { name: "Release order" });
-    expect(screen.queryByLabelText("Release idle conversations after")).toBeNull();
+    expect(
+      screen.queryByLabelText("Release idle conversations after"),
+    ).toBeNull();
   });
 
   it("lists every saved prompt cache on the Disk cache tab", async () => {
-    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => VIEW} />);
+    render(
+      <ContextSheet
+        sessionId="s"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => VIEW}
+      />,
+    );
     await screen.findByText(/reasoning High/);
     fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
     // The budget holds per engine: the headline is this chat's engine's share, not the sum.
@@ -351,25 +465,36 @@ describe("ContextSheet", () => {
       screen.getByText(/of the 40 GB Pooled engine budget · 3 checkpoints/),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/\+ 0.5 GB on the Standard engine, under its own 40 GB budget/),
+      screen.getByText(
+        /\+ 0.5 GB on the Standard engine, under its own 40 GB budget/,
+      ),
     ).toBeInTheDocument();
-    const convs = within(screen.getByRole("list", { name: "Saved conversations" })).getAllByRole(
-      "listitem",
-    );
+    const convs = within(
+      screen.getByRole("list", { name: "Saved conversations" }),
+    ).getAllByRole("listitem");
     expect(convs[0]).toHaveTextContent("Saturday Afternoon Hello");
     expect(convs[0]).toHaveTextContent("jerv · 14 turns · 152k tokens");
     expect(convs[0]).toHaveTextContent("this chat");
     expect(convs[1]).toHaveTextContent("Other conversation");
-    const prefixes = within(screen.getByRole("list", { name: "Prompt prefixes" })).getAllByRole(
-      "listitem",
-    );
+    const prefixes = within(
+      screen.getByRole("list", { name: "Prompt prefixes" }),
+    ).getAllByRole("listitem");
     expect(prefixes[0]).toHaveTextContent("Scheduled tasks prefix");
-    expect(prefixes[0]).toHaveTextContent("Qwen4 35B-A3B · 31k tokens · last used");
+    expect(prefixes[0]).toHaveTextContent(
+      "Qwen4 35B-A3B · 31k tokens · last used",
+    );
     expect(prefixes[1]).toHaveTextContent("retired model");
   });
 
   it("opens a prefix to show what it holds", async () => {
-    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => VIEW} />);
+    render(
+      <ContextSheet
+        sessionId="s"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => VIEW}
+      />,
+    );
     fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
     const list = await screen.findByRole("list", { name: "Prompt prefixes" });
     const [scheduled, retired] = within(list).getAllByRole("button");
@@ -385,15 +510,29 @@ describe("ContextSheet", () => {
     fireEvent.click(retired as HTMLElement);
     const old = (retired as HTMLElement).closest("li") as HTMLElement;
     expect(old).toHaveTextContent("gpt-oss-120b (retired)");
-    expect(old).toHaveTextContent(/Saved before the box described its prefixes/);
+    expect(old).toHaveTextContent(
+      /Saved before the box described its prefixes/,
+    );
   });
 
   it("says why there are no saved conversations", async () => {
     const disk = VIEW.disk as NonNullable<SessionContextView["disk"]>;
-    const off = { ...VIEW, disk: { ...disk, conversations: [], conversations_enabled: false } };
-    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => off} />);
+    const off = {
+      ...VIEW,
+      disk: { ...disk, conversations: [], conversations_enabled: false },
+    };
+    render(
+      <ContextSheet
+        sessionId="s"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => off}
+      />,
+    );
     fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
-    expect(await screen.findByText(/Keep chats on disk is off/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Keep chats on disk is off/),
+    ).toBeInTheDocument();
   });
 
   it("reads the chat's own prompt on an engine that places no slot for it", async () => {
@@ -410,19 +549,27 @@ describe("ContextSheet", () => {
     render(
       <ContextSheet
         sessionId="s"
-        usage={{ used: 112_000, base: 112_000, window: 1_048_576, slot: "interactive" }}
+        usage={{
+          used: 112_000,
+          base: 112_000,
+          window: 1_048_576,
+          slot: "interactive",
+        }}
         onClose={vi.fn()}
         load={async () => floating}
       />,
     );
-    const tile = (await screen.findByText("This chat")).parentElement as HTMLElement;
+    const tile = (await screen.findByText("This chat"))
+      .parentElement as HTMLElement;
     expect(tile).toHaveTextContent("11%");
     expect(tile).toHaveTextContent("109k of its 1M window");
     expect(screen.queryByText("Warm and ready")).toBeNull();
     expect(screen.queryByText("Release order")).toBeNull();
     expect(screen.queryByText("Release idle conversations after")).toBeNull();
     expect(document.querySelector(".ctxs-legend")).toHaveTextContent("Working");
-    expect(screen.getByText(/Nothing has run on this engine/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Nothing has run on this engine/),
+    ).toBeInTheDocument();
   });
 
   it("lists every stream on Gufo and reads its pool from Gufo's own gauges", async () => {
@@ -437,7 +584,12 @@ describe("ContextSheet", () => {
         n_ctx: n,
         now: 1000,
         pins_slots: false,
-        slots: pool.slots.map((s) => ({ ...s, mine: false, holds: null, used: 0 })),
+        slots: pool.slots.map((s) => ({
+          ...s,
+          mine: false,
+          holds: null,
+          used: 0,
+        })),
         engine_cache: {
           shared_bytes: n * 10,
           held_bytes: n * 9,
@@ -484,30 +636,36 @@ describe("ContextSheet", () => {
     render(
       <ContextSheet
         sessionId="s"
-        usage={{ used: 57_344, base: 57_344, window: 1_048_576, slot: "interactive" }}
+        usage={{
+          used: 57_344,
+          base: 57_344,
+          window: 1_048_576,
+          slot: "interactive",
+        }}
         onClose={vi.fn()}
         load={async () => floating}
       />,
     );
-    const whole = (await screen.findByText("Whole KV pool")).parentElement as HTMLElement;
+    const whole = (await screen.findByText("Whole KV pool"))
+      .parentElement as HTMLElement;
     expect(whole).toHaveTextContent("90%");
     expect(whole).toHaveTextContent("1.4M of 1.5M held, 1.2M by idle sessions");
-    expect(document.querySelector(".ctxs-legend")).toHaveTextContent("Kept idle 1.2M");
+    expect(document.querySelector(".ctxs-legend")).toHaveTextContent(
+      "Kept idle 1.2M",
+    );
     const list = screen.getByRole("list", { name: "Streams on this engine" });
     const rows = within(list).getAllByRole("listitem");
-    expect(rows.map((r) => r.querySelector(".ctxs-title")?.textContent)).toEqual([
-      "Sky",
-      "ISS passes",
-      "Toy Squirrel",
-    ]);
+    expect(
+      rows.map((r) => r.querySelector(".ctxs-title")?.textContent),
+    ).toEqual(["Sky", "ISS passes", "Toy Squirrel"]);
     expect(rows[0]).toHaveTextContent("this chat");
     expect(rows[0]).toHaveTextContent("93% of its last prompt from cache");
     expect(rows[1]).toHaveTextContent("helper");
     expect(rows[1]).toHaveTextContent("working now");
     expect(rows[2]).toHaveTextContent("11 min ago");
-    expect(screen.getByText(/16.0 GB kept in RAM · 97% of prompt tokens/)).toHaveTextContent(
-      "not saved to the SSD on this engine yet",
-    );
+    expect(
+      screen.getByText(/16.0 GB kept in RAM · 97% of prompt tokens/),
+    ).toHaveTextContent("not saved to the SSD on this engine yet");
   });
 
   it("says nothing on the SSD serves a chat whose engine saves none", async () => {
@@ -518,22 +676,41 @@ describe("ContextSheet", () => {
         ...disk,
         engine_disk_tier: false,
         engines: [
-          { engine: "Pooled", bytes: 41 * 1024 ** 3, budget_bytes: 40 * 1024 ** 3, current: false },
+          {
+            engine: "Pooled",
+            bytes: 41 * 1024 ** 3,
+            budget_bytes: 40 * 1024 ** 3,
+            current: false,
+          },
         ],
       },
     };
-    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => gufo} />);
+    render(
+      <ContextSheet
+        sessionId="s"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={async () => gufo}
+      />,
+    );
     fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
     expect(
-      await screen.findByText(/keeps its prompt prefixes in its own RAM cache/),
+      await screen.findByText(/keeps its prompt prefixes in its own cache/),
     ).toBeInTheDocument();
-    expect(screen.getByText(/41.0 GB left by the Pooled engine/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/41.0 GB left by the Pooled engine/),
+    ).toBeInTheDocument();
     expect(document.querySelector(".ctxs-total")).toBeNull();
-    expect(screen.getByRole("list", { name: "Prompt prefixes" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("list", { name: "Prompt prefixes" }),
+    ).toBeInTheDocument();
   });
 
   it("falls back to the chat's own recorded fill when there is no pool to read", async () => {
-    const usage = { ...USAGE, slots: { scheduled: { used: 412_000, window: 1_048_576 } } };
+    const usage = {
+      ...USAGE,
+      slots: { scheduled: { used: 412_000, window: 1_048_576 } },
+    };
     render(
       <ContextSheet
         sessionId="s"
@@ -542,20 +719,36 @@ describe("ContextSheet", () => {
         load={async () => ({ model: null, pool: null, disk: null })}
       />,
     );
-    const list = await screen.findByRole("list", { name: "Slots this chat used" });
+    const list = await screen.findByRole("list", {
+      name: "Slots this chat used",
+    });
     expect(within(list).getByText("Plan steps")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
-    expect(await screen.findByText("No prompt cache on this box's engine.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("No prompt cache on this box's engine."),
+    ).toBeInTheDocument();
   });
 
   it("walks the SSD only while the Disk cache tab shows", async () => {
     const load = vi.fn(async () => VIEW);
-    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={load} />);
+    render(
+      <ContextSheet
+        sessionId="s"
+        usage={USAGE}
+        onClose={vi.fn()}
+        load={load}
+      />,
+    );
     await screen.findByText(/reasoning High/);
     expect(load).toHaveBeenLastCalledWith("s", { disk: false });
     fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
-    await waitFor(() => expect(load).toHaveBeenLastCalledWith("s", { disk: true }));
-    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", "ctxs-tab-disk");
+    await waitFor(() =>
+      expect(load).toHaveBeenLastCalledWith("s", { disk: true }),
+    );
+    expect(screen.getByRole("tabpanel")).toHaveAttribute(
+      "aria-labelledby",
+      "ctxs-tab-disk",
+    );
   });
 
   it("says so when the box does not answer", async () => {
@@ -567,14 +760,23 @@ describe("ContextSheet", () => {
         load={() => Promise.reject(new Error("down"))}
       />,
     );
-    await waitFor(() => expect(screen.getByText(/didn't answer/)).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByText(/didn't answer/)).toBeInTheDocument(),
+    );
   });
 });
 
 describe("compaction card", () => {
-  const LEVELS = { window: 1_048_576, suggest: 393_216, force: 524_288, keep: 196_608 };
+  const LEVELS = {
+    window: 1_048_576,
+    suggest: 393_216,
+    force: 524_288,
+    keep: 196_608,
+  };
   // No slot of this chat's in the pool, so the card reads the server's figure alone.
-  const POOL = VIEW.pool ? { ...VIEW.pool, slots: VIEW.pool.slots.filter((s) => !s.mine) } : null;
+  const POOL = VIEW.pool
+    ? { ...VIEW.pool, slots: VIEW.pool.slots.filter((s) => !s.mine) }
+    : null;
   const at = (prompt: number): SessionContextView => ({
     ...VIEW,
     pool: POOL,
@@ -641,11 +843,18 @@ describe("compaction card", () => {
         onCompactRequest={vi.fn()}
       />,
     );
-    expect(await screen.findByRole("button", { name: "Compact now" })).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "Compact now" }),
+    ).toBeTruthy();
   });
 
   it("brings a Later back before the force level on a 262k window, and drops it after a compaction", async () => {
-    const small = { window: 262_144, suggest: 157_286, force: 209_715, keep: 131_072 };
+    const small = {
+      window: 262_144,
+      suggest: 157_286,
+      force: 209_715,
+      keep: 131_072,
+    };
     localStorage.setItem("jbrain.compactLater.c7", "160000");
     const view = (prompt: number): SessionContextView => ({
       ...VIEW,
@@ -662,7 +871,9 @@ describe("compaction card", () => {
       />,
     );
     // Half the 52k between the levels past the Later: back before the chat compacts itself.
-    expect(await screen.findByRole("button", { name: "Compact now" })).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "Compact now" }),
+    ).toBeTruthy();
     unmount();
     render(
       <ContextSheet
@@ -674,7 +885,9 @@ describe("compaction card", () => {
       />,
     );
     await screen.findByRole("region", { name: "Compaction" });
-    await waitFor(() => expect(localStorage.getItem("jbrain.compactLater.c7")).toBeNull());
+    await waitFor(() =>
+      expect(localStorage.getItem("jbrain.compactLater.c7")).toBeNull(),
+    );
   });
 
   it("says the next message compacts once asked, and lets the owner cancel", async () => {
@@ -728,7 +941,10 @@ describe("compaction card", () => {
     render(
       <ContextSheet
         sessionId="c8"
-        usage={{ ...USAGE, slots: { interactive: { used: 400_000, window: 1_048_576 } } }}
+        usage={{
+          ...USAGE,
+          slots: { interactive: { used: 400_000, window: 1_048_576 } },
+        }}
         onClose={vi.fn()}
         load={async () => at(0)}
         onCompactRequest={vi.fn()}
@@ -773,16 +989,25 @@ describe("compaction card", () => {
         sessionId="c9"
         usage={USAGE}
         onClose={vi.fn()}
-        load={async () => ({ ...at(0), compaction: { ...own, prompt: 100_000 } })}
+        load={async () => ({
+          ...at(0),
+          compaction: { ...own, prompt: 100_000 },
+        })}
         onCompactRequest={vi.fn()}
         setCompactLevel={setLevel}
       />,
     );
-    const auto = (await screen.findByLabelText("Compact by itself at")) as HTMLSelectElement;
+    const auto = (await screen.findByLabelText(
+      "Compact by itself at",
+    )) as HTMLSelectElement;
     expect(auto.value).toBe(String(LEVELS.force));
-    expect(within(auto).getByRole("option", { name: "512k (default)" })).toBeTruthy();
+    expect(
+      within(auto).getByRole("option", { name: "512k (default)" }),
+    ).toBeTruthy();
     // Suggest offers nothing past the auto level.
-    const suggest = screen.getByLabelText("Suggest compacting at") as HTMLSelectElement;
+    const suggest = screen.getByLabelText(
+      "Suggest compacting at",
+    ) as HTMLSelectElement;
     const offered = [...suggest.options].map((o) => Number(o.value));
     expect(Math.max(...offered)).toBe(LEVELS.force);
     // Nor anything under the trim level, which would leave a compaction nothing to trim.
@@ -791,7 +1016,9 @@ describe("compaction card", () => {
     expect(setLevel).toHaveBeenCalledWith("force", 768 * 1024);
     // The pick shows at once, before the next read agrees.
     expect(auto.value).toBe(String(768 * 1024));
-    expect(screen.getByRole("region", { name: "Compaction" })).toHaveTextContent("auto 768k");
+    expect(
+      screen.getByRole("region", { name: "Compaction" }),
+    ).toHaveTextContent("auto 768k");
     fireEvent.change(auto, { target: { value: String(LEVELS.force) } });
     expect(setLevel).toHaveBeenLastCalledWith("force", 0);
   });
@@ -809,14 +1036,21 @@ describe("compaction card", () => {
         sessionId="c10"
         usage={USAGE}
         onClose={vi.fn()}
-        load={async () => ({ ...at(0), compaction: { ...own, prompt: 100_000 } })}
+        load={async () => ({
+          ...at(0),
+          compaction: { ...own, prompt: 100_000 },
+        })}
         onCompactRequest={vi.fn()}
         setCompactLevel={setLevel}
       />,
     );
-    const auto = (await screen.findByLabelText("Compact by itself at")) as HTMLSelectElement;
+    const auto = (await screen.findByLabelText(
+      "Compact by itself at",
+    )) as HTMLSelectElement;
     fireEvent.change(auto, { target: { value: String(768 * 1024) } });
-    await waitFor(() => expect(screen.getByText(/didn't take that/)).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByText(/didn't take that/)).toBeInTheDocument(),
+    );
     expect(auto.value).toBe(String(LEVELS.force));
   });
 
@@ -865,7 +1099,11 @@ describe("formatting", () => {
     const now = new Date(2026, 11, 5, 16, 40);
     const at = (d: Date) => d.getTime() / 1000;
     expect(fmtWhen(at(new Date(2026, 11, 5, 16, 31)), now)).toMatch(/^Today /);
-    expect(fmtWhen(at(new Date(2026, 11, 4, 19, 48)), now)).toMatch(/^Yesterday /);
-    expect(fmtWhen(at(new Date(2026, 11, 2, 20, 20)), now)).not.toMatch(/Today|Yesterday/);
+    expect(fmtWhen(at(new Date(2026, 11, 4, 19, 48)), now)).toMatch(
+      /^Yesterday /,
+    );
+    expect(fmtWhen(at(new Date(2026, 11, 2, 20, 20)), now)).not.toMatch(
+      /Today|Yesterday/,
+    );
   });
 });

@@ -33,7 +33,10 @@ interface Props {
   usage: ContextUsage;
   onClose: () => void;
   /** Injected in tests; the real read otherwise. */
-  load?: (sessionId: string, opts: { disk: boolean }) => Promise<SessionContextView>;
+  load?: (
+    sessionId: string,
+    opts: { disk: boolean },
+  ) => Promise<SessionContextView>;
   /** The chat's next turn compacts first; the card's Compact now and Cancel set it. Absent:
    * no compaction card (a chat on a picked model, whose levels the sheet cannot read). */
   compactRequested?: boolean;
@@ -72,7 +75,10 @@ export function livePrompt(
   const headline = usage.slot === "interactive" ? usage.used : 0;
   const streamed = Math.max(usage.slots?.interactive?.used ?? 0, headline);
   const held = (pool?.slots ?? [])
-    .filter((s) => s.mine && s.role === "interactive" && stateOf(s) === "conversation")
+    .filter(
+      (s) =>
+        s.mine && s.role === "interactive" && stateOf(s) === "conversation",
+    )
     .reduce((a, s) => Math.max(a, s.used ?? 0), 0);
   const live = Math.max(streamed, held);
   return live > 0 ? live : c.prompt;
@@ -125,7 +131,11 @@ export function ContextSheet({
 
   return (
     <Sheet title="Context" onClose={onClose}>
-      <div className="seg-row ctxs-tabs" role="tablist" aria-label="Context view">
+      <div
+        className="seg-row ctxs-tabs"
+        role="tablist"
+        aria-label="Context view"
+      >
         {(["live", "disk"] as const).map((t) => (
           <button
             key={t}
@@ -167,7 +177,9 @@ export function ContextSheet({
           <DiskTab disk={view?.disk ?? null} loading={!diskRead && !failed} />
         )}
       </div>
-      {failed && view === null && <p className="ctxs-empty">The box didn't answer. Retrying…</p>}
+      {failed && view === null && (
+        <p className="ctxs-empty">The box didn't answer. Retrying…</p>
+      )}
     </Sheet>
   );
 }
@@ -177,7 +189,8 @@ export function ContextSheet({
 // Pool sizes and caps are powers of two, so k and M are binary here: a 2^21 pool reads "2M".
 export function fmtCells(n: number): string {
   if (n <= 0) return "0";
-  if (n >= 1_048_576 * 0.95) return `${(n / 1_048_576).toFixed(1).replace(/\.0$/, "")}M`;
+  if (n >= 1_048_576 * 0.95)
+    return `${(n / 1_048_576).toFixed(1).replace(/\.0$/, "")}M`;
   return `${Math.max(1, Math.round(n / 1024))}k`;
 }
 
@@ -188,12 +201,17 @@ export function fmtGb(bytes: number): string {
 /** "Today 4:31 PM", "Yesterday 7:48 PM", "Wed 8:20 PM", or a date past a week. */
 export function fmtWhen(epochS: number, now: Date = new Date()): string {
   const d = new Date(epochS * 1000);
-  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const time = d.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  const startOf = (x: Date) =>
+    new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((startOf(now) - startOf(d)) / 86_400_000);
   if (days <= 0) return `Today ${time}`;
   if (days === 1) return `Yesterday ${time}`;
-  if (days < 7) return `${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
+  if (days < 7)
+    return `${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
@@ -231,7 +249,8 @@ function LiveTab({
           {[
             model.label,
             model.engine && `${model.engine} engine`,
-            model.reasoning_effort && `reasoning ${capitalize(model.reasoning_effort)}`,
+            model.reasoning_effort &&
+              `reasoning ${capitalize(model.reasoning_effort)}`,
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -284,20 +303,25 @@ function CompactionCard({
   setLevel: (level: CompactLevel, tokens: number) => Promise<unknown>;
 }) {
   // A pick shows at once and holds until a read agrees with it, as the idle timeout's does.
-  const [picked, setPicked] = useState<Partial<Record<CompactLevel, number>>>({});
+  const [picked, setPicked] = useState<Partial<Record<CompactLevel, number>>>(
+    {},
+  );
   const [levelFailed, setLevelFailed] = useState(false);
   const c = { ...served, ...picked };
   const { suggest, force } = served;
   useEffect(() => {
     setPicked((p) => {
       const left = Object.fromEntries(
-        Object.entries(p).filter(([k, v]) => (k === "suggest" ? suggest : force) !== v),
+        Object.entries(p).filter(
+          ([k, v]) => (k === "suggest" ? suggest : force) !== v,
+        ),
       );
       return Object.keys(left).length === Object.keys(p).length ? p : left;
     });
   }, [suggest, force]);
   const pickLevel = (level: CompactLevel, tokens: number) => {
-    const fallback = level === "suggest" ? served.suggest_default : served.force_default;
+    const fallback =
+      level === "suggest" ? served.suggest_default : served.force_default;
     // Shown as the box will apply it, so the next read agrees and the pick lets go.
     const wanted = tokens || (fallback ?? served[level]);
     const shown =
@@ -327,7 +351,9 @@ function CompactionCard({
     }
   }, [stored, later, sessionId]);
   const forced = c.prompt >= c.force;
-  const due = c.prompt >= c.suggest && (later === null || c.prompt >= later + laterGrowth(c));
+  const due =
+    c.prompt >= c.suggest &&
+    (later === null || c.prompt >= later + laterGrowth(c));
   const pending = forced || requested;
   const loud = pending || due;
   const pctOf = (n: number) => `${Math.min((n / c.window) * 100, 100)}%`;
@@ -339,7 +365,11 @@ function CompactionCard({
     }
     setLater(c.prompt);
   };
-  const title = pending ? "Compacts with your next message" : due ? "Time to compact" : null;
+  const title = pending
+    ? "Compacts with your next message"
+    : due
+      ? "Time to compact"
+      : null;
   return (
     <section
       className={`ctxs-tile ctxs-compact${loud ? " ctxs-compact-due" : ""}`}
@@ -356,16 +386,25 @@ function CompactionCard({
         </span>
       </div>
       <div className="ctxs-compact-track" aria-hidden="true">
-        <span className="ctxs-compact-fill" style={{ width: pctOf(c.prompt) }} />
+        <span
+          className="ctxs-compact-fill"
+          style={{ width: pctOf(c.prompt) }}
+        />
         <span
           className="ctxs-compact-tick"
-          style={{ left: pctOf(c.suggest), ["--tick" as string]: "var(--warn)" }}
+          style={{
+            left: pctOf(c.suggest),
+            ["--tick" as string]: "var(--warn)",
+          }}
         >
           <span>suggest {fmtCells(c.suggest)}</span>
         </span>
         <span
           className="ctxs-compact-tick ctxs-compact-tick-force"
-          style={{ left: pctOf(c.force), ["--tick" as string]: "var(--danger)" }}
+          style={{
+            left: pctOf(c.force),
+            ["--tick" as string]: "var(--danger)",
+          }}
         >
           <span>auto {fmtCells(c.force)}</span>
         </span>
@@ -383,19 +422,29 @@ function CompactionCard({
             label="Suggest compacting at"
             level="suggest"
             c={c}
-            custom={"suggest" in picked ? picked.suggest !== c.suggest_default : !!c.suggest_custom}
+            custom={
+              "suggest" in picked
+                ? picked.suggest !== c.suggest_default
+                : !!c.suggest_custom
+            }
             onPick={pickLevel}
           />
           <LevelPicker
             label="Compact by itself at"
             level="force"
             c={c}
-            custom={"force" in picked ? picked.force !== c.force_default : !!c.force_custom}
+            custom={
+              "force" in picked
+                ? picked.force !== c.force_default
+                : !!c.force_custom
+            }
             onPick={pickLevel}
           />
         </div>
       ) : null}
-      {levelFailed && <p className="ctxs-empty">The box didn't take that. Try again.</p>}
+      {levelFailed && (
+        <p className="ctxs-empty">The box didn't take that. Try again.</p>
+      )}
       {requested && !forced && (
         <div className="ctxs-compact-actions">
           <button type="button" onClick={() => onRequest(false)}>
@@ -405,7 +454,11 @@ function CompactionCard({
       )}
       {due && !pending && (
         <div className="ctxs-compact-actions">
-          <button type="button" className="ctxs-compact-go" onClick={() => onRequest(true)}>
+          <button
+            type="button"
+            className="ctxs-compact-go"
+            onClick={() => onRequest(true)}
+          >
             Compact now
           </button>
           <button type="button" onClick={dismiss}>
@@ -468,7 +521,11 @@ function LevelPicker({
         {levelChoices(c, level).map((n) => (
           <option key={n} value={n}>
             {fmtCells(n)}
-            {n === fallback ? " (default)" : n === c[level] && custom ? " (yours)" : ""}
+            {n === fallback
+              ? " (default)"
+              : n === c[level] && custom
+                ? " (yours)"
+                : ""}
           </option>
         ))}
       </select>
@@ -503,7 +560,9 @@ export function fmtSpan(minutes: number): string {
 export const IDLE_TIMEOUT_CHOICES = [360, 720, 1440] as const;
 
 function storedMinutes(pool: ContextPool): number | null {
-  return pool.idle_timeout_s == null ? null : Math.round(pool.idle_timeout_s / 60);
+  return pool.idle_timeout_s == null
+    ? null
+    : Math.round(pool.idle_timeout_s / 60);
 }
 
 function PoolView({
@@ -515,13 +574,18 @@ function PoolView({
 }) {
   // The pick shows at once. A read that agrees with it, or the first read after the box took
   // it, ends it: from then on the box's value is the truth, even one it stored differently.
-  const [chosen, setChosen] = useState<{ minutes: number; saved: boolean } | null>(null);
+  const [chosen, setChosen] = useState<{
+    minutes: number;
+    saved: boolean;
+  } | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const served = storedMinutes(pool);
   // Each poll is a new `pool`.
   useEffect(() => {
     const stored = storedMinutes(pool);
-    setChosen((c) => (c !== null && (c.saved || c.minutes === stored) ? null : c));
+    setChosen((c) =>
+      c !== null && (c.saved || c.minutes === stored) ? null : c,
+    );
   }, [pool]);
   const timeoutMin = chosen?.minutes ?? served;
   const now = pool.now || Date.now() / 1000;
@@ -543,8 +607,8 @@ function PoolView({
     .filter((s) => !s.busy)
     .sort(
       (a, b) =>
-        (idleMin(b) ?? Number.POSITIVE_INFINITY) - (idleMin(a) ?? Number.POSITIVE_INFINITY) ||
-        a.slot - b.slot,
+        (idleMin(b) ?? Number.POSITIVE_INFINITY) -
+          (idleMin(a) ?? Number.POSITIVE_INFINITY) || a.slot - b.slot,
     );
   const busy = conversations
     .filter((s) => s.busy)
@@ -554,7 +618,10 @@ function PoolView({
     setChosen({ minutes, saved: false });
     setSaveFailed(false);
     setIdleTimeout(minutes).then(
-      () => setChosen((c) => (c?.minutes === minutes ? { minutes, saved: true } : c)),
+      () =>
+        setChosen((c) =>
+          c?.minutes === minutes ? { minutes, saved: true } : c,
+        ),
       () => {
         setChosen(null);
         setSaveFailed(true);
@@ -584,10 +651,12 @@ function PoolView({
       </div>
       <div className="ctxs-legend">
         <span>
-          <i className="ctxs-key ctxs-key-mine" /> This chat {fmtCells(mineCells)}
+          <i className="ctxs-key ctxs-key-mine" /> This chat{" "}
+          {fmtCells(mineCells)}
         </span>
         <span>
-          <i className="ctxs-key ctxs-key-conv" /> Other conversations {fmtCells(convCells)}
+          <i className="ctxs-key ctxs-key-conv" /> Other conversations{" "}
+          {fmtCells(convCells)}
         </span>
         <span>
           <i className="ctxs-key ctxs-key-warm" /> Warm {fmtCells(warmCells)}
@@ -599,7 +668,8 @@ function PoolView({
       <div className="ctxs-head ctxs-head-split">
         <h3>Warm and ready</h3>
         <small>
-          {roles} role{roles === 1 ? "" : "s"} · {freeSlots} slot{freeSlots === 1 ? "" : "s"} free
+          {roles} role{roles === 1 ? "" : "s"} · {freeSlots} slot
+          {freeSlots === 1 ? "" : "s"} free
         </small>
       </div>
       {warm.length > 0 ? (
@@ -628,8 +698,12 @@ function PoolView({
             timeoutMin={timeoutMin}
           />
         ))}
-        {idle.length === 0 && <li className="ctxs-sep">No idle conversations</li>}
-        {busy.length > 0 && <li className="ctxs-sep">Working now · never released</li>}
+        {idle.length === 0 && (
+          <li className="ctxs-sep">No idle conversations</li>
+        )}
+        {busy.length > 0 && (
+          <li className="ctxs-sep">Working now · never released</li>
+        )}
         {busy.map((slot) => (
           <QueueRow
             key={slot.slot}
@@ -643,7 +717,10 @@ function PoolView({
       {timeoutMin !== null && (
         <label className="ctxs-timeout">
           <span>Release idle conversations after</span>
-          <select value={timeoutMin} onChange={(e) => pick(Number(e.target.value))}>
+          <select
+            value={timeoutMin}
+            onChange={(e) => pick(Number(e.target.value))}
+          >
             {/* A value set elsewhere (the debug API takes any 6..24 h) still reads true. */}
             {[...new Set([...IDLE_TIMEOUT_CHOICES, timeoutMin])]
               .sort((a, b) => a - b)
@@ -655,7 +732,9 @@ function PoolView({
           </select>
         </label>
       )}
-      {saveFailed && <p className="ctxs-empty">The box didn't take that. Try again.</p>}
+      {saveFailed && (
+        <p className="ctxs-empty">The box didn't take that. Try again.</p>
+      )}
     </>
   );
 }
@@ -679,7 +758,8 @@ function FloatingPoolView({
   // Bytes to cells by the block's own size, so the bar reads in the units the chat's do. This
   // takes the gauge to be the `--shared-state-tokens` block alone; Gufo reserves each
   // session's fixed state apart from it.
-  const perCell = cache?.shared_bytes && pool.n_ctx > 0 ? cache.shared_bytes / pool.n_ctx : 0;
+  const perCell =
+    cache?.shared_bytes && pool.n_ctx > 0 ? cache.shared_bytes / pool.n_ctx : 0;
   const cells = (bytes: number | null | undefined) =>
     perCell > 0 && bytes != null ? Math.min(bytes / perCell, pool.n_ctx) : null;
   const held = cells(cache?.held_bytes);
@@ -687,11 +767,14 @@ function FloatingPoolView({
   const gauged = held !== null && idle !== null;
   // A request still reading its prompt can be ahead of the last gauge, so the live fill is
   // the floor of what is working, and what is kept idle is what that leaves of the held part.
-  const working = gauged ? Math.max(held - Math.min(idle, held), running) : running;
+  const working = gauged
+    ? Math.max(held - Math.min(idle, held), running)
+    : running;
   const kept = gauged ? Math.max(Math.min(idle, held - working), 0) : 0;
   const inUse = gauged ? Math.max(held, working) : running;
   const free = Math.max(pool.n_ctx - inUse, 0);
-  const w = (n: number) => `${pool.n_ctx > 0 ? Math.min(n / pool.n_ctx, 1) * 100 : 0}%`;
+  const w = (n: number) =>
+    `${pool.n_ctx > 0 ? Math.min(n / pool.n_ctx, 1) * 100 : 0}%`;
   const now = pool.now || Date.now() / 1000;
   const streams = pool.streams ?? [];
   return (
@@ -739,7 +822,9 @@ function FloatingPoolView({
         <small>last hour</small>
       </div>
       {streams.length === 0 ? (
-        <p className="ctxs-sub">Nothing has run on this engine in the last hour.</p>
+        <p className="ctxs-sub">
+          Nothing has run on this engine in the last hour.
+        </p>
       ) : (
         <ScrollList label="Streams on this engine">
           {streams.map((st, i) => (
@@ -754,7 +839,8 @@ function FloatingPoolView({
 
 function StreamRow({ st, now }: { st: ContextStream; now: number }) {
   const mine = st.whose === "this chat";
-  const share = st.prompt && st.cached != null ? pct(st.cached, st.prompt) : null;
+  const share =
+    st.prompt && st.cached != null ? pct(st.cached, st.prompt) : null;
   const ago = Math.max(now - st.last_used, 0) / 60;
   return (
     <li className={`ctxs-row${mine ? " ctxs-mine" : ""}`}>
@@ -765,7 +851,9 @@ function StreamRow({ st, now }: { st: ContextStream; now: number }) {
             ●
           </span>
         )}
-        <span className="ctxs-figure">{st.prompt ? fmtCells(st.prompt) : "—"}</span>
+        <span className="ctxs-figure">
+          {st.prompt ? fmtCells(st.prompt) : "—"}
+        </span>
       </div>
       <div className="ctxs-sub">
         {[
@@ -777,12 +865,18 @@ function StreamRow({ st, now }: { st: ContextStream; now: number }) {
       </div>
       <div className="ctxs-chips">
         {mine && <span className="ctxs-chip ctxs-chip-mine">this chat</span>}
-        {st.whose === "helper" && <span className="ctxs-chip ctxs-chip-mine">helper</span>}
-        {st.whose === "other" && st.kind && <span className="ctxs-chip">{st.kind}</span>}
+        {st.whose === "helper" && (
+          <span className="ctxs-chip ctxs-chip-mine">helper</span>
+        )}
+        {st.whose === "other" && st.kind && (
+          <span className="ctxs-chip">{st.kind}</span>
+        )}
         {st.running ? (
           <span className="ctxs-chip">working now</span>
         ) : (
-          <span className="ctxs-chip">{ago < 1 ? "just now" : `${fmtSpan(ago)} ago`}</span>
+          <span className="ctxs-chip">
+            {ago < 1 ? "just now" : `${fmtSpan(ago)} ago`}
+          </span>
         )}
       </div>
     </li>
@@ -800,8 +894,13 @@ function EngineCacheLine({ cache }: { cache: EngineCache }) {
       <h3 className="ctxs-head">Prompt cache</h3>
       <p className="ctxs-sub">
         {[
-          cache.ram_bytes ? `${fmtGb(cache.ram_bytes)} kept in RAM` : "Kept in RAM",
-          reuse !== null && `${reuse}% of prompt tokens served from cache since Gufo started`,
+          cache.ram_bytes
+            ? `${fmtGb(cache.ram_bytes)} kept in RAM`
+            : cache.disk_tier
+              ? "Chats kept live in the pool, persona prefixes saved to the SSD"
+              : "Kept in RAM",
+          reuse !== null &&
+            `${reuse}% of prompt tokens served from cache since Gufo started`,
           !cache.disk_tier && "not saved to the SSD on this engine yet",
         ]
           .filter(Boolean)
@@ -828,7 +927,9 @@ function QueueRow({
   const idleWhole = idleMin === null ? null : Math.floor(idleMin);
   // With no last use to count from, the box gives no time left: no clock.
   const left =
-    timeoutMin === null || idleWhole === null ? null : Math.max(timeoutMin - idleWhole, 0);
+    timeoutMin === null || idleWhole === null
+      ? null
+      : Math.max(timeoutMin - idleWhole, 0);
   const figure =
     slot.used === null
       ? `— / ${fmtCells(slot.cap)}`
@@ -850,7 +951,9 @@ function QueueRow({
       >
         <span className="ctxs-line">
           <span className="ctxs-slotid">{slot.slot}</span>
-          <span className="ctxs-name ctxs-title">{slot.title || slot.label}</span>
+          <span className="ctxs-name ctxs-title">
+            {slot.title || slot.label}
+          </span>
           {slot.busy && (
             <span className="ctxs-busy" aria-hidden="true">
               ●
@@ -859,14 +962,19 @@ function QueueRow({
           <span className="ctxs-figure">{figure}</span>
         </span>
         <span className="ctxs-chips">
-          {slot.mine && <span className="ctxs-chip ctxs-chip-mine">this chat</span>}
-          {next && <span className="ctxs-chip ctxs-chip-next">released next</span>}
+          {slot.mine && (
+            <span className="ctxs-chip ctxs-chip-mine">this chat</span>
+          )}
+          {next && (
+            <span className="ctxs-chip ctxs-chip-next">released next</span>
+          )}
           {slot.busy ? (
             <span className="ctxs-chip">working now</span>
           ) : (
             <span className="ctxs-chip">
               idle {idleWhole === null ? "—" : fmtSpan(idleWhole)}
-              {left !== null && ` · ${left > 0 ? `${fmtSpan(left)} left` : "due now"}`}
+              {left !== null &&
+                ` · ${left > 0 ? `${fmtSpan(left)} left` : "due now"}`}
             </span>
           )}
         </span>
@@ -876,7 +984,10 @@ function QueueRow({
           </span>
         ) : (
           <span className="ctxs-bar ctxs-clock" aria-hidden="true">
-            <span className="ctxs-fill" style={{ width: `${(left / timeoutMin) * 100}%` }} />
+            <span
+              className="ctxs-fill"
+              style={{ width: `${(left / timeoutMin) * 100}%` }}
+            />
           </span>
         )}
       </button>
@@ -896,7 +1007,9 @@ function QueueRow({
           </div>
           {slot.disk && (
             <div className={`ctxs-disk-${slot.disk.kind}`}>
-              {slot.disk.kind === "restored" ? "⤓ Restored from disk" : "⤒ Saved to disk"}
+              {slot.disk.kind === "restored"
+                ? "⤓ Restored from disk"
+                : "⤒ Saved to disk"}
               {slot.disk.tokens != null && ` · ${fmtCells(slot.disk.tokens)}`}
               {slot.disk.at != null && ` · ${fmtWhen(slot.disk.at)}`}
             </div>
@@ -919,7 +1032,9 @@ const RECORDED_LABELS: Record<string, string> = {
 };
 
 function RecordedSlots({ usage }: { usage: ContextUsage }) {
-  const entries = Object.entries(usage.slots ?? {}).filter(([, f]) => f.window > 0);
+  const entries = Object.entries(usage.slots ?? {}).filter(
+    ([, f]) => f.window > 0,
+  );
   const rows = entries.length
     ? entries
     : usage.window > 0
@@ -952,7 +1067,13 @@ function RecordedSlots({ usage }: { usage: ContextUsage }) {
 
 // ---- Disk cache -------------------------------------------------------------------------
 
-function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading: boolean }) {
+function DiskTab({
+  disk,
+  loading,
+}: {
+  disk: SessionContextView["disk"];
+  loading: boolean;
+}) {
   if (!disk) {
     return (
       <p className="ctxs-empty">
@@ -964,11 +1085,14 @@ function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading:
   // (a retired model's leftovers are the standard engine's) get a line each beneath it.
   const current = disk.engines.find((e) => e.current) ?? null;
   const others = disk.engines.filter((e) => e !== current && e.bytes > 0);
-  const ours = (engine: string | null) => current === null || engine === current.engine;
+  const ours = (engine: string | null) =>
+    current === null || engine === current.engine;
   const convBytes = disk.conversations
     .filter((c) => ours(c.engine))
     .reduce((a, c) => a + c.bytes, 0);
-  const prefixBytes = disk.prefixes.filter((p) => ours(p.engine)).reduce((a, p) => a + p.bytes, 0);
+  const prefixBytes = disk.prefixes
+    .filter((p) => ours(p.engine))
+    .reduce((a, p) => a + p.bytes, 0);
   const shown = current ? current.bytes : disk.total_bytes;
   const budget = Math.max(disk.budget_bytes, shown, 1);
   const count =
@@ -982,12 +1106,14 @@ function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading:
     return (
       <>
         <p className="ctxs-sub">
-          Gufo keeps its prompt prefixes in its own RAM cache, so nothing on the SSD is used by this
-          chat. The files below are prefixes the other engines saved.
+          Gufo keeps its prompt prefixes in its own cache, apart from these
+          files, so nothing listed here is used by this chat. The files below
+          are prefixes the other engines saved.
         </p>
         {held.map((e) => (
           <p key={e.engine} className="ctxs-sub ctxs-engine-other">
-            {fmtGb(e.bytes)} left by the {e.engine} engine, used again if you switch back
+            {fmtGb(e.bytes)} left by the {e.engine} engine, used again if you
+            switch back
           </p>
         ))}
         <DiskLists disk={disk} />
@@ -999,25 +1125,34 @@ function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading:
       <div className="ctxs-total">
         <span className="ctxs-total-value">{fmtGb(shown)}</span>
         <span className="ctxs-sub">
-          of the {budgetText} {current ? `${current.engine} engine ` : "SSD "}budget · {count}{" "}
-          checkpoint{count === 1 ? "" : "s"}
+          of the {budgetText} {current ? `${current.engine} engine ` : "SSD "}
+          budget · {count} checkpoint{count === 1 ? "" : "s"}
         </span>
       </div>
       <div className="ctxs-poolbar" aria-hidden="true">
-        <span className="ctxs-seg-mine" style={{ width: `${(convBytes / budget) * 100}%` }} />
-        <span className="ctxs-seg-other" style={{ width: `${(prefixBytes / budget) * 100}%` }} />
+        <span
+          className="ctxs-seg-mine"
+          style={{ width: `${(convBytes / budget) * 100}%` }}
+        />
+        <span
+          className="ctxs-seg-other"
+          style={{ width: `${(prefixBytes / budget) * 100}%` }}
+        />
       </div>
       <div className="ctxs-legend">
         <span>
-          <i className="ctxs-key ctxs-key-mine" /> Conversations {fmtGb(convBytes)}
+          <i className="ctxs-key ctxs-key-mine" /> Conversations{" "}
+          {fmtGb(convBytes)}
         </span>
         <span>
-          <i className="ctxs-key ctxs-key-other" /> Prefixes {fmtGb(prefixBytes)}
+          <i className="ctxs-key ctxs-key-other" /> Prefixes{" "}
+          {fmtGb(prefixBytes)}
         </span>
       </div>
       {others.map((e) => (
         <p key={e.engine} className="ctxs-sub ctxs-engine-other">
-          + {fmtGb(e.bytes)} on the {e.engine} engine, under its own {budgetText} budget
+          + {fmtGb(e.bytes)} on the {e.engine} engine, under its own{" "}
+          {budgetText} budget
         </p>
       ))}
       <DiskLists disk={disk} />
@@ -1025,10 +1160,16 @@ function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading:
   );
 }
 
-function DiskLists({ disk }: { disk: NonNullable<SessionContextView["disk"]> }) {
+function DiskLists({
+  disk,
+}: {
+  disk: NonNullable<SessionContextView["disk"]>;
+}) {
   return (
     <>
-      <h3 className="ctxs-head">Saved conversations · {disk.conversations.length}</h3>
+      <h3 className="ctxs-head">
+        Saved conversations · {disk.conversations.length}
+      </h3>
       {disk.conversations.length === 0 ? (
         <p className="ctxs-sub">
           {disk.conversations_enabled
@@ -1090,7 +1231,8 @@ function PrefixRow({ p }: { p: DiskPrefix }) {
     ["Engine", p.engine],
   ];
   if (p.slot != null) facts.push(["Slot", String(p.slot)]);
-  if (p.reasoning_effort) facts.push(["Reasoning", capitalize(p.reasoning_effort)]);
+  if (p.reasoning_effort)
+    facts.push(["Reasoning", capitalize(p.reasoning_effort)]);
   if (p.tools != null) facts.push(["Tools", String(p.tools)]);
   facts.push(["Checkpoints", p.checkpoints ? "saved with it" : "none"]);
   return (
@@ -1109,7 +1251,9 @@ function PrefixRow({ p }: { p: DiskPrefix }) {
         <span className="ctxs-sub">{meta.filter(Boolean).join(" · ")}</span>
         {p.retired && (
           <span className="ctxs-chips">
-            <span className="ctxs-chip">retired model: cleared at the next prune</span>
+            <span className="ctxs-chip">
+              retired model: cleared at the next prune
+            </span>
           </span>
         )}
       </button>
@@ -1127,17 +1271,20 @@ function PrefixRow({ p }: { p: DiskPrefix }) {
             <>
               <div className="ctxs-sub">
                 System prompt
-                {p.system_chars != null && ` · ${p.system_chars.toLocaleString()} characters`}
+                {p.system_chars != null &&
+                  ` · ${p.system_chars.toLocaleString()} characters`}
               </div>
               <p className="ctxs-prompt">
                 {p.system_head}
-                {p.system_chars != null && p.system_chars > p.system_head.length && "…"}
+                {p.system_chars != null &&
+                  p.system_chars > p.system_head.length &&
+                  "…"}
               </p>
             </>
           ) : (
             <p className="ctxs-sub">
-              Saved before the box described its prefixes. Its details fill in the next time this
-              prefix is primed.
+              Saved before the box described its prefixes. Its details fill in
+              the next time this prefix is primed.
             </p>
           )}
         </div>
@@ -1148,7 +1295,15 @@ function PrefixRow({ p }: { p: DiskPrefix }) {
 
 // ---- shared -----------------------------------------------------------------------------
 
-function Tile({ label, value, sub }: { label: string; value: string; sub: string }) {
+function Tile({
+  label,
+  value,
+  sub,
+}: {
+  label: string;
+  value: string;
+  sub: string;
+}) {
   return (
     <div className="ctxs-tile">
       <div className="ctxs-tile-label">{label}</div>
@@ -1171,7 +1326,10 @@ function ScrollList({
   children: ReactNode;
 }) {
   return (
-    <ul className={`ctxs-list${short ? " ctxs-list-short" : ""}`} aria-label={label}>
+    <ul
+      className={`ctxs-list${short ? " ctxs-list-short" : ""}`}
+      aria-label={label}
+    >
       {children}
     </ul>
   );
