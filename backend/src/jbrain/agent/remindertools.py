@@ -451,6 +451,18 @@ class ReminderRepo:
                 .all()
             )
             for row in rows:
+                if row.series_id is not None:
+                    # A newer announcement supersedes an older one still waiting on a held
+                    # turn, so a long hold leaves one waiting turn per series, not a pile.
+                    await session.execute(
+                        update(ChatReminder)
+                        .where(
+                            ChatReminder.series_id == row.series_id,
+                            ChatReminder.repeat_index < row.repeat_index,
+                            *_open(),
+                        )
+                        .values(canceled_at=now)
+                    )
                 await _open_next(session, row, now)
         return sorted((_info(r) for r in rows), key=lambda r: r.fire_at)
 

@@ -234,6 +234,9 @@ class ReminderRunner:
             raise
         if not claimed:
             self._release(key, live)
+            # A series occurrence taken back never runs, so its unheard mark would linger.
+            if reminder.repeats:
+                self._unheard.discard(reminder.id)
             return False
         task = asyncio.create_task(self._run(reminder, pid, owner_ctx, live, key))
         self._turns.add(task)

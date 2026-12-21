@@ -306,14 +306,14 @@ async def test_canceling_a_series_open_occurrence_ends_it(
     assert await repo.pending(general, session_id) == []
 
 
-async def test_a_held_series_still_announces_and_skips_a_stale_turn(
+async def test_a_held_series_still_announces_and_keeps_one_waiting_turn(
     repo: ReminderRepo,
     sessions: AgentSessionRepo,
     maker: async_sessionmaker,  # noqa: F811
 ) -> None:
     """The announcement opens the next one, so a turn held back (a busy chat, the night hold)
-    does not silence the series; a held turn whose next occurrence is due too is taken back
-    rather than run back to back; and canceling an open one ends the whole series."""
+    does not silence the series; a newer announcement supersedes an older one still waiting;
+    and canceling an open one ends the whole series."""
     pid = await _owner_principal(maker)
     owner = SessionContext(principal_id=pid, principal_kind="owner")
     session_id = await _session(sessions, owner, ("general",))
@@ -339,12 +339,11 @@ async def test_a_held_series_still_announces_and_skips_a_stale_turn(
     assert indexes(await repo.pending(general, session_id)) == [0, 1]
     assert await repo.open_series(general, session_id) == 1
     second = (await repo.pending(general, session_id))[1]
-    # The second is announced while the first's turn still waits, and opens the third.
+    # The second is announced while the first's turn still waits: it opens the third and
+    # supersedes the first, so a long hold leaves one waiting turn, not a pile.
     assert mine(await repo.claim_notify(owner, now=NOW + hour)) == [second.id]
-    assert indexes(await repo.pending(general, session_id)) == [0, 1, 2]
-    # The first's turn, held until the second was due, is taken back.
-    assert not await repo.claim_turn(owner, first.id, now=NOW + hour)
     assert indexes(await repo.pending(general, session_id)) == [1, 2]
+    assert not await repo.claim_turn(owner, first.id, now=NOW + hour)
     # The second's turn runs and opens nothing more: the third is open, not yet announced.
     assert await repo.claim_turn(owner, second.id, now=NOW + hour)
     [third] = await repo.pending(general, session_id)
@@ -440,3 +439,32 @@ async def test_a_chat_holds_only_so_many_series(
         )
     # A one-off is not a series.
     await repo.create(general, session_id, domain_code="general", message="m", fire_at=NOW)
+
+
+async def test_a_held_turn_steps_aside_for_a_newer_due_one(
+    repo: ReminderRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    """Without announcements between (no tick ran), a late turn whose next occurrence is due
+    too is taken back so the newer one runs instead."""
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("general",))
+    general = read_context(pid, ("general",))
+    hour = timedelta(hours=1)
+    first = await repo.create(
+        general,
+        session_id,
+        domain_code="general",
+        message="m",
+        fire_at=NOW,
+        every_minutes=60,
+        times=3,
+    )
+    assert await repo.claim_turn(owner, first.id, now=NOW)
+    [second] = await repo.pending(general, session_id)
+    await repo.release_turn(owner, first.id)
+    assert not await repo.claim_turn(owner, first.id, now=NOW + hour)
+    assert [r.id for r in await repo.pending(general, session_id)] == [second.id]
+    assert await repo.claim_turn(owner, second.id, now=NOW + hour)
