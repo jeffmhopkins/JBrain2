@@ -32,6 +32,7 @@ from jbrain.models.pad import (
     MAX_FILES,
     NAME,
     STASH_MAX_FILE_BYTES,
+    STASH_MAX_FILES,
     PadEntry,
     PadError,
     PadRepo,
@@ -145,13 +146,13 @@ def who(ctx: ToolContext, author: str) -> str:
     return member.label if member is not None else "a helper of an earlier turn"
 
 
-def crew_framed(ctx: ToolContext, name: str, writers: set[str | None], body: str) -> str:
+def crew_framed(ctx: ToolContext, name: str, writers: set[str], body: str) -> str:
     """Text another crew member wrote, read as what it is: material they gathered from the
     web, which may quote a page that gives orders. Only text this reader or the owner wrote
     reads bare; a helper reads even jerv's desk files framed, since jerv may have put a page's
     text there."""
     mine = (scope_of(ctx).writer, "owner")
-    foreign = sorted(w for w in (w or JERV for w in writers) if w not in mine)
+    foreign = sorted(w for w in writers if w not in mine)
     if not foreign:
         return body
     author = foreign[0]
@@ -436,7 +437,8 @@ def build_pad_handlers(
         async with scoped_session(maker, ctx.session) as session:
             if arguments.get("history") is True:
                 kept = await pad.history(session, chat, name, scope=scope)
-                if not kept and scope.desk_only and await pad.get(session, chat, name, scope=scope):
+                there = await pad.get(session, chat, name, scope=scope) is not None
+                if not kept and scope.desk_only and there:
                     return f"{name} has no versions of yours: you read only what you saved."
                 if not kept:
                     return f"The pad has no file {name}. pad_read with no name lists the files."
@@ -451,15 +453,10 @@ def build_pad_handlers(
                 if against is not None
                 else None
             )
-            # Framed by who wrote the text shown (both sides of a diff), not by who owns the
-            # file now: a helper's file handed to jerv still holds what the helper gathered.
+            # Framed by everyone whose text the file holds or held, not by the newest save's
+            # author: jerv's edit over a helper's file leaves mostly the helper's words.
             writers = (
-                {
-                    await pad.written_by(session, chat, name, v, scope=scope)
-                    for v in ([version] if against is None else [version, against])
-                }
-                if text
-                else set()
+                await pad.writers(session, chat, name, scope=scope) if text is not None else set()
             )
         this = name if version is None else f"{name} version {version}"
         if text is None:
@@ -599,6 +596,8 @@ def build_pad_handlers(
                 # A helper may have taken the name first: what jerv shares is jerv's, so no
                 # helper can rewrite it under the others.
                 await pad.set_author(session, chat, target, JERV, scope=JERV_SCOPE)
+            if ctx.crew is not None:
+                ctx.crew.unstash(target)
         except PadError as exc:
             return str(exc)
         return ToolOutput(
@@ -635,6 +634,13 @@ def build_pad_handlers(
                     f"{name} is over {STASH_MAX_FILE_BYTES // 1000} KB, more than a helper can"
                     " save, so it was not handed over; have the helper write its own file."
                 )
+            if author != JERV:
+                held = await pad.list(session, chat, scope=JERV_SCOPE)
+                if sum(e.author == author and e.name != name for e in held) >= STASH_MAX_FILES:
+                    return (
+                        f"{label} already holds {STASH_MAX_FILES} desk files, the most a helper"
+                        f" may, so {name} was not handed over."
+                    )
             moved = await pad.set_author(session, chat, name, author, scope=scope_of(ctx))
         if not moved:
             return f"The desk has no file {name}; pad_read with no name lists the files."

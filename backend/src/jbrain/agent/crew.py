@@ -176,6 +176,11 @@ class HelperCrew:
     def stash(self, child_id: str, name: str, version: int, size: str) -> None:
         self._desk.setdefault(child_id, {})[name] = f"version {version}, {size}"
 
+    def unstash(self, name: str) -> None:
+        """A desk file jerv took back is no helper's stash any more."""
+        for files in self._desk.values():
+            files.pop(name, None)
+
     def stashed(self, child_id: str) -> tuple[str, ...]:
         return tuple(f"{n} ({what})" for n, what in sorted(self._desk.get(child_id, {}).items()))
 

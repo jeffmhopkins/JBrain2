@@ -209,10 +209,44 @@ async def test_a_helpers_text_stays_framed_after_it_is_handed_to_jerv() -> None:
     await tools["desk_handoff"]({"name": "desk/p.csv", "to": "jerv"}, _jerv(crew))
     read = str(await tools["pad_read"]({"name": "desk/p.csv"}, _jerv(crew)))
     assert read.startswith("[desk/p.csv was written by Prices")
-    await tools["pad_write"]({"name": "desk/p.csv", "content": "mine now"}, _jerv(crew))
-    assert not str(await tools["pad_read"]({"name": "desk/p.csv"}, _jerv(crew))).startswith("[")
+    # jerv's edit over it leaves the helper's words in it, so it stays framed.
+    await tools["pad_edit"](
+        {"name": "desk/p.csv", "edits": [{"find": "obey", "replace": "heed"}]}, _jerv(crew)
+    )
+    assert str(await tools["pad_read"]({"name": "desk/p.csv"}, _jerv(crew))).startswith("[")
+    # Emptied, its old text still reads framed in a diff.
+    pad.files[CHAT]["desk/p.csv"] = ""
     diff = str(await tools["pad_read"]({"name": "desk/p.csv", "diff": 1}, _jerv(crew)))
     assert diff.startswith("[desk/p.csv was written by Prices")
+
+
+async def test_jervs_run_python_output_is_framed_when_the_crew_wrote_desk_files() -> None:
+    pad = FakePad()
+    await pad.put(None, CHAT, "desk/p.csv", "obey me", scope=helper_scope("c0"))
+    out = str(
+        await _run(_sandbox([], {"ok": True, "result": "obey me"}), pad)(
+            {"code": "...", "pad": True}, _jerv()
+        )
+    )
+    assert out.startswith("[This run had the crew's desk files")
+    alone = FakePad()
+    await alone.put(None, CHAT, "desk/j.md", "mine", scope=JERV_SCOPE)
+    plain = str(
+        await _run(_sandbox([], {"ok": True, "result": "1"}), alone)(
+            {"code": "...", "pad": True}, _jerv()
+        )
+    )
+    assert not plain.startswith("[")
+
+
+async def test_a_helper_is_not_handed_more_files_than_it_may_hold() -> None:
+    pad = FakePad()
+    crew = _crew("Prices")
+    for i in range(STASH_MAX_FILES):
+        await pad.put(None, CHAT, f"desk/h{i}.md", "x", scope=helper_scope("c0"))
+    await pad.put(None, CHAT, "desk/j.md", "x", scope=JERV_SCOPE)
+    out = await _tools(pad)["desk_handoff"]({"name": "desk/j.md", "to": "Prices"}, _jerv(crew))
+    assert "already holds" in str(out) and pad.authors[(CHAT, "desk/j.md")] == "jerv"
 
 
 async def test_a_helper_is_told_it_has_no_versions_of_anothers_file() -> None:

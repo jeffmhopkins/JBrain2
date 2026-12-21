@@ -428,35 +428,25 @@ class PadRepo:
         await self._trim_history(session, chat, name, version)
         return version
 
-    async def written_by(
-        self,
-        session: AsyncSession,
-        chat: uuid.UUID,
-        name: str,
-        version: int | None = None,
-        *,
-        scope: PadScope,
-    ) -> str | None:
-        """Who saved one version's text (None: the file as it stands). Not the file's owner: a
-        file handed to jerv still holds the text a helper wrote, and is read as that."""
+    async def writers(
+        self, session: AsyncSession, chat: uuid.UUID, name: str, *, scope: PadScope
+    ) -> set[str]:
+        """Everyone whose text the file holds or held: its owner and the author of each kept
+        version. Not only the newest save's: jerv's edit over a helper's file, or the owner's
+        restore of one, leaves mostly the helper's text, which must still read as the helper's."""
         if not scope.sees(name):
-            return None
-        at = PadFile.version if version is None else version
-        return (
+            return set()
+        owner = (
             await session.execute(
-                select(PadVersion.author)
-                .join(
-                    PadFile,
-                    (PadFile.agent_session_id == PadVersion.agent_session_id)
-                    & (PadFile.name == PadVersion.name),
-                )
-                .where(
-                    PadVersion.agent_session_id == chat,
-                    PadVersion.name == name,
-                    PadVersion.version == at,
-                )
+                select(PadFile.author).where(PadFile.agent_session_id == chat, PadFile.name == name)
             )
         ).scalar_one_or_none()
+        saved = await session.execute(
+            select(PadVersion.author)
+            .where(PadVersion.agent_session_id == chat, PadVersion.name == name)
+            .distinct()
+        )
+        return {a for (a,) in saved} | ({owner} if owner is not None else set())
 
     async def set_author(
         self, session: AsyncSession, chat: uuid.UUID, name: str, author: str, *, scope: PadScope

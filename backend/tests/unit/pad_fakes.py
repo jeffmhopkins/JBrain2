@@ -124,21 +124,13 @@ class FakePad:
             del kept[old]
         return latest + 1
 
-    async def written_by(
-        self,
-        _s: object,
-        chat: uuid.UUID,
-        name: str,
-        version: int | None = None,
-        *,
-        scope: PadScope,
-    ) -> str | None:
+    async def writers(self, _s: object, chat: uuid.UUID, name: str, *, scope: PadScope) -> set[str]:
         if not scope.sees(name) or name not in self.files.get(chat, {}):
-            return None
-        at = self._latest(chat, name) if version is None else version
-        if at not in self.versions.get((chat, name), {}):
-            return None
-        return self.version_authors.get((chat, name, at), JERV)
+            return set()
+        kept = self.versions.get((chat, name), {})
+        return {self.version_authors.get((chat, name, v), JERV) for v in kept} | {
+            self.authors.get((chat, name), JERV)
+        }
 
     async def set_author(
         self, _s: object, chat: uuid.UUID, name: str, author: str, *, scope: PadScope

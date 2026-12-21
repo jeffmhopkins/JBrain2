@@ -50,7 +50,9 @@ def upgrade() -> None:
     op.execute(
         "UPDATE app.chat_pad_versions t SET name = 'desk.txt' WHERE name = 'desk' AND NOT EXISTS"
         " (SELECT 1 FROM app.chat_pad_files f WHERE f.agent_session_id = t.agent_session_id"
-        " AND f.name = 'desk')"
+        " AND f.name = 'desk') AND NOT EXISTS (SELECT 1 FROM app.chat_pad_versions v"
+        " WHERE v.agent_session_id = t.agent_session_id AND v.name = 'desk.txt'"
+        " AND v.version = t.version)"
     )
     _names(f"(desk/)?{_PLAIN}", " AND name <> 'desk/versions'")
     # A handover (desk_handoff) moves a file to another member, so the file's author is

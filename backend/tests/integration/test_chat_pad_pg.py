@@ -315,8 +315,8 @@ async def test_the_desk_holds_authored_files_a_helper_reaches_only_there(
         # jerv's earlier draft of what it shared is not a helper's to read back.
         assert await repo.get_version(s, chat, "desk/brief.md", 1, scope=a) is None
         assert await repo.history(s, chat, "desk/brief.md", scope=a) == []
-        assert await repo.written_by(s, chat, "desk/a.csv", scope=JERV_SCOPE) == "helper:a"
-        assert await repo.written_by(s, chat, "desk/brief.md", 1, scope=JERV_SCOPE) == "jerv"
+        assert await repo.writers(s, chat, "desk/a.csv", scope=JERV_SCOPE) == {"helper:a"}
+        assert await repo.writers(s, chat, "desk/brief.md", scope=JERV_SCOPE) == {"jerv"}
         assert [e.author for e in await repo.history(s, chat, "desk/a.csv", scope=a)] == [
             "helper:a"
         ]
