@@ -831,11 +831,12 @@ Q8_VARIANTS = ("q8_fit", "q8_mix", "q8_mix_fit")
 
 
 def verdict_report(folder: str) -> dict[str, Any]:
-    """P4's judged exit (GUFO_ENGINE_PLAN G1) from this run's own results: q8_0 agrees
-    with F16 at least as well as llama.cpp's q8_0 does with its F16, over the prompts
-    both measured, and q8_0's prefill and decode at 32k are within 10% of F16's. Reads
-    the run's `greedy-<tag>.log` files and `bench.log` in `folder`. `variants` holds the
-    same two measures for each other q8 type that ran, unjudged."""
+    """P4's judged exit (GUFO_ENGINE_PLAN G1) from this run's own results: q8_0's
+    greedy agreement with F16 is measured on every prompt, and q8_0's prefill and decode
+    at 32k are within 10% of F16's. llama.cpp's own q8_0 agreement was the yardstick
+    once; it retired with the llama.cpp engines, so the share is reported, not ranked.
+    Reads the run's `greedy-<tag>.log` files and `bench.log` in `folder`. `variants`
+    holds the same two measures for each other q8 type that ran, unjudged."""
 
     def log(name: str) -> str:
         return os.path.join(folder, name)
@@ -844,7 +845,6 @@ def verdict_report(folder: str) -> dict[str, Any]:
     variants: dict[str, dict[str, Any]] = {}
     ok = True
     gufo = _compare_files(log("greedy-patched-f16.log"), log("greedy-patched-q8.log"))
-    llama = _compare_files(log("greedy-llama-f16.log"), log("greedy-llama-q8_0.log"))
 
     def share(rep: dict[str, Any], names: list[str]) -> float | None:
         got = [rep["prompts"][n].get("share") for n in names]
@@ -853,20 +853,15 @@ def verdict_report(folder: str) -> dict[str, Any]:
             return None
         return round(sum(vals) / len(vals), 4)
 
-    if "error" in gufo or "error" in llama:
-        out["agreement"] = {"error": gufo.get("error") or llama.get("error")}
+    if "error" in gufo:
+        out["agreement"] = {"error": gufo["error"]}
         ok = False
-        common = sorted(gufo.get("prompts", {}))
+        common: list[str] = []
     else:
-        common = sorted(set(gufo["prompts"]) & set(llama["prompts"]))
-        g, ll = share(gufo, common), share(llama, common)
-        agree = g is not None and ll is not None and g >= ll
-        out["agreement"] = {
-            "prompts": common,
-            "gufo_q8": g,
-            "llama_q8": ll,
-            "ok": agree,
-        }
+        common = sorted(gufo["prompts"])
+        g = share(gufo, common)
+        agree = g is not None
+        out["agreement"] = {"prompts": common, "gufo_q8": g, "ok": agree}
         ok = ok and agree
     for kv in Q8_VARIANTS:
         rep = _compare_files(
@@ -874,8 +869,7 @@ def verdict_report(folder: str) -> dict[str, Any]:
         )
         if "error" in rep:
             continue
-        # Over q8_0's prompts where it has them, so the two compare; llama.cpp's run
-        # is not needed for a type's own number.
+        # Over q8_0's prompts where it has them, so the two compare.
         if common and not set(common) <= set(rep["prompts"]):
             continue
         got = share(rep, common or sorted(rep["prompts"]))

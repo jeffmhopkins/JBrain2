@@ -10,8 +10,8 @@
 #   1. resolves the chosen catalog models (jbrain.llm.local_catalog),
 #   2. downloads their GGUF weights into ./local-models,
 #   3. writes a llama-swap config fronting them on one OpenAI endpoint,
-#   4. flips JBRAIN_LOCAL_LLM_ENABLED + LOCAL_MODELS on in .env and starts the
-#      `local-llm` compose profile.
+#   4. flips JBRAIN_LOCAL_LLM_ENABLED + LOCAL_MODELS on in .env, builds the Gufo engine
+#      image when a Gufo model is among them, and starts the engine.
 #
 # Run from the install dir (/opt/jbrain2) where docker-compose.yml + .env live.
 set -euo pipefail
@@ -47,10 +47,10 @@ if ! command -v python3 >/dev/null 2>&1; then
   apt-get update -qq && apt-get install -y -qq python3
 fi
 
-# Best-effort GPU sanity check: Vulkan needs /dev/dri. Warn, don't block — the
-# operator may know better (remote build host, different AMD part).
-if [ ! -e /dev/dri ]; then
-  say "WARNING: /dev/dri not found — the Vulkan gateway needs an AMD GPU. Continuing anyway."
+# Best-effort GPU sanity check: Gufo's ROCm needs /dev/kfd and /dev/dri. Warn, don't block —
+# the operator may know better (remote build host, different AMD part).
+if [ ! -e /dev/kfd ] || [ ! -e /dev/dri ]; then
+  say "WARNING: /dev/kfd or /dev/dri not found — the Gufo engine needs an AMD GPU. Continuing anyway."
 fi
 
 # gfx1151 needs kernel >= 6.18.4 (older has a known stability bug). Warn only:
@@ -150,8 +150,8 @@ fi
 
 # Flip the feature on in .env (idempotent): enabled flag, gateway URL, the
 # selected catalog ids as a JSON array, and the GPU GIDs. We do NOT persist
-# COMPOSE_PROFILES — `jbrain` activates the local-llm profile from
-# LOCAL_LLM_ENABLED, so the gateway isn't dragged into unrelated commands.
+# COMPOSE_PROFILES — the engine is started only through deploy/local-engine.sh, so it
+# isn't dragged into unrelated commands.
 LOCAL_MODELS_JSON="$(printf '%s\n' "${IDS[@]}" | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')"
 say "Enabling local hosting in .env"
 sed -i '/^LOCAL_LLM_ENABLED=/d; /^LOCAL_LLM_URL=/d; /^LOCAL_MODELS=/d; /^COMPOSE_PROFILES=/d; /^VIDEO_GID=/d; /^RENDER_GID=/d' .env
@@ -163,18 +163,21 @@ sed -i '/^LOCAL_LLM_ENABLED=/d; /^LOCAL_LLM_URL=/d; /^LOCAL_MODELS=/d; /^COMPOSE
   [ -n "$RENDER_GID" ] && echo "RENDER_GID=$RENDER_GID"
 } >> .env
 
-say "Building the gateway image and starting the stack"
-docker compose --profile local-llm build local-llm
-docker compose up -d
-# Exactly one engine (docs/plans/FLASH_NEXT_ENGINE_PLAN.md §4d): a re-run on a box serving
-# Flash-Next must not start the standard gateway beside it. A first enable reads `standard`.
 # shellcheck source=deploy/local-engine.sh
 . "$INSTALL_DIR/src/deploy/local-engine.sh"
-local_engine_start "$(local_engine_read)" "$(local_engine_ready)"
+# Gufo is the only on-box engine, so its image is built only when a Gufo model was chosen; with
+# none, the stack starts with no local engine and local_engine_start says so.
+if local_engine_any "${IDS[*]}"; then
+  say "Building the Gufo engine image"
+  docker compose --profile gufo build gufo
+fi
+say "Starting the stack"
+docker compose up -d
+local_engine_start "$(local_engine_ready)"
 
 say "Done. Local models are now selectable in Settings → LLM. They stay OFF as"
 say "defaults — route specific tasks/tiers to them from that screen."
-if [ ! -e /dev/kfd ] && [ -e /dev/dri ]; then
+if [ -e /dev/dri ]; then
   say "Tip: for host tuning (unified-memory sizing, perf profile) see"
   say "  'jbrain strix-halo-host-setup' (one-time, needs a reboot)."
 fi
