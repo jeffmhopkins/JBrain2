@@ -1976,6 +1976,34 @@ describe("ToolView registry", () => {
     expect(getByText("ERROR: timed out")).toBeInTheDocument();
   });
 
+  it("lists a builder's desk files on the settled roster, its tag in amber", () => {
+    const { getByRole, getByText } = render(
+      <ToolView
+        payload={payload({
+          view: "subagent_synthesis",
+          data: {
+            ran: 2,
+            failed: 0,
+            children: [
+              {
+                label: "Page",
+                persona: "builder",
+                ok: true,
+                summary: "made it",
+                desk: ["desk/ebikes.html (version 6, 34 KB)"],
+              },
+              { label: "Specs", persona: "research", ok: true, summary: "9 bikes", desk: [] },
+            ],
+          },
+        })}
+      />,
+    );
+    const files = getByRole("list", { name: "Page's desk files" });
+    expect(files.textContent).toBe("desk/ebikes.html (version 6, 34 KB)");
+    expect(getByText("builder").className).toContain("bld");
+    expect(getByText("research").className).not.toContain("bld");
+  });
+
   it("renders the partial-synthesis variant when the fan was truncated", () => {
     const { getByText, container } = render(
       <ToolView

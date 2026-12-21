@@ -100,7 +100,7 @@ describe("HelperLanes", () => {
     expect(container.querySelectorAll(".fb-hl-lane.failed")).toHaveLength(1);
     const bar = container.querySelector(".fb-hl-lane.running .fb-hl-pr i") as HTMLElement;
     expect(bar.style.width).toBe("50%");
-    expect(screen.getByRole("button", { name: /Security, done/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Security, helper, done/ })).toBeInTheDocument();
   });
 
   it("opens the full accordion on a tap and goes back to lanes", () => {
@@ -114,7 +114,7 @@ describe("HelperLanes", () => {
   it("opens the helper's own chat on a tap when there is one", () => {
     const onOpen = vi.fn();
     render(<HelperLanes fan={fan(kids)} running onOpen={onOpen} />);
-    fireEvent.click(screen.getByRole("button", { name: /Security, done\. Open its chat/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Security, helper, done\. Open its chat/ }));
     expect(onOpen).toHaveBeenCalledWith("b");
     expect(screen.queryByText("Show as lanes")).not.toBeInTheDocument();
   });
@@ -175,5 +175,33 @@ describe("the crew's desk", () => {
     await waitFor(() =>
       expect(read).toHaveBeenCalledWith("chat1", "desk/specs.csv", undefined, undefined),
     );
+  });
+});
+
+describe("builder lanes", () => {
+  it("marks each lane's role and names the desk file a builder is on", () => {
+    const builder = child({
+      childId: "b",
+      persona: "builder",
+      label: "Page",
+      step: 56,
+      liveTrace: [
+        { kind: "tool", name: "pad_write", arg: "desk/ebikes.html", ok: true },
+        { kind: "tool", name: "pad_edit", arg: "desk/broken.html", ok: false },
+        { kind: "tool", name: "canvas", arg: "", ok: true },
+      ],
+    });
+    const helper = child({ childId: "h", label: "Specs" });
+    render(<HelperLanes fan={fan([helper, builder])} running onOpen={vi.fn()} />);
+    const lane = screen.getByRole("button", {
+      name: "Page, builder, researching, on desk/ebikes.html. Open its chat",
+    });
+    expect(lane.className).toContain("bld");
+    expect(lane.textContent).toContain("desk/ebikes.html");
+    expect(lane.textContent).not.toContain("broken");
+    // Halfway through a builder's 112 steps, not past a helper's 42.
+    const bar = lane.querySelector(".fb-hl-pr i") as HTMLElement;
+    expect(bar.style.width).toBe("50%");
+    expect(screen.getByRole("button", { name: /^Specs, helper, / }).className).not.toContain("bld");
   });
 });

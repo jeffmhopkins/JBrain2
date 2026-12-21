@@ -118,7 +118,12 @@ describe("ArtifactsPanel", () => {
         name: /^a heron · .*made by Heron page, of this chat's crew/,
       }),
     ).toBeInTheDocument();
-    expect(screen.getByText("by Heron page")).toBeInTheDocument();
+    expect(screen.getByText("by Heron page · draft")).toBeInTheDocument();
+    // The Crew chip narrows the shelf to the crew's work.
+    fireEvent.click(screen.getByRole("button", { name: "▣ Crew" }));
+    expect(screen.queryByRole("button", { name: /^a fox · / })).toBeNull();
+    expect(screen.getByRole("button", { name: /^a heron · / })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "▣ Crew" }));
     expect(
       screen.getByRole("button", { name: /^a fox · .*made in this chat/ }),
     ).toBeInTheDocument();

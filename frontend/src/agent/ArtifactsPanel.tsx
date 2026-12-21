@@ -368,9 +368,13 @@ export function ArtifactsPanel({
   const [roles, setRoles] = useState<("final" | "source")[]>([]);
   const toggleRole = (r: "final" | "source") =>
     setRoles((on) => (on.includes(r) ? on.filter((x) => x !== r) : [...on, r]));
+  // The crew's work alone (BUILDER_AGENTS_PLAN B3, mock 4), offered once the shelf holds any.
+  const [crewOnly, setCrewOnly] = useState(false);
+  const hasCrew = everything.some((a) => a.by);
   const artifacts = useMemo(
-    () => everything.filter((a) => shelfMatch(a, labels[a.key], query, roles)),
-    [everything, labels, query, roles],
+    () =>
+      everything.filter((a) => (!crewOnly || a.by) && shelfMatch(a, labels[a.key], query, roles)),
+    [everything, labels, query, roles, crewOnly],
   );
   // The chat's finals, which a source is linked to from its label bar.
   const finals = useMemo<FinalRef[]>(
@@ -693,6 +697,16 @@ export function ArtifactsPanel({
             >
               ◆ Sources
             </button>
+            {hasCrew && (
+              <button
+                type="button"
+                className={`art-find-keep art-find-crew${crewOnly ? " on" : ""}`}
+                aria-pressed={crewOnly}
+                onClick={() => setCrewOnly((on) => !on)}
+              >
+                ▣ Crew
+              </button>
+            )}
           </div>
         )}
         {everything.length > 0 && artifacts.length === 0 && (
@@ -848,7 +862,8 @@ function ArtifactTile({
       : KIND_LABEL[a.kind];
   // Made by a plan's step: the shelf says so, so a plan's work reads apart from the rest.
   const fromPlan = "plan" in a && Boolean(a.plan) && !inPlan;
-  const by = a.by ? `by ${a.by}` : "";
+  // A crew piece jerv hasn't marked final or source yet is a draft (mock 4).
+  const by = a.by ? `by ${a.by}${mark?.role ? "" : " · draft"}` : "";
   const baseTag = made && fromPlan ? `${made} · plan` : made || (fromPlan ? "plan" : "");
   const tagText = baseTag && by ? `${baseTag} · ${by}` : baseTag || by;
   const kind = src ? made : kindText;
