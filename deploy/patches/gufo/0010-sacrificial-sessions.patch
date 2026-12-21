@@ -32,7 +32,7 @@ line now ends in sacrificial=0|1.
  src/protocol/chat_request/src/responses.rs    |  7 +++-
  src/protocol/chat_request/src/tests.rs        | 35 ++++++++++++++++
  src/serving/text/chat_request.cpp             |  3 ++
- src/serving/text/component_text_cache.cpp     | 33 ++++++++++-----
+ src/serving/text/component_text_cache.cpp     | 38 +++++++++++++-----
  src/serving/text/component_text_cache.hpp     |  6 ++-
  src/serving/text/inference_backend.cpp        |  8 +++-
  src/serving/text/scheduled_text_request.hpp   |  1 +
@@ -43,7 +43,7 @@ line now ends in sacrificial=0|1.
  tests/serving/api/openai_chat_test.cpp        | 35 ++++++++++++++++
  tests/serving/text/chat_request_test.cpp      | 19 +++++++++
  .../text/component_text_cache_test.cpp        | 40 +++++++++++++++++++
- 21 files changed, 209 insertions(+), 21 deletions(-)
+ 21 files changed, 212 insertions(+), 23 deletions(-)
 
 diff --git a/docs/cache.md b/docs/cache.md
 index 8872c34..3c3768a 100644
@@ -248,7 +248,7 @@ index 57adda1..e8960da 100644
          chat.return_progress = on;
          return;
 diff --git a/src/serving/text/component_text_cache.cpp b/src/serving/text/component_text_cache.cpp
-index c3a9d6b..75fb1bf 100644
+index c3a9d6b..230fb6f 100644
 --- a/src/serving/text/component_text_cache.cpp
 +++ b/src/serving/text/component_text_cache.cpp
 @@ -101,6 +101,9 @@ struct ComponentTextCache::Impl {
@@ -305,21 +305,25 @@ index c3a9d6b..75fb1bf 100644
          // copy of that work, as for a conversation larger than the RAM budget
          // whose captures are refused: take it last. Then completed
          // preservation first: it needs no foreground copy. Among those, a live
-@@ -2590,9 +2601,11 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+@@ -2589,10 +2600,13 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+                                   other->live_tokens == candidate->live_tokens;
                           });
              };
-             if (std::tie(std::get<0>(candidate_rank),
+-            if (std::tie(std::get<0>(candidate_rank),
 -                         std::get<1>(candidate_rank)) >
-+                         std::get<1>(candidate_rank),
-+                         std::get<2>(candidate_rank)) >
-                     std::tie(std::get<0>(*selected_rank),
+-                    std::tie(std::get<0>(*selected_rank),
 -                             std::get<1>(*selected_rank)) ||
-+                             std::get<1>(*selected_rank),
++            // The sacrificial lead (field 0) is not a guard here: readiness
++            // outranks it as it outranks liveness and age, and a deep
++            // conversation is kept below unless something else covers it.
++            if (std::tie(std::get<1>(candidate_rank),
++                         std::get<2>(candidate_rank)) >
++                    std::tie(std::get<1>(*selected_rank),
 +                             std::get<2>(*selected_rank)) ||
                  (candidate->live &&
                   candidate->live_tokens.size() >= kUncoveredTokens &&
                   !impl_->index.HasCheckpoint(
-@@ -2651,6 +2664,7 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+@@ -2651,6 +2665,7 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
      }
      entry->busy = true;
      entry->used = ++impl_->clock;
@@ -327,7 +331,7 @@ index c3a9d6b..75fb1bf 100644
      entry->adapted = adapted;
      if (!live) {
        entry->branch = std::make_shared<const std::uint8_t>(0);
-@@ -3126,7 +3140,8 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+@@ -3126,7 +3141,8 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
                                                      : "none") +
                       " selected_tokens=" + std::to_string(request.cached) +
                       " restored_bytes=" + std::to_string(request.restored) +
