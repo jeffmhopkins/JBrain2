@@ -1253,7 +1253,13 @@ async def test_only_a_builder_takes_a_handover(service: SpawnService) -> None:
 
 
 @pytest.mark.parametrize(
-    "handover", [f"img:{_IMG}", [f"img:{_IMG[:8]}"], ["the photo"], [f"img:{_IMG}"] * 9]
+    "handover",
+    [
+        f"img:{_IMG}",
+        [f"img:{_IMG[:8]}"],
+        ["the photo"],
+        [f"img:{_IMG[:-2]}{i:02d}" for i in range(9)],
+    ],
 )
 async def test_a_handover_that_names_no_picture_is_refused_unstarted(handover: object) -> None:
     svc, tree = _beside(), TreeState()

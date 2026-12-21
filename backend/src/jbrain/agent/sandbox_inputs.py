@@ -12,6 +12,7 @@ narration only from this chat's own manifest; and an upload only under its chat'
 and only when it was uploaded into THIS chat, so a domain the chat cannot see stays out. Each
 kind is loaded only for a turn holding a tool that already works with that kind
 (`KIND_TOOLS`). Sizes are checked before a blob is read. Bytes come through the `BlobStore`.
+A crew member (a helper or builder) loads only within its crew's reach (`chat_images.crew_reach`).
 """
 
 from __future__ import annotations
@@ -21,7 +22,13 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
-from jbrain.agent.chat_images import id_prefix, sniff_image_media_type
+from jbrain.agent.chat_images import (
+    CREW_MISS,
+    CrewReach,
+    crew_reach,
+    id_prefix,
+    sniff_image_media_type,
+)
 from jbrain.db.session import scoped_session
 
 if TYPE_CHECKING:
@@ -141,6 +148,9 @@ def artifact_inputs(
                 uuid.UUID(prefix)
             except ValueError:
                 return f"artifacts: {ref!r} is not an id."
+        reach = crew_reach(ctx)
+        if reach is not None:
+            return await _crew_fetch(ctx, reach, kind, prefix, ref, limit)
         try:
             async with scoped_session(maker, ctx.session) as session:
                 if kind in ("", "img") and may("img"):
@@ -187,6 +197,40 @@ def artifact_inputs(
             return f"artifacts: {ref} is too big for what this run has left (64 MB in all)."
         return f"artifacts: no artifact {ref} found; find_artifacts lists this chat's."
 
+    async def _crew_fetch(
+        ctx: ToolContext, reach: CrewReach, kind: str, prefix: str, ref: str, limit: int
+    ) -> Fetched | str:
+        """A child's load, held to its crew's reach (BUILDER_AGENTS_PLAN.md §4.3): a picture
+        the crew stored or jerv handed over, and an upload only by hand-over, read in jerv's
+        chat where it was attached. Tracks, videos and narration wait for the render tools
+        that would make them a crew's (B4)."""
+        if kind not in ("", "img", "att"):
+            return (
+                f"artifacts: a crew member loads only pictures (img:) and handed-over files"
+                f" (att:) into run_python, not {ref}."
+            )
+        try:
+            if kind in ("", "img") and reach.chat is not None:
+                async with scoped_session(maker, ctx.session) as session:
+                    row = await images.get_in_crew(
+                        session, prefix, chat=reach.chat, granted=reach.images
+                    )
+                if row is not None:
+                    data = await read(row.blob_sha256, limit)
+                    ext = _ext(sniff_image_media_type(data) or "")
+                    return [(f"img-{str(row.id)[:8]}.{ext}", data)]
+            # A hand-over names the whole id, so a shortened one is no grant's.
+            granted = len(prefix) == 36 and uuid.UUID(prefix) in reach.attachments
+            if kind in ("", "att") and reach.chat is not None and granted:
+                found = await _upload(ctx, prefix, limit, chat=str(reach.chat))
+                if found is not None:
+                    return found
+        except FileNotFoundError:
+            return f"artifacts: {ref}'s file is missing from the box."
+        except _TooBig:
+            return f"artifacts: {ref} is too big for what this run has left (64 MB in all)."
+        return f"artifacts: {CREW_MISS}"
+
     async def _narration(
         ctx: ToolContext, session: AsyncSession, ref: str, prefix: str, limit: int
     ) -> Fetched | str:
@@ -207,8 +251,10 @@ def artifact_inputs(
             out.append((f"narr-{tag}-{line['name']}", data))
         return out
 
-    async def _upload(ctx: ToolContext, prefix: str, limit: int) -> Fetched | None:
-        sid = ctx.agent_session_id
+    async def _upload(
+        ctx: ToolContext, prefix: str, limit: int, *, chat: str | None = None
+    ) -> Fetched | None:
+        sid = chat or ctx.agent_session_id
         if sid is None:
             return None
         att_ctx = await attachments.session_read_context(ctx.session, sid)

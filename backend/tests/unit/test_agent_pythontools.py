@@ -579,11 +579,10 @@ async def test_a_wrong_file_name_is_not_called_an_old_sandbox() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("given", [{"artifacts": ["img:11111111"]}, {"audio": ["0a1b2c3d"]}])
-async def test_a_crew_member_loads_nothing_by_id_and_nothing_runs(given: dict) -> None:
-    """An id reaches the owner's whole library, so a web-steered child (a builder holds
-    view_images, which unlocks pictures) loads no artifact or track (BUILDER_AGENTS_PLAN.md
-    §4.3)."""
+async def test_a_crew_member_loads_no_track_by_id_and_nothing_runs() -> None:
+    """A track id reaches the owner's whole library, so a web-steered child loads none until
+    the render tools make tracks a crew's (BUILDER_AGENTS_PLAN.md §4.3, B4). Its `artifacts`
+    are held to its crew's reach by the fetch itself (test_sandbox_inputs)."""
     ran: list[object] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -594,5 +593,5 @@ async def test_a_crew_member_loads_nothing_by_id_and_nothing_runs(given: dict) -
         "run_python"
     ]
     child = replace(_ctx(frozenset({"view_images", "generate_music", "run_python"})), depth=1)
-    out = str(await tool({"code": "1", **given}, child))
-    assert "crew member loads no artifacts" in out and not ran
+    out = str(await tool({"code": "1", "audio": ["0a1b2c3d"]}, child))
+    assert "crew member loads no tracks" in out and not ran

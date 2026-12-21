@@ -242,3 +242,97 @@ def test_names_keep_to_what_the_sandbox_takes() -> None:
     assert sandbox_inputs._ext("application/x-thing", "report.final.XLSX") == "xlsx"
     assert sandbox_inputs._ext("application/x-thing", "noext") == "bin"
     assert sandbox_inputs._stem("../../etc/pass wd.txt") == "etc-pass-wd"
+
+
+# --- a crew member's reach (BUILDER_AGENTS_PLAN.md §4.3) --------------------------------------
+
+CREW_IMG = uuid.UUID("aaaaaaaa-0000-4000-8000-00000000000a")
+ATT = "88888888-0000-4000-8000-000000000008"
+
+
+class _CrewImages(_ByPrefix):
+    """`get_in_crew`: the crew's own picture, or one handed over; anything else is a miss."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            SimpleNamespace(id=IMG, blob_sha256="img"),
+            SimpleNamespace(id=CREW_IMG, blob_sha256="img"),
+        )
+        self.asked: list[tuple[str, uuid.UUID, frozenset[uuid.UUID]]] = []
+
+    async def get_in_crew(
+        self, _s: object, ref: str, *, chat: uuid.UUID, granted: frozenset[uuid.UUID]
+    ) -> Any:
+        self.asked.append((ref, chat, granted))
+        hit = next((r for r in self.rows if str(r.id).startswith(ref)), None)
+        return hit if hit is not None and (hit.id == CREW_IMG or hit.id in granted) else None
+
+
+def _crew_fetch(images: _CrewImages) -> sandbox_inputs.ArtifactFetch:
+    return sandbox_inputs.artifact_inputs(
+        maker=cast(Any, None),
+        blobs=cast(Any, _Blobs()),
+        images=cast(Any, images),
+        music=cast(Any, _ByPrefix(SimpleNamespace(id=SONG, blob_sha256="song"))),
+        videos=cast(Any, _ByPrefix()),
+        assets=cast(Any, _ByPrefix()),
+        attachments=cast(Any, _Attachments()),
+    )
+
+
+def _child(handover: set[str] | None = None, chat: str | None = CHAT) -> ToolContext:
+    from dataclasses import replace
+
+    from jbrain.agent.tree import TreeState
+
+    tree = TreeState()
+    tree.handover |= handover or set()
+    link = SimpleNamespace(chat=chat) if chat else None
+    child = replace(
+        _ctx("child-session", frozenset({"view_images", "find_artifacts"})),
+        depth=1,
+        tree=tree,
+    )
+    return replace(child, helper=cast(Any, link))
+
+
+async def test_a_crew_member_loads_its_crews_pictures_and_what_jerv_handed_it() -> None:
+    images = _CrewImages()
+    fetch = _crew_fetch(images)
+    assert await fetch(_child(), "img:aaaaaaaa", BIG) == [("img-aaaaaaaa.png", PNG)]
+    assert images.asked[-1] == ("aaaaaaaa", uuid.UUID(CHAT), frozenset())
+    # jerv's own picture is a miss until it is handed over.
+    assert "crew made or jerv handed over" in str(await fetch(_child(), f"img:{IMG}", BIG))
+    granted = _child({f"img:{IMG}"})
+    assert await fetch(granted, f"img:{IMG}", BIG) == [("img-11111111.png", PNG)]
+
+
+async def test_a_crew_member_loads_an_upload_only_by_hand_over_from_jervs_chat() -> None:
+    fetch = _crew_fetch(_CrewImages())
+    assert "crew made or jerv handed over" in str(await fetch(_child(), f"att:{ATT}", BIG))
+    got = await fetch(_child({f"att:{ATT}"}), f"att:{ATT}", BIG)
+    assert got == [("att-88888888-Sales-Q4.csv", b"a,b\n1,2\n")]
+    # A shortened id is no grant's: hand-overs name the whole id.
+    assert "crew made or jerv handed over" in str(
+        await fetch(_child({f"att:{ATT}"}), "att:88888888", BIG)
+    )
+    # A bare whole id falls back to a handed-over upload.
+    assert await fetch(_child({f"att:{ATT}"}), ATT, BIG) == got
+    other = "99999999-0000-4000-8000-000000000009"
+    # Granted, but not an upload of jerv's chat: still a miss.
+    assert "crew made or jerv handed over" in str(
+        await fetch(_child({f"att:{other}"}), f"att:{other}", BIG)
+    )
+
+
+@pytest.mark.parametrize(
+    "ref", ["music:22222222", "genvideo:33333333", "video:33333333", f"narr:{MANIFEST}"]
+)
+async def test_a_crew_member_loads_no_track_video_or_narration(ref: str) -> None:
+    out = str(await _crew_fetch(_CrewImages())(_child(), ref, BIG))
+    assert "loads only pictures (img:) and handed-over files (att:)" in out
+
+
+async def test_a_crew_member_with_no_crew_link_loads_nothing() -> None:
+    out = str(await _crew_fetch(_CrewImages())(_child(chat=None), "img:aaaaaaaa", BIG))
+    assert "crew made or jerv handed over" in out

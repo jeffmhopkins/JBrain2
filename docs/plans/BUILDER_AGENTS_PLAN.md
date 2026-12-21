@@ -1,6 +1,6 @@
 # Builders beside helpers — one crew base, two kinds of sub-agent
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2◐ (B2a✅ B2b◐) B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2✅ B3◻️ B4◻️ B5◻️
 
 The owner asked on 2026-12-21: "Can helpers talk to each other? Can they pass artifacts?", then
 "I think maybe we need helper sub agents and build sub agents, build get more capacity …
@@ -383,9 +383,18 @@ the role moves to B2, with the role-first semaphores that need it.
   label block names a labelled crew item by title and maker. `GET /api/sessions/{id}/crew` gives
   the panel the members' turns (read again when a turn settles), and a crew tile is tagged
   "by <member>".
-- **B2b-3** — `find_artifacts` / a draft-only `name_artifact` for a builder,
-  `handover` on `message_helper`, and `run_python`'s `artifacts` and `audio` held to the crew's
-  reach.
+- **B2b-3 ✅** — a builder holds `find_artifacts` and `name_artifact`: its catalog is the root
+  chat's shelf held to its crew's reach (what the crew made, and of the chat's own only what jerv
+  handed it, with only the labels on those and no link to a final out of reach), its labels are
+  stored under the root chat, it names and notes only what the crew made and never marks Final or
+  Source, and a render of this turn is looked up only within
+  the crew (`artifact_labels.crew_artifact_finder`). `message_helper` v2 takes a `handover` for a
+  running builder (turn-wide on `TreeState.handover`, granted once the message is sent). A child's
+  `run_python` `artifacts` loads a crew or handed-over picture and a handed-over upload by its
+  full key from jerv's chat (`sandbox_inputs`); tracks, videos, narration and `audio` stay
+  refused for a child until B4 makes them a crew's. `ocr` stays jerv's (it reads only an upload
+  in the caller's own session) and `read_artifact` is the web-page cache, not the shelf.
+  `agent-jerv-v112`, `agent-builder-v3`.
 
 
 - The `builder` persona (`agents.py`, B2's `BUILD_TOOLS`), `builder.prompt`, the `BUILDER` role

@@ -70,6 +70,8 @@ def test_a_builder_under_jerv_holds_the_helpers_tools_and_the_making_ones() -> N
         "image_search",
         "view_images",
         "analyze_image",
+        "find_artifacts",
+        "name_artifact",
     }
     assert helper <= held
 
