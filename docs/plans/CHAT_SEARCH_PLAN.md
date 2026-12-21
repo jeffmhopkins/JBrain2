@@ -75,10 +75,8 @@ Words jerv already quoted into another chat stay in that chat.
 
 **Gate 1, the owner's own words, in the message being answered.** The `/chat` route alone works
 out whether a turn may ask or search, and hands the tool a `ToolContext.chat_search` pass. The
-field defaults to none, so every other loop fails closed. A turn gets one of:
-
-Only jerv's own root chats can get a pass, and the tool is `permission: web`, so Full Brain's
-wildcard toolset never picks it up.
+field defaults to none, so every other loop fails closed. Only jerv's own root chats can get a pass, and the tool is `permission: web`, so Full Brain's
+wildcard toolset never picks it up. A turn gets one of:
 
 | Pass | When | What the tool may do |
 |---|---|---|
