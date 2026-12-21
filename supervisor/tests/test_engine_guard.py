@@ -253,3 +253,51 @@ def test_restart_all_skips_a_stopped_gufo(
 
     assert resp.status_code == 202
     assert "gufo" not in gateway.restarted
+
+
+def _comfyui(gateway: FakeGateway, state: str) -> None:
+    gateway.containers.append(
+        ContainerInfo(
+            service="comfyui", state=state, health=None, started_at=None, image="i"
+        )
+    )
+
+
+@pytest.mark.parametrize("state", ["exited", "created"])
+def test_a_restart_only_if_running_never_starts_a_stopped_service(
+    client: TestClient, gateway: FakeGateway, state: str
+) -> None:
+    """The api frees what ComfyUI's own free keeps; the owner's Stop still wins."""
+    _comfyui(gateway, state)
+
+    resp = client.post(
+        "/restart", json={"service": "comfyui", "only_if_running": True}, headers=AUTH
+    )
+
+    assert resp.status_code == 409
+    assert "not running" in resp.json()["detail"]
+    assert gateway.restarted == []
+
+
+def test_a_restart_only_if_running_restarts_a_running_service(
+    client: TestClient, gateway: FakeGateway
+) -> None:
+    _comfyui(gateway, "running")
+
+    resp = client.post(
+        "/restart", json={"service": "comfyui", "only_if_running": True}, headers=AUTH
+    )
+
+    assert resp.status_code == 202
+    assert gateway.restarted == ["comfyui"]
+
+
+def test_a_plain_restart_still_starts_a_stopped_service(
+    client: TestClient, gateway: FakeGateway
+) -> None:
+    _comfyui(gateway, "exited")
+
+    resp = client.post("/restart", json={"service": "comfyui"}, headers=AUTH)
+
+    assert resp.status_code == 202
+    assert gateway.restarted == ["comfyui"]
