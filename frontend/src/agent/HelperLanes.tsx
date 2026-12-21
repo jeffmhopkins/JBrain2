@@ -66,13 +66,15 @@ export function laneFile(c: SubagentChild): string {
   return "";
 }
 
-/** The newest thing a helper did, as one plain line: its last tool call, else the tail of
- * its thinking or answer, else its phase. */
+/** The newest thing a helper did, as one plain line: what its running tool reports (a
+ * render waiting its turn or rendering), else its last tool call, else the tail of its
+ * thinking or answer, else its phase. */
 export function laneLine(c: SubagentChild): string {
   if (c.status !== "running") {
     const s = (c.summary ?? "").replace(/\s+/g, " ").trim();
     return s.slice(0, LINE_MAX) || c.phase;
   }
+  if (c.activity) return c.activity;
   const trace = c.liveTrace ?? [];
   const last = trace.at(-1);
   if (c.liveText?.trim()) return tail(c.liveText);

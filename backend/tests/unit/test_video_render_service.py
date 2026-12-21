@@ -19,6 +19,7 @@ from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -56,6 +57,14 @@ class FakeSession:
     ctx: SessionContext
     # The blob locks taken in it, released as its "transaction" ends.
     held: list[asyncio.Lock] = field(default_factory=list)
+
+    async def execute(self, _statement: object) -> Any:
+        """The one query the video tools make: a chat's builder sessions (`CREW_SESSIONS`)."""
+        return SimpleNamespace(all=lambda: [(c,) for c in CREW_SESSIONS])
+
+
+# The sessions `find_chat_video` reads as the chat's crew; a test adds a builder's.
+CREW_SESSIONS: list[uuid.UUID] = []
 
 
 class BlobLocks:

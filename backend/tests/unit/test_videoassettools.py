@@ -121,6 +121,22 @@ class _ById:
         found = [r for k, r in self.rows.items() if k.startswith(prefix)]
         return found[0] if len(found) == 1 else None
 
+    async def get_in_crew(
+        self, _session: object, prefix: str, *, chat: uuid.UUID, granted: frozenset[uuid.UUID]
+    ) -> _Row | None:
+        """What a builder reaches: rows its crew made (`crew`) or jerv handed over."""
+        assert chat == uuid.UUID(CHAT)
+        found = [
+            r
+            for k, r in self.rows.items()
+            if k.startswith(prefix) and (k in self.crew or r.id in granted)
+        ]
+        return found[0] if len(found) == 1 else None
+
+    @property
+    def crew(self) -> set[str]:
+        return self.__dict__.setdefault("_crew", set())
+
 
 class _Attachments:
     """Owner-wide `get` (RLS scopes by domain, not by chat), chat-bound `get_by_prefix`."""
@@ -259,6 +275,9 @@ class _Ctx:
     session: SessionContext = OWNER
     agent_session_id: str | None = CHAT
     emit_progress: Any = None
+    depth: int = 0
+    tree: Any = None
+    helper: Any = None
 
 
 @pytest.fixture
@@ -854,3 +873,52 @@ async def test_a_bed_that_is_only_a_faint_noise_floor_is_silent(env: _Env) -> No
     out = await env.call(audio=ATT_SONG)
     assert env.manifest()["track"]["silences"] == [[0.0, 30.0]]
     assert "WARNING, the track is silent at 0:00.0-0:30.0." in out
+
+
+# ---- a builder's gathering (BUILDER_AGENTS_PLAN B4c) ------------------------------------------
+
+CHILD = "dddd0001-0000-4000-8000-000000000001"
+
+
+def _builder(handover: set[str] | None = None) -> ToolContext:
+    from types import SimpleNamespace
+
+    from jbrain.agent.tree import TreeState
+
+    tree = TreeState()
+    tree.handover |= handover or set()
+    return cast(
+        ToolContext,
+        _Ctx(agent_session_id=CHILD, depth=1, tree=tree, helper=SimpleNamespace(chat=CHAT)),
+    )
+
+
+async def test_a_builder_gathers_only_its_crews_work_and_what_jerv_handed_it(env: _Env) -> None:
+    crew_pic = _image(env, _jpeg(400, 300), IMG1)
+    env.images.crew.add(crew_pic)
+    owners_pic = _image(env, _jpeg(320, 240), IMG2)
+    env.attachments.add(ATT_PHOTO, env.blobs.add(_png(300, 400)), "image/png")
+    env.attachments.add(ATT_SONG, env.blobs.add(b"ID3 mp3 bytes"), "audio/mpeg", size=13)
+    env.music.add(_Row(uuid.UUID(MUSIC), env.blobs.add(b"ID3 track"), "audio/mpeg"))
+    tool = env.tool()
+
+    for args, said in (
+        ({"pictures": [owners_pic]}, "jerv handed over"),
+        ({"pictures": [ATT_PHOTO]}, "jerv handed over"),
+        ({"audio": ATT_SONG}, "No track with that id is yours to use"),
+        ({"audio": MUSIC}, "No track with that id is yours to use"),
+    ):
+        out = str(await tool(args, _builder()))
+        assert said in out, (args, out)
+        # No hint names what kind of thing the owner's id is.
+        assert "is a picture" not in out and "is a music track" not in out
+    assert env.assets.saved == []
+
+    handed = _builder({f"img:{owners_pic}", f"att:{ATT_PHOTO}", f"music:{MUSIC}"})
+    await tool({"pictures": [crew_pic[:8], owners_pic, ATT_PHOTO], "audio": MUSIC}, handed)
+    chat, saved = env.assets.saved[-1]
+    # The manifest is the builder's own session's, as its pages and renders are.
+    assert chat == uuid.UUID(CHILD)
+    assert len(saved.manifest["pictures"]) == 3 and saved.manifest["track"] is not None
+    # A handed-over upload is read in jerv's chat, where it was attached.
+    assert CHAT in env.attachments.contexts

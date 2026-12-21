@@ -405,6 +405,30 @@ async def test_video_status_takes_only_a_video_of_this_chat() -> None:
     )
 
 
+async def test_jerv_checks_a_video_its_builder_made_and_a_builder_only_its_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A builder renders in its own session; jerv's video_status finds that video as the
+    chat's (B4c), and a builder never reaches jerv's or another builder's."""
+    from dataclasses import replace
+
+    from tests.unit import test_video_render_service as svc
+
+    builder = uuid.uuid4()
+    monkeypatch.setattr(svc, "CREW_SESSIONS", [builder])
+    rig = _rig()
+    made = rig.videos.add(status="ready", agent_session_id=builder)
+    out = await rig.call("video_status", {"video_id": str(made.id)})
+    assert isinstance(out, ToolOutput) and str(made.id) in out
+    assert await rig.call("video_status", {"video_id": str(made.id)[:8]}) != (
+        "No video with that id is in this chat."
+    )
+    jervs = rig.videos.add(status="ready", agent_session_id=CHAT)
+    child = replace(rig.ctx(chat=builder), depth=1)
+    miss = await rig.tools["video_status"]({"video_id": str(jervs.id)}, child)
+    assert miss == "No video with that id is in this chat."
+
+
 async def test_a_failed_render_says_why_and_what_next(recipe_calls: list) -> None:
     rig = _rig()
     rig.sidecar.scripts.append([{"state": "failed", "error": "chrome died"}])
@@ -940,3 +964,53 @@ def test_picture_clips_meeting_end_to_end_get_a_crossfade_hint() -> None:
     # A self-closing or stray end tag inside a clip does not lose the clip.
     odd = (_CLIPS % "3").replace('<div class="f">', '<div class="f"><br/></b>')
     assert crossfade_gap_hint(odd) == hint
+
+
+# --- a builder's videos (BUILDER_AGENTS_PLAN B4c) ---------------------------------------------
+
+JERV_CHAT = uuid.UUID("0f0f0f0f-0000-4000-8000-00000000000f")
+
+
+def _builder_ctx(rig: Rig, tree: Any) -> ToolContext:
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    link = SimpleNamespace(chat=str(JERV_CHAT), child_id="c1", role="builder")
+    return replace(rig.ctx(), depth=1, tree=tree, helper=link, agent_tools=frozenset({"pad_read"}))
+
+
+async def test_a_builders_video_counts_as_three_renders_and_tells_the_owner_nothing(
+    recipe_calls: list,
+) -> None:
+    from jbrain.agent.renderqueue import BUILDER_RENDERS, VIDEO_COST
+    from jbrain.agent.tree import TreeState
+
+    rig = _rig()
+    tree = TreeState()
+    ctx = _builder_ctx(rig, tree)
+    made = 0
+    while (made + 1) * VIDEO_COST <= BUILDER_RENDERS:
+        rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
+        out = await rig.tools["make_video"]({"recipe": "slideshow"}, ctx)
+        assert isinstance(out, ToolOutput) and out.result_brief == "rendering"
+        assert "notified" not in out
+        made += 1
+    assert tree.crew_renders == made * VIDEO_COST
+    for row in rig.videos.rows.values():
+        live = rig.service.live(row.id)
+        assert live is not None and live["notify"] is False
+    refused = await rig.tools["make_video"]({"recipe": "slideshow"}, ctx)
+    assert isinstance(refused, str) and refused.startswith("Nothing was rendered")
+    assert len(rig.videos.rows) == made
+    await rig.service.close()
+
+
+async def test_a_builders_recipe_page_goes_on_the_desk(recipe_calls: list) -> None:
+    from jbrain.agent.tree import TreeState
+
+    rig = _rig()
+    out = await rig.tools["check_video"](
+        {"recipe": "slideshow", "aspect": "square"}, _builder_ctx(rig, TreeState())
+    )
+    name = "desk/recipe-slideshow.html"
+    assert rig.pad.files[JERV_CHAT][name] == PAGE and f'html="pad:{name}"' in out

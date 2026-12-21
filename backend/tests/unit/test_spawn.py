@@ -1173,6 +1173,46 @@ async def test_a_builders_card_rides_live_on_the_step_that_made_it(
     ]
 
 
+async def test_a_builders_lane_says_where_its_render_stands(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A builder's running render reports its place in the queue and its progress to the
+    lane, once per change and cleared by the step's end (B4c); a helper's tools report none."""
+    from jbrain.agent.contracts import SubagentProgressEvent
+
+    seen_hooks: list[object] = []
+
+    class _Rendering(_FakeLoop):
+        async def run(self, **kw):  # noqa: ANN003
+            _FakeLoop.calls.append(kw)
+            hook = kw.get("on_activity")
+            seen_hooks.append(hook)
+            if hook is not None:
+                hook(0, 0, "Queued 2nd for a render")
+                hook(0, 0, "Queued 2nd for a render")
+                hook(1, 8, None)
+                hook(2, 8, None)
+                hook(4, 8, None)
+                kw["on_tool"]("generate_image", {"prompt": "a fox"}, True)
+                hook(4, 8, None)
+            return AgentResult(text="ok", stop_reason="end_turn", steps=2, cost_tokens=5)
+
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _Rendering)
+    captured: list = []
+    ctx = replace(_crew_ctx(), emit_event=captured.append)
+    await _fan(_beside(), ctx, [{"role": "builder", "brief": "paint it", "label": "Art"}])
+    said = [e.activity for e in captured if isinstance(e, SubagentProgressEvent) and e.activity]
+    assert said == [
+        "Queued 2nd for a render",
+        "Rendering 10%",
+        "Rendering 20%",
+        "Rendering 50%",
+        "Rendering 50%",
+    ]
+    await _fan(_beside(), _crew_ctx(), [{"brief": "find it", "label": "H"}])
+    assert seen_hooks[-1] is None
+
+
 async def test_role_alone_and_persona_alone_both_name_a_builder(service: SpawnService) -> None:
     svc = _beside()
     await _fan(svc, _crew_ctx(), [{"persona": "builder", "brief": "make it", "label": "B"}])

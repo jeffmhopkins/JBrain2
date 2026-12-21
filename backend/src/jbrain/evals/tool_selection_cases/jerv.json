@@ -610,5 +610,35 @@
     "helpers": "beside",
     "tests": "a lookup is a search, never a builder",
     "source": "builder plan B2 2026-12-21"
+  },
+  {
+    "name": "builders_music_video",
+    "probe": "Make me a one-minute music video about Lisbon's best viewpoints: look up what each one actually looks like, paint four watercolor scenes of them, write an upbeat acoustic track for it, and cut it all together.",
+    "expect": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "research, a set of pictures, a track and a video from them: a fan with a builder rendering",
+    "source": "builder plan B4c 2026-12-21"
+  },
+  {
+    "name": "builders_image_set_to_cast",
+    "probe": "Paint six versions of a cozy cabin poster, one for each season plus two at night, pick the best two and put them up on the living room TV.",
+    "expect": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "a set of renders to make and judge goes to a builder; the cast stays jerv's",
+    "source": "builder plan B4c 2026-12-21"
+  },
+  {
+    "name": "builders_one_picture",
+    "probe": "Paint me a picture of a red fox curled up in the snow.",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "one render is jerv's own call, never a builder",
+    "source": "builder plan B4c 2026-12-21"
   }
 ]

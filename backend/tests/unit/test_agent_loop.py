@@ -426,6 +426,37 @@ async def test_a_run_reports_each_steps_card_before_the_step() -> None:
     assert heard == ["view:list_card", "tool:view_tool", "tool:web_sourced"]
 
 
+async def test_a_tools_own_progress_reaches_the_runs_activity_hook() -> None:
+    """A child's render reports where it stands (BUILDER_AGENTS_PLAN B4c): `emit_progress`
+    reaches `on_activity`, without the preview; with no hook a tool reports nothing."""
+
+    async def rendering(arguments: dict, ctx: ToolContext) -> str:
+        if ctx.emit_progress is not None:
+            ctx.emit_progress(0, 0, None, "Queued 2nd for a render")
+            ctx.emit_progress(3, 8, "data:image/png;base64,AA", None)
+        return "done"
+
+    def _turns() -> list[LlmTurn]:
+        return [
+            LlmTurn("", (ToolCall("c1", "rendering", {}),), "tool_use", LlmUsage(1, 1)),
+            LlmTurn("ok", (), "end_turn", LlmUsage(1, 1)),
+        ]
+
+    heard: list[tuple[int, int, str | None]] = []
+    router, _ = router_with(_turns())
+    loop = AgentLoop(router, registry_with(make_tool("rendering", rendering)))
+    await loop.run(
+        session=OWNER,
+        scopes=("general",),
+        conversation=[UserMessage(text="paint")],
+        on_activity=lambda step, total, label: heard.append((step, total, label)),
+    )
+    assert heard == [(0, 0, "Queued 2nd for a render"), (3, 8, None)]
+    router, _ = router_with(_turns())
+    quiet = AgentLoop(router, registry_with(make_tool("rendering", rendering)))
+    assert (await run(quiet)).text == "ok"
+
+
 async def test_persisted_step_summary_is_capped() -> None:
     # A child can read a 60k-char transcript; the STORED step summary is capped so the
     # trace stays bounded, while the model still saw the full result in-context this turn.

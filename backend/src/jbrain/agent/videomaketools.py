@@ -33,11 +33,14 @@ from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Any
 
 import structlog
+from sqlalchemy import select
 
 from jbrain.agent.chat_images import model_view
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.agent.padtools import EditError, apply_edits, has_pad, scope_of
+from jbrain.agent.padtools import EditError, apply_edits, chat_of, has_pad, scope_of
+from jbrain.agent.renderqueue import admit_render, refund_render
 from jbrain.db.session import scoped_session
+from jbrain.models.agent import AgentSession
 from jbrain.models.pad import PadError, PadRepo
 from jbrain.models.video import (
     GeneratedVideo,
@@ -418,9 +421,12 @@ def _scene(scene: dict[str, object]) -> str:
     return line
 
 
-def _rendered(row: GeneratedVideo, *, can_watch: bool = False, card: bool = True) -> ToolOutput:
+def _rendered(
+    row: GeneratedVideo, *, can_watch: bool = False, card: bool = True, crew: bool = False
+) -> ToolOutput:
     """The sentence for a render where it now stands. `card` is False for a status check: the
-    chat already shows make_video's card, which follows the render by itself."""
+    chat already shows make_video's card, which follows the render by itself. `crew` is a
+    builder's render: the owner is not notified of it, and jerv places it."""
     size = brief_size = f"{row.width}x{row.height}"
     if row.quality == "draft":
         small = "x".join(str(side) for side in draft_size(row.width, row.height))
@@ -436,16 +442,21 @@ def _rendered(row: GeneratedVideo, *, can_watch: bool = False, card: bool = True
                 else ". You cannot watch it: describe it from what you asked for, and do not"
                 " paste a link."
             )
-            + " To change it, read_video gives a draft to edit, or make_video again with other"
-            " params."
+            + (
+                " To change it, check_video its page again and make_video the new draft."
+                if crew
+                else " To change it, read_video gives a draft to edit, or make_video again with"
+                " other params."
+            )
         )
         brief = f"{_clock(row.duration_s)} · {brief_size}"
     elif row.status == "rendering":
         frames = f"{row.frames_done} of {row.frames_total} frames" if row.frames_total else ""
         text = (
             f"Video {row.id} is rendering{f' ({frames})' if frames else ''}. Its card in the"
-            " chat follows the render and becomes the player when it is done, and the owner is"
-            " notified then. It renders on its own, about a second for every 2-3 seconds of"
+            " chat follows the render and becomes the player when it is done"
+            + ("" if crew else ", and the owner is notified then")
+            + ". It renders on its own, about a second for every 2-3 seconds of"
             " video: carry on with anything else the ask needs. To see where it is, call"
             f" video_status video_id={row.id}; to have the finished video before going on,"
             " wait 30-120 seconds and check again. Don't call make_video again for it."
@@ -513,6 +524,12 @@ def build_video_make_handlers(
         `keep`, a file already there is left as it is: it may hold the model's fixes."""
         if not has_pad(ctx):
             return ""
+        if ctx.depth > 0:
+            # A builder's pad is the desk, in jerv's chat: its page goes there, under desk/.
+            pad_chat, name = chat_of(ctx), f"desk/{name}"
+            if pad_chat is None:
+                return ""
+            chat = pad_chat
         use = f' pad_read and pad_edit it, and pass html="pad:{name}".'
         try:
             async with scoped_session(maker, ctx.session) as session:
@@ -596,6 +613,11 @@ def build_video_make_handlers(
                 return str(exc)
             recipe_title = params.get("title")
             title = title or (recipe_title if isinstance(recipe_title, str) else "")
+        # A video holds the renderer for minutes: it counts as several renders against a
+        # builder's caps. It renders on the video sidecar's own queue, so it takes no slot in
+        # the turn's render queue, and `make_video` returns as it starts.
+        if refused := admit_render(ctx, "make_video"):
+            return refused
         try:
             row = await service.start_render(
                 ctx.session,
@@ -608,11 +630,13 @@ def build_video_make_handlers(
                 quality=quality,
                 title=(title or "Video")[:200],
                 recipe=recipe,
-                notify_when_done=True,
+                # The owner hears of jerv's videos; a builder's is jerv's to place and tell of.
+                notify_when_done=ctx.depth == 0,
             )
         except VideoProjectError as exc:
+            refund_render(ctx, "make_video")
             return _start_failed(exc)
-        return _rendered(row)
+        return _rendered(row, crew=ctx.depth > 0)
 
     async def video_status_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
         chat = _chat(ctx)
@@ -622,10 +646,12 @@ def build_video_make_handlers(
         if len(wanted) < _PREFIX_MIN or not _HEX_PREFIX.match(wanted):
             return "video_id must be a video id from this chat, or its first 8+ characters."
         async with scoped_session(maker, ctx.session) as session:
-            row = await find_chat_video(session, videos, wanted, chat)
+            row = await find_chat_video(session, videos, wanted, chat, crew=ctx.depth == 0)
         if isinstance(row, str):
             return row
-        return _rendered(row, can_watch="watch_video" in ctx.agent_tools, card=False)
+        return _rendered(
+            row, can_watch="watch_video" in ctx.agent_tools, card=False, crew=ctx.depth > 0
+        )
 
     async def check_video_tool(arguments: dict, ctx: ToolContext) -> str:
         chat = _chat(ctx)
@@ -861,22 +887,43 @@ async def _page(blobs: BlobStore, sha: str) -> str:
 
 
 async def find_chat_video(
-    session: AsyncSession, videos: GeneratedVideoRepo, wanted: str, chat: uuid.UUID
+    session: AsyncSession,
+    videos: GeneratedVideoRepo,
+    wanted: str,
+    chat: uuid.UUID,
+    *,
+    crew: bool = False,
 ) -> GeneratedVideo | str:
     """The chat's video by full id or prefix. RLS makes every row the owner's; the chat check
-    keeps another chat's video a miss, as its drafts are."""
+    keeps another chat's video a miss, as its drafts are. With `crew` (jerv's own turn), a
+    video its builders made in their sessions is the chat's too: it is how jerv checks, watches
+    and shows one (BUILDER_AGENTS_PLAN B4c)."""
     miss = "No video with that id is in this chat."
+    ours = {chat}
+    crew_read = not crew
+
+    async def _ours(row: GeneratedVideo) -> bool:
+        nonlocal crew_read
+        if row.agent_session_id not in ours and not crew_read:
+            # Read only when a row is not the chat's own: most lookups never need it.
+            crew_read = True
+            rows = await session.execute(
+                select(AgentSession.id).where(AgentSession.parent_session_id == chat)
+            )
+            ours.update(r for (r,) in rows.all())
+        return row.agent_session_id in ours
+
     try:
         key = uuid.UUID(wanted)
     except ValueError:
         key = None
     if key is not None:
         row = await videos.get(session, key)
-        return row if row is not None and row.agent_session_id == chat else miss
+        return row if row is not None and await _ours(row) else miss
     matches = [
         r
         for r in await videos.recent(session, limit=_RECENT_SCAN)
-        if r.agent_session_id == chat and str(r.id).startswith(wanted)
+        if str(r.id).startswith(wanted) and await _ours(r)
     ]
     if not matches:
         return miss

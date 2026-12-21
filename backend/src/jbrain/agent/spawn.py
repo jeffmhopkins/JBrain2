@@ -93,6 +93,8 @@ _BATCHING_ENGINES = frozenset({engines.GUFO})
 # A child's brief can run long. The call stamp only needs enough to recognize which
 # child a row is; the full brief stays in the child's own transcript.
 _STAMP_BRIEF_MAX = 400
+# A lane's live activity line ("Queued 2nd for a render"): one short line.
+_ACTIVITY_MAX = 80
 # Pictures, uploads and tracks one task may be handed.
 _MAX_HANDOVER = 8
 
@@ -1002,6 +1004,7 @@ class SpawnService:
             ]
 
             def _on_step(step: int, _cost: int) -> None:
+                shown["step"], shown["activity"] = step, ""
                 if stats is not None:
                     stats.steps = step
                 # Live per-step progress so the UI's budget meter + step count move while
@@ -1014,6 +1017,33 @@ class SpawnService:
                         step=step,
                         tree_spent=tree.spent,
                         tree_budget=tree.children_budget(),
+                    ),
+                )
+
+            shown = {"step": 0, "activity": ""}
+
+            def _on_activity(step: int, total: int, label: str | None) -> None:
+                # A builder's long render says where it stands in its lane: its place in the
+                # turn's render queue, a step of its total, or the words its tool gives. Sent
+                # only when the words change, since a sampler reports every step.
+                if label:
+                    words = label
+                elif total > 0:
+                    words = f"Rendering {min(100, round(100 * step / total) // 10 * 10)}%"
+                else:
+                    words = "Rendering"
+                if words == shown["activity"]:
+                    return
+                shown["activity"] = words
+                _emit(
+                    ctx,
+                    SubagentProgressEvent(
+                        child_id=child.id,
+                        phase=_PHASE.get(persona, "working"),
+                        step=int(shown["step"]),
+                        tree_spent=tree.spent,
+                        tree_budget=tree.children_budget(),
+                        activity=clip(words, _ACTIVITY_MAX),
                     ),
                 )
 
@@ -1051,6 +1081,7 @@ class SpawnService:
                     made.append(view)
 
             def _on_tool(name: str, args: dict, ok: bool) -> None:
+                shown["activity"] = ""
                 if stats is not None:
                     stats.on_tool(name, _tool_arg(name, args))
                     stats.renders = tree.renders_by.get(child.id, 0)
@@ -1096,6 +1127,7 @@ class SpawnService:
                         on_reasoning=_on_reasoning,
                         on_tool=_on_tool,
                         on_view=_on_view,
+                        on_activity=_on_activity if role.name == "builder" else None,
                         on_usage=_on_usage,
                         # The spawner's per-child reasoning effort (the router drops it
                         # for a non-reasoning child model).

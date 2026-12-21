@@ -35,6 +35,16 @@ describe("laneLine", () => {
     expect(laneLine(c)).toBe("Searching · gufo pricing");
   });
 
+  it("shows a builder's render waiting its turn or rendering, over its last step", () => {
+    const c = child({
+      childId: "a",
+      persona: "builder",
+      activity: "Queued 2nd for a render",
+      liveTrace: [{ kind: "tool", name: "web_search", arg: "fox photos", ok: true }],
+    } as Partial<SubagentChild> & { childId: string });
+    expect(laneLine(c)).toBe("Queued 2nd for a render");
+  });
+
   it("shows what the crew said: a question, a finding, jerv's direction", () => {
     const said = (name: string, arg: string) =>
       laneLine(

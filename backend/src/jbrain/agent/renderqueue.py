@@ -8,7 +8,8 @@ stands, and a cap on what the crew renders (`BUILDER_RENDERS` a builder, `CREW_R
 of them, a video counted as `VIDEO_COST`). jerv's own renders queue but are never capped: the
 owner asked for them. A turn with no tree (a call made outside a chat turn) has no queue. A
 stem split (`edit_music`'s remix) runs on its own sidecar, not the render core, but on the
-same GPU, so it queues and counts too; the video tools join in B4c.
+same GPU, so it queues and counts too. A video (`make_video`) renders on the video sidecar's
+own queue and returns as it starts, so it counts against the caps but takes no slot.
 """
 
 from __future__ import annotations
@@ -78,7 +79,8 @@ def admit_render(ctx: ToolContext, tool: str) -> str | None:
     return None
 
 
-def _refund(ctx: ToolContext, tool: str) -> None:
+def refund_render(ctx: ToolContext, tool: str) -> None:
+    """Hand back the cap place of an admitted render that never started."""
     tree = ctx.tree
     if tree is None or ctx.depth == 0:
         return
@@ -103,14 +105,14 @@ async def render_turn(ctx: ToolContext, tool: str) -> AsyncIterator[None]:
     try:
         await tree.render_lock.acquire()
     except BaseException:
-        _refund(ctx, tool)
+        refund_render(ctx, tool)
         raise
     finally:
         tree.render_waiting -= 1
     try:
         yield
     except _NOT_RENDERED:
-        _refund(ctx, tool)
+        refund_render(ctx, tool)
         raise
     finally:
         tree.render_lock.release()
