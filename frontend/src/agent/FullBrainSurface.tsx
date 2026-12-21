@@ -43,7 +43,14 @@ import { CoderPlanCard } from "./CoderPlanCard";
 import { ComputationPopover } from "./ComputationPopover";
 import { DeepResearchProgress, DeepestRunCard } from "./DeepResearchProgress";
 import { EntityWrites } from "./EntityWrites";
-import { HelperLanes, HelperStartMarker, isCrewFan, lanesAnchor } from "./HelperLanes";
+import {
+  HelperLanes,
+  HelperStartMarker,
+  type LiveCrew,
+  PinnedHelperMarkers,
+  isCrewFan,
+  lanesAnchor,
+} from "./HelperLanes";
 import { INLINE_KINDS, InlineProposal } from "./InlineProposal";
 import { LateNoteLine, MidTurnNotes } from "./MidTurnNotes";
 import { MUSIC_TOOL_NAMES, MusicComposeStatus } from "./MusicComposeStatus";
@@ -398,6 +405,8 @@ export function AgentTranscript({
   // callback ref runs at the moment the element itself appears, which is the only event
   // this observer actually cares about.
   const chatResizeRo = useRef<ResizeObserver | null>(null);
+  // The pinned helpers' bar measures against the chat, so it needs the element as state.
+  const [chatEl, setChatEl] = useState<HTMLElement | null>(null);
   // The content can also grow with no new `messages`: the paced reveal keeps typing out
   // text the stream already delivered, and a step or a code block opens or lays out late.
   // Watching only the box's own size missed all of it, so a long code block arriving
@@ -407,6 +416,7 @@ export function AgentTranscript({
   const attachChat = useCallback(
     (el: HTMLElement | null) => {
       chatRef.current = el;
+      setChatEl(el);
       chatResizeRo.current?.disconnect();
       chatResizeRo.current = null;
       chatMutations.current?.disconnect();
@@ -522,6 +532,15 @@ export function AgentTranscript({
     : null;
 
   const isHelperChat = Boolean(fb.active?.parent_session_id) || fb.parentChat != null;
+  // The crews a streaming turn started, for the pin over the chat's top: only a live turn
+  // draws their start marker.
+  const liveCrews = useMemo<LiveCrew[]>(() => {
+    const out: LiveCrew[] = [];
+    for (const m of fb.messages)
+      if (m.streaming)
+        for (const t of m.tools) if (t.fan && isCrewFan(t)) out.push({ fan: t.fan, callId: t.id });
+    return out;
+  }, [fb.messages]);
   // The helper's own turn is its first: a turn the owner asks it after it settles is an
   // ordinary exchange, drawn as one.
   const helperTurn = isHelperChat ? fb.messages.findIndex((m) => m.role === "assistant") : -1;
@@ -529,6 +548,7 @@ export function AgentTranscript({
   return (
     <div className="fullbrain" ref={setOverlayRoot}>
       <OverlayRootContext.Provider value={overlayRoot}>
+        {fb.active && <PinnedHelperMarkers chat={chatEl} crews={liveCrews} />}
         {fb.active ? (
           <main
             // A helper's chat is read for its working, not its answer: its thinking trace runs

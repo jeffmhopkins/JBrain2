@@ -1,0 +1,109 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Sticky working helpers</title><style>
+:root{--bg:#0e0f11;--surface:#17181b;--surface-2:#1e2024;--border:#26282c;--text:#e6e7e9;--text-2:#9a9da3;--text-3:#5c5f66;
+--steel:#7fa7c9;--steel-tint:rgba(127,167,201,.13);--green:#8fbc9a;--green-tint:rgba(143,188,154,.13);--violet:#a493c9;--violet-tint:rgba(164,147,201,.16);--amber:#c9a36a;--mono:ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}body{margin:0;background:#050506;font-family:-apple-system,Roboto,"Segoe UI",sans-serif;color:var(--text);padding:28px}
+h1{font-size:19px;margin:0 0 4px}.lede{color:var(--text-2);font-size:13.5px;margin:0 0 26px;max-width:1200px;line-height:1.45}
+h2{font-size:15px;margin:34px 0 14px;color:var(--text)}
+.row{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap}
+.col{width:360px}.cap{font-size:15px;font-weight:600;margin:0 0 4px}.sub{font-size:12.5px;color:var(--text-2);margin:0 0 12px;line-height:1.42;min-height:70px}
+.phone{background:var(--bg);border:1px solid #222;border-radius:28px;overflow:hidden;height:720px;display:flex;flex-direction:column;position:relative}
+.top{padding:16px 18px 12px;display:flex;align-items:flex-end;justify-content:space-between;border-bottom:1px solid var(--border);background:var(--bg);position:relative;z-index:3}
+.top b{font-size:19px}.vit{font-size:11px;color:var(--steel);text-align:right}.vit span{color:var(--text-3)}
+.viewport{flex:1;position:relative;overflow:hidden}
+.scroll{position:absolute;left:0;right:0;padding:0 12px;display:flex;flex-direction:column;gap:10px}
+.bubble{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:12px 14px;font-size:14px;line-height:1.45}
+.bubble p{margin:0 0 8px}
+.user{align-self:flex-end;background:#1a2028;border:1px solid #2a323c;border-radius:16px;padding:10px 14px;font-size:14px;max-width:84%;line-height:1.42}
+.user small{display:block;color:var(--steel);font-size:11.5px;margin-top:4px}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--text-2);margin:2px 0 8px}
+.trace{background:#1b1c22;border-radius:10px;padding:9px 11px;font-family:var(--mono);font-size:11.5px;color:var(--text-2);line-height:1.5;margin-top:6px}
+.tk{display:flex;gap:8px;align-items:center;font-size:11.5px;color:var(--text-2);border-top:1px solid var(--border);padding-top:7px;margin-top:6px}
+.tk .p{border:1px solid var(--violet);color:var(--violet);border-radius:999px;padding:1px 9px}
+.status{font-size:12px;color:var(--text-2);padding:6px 16px;display:flex;align-items:center;gap:7px}
+.composer{margin:0 10px 12px;border:1px solid var(--border);border-radius:18px;background:#141518;font-size:13px;color:var(--text-3)}
+.composer .tabs{display:flex;border-bottom:1px solid var(--border)}.composer .tabs div{flex:1;text-align:center;padding:9px;color:var(--text-2)}
+.composer .tabs .on{background:#2a2419;color:var(--text)}
+.composer .in{padding:12px 14px 16px}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none;background:var(--steel)}
+/* existing lanes */
+.lanes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:7px}
+.lane{min-width:0;border:1px solid var(--border);border-radius:10px;padding:7px 8px;background:var(--surface-2);font-size:11.5px;display:flex;flex-direction:column;gap:4px}
+.lane.ok{border-color:rgba(143,188,154,.45)}
+.lane h4{margin:0;font-size:13px;display:flex;gap:6px;align-items:center;font-weight:600;white-space:nowrap;overflow:hidden}
+.g{display:inline-flex;gap:2px}.g i{width:4px;height:4px;border-radius:50%;background:var(--steel)}
+.ck{color:var(--green);font-size:11px}
+.tag{align-self:flex-start;font-size:10px;font-weight:700;color:var(--violet);background:var(--violet-tint);border-radius:4px;padding:0 4px;letter-spacing:.04em}
+.lane .ln{color:var(--text-2);line-height:1.35;height:46px;overflow:hidden}
+.bar{height:3px;background:var(--surface);border-radius:2px;overflow:hidden;margin-top:auto}.bar i{display:block;height:100%;background:var(--steel)}.ok .bar i{background:var(--green)}
+/* pinned layer */
+.pin{position:absolute;top:0;left:0;right:0;z-index:2;padding:8px 12px 10px;background:linear-gradient(var(--bg) 82%,rgba(14,15,17,0));}
+.pin.shadow{box-shadow:0 8px 14px -10px rgba(0,0,0,.9)}
+.ghost{outline:1.5px dashed var(--amber);outline-offset:3px;border-radius:10px}
+.ann{position:absolute;z-index:5;font-size:11px;color:#111;background:var(--amber);border-radius:6px;padding:3px 7px;font-weight:600;max-width:200px;line-height:1.3}
+/* B: ticker rows */
+.tick{border:1px solid var(--border);background:var(--surface-2);border-radius:12px;overflow:hidden}
+.tick .r{display:flex;align-items:center;gap:8px;padding:0 10px;min-height:44px;border-bottom:1px solid var(--border);position:relative;font-size:12.5px}
+.tick .r:last-child{border-bottom:0}
+.tick .nm{font-weight:600;white-space:nowrap;flex:none}
+.tick .tx{flex:1;min-width:0;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.tick .st{flex:none;font-size:11px;color:var(--text-3)}
+.tick .r .ub{position:absolute;left:0;bottom:0;height:2px;background:var(--steel)}
+.tick .r.leaving{background:var(--green-tint)}.tick .r.leaving .ub{background:var(--green);width:100%!important}
+.tick .r.leaving .st{color:var(--green)}
+/* C: chips */
+.chips{display:flex;gap:6px;overflow:hidden}
+.cp{flex:1;min-width:0;display:flex;align-items:center;gap:7px;border:1px solid var(--border);background:var(--surface-2);border-radius:999px;padding:0 11px;min-height:40px;font-size:12.5px;position:relative;overflow:hidden}
+.cp b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cp .ub{position:absolute;left:0;bottom:0;height:2px;background:var(--steel)}
+.fade{opacity:.5}
+.mini{display:flex;align-items:center;gap:8px;border:1px solid rgba(143,188,154,.4);background:var(--surface-2);border-radius:10px;padding:8px 10px;font-size:12px;color:var(--text-2)}
+.legend{font-size:12px;color:var(--text-2);line-height:1.5;max-width:1150px}
+.legend b{color:var(--text)}
+</style></head><body>
+<h1>Working helpers stay in view</h1>
+<p class="lede">Today a helper's lane sits in the turn that started it, so once jerv keeps writing below, the lanes scroll off the top (your two screenshots). Each option pins <b>only the helpers still working</b> under the title bar, even when jerv has moved on to a later turn as in your screenshots. Once every helper ends, nothing is pinned. A finished helper leaves the pin and is just its normal green lane again, back where it started, scrolling with the chat. A tap on anything pinned opens that helper's chat, as a lane does now.</p>
+
+<div class="row" id="opts"></div>
+
+<h2>B through a run (recommended)</h2>
+<div class="row" id="life"></div>
+
+<p class="legend" style="margin-top:26px"><b>Shared rules.</b> Pinned helpers stack under the reminder strip when a chat has one. They only pin while the lanes are above the screen, never over them, so with the lanes in view nothing changes. Scrolling back up to the lanes lets the pin go and the lanes take their own place again. Opening another chat drops it; that chat pins its own working helpers, if any. It slides in; reduced motion skips that.</p>
+
+<script>
+const H=[
+ {n:"Space & tech images",t:"…for APOD. 7. Mount Wilson / Hooker dome. 8. AI data center. Let me batch fetches with find to keep output small. I'll do 4 parallel…",s:"Reading · nasa.gov",p:12},
+ {n:"World & local images",t:"…73 Rolling hills near Bega NSW 2000.jpg\" which is in the list above (with URL). Landscape 1850×1200, rolling hills near…",s:"Keeping a photo",p:8},
+];
+const live='<span class="g"><i></i><i></i><i></i></span>';
+function lane(h,done){return `<div class="lane ${done?'ok':''}"><h4>${done?'<span class="ck">✓</span>':live}${h.n}</h4><span class="tag">HELPER</span><div class="ln">${done?'Found 14 photos for the space and tech segments, all landscape ≥1600 px, saved to the desk.':h.t}</div><div class="bar"><i style="width:${done?100:h.p}%"></i></div></div>`}
+const TOPBAR='<div class="top"><b>News</b><div class="vit">154 <span>t/s</span><br><span>87 %</span></div></div>';
+const comp='<div class="status"><span class="dot"></span>Using <b style="color:var(--text)">run_python</b>… 2s</div><div class="composer"><div class="tabs"><div>+ Entry</div><div class="on">Research</div><div>Brain</div></div><div class="in">Ask the web, or work a problem…</div></div>';
+const user='<div class="user">Obviously also have narration. Add small subtitles to the bottom two and make sure the subtitles don\'t interfere with the graphics…<small>✓ Read by jerv · 2:14 PM</small></div>';
+const answer='<div class="bubble"><p>Got it — narration plus small bottom captions (max two lines), with every chart and graphic kept out of that bottom band. Let me measure the script and lay out the timeline.</p><span class="chip">✺ 3 tools used</span><p>Script parsed (one block got dropped by my split — fixing that), and now I\'ll queue the narration so I can time the visuals to the real spoken durations.</p><span class="chip">✺ Ran a computation</span><div class="tk"><span class="p">⟨⟩ Thinking…</span>✺ Worked · 4 steps</div><div class="trace">Helpers are working. Now let me read the batches and feed video_assets. Let me read batch1.txt to get the exact lines.<br><br>Actually I need to pass narration lines to video_assets. I need the text. Let me read the pad…</div></div>';
+const before='<div class="bubble"><p>On it. Two helpers will pull the photos while I write the script.</p><span class="chip">✺ Started 2 helpers</span></div>';
+function lanesBlock(d1,d2,cls=''){return `<div class="lanes ${cls}">${lane(H[0],d1)}${lane(H[1],d2)}</div>`}
+function phone(pin,offset,d1=false,d2=false,anns=''){
+ return `<div class="phone">${TOPBAR}<div class="viewport"><div class="scroll" style="top:${offset}px">${before}${lanesBlock(d1,d2)}${user}${answer}</div>${pin}${anns}</div>${comp}</div>`}
+function tick(rows){return `<div class="pin shadow"><div class="tick">${rows}</div></div>`}
+function trow(h,leaving){return `<div class="r ${leaving?'leaving':''}">${leaving?'<span class="ck">✓</span>':live}<span class="nm">${h.n.replace(' images','')}</span><span class="tx">${leaving?'Done · 14 photos on the desk':h.s+' — '+h.t.slice(1,60)}</span><span class="st">${leaving?'':'step '+Math.round(h.p*.42)}</span><i class="ub" style="width:${h.p}%"></i></div>`}
+
+const OFF=-250;
+const A=`<div class="pin shadow">${lanesBlock(false,false)}</div>`;
+const B=tick(trow(H[0])+trow(H[1]));
+const C=`<div class="pin shadow"><div class="chips">${H.map(h=>`<div class="cp">${live}<b>${h.n.replace(' images','')}</b><i class="ub" style="width:${h.p}%"></i></div>`).join('')}</div></div>`;
+const opts=[
+ ["A · The lanes themselves pin","The same lane cards you have now stick under the title as they are. Nothing new to learn, but two lanes take about a fifth of the screen, and four would take a third.",phone(A,OFF)],
+ ["B · A slim pinned ticker (recommended)","Each working helper becomes one 44 px row: its dots, its name, its newest line on one line, its step, and a hairline step bar. Two helpers cost 88 px, and the full card stays back in the turn.",phone(B,OFF)],
+ ["C · Pinned chips","One row of pills, a name and a step bar each, about 40 px however many helpers run. Lightest, but it drops the live line, so you see that they work, not what they are doing.",phone(C,OFF)],
+];
+document.getElementById('opts').innerHTML=opts.map(o=>`<div class="col"><p class="cap">${o[0]}</p><p class="sub">${o[1]}</p>${o[2]}</div>`).join('');
+
+const life=[
+ ["1 · Lanes in view","Helpers just started and their lanes are on screen. Nothing pins; this is today's view.",phone('',-30)],
+ ["2 · You scroll, jerv keeps writing","The lanes go above the screen, so the two working helpers pin as ticker rows under the title.",phone(B,OFF)],
+ ["3 · One finishes","Space & tech turns green for a moment, then slides out of the pin. Its lane, back in the turn above, is the normal green done card.",phone(tick(trow(H[0],true)+trow(H[1])),OFF,true,false)],
+ ["4 · All done","Nothing working, so nothing pins. Both lanes are ordinary done cards up in the turn, and scroll with it.",phone('',OFF,true,true)],
+];
+document.getElementById('life').innerHTML=life.map(o=>`<div class="col" style="width:282px"><p class="cap">${o[0]}</p><p class="sub">${o[1]}</p><div style="zoom:.83">${o[2]}</div></div>`).join('');
+</script></body></html>
