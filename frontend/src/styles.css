@@ -28018,7 +28018,27 @@ button.task-band:active {
 }
 .imgtile img {
   width: 100%;
+  height: auto;
   display: block;
+}
+/* A tile whose picture failed twice: a quiet note in the tile's own frame, never the
+   prompt text the browser would otherwise spill over a broken image. */
+.imgtile--failed {
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.imgtile-wait {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+}
+.imgtile-retry {
+  padding: 32px 12px 16px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  text-align: center;
 }
 .imgtile-kind {
   position: absolute;

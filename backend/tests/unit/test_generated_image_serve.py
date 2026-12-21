@@ -1,11 +1,13 @@
 """The generated-image serving surface (GET /api/images/generated/{id}) with a stubbed repo + a
 real FS blob store: owner auth required (401 unauth, 403 non-owner), the bytes round-trip with a
 sniffed content-type, and a row the owner can't see — or a row whose blob is gone — is a 404.
+The gallery's `/thumb` twin is held to the same gates and shrinks a render to a WebP tile.
 
 The repo + session-maker are stubbed so the handler's owner-gate, RLS-scoped lookup, sniff, and
 404 branches run without Postgres (the real RLS firewall is covered by the integration tests)."""
 
 import asyncio
+import io
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,12 +16,14 @@ from typing import Any, cast
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from jbrain.api.deps import current_principal
 from jbrain.auth import service as auth_service
 from jbrain.auth.service import PrincipalInfo
 from jbrain.config import Settings
 from jbrain.main import create_app
+from jbrain.media import GALLERY_THUMB_WIDTH
 from jbrain.storage import FsBlobStore
 from tests.unit.fakes import FakeAuthRepo
 
@@ -209,3 +213,110 @@ def test_source_404_when_source_blob_missing(
     repo.rows["edit-1"] = asyncio.run(blobs.put(PNG))
     repo.sources["edit-1"] = "0" * 64
     assert client.get("/api/images/generated/edit-1/source").status_code == 404
+
+
+def _real_png(width: int, height: int, mode: str = "RGB") -> bytes:
+    buf = io.BytesIO()
+    # Half transparent in RGBA: an all-opaque alpha is one the encoder may rightly drop.
+    img = Image.new(mode, (width, height), "teal")
+    if mode == "RGBA":
+        img.paste((0, 0, 0, 0), (0, 0, width // 2, height))
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_full_size_and_source_may_be_cached_by_the_phone(
+    api: tuple[TestClient, StubGeneratedRepo, FsBlobStore],
+) -> None:
+    # A row's bytes never change, so the gallery need not download them again on reopen; and
+    # `private` keeps owner-only bytes out of any shared cache on the way.
+    client, repo, blobs = api
+    repo.rows["edit-1"] = asyncio.run(blobs.put(PNG))
+    repo.sources["edit-1"] = asyncio.run(blobs.put(JPEG))
+    for url in ("/api/images/generated/edit-1", "/api/images/generated/edit-1/source"):
+        resp = client.get(url)
+        assert resp.headers["cache-control"] == "private, max-age=31536000, immutable"
+        assert resp.headers["x-content-type-options"] == "nosniff"
+
+
+def test_thumb_requires_auth(tmp_path: Path) -> None:
+    app, _, _ = _make_app(tmp_path)
+    with TestClient(app) as anon:
+        app.state.auth_repo = FakeAuthRepo()
+        assert anon.get("/api/images/generated/img-1/thumb").status_code == 401
+
+
+def test_thumb_is_owner_only(api: tuple[TestClient, StubGeneratedRepo, FsBlobStore]) -> None:
+    client, repo, blobs = api
+    repo.rows["img-1"] = asyncio.run(blobs.put(_real_png(800, 600)))
+    app = cast(FastAPI, client.app)
+    app.dependency_overrides[current_principal] = lambda: PrincipalInfo(
+        id="cap-1", kind="capability_token", label="agent"
+    )
+    try:
+        assert client.get("/api/images/generated/img-1/thumb").status_code == 403
+    finally:
+        app.dependency_overrides.pop(current_principal, None)
+
+
+def test_thumb_404s_like_the_full_image(
+    api: tuple[TestClient, StubGeneratedRepo, FsBlobStore],
+) -> None:
+    client, repo, _ = api
+    assert client.get("/api/images/generated/ghost/thumb").status_code == 404
+    repo.rows["img-1"] = "0" * 64
+    assert client.get("/api/images/generated/img-1/thumb").status_code == 404
+
+
+def test_thumb_shrinks_a_big_render_to_a_webp_tile(
+    api: tuple[TestClient, StubGeneratedRepo, FsBlobStore],
+) -> None:
+    client, repo, blobs = api
+    big = _real_png(3200, 1800)
+    repo.rows["big-1"] = asyncio.run(blobs.put(big))
+
+    resp = client.get("/api/images/generated/big-1/thumb")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "image/webp"
+    assert resp.headers["cache-control"] == "private, max-age=31536000, immutable"
+    with Image.open(io.BytesIO(resp.content)) as img:
+        assert img.format == "WEBP"
+        assert img.size == (GALLERY_THUMB_WIDTH, 360)
+
+    # A second ask is served from the cache: the same bytes, no second encode.
+    again = client.get("/api/images/generated/big-1/thumb")
+    assert again.content == resp.content
+
+
+def test_thumb_never_upscales_and_keeps_transparency(
+    api: tuple[TestClient, StubGeneratedRepo, FsBlobStore],
+) -> None:
+    client, repo, blobs = api
+    repo.rows["small-1"] = asyncio.run(blobs.put(_real_png(200, 100, "RGBA")))
+    resp = client.get("/api/images/generated/small-1/thumb")
+    with Image.open(io.BytesIO(resp.content)) as img:
+        assert img.size == (200, 100)
+        assert img.mode == "RGBA"
+
+
+def test_thumb_caps_a_very_tall_capture(
+    api: tuple[TestClient, StubGeneratedRepo, FsBlobStore],
+) -> None:
+    # A full-page capture keeps its shape only up to 3:1, so one tile can't fill the screen.
+    client, repo, blobs = api
+    repo.rows["tall-1"] = asyncio.run(blobs.put(_real_png(1000, 8000)))
+    resp = client.get("/api/images/generated/tall-1/thumb")
+    with Image.open(io.BytesIO(resp.content)) as img:
+        assert img.size[1] == GALLERY_THUMB_WIDTH * 3
+
+
+def test_thumb_of_undecodable_bytes_serves_the_original(
+    api: tuple[TestClient, StubGeneratedRepo, FsBlobStore],
+) -> None:
+    # PNG is only a PNG header: a tile shows whatever the full image would, never a 500.
+    client, repo, blobs = api
+    repo.rows["odd-1"] = asyncio.run(blobs.put(PNG))
+    resp = client.get("/api/images/generated/odd-1/thumb")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "image/png"
+    assert resp.content == PNG

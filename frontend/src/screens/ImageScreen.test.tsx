@@ -249,6 +249,55 @@ describe("ImageScreen", () => {
     // The lightbox shows the kind badge + meta and the use-as-source action.
     await waitFor(() => expect(screen.getByText(/seed 12009654/)).toBeInTheDocument());
   });
+
+  it("gallery tiles load the small thumbnail, lazily, with their place reserved", async () => {
+    stubFetch([img({ id: "t1", width: 1024, height: 576 })]);
+    render(<ImageScreen onClose={noop} />);
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Gallery 1" })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("tab", { name: "Gallery 1" }));
+    const tile = screen.getByRole("img", { name: "a teapot" });
+    expect(tile).toHaveAttribute("src", "/api/images/generated/t1/thumb");
+    expect(tile).toHaveAttribute("loading", "lazy");
+    expect(tile).toHaveAttribute("width", "1024");
+    expect(tile).toHaveAttribute("height", "576");
+  });
+
+  it("a tile retries on its own, then offers tap to retry instead of opening", async () => {
+    stubFetch([img({ id: "t1" })]);
+    render(<ImageScreen onClose={noop} />);
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Gallery 1" })).toBeInTheDocument());
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole("tab", { name: "Gallery 1" }));
+      // Each failure hides the picture (no alt text spilling over the tile) until the retry.
+      for (const [n, wait] of [
+        [1, 1500],
+        [2, 4000],
+        [3, 10000],
+      ] as const) {
+        fireEvent.error(screen.getByRole("img", { name: "a teapot" }));
+        expect(screen.queryByRole("img", { name: "a teapot" })).toBeNull();
+        expect(screen.queryByText(/tap to retry/)).toBeNull();
+        act(() => vi.advanceTimersByTime(wait));
+        expect(screen.getByRole("img", { name: "a teapot" })).toHaveAttribute(
+          "src",
+          `/api/images/generated/t1/thumb?retry=${n}`,
+        );
+      }
+      fireEvent.error(screen.getByRole("img", { name: "a teapot" }));
+      expect(screen.getByText("Picture didn't load · tap to retry")).toBeInTheDocument();
+
+      // A tap on a failed tile tries again rather than opening the lightbox.
+      fireEvent.click(screen.getByRole("button", { name: /didn't load, tap to retry/ }));
+      expect(screen.getByRole("img", { name: "a teapot" })).toHaveAttribute(
+        "src",
+        "/api/images/generated/t1/thumb?retry=4",
+      );
+      expect(screen.queryByText(/seed 418207733/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("ImageScreen engine banner", () => {
