@@ -555,7 +555,8 @@ export function AgentTranscript({
   });
   const rowReadAloud = useStableReadAloud(readAloud);
   const streaming = fb.messages[fb.messages.length - 1]?.streaming === true;
-  useStreamFrameMeter(streaming, fb.messages.length);
+  useStreamFrameMeter(streaming, fb.messages.length, fb.active?.id);
+  const skipOffScreen = useLaidOut(fb.messages[0]) && streaming;
 
   return (
     <div className="fullbrain" ref={setOverlayRoot}>
@@ -566,7 +567,7 @@ export function AgentTranscript({
             // A helper's chat is read for its working, not its answer: its thinking trace runs
             // the chat's full height rather than in the capped box a parent turn's foot keeps
             // (owner, 2026-12-21).
-            className={`fb-chat${isHelperChat ? " fb-helper-chat" : ""}${streaming ? " fb-streaming" : ""}`}
+            className={`fb-chat${isHelperChat ? " fb-helper-chat" : ""}${skipOffScreen ? " fb-streaming" : ""}`}
             aria-label="Conversation"
             ref={attachChat}
             onScroll={onChatScroll}
@@ -638,40 +639,66 @@ interface RowActions {
   openSession: FullBrain["openChild"];
 }
 
-/** One set of callbacks for the life of the transcript, each reaching the newest `fb` when it
- * is called. `useFullBrain` hands back fresh closures on every streamed delta, and a settled
- * turn that took them as props would re-render with each one. A host that offers no note or
- * entity to open keeps offering none, so whether those exist is what the set is rebuilt on. */
+/** One set of callbacks for as long as a chat is open, each reaching the newest `fb` of THAT
+ * chat when it is called. `useFullBrain` hands back fresh closures on every streamed delta, and
+ * a settled turn that took them as props would re-render with each one. Bound to the chat
+ * because a card may call back long after its tap: an approval enacts first, and its outcome
+ * belongs to the chat it was tapped in even if the owner has opened another by then. A host
+ * that offers no note or entity to open keeps offering none, so the set is rebuilt on that. */
 function useRowActions(now: {
   fb: FullBrain;
   onOpenNote: ((noteId: string) => void) | undefined;
   onOpenEntity: ((entityId: string) => void) | undefined;
   onProposalEnacted: (() => void) | undefined;
 }): RowActions {
-  const ref = useRef(now);
+  const chatId = now.fb.active?.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new chat gets a new box, and the old one keeps the last `fb` its own chat had.
+  const box = useMemo(() => ({ now }), [chatId]);
   // Before any child's layout effect or event can call through it.
   useInsertionEffect(() => {
-    ref.current = now;
+    box.now = now;
   });
   const hasNote = now.onOpenNote !== undefined;
   const hasEntity = now.onOpenEntity !== undefined;
   const hasEnacted = now.onProposalEnacted !== undefined;
   return useMemo(
     () => ({
-      send: (text) => void ref.current.fb.send(text),
-      setAnswer: (id, answer) => ref.current.fb.setAnswer(id, answer),
-      openNote: hasNote ? (id) => ref.current.onOpenNote?.(id) : undefined,
-      openEntity: hasEntity ? (id) => ref.current.onOpenEntity?.(id) : undefined,
-      openProposal: (id) => ref.current.fb.setOpenProposal(id),
-      proposalEnacted: hasEnacted ? () => ref.current.onProposalEnacted?.() : undefined,
-      proposalOutcome: (outcome) => ref.current.fb.send(outcome, { proposalOutcome: true }),
-      deferredComplete: (text) => void ref.current.fb.send(text, { deferredOutcome: true }),
-      planChanged: () => ref.current.fb.reloadSessions(),
-      stop: () => ref.current.fb.stop(),
-      openSession: (id) => ref.current.fb.openChild(id),
+      send: (text) => void box.now.fb.send(text),
+      setAnswer: (id, answer) => box.now.fb.setAnswer(id, answer),
+      openNote: hasNote ? (id) => box.now.onOpenNote?.(id) : undefined,
+      openEntity: hasEntity ? (id) => box.now.onOpenEntity?.(id) : undefined,
+      openProposal: (id) => box.now.fb.setOpenProposal(id),
+      proposalEnacted: hasEnacted ? () => box.now.onProposalEnacted?.() : undefined,
+      proposalOutcome: (outcome) => box.now.fb.send(outcome, { proposalOutcome: true }),
+      deferredComplete: (text) => void box.now.fb.send(text, { deferredOutcome: true }),
+      planChanged: () => box.now.fb.reloadSessions(),
+      stop: () => box.now.fb.stop(),
+      openSession: (id) => box.now.fb.openChild(id),
     }),
-    [hasNote, hasEntity, hasEnacted],
+    [box, hasNote, hasEntity, hasEnacted],
   );
+}
+
+/** Whether the transcript starting at `first` has been laid out in full. A chat opened while it
+ * streams has to be drawn whole once before its older turns may be skipped, or they stand at a
+ * guessed height and the chat jumps. Keyed on the first turn, which a delta never replaces and
+ * a switch of chat or a reload of the transcript does. */
+function useLaidOut(first: TranscriptMessage | undefined): boolean {
+  const [laidOut, setLaidOut] = useState<TranscriptMessage | undefined>(undefined);
+  useEffect(() => {
+    if (!first) return;
+    // The browser records a turn's height as it finishes a frame: the first callback runs
+    // before that frame's layout, the second after it.
+    let raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(() => setLaidOut(first));
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      // Leaving forgets it: the rows are about to take another chat's heights.
+      setLaidOut(undefined);
+    };
+  }, [first]);
+  return first !== undefined && laidOut === first;
 }
 
 /** The host rebuilds the read-aloud object on every render; its parts only change when what is

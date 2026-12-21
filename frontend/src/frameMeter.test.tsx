@@ -44,21 +44,37 @@ describe("useStreamFrameMeter", () => {
 
   it("reports once, when the reply ends, and leaves out the time the app was hidden", () => {
     const sent = vi.spyOn(api, "reportStreamFrames").mockResolvedValue(undefined);
-    const { rerender } = renderHook(({ on, turns }) => useStreamFrameMeter(on, turns), {
+    const { rerender } = renderHook(({ on, turns }) => useStreamFrameMeter(on, turns, "a"), {
       initialProps: { on: true, turns: 3 },
     });
     for (let t = 0; t <= 600; t += 20) frame(t);
     document.dispatchEvent(new Event("visibilitychange"));
     for (let t = 90_000; t <= 90_600; t += 20) frame(t);
     expect(sent).not.toHaveBeenCalled();
+    rerender({ on: true, turns: 4 });
     rerender({ on: false, turns: 4 });
     expect(sent).toHaveBeenCalledTimes(1);
     expect(sent.mock.calls[0]?.[0]).toMatchObject({ turns: 4, duration_ms: 1200, max_ms: 20 });
     expect(queued).toEqual([]);
   });
 
+  it("files each chat's reading under its own turn count when the owner switches", () => {
+    const sent = vi.spyOn(api, "reportStreamFrames").mockResolvedValue(undefined);
+    const { rerender } = renderHook(({ turns, id }) => useStreamFrameMeter(true, turns, id), {
+      initialProps: { turns: 80, id: "a" },
+    });
+    for (let t = 0; t <= 1200; t += 20) frame(t);
+    rerender({ turns: 2, id: "b" });
+    for (let t = 5000; t <= 7000; t += 20) frame(t);
+    rerender({ turns: 9, id: "c" });
+    expect(sent.mock.calls.map(([r]) => [r.turns, r.duration_ms])).toEqual([
+      [80, 1200],
+      [2, 2000],
+    ]);
+  });
+
   it("asks for no frames while nothing streams", () => {
-    renderHook(() => useStreamFrameMeter(false, 3));
+    renderHook(() => useStreamFrameMeter(false, 3, "a"));
     expect(queued).toEqual([]);
   });
 });

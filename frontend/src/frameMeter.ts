@@ -30,10 +30,15 @@ export function summarizeFrames(gaps: readonly number[], turns: number): StreamF
   };
 }
 
-/** Meter the frames for as long as `streaming` holds. `turns` is read as the reply ends. */
-export function useStreamFrameMeter(streaming: boolean, turns: number): void {
+/** Meter the frames for as long as `streaming` holds in `chatId`: leaving a chat ends its
+ * reading, so two replies are never told as one. */
+export function useStreamFrameMeter(
+  streaming: boolean,
+  turns: number,
+  chatId: string | undefined,
+): void {
   const turnsRef = useRef(turns);
-  turnsRef.current = turns;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a different chat is a new reading.
   useEffect(() => {
     if (!streaming || typeof requestAnimationFrame === "undefined") return;
     const gaps: number[] = [];
@@ -56,5 +61,10 @@ export function useStreamFrameMeter(streaming: boolean, turns: number): void {
       const reading = summarizeFrames(gaps, turnsRef.current);
       if (reading) void api.reportStreamFrames(reading);
     };
-  }, [streaming]);
+  }, [streaming, chatId]);
+  // After the meter's effect, not during render: a switch of chat reports the old chat's
+  // reading first, and it must carry the old chat's count.
+  useEffect(() => {
+    turnsRef.current = turns;
+  }, [turns]);
 }

@@ -1705,9 +1705,9 @@ changes crossfade ≤150ms; no springs, no parallax. Honor
 **A streamed reply costs the same in a long chat as in a short one.** A turn is its own memoized
 row (`TranscriptRow`, `FullBrainSurface.tsx`), so a delta redraws the live turn and no settled
 one; anything a row takes must keep its identity while its turn is unchanged, which is why its
-callbacks come from one stable set. While a reply streams the chat wears `fb-streaming`, and
-turns above the last four that are off screen skip layout and paint (`content-visibility`),
-holding their remembered height so nothing moves; a settled chat has no such rule. The device
+callbacks come from one stable set. While a reply streams the chat wears `fb-streaming` once
+it has been drawn whole, and everything above its last few pieces that is off screen skips
+layout and paint (`content-visibility`), holding its remembered height so nothing moves; a settled chat has no such rule. The device
 times its own frames through each reply and reports them (`frameMeter.ts`, logged as
 `client.stream_frames`), since a desktop browser cannot say how the phone feels.
 

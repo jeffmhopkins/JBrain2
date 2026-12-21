@@ -4,7 +4,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FullBrainSurface } from "./FullBrainSurface";
-import type { AgentSession, ChatEvent, TranscriptTurn } from "./types";
+import type { AgentSession, ChatEvent, ChatRequest, TranscriptTurn } from "./types";
 import { type FullBrainDeps, useFullBrain } from "./useFullBrain";
 
 const drawn: string[] = [];
@@ -19,6 +19,22 @@ vi.mock("./markdown", async (load) => {
   };
 });
 
+// Stands in for a card whose enact is still running when the owner moves on.
+let finishEnact: (() => Promise<boolean>) | null = null;
+vi.mock("./InlineProposal", async (load) => ({
+  ...(await load<typeof import("./InlineProposal")>()),
+  InlineProposal: ({ onOutcome }: { onOutcome: (o: string) => Promise<boolean> }) => (
+    <button
+      type="button"
+      onClick={() => {
+        finishEnact = () => onOutcome("[approved]");
+      }}
+    >
+      approve
+    </button>
+  ),
+}));
+
 const SESSION: AgentSession = {
   id: "A",
   title: "A",
@@ -29,6 +45,8 @@ const SESSION: AgentSession = {
   created_at: "2026-06-01T00:00:00Z",
   last_active_at: "2026-06-01T00:00:00Z",
 };
+
+const OTHER: AgentSession = { ...SESSION, id: "B", title: "B" };
 
 const turn = (role: "user" | "assistant", text: string): TranscriptTurn =>
   ({ role, content: text, tools: [] }) as unknown as TranscriptTurn;
@@ -54,6 +72,25 @@ function gated() {
   };
 }
 
+function depsFor(over: Partial<FullBrainDeps>): FullBrainDeps {
+  return {
+    listSessions: vi.fn(async () => [SESSION, OTHER]),
+    createSession: vi.fn(async () => SESSION),
+    chatResume: async function* () {},
+    sessionLiveRun: vi.fn(async () => null),
+    getTranscript: vi.fn(async () => [
+      turn("user", "first question"),
+      turn("assistant", "the settled answer"),
+    ]),
+    getChatCapabilities: vi.fn(async () => ({
+      supports_vision: true,
+      can_analyze_images: true,
+      context_window: 262144,
+    })),
+    ...over,
+  } as unknown as FullBrainDeps;
+}
+
 function Harness({ d, onOpenNote }: { d: FullBrainDeps; onOpenNote: (id: string) => void }) {
   const fb = useFullBrain("fullbrain", d);
   return (
@@ -62,6 +99,9 @@ function Harness({ d, onOpenNote }: { d: FullBrainDeps; onOpenNote: (id: string)
       <FullBrainSurface fb={fb} onOpenNote={(id) => onOpenNote(id)} />
       <button type="button" onClick={() => fb.open(SESSION)}>
         open
+      </button>
+      <button type="button" onClick={() => fb.open(OTHER)}>
+        other
       </button>
       <button type="button" onClick={() => void fb.send("next question")}>
         send
@@ -77,22 +117,7 @@ describe("a transcript turn", () => {
 
   it("is not drawn again by the deltas of a later one", async () => {
     const stream = gated();
-    const d = {
-      listSessions: vi.fn(async () => [SESSION]),
-      createSession: vi.fn(async () => SESSION),
-      chat: () => stream.chat(),
-      chatResume: async function* () {},
-      sessionLiveRun: vi.fn(async () => null),
-      getTranscript: vi.fn(async () => [
-        turn("user", "first question"),
-        turn("assistant", "the settled answer"),
-      ]),
-      getChatCapabilities: vi.fn(async () => ({
-        supports_vision: true,
-        can_analyze_images: true,
-        context_window: 262144,
-      })),
-    } as unknown as FullBrainDeps;
+    const d = depsFor({ chat: () => stream.chat() });
     const { container } = render(<Harness d={d} onOpenNote={vi.fn()} />);
     await screen.findByText("open");
     fireEvent.click(screen.getByText("open"));
@@ -102,7 +127,7 @@ describe("a transcript turn", () => {
     fireEvent.click(screen.getByText("send"));
     await act(async () => stream.push({ type: "text_delta", text: "word0 " }));
     await screen.findByText(/word0/);
-    expect(container.querySelector(".fb-chat.fb-streaming")).not.toBeNull();
+    await waitFor(() => expect(container.querySelector(".fb-chat.fb-streaming")).not.toBeNull());
 
     drawn.length = 0;
     for (let i = 1; i <= 5; i++)
@@ -117,5 +142,58 @@ describe("a transcript turn", () => {
       stream.push(null);
     });
     await waitFor(() => expect(container.querySelector(".fb-streaming")).toBeNull());
+  });
+
+  it("draws a chat whole before it skips any of it, when opened mid-stream", async () => {
+    const stream = gated();
+    const { container } = render(
+      <Harness d={depsFor({ chat: () => stream.chat() })} onOpenNote={vi.fn()} />,
+    );
+    fireEvent.click(await screen.findByText("open"));
+    await screen.findByText("the settled answer");
+    fireEvent.click(screen.getByText("send"));
+    await act(async () => stream.push({ type: "text_delta", text: "word0 " }));
+    await waitFor(() => expect(container.querySelector(".fb-streaming")).not.toBeNull());
+    fireEvent.click(screen.getByText("other"));
+    await waitFor(() => expect(screen.queryByText(/word0/)).toBeNull());
+    fireEvent.click(screen.getByText("open"));
+    // The commit that brings the live chat back has never laid its older turns out.
+    expect(screen.getByText(/word0/)).toBeInTheDocument();
+    expect(container.querySelector(".fb-streaming")).toBeNull();
+    await waitFor(() => expect(container.querySelector(".fb-streaming")).not.toBeNull());
+    await act(async () => stream.push(null));
+  });
+
+  it("sends an approval's outcome to the chat it was tapped in, not the one open now", async () => {
+    const asked: ChatRequest[] = [];
+    const staged = {
+      role: "assistant",
+      content: "Staged it.",
+      tools: [
+        {
+          id: "t1",
+          name: "propose",
+          ok: true,
+          proposal: { proposal_id: "p1", kind: "correction" },
+        },
+      ],
+    } as unknown as TranscriptTurn;
+    const d = depsFor({
+      chat: async function* (body: ChatRequest): AsyncGenerator<ChatEvent> {
+        asked.push(body);
+        yield { type: "text_delta", text: "Noted." };
+      },
+      getTranscript: vi.fn(async (id: string) =>
+        id === "A" ? [turn("user", "fix it"), staged] : [turn("user", "elsewhere")],
+      ),
+    });
+    render(<Harness d={d} onOpenNote={vi.fn()} />);
+    fireEvent.click(await screen.findByText("open"));
+    fireEvent.click(await screen.findByText("approve"));
+    fireEvent.click(screen.getByText("other"));
+    await screen.findByText("elsewhere");
+    await act(async () => void (await finishEnact?.()));
+    await waitFor(() => expect(asked).toHaveLength(1));
+    expect(asked[0]).toMatchObject({ session_id: "A", proposal_outcome: true });
   });
 });
