@@ -3219,6 +3219,26 @@ describe("FullBrainSurface", () => {
     }
   });
 
+  it("counts the turn from its own start, not from when the line mounted", () => {
+    vi.useFakeTimers();
+    try {
+      // The owner left the chat mid-turn and came back: the line mounts fresh, 40s into a
+      // turn the server started. It used to anchor at the mount and read 0s.
+      const answering: AgentStatus = {
+        kind: "answering",
+        label: "Writing the answer",
+        turnKey: "s1#1",
+        turnStartedAt: Date.now() - 40_000,
+      };
+      render(<AgentStatusLine status={answering} />);
+      expect(screen.getByRole("status").textContent).toContain("40s");
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(screen.getByRole("status").textContent).toContain("45s");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows only the running total while thinking, reserving the parenthesized time for tools", () => {
     vi.useFakeTimers();
     try {
