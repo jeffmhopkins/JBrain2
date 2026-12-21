@@ -49,20 +49,14 @@ MAX_LINE_CHARS = 2_000
 MAX_MATCHES = 40
 _NO_CHAT = "The pad belongs to a chat; this turn has none."
 # The tools whose arguments name a pad file rather than carry one: expanding a reference there
-# would read the file's text as a file name, or hand a file's text to a helper as its brief or
-# a note. A helper reads a file it was pointed at itself, where its text comes framed as data.
+# would read the file's text as a file name, or hand a file's text to another agent as its brief
+# or a note, where it would read as instructions. A helper's crew notes pass one as written.
 _NAMES_A_FILE = frozenset(
-    {
-        "pad_read",
-        "pad_edit",
-        "pad_delete",
-        "spawn_subagent",
-        "message_helper",
-        "ask_jerv",
-        "report_progress",
-        "tell_helper",
-    }
+    {"pad_read", "pad_edit", "pad_delete", "ask_jerv", "report_progress", "tell_helper"}
 )
+# jerv's words to a helper. A helper cannot open jerv's pad, so a reference there would reach it
+# as a name it can do nothing with: the call is refused and jerv writes the text out.
+_TO_A_HELPER = frozenset({"spawn_subagent", "message_helper"})
 # The tools that may take a file's text by reference: each works on the box with what the agent
 # made (a page, a document, a script, a song). Every other tool refuses one, so no file's text
 # leaves the box by reference through a search, a fetch or a device, and a new tool that sends
@@ -190,6 +184,11 @@ def with_pad_refs(
         chat = chat_of(ctx) if wanted and has_pad(ctx) else None
         if not wanted or chat is None:
             return await handler(arguments, ctx)
+        if name in _TO_A_HELPER:
+            return (
+                f"{name} did not run: a helper cannot open your pad, so a pad: reference would"
+                " reach it as a bare name. Write what it needs into the brief or message itself."
+            )
         if name not in TAKES_REFS:
             return (
                 f"{name} did not run: it takes no pad: reference, since what it is given can"

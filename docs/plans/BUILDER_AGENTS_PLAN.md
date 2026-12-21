@@ -325,8 +325,10 @@ a fourth. Their work is output-heavy (a 20 KB page is about 5k tokens, roughly 1
 
 **B1 — the base and the desk.** No change in what a helper can reach beyond the desk. Built
 so far (B1a): `agent/crewroles.py` (`CrewRole`, `HELPER`, `NEVER_CREW_TOOLS`, the exact-set
-tests), the reference rules (`TAKES_REFS`, briefs and crew notes pass names) and
-`agent-jerv-v107`. The desk itself is next.
+tests), the reference rules (`TAKES_REFS`; a brief or message that is a reference is refused
+until the desk gives helpers files to open, and crew notes pass one as written) and
+`agent-jerv-v107`. Next: the desk, and `spawn` reading `min_budget`, `max_running` and
+`max_per_turn` from the role (defined and pinned, not yet read).
 
 - `CrewRole`, `HELPER`, `ROLES`, `NEVER_CREW_TOOLS`, the exact-set tests; `tree.py`'s per-child
   constants read from the role. A refactor test pins every helper cap to its value before B1.

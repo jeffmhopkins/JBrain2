@@ -424,15 +424,34 @@ def test_tools_whose_name_is_a_pad_file_are_never_expanded() -> None:
     assert with_pad_refs("pad_write", tool, None, FakePad()) is not tool  # type: ignore[arg-type]
 
 
-def test_a_brief_or_a_crew_note_passes_a_file_by_name_never_its_text() -> None:
-    """A helper's brief or a note between the crew names a file; its text is never swapped in,
-    where it would read as the brief itself (docs/plans/BUILDER_AGENTS_PLAN.md §4.2)."""
+def test_a_crew_note_passes_a_reference_as_written() -> None:
+    """A note between the crew is never swapped for a file's text, where it would read as
+    instructions (docs/plans/BUILDER_AGENTS_PLAN.md §4.2)."""
 
     async def tool(arguments: dict, ctx: ToolContext) -> dict:
         return arguments
 
-    for name in ("spawn_subagent", "message_helper", "ask_jerv", "report_progress", "tell_helper"):
+    for name in ("ask_jerv", "report_progress", "tell_helper"):
         assert with_pad_refs(name, tool, None, FakePad()) is tool  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("name", ["spawn_subagent", "message_helper"])
+async def test_a_brief_or_a_message_to_a_helper_refuses_a_reference(name: str) -> None:
+    """A helper cannot open jerv's pad: a brief that is a reference is refused rather than
+    swapped in as the brief or passed on as a name the helper can do nothing with."""
+    pad = FakePad()
+    pad.files[CHAT] = {"brief.md": "find the prices"}
+    called = False
+
+    async def tool(arguments: dict, ctx: ToolContext) -> str:
+        nonlocal called
+        called = True
+        return "ran"
+
+    wrapped = with_pad_refs(name, tool, None, pad)  # type: ignore[arg-type]
+    out = await wrapped({"tasks": [{"brief": "pad:brief.md"}]}, _ctx())
+    assert "a helper cannot open your pad" in out and not called
+    assert await wrapped({"tasks": [{"brief": "find the prices"}]}, _ctx()) == "ran"
 
 
 @pytest.mark.parametrize(

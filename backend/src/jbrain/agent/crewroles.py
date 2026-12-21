@@ -8,6 +8,9 @@ base; the builder (B2) is the helper extended.
 `NEVER_CREW_TOOLS` is the backstop every role is stripped of after the clamp, whatever its
 persona lists or its parent holds. It is listed by name, never a pattern, so a new tool reaches
 a child only through a reviewed change to a role's allowlist (pinned by an exact-set test).
+That allowlist is the gate for everything else: knowledge-base and firewalled-domain reads and
+outward posting tools are absent from every role's list, and only jerv, whose own tools hold
+none of them, spawns.
 """
 
 import dataclasses
