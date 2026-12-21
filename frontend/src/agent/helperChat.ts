@@ -7,6 +7,7 @@
 // transcript is read in (useFullBrain).
 
 import type { SubagentChild, ToolActivity, TranscriptMessage } from "./transcript";
+import type { ViewPayload } from "./types";
 
 /** The fan child with this session id in a chat's buffer, if any turn there spawned it. */
 export function findHelper(
@@ -61,11 +62,14 @@ export function helperBrief(
 export function helperTranscript(c: SubagentChild, brief?: string | null): TranscriptMessage[] {
   let reasoning = "";
   const tools: ToolActivity[] = [];
+  const views: ViewPayload[] = [];
   for (const [i, it] of (c.liveTrace ?? []).entries()) {
     if (it.kind === "reasoning") {
       reasoning += it.text;
       continue;
     }
+    // A card the step made sits where the step ran, as on jerv's own turn.
+    if (it.view) views.push({ ...it.view, tool_call_id: `${c.childId}-${i}` });
     tools.push({
       id: `${c.childId}-${i}`,
       name: it.name,
@@ -95,7 +99,7 @@ export function helperTranscript(c: SubagentChild, brief?: string | null): Trans
       role: "assistant",
       text,
       tools,
-      views: [],
+      views,
       streaming: running,
       reasoning,
       thinking: running && !c.liveText,

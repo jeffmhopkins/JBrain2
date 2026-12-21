@@ -402,6 +402,30 @@ async def test_persisted_tool_step_carries_web_sources_and_view() -> None:
     assert steps["view_tool"]["view"]["view"] == "list_card"
 
 
+async def test_a_run_reports_each_steps_card_before_the_step() -> None:
+    """A caller streaming a child (the crew's fan) hears each card as its step lands, so a
+    working builder's chat shows it as it is made (BUILDER_AGENTS_PLAN B3b)."""
+    turns = [
+        LlmTurn("", (ToolCall("c1", "view_tool", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("", (ToolCall("c2", "web_sourced", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = router_with(turns)
+    loop = AgentLoop(
+        router,
+        registry_with(make_tool("web_sourced", web_sourced), make_tool("view_tool", view_tool)),
+    )
+    heard: list[str] = []
+    await loop.run(
+        session=OWNER,
+        scopes=("general",),
+        conversation=[UserMessage(text="make it")],
+        on_view=lambda v: heard.append(f"view:{v.view}"),
+        on_tool=lambda name, _a, _ok: heard.append(f"tool:{name}"),
+    )
+    assert heard == ["view:list_card", "tool:view_tool", "tool:web_sourced"]
+
+
 async def test_persisted_step_summary_is_capped() -> None:
     # A child can read a 60k-char transcript; the STORED step summary is capped so the
     # trace stays bounded, while the model still saw the full result in-context this turn.

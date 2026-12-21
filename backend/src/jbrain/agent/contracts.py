@@ -607,6 +607,10 @@ class SubagentToolEvent(BaseModel):
     name: str
     arg: str = ""
     ok: bool = True
+    # The card the step made (a builder's canvas page, a document), so a working child's
+    # chat shows it as it is made (BUILDER_AGENTS_PLAN B3b). Live only: the stored turn
+    # keeps the step without it, and the child's own transcript holds the card once it ends.
+    view: ViewPayload | None = None
 
 
 class SubagentDoneEvent(BaseModel):

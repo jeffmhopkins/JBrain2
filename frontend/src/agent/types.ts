@@ -365,6 +365,9 @@ export interface SubagentToolEvent {
   name: string;
   arg: string;
   ok: boolean;
+  /** The card the step made (a builder's page or document), shown in its chat as it is
+   * made. Live only: the stored turn keeps the step without it. */
+  view?: ViewPayload | null;
 }
 /** A child finished: `ok` (clean substantive answer) → green ✓, else → rose ✕.
  * `summary` is its answer or error/truncation note (shown on expand); the budget

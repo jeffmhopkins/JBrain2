@@ -12,6 +12,7 @@ import pytest
 from jbrain import model_calls
 from jbrain.agent import spawn as spawn_mod
 from jbrain.agent.agents import AGENTS, JERV_TOOLS
+from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.crew import HelperCrew
 from jbrain.agent.crewroles import BUILDER, HELPER, NEVER_CREW_TOOLS
 from jbrain.agent.loop import AgentResult, ToolContext
@@ -764,6 +765,8 @@ async def test_child_tool_steps_forwarded_to_the_fan(monkeypatch: pytest.MonkeyP
         async def run(self, **kw):  # noqa: ANN003
             _FakeLoop.calls.append(kw)
             kw["on_tool"]("web_search", {"query": "port saint john news"}, True)
+            kw["on_view"](ViewPayload(view="generated_image", data={"image_id": "i1"}))
+            kw["on_tool"]("canvas", {}, True)
             kw["on_tool"]("web_fetch", {"url": "https://floridatoday.test/x"}, False)
             return AgentResult(text="ok", stop_reason="end_turn", steps=2, cost_tokens=5)
 
@@ -792,6 +795,12 @@ async def test_child_tool_steps_forwarded_to_the_fan(monkeypatch: pytest.MonkeyP
     assert any(
         t.name == "web_fetch" and t.arg == "https://floridatoday.test/x" and not t.ok for t in tools
     )
+    # The card rides on the step that made it, and only that one.
+    assert [(t.name, t.view.view if t.view else None) for t in tools] == [
+        ("web_search", None),
+        ("canvas", "generated_image"),
+        ("web_fetch", None),
+    ]
 
 
 async def test_fan_without_a_sink_does_not_emit(service: SpawnService) -> None:

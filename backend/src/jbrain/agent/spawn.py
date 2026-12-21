@@ -1033,15 +1033,26 @@ class SpawnService:
                     ),
                 )
 
+            made: list[ViewPayload] = []
+
+            def _on_view(view: ViewPayload) -> None:
+                made.append(view)
+
             def _on_tool(name: str, args: dict, ok: bool) -> None:
                 if stats is not None:
                     stats.on_tool(name, _tool_arg(name, args))
                 # Forward the child's tool step so the fan frame shows its work as a live
-                # "Worked" list (the query / url it used, like the main step rows).
+                # "Worked" list (the query / url it used, like the main step rows), with the
+                # card it made, if any.
+                view = made.pop() if made else None
                 _emit(
                     ctx,
                     SubagentToolEvent(
-                        child_id=child.id, name=name, arg=_tool_arg(name, args), ok=ok
+                        child_id=child.id,
+                        name=name,
+                        arg=_tool_arg(name, args),
+                        ok=ok,
+                        view=view,
                     ),
                 )
 
@@ -1071,6 +1082,7 @@ class SpawnService:
                         on_text=_on_text,
                         on_reasoning=_on_reasoning,
                         on_tool=_on_tool,
+                        on_view=_on_view,
                         on_usage=_on_usage,
                         # The spawner's per-child reasoning effort (the router drops it
                         # for a non-reasoning child model).
