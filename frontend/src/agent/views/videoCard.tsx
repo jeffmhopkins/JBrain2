@@ -107,6 +107,7 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
     if (!id || !rendering) return;
     let alive = true;
     let busy = false;
+    let gone = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     failures.current = 0;
     // A full-quality re-render is a new id: its own stills, not the last render's.
@@ -120,7 +121,7 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
     // A backgrounded app asks nothing; the resume signal below picks the poll back up.
     async function tick(): Promise<void> {
       timer = undefined;
-      if (!alive || busy || !isForeground()) return;
+      if (!alive || busy || gone || !isForeground()) return;
       busy = true;
       try {
         const next = await api.getGeneratedVideo(id);
@@ -142,8 +143,8 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
         if (!alive) return;
         // A miss while the app was going away is the suspend, not the box.
         if (isForeground()) failures.current += 1;
-        const gone = err instanceof ApiError && err.status === 404;
-        if (failures.current >= MAX_POLL_FAILURES) {
+        gone = err instanceof ApiError && err.status === 404;
+        if (gone || failures.current >= MAX_POLL_FAILURES) {
           setLost(true);
           if (gone) return;
           schedule(LOST_POLL_MS);
@@ -156,7 +157,7 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
     }
     schedule(VIDEO_POLL_MS);
     const stopResume = onForegroundSignals(() => {
-      if (alive && isForeground() && !busy) schedule(0);
+      if (alive && !gone && !busy && isForeground()) schedule(0);
     });
     return () => {
       alive = false;

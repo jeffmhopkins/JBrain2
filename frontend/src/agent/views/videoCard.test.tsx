@@ -187,13 +187,32 @@ describe("generated_video card", () => {
     const get = vi.spyOn(api, "getGeneratedVideo").mockRejectedValue(new ApiError(404, "gone"));
     show(card({ status: "rendering", progress: 0.1, frames_done: 90 }));
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(VIDEO_POLL_MS * MAX_POLL_FAILURES);
+      await vi.advanceTimersByTimeAsync(VIDEO_POLL_MS);
     });
     expect(screen.getByText("Lost track of the render")).toBeInTheDocument();
     await act(async () => {
+      window.dispatchEvent(new Event("focus"));
       await vi.advanceTimersByTimeAsync(LOST_POLL_MS * 3);
     });
-    expect(get).toHaveBeenCalledTimes(MAX_POLL_FAILURES);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks nothing while the app is hidden, and picks up on return", async () => {
+    vi.useFakeTimers();
+    const get = vi.spyOn(api, "getGeneratedVideo").mockResolvedValue(card());
+    const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const { container } = show(card({ status: "rendering", progress: 0.1, frames_done: 90 }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(VIDEO_POLL_MS * 5);
+    });
+    expect(get).not.toHaveBeenCalled();
+    state.mockReturnValue("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(container.querySelector("video")).not.toBeNull();
   });
 
   it("says why a render failed, and offers no player or actions", () => {

@@ -10637,13 +10637,19 @@ export const api = {
     return (await response.json()) as ShareItem;
   },
 
+  // The card's poll holds one request at a time, so a fetch the phone left hanging across a
+  // suspend would freeze it; a bound turns that into a miss it can retry.
   async getGeneratedVideo(id: string): Promise<GeneratedVideoStatus> {
-    const response = await request(`/api/videos/${encodeURIComponent(id)}`);
+    const response = await request(`/api/videos/${encodeURIComponent(id)}`, {
+      signal: abortAfter(10_000),
+    });
     return (await response.json()) as GeneratedVideoStatus;
   },
 
   async getGeneratedVideoStrip(id: string): Promise<GeneratedVideoStrip> {
-    const response = await request(`/api/videos/${encodeURIComponent(id)}/strip`);
+    const response = await request(`/api/videos/${encodeURIComponent(id)}/strip`, {
+      signal: abortAfter(20_000),
+    });
     return (await response.json()) as GeneratedVideoStrip;
   },
 
