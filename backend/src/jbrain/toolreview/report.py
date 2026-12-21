@@ -32,7 +32,8 @@ from jbrain.toolreview.rules import RULE_LABELS
 log = structlog.get_logger()
 
 WRITER_PROMPT = load_prompt(Path(__file__).parent / "prompts" / "tool_review_writer.prompt")
-WRITER_MAX_TOKENS: Final = 6_000
+# The report's prose plus the default (high) thinking trace that precedes it.
+WRITER_MAX_TOKENS: Final = 12_000
 MAX_PATTERNS: Final = 12
 _TITLE_CHARS: Final = 80
 _LINE_CHARS: Final = 600

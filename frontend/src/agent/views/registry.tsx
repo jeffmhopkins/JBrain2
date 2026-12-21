@@ -4631,6 +4631,14 @@ export const STEP_VIEWS: ReadonlySet<string> = new Set([
   "diff",
 ]);
 
+/** A view the tool kept on the Artifacts shelf without a card in the chat: `save_file` with
+ * `show=false` (owner 2026-12-21: a report's dozen source pictures needn't each "spam" the
+ * chat). It still rides the turn's views, since the shelf is folded from them; only the
+ * bubble skips it, as it skips a plan. */
+export function isShelfOnly(v: ViewPayload): boolean {
+  return v.data.shelf_only === true;
+}
+
 export function isKnownView(name: string): boolean {
   return name in REGISTRY;
 }

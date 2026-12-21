@@ -1,7 +1,15 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type ChatReminder, api } from "../api/client";
-import { ReminderStrip, countdown, progress, readTucked, repeatLine } from "./ReminderStrip";
+import {
+  ReminderStrip,
+  countdown,
+  progress,
+  readTucked,
+  repeatLine,
+  shortLeft,
+  timelineSpan,
+} from "./ReminderStrip";
 
 const NOW = Date.parse("2026-12-19T15:31:35");
 const at = (sec: number) => new Date(NOW + sec * 1000).toISOString();
@@ -83,7 +91,7 @@ describe("the reminder strip", () => {
     });
     expect(head).not.toHaveAttribute("aria-expanded");
     expect(screen.queryByText(/^\+\d/)).not.toBeInTheDocument();
-    expect(screen.getByText(/^1:2\d$/)).toBeInTheDocument();
+    expect(head.querySelector(".rem-count")?.textContent).toMatch(/^1:2\d$/);
     // No one-line state: the list is out whenever the strip is.
     expect(screen.getByText("Move the laundry")).toBeInTheDocument();
     expect(screen.getByText("2 set in this chat")).toBeInTheDocument();
@@ -162,16 +170,48 @@ describe("the reminder strip", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("every listed reminder fills a bar toward going off", async () => {
+  it("cuts the countdown down for a row's chip", () => {
+    expect(shortLeft(at(85), NOW)).toBe("1:25");
+    expect(shortLeft(at(21 * 60), NOW)).toBe("21m");
+    expect(shortLeft(at(111 * 60), NOW)).toBe("1h 51m");
+    expect(shortLeft(at(2 * 3600), NOW)).toBe("2h");
+    expect(shortLeft(at(3 * 86400), NOW)).toBe("3d");
+  });
+
+  it("puts every reminder on one track, from now to the last due", () => {
+    expect(timelineSpan([oven, laundry], NOW)).toEqual({ start: NOW, end: NOW + 39 * 60_000 });
+    // A reminder set long ago doesn't stretch the track back to its set time.
+    expect(timelineSpan([{ ...oven, created_at: at(-86_400) }], NOW)).toEqual({
+      start: NOW,
+      end: NOW + 85_000,
+    });
+    // Nothing still to come, or nothing at all: no track.
+    expect(timelineSpan([{ ...oven, fire_at: at(-5) }], NOW)).toBeNull();
+    expect(timelineSpan([], NOW)).toBeNull();
+  });
+
+  it("draws one shared timeline on the head and a time-left chip per row", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     vi.spyOn(api, "listReminders").mockResolvedValue([oven, laundry]);
     const { container } = render(<ReminderStrip sessionId="s1" refreshKey="0" />);
     await screen.findAllByText("Check the oven");
-    const bars = [...container.querySelectorAll<HTMLElement>(".rem-bar i")];
-    // The head and one bar per row; the oven is 35 s into its 120 s.
-    expect(bars).toHaveLength(3);
-    expect(Number.parseFloat(bars[0]?.style.width ?? "")).toBeCloseTo((35 / 120) * 100, 0);
-    expect(Number.parseFloat(bars[1]?.style.width ?? "")).toBeCloseTo((35 / 120) * 100, 0);
+    // One track, not a bar per row.
+    expect(container.querySelectorAll(".rem-tl")).toHaveLength(1);
+    expect(container.querySelector(".rem-bar")).toBeNull();
+    const dots = [...container.querySelectorAll<HTMLElement>(".rem-tl-dot")];
+    expect(dots).toHaveLength(2);
+    // Both on the same scale: the oven near the start, the laundry at the end.
+    expect(Number.parseFloat(dots[0]?.style.left ?? "")).toBeCloseTo((85 / (39 * 60)) * 100, 0);
+    expect(Number.parseFloat(dots[1]?.style.left ?? "")).toBe(100);
+    expect(dots[0]).toHaveClass("next");
+    const chips = [...container.querySelectorAll(".rem-left")].map((c) => c.textContent);
+    expect(chips[0]).toMatch(/^1:2\d$/);
+    expect(chips[1]).toBe("39m");
+    expect(container.querySelector(".rem-left")).toHaveClass("next");
+    // The chip reads its time left in words, since the timeline is hidden from screen readers.
+    expect(screen.getByRole("img", { name: "in 39 min" })).toHaveClass("rem-left");
+    // Only the next and the last are labelled under the track.
+    expect(container.querySelectorAll(".rem-tl-tick")).toHaveLength(2);
   });
 
   it("says so when a cancel fails, and keeps the reminder", async () => {

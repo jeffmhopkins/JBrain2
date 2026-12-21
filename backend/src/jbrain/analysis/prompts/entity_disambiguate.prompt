@@ -8,8 +8,9 @@ config:
   # hybrid with thinking on, bill it against this cap) on top of the small JSON answer
   # — a tight budget truncated the structured reply, escalating through the JSON re-ask
   # to a hard error. A local tiny model's trace can run ~2k+ tokens, so keep generous
-  # headroom above the JSON answer.
-  max_tokens: 4096
+  # headroom above the JSON answer. It runs at medium (the model's default thinking, Qwen4's
+  # high), whose trace on a hard merge reaches several thousand tokens.
+  max_tokens: 8192
 output:
   format: json
   schema:

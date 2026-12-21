@@ -122,6 +122,10 @@ describe("agentStatus", () => {
     });
   });
 
+  it("carries the turn's own start, so the line's count survives a remount", () => {
+    expect(agentStatus([USER, asst({ startedAt: 1_000 })])?.turnStartedAt).toBe(1_000);
+  });
+
   it("names a tool call still being written, with how long it has grown", () => {
     const s = agentStatus([
       USER,

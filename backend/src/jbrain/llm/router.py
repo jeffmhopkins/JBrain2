@@ -40,6 +40,7 @@ from jbrain.llm import live as live_parts
 from jbrain.llm.engine_effort import EngineEfforts
 from jbrain.llm.errors import LlmBadResponseError, LlmError, LlmStreamTruncatedError
 from jbrain.llm.openai_compat import OpenAiCompatClient
+from jbrain.llm.providers import REASONING_DEFAULT
 from jbrain.llm.slot_map import SlotPlacer
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import (
@@ -166,7 +167,7 @@ TASK_DEFAULTS: dict[str, str] = {
 # One source of truth for both the router (what it sends) and the settings screen
 # (what it shows). Buckets: high = async, reasoning-bound, correctness-critical work
 # (the knowledge-graph arbiters); low = deterministic one-shots; medium = everything
-# else that thinks. Vision tasks carry no effort (their model has no thinking channel).
+# else that thinks. The vision tasks sit in no bucket; their default is set below.
 TASK_REASONING_BUCKET: dict[str, str] = {
     # High reasoning
     "fact.adjudicate": "high",
@@ -180,8 +181,10 @@ TASK_REASONING_BUCKET: dict[str, str] = {
     "video.summarize": "medium",
     "wiki.rewrite": "medium",
     "intake.materialize": "medium",
+    # Async, and a wrong merge corrupts the entity graph for every later note, so it thinks at
+    # the model's default rather than racing a low budget (owner, 2026-12-21).
+    "entity.disambiguate": "medium",
     # Low reasoning
-    "entity.disambiguate": "low",
     "research.title": "low",
     "session.title": "low",
     "music.title": "low",
@@ -224,6 +227,15 @@ CODE_TASKS: tuple[str, ...] = (JCODE_EXECUTOR_TASK, JCODE_PLANNER_TASK)
 def is_vision_task(task: str) -> bool:
     """A task that sends image content, so it needs a vision-capable model."""
     return task.startswith("vision.") or task == "agent.vision"
+
+
+# The vision tasks have no bucket, and once sent no level at all: right for the old vision
+# models, which had no thinking channel, but a thinking vision model (Qwen4) then ran every OCR
+# and caption at its template's own level while the settings screen showed REASONING_DEFAULT.
+# A caption or a transcription needs little thought, so they are sent the level shown.
+TASK_REASONING_DEFAULTS |= {
+    task: REASONING_DEFAULT for task in TASK_DEFAULTS if is_vision_task(task)
+}
 
 
 def task_tier(task: str) -> str | None:
@@ -1630,14 +1642,18 @@ class LlmRouter:
         sampling: Sampling | None = None,
         slot_role: SlotRole | None = None,
         local_only: bool = False,
+        effort_override: str | None = None,
     ) -> LlmResult:
         # `spec_override` is the per-call model pick (the omnibox's per-conversation
         # agent model) — same precedence as in converse_stream, so a background
         # completion (e.g. the research-report titler) can run on the exact model the chat
-        # turn will use, no separate route and no model swap.
+        # turn will use, no separate route and no model swap. `effort_override` is
+        # `converse`'s: a caller whose tight budget has no room for thinking sends "none".
         provider, model, reasoning_effort = await self._admitted(
             task, strength, spec_override, await self._route(task, strength, spec_override)
         )
+        if effort_override is not None and _reasoning_capable(provider, model):
+            reasoning_effort = effort_override
         # Checked on the route actually sent, after admission: a caller holding firewalled
         # text (the tool-use review) checked the route once, but an engine switch or a moved
         # agent.turn between that check and this call can re-resolve it off the box.

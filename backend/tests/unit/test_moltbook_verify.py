@@ -23,10 +23,23 @@ class _FakeRouter:
         self.calls: list[dict] = []
 
     async def complete(
-        self, task: str, *, system: str, user_text: str, max_tokens: int, slot_role=None
+        self,
+        task: str,
+        *,
+        system: str,
+        user_text: str,
+        max_tokens: int,
+        slot_role=None,
+        effort_override=None,
     ) -> _Result:
         self.calls.append(
-            {"task": task, "system": system, "user_text": user_text, "slot_role": slot_role}
+            {
+                "task": task,
+                "system": system,
+                "user_text": user_text,
+                "slot_role": slot_role,
+                "effort": effort_override,
+            }
         )
         if self.raises:
             raise RuntimeError("model down")
@@ -64,3 +77,9 @@ async def test_the_solver_runs_in_the_small_slot() -> None:
     r = _FakeRouter("1.00")
     await solve_challenge(r, "q")  # type: ignore[arg-type]
     assert r.calls[0]["slot_role"] == SlotRole.SMALL
+
+
+async def test_the_solver_does_not_think_into_its_32_tokens() -> None:
+    router = _FakeRouter("42")
+    await solve_challenge(router, "what is forty two")  # type: ignore[arg-type]
+    assert router.calls[0]["effort"] == "none"

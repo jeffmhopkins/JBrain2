@@ -88,7 +88,7 @@ def test_get_defaults_to_the_box_model_with_bucket_efforts_for_an_empty_store() 
     assert effort["wiki.ground"] == "high"
     assert effort["agent.turn"] == "medium"
     assert effort["video.summarize"] == "medium"
-    assert effort["entity.disambiguate"] == "low"
+    assert effort["entity.disambiguate"] == "medium"
     assert effort["triage.classify"] == "low"
 
 

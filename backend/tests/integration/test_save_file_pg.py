@@ -103,6 +103,24 @@ async def test_a_picture_is_kept_as_a_chat_image(maker: async_sessionmaker) -> N
     assert row is not None and (row.width, row.height) == (80, 60)
 
 
+async def test_a_picture_saved_quietly_is_kept_with_no_card(maker: async_sessionmaker) -> None:
+    owner = await _owner(maker)
+    chat = await AgentSessionRepo(maker).create(owner, domain_scopes=[])
+    tool, _ = _tool(maker, _png(), "image/png")
+    out = await tool(
+        {"url": "https://cdn.example/cheetah.png", "show": False},
+        ToolContext(session=owner, scopes=(), agent_session_id=chat.id),
+    )
+
+    # Still a generated_image view, so the shelf lists it; marked so the chat skips the card.
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert out.view.view == "generated_image" and out.view.data["shelf_only"] is True
+    assert "without a card in the chat" in out
+    async with scoped_session(maker, owner) as session:
+        row = await GeneratedImageRepo().get(session, str(out.view.data["image_id"]))
+    assert row is not None
+
+
 async def test_a_song_is_kept_as_an_attachment_of_its_chat(maker: async_sessionmaker) -> None:
     owner = await _owner(maker)
     chat = await AgentSessionRepo(maker).create(owner, domain_scopes=[])

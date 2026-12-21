@@ -1738,10 +1738,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "c4d3f6b7452b8659b4f37042c4ae52fd540f7f3dc469f20b56f811cdb8f23fd0",
         ),
         # Keep a web picture or file in the chat's Artifacts, or list a page's pictures.
+        # v3: `show` keeps a save on the shelf with no chat card.
         "save_file.tool": (
             "save_file",
-            2,
-            "2e3d05183c2683d296f0e4532666e077fa7ac551cbfcb8c1af79078586165c06",
+            3,
+            "4fadf251b75b15c581cee7f3da5fc5e9c50a10f473008bf712f46ffeb1afdfc6",
         ),
         "compare_images.tool": (
             "compare_images",

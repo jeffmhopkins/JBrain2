@@ -67,6 +67,9 @@ export function AgentModelSheet({
   // control is meaningful on Automatic only then. The backend reports null here for a
   // non-reasoning route.
   const [routeReasons, setRouteReasons] = useState(false);
+  // The levels the turn's model honors: an engine's model offers its own subset (Qwen4 has
+  // two thinking levels), so a pill that would run exactly like another is not offered.
+  const [levels, setLevels] = useState<ReasoningEffort[]>(EFFORTS);
 
   useEffect(() => {
     let stale = false;
@@ -91,6 +94,7 @@ export function AgentModelSheet({
         const onEngine = engine?.tasks.find((t) => t.id === "agent.turn" && t.applies);
         if (engine && onEngine) {
           setRouteReasons(engine.levels.length > 0);
+          if (engine.levels.length > 0) setLevels(engine.levels);
           setDefaultLevel(onEngine.effective ?? engine.model_default ?? FALLBACK_DEFAULT);
           return;
         }
@@ -116,6 +120,12 @@ export function AgentModelSheet({
   // The level control earns its place when it can ever apply: the default route reasons
   // (so it works on Automatic), or a listed/loaded model does.
   const showEfforts = routeReasons || withSelected.some((r) => r.reasons);
+  // A level the model dropped stays visible while it is picked or is still the stored default,
+  // so it can be seen and changed.
+  const offered = [...levels];
+  for (const kept of [defaultLevel, effort]) {
+    if (kept != null && !offered.includes(kept)) offered.push(kept);
+  }
 
   function pickModel(next: ModelPick | null) {
     onChooseModel(next);
@@ -176,7 +186,7 @@ export function AgentModelSheet({
         <>
           <p className="model-sheet-subhead">Reasoning</p>
           <div className="seg-row model-effort-row" aria-label="Reasoning level">
-            {EFFORTS.map((e) => {
+            {offered.map((e) => {
               const on = (effort ?? defaultLevel) === e;
               return (
                 <button

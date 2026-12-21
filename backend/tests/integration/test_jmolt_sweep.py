@@ -44,8 +44,15 @@ class _FakeRouter:
         self.reply = reply
 
     async def complete(
-        self, task: str, *, system: str, user_text: str, max_tokens: int, slot_role=None
-    ) -> _Result:  # noqa: ANN001
+        self,
+        task: str,
+        *,
+        system: str,
+        user_text: str,
+        max_tokens: int,
+        slot_role=None,  # noqa: ANN001
+        effort_override=None,  # noqa: ANN001
+    ) -> _Result:
         return _Result(text=self.reply)
 
 

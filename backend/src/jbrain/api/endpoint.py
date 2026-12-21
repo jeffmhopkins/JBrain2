@@ -2500,6 +2500,9 @@ async def _jerv_turn(
                 system=_jerv_with_history(_panel_history(key, started)),
                 user_text=heard[:500],
                 max_tokens=256,
+                # A spoken reply on a 256-token cap: a thinking trace would fill it and leave
+                # the panel nothing to say, and the child waits through every token of it.
+                effort_override="none",
             )
         reply = (result.text or "").strip()
     except Exception as exc:  # noqa: BLE001 — the panel gets an answer, never a hang
@@ -2812,6 +2815,9 @@ async def converse(
                 system=_with_history(turns),
                 user_text=heard[:500],
                 max_tokens=256,
+                # A spoken reply on a 256-token cap: a thinking trace would fill it and leave
+                # the panel nothing to say, and the child waits through every token of it.
+                effort_override="none",
             )
         reply = (result.text or "").strip()
     except Exception as exc:  # noqa: BLE001

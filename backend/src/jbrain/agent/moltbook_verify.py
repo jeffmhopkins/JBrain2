@@ -53,6 +53,8 @@ async def solve_challenge(
                 user_text=fenced,
                 max_tokens=32,
                 slot_role=SlotRole.SMALL,
+                # 32 tokens hold the number and nothing else: any thinking trace fills them.
+                effort_override="none",
             )
     except Exception as exc:  # noqa: BLE001 — a solver failure is a skip, not a crash
         log.warning("moltbook_verify.solve_failed", error=type(exc).__name__)
