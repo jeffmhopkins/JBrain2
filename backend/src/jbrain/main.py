@@ -1,6 +1,7 @@
 import asyncio
 import datetime as dt
 import functools
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -327,7 +328,7 @@ from jbrain.minecraft.door import DaveDoor, run_dave_door
 from jbrain.minecraft.sessions import SessionDrain, run_session_drain
 from jbrain.minecraft.travel import TrackDrain, run_track_drain
 from jbrain.models.images import GeneratedImageRepo
-from jbrain.models.music import GeneratedMusicRepo
+from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
 from jbrain.models.telemetry import DeployHistoryRepo
 from jbrain.models.video import GeneratedVideoRepo, VideoAssetsRepo, VideoDraftRepo
 from jbrain.music.lyric_checker import LyricChecker
@@ -1500,12 +1501,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if settings.whisper_url
                 else None
             )
+
             # jerv's generate_music and make_loop: the Music launcher's render core, on the
             # same gate, and the loop toolkit over the tracks it stores.
             # A chat's tracks render beside the turn; the card and the owner's Stop reach them
             # through `app.state.music_renders` (api/music_render.py).
+            async def stored_track(ctx: SessionContext, row_id: uuid.UUID) -> GeneratedMusic | None:
+                async with scoped_session(maker, ctx) as session:
+                    return await app.state.generated_music_repo.get(session, str(row_id))
+
             app.state.music_renders = ChatMusicRenders(
-                failure=music_failure, notify=app.state.notify_bus
+                failure=music_failure, find_row=stored_track, notify=app.state.notify_bus
             )
             image_handlers |= build_music_make_handlers(
                 app.state.image_render,

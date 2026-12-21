@@ -834,7 +834,34 @@ function ArtifactTile({
       clearTimeout(timer);
     };
   }, [renderId, settled]);
-  const wave = waveSource(a);
+  // A track jerv renders beside the turn is on the shelf from its start, with no audio yet:
+  // its waveform waits for the render to land, and a render that never does draws none.
+  const musicRenderId =
+    "view" in a && a.view.view === "generated_music" && a.view.data.status === "rendering"
+      ? String(a.view.data.music_id ?? "")
+      : "";
+  const [trackReady, setTrackReady] = useState(false);
+  useEffect(() => {
+    if (!musicRenderId) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      api.getMusicRender(musicRenderId).then(
+        (r) => {
+          if (!live) return;
+          if (r.state === "done") setTrackReady(true);
+          else if (r.state === "rendering") timer = setTimeout(check, RENDER_POLL_MS);
+        },
+        () => undefined,
+      );
+    };
+    check();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [musicRenderId]);
+  const wave = musicRenderId && !trackReady ? null : waveSource(a);
   const waveKind = wave?.kind ?? "";
   const waveId = wave?.id ?? "";
   const [peaks, setPeaks] = useState<number[] | null>(null);

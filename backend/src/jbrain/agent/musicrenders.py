@@ -10,8 +10,11 @@ and ends it with `stop_music`, and the owner can stop it from the card.
 The row's id is chosen before the render starts, so the card, the shelf's `music:<id>` and the
 status tool all name the track before it exists. Renders live in this process only, like the
 Music launcher's jobs (`music/jobs.py`): a restart forgets one in flight, which dies with
-ComfyUI's caller anyway, and a finished one is already its row. A finished entry is kept an
-hour for the card and the status tool; past that the row answers for it.
+ComfyUI's caller anyway, and a finished one is already its row. A finished entry is kept a
+day for the card and the status tool; past that the row answers for it.
+
+A render outlives the turn that started it, as a video does: the turn's Stop, or a builder
+stopped, leaves it running, and it is ended by `stop_music` or the card's Stop.
 """
 
 from __future__ import annotations
@@ -32,7 +35,9 @@ NOTIFY_KIND = "music_ready"
 # The render core makes one track at a time; past a few waiting, another is only a longer
 # wait for the owner, so the tool says so instead.
 MAX_ACTIVE = 4
-KEEP_FINISHED_S = 3600.0
+# A day: long enough that a card reopened later still says how its render ended, rather than
+# reading as one a restart lost.
+KEEP_FINISHED_S = 86400.0
 STOPPED = "the render was stopped before it finished"
 
 
@@ -62,6 +67,9 @@ class MusicRender:
 # What a run is handed: the progress callback that feeds the card. It returns the stored row,
 # or raises; `failure` turns a raise into the tool's sentence.
 Run = Callable[[OnProgress], Awaitable[GeneratedMusic]]
+# The stored row under a render's id, if any: a stop that lands as the track is being stored
+# can find it already committed, and then the track was made, not stopped.
+FindRow = Callable[[SessionContext, uuid.UUID], Awaitable[GeneratedMusic | None]]
 
 
 class ChatMusicRenders:
@@ -69,12 +77,14 @@ class ChatMusicRenders:
         self,
         *,
         failure: Callable[[Exception], str],
+        find_row: FindRow | None = None,
         notify: NotifyBus | None = None,
         max_active: int = MAX_ACTIVE,
         keep_s: float = KEEP_FINISHED_S,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._failure = failure
+        self._find_row = find_row
         self._notify = notify
         self._max_active = max_active
         self._keep_s = keep_s
@@ -103,13 +113,11 @@ class ChatMusicRenders:
         render.task = asyncio.create_task(self._drive(render, run))
         return render
 
-    def find(self, prefix: str) -> MusicRender | str | None:
-        """The render whose id starts with `prefix`: None for none, the words for several."""
+    def matching(self, prefix: str) -> list[MusicRender]:
+        """Every render whose id starts with `prefix`, any chat's: the caller keeps those
+        within its reach before it says anything about them."""
         self._prune()
-        hits = [r for k, r in self._renders.items() if str(k).startswith(prefix)]
-        if len(hits) > 1:
-            return f"{len(hits)} music renders start {prefix}; give more of the id."
-        return hits[0] if hits else None
+        return [r for k, r in self._renders.items() if str(k).startswith(prefix)]
 
     def get(self, render_id: uuid.UUID) -> MusicRender | None:
         self._prune()
@@ -153,6 +161,11 @@ class ChatMusicRenders:
             render.state = "done"
         except asyncio.CancelledError:
             render.state, render.error = "stopped", STOPPED
+            if self._find_row is not None:
+                with contextlib.suppress(Exception):
+                    stored = await self._find_row(render.ctx, render.id)
+                    if stored is not None:
+                        render.state, render.error, render.row = "done", "", stored
         except Exception as exc:  # noqa: BLE001 - a render that dies must not read as running
             # `failure` logs what it can't name and words it generically, so a bug still ends
             # the render rather than leaving the card spinning.

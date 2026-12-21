@@ -4457,8 +4457,6 @@ export const MUSIC_YUE2_MODEL_ID = "yue2-3b";
 /** Time signature as the API spells it: the beats per bar ("6" is 6/8). */
 export type MusicTimeSignature = "2" | "3" | "4" | "6";
 
-/** A `generate_video` render's status, as `GET /api/videos/{id}` and the `generated_video`
- *  view both carry it (HTML video plan V1 contract). */
 /** Where a chat track's render stands (`GET /api/music/renders/{id}`): its step while it runs,
  * and the track's card slots once stored. */
 export interface MusicRenderStatus {
@@ -4470,6 +4468,8 @@ export interface MusicRenderStatus {
   track: Record<string, unknown> | null;
 }
 
+/** A `generate_video` render's status, as `GET /api/videos/{id}` and the `generated_video`
+ *  view both carry it (HTML video plan V1 contract). */
 export interface GeneratedVideoStatus {
   video_id: string;
   title: string;

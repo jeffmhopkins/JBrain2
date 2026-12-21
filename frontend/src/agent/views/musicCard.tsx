@@ -159,6 +159,8 @@ function MusicRenderCard({ data }: { data: Record<string, unknown> }): ReactNode
             ? `Composing · step ${step} of ${total}`
             : status?.label || "Waiting for the music model";
   const running = !lost && (status === null || status.state === "rendering");
+  // Until the first answer the card can't tell a live render from one that ended long ago.
+  const known = status !== null;
 
   const stop = (): void => {
     setStopping(true);
@@ -167,8 +169,6 @@ function MusicRenderCard({ data }: { data: Record<string, unknown> }): ReactNode
       (r) => {
         setStopping(false);
         if (!r.stopped) setStopNote("It had already finished, so it was kept.");
-        // The next poll reads where it ended.
-        setStatus((s) => (s ? { ...s } : s));
         api.getMusicRender(id).then(setStatus, () => undefined);
       },
       () => {
@@ -200,7 +200,7 @@ function MusicRenderCard({ data }: { data: Record<string, unknown> }): ReactNode
           <output className="tv-music-meta" aria-live="polite">
             <b>{stopping ? "Stopping…" : where}</b>
           </output>
-          {!stopping && (
+          {known && !stopping && (
             <div className="tv-music-acts">
               <button type="button" className="tv-music-chip" onClick={stop}>
                 <span className="fb-genprev-sq" aria-hidden="true" /> Stop

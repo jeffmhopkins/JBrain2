@@ -107,6 +107,8 @@ _MAX_LOOP_BARS = 256
 # propagates to the loop's own handler rather than being dressed up as a sentence.
 _RENDER_ERRORS = (NoRoomError, ModelNotInstalledError, RenderValidationError, ImageGenError)
 _RENDER_MISS = "No music render with that id is in this chat."
+# The render core's refusals before any GPU work (renderqueue._NOT_RENDERED's music share).
+_NOT_RENDERED = (NoRoomError, ModelNotInstalledError, RenderValidationError)
 
 
 def _chat(ctx: ToolContext) -> uuid.UUID | None:
@@ -138,7 +140,7 @@ def build_music_make_handlers(
         """The track by id, or by its library name when the owner named a song made on the
         Music screen, which no result in this chat ever gave an id for. A miss is the words
         to hand back. A builder names a track by id alone, within its crew's reach."""
-        if (still := _still_rendering(music_id)) is not None:
+        if (still := await _still_rendering(ctx, music_id)) is not None:
             return still
         if (reach := crew_reach(ctx)) is not None:
             return await _crew_track(ctx, reach, music_id) or CREW_TRACK_MISS
@@ -166,15 +168,18 @@ def build_music_make_handlers(
             " or the song's name as the Music screen shows it."
         )
 
-    def _still_rendering(music_id: str) -> str | None:
-        """A track asked for by the id of a render still running has no row yet: say to wait
-        rather than call it a miss."""
+    async def _still_rendering(ctx: ToolContext, music_id: str) -> str | None:
+        """A track asked for by the id of a render still running, within the caller's reach,
+        has no row yet: say to wait rather than call it a miss."""
         prefix = music_id.strip().lower().removeprefix("music:")
-        if renders is None or not re.fullmatch(r"[0-9a-f-]{8,36}", prefix):
+        chat = _chat(ctx)
+        if renders is None or chat is None or not re.fullmatch(r"[0-9a-f-]{8,36}", prefix):
             return None
-        found = renders.find(prefix)
-        if not isinstance(found, MusicRender) or found.state != "rendering":
+        running = [r for r in renders.matching(prefix) if r.state == "rendering"]
+        hits = await _reachable(ctx, chat, running) if running else []
+        if len(hits) != 1:
             return None
+        found = hits[0]
         return (
             f"Track {found.id} is still rendering, so it can't be used yet. Check it with"
             " music_status, wait 30-120 seconds, and try again once it is made."
@@ -331,7 +336,7 @@ def build_music_make_handlers(
             )
         return ToolOutput(versions_list(family, tags, song), result_brief=f"{len(family)} versions")
 
-    async def _render_and_show(kw: dict[str, Any], ctx: ToolContext, tool: str) -> str:
+    async def _render_and_show(kw: dict[str, Any], ctx: ToolContext, tool: str) -> ToolOutput | str:
         model, seconds = kw["model"], kw["duration_s"]
         chat = _chat(ctx)
         if renders is not None and chat is not None:
@@ -385,14 +390,19 @@ def build_music_make_handlers(
         row_id = uuid.uuid4()
 
         async def run(on_progress: OnProgress) -> GeneratedMusic:
-            row = await render.music(
-                ctx.session,
-                **kw,
-                on_progress=on_progress,
-                in_library=False,
-                agent_session_id=ctx.agent_session_id,
-                row_id=row_id,
-            )
+            try:
+                row = await render.music(
+                    ctx.session,
+                    **kw,
+                    on_progress=on_progress,
+                    in_library=False,
+                    agent_session_id=ctx.agent_session_id,
+                    row_id=row_id,
+                )
+            except _NOT_RENDERED:
+                # Refused before any GPU work: its place in the crew's caps goes back.
+                refund_render(ctx, tool)
+                raise
             if lyric_checker is not None and lyric_checker.wants(row):
                 # Started now so the verdict is in by the time anyone asks; the card shows it.
                 lyric_checker.start(ctx.session, str(row.id))
@@ -430,21 +440,28 @@ def build_music_make_handlers(
         prefix = wanted.strip().lower().removeprefix("music:")
         if len(prefix) < 8 or not re.fullmatch(r"[0-9a-f-]+", prefix):
             return "music_id must be a music_id from this chat, or its first 8+ characters."
-        found = renders.find(prefix)
-        if isinstance(found, str):
-            return found
-        if found is None:
-            return _RENDER_MISS
-        if found.chat == chat:
-            return found
-        if ctx.depth == 0:
-            async with scoped_session(maker, ctx.session) as session:
-                parent = await session.scalar(
-                    select(AgentSession.parent_session_id).where(AgentSession.id == found.chat)
+        hits = await _reachable(ctx, chat, renders.matching(prefix))
+        if len(hits) > 1:
+            return f"{len(hits)} music renders in this chat start {prefix}; give more of the id."
+        return hits[0] if hits else _RENDER_MISS
+
+    async def _reachable(
+        ctx: ToolContext, chat: uuid.UUID, found: list[MusicRender]
+    ) -> list[MusicRender]:
+        """The caller's own renders, and for jerv its builders' (a session whose parent is the
+        chat). Nothing of another chat's is said, not even that it exists."""
+        mine = [r for r in found if r.chat == chat]
+        others = {r.chat for r in found if r.chat != chat}
+        if ctx.depth != 0 or not others:
+            return mine
+        async with scoped_session(maker, ctx.session) as session:
+            rows = await session.execute(
+                select(AgentSession.id).where(
+                    AgentSession.id.in_(others), AgentSession.parent_session_id == chat
                 )
-            if parent == chat:
-                return found
-        return _RENDER_MISS
+            )
+            crew = {r for (r,) in rows.all()}
+        return [r for r in found if r.chat == chat or r.chat in crew]
 
     async def music_status_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
         wanted = str(arguments.get("music_id") or "")

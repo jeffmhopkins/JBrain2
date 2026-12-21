@@ -146,21 +146,32 @@ async def test_a_full_queue_is_refused_and_an_old_render_forgotten() -> None:
         renders.start(OWNER, slow, chat=CHAT, row_id=uuid.uuid4())
     gate.set()
     await renders.wait(first, 5)
-    assert renders.find(str(first)[:8]) is not None
+    assert renders.matching(str(first)[:8]) == [renders.get(first)]
     now[0] = 11.0
     assert renders.get(first) is None
     await renders.close()
 
 
-async def test_find_says_when_a_prefix_is_ambiguous() -> None:
-    renders = _renders()
-    a = uuid.UUID("abcdef01-0000-4000-8000-000000000001")
-    b = uuid.UUID("abcdef01-0000-4000-8000-000000000002")
-    renders.start(OWNER, _made, chat=CHAT, row_id=a)
-    renders.start(OWNER, _made, chat=CHAT, row_id=b)
-    assert renders.find("abcdef01") == "2 music renders start abcdef01; give more of the id."
-    assert renders.find("abcdef01-0000-4000-8000-000000000002") is renders.get(b)
-    await renders.close()
+async def test_a_stop_that_lands_as_the_track_is_stored_keeps_it() -> None:
+    stored = _row()
+
+    async def find_row(_ctx: SessionContext, row_id: uuid.UUID) -> GeneratedMusic | None:
+        return stored if row_id == key else None
+
+    renders = _renders(find_row=find_row)
+    gate = asyncio.Event()
+
+    async def storing(_p: OnProgress) -> GeneratedMusic:
+        # The row is committed; the cancel lands before the call returns it.
+        await gate.wait()
+        return stored
+
+    key = uuid.uuid4()
+    renders.start(OWNER, storing, chat=CHAT, row_id=key)
+    await asyncio.sleep(0)
+    assert await renders.stop(key) is False
+    found = renders.get(key)
+    assert found is not None and (found.state, found.row) == ("done", stored)
 
 
 # --- The tools ---------------------------------------------------------------------------
@@ -202,11 +213,22 @@ def _ctx(**kw: Any) -> ToolContext:
     return cast(ToolContext, _Ctx(**kw))
 
 
-class _Session:
-    """A session answering the parent lookup: OTHER is a builder session of CHAT."""
+# The child sessions of CHAT the fake database knows: OTHER is a builder of CHAT unless a test
+# says it is an unrelated chat.
+CREW: set[uuid.UUID] = {OTHER}
 
-    async def scalar(self, _stmt: Any) -> uuid.UUID | None:
-        return CHAT
+
+class _Rows:
+    def __init__(self, ids: set[uuid.UUID]) -> None:
+        self.ids = ids
+
+    def all(self) -> list[tuple[uuid.UUID]]:
+        return [(i,) for i in self.ids]
+
+
+class _Session:
+    async def execute(self, _stmt: Any) -> _Rows:
+        return _Rows(set(CREW))
 
 
 @pytest.fixture
@@ -311,7 +333,56 @@ async def test_another_chats_render_is_out_of_reach_but_jerv_sees_its_builders(
     assert await tools["music_status"]({"music_id": key}, _ctx(agent_session_id=None)) == (
         "Music renders are made in a chat; this turn has none."
     )
+    # A builder asking for jerv's running track by id learns nothing of it, not even that it
+    # is rendering: the crew's own miss.
+    assert "still rendering" not in await tools["track_levels"]({"music_id": jkey}, builder)
     await renders.close()
+
+
+async def test_an_unrelated_chats_render_is_a_miss_even_for_jerv(
+    scoped: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import tests.unit.test_music_renders as me
+
+    monkeypatch.setattr(me, "CREW", set())
+    render, renders = _Render(), _renders()
+    render.gate = asyncio.Event()
+    tools = _tools(render, renders)
+    theirs = await tools["generate_music"]({"prompt": "ambient"}, _ctx(agent_session_id=str(OTHER)))
+    key = theirs.view.data["music_id"]
+    miss = "No music render with that id is in this chat."
+    assert await tools["stop_music"]({"music_id": key}, _ctx()) == miss
+    assert "still rendering" not in await tools["track_levels"]({"music_id": key}, _ctx())
+    await renders.close()
+
+
+async def test_an_ambiguous_prefix_counts_only_this_chats_renders(scoped: None) -> None:
+    render, renders = _Render(), _renders()
+    gate = render.gate = asyncio.Event()
+    tools = _tools(render, renders)
+    run: Any = lambda _p: gate.wait()  # noqa: E731 - a render that never lands
+    for n, chat in ((1, CHAT), (2, CHAT), (3, OTHER)):
+        renders.start(
+            OWNER, run, chat=chat, row_id=uuid.UUID(f"abcdef01-0000-4000-8000-00000000000{n}")
+        )
+    out = await tools["music_status"]({"music_id": "abcdef01"}, _ctx(depth=1))
+    assert out == "2 music renders in this chat start abcdef01; give more of the id."
+    await renders.close()
+
+
+async def test_a_render_refused_before_the_gpu_hands_its_cap_place_back(scoped: None) -> None:
+    class _NoRoom(_Render):
+        async def music(self, ctx: SessionContext, **kw: Any) -> GeneratedMusic:
+            raise NoRoomError("Not enough memory.")
+
+    renders = _renders()
+    tools = _tools(_NoRoom(), renders)
+    tree = SimpleNamespace(renders_by={}, crew_renders=0)
+    builder = _ctx(agent_session_id=str(OTHER), depth=1, tree=tree)
+    out = await tools["generate_music"]({"prompt": "ambient"}, builder)
+    assert tree.crew_renders == 1
+    await renders.wait(uuid.UUID(out.view.data["music_id"]), 5)
+    assert (tree.crew_renders, tree.renders_by[str(OTHER)]) == (0, 0)
 
 
 async def test_a_forgotten_render_answers_from_its_row_or_says_it_was_lost(
@@ -332,7 +403,7 @@ async def test_without_a_chat_the_render_still_waits_inside_the_call() -> None:
     tools = _tools(render, renders)
     out = await tools["generate_music"]({"prompt": "ambient"}, _ctx(agent_session_id=None))
     assert isinstance(out, ToolOutput) and "Track made and shown" in out
-    assert renders.find("0") is None
+    assert renders.matching("") == []
 
 
 # --- The card's routes -------------------------------------------------------------------
@@ -414,3 +485,71 @@ async def test_the_cards_stop_ends_a_render(route_scoped: None) -> None:
     for bad in (str(uuid.uuid4()), "nope"):
         with pytest.raises(HTTPException):
             await music_render.stop_chat_render(bad, owner, _request(renders, repo))
+
+
+class _Checker:
+    """The lyric check: wanted for a sung track, started once it is stored."""
+
+    def __init__(self) -> None:
+        self.started: list[str] = []
+
+    @staticmethod
+    def wants(row: GeneratedMusic) -> bool:
+        return bool(row.lyrics)
+
+    def start(self, _ctx: SessionContext, music_id: str) -> None:
+        self.started.append(music_id)
+
+
+async def test_a_sung_track_reports_its_lyric_check_once_it_is_in(scoped: None) -> None:
+    class _Sung(_Render):
+        async def music(self, ctx: SessionContext, **kw: Any) -> GeneratedMusic:
+            return _row(id=kw["row_id"], lyrics="la la la\nla la", agent_session_id=CHAT)
+
+    repo, checker, renders = _Repo(), _Checker(), _renders()
+    tools: Any = build_music_make_handlers(
+        cast(Any, _Sung()),
+        cast(Any, _NoBlobs()),
+        cast(Any, repo),
+        cast(Any, object()),
+        lyric_checker=cast(Any, checker),
+        renders=renders,
+    )
+    out = await tools["generate_music"]({"prompt": "pop", "lyrics": "la la la"}, _ctx())
+    key = out.view.data["music_id"]
+    await renders.wait(uuid.UUID(key), 5)
+    assert checker.started == [key]
+    checking = await tools["music_status"]({"music_id": key}, _ctx())
+    assert "listening to the track" in checking
+    repo.rows[key] = _row(
+        id=uuid.UUID(key), lyric_check={"state": "done", "lines": [], "sung": 1.0}
+    )
+    checked = await tools["music_status"]({"music_id": key}, _ctx())
+    assert "listening to the track" not in checked and "Track made and shown" in checked
+
+
+async def test_a_failed_render_and_a_refused_one_are_sentences(scoped: None) -> None:
+    class _Broken(_Render):
+        async def music(self, ctx: SessionContext, **kw: Any) -> GeneratedMusic:
+            raise NoRoomError("Not enough memory.")
+
+    renders = _renders(max_active=1)
+    tools = _tools(_Broken(), renders)
+    out = await tools["generate_music"]({"prompt": "ambient"}, _ctx())
+    key = out.view.data["music_id"]
+    await renders.wait(uuid.UUID(key), 5)
+    failed = await tools["music_status"]({"music_id": key}, _ctx())
+    assert isinstance(failed, ToolOutput) and failed.result_brief == "failed"
+    assert failed.startswith("Not enough memory.")
+    # A full queue starts nothing and hands the crew's cap place back.
+    gate = asyncio.Event()
+    renders.start(OWNER, lambda _p: gate.wait(), chat=CHAT, row_id=uuid.uuid4())  # type: ignore[arg-type,return-value]
+    tree = SimpleNamespace(renders_by={}, crew_renders=0)
+    builder = _ctx(agent_session_id=str(OTHER), depth=1, tree=tree)
+    full = await tools["generate_music"]({"prompt": "ambient"}, builder)
+    assert full.startswith("Nothing was started:") and tree.crew_renders == 0
+    # A builder past its caps is refused before anything starts.
+    tree.crew_renders = 99
+    capped = await tools["generate_music"]({"prompt": "ambient"}, builder)
+    assert capped.startswith("Nothing was rendered")
+    await renders.close()
