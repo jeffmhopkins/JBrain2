@@ -415,7 +415,7 @@ async def test_any_error_in_the_index_trigger_leaves_the_turn_unindexed(
 
 
 def _migration():  # type: ignore[no-untyped-def]
-    path = Path(__file__).parents[2] / "migrations/versions/0338_chat_search.py"
+    path = Path(__file__).parents[2] / "migrations/versions/0337_chat_search.py"
     spec = importlib.util.spec_from_file_location("m0338", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

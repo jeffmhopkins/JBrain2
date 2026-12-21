@@ -22,6 +22,9 @@ session row and gets only one the sessions policy admits.
 and a turn must never fail to save because it could not be indexed. There is no GIN index, since
 `@@` is not leakproof and Postgres will not use one under RLS.
 
+The file keeps the number it merged under, as 0337_box_events_prompt_tokens did minutes before it:
+CI refuses a revision file that disappears. The revision is 0338.
+
 Revision ID: 0338
 Revises: 0337
 Create Date: 2026-12-21
