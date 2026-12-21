@@ -1440,9 +1440,9 @@ function Bubble({
   // image+research turn used to drop the fan when it took the image-split early return).
   // A Coder task call's fan stays after the turn and on reopen: its subagents are OpenCode
   // sessions in the sandbox, so no roster card or session of their own replaces it.
-  const deskMoved = message.tools.filter(
-    (t) => DESK_TOOLS.has(t.name) && t.ok !== undefined,
-  ).length;
+  // Over the whole turn: the lanes sit in the piece that started them, and a desk write
+  // after the owner's note must still refresh their Desk.
+  const deskMoved = turn.tools.filter((t) => DESK_TOOLS.has(t.name) && t.ok !== undefined).length;
   const fanBlocks = message.tools
     .filter((t) => t.fan && (liveFanActive || t.name.startsWith("coder.")))
     .map(
