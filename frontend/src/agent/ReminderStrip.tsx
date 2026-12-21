@@ -1,9 +1,17 @@
 // The strip pinned under a chat's title while it has reminders waiting (owner's pick C of
 // `docs/mocks/reminder-strip/`). Reminders belong to the chat, not to the message that set
 // them, so they stay in view while the transcript scrolls: the soonest one with a live
-// countdown, and a tap opens every one this chat holds with +5 min and cancel.
+// countdown, and a tap opens every one this chat holds with a pencil to change it and cancel.
 
-import { type ReactNode, type TouchEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type TouchEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { type ChatReminder, api } from "../api/client";
 import { BellIcon, ChevronRightIcon, PencilIcon, XIcon } from "../components/icons";
 import { ReminderEditSheet } from "./ReminderEditSheet";
@@ -12,7 +20,7 @@ interface Props {
   sessionId: string;
   /** Changes whenever a turn may have set, run or canceled a reminder, so the list re-reads. */
   refreshKey: string;
-  /** After a snooze or cancel, so the Chats list's timer chip follows the strip. */
+  /** After a move or cancel, so the Chats list's timer chip follows the strip. */
   onChanged?: () => void;
 }
 
@@ -26,24 +34,27 @@ const TUCK_SHARE = 1 / 3;
 /** A drag counts as a swipe, not a tap, once it moves this far. */
 const DRAG_SLOP_PX = 8;
 
-const tuckKey = (sessionId: string) => `jb.reminders.tucked.${sessionId}`;
+// A new key: tucked is now the default (owner 2026-12-21: "default to collapsed unless
+// expanded by me"), so only a strip the owner opened is stored.
+const openKey = (sessionId: string) => `jb.reminders.open.${sessionId}`;
 
-/** Whether the owner tucked this chat's strip into its bell (owner's pick, 2026-12-20, mock
- *  `docs/mocks/timer-indicator/strip-collapse.html`). Kept per chat, on this device. */
+/** Whether this chat's strip sits tucked into its bell (owner's pick, 2026-12-20, mock
+ *  `docs/mocks/timer-indicator/strip-collapse.html`): yes unless the owner expanded it.
+ *  Kept per chat, on this device. */
 export function readTucked(sessionId: string): boolean {
   try {
-    return localStorage.getItem(tuckKey(sessionId)) === "1";
+    return localStorage.getItem(openKey(sessionId)) !== "1";
   } catch {
-    return false;
+    return true;
   }
 }
 
 function writeTucked(sessionId: string, tucked: boolean): void {
   try {
-    if (tucked) localStorage.setItem(tuckKey(sessionId), "1");
-    else localStorage.removeItem(tuckKey(sessionId));
+    if (tucked) localStorage.removeItem(openKey(sessionId));
+    else localStorage.setItem(openKey(sessionId), "1");
   } catch {
-    // Private mode or a full store: the tuck still holds until the chat is left.
+    // Private mode or a full store: the choice still holds until the chat is left.
   }
 }
 
@@ -127,6 +138,16 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   const bellRef = useRef<HTMLButtonElement | null>(null);
   const headRef = useRef<HTMLButtonElement | null>(null);
   const tuckedByHand = useRef(false);
+  // Tucking adds the strip's row to the transcript (and untucking takes it back); the
+  // transcript scrolls by the same amount so what was on screen stays put (owner 2026-12-21).
+  const keepScroll = useRef<{ chat: HTMLElement; top: number } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once the tuck has rendered
+  useLayoutEffect(() => {
+    const kept = keepScroll.current;
+    keepScroll.current = null;
+    if (!kept) return;
+    kept.chat.scrollTop += kept.chat.getBoundingClientRect().top - kept.top;
+  }, [tucked]);
   useEffect(() => {
     if (!tuckedByHand.current) return;
     tuckedByHand.current = false;
@@ -236,6 +257,10 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   const more = items.length - 1;
 
   const tuck = (next: boolean) => {
+    const chat = (stripRef.current ?? bellRef.current)
+      ?.closest(".fb-shell")
+      ?.querySelector<HTMLElement>(".fb-chat");
+    keepScroll.current = chat ? { chat, top: chat.getBoundingClientRect().top } : null;
     // Only a tuck from a focused control moves focus; a swipe must not steal the composer's.
     const el = document.activeElement;
     tuckedByHand.current =

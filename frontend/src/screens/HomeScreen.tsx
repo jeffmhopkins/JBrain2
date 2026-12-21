@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FullBrainSurface, latestPlanWrite } from "../agent/FullBrainSurface";
 import { NoteConversation } from "../agent/NoteConversation";
 import { PlanSheet } from "../agent/PlanSheet";
-import { soonestTimed } from "../agent/TimerChip";
 import { answeredCount } from "../agent/asked";
 import type { AppointmentRef } from "../agent/types";
 import {
@@ -472,24 +471,11 @@ export function HomeScreen({
         }
       : undefined;
 
-  // Another chat of this tab with timers going puts the soonest one's chip in the bar; a tap
-  // opens it. The open chat's own timers already show on its pinned strip.
-  const timed = fbSession ? soonestTimed(fb.sessions, fb.active?.id ?? null) : null;
-  const timers = timed?.next_reminder_at
-    ? {
-        at: timed.next_reminder_at,
-        count: timed.reminder_count ?? 0,
-        title: timed.title,
-        onOpen: () => fb.open(timed),
-      }
-    : undefined;
-
   return (
     <>
       <TopBar
         syncStatus={notes.syncStatus}
         session={fbSession}
-        timers={timers}
         {...(noteOpen
           ? {
               title: fb.active?.title || "Note",

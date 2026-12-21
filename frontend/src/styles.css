@@ -32359,7 +32359,7 @@ button.task-band:active {
 }
 
 /* A chat's timers going (owner's pick A, docs/mocks/timer-indicator/): the soonest one's
-   countdown in amber, the reminder strip's register, on a Chats row and in the top bar. */
+   countdown in amber, the reminder strip's register, on its Chats row. */
 .timer-chip {
   display: inline-flex;
   align-items: center;
@@ -32378,21 +32378,6 @@ button.task-band:active {
 .timer-chip-n {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-}
-/* The chip is small; the button around it keeps a full-size tap target (DESIGN.md floor). */
-.timers-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  margin: -8px;
-  padding: 0 8px;
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-.timers-btn .timer-chip {
-  font-size: calc(12px * var(--font-scale));
 }
 
 /* The note button in the top bar's right cluster: the door from a note's conversation to

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type ChatReminder, api } from "../api/client";
 import { ReminderStrip, countdown, progress, readTucked } from "./ReminderStrip";
 
@@ -21,7 +21,10 @@ const laundry: ChatReminder = {
 };
 
 describe("the reminder strip", () => {
+  // Tucked is the default; the strip's own tests start from one the owner expanded.
+  beforeEach(() => localStorage.setItem("jb.reminders.open.s1", "1"));
   afterEach(() => {
+    localStorage.clear();
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
@@ -201,11 +204,38 @@ describe("the reminder strip", () => {
       const [on, all] = (fill?.getAttribute("stroke-dasharray") ?? "").split(" ").map(Number);
       expect((on ?? 0) / (all ?? 1)).toBeCloseTo(35 / 120, 2);
       expect(readTucked("s1")).toBe(true);
-      expect(readTucked("s2")).toBe(false);
+      // A chat the owner never expanded starts tucked.
+      expect(readTucked("s2")).toBe(true);
 
       fireEvent.click(bell);
       expect(screen.getByRole("region", { name: "Reminders in this chat" })).toBeInTheDocument();
       expect(readTucked("s1")).toBe(false);
+    });
+
+    it("keeps the transcript where it was as the strip's row comes and goes", async () => {
+      vi.spyOn(api, "listReminders").mockResolvedValue([oven]);
+      const shell = document.createElement("div");
+      shell.className = "fb-shell";
+      const chat = document.createElement("main");
+      chat.className = "fb-chat";
+      document.body.append(shell);
+      render(<ReminderStrip sessionId="s1" refreshKey="0" />, { container: shell });
+      shell.append(chat);
+      // The transcript starts under the strip's row, or 54 px higher without it.
+      vi.spyOn(chat, "getBoundingClientRect").mockImplementation(
+        () => ({ top: shell.querySelector(".rem-strip") ? 120 : 66 }) as DOMRect,
+      );
+      Object.defineProperty(chat, "scrollTop", { value: 300, writable: true });
+      const strip = await screen.findByRole("region", { name: "Reminders in this chat" });
+      vi.spyOn(strip, "offsetWidth", "get").mockReturnValue(300);
+      // The strip goes, the transcript's top rises 54 px, and it scrolls by the same.
+      fireEvent.touchStart(strip, { touches: [{ clientX: 20, clientY: 20 }] });
+      fireEvent.touchMove(strip, { touches: [{ clientX: 220, clientY: 20 }] });
+      fireEvent.touchEnd(strip);
+      expect(chat.scrollTop).toBe(246);
+      fireEvent.click(screen.getByRole("button", { name: /^Show reminders/ }));
+      expect(chat.scrollTop).toBe(300);
+      shell.remove();
     });
 
     it("a short, leftward or mostly vertical drag leaves it, and does not open the list", async () => {
@@ -224,8 +254,8 @@ describe("the reminder strip", () => {
       expect(screen.getByRole("button", { expanded: false })).toBeInTheDocument();
     });
 
-    it("opens tucked when it was left that way, rings when due, and the list can tuck it", async () => {
-      localStorage.setItem("jb.reminders.tucked.s1", "1");
+    it("opens tucked by default, rings when due, and the list can tuck it", async () => {
+      localStorage.clear();
       vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW + 90_000 });
       vi.spyOn(api, "listReminders").mockResolvedValue([oven]);
       const { unmount } = render(<ReminderStrip sessionId="s1" refreshKey="0" />);
@@ -235,7 +265,7 @@ describe("the reminder strip", () => {
       expect(bell).toHaveClass("ringing");
       expect(screen.getByText("Check the oven · going off")).toBeInTheDocument();
       unmount();
-      localStorage.clear();
+      localStorage.setItem("jb.reminders.open.s1", "1");
       render(<ReminderStrip sessionId="s1" refreshKey="0" />);
       fireEvent.click(await screen.findByRole("button", { expanded: false }));
       fireEvent.click(screen.getByRole("button", { name: "Tuck away" }));

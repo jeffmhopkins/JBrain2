@@ -1,4 +1,3 @@
-import { TimerChip, timerLabel } from "../agent/TimerChip";
 import type { SyncStatus } from "../notes/useNotes";
 import { EngineBanner } from "./EngineBanner";
 import { TopBarVitals } from "./TopBarVitals";
@@ -24,9 +23,6 @@ interface TopBarProps {
    *  because the icon IS the lease — its presence and the radio being held are one
    *  fact rather than two that can disagree. Undefined the rest of the time. */
   radio?: { onOpen: () => void } | undefined;
-  /** Another chat has timers going: the soonest one's chip, and a tap opens that chat. The
-   *  open chat's own timers are on its pinned strip, so they never put a chip here. */
-  timers?: { at: string; count: number; title: string; onOpen: () => void } | undefined;
 }
 
 export function TopBar({
@@ -37,7 +33,6 @@ export function TopBar({
   note,
   onOpenVitals,
   radio,
-  timers,
 }: TopBarProps) {
   return (
     <>
@@ -61,18 +56,6 @@ export function TopBar({
           reached by swiping up on the omnibox, and a sub-screen climbs a level via
           the back chevron or the back gesture — see docs/reference/DESIGN.md. */}
         <div className="top-bar-right">
-          {/* Comes and goes, so it sits left of the vitals like the note button: the chart stays
-            put while the chip grows or goes. */}
-          {timers && (
-            <button
-              type="button"
-              className="timers-btn"
-              aria-label={`${timerLabel(timers.at, timers.count, Date.now())} in ${timers.title || "another chat"}: open it`}
-              onClick={timers.onOpen}
-            >
-              <TimerChip at={timers.at} count={timers.count} />
-            </button>
-          )}
           {/* Beside the vitals rather than in the composer's icon row, where it sat next
             to Attach. Attach is a control you reach for; this is a READOUT of what the
             box is doing, which is what the rest of this cluster already is.

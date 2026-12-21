@@ -1,12 +1,11 @@
 // The amber chip that says a chat has timers going (owner's pick A of
-// `docs/mocks/timer-indicator/`): the soonest one's countdown and, past one, how many. It
-// rides a Chats row and, for a chat other than the open one, the top bar. The chip ticks on
-// its own so a countdown never re-renders the list around it.
+// `docs/mocks/timer-indicator/`): the soonest one's countdown and, past one, how many, on its
+// Chats row. Only there: another chat's timers in the top bar read as this chat's (owner
+// 2026-12-21). The chip ticks on its own so a countdown never re-renders the list around it.
 
 import { type ReactNode, useEffect, useState } from "react";
 import { BellIcon } from "../components/icons";
 import { countdown } from "./ReminderStrip";
-import type { AgentSession } from "./types";
 
 /** Inside ten minutes the countdown reads m:ss and needs a tick a second; above that it
  *  reads whole minutes and a tick every 15 s keeps it within a minute. */
@@ -53,21 +52,4 @@ export function TimerChip({ at, count, className }: Props): ReactNode {
       {count > 1 ? <span className="timer-chip-n">·{count}</span> : null}
     </span>
   );
-}
-
-/** The chat other than `activeId` whose next timer fires soonest, or null when none has one. */
-export function soonestTimed(
-  sessions: AgentSession[],
-  activeId: string | null,
-): AgentSession | null {
-  let best: AgentSession | null = null;
-  for (const s of sessions) {
-    if (s.id === activeId || !s.reminder_count || !s.next_reminder_at) continue;
-    if (
-      !best?.next_reminder_at ||
-      Date.parse(s.next_reminder_at) < Date.parse(best.next_reminder_at)
-    )
-      best = s;
-  }
-  return best;
 }
