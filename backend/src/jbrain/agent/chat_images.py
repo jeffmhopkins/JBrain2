@@ -37,21 +37,26 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class CrewReach:
-    """What a child's by-id reads may resolve to (BUILDER_AGENTS_PLAN.md §4.3): pictures a
-    child session of `chat` stored, and what jerv handed over. `chat` None reaches nothing."""
+    """What a child's by-id reads may resolve to (BUILDER_AGENTS_PLAN.md §4.3): pictures and
+    tracks a child session of `chat` stored, and what jerv handed over. `chat` None reaches
+    nothing."""
 
     chat: uuid.UUID | None
     images: frozenset[uuid.UUID] = frozenset()
     attachments: frozenset[uuid.UUID] = frozenset()
+    music: frozenset[uuid.UUID] = frozenset()
 
 
 # How jerv names what it hands a child (`handover` on a `spawn_subagent` task): the artifact
 # keys the shelf and `find_artifacts` already show, with the full id.
-_HANDOVER = re.compile(r"(img|att):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+_HANDOVER = re.compile(
+    r"(img|att|music):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+)
 
 
 def handover_key(value: object) -> str | None:
-    """`value` as a grant key (`img:<id>` or `att:<id>`, full id), or None if it isn't one."""
+    """`value` as a grant key (`img:<id>`, `att:<id>` or `music:<id>`, full id), or None if it
+    isn't one."""
     if not isinstance(value, str):
         return None
     cleaned = value.strip().lower()
@@ -68,11 +73,16 @@ def crew_reach(ctx: ToolContext) -> CrewReach | None:
     if chat is None:
         return CrewReach(chat=None)
     granted = ctx.tree.handover if ctx.tree is not None else set()
-    images, attachments = set(), set()
+    sets: dict[str, set[uuid.UUID]] = {"img": set(), "att": set(), "music": set()}
     for key in granted:
         kind, _, raw = key.partition(":")
-        (images if kind == "img" else attachments).add(uuid.UUID(raw))
-    return CrewReach(chat=chat, images=frozenset(images), attachments=frozenset(attachments))
+        sets[kind].add(uuid.UUID(raw))
+    return CrewReach(
+        chat=chat,
+        images=frozenset(sets["img"]),
+        attachments=frozenset(sets["att"]),
+        music=frozenset(sets["music"]),
+    )
 
 
 def _uuid(value: str) -> uuid.UUID | None:
@@ -272,6 +282,11 @@ CREW_MISS = (
     "No picture with that id is yours to use: a crew member reads only what the crew made or"
     " jerv handed over (`img:<id>` or `att:<id>` in your task's handover; an upload by its"
     " full id)."
+)
+CREW_TRACK_MISS = (
+    "No track with that id is yours to use: a crew member remixes or loops only a track the"
+    " crew made or jerv handed over (`music:<id>` in your task's handover), named by its"
+    " music_id, never by its name."
 )
 
 

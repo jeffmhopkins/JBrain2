@@ -1,6 +1,6 @@
 ---
 name: message_helper
-version: 2
+version: 3
 permission: web
 cost_class: cheap
 params:
@@ -15,7 +15,7 @@ params:
     handover:
       type: array
       items: {type: string}
-      description: For a builder only, pictures or uploads it may now use, by full key (img:<id>, att:<id>), at most 8.
+      description: For a builder only, pictures, uploads or tracks it may now use, by full key (img:<id>, att:<id>, music:<id>), at most 8.
   required: [id, text]
 examples:
   - {id: "100m world record", text: "Skip Wikipedia; World Athletics' own record page is enough."}

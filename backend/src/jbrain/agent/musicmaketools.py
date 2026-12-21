@@ -22,11 +22,13 @@ from __future__ import annotations
 import asyncio
 import math
 import re
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import structlog
 
+from jbrain.agent.chat_images import CREW_TRACK_MISS, CrewReach, crew_reach, id_prefix
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.renderqueue import admit_render, render_turn
@@ -121,7 +123,9 @@ def build_music_make_handlers(
     async def _find(ctx: ToolContext, music_id: str) -> GeneratedMusic | str:
         """The track by id, or by its library name when the owner named a song made on the
         Music screen, which no result in this chat ever gave an id for. A miss is the words
-        to hand back."""
+        to hand back. A builder names a track by id alone, within its crew's reach."""
+        if (reach := crew_reach(ctx)) is not None:
+            return await _crew_track(ctx, reach, music_id) or CREW_TRACK_MISS
         async with scoped_session(maker, ctx.session) as session:
             if re.fullmatch(r"[0-9a-fA-F-]{8,36}", music_id):
                 found = await repo.get(session, music_id) or await repo.get_by_prefix(
@@ -145,6 +149,19 @@ def build_music_make_handlers(
             f"No track {music_id}. Use a music_id a generate_music or edit_music result gave,"
             " or the song's name as the Music screen shows it."
         )
+
+    async def _crew_track(
+        ctx: ToolContext, reach: CrewReach, music_id: str
+    ) -> GeneratedMusic | None:
+        """A track a builder may remix or loop: one its crew made, or one jerv handed it
+        (BUILDER_AGENTS_PLAN.md §4.3). Never by name: a name reaches the owner's library."""
+        # The shelf's own key (`music:<id>`, as find_artifacts and a handover name it) is the id.
+        kind, _, raw = music_id.strip().rpartition(":")
+        prefix = id_prefix(raw) if kind.lower() in ("", "music") else None
+        if reach.chat is None or prefix is None:
+            return None
+        async with scoped_session(maker, ctx.session) as session:
+            return await repo.get_in_crew(session, prefix, chat=reach.chat, granted=reach.music)
 
     async def generate_music_tool(arguments: dict, ctx: ToolContext) -> str:
         try:
@@ -198,29 +215,38 @@ def build_music_make_handlers(
                 pct = round(done * 100)
                 emit(pct, 100, None, f"Splitting the song into stems, {pct}% done")
 
-        if emit is not None and not source.stems:
-            emit(0, 100, None, "Splitting the song into stems")
+        # A split runs on the GPU too, so it takes the turn's render slot and a builder's cap; a
+        # mix of stems already split is CPU work and needs neither. A loop never splits.
+        if source.loop_bars is not None:
+            return "A loop can't be split: split the song it came from, then loop the mix."
+        split_needed = not source.stems
+        if split_needed and (refused := admit_render(ctx, "edit_music")):
+            return refused
         try:
-            split = await stems.split_track(
-                source,
-                ctx=ctx.session,
-                client=stems_client,
-                blob_store=blob_store,
-                repo=repo,
-                maker=maker,
-                on_split=on_split,
-            )
-            if emit is not None:
-                emit(0, 0, None, "Mixing the stems")
-            row = await stems.store_mix(
-                split,
-                gains,
-                ctx=ctx.session,
-                blob_store=blob_store,
-                repo=repo,
-                maker=maker,
-                in_library=False,
-            )
+            async with render_turn(ctx, "edit_music") if split_needed else nullcontext():
+                if emit is not None and not source.stems:
+                    emit(0, 100, None, "Splitting the song into stems")
+                split = await stems.split_track(
+                    source,
+                    ctx=ctx.session,
+                    client=stems_client,
+                    blob_store=blob_store,
+                    repo=repo,
+                    maker=maker,
+                    on_split=on_split,
+                )
+                if emit is not None:
+                    emit(0, 0, None, "Mixing the stems")
+                row = await stems.store_mix(
+                    split,
+                    gains,
+                    ctx=ctx.session,
+                    blob_store=blob_store,
+                    repo=repo,
+                    maker=maker,
+                    in_library=False,
+                    agent_session_id=ctx.agent_session_id,
+                )
         except stems.StemsError as exc:
             return str(exc)
         return _shown_mix(row, stems.mix_label(gains), await _measure(row))
@@ -364,8 +390,14 @@ def build_music_make_handlers(
         except _Invalid as exc:
             return str(exc)
         if plan is None:
-            async with scoped_session(maker, ctx.session) as session:
-                source = await repo.get(session, source_id)
+            if (reach := crew_reach(ctx)) is not None:
+                found = await _crew_track(ctx, reach, source_id)
+                if found is None:
+                    return CREW_TRACK_MISS
+                source = found
+            else:
+                async with scoped_session(maker, ctx.session) as session:
+                    source = await repo.get(session, source_id)
             if source is None:
                 return (
                     f"No track {source_id}. Use a music_id a generate_music or make_loop result"
@@ -424,6 +456,7 @@ def build_music_make_handlers(
                 repo=repo,
                 maker=maker,
                 in_library=False,
+                agent_session_id=ctx.agent_session_id,
             )
         except FileNotFoundError:
             return "That track's audio is missing from the box, so it cannot be looped."

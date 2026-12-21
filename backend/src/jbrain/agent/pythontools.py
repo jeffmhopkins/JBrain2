@@ -77,12 +77,13 @@ MAX_INPUT_BYTES = 64_000_000
 MUSIC_TOOLS = frozenset({"generate_music", "track_levels", "edit_music", "make_loop"})
 # Each kind is gated again by the tools for that kind (sandbox_inputs.KIND_TOOLS).
 ARTIFACT_TOOLS = ALL_KIND_TOOLS
-# A track id resolves across the owner's whole library, so a web-steered child loads none until
-# the render tools make tracks a crew's (BUILDER_AGENTS_PLAN.md §4.3, B4); `artifacts` is held
-# to the crew's reach in `sandbox_inputs`, and the desk hands the sandbox anything else.
+# `audio` resolves a track id across the owner's whole library, so a web-steered child loads none
+# through it; a child's tracks go through `artifacts`, held to the crew's reach in
+# `sandbox_inputs` (BUILDER_AGENTS_PLAN.md §4.3, B4b), and the desk hands the sandbox the rest.
 _CHILD_NO_AUDIO = (
-    "audio: a crew member loads no tracks by id into run_python; put what the code needs"
-    " on the desk (`pad: true`), so nothing ran."
+    "audio: a crew member loads no decoded tracks into run_python; pass a crew track as"
+    " `artifacts` (`music:<id>`), or put what the code needs on the desk (`pad: true`), so"
+    " nothing ran."
 )
 # Plenty for loudness, beats and the band under 11 kHz, at 44 KB a second: a 6 minute song is
 # 16 MB, and stdlib-only code still gets through it inside the time limit.

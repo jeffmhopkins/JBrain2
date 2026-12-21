@@ -656,21 +656,32 @@ class _Catalog:
 
 
 def crew_artifact_finder(maker: async_sessionmaker[AsyncSession]) -> CrewFinder:
-    """A child's `artifact_finder`: only a picture its crew stored or jerv handed over, since a
-    builder's own render this turn is not on any stored transcript yet. Tracks and videos wait
-    for the render tools that would make them a crew's (B4)."""
-    images = GeneratedImageRepo()
+    """A child's `artifact_finder`: only a picture or track its crew stored or jerv handed
+    over, since a builder's own render this turn is not on any stored transcript yet. Videos
+    wait for the video tools that would make them a crew's (B4c)."""
+    images, music = GeneratedImageRepo(), GeneratedMusicRepo()
 
     async def find(ctx: SessionContext, ref: str, reach: CrewReach) -> ChatArtifact | None:
         kind, _, raw = ref.strip().rpartition(":")
         prefix = id_prefix(raw)
-        if prefix is None or reach.chat is None or kind not in ("", "img"):
+        if prefix is None or reach.chat is None or kind not in ("", "img", "music"):
             return None
         async with scoped_session(maker, ctx) as session:
-            row = await images.get_in_crew(session, prefix, chat=reach.chat, granted=reach.images)
-        if row is None:
-            return None
-        return ChatArtifact(f"img:{row.id}", "image", _first_line(row.prompt) or "Image", "made")
+            if kind in ("", "img"):
+                row = await images.get_in_crew(
+                    session, prefix, chat=reach.chat, granted=reach.images
+                )
+                if row is not None:
+                    title = _first_line(row.prompt) or "Image"
+                    return ChatArtifact(f"img:{row.id}", "image", title, "made")
+            if kind in ("", "music"):
+                track = await music.get_in_crew(
+                    session, prefix, chat=reach.chat, granted=reach.music
+                )
+                if track is not None:
+                    title = _first_line(track.prompt) or "Music track"
+                    return ChatArtifact(f"music:{track.id}", "audio", title, "made")
+        return None
 
     return find
 
@@ -692,6 +703,8 @@ def _crew_reaches(a: ChatArtifact, reach: CrewReach) -> bool:
         return False
     if kind == "img":
         return value in reach.images
+    if kind == "music":
+        return value in reach.music
     return kind == "att" and value in reach.attachments
 
 

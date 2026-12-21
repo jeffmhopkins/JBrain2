@@ -7,8 +7,8 @@ turn's queue first: one render at a time in order of asking, a call that waits s
 stands, and a cap on what the crew renders (`BUILDER_RENDERS` a builder, `CREW_RENDERS` all
 of them, a video counted as `VIDEO_COST`). jerv's own renders queue but are never capped: the
 owner asked for them. A turn with no tree (a call made outside a chat turn) has no queue. A
-stem split (`edit_music`'s remix) runs on its own sidecar, not the render core, and does not
-queue; the video tools join in B4c.
+stem split (`edit_music`'s remix) runs on its own sidecar, not the render core, but on the
+same GPU, so it queues and counts too; the video tools join in B4c.
 """
 
 from __future__ import annotations

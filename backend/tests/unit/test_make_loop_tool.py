@@ -111,6 +111,7 @@ class _Ctx:
     agent_session_id: str | None = None
     depth: int = 0
     tree: Any = None
+    helper: Any = None
 
 
 def _ctx(**kw: Any) -> ToolContext:
@@ -375,3 +376,52 @@ async def test_yue2_is_not_looped_until_its_beat_is_checked(scoped: list[Session
         {"prompt": "p", "model": "yue2", "bars": 200}, _ctx()
     )
     assert "can't use yue2 yet" in out
+
+
+# --- a builder's loops (BUILDER_AGENTS_PLAN B4b) ----------------------------------------------
+
+CREW_CHAT = "66666666-0000-4000-8000-000000000006"
+
+
+class _CrewRepo(_Repo):
+    """`get_in_crew`: only the tracks the crew made (`crew`) or jerv handed over."""
+
+    def __init__(self, rows: dict[str, GeneratedMusic], crew: set[str]) -> None:
+        super().__init__(rows)
+        self.crew = crew
+
+    async def get_in_crew(
+        self, session: object, ref: str, *, chat: uuid.UUID, granted: frozenset[uuid.UUID]
+    ) -> GeneratedMusic | None:
+        assert chat == uuid.UUID(CREW_CHAT)
+        hit = next((r for k, r in self.rows.items() if k.startswith(ref)), None)
+        return hit if hit is not None and (str(hit.id) in self.crew or hit.id in granted) else None
+
+
+def _builder(handover: set[str] | None = None) -> ToolContext:
+    from types import SimpleNamespace
+
+    from jbrain.agent.tree import TreeState
+
+    tree = TreeState()
+    tree.handover |= handover or set()
+    return _ctx(
+        depth=1, tree=tree, agent_session_id="child-1", helper=SimpleNamespace(chat=CREW_CHAT)
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_builder_loops_only_a_crew_track_and_its_loop_is_the_crews(
+    scoped: list[SessionContext],
+) -> None:
+    owners = uuid.UUID("0a1b2c3d-0000-4000-8000-0000000000ee")
+    repo = _CrewRepo({str(SOURCE): _track(), str(owners): _track(id=owners)}, crew={str(SOURCE)})
+    make = _make(_Render(), repo, _Blobs({"sha-src": _wav(30)}))
+    out = await make({"source_music_id": str(SOURCE)[:8], "bars": 8}, _builder())
+    assert isinstance(out, ToolOutput)
+    assert repo.inserted is not None and repo.inserted["agent_session_id"] == "child-1"
+    repo.inserted = None
+    missed = await make({"source_music_id": str(owners), "bars": 8}, _builder())
+    assert "No track with that id is yours to use" in missed and repo.inserted is None
+    handed = await make({"source_music_id": str(owners), "bars": 8}, _builder({f"music:{owners}"}))
+    assert isinstance(handed, ToolOutput)

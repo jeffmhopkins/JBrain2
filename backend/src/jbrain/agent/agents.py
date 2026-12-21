@@ -561,13 +561,16 @@ RESEARCH_TOOLS = WEB_TOOLS | frozenset(
 # that reach, names and notes only (Final and Source stay jerv's, B2b-3). The desk's pad
 # tools are a crew tool, not here (crewroles.BUILDER_DESK_TOOLS). It renders pictures and
 # music through the turn's one render queue, within the crew's caps (agent/renderqueue.py,
-# B4a); remixing a stored song and the video tools follow in B4b and B4c.
+# B4a), and remixes and loops a track by id within the crew's reach, never by name (B4b); the
+# video tools follow in B4c.
 BUILD_TOOLS: frozenset[str] = frozenset(
     {
         "canvas",
         "generate_image",
         "edit_image",
         "generate_music",
+        "edit_music",
+        "make_loop",
         "write_document",
         "save_file",
         "fetch_image",

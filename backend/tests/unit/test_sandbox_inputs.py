@@ -268,12 +268,31 @@ class _CrewImages(_ByPrefix):
         return hit if hit is not None and (hit.id == CREW_IMG or hit.id in granted) else None
 
 
+CREW_SONG = uuid.UUID("bbbbbbbb-0000-4000-8000-00000000000b")
+
+
+class _CrewMusic(_ByPrefix):
+    """`get_in_crew` for tracks: the crew's own, or one handed over (B4b)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            SimpleNamespace(id=SONG, blob_sha256="song", media_type="audio/mpeg"),
+            SimpleNamespace(id=CREW_SONG, blob_sha256="song", media_type="audio/mpeg"),
+        )
+
+    async def get_in_crew(
+        self, _s: object, ref: str, *, chat: uuid.UUID, granted: frozenset[uuid.UUID]
+    ) -> Any:
+        hit = next((r for r in self.rows if str(r.id).startswith(ref)), None)
+        return hit if hit is not None and (hit.id == CREW_SONG or hit.id in granted) else None
+
+
 def _crew_fetch(images: _CrewImages) -> sandbox_inputs.ArtifactFetch:
     return sandbox_inputs.artifact_inputs(
         maker=cast(Any, None),
         blobs=cast(Any, _Blobs()),
         images=cast(Any, images),
-        music=cast(Any, _ByPrefix(SimpleNamespace(id=SONG, blob_sha256="song"))),
+        music=cast(Any, _CrewMusic()),
         videos=cast(Any, _ByPrefix()),
         assets=cast(Any, _ByPrefix()),
         attachments=cast(Any, _Attachments()),
@@ -325,12 +344,19 @@ async def test_a_crew_member_loads_an_upload_only_by_hand_over_from_jervs_chat()
     )
 
 
-@pytest.mark.parametrize(
-    "ref", ["music:22222222", "genvideo:33333333", "video:33333333", f"narr:{MANIFEST}"]
-)
-async def test_a_crew_member_loads_no_track_video_or_narration(ref: str) -> None:
+async def test_a_crew_member_loads_its_crews_tracks_and_what_jerv_handed_it() -> None:
+    fetch = _crew_fetch(_CrewImages())
+    assert await fetch(_child(), "music:bbbbbbbb", BIG) == [("music-bbbbbbbb.mp3", b"ID3 song")]
+    # The owner's track is a miss until jerv hands it over.
+    assert "crew made or jerv handed over" in str(await fetch(_child(), f"music:{SONG}", BIG))
+    got = await fetch(_child({f"music:{SONG}"}), f"music:{SONG}", BIG)
+    assert got == [("music-22222222.mp3", b"ID3 song")]
+
+
+@pytest.mark.parametrize("ref", ["genvideo:33333333", "video:33333333", f"narr:{MANIFEST}"])
+async def test_a_crew_member_loads_no_video_or_narration(ref: str) -> None:
     out = str(await _crew_fetch(_CrewImages())(_child(), ref, BIG))
-    assert "loads only pictures (img:) and handed-over files (att:)" in out
+    assert "loads only pictures (img:), tracks (music:) and handed-over files (att:)" in out
 
 
 async def test_a_crew_member_with_no_crew_link_loads_nothing() -> None:

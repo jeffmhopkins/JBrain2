@@ -24,7 +24,9 @@ from sqlalchemy import (
     Integer,
     Text,
     delete,
+    false,
     func,
+    or_,
     select,
     text,
     update,
@@ -34,6 +36,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
+from jbrain.models.agent import AgentSession
 from jbrain.models.core import Base
 
 # How many links a version family walks each way: far past any real chain of edits.
@@ -167,6 +170,30 @@ class GeneratedMusicRepo:
             .where(sa_cast(GeneratedMusic.id, Text).like(f"{prefix}%"))
             .limit(2)
         )
+        found = list(rows.scalars().all())
+        return found[0] if len(found) == 1 else None
+
+    async def get_in_crew(
+        self,
+        session: AsyncSession,
+        music_id: str,
+        *,
+        chat: uuid.UUID,
+        granted: frozenset[uuid.UUID],
+    ) -> GeneratedMusic | None:
+        """The track `music_id` (a full id or a unique prefix) names, only if a child session
+        of `chat` stored it or jerv handed it over (`granted`): what a web-steered builder may
+        remix or loop (BUILDER_AGENTS_PLAN.md §4.3). Anything else reads as missing."""
+        children = select(AgentSession.id).where(AgentSession.parent_session_id == chat)
+        reach = or_(
+            GeneratedMusic.agent_session_id.in_(children),
+            GeneratedMusic.id.in_(granted) if granted else false(),
+        )
+        try:
+            match = GeneratedMusic.id == uuid.UUID(music_id)
+        except (ValueError, AttributeError):
+            match = sa_cast(GeneratedMusic.id, Text).like(f"{music_id}%")
+        rows = await session.execute(select(GeneratedMusic).where(match, reach).limit(2))
         found = list(rows.scalars().all())
         return found[0] if len(found) == 1 else None
 

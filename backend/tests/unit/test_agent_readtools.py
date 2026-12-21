@@ -1830,10 +1830,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # (JERV_HELPERS_PLAN.md H1).
         # v10: `role` starts a builder beside the helpers (BUILDER_AGENTS_PLAN.md B2).
         # v11: `handover` grants a child pictures by key (§4.3).
+        # v12: and tracks (`music:<id>`), which a builder remixes and loops (B4b).
         "spawn_subagent.tool": (
             "spawn_subagent",
-            11,
-            "0a4e6ccf7132991300a3b4d5119e4b7721cfca0be463bd5bd343470dfbdc5f38",
+            12,
+            "47a6069934ad8a0475989e3c60afb9a9cb6f691caa9fedd425a2257c7d76e4f9",
         ),
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.
@@ -1867,8 +1868,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "message_helper.tool": (
             "message_helper",
-            2,
-            "db479d77c25b24c1a46f5eff3360bb99e3a76d98fbb6cf7aa9384e92c67c3efc",
+            3,
+            "b444d8eb007503b2839b80dc72873089dbb5c8534a720a8b439270a599a5602e",
         ),
         "ask_jerv.tool": (
             "ask_jerv",
