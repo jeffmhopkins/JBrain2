@@ -1,6 +1,6 @@
 # Builders beside helpers — one crew base, two kinds of sub-agent
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2✅ B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2✅ B3◐ B4◻️ B5◻️
 
 The owner asked on 2026-12-21: "Can helpers talk to each other? Can they pass artifacts?", then
 "I think maybe we need helper sub agents and build sub agents, build get more capacity …
@@ -415,6 +415,16 @@ square badge) and a builder's lane names the file it is on (mock 1). A builder's
 files as cards as it makes them (mock 3). Shelf tiles wear *by <label>* and Draft, with a Crew
 filter chip (mock 4). The settled roster lists a builder's files (mock 5). DESIGN.md "Sub-agent
 spawning surfaces" gains the builder.
+
+- **B3a ✅** — the lanes' role marks, a builder's desk file on its lane (the child's pad and
+  making tools now carry their file name or title as the step's preview, `spawn._TOOL_ARG_KEY`)
+  and its bar against its own 112 steps; the settled roster's amber builder tag and each
+  member's desk files (`subagent_synthesis` children gain `desk`); the shelf's *by <member> ·
+  draft* tag and ▣ Crew chip.
+- **B3b** — a working builder's chat shows its cards as it makes them (mock 3). A child's
+  chat is drawn live from the parent's `subagent_*` events, which carry no tool views, so this
+  needs the child's views streamed through the spawn's events; once it settles, its stored
+  transcript already shows them.
 
 **B4 — renders through one queue (the owner's pick of the full builder).** B4's `BUILD_TOOLS`
 (§4.4) join the builder, each render going through one turn-wide render queue held by `TreeState` (§4.1),

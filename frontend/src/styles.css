@@ -13185,6 +13185,29 @@ button.small {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.fb-shell .fb-hl-role {
+  align-self: flex-start;
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-radius: 4px;
+  padding: 0 calc(4px * var(--font-scale));
+  color: var(--violet-text);
+  background: var(--violet-tint);
+}
+.fb-shell .fb-hl-role.b {
+  color: var(--warn-text);
+  background: var(--amber-tint);
+}
+.fb-shell .fb-hl-file {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  color: var(--warn-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .fb-shell .fb-hl-tx {
   font-size: var(--fs-micro);
   color: var(--text-2);
@@ -15654,6 +15677,25 @@ button.small {
   background: var(--surface);
   color: var(--text-2);
   border: 1px solid var(--border);
+}
+.fb-shell .tv-syn-ptag.bld {
+  color: var(--warn-text);
+  background: var(--amber-tint);
+  border-color: color-mix(in srgb, var(--amber) 40%, var(--border));
+  border-radius: 4px;
+}
+.fb-shell .tv-syn-desk {
+  margin: calc(2px * var(--font-scale)) 0 0 calc(19px * var(--font-scale));
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.fb-shell .tv-syn-desk li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .fb-shell .tv-syn-sum {
   margin: calc(4px * var(--font-scale)) 0 0 calc(19px * var(--font-scale));

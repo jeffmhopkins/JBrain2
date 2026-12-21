@@ -209,6 +209,14 @@ _TOOL_ARG_KEY = {
     "ask_jerv": "question",
     "report_progress": "note",
     "tell_helper": "text",
+    # The desk and what a builder makes: the lane names the file it is on.
+    "pad_read": "name",
+    "pad_write": "name",
+    "pad_edit": "name",
+    "pad_delete": "name",
+    "write_document": "title",
+    "image_search": "query",
+    "fetch_image": "url",
     "search": "query",
     "recall": "query",
     "web_search": "query",
@@ -1292,6 +1300,8 @@ def _synthesis_view(results: list[_ChildResult]) -> ViewPayload:
                     # The child's session id, so the card row can open the sub-agent's
                     # own session (its full transcript) on tap.
                     "session_id": r.session_id,
+                    # What it left on the desk, so the settled roster lists a builder's files.
+                    "desk": list(r.desk),
                 }
                 for r in results
             ],

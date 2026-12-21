@@ -3,7 +3,8 @@
 // step bar) instead of the full accordion, so jerv's own stream stays the thing you read. A
 // tap opens that helper's own chat (owner 2026-12-19: "the clicking of them brings to that
 // entire chat view"), back returning here; with no chat to open it shows the accordion. Semantic color only, as the fan:
-// steel running, green done, rose failed (DESIGN.md "Sub-agent spawning surfaces").
+// steel running, green done, rose failed (DESIGN.md "Sub-agent spawning surfaces"); the role
+// mark is the one exception, helper violet and builder amber (BUILDER_AGENTS_PLAN B3, mock 1).
 
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
@@ -15,6 +16,10 @@ import type { SubagentFan as Fan, SubagentChild, ToolActivity } from "./transcri
 // child's step cap (backend agent/tree.py CHILD_MAX_STEPS), so the bar reads "how far into
 // its budget", and a child that ends early simply jumps to full.
 const STEP_CAP = 42;
+// A builder's default step cap (backend agent/crewroles.py BUILDER, at no effort named; medium
+// and high give it more, which the fan event does not carry): its bar fills against its own
+// budget rather than a helper's.
+const BUILDER_STEP_CAP = 112;
 const LINE_MAX = 140;
 
 const TOOL_WORD: Record<string, string> = {
@@ -30,7 +35,36 @@ const TOOL_WORD: Record<string, string> = {
   // The desk (BUILDER_AGENTS_PLAN B1): what it read there, and what it stashed.
   pad_read: "Reading the desk",
   pad_write: "Stashed",
+  // What a builder makes (BUILDER_AGENTS_PLAN B3).
+  pad_edit: "Editing",
+  canvas: "Rendering a page",
+  write_document: "Writing",
+  image_search: "Finding photos",
+  fetch_image: "Keeping a photo",
+  save_file: "Keeping a file",
 };
+
+export function isBuilder(c: SubagentChild): boolean {
+  return c.persona === "builder";
+}
+
+const MAKES = new Set(["pad_write", "pad_edit"]);
+
+/** The desk file a builder last wrote, as the lane names it ("desk/ebikes.html"), or "". */
+export function laneFile(c: SubagentChild): string {
+  if (!isBuilder(c)) return "";
+  const trace = c.liveTrace ?? [];
+  for (let i = trace.length - 1; i >= 0; i -= 1) {
+    const t = trace[i];
+    if (t?.kind !== "tool" || !t.ok) continue;
+    const name = t.arg.replace(/^pad:/, "").replace(/^desk:/, "desk/");
+    if (!name.startsWith("desk/")) continue;
+    // A file it deleted since is no longer the one it is on.
+    if (t.name === "pad_delete") return "";
+    if (MAKES.has(t.name)) return name;
+  }
+  return "";
+}
 
 /** The newest thing a helper did, as one plain line: its last tool call, else the tail of
  * its thinking or answer, else its phase. */
@@ -79,7 +113,8 @@ function glyph(c: SubagentChild): ReactNode {
 
 function progress(c: SubagentChild): number {
   if (c.status !== "running") return 100;
-  return Math.min(95, Math.round(((c.step ?? 0) / STEP_CAP) * 100));
+  const cap = isBuilder(c) ? BUILDER_STEP_CAP : STEP_CAP;
+  return Math.min(95, Math.round(((c.step ?? 0) / cap) * 100));
 }
 
 // The spawn's result line when it started helpers instead of blocking on them (backend
@@ -189,24 +224,38 @@ export function HelperLanes({
           : `${children.length} helpers finished`}
       </output>
       <div className="fb-hl-lanes">
-        {children.map((c) => (
-          <button
-            key={c.childId}
-            type="button"
-            className={`fb-hl-lane ${c.status}`}
-            onClick={() => (onOpen ? onOpen(c.childId) : setOpen(true))}
-            aria-label={`${c.label}, ${c.status === "running" ? c.phase || "running" : c.status}. ${onOpen ? "Open its chat" : "Show details"}`}
-          >
-            <span className="fb-hl-top">
-              {glyph(c)}
-              <span className="fb-hl-nm">{c.label}</span>
-            </span>
-            <span className="fb-hl-tx">{laneLine(c)}</span>
-            <span className="fb-hl-pr" aria-hidden="true">
-              <i style={{ width: `${progress(c)}%` }} />
-            </span>
-          </button>
-        ))}
+        {children.map((c) => {
+          const builder = isBuilder(c);
+          const file = laneFile(c);
+          const kind = builder ? "builder" : "helper";
+          const state = c.status === "running" ? c.phase || "running" : c.status;
+          return (
+            <button
+              key={c.childId}
+              type="button"
+              className={`fb-hl-lane ${c.status}${builder ? " bld" : ""}`}
+              onClick={() => (onOpen ? onOpen(c.childId) : setOpen(true))}
+              aria-label={`${c.label}, ${kind}, ${state}${file ? `, on ${file}` : ""}. ${onOpen ? "Open its chat" : "Show details"}`}
+            >
+              <span className="fb-hl-top">
+                {glyph(c)}
+                <span className="fb-hl-nm">{c.label}</span>
+              </span>
+              <span className={`fb-hl-role${builder ? " b" : ""}`} aria-hidden="true">
+                {kind}
+              </span>
+              {file && (
+                <span className="fb-hl-file" aria-hidden="true">
+                  {file}
+                </span>
+              )}
+              <span className="fb-hl-tx">{laneLine(c)}</span>
+              <span className="fb-hl-pr" aria-hidden="true">
+                <i style={{ width: `${progress(c)}%` }} />
+              </span>
+            </button>
+          );
+        })}
       </div>
     </section>
   );

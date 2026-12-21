@@ -1005,6 +1005,11 @@ def test_synthesis_view_counts_ran_and_failed() -> None:
     assert view.data["ran"] == 2
     assert view.data["failed"] == 1
     assert [c["session_id"] for c in view.data["children"]] == ["s1", "s2"]
+    # What a builder left on the desk rides on its row, for the settled roster.
+    built = _ChildResult(
+        "p", "builder", "ok", ok=True, session_id="s3", desk=("desk/a.html (version 2, 1 KB)",)
+    )
+    assert _synthesis_view([built]).data["children"][0]["desk"] == ["desk/a.html (version 2, 1 KB)"]
 
 
 def test_tool_arg_previews_the_human_readable_target_not_opaque_ids():
@@ -1017,6 +1022,10 @@ def test_tool_arg_previews_the_human_readable_target_not_opaque_ids():
     assert _tool_arg("gmail_search", {"query": "from:wellsfargo", "limit": 20}) == "from:wellsfargo"
     assert _tool_arg("find_entity", {"name": "Celine"}) == "Celine"
     assert _tool_arg("where_is", {"subject": "Jeff"}) == "Jeff"
+    # A builder's lane names the desk file it is writing.
+    assert _tool_arg("pad_write", {"name": "desk/ebikes.html", "content": "x"}) == (
+        "desk/ebikes.html"
+    )
     # Opaque-id tools (message_id, note_id, …) carry no legible preview.
     assert _tool_arg("gmail_read", {"message_id": "abc123"}) == ""
     assert _tool_arg("read_note", {"note_id": "n1"}) == ""
