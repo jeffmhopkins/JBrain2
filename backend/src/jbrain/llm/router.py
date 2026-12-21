@@ -641,8 +641,8 @@ class _Live:
         await self._prefill_done()
 
     async def settle(self) -> None:
-        """The call is over and leaves no write behind it, whether it answered or ended
-        without a word (refused, cancelled)."""
+        """The call is over, whether it answered or ended without a word (refused, cancelled):
+        wait for its row to close. A cancel landing here leaves only that closing write."""
         if self._settling is not None:
             await asyncio.wait({self._settling})
         elif self._streamed is not None:

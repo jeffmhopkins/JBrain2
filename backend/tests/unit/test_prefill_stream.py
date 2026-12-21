@@ -241,26 +241,39 @@ async def test_a_hung_settle_does_not_hold_the_first_word(
         await parts.aclose()  # type: ignore[attr-defined]
 
 
-async def test_a_call_cancelled_mid_prefill_settles_its_row_last(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("ending", ["answered", "cancelled"])
+async def test_a_write_in_flight_is_dropped_before_the_row_settles(
+    monkeypatch: pytest.MonkeyPatch, ending: str
 ) -> None:
-    writes: list[str] = []
-    opened = asyncio.Event()
+    """A late write would reopen the row for a wait that is over, however the wait ended."""
+    events: list[str] = []
+    writing, answer = asyncio.Event(), asyncio.Event()
 
     async def write(sql: str, params: dict[str, Any]) -> None:
-        writes.append(sql)
-        opened.set()
+        if sql == box_events._PROGRESS:
+            writing.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                await asyncio.sleep(0)  # a rollback takes a round trip too
+                events.append("dropped")
+        elif sql == box_events._SETTLE:
+            events.append("settled")
 
     monkeypatch.setattr(box_events, "_write", write)
     monkeypatch.setattr(prefill.StreamedPrefill, "_AFTER_S", 0.0)
-    call = asyncio.ensure_future(anext(_stream(_Engine(asyncio.Event()))))
-    await asyncio.wait_for(opened.wait(), 1)
-    call.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await call
-    await asyncio.sleep(0)
-    assert writes[0] == box_events._INSERT_OPEN
-    assert writes[-1] == box_events._SETTLE
+    parts = _stream(_Engine(answer))
+    first = asyncio.ensure_future(anext(parts))
+    await asyncio.wait_for(writing.wait(), 1)
+    if ending == "answered":
+        answer.set()
+        assert await asyncio.wait_for(first, 1) == TextChunk(text="hi")
+        await parts.aclose()  # type: ignore[attr-defined]
+    else:
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+    assert events == ["dropped", "settled"]
 
 
 async def test_the_router_narrates_progress_and_hands_none_on(

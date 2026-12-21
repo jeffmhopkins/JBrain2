@@ -393,6 +393,22 @@ async def test_a_fraction_never_goes_backwards_within_one_span(
         assert moved["progress"] == pytest.approx(0.9)
 
 
+async def test_a_prefill_read_again_keeps_the_count_its_bar_shows(
+    wired: async_sessionmaker,
+) -> None:
+    """A stream cut before its first word is re-issued on the same row and reads from the
+    start: the count must hold where the clamped fraction does, or 80% sits beside 5 tokens."""
+    owner = await _owner(wired)
+
+    async with box_events.lazy_span(box_events.PREFILL, "qwen4") as (publish, _):
+        await publish(0.8, 100.0, box_events.PromptTokens(total=100, cached=0, read=80))
+        await publish(0.05, 100.0, box_events.PromptTokens(total=100, cached=0, read=5))
+        held = await box_events.in_flight(wired, owner)
+        assert held is not None
+        assert held["progress"] == pytest.approx(0.8)
+        assert held["read_tokens"] == 80
+
+
 async def test_a_settled_load_reports_no_progress(wired: async_sessionmaker) -> None:
     """A finished load has no fraction to report. "loaded gpt-oss-120b" beside a 94% invites
     the reading that 6% of it never arrived, and a 100% is a progress figure on a row whose
