@@ -875,10 +875,16 @@ describe("FullBrainSurface", () => {
     await waitFor(() => expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(3));
     expect(container.querySelector(".fb-sa")).toBeNull();
     expect(screen.getByText("1 helper running")).toBeInTheDocument();
+    // Where jerv started them, a marker inside the answer points down to the lanes.
+    const marker = container.querySelector(".bubble .fb-hsm");
+    expect(marker).not.toBeNull();
+    expect(marker?.textContent).toContain("3 helpers working");
+    expect(container.querySelector(".fb-hl")?.id).toBe("fb-hl-sp1");
 
     await act(async () => release());
     await waitFor(() => expect(container.querySelector(".tv-syn")).not.toBeNull());
     expect(container.querySelector(".fb-hl")).toBeNull();
+    expect(container.querySelector(".fb-hsm")).toBeNull();
   });
 
   it("shows jerv's direction in a working helper's chat, and its Stop ends that helper alone", async () => {

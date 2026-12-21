@@ -42,7 +42,7 @@ import { CoderPlanCard } from "./CoderPlanCard";
 import { ComputationPopover } from "./ComputationPopover";
 import { DeepResearchProgress, DeepestRunCard } from "./DeepResearchProgress";
 import { EntityWrites } from "./EntityWrites";
-import { HelperLanes, isCrewFan } from "./HelperLanes";
+import { HelperLanes, HelperStartMarker, isCrewFan, lanesAnchor } from "./HelperLanes";
 import { INLINE_KINDS, InlineProposal } from "./InlineProposal";
 import { LateNoteLine, MidTurnNotes } from "./MidTurnNotes";
 import { MUSIC_TOOL_NAMES, MusicComposeStatus } from "./MusicComposeStatus";
@@ -1422,6 +1422,7 @@ function Bubble({
           <HelperLanes
             key={t.id}
             fan={t.fan}
+            anchor={lanesAnchor(t.id)}
             running={message.streaming}
             onStop={onStop}
             onOpen={onOpenSession}
@@ -1479,6 +1480,13 @@ function Bubble({
       order: callOrder(t.id),
       item: { kind: "status" as const, key: `s-${t.id}`, tool: t },
     })),
+    // While helpers run, where jerv started them holds a marker pointing to their lanes
+    // below; on settle the roster view takes the same spot.
+    ...(liveFanActive && !nestFanInDr ? message.tools.filter(isCrewFan) : []).map((t) => ({
+      at: t.textOffset,
+      order: callOrder(t.id),
+      item: { kind: "crew" as const, key: `c-${t.id}`, tool: t },
+    })),
     ...viewsToRender.map((v, i) => ({
       at: callOffset(v.tool_call_id),
       order: callOrder(v.tool_call_id),
@@ -1531,6 +1539,10 @@ function Bubble({
     }
     const it = r.item;
     if (it.kind === "preview") return <GeneratingPreview key={it.key} tool={it.tool} />;
+    if (it.kind === "crew")
+      return it.tool.fan ? (
+        <HelperStartMarker key={it.key} fan={it.tool.fan} callId={it.tool.id} />
+      ) : null;
     if (it.kind === "status") {
       return isDeepResearchProgress(it.tool.name) ? (
         <DeepResearchProgress
@@ -1933,6 +1945,7 @@ export function latestPlanWrite(
 type AnswerItem =
   | { kind: "preview"; key: string; tool: ToolActivity }
   | { kind: "status"; key: string; tool: ToolActivity }
+  | { kind: "crew"; key: string; tool: ToolActivity }
   | { kind: "view"; key: string; payload: ViewPayload };
 
 // One item in the interleaved "Thinking" trace: a run of reasoning text, or a tool
