@@ -453,3 +453,16 @@ def test_restore_and_backup_agree_on_the_tarball(tmp_path: Path) -> None:
         assert _restore_pick(backups, stamp) == expected
     # No sidecar and no same-stamp tarball: neither script names one.
     assert _lib("blob_for_stamp backups 20261002-140000", tmp_path).stdout == ""
+
+
+def test_a_database_only_backup_archives_no_blobs_and_pairs_none(
+    tmp_path: Path,
+) -> None:
+    run = _backup(tmp_path, FAKE_FP="fp1", BACKUP_DB_ONLY="1")
+    assert run.returncode == 0, run.stderr
+    backups = tmp_path / "backups"
+    (dump,) = _names(backups, "jbrain-", ".dump")
+    assert _names(backups, "blobs-", ".tar.gz") == set()
+    # "none" is what makes restore leave the live attachments as they are.
+    assert (backups / f"jbrain-{dump}.blobs").read_text().strip() == "none"
+    assert "blobs not archived" in run.stdout

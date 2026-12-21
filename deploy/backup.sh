@@ -172,7 +172,13 @@ docker compose exec -T db pg_dump -U jbrain -Fc jbrain > "$DUMP_TMP"
 # Blob volume lands in Phase 1; archive it once it exists. "none" records a dump
 # with no blob volume, which restore leaves alone.
 PAIRED=none
-if docker volume inspect jbrain_blobs >/dev/null 2>&1; then
+# The update's own backup is the database alone (BACKUP_DB_ONLY=1). An update changes the
+# schema and never the attachments, and re-compressing every attachment cost 11-15 minutes
+# of each update (measured 2026-12-21); the nightly backup still archives them. "none"
+# makes restore leave the live volume as it is, which for undoing an update is the point.
+if [ "${BACKUP_DB_ONLY:-}" = 1 ]; then
+  echo "blobs not archived (database-only backup; the nightly backup keeps them)"
+elif docker volume inspect jbrain_blobs >/dev/null 2>&1; then
   # Path, size and mtime of every file: cheap next to a 1 GB tar, and any add,
   # delete or rewrite changes it. Taken BEFORE the tar, so a write racing the
   # archive leaves a stale fingerprint and the next run archives again, never the
