@@ -5,8 +5,8 @@
 The mock for `docs/plans/CHAT_SEARCH_PLAN.md` (S0). The first round was three hand-drawn options;
 the owner picked the pull-up sheet and asked for it to match the app and to work like the Context
 and Plan sheets (2026-12-21). This round is a throwaway copy of the real app with the feature
-wired in over its mock backend. The screenshots become the binding spec for S3 once the owner
-approves them. `prototype.diff.txt` is what the copy changed, for reference only: its state is
+wired in over its mock backend. The screenshots are the binding spec for S3 (approved
+2026-12-21). `prototype.diff.txt` is what the copy changed, for reference only: its state is
 faked in the browser, and S3 is built from the plan.
 
 - **The ask** (`ask-dark.png`, `ask-light.png`): the shared `Sheet`, titled *Past chats*, with the

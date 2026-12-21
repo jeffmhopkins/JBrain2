@@ -478,6 +478,9 @@ def scrub(chunk: dict[str, Any], usage_out: dict[str, Any]) -> None:
     """Strip what would let one session read another's prompt cache, keeping the numbers
     for this session's own report."""
     timings = chunk.pop("timings", None)
+    # Never asked for on a relayed call (`openai_slot_fit`); dropped here too because its
+    # counts name what the cache already held.
+    chunk.pop("prompt_progress", None)
     if isinstance(timings, dict) and isinstance(timings.get("cache_n"), int):
         usage_out["cached_tokens"] = timings["cache_n"]
     usage = chunk.get("usage")

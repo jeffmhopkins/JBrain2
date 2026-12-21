@@ -144,22 +144,30 @@ async def panel_thread(
     owner's history as "Desk panel". `fresh` (the panel's Clear chat) starts a new one; the old
     thread stays in the PWA. A thread the owner deleted cascades away and is replaced here."""
     agent_id = AGENT_IDS[agent]
-    if not fresh:
-        async with scoped_session(maker, owner) as s:
-            found = (
-                await s.execute(
-                    text(
-                        "SELECT agent_session_id::text FROM app.endpoint_panel_thread"
-                        " WHERE subject_id = CAST(:sid AS uuid) AND agent = :agent"
-                    ),
-                    {"sid": subject_id, "agent": agent_id},
-                )
-            ).scalar_one_or_none()
-        if found is not None:
-            await _rehome(maker, owner, str(found))
-            return str(found)
+    async with scoped_session(maker, owner) as s:
+        current = (
+            await s.execute(
+                text(
+                    "SELECT t.agent_session_id::text AS id, a.searchable"
+                    " FROM app.endpoint_panel_thread t"
+                    " JOIN app.agent_sessions a ON a.id = t.agent_session_id"
+                    " WHERE t.subject_id = CAST(:sid AS uuid) AND t.agent = :agent"
+                ),
+                {"sid": subject_id, "agent": agent_id},
+            )
+        ).one_or_none()
+    if current is not None and not fresh:
+        await _rehome(maker, owner, str(current.id))
+        return str(current.id)
     made = await sessions.create(
-        owner, domain_scopes=[], title=THREAD_TITLE, agent=agent_id, origin="panel"
+        owner,
+        domain_scopes=[],
+        title=THREAD_TITLE,
+        agent=agent_id,
+        origin="panel",
+        # The panel has no switch, so clearing a chat the owner barred must not open the next one
+        # to search.
+        searchable=current is None or bool(current.searchable),
     )
     async with scoped_session(maker, owner) as s:
         await s.execute(

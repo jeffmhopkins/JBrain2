@@ -542,6 +542,10 @@ async def test_the_load_probe_answers_repeat_readers_from_one_read(
         "reading": None,
         "tps": None,
         "ref": None,
+        "prompt_tokens": None,
+        "cached_tokens": None,
+        "read_tokens": None,
+        "others": [],
     }
     assert len(reads) == 1
 
@@ -577,6 +581,10 @@ async def test_a_prefill_carries_what_it_is_reading(monkeypatch: pytest.MonkeyPa
         "tps": 640.0,
         # Whose wait it is, so only that chat's status line shows it.
         "ref": "chat:8c3ff79e-0dbd-44ec-a5b0-274257fe87a0",
+        "prompt_tokens": None,
+        "cached_tokens": None,
+        "read_tokens": None,
+        "others": [],
     }
 
 
@@ -623,6 +631,10 @@ async def test_a_load_with_no_measurement_still_reports_itself(
         "reading": None,
         "tps": None,
         "ref": None,
+        "prompt_tokens": None,
+        "cached_tokens": None,
+        "read_tokens": None,
+        "others": [],
     }
 
 

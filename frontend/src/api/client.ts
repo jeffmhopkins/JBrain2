@@ -177,6 +177,14 @@ export interface ModelLoad {
   /** `prefill` only: whose wait it is — "chat:<uuid>", "task:<uuid>" — or null when its run
    *  named none. A chat shows only its own (`loadForChat`). Absent on an older box. */
   ref?: string | null;
+  /** `prefill` only, and only from an engine that counts (Gufo): the whole prompt, the part of
+   *  it the cache answered, and how far it is read, the cached part included. */
+  prompt_tokens?: number | null;
+  cached_tokens?: number | null;
+  read_tokens?: number | null;
+  /** The prefills running beside this one: a helper's is often the newest, and a chat finds its
+   *  own here (`loadForChat`). Absent on an older box. */
+  others?: ModelLoad[];
 }
 
 /** What a turn was asked to do, resolved at its start (backend migration 0166). Every

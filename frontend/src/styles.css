@@ -1377,6 +1377,30 @@ button.chip-ask {
   color: var(--amber);
 }
 
+/* A prompt being read (owner's pick C, docs/mocks/prefill-meter/): until the first token the
+   bar is that read's progress. The dotted lane is the new part of the prompt, the fill is how
+   much of it is read. The box reports once a second, so the fill eases across that second
+   rather than stepping. It keeps the meter's hue, so a chat past its compaction levels still
+   reads warm while it reads. */
+.ctx-fill-lane {
+  background: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--ctx-hue) 35%, transparent) 0 3px,
+    transparent 3px 6px
+  );
+}
+
+.ctx-fill-read {
+  background: var(--ctx-hue);
+  transition: width 1s linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ctx-fill-read {
+    transition: none;
+  }
+}
+
 /* The Context sheet (tap the meter): Live slots / Disk cache tabs over the shared Sheet.
    Binding mock: docs/mocks/context-sheet/. */
 

@@ -31,7 +31,12 @@ from jbrain.agent.artifact_labels import (
     load_crew,
 )
 from jbrain.agent.remindertools import Reminder, ReminderRepo
-from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, EngineSessionRescope
+from jbrain.agent.session import (
+    AgentSessionInfo,
+    AgentSessionRepo,
+    EngineSessionRescope,
+    NotSearchable,
+)
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
@@ -63,6 +68,9 @@ class SessionCreate(BaseModel):
     # The selected agent persona (docs/reference/ASSISTANT.md "Agent selection"); validated
     # against the closed set before it is stored.
     agent: str = DEFAULT_AGENT
+    # Whether later chats may search this one. Only a jerv chat within `general` can be
+    # (`search_eligible`); for any other it is stored off.
+    searchable: bool = True
 
 
 class SessionOut(BaseModel):
@@ -97,6 +105,10 @@ class SessionOut(BaseModel):
     plan_status: str | None = None
     # A live public share link points at this chat (the Chats row's link glyph).
     shared: bool = False
+    # Whether later chats may search this one, and whether they ever could: the app draws the
+    # switch and the barred mark only where `search_eligible`.
+    searchable: bool = False
+    search_eligible: bool = False
     # Reminders still to run here and the soonest one's time: the Chats row's and the top
     # bar's timer chip (list view only).
     reminder_count: int = 0
@@ -124,6 +136,8 @@ def session_out(info: AgentSessionInfo) -> SessionOut:
         context_slots=info.context_slots,
         plan_status=info.plan_status,
         shared=info.shared,
+        searchable=info.searchable,
+        search_eligible=info.search_eligible,
     )
 
 
@@ -144,6 +158,7 @@ async def create_session(
         agent=body.agent,
         # The panel's Recent list (`api.panel_convo`) shows the chats started here.
         origin="pwa",
+        searchable=body.searchable,
     )
     return session_out(info)
 
@@ -160,15 +175,27 @@ async def list_sessions(request: Request, principal: PrincipalDep) -> list[Sessi
     return out
 
 
-class SessionRename(BaseModel):
-    title: str
+class SessionPatch(BaseModel):
+    # A field left out is left alone.
+    title: str | None = None
+    searchable: bool | None = None
 
 
 @router.patch("/{session_id}")
-async def rename_session(
-    request: Request, principal: PrincipalDep, session_id: str, body: SessionRename
+async def update_session(
+    request: Request, principal: PrincipalDep, session_id: str, body: SessionPatch
 ) -> Response:
-    await get_agent_sessions(request).rename(ctx_for(principal), session_id, body.title)
+    """Rename a chat, or let later chats search it or not. The switch goes first: a refused one
+    (422, a chat no other may ever search) renames nothing."""
+    ctx = ctx_for(principal)
+    repo = get_agent_sessions(request)
+    if body.searchable is not None:
+        try:
+            await repo.set_searchable(ctx, session_id, body.searchable)
+        except NotSearchable as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if body.title is not None:
+        await repo.rename(ctx, session_id, body.title)
     return Response(status_code=204)
 
 
