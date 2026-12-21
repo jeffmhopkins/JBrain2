@@ -19,13 +19,18 @@ import {
 } from "../../api/client";
 import { DownloadIcon, ShareIcon, ZapIcon } from "../../components/icons";
 import { fmtTime } from "../../screens/MusicPlayer";
+import { isForeground, onForegroundSignals } from "../../visibility";
 import { VideoRenderStatus } from "../VideoRenderStatus";
 import type { StripStill } from "../types";
 
 export const VIDEO_POLL_MS = 2000;
-// A blip is not a failure: the render runs on the box regardless. Only a run of misses means
-// the row is gone (deleted, or the box can't be reached), and then the card says so.
-const MAX_POLL_FAILURES = 5;
+// A blip is not a failure: the render runs on the box regardless. A run of misses marks the
+// card lost, but it keeps asking, slower, and asks at once when the app comes back: a phone
+// resuming the PWA drops its first requests while the network wakes, and a card that gave up
+// on those showed "lost" over a render that was still running (2026-12-21). Only a 404 (the
+// row deleted) ends the asking.
+export const MAX_POLL_FAILURES = 5;
+export const LOST_POLL_MS = 15000;
 // A draft renders at a third of its page's size each way, sides rounded to even; mirrors
 // jbrain.videorender.draft_size. The row keeps the page's size for its full render.
 const draftSide = (side: number): number => Math.max(2, Math.round(side / 3 / 2) * 2);
@@ -101,17 +106,27 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
   useEffect(() => {
     if (!id || !rendering) return;
     let alive = true;
+    let busy = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     failures.current = 0;
     // A full-quality re-render is a new id: its own stills, not the last render's.
     setStrip([]);
     // The stills are taken once, a few seconds in: asked for until they come, never after.
     let stills = false;
-    const tick = async () => {
+    const schedule = (ms: number) => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(tick, ms);
+    };
+    // A backgrounded app asks nothing; the resume signal below picks the poll back up.
+    async function tick(): Promise<void> {
+      timer = undefined;
+      if (!alive || busy || !isForeground()) return;
+      busy = true;
       try {
         const next = await api.getGeneratedVideo(id);
         if (!alive) return;
         failures.current = 0;
+        setLost(false);
         setVideo(next);
         if (next.status !== "rendering") return;
         if (!stills) {
@@ -122,19 +137,30 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
             setStrip(got.stills);
           }
         }
-      } catch {
+        schedule(VIDEO_POLL_MS);
+      } catch (err) {
         if (!alive) return;
-        failures.current += 1;
+        // A miss while the app was going away is the suspend, not the box.
+        if (isForeground()) failures.current += 1;
+        const gone = err instanceof ApiError && err.status === 404;
         if (failures.current >= MAX_POLL_FAILURES) {
           setLost(true);
-          return;
+          if (gone) return;
+          schedule(LOST_POLL_MS);
+        } else {
+          schedule(VIDEO_POLL_MS);
         }
+      } finally {
+        busy = false;
       }
-      timer = setTimeout(tick, VIDEO_POLL_MS);
-    };
-    timer = setTimeout(tick, VIDEO_POLL_MS);
+    }
+    schedule(VIDEO_POLL_MS);
+    const stopResume = onForegroundSignals(() => {
+      if (alive && isForeground() && !busy) schedule(0);
+    });
     return () => {
       alive = false;
+      stopResume();
       if (timer) clearTimeout(timer);
     };
   }, [id, rendering]);

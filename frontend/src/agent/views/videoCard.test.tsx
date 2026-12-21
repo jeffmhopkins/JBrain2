@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type GeneratedVideoStatus, type ShareItem, api } from "../../api/client";
 import { ShareModeContext } from "../shareMode";
 import { ToolView } from "./registry";
-import { VIDEO_POLL_MS } from "./videoCard";
+import { LOST_POLL_MS, MAX_POLL_FAILURES, VIDEO_POLL_MS } from "./videoCard";
 
 const ID = "0a1b2c3d-0000-4000-8000-0000000000aa";
 
@@ -141,6 +141,59 @@ describe("generated_video card", () => {
       await vi.advanceTimersByTimeAsync(VIDEO_POLL_MS * 3);
     });
     expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps asking after it loses a render, and finds it again", async () => {
+    vi.useFakeTimers();
+    const get = vi.spyOn(api, "getGeneratedVideo");
+    for (let i = 0; i < MAX_POLL_FAILURES; i++) get.mockRejectedValueOnce(new TypeError("offline"));
+    get.mockResolvedValueOnce(card({ status: "rendering", progress: 0.8, frames_done: 720 }));
+    vi.spyOn(api, "getGeneratedVideoStrip").mockResolvedValue({ fps: 30, stills: [] });
+    const { container } = show(card({ status: "rendering", progress: 0.1, frames_done: 90 }));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(VIDEO_POLL_MS * MAX_POLL_FAILURES);
+    });
+    expect(screen.getByText("Lost track of the render")).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LOST_POLL_MS);
+    });
+    expect(screen.queryByText("Lost track of the render")).toBeNull();
+    expect(container.querySelector<HTMLElement>(".fb-vrender-fill")?.style.width).toBe("80%");
+  });
+
+  it("asks at once when the app comes back, without waiting out the slow poll", async () => {
+    vi.useFakeTimers();
+    const get = vi.spyOn(api, "getGeneratedVideo");
+    for (let i = 0; i < MAX_POLL_FAILURES; i++) get.mockRejectedValueOnce(new TypeError("offline"));
+    get.mockResolvedValueOnce(card());
+    const { container } = show(card({ status: "rendering", progress: 0.1, frames_done: 90 }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(VIDEO_POLL_MS * MAX_POLL_FAILURES);
+    });
+    expect(screen.getByText("Lost track of the render")).toBeInTheDocument();
+
+    await act(async () => {
+      window.dispatchEvent(new Event("pageshow"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(container.querySelector("video")).not.toBeNull();
+    expect(get).toHaveBeenCalledTimes(MAX_POLL_FAILURES + 1);
+  });
+
+  it("stops asking once the row is gone", async () => {
+    vi.useFakeTimers();
+    const get = vi.spyOn(api, "getGeneratedVideo").mockRejectedValue(new ApiError(404, "gone"));
+    show(card({ status: "rendering", progress: 0.1, frames_done: 90 }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(VIDEO_POLL_MS * MAX_POLL_FAILURES);
+    });
+    expect(screen.getByText("Lost track of the render")).toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LOST_POLL_MS * 3);
+    });
+    expect(get).toHaveBeenCalledTimes(MAX_POLL_FAILURES);
   });
 
   it("says why a render failed, and offers no player or actions", () => {
