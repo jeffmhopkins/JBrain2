@@ -138,6 +138,42 @@ async def test_a_prefix_finds_one_owner_track_and_nothing_for_a_non_owner(
         assert await repo.get_by_prefix(session, music_id[:8]) is None
 
 
+async def test_a_child_reaches_only_its_crews_tracks_and_what_was_handed_over(
+    maker: async_sessionmaker,
+) -> None:
+    """BUILDER_AGENTS_PLAN.md B4b: a builder remixes or loops only a track a child session of
+    its chat stored, or one jerv handed over; jerv's own, another chat's crew's and an
+    unstamped track read as missing, and a non-owner reaches none."""
+    from tests.integration.test_generated_images_rls import _session
+
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    chat = await _session(maker, owner)
+    child = await _session(maker, owner, parent=chat)
+    other_child = await _session(maker, owner, parent=await _session(maker, owner))
+
+    async def _track(stamp: str | None) -> uuid.UUID:
+        async with scoped_session(maker, owner) as session:
+            return (await repo.insert(session, **_row(agent_session_id=stamp))).id
+
+    crew_made, jervs = await _track(child), await _track(chat)
+    elsewhere, unstamped = await _track(other_child), await _track(None)
+
+    async def _reach(
+        music_id: str, granted: frozenset[uuid.UUID] = frozenset(), who: SessionContext = owner
+    ) -> uuid.UUID | None:
+        async with scoped_session(maker, who) as session:
+            found = await repo.get_in_crew(session, music_id, chat=uuid.UUID(chat), granted=granted)
+        return found.id if found is not None else None
+
+    assert await _reach(str(crew_made)) == crew_made
+    assert await _reach(str(crew_made)[:8]) == crew_made
+    for out_of_reach in (jervs, elsewhere, unstamped):
+        assert await _reach(str(out_of_reach)) is None
+    assert await _reach(str(jervs), frozenset({jervs})) == jervs
+    assert await _reach(str(crew_made), frozenset({crew_made}), NON_OWNER) is None
+
+
 async def test_a_song_is_found_by_its_name_and_never_by_a_non_owner(
     maker: async_sessionmaker,
 ) -> None:

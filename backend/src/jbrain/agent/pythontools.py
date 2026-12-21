@@ -81,8 +81,9 @@ ARTIFACT_TOOLS = ALL_KIND_TOOLS
 # the render tools make tracks a crew's (BUILDER_AGENTS_PLAN.md §4.3, B4); `artifacts` is held
 # to the crew's reach in `sandbox_inputs`, and the desk hands the sandbox anything else.
 _CHILD_NO_AUDIO = (
-    "audio: a crew member loads no tracks by id into run_python; put what the code needs"
-    " on the desk (`pad: true`), so nothing ran."
+    "audio: a crew member loads no decoded tracks into run_python; pass a crew track as"
+    " `artifacts` (`music:<id>`), or put what the code needs on the desk (`pad: true`), so"
+    " nothing ran."
 )
 # Plenty for loudness, beats and the band under 11 kHz, at 44 KB a second: a 6 minute song is
 # 16 MB, and stdlib-only code still gets through it inside the time limit.

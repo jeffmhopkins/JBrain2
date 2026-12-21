@@ -1,6 +1,6 @@
 # Builders beside helpers — one crew base, two kinds of sub-agent
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2✅ B3✅ B4🔶 (B4a✅) B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2✅ B3✅ B4🔶 (B4a✅ B4b✅) B5◻️
 
 The owner asked on 2026-12-21: "Can helpers talk to each other? Can they pass artifacts?", then
 "I think maybe we need helper sub agents and build sub agents, build get more capacity …
@@ -453,7 +453,7 @@ B4 lands in three parts:
   that fails later still spent its place); a waiting call says *Queued 2nd for a render* on its
   live line, and a cancelled one leaves the line. `generate_image`, `edit_image` and
   `generate_music` join `BUILD_TOOLS`; jerv's `edit_music` re-renders and `make_loop` renders
-  queue too (a stem split runs on its own sidecar and does not). A render that never ran
+  queue too (and, from B4b, a stem remix). A render that never ran
   (cancelled in line, or refused by the render core) hands its place in the caps back. An
   owner-filed song wins over a newer chat track of the same name, so a builder's title cannot
   shadow it.
@@ -461,8 +461,15 @@ B4 lands in three parts:
   (`agent_session_id` through `generate`, `edit` and `music`), so a builder's render is its
   crew's on the shelf; `edit_image` resolves its sources within the crew's reach; a builder's
   stats line counts its renders (`agent-jerv-v113`, `agent-builder-v4`).
-- **B4b — remixes and loops.** `edit_music` and `make_loop` for a builder, their source song
-  found within the crew's reach (today's `_find` is library-wide).
+- **B4b ✅ — remixes and loops.** `edit_music` and `make_loop` join `BUILD_TOOLS`. A builder
+  names its source track by id alone, within its crew's reach
+  (`GeneratedMusicRepo.get_in_crew`: a track a child session of the chat stored, or one jerv
+  handed over as `music:<id>`, which `handover` now takes); a name, which would reach the
+  owner's library, reads as a miss. A stem remix takes the render slot and a cap place too
+  (the split runs on the same GPU), and a mix or loop is stamped with the asking session, so
+  it is its crew's. A child's `run_python` `artifacts`, `find_artifacts` and `name_artifact`
+  reach the crew's tracks the same way (`spawn_subagent` v12, `message_helper` v3,
+  `agent-jerv-v114`, `agent-builder-v5`).
 - **B4c — video, the lane, the eval.** The video tools with `video_assets` held to the crew,
   `make_video` counted as 3, the lane's *rendering* / *queued 2nd*, and the eval's render cases.
 

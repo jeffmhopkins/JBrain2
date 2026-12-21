@@ -1,6 +1,6 @@
 ---
 name: spawn_subagent
-version: 11
+version: 12
 permission: web
 cost_class: expensive
 params:
@@ -40,8 +40,9 @@ params:
             type: array
             items: {type: string}
             description: >-
-              Optional, at most 8. Pictures from this chat the child may use, as `img:<id>` (an
-              image) or `att:<id>` (a photo the owner attached), with the full id. A child reads
+              Optional, at most 8. Pictures and tracks from this chat the child may use, as
+              `img:<id>` (an image), `att:<id>` (a photo the owner attached) or `music:<id>` (a
+              track to remix or loop), with the full id. A child reads
               only what the crew made and what you hand it here; naming an id in the brief is not
               enough.
           effort:

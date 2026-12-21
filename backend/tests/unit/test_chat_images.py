@@ -154,11 +154,13 @@ def test_jerv_reaches_the_whole_library_and_a_child_only_its_crews() -> None:
     assert crew_reach(_reach_ctx(0, None)) is None  # type: ignore[arg-type]
     # A blocking fan's child has no crew link, so it reaches nothing by id.
     assert crew_reach(_reach_ctx(1, None)) == CrewReach(chat=None)  # type: ignore[arg-type]
-    granted = {f"img:{_IMG}", f"att:{_ATT}"}
+    song = "0d0d0d0d-0000-4000-8000-00000000000d"
+    granted = {f"img:{_IMG}", f"att:{_ATT}", f"music:{song}"}
     assert crew_reach(_reach_ctx(1, _CHAT, granted)) == CrewReach(  # type: ignore[arg-type]
         chat=uuid.UUID(_CHAT),
         images=frozenset({uuid.UUID(_IMG)}),
         attachments=frozenset({uuid.UUID(_ATT)}),
+        music=frozenset({uuid.UUID(song)}),
     )
 
 
@@ -168,12 +170,13 @@ def test_jerv_reaches_the_whole_library_and_a_child_only_its_crews() -> None:
         (f"img:{_IMG}", f"img:{_IMG}"),
         (f" ATT:{_ATT.upper()} ", f"att:{_ATT}"),
         (f"img:{_IMG[:8]}", None),
-        (f"music:{_IMG}", None),
+        (f"MUSIC:{_IMG} ", f"music:{_IMG}"),
+        (f"genvideo:{_IMG}", None),
         (_IMG, None),
         (3, None),
     ],
 )
-def test_a_handover_key_names_a_picture_or_upload_by_its_full_id(
+def test_a_handover_key_names_a_picture_upload_or_track_by_its_full_id(
     value: object, key: str | None
 ) -> None:
     from jbrain.agent.chat_images import handover_key

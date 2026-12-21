@@ -93,7 +93,7 @@ _BATCHING_ENGINES = frozenset({engines.GUFO})
 # A child's brief can run long. The call stamp only needs enough to recognize which
 # child a row is; the full brief stays in the child's own transcript.
 _STAMP_BRIEF_MAX = 400
-# Pictures and uploads one task may be handed.
+# Pictures, uploads and tracks one task may be handed.
 _MAX_HANDOVER = 8
 
 
@@ -108,7 +108,10 @@ def _handover_for(given: object, role: str) -> list[str] | str:
     keys = [handover_key(k) for k in given]
     if None in keys:
         bad = next(k for k, ok in zip(given, keys, strict=True) if ok is None)
-        return f"{bad!r} is no handover key; give `img:<id>` or `att:<id>` with the full id."
+        return (
+            f"{bad!r} is no handover key; give `img:<id>`, `att:<id>` or `music:<id>` with the"
+            " full id."
+        )
     granted = list(dict.fromkeys(k for k in keys if k is not None))
     if len(granted) > _MAX_HANDOVER:
         return f"`handover` is a list of at most {_MAX_HANDOVER} keys."

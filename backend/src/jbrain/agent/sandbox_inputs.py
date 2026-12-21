@@ -201,13 +201,13 @@ def artifact_inputs(
         ctx: ToolContext, reach: CrewReach, kind: str, prefix: str, ref: str, limit: int
     ) -> Fetched | str:
         """A child's load, held to its crew's reach (BUILDER_AGENTS_PLAN.md §4.3): a picture
-        the crew stored or jerv handed over, and an upload only by hand-over, read in jerv's
-        chat where it was attached. Tracks, videos and narration wait for the render tools
-        that would make them a crew's (B4)."""
-        if kind not in ("", "img", "att"):
+        or track the crew stored or jerv handed over, and an upload only by hand-over, read in
+        jerv's chat where it was attached. Videos and narration wait for the video tools that
+        would make them a crew's (B4c)."""
+        if kind not in ("", "img", "att", "music"):
             return (
-                f"artifacts: a crew member loads only pictures (img:) and handed-over files"
-                f" (att:) into run_python, not {ref}."
+                f"artifacts: a crew member loads only pictures (img:), tracks (music:) and"
+                f" handed-over files (att:) into run_python, not {ref}."
             )
         try:
             if kind in ("", "img") and reach.chat is not None:
@@ -219,6 +219,15 @@ def artifact_inputs(
                     data = await read(row.blob_sha256, limit)
                     ext = _ext(sniff_image_media_type(data) or "")
                     return [(f"img-{str(row.id)[:8]}.{ext}", data)]
+            held = ctx.agent_tools
+            if kind in ("", "music") and reach.chat is not None and KIND_TOOLS["music"] & held:
+                async with scoped_session(maker, ctx.session) as session:
+                    track = await music.get_in_crew(
+                        session, prefix, chat=reach.chat, granted=reach.music
+                    )
+                if track is not None:
+                    data = await read(track.blob_sha256, limit)
+                    return [(f"music-{str(track.id)[:8]}.{_ext(track.media_type)}", data)]
             # A hand-over names the whole id, so a shortened one is no grant's.
             granted = len(prefix) == 36 and uuid.UUID(prefix) in reach.attachments
             if kind in ("", "att") and reach.chat is not None and granted:
