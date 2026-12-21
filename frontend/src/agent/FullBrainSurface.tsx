@@ -513,12 +513,17 @@ export function AgentTranscript({
       )
     : null;
 
+  const isHelperChat = Boolean(fb.active?.parent_session_id) || fb.parentChat !== null;
+
   return (
     <div className="fullbrain" ref={setOverlayRoot}>
       <OverlayRootContext.Provider value={overlayRoot}>
         {fb.active ? (
           <main
-            className="fb-chat"
+            // A helper's chat is read for its working, not its answer: its thinking trace runs
+            // the chat's full height rather than in the capped box a parent turn's foot keeps
+            // (owner, 2026-12-21).
+            className={`fb-chat${isHelperChat ? " fb-helper-chat" : ""}`}
             aria-label="Conversation"
             ref={attachChat}
             onScroll={onChatScroll}
