@@ -1,6 +1,6 @@
 ---
 name: spawn_subagent
-version: 10
+version: 11
 permission: web
 cost_class: expensive
 params:
@@ -36,6 +36,14 @@ params:
           label:
             type: string
             description: A short display name for this child (e.g. "HNSW tuning").
+          handover:
+            type: array
+            items: {type: string}
+            description: >-
+              Optional, at most 8. Pictures from this chat the child may use, as `img:<id>` (an
+              image) or `att:<id>` (a photo the owner attached), with the full id. A child reads
+              only what the crew made and what you hand it here; naming an id in the brief is not
+              enough.
           effort:
             type: string
             enum: [none, low, medium, high]
@@ -60,7 +68,7 @@ examples:
       - {brief: "Find analyst reactions to company X's Q2 guidance.", label: "guidance"}
       - {brief: "Find how company X's two closest competitors did in the same quarter.", label: "competitors"}
   - tasks:
-      - {role: "builder", brief: "Build a comparison page from desk/specs.csv: one row a bike, sorted by hill score. Save it as desk/ebikes.html, then render it with canvas.", label: "Page"}
+      - {role: "builder", brief: "Build a comparison page from desk/specs.csv: one row a bike, sorted by hill score, with the owner's photo of their current bike at the top. Save it as desk/ebikes.html, then render it with canvas.", label: "Page", handover: ["att:0f0e0d0c-0b0a-4909-8807-060504030201"]}
 ---
 Start web-sandboxed helpers on INDEPENDENT parts of a question: three or more parts,
 each needing about five or more searches or page reads, each doable from its brief
@@ -81,7 +89,8 @@ Give each a self-contained `brief` (it cannot see this chat) and a short `label`
 (`role: builder`) makes one big, separable thing from what the desk holds: a page or document
 built from what helpers found, a table of many rows, a figure set. Its brief says what to
 make, the format and file name, which desk files to use, and when it is done; it hands back
-its files on the desk. Never start one for a single figure, a document you could write in a
+its files on the desk. A child reads a picture by id only if the crew made it or you hand it
+over in the task's `handover`. Never start one for a single figure, a document you could write in a
 step, or a lookup. At most two builders run at once and four a turn, and only when helpers
 run beside you.
 

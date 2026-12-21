@@ -38,6 +38,7 @@ import structlog
 
 from jbrain import model_calls
 from jbrain.agent.agents import SUBAGENT_PERSONAS, agent_for
+from jbrain.agent.chat_images import handover_key
 from jbrain.agent.clock import now_block
 from jbrain.agent.contracts import (
     ChatEvent,
@@ -92,6 +93,8 @@ _BATCHING_ENGINES = frozenset({engines.GUFO})
 # A child's brief can run long. The call stamp only needs enough to recognize which
 # child a row is; the full brief stays in the child's own transcript.
 _STAMP_BRIEF_MAX = 400
+# Pictures and uploads one task may be handed.
+_MAX_HANDOVER = 8
 # The working word each persona shows while running (the live status word; a neutral
 # tag carries the persona itself — see DESIGN.md "Sub-agent spawning surfaces").
 _PHASE = {
@@ -338,6 +341,7 @@ class SpawnService:
         # --- validate every child up front (persona + brief + effort), reject the
         #     fan on the first bad one so a malformed/injected persona never resolves -
         plans: list[_ChildPlan] = []
+        handover: set[str] = set()
         for i, task in enumerate(tasks):
             if not isinstance(task, dict):
                 return _refuse(f"task {i} is not an object.")
@@ -376,6 +380,23 @@ class SpawnService:
                     f"task {i} ({label}): unknown effort {effort!r}; "
                     f"choose one of {sorted(REASONING_EFFORTS)}."
                 )
+            # What jerv hands this child by key, never read out of the brief's text (§4.3).
+            given = task.get("handover", [])
+            if not isinstance(given, list) or len(given) > _MAX_HANDOVER:
+                return _refuse(
+                    f"task {i} ({label}): `handover` is a list of at most {_MAX_HANDOVER} keys."
+                )
+            keys = [handover_key(k) for k in given]
+            if None in keys:
+                bad = next(k for k, ok in zip(given, keys, strict=True) if ok is None)
+                return _refuse(
+                    f"task {i} ({label}): {bad!r} is no handover key; give `img:<id>` or "
+                    "`att:<id>` with the full id."
+                )
+            granted = [k for k in keys if k is not None]
+            handover.update(granted)
+            if granted:
+                brief_text += f"\n\n(Handed to you by jerv: {', '.join(granted)}.)"
             plans.append(_ChildPlan(persona, label, brief_text, effort))
 
         # --- tree-wide total cap ---------------------------------------------
@@ -414,6 +435,7 @@ class SpawnService:
         tree.admit(len(plans))
         for name, n in wanted.items():
             tree.admit_role(name, n)
+        tree.handover |= handover
 
         max_parallel = await self._effective_max_parallel(args.get("max_parallel"))
         # A helper beside jerv is a second stream on the device; on an engine that cannot

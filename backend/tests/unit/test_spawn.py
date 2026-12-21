@@ -1227,3 +1227,29 @@ async def test_at_most_two_builders_run_and_a_helper_never_waits_behind_them(
     release.set()
     await asyncio.wait_for(fan, timeout=5)
     assert peak == {"builder": 2, "research": 1}
+
+
+_IMG = "0f0e0d0c-0b0a-4909-8807-060504030201"
+
+
+async def test_handover_grants_the_turn_its_keys_and_tells_the_child(service: SpawnService) -> None:
+    svc, tree = _beside(), TreeState()
+    _FakeLoop.calls = []
+    task = {"role": "builder", "brief": "make a page", "label": "P", "handover": [f"IMG:{_IMG}"]}
+    out = await _fan(svc, _crew_ctx(tree), [task])
+    assert "refused" not in out.lower()
+    assert tree.handover == {f"img:{_IMG}"}
+    assert _FakeLoop.calls[-1]["conversation"][-1].text.startswith(
+        f"make a page\n\n(Handed to you by jerv: img:{_IMG}.)"
+    )
+
+
+@pytest.mark.parametrize(
+    "handover", [f"img:{_IMG}", [f"img:{_IMG[:8]}"], ["the photo"], [f"img:{_IMG}"] * 9]
+)
+async def test_a_handover_that_names_no_picture_is_refused_unstarted(handover: object) -> None:
+    svc, tree = _beside(), TreeState()
+    task = {"role": "builder", "brief": "b", "label": "P", "handover": handover}
+    out = await svc.spawn_fan(_crew_ctx(tree), {"tasks": [task]})
+    assert "refused" in out.lower() and "handover" in out
+    assert not tree.handover and tree.agents_spawned == 0

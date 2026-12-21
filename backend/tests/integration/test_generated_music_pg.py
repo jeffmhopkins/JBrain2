@@ -828,3 +828,40 @@ def test_a_new_take_lists_with_its_source_in_versions(
     assert client.get(f"/api/music/generated/{missing}/versions").status_code == 404
     client.cookies.clear()
     assert client.get(f"/api/music/generated/{source['id']}/versions").status_code == 401
+
+
+async def test_a_track_keeps_the_session_that_stored_it_and_only_the_owner_reads_it(
+    maker: async_sessionmaker,
+) -> None:
+    """Migration 0334: a track records the chat session whose turn stored it, so a child's
+    reads can be held to its crew's (BUILDER_AGENTS_PLAN.md §4.3); the column is the owner's
+    alone like the row, and a deleted chat leaves the track with no session."""
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    async with scoped_session(maker, owner) as session:
+        chat = str(
+            (
+                await session.execute(
+                    text(
+                        "INSERT INTO app.agent_sessions (principal_id, agent, domain_scopes,"
+                        " subject_ids) VALUES (cast(:p AS uuid), 'jerv', ARRAY['general'],"
+                        " ARRAY[]::uuid[]) RETURNING id"
+                    ),
+                    {"p": owner.principal_id},
+                )
+            ).scalar()
+        )
+        music_id = str((await repo.insert(session, **_row(), agent_session_id=chat)).id)
+    async with scoped_session(maker, owner) as session:
+        got = await repo.get(session, music_id)
+    assert got is not None and str(got.agent_session_id) == chat
+    async with scoped_session(maker, NON_OWNER) as session:
+        seen = await session.execute(
+            text("SELECT count(*) FROM app.generated_music WHERE agent_session_id IS NOT NULL")
+        )
+        assert seen.scalar() == 0
+    async with scoped_session(maker, owner) as session:
+        await session.execute(text("DELETE FROM app.agent_sessions WHERE id = :c"), {"c": chat})
+    async with scoped_session(maker, owner) as session:
+        kept = await repo.get(session, music_id)
+    assert kept is not None and kept.agent_session_id is None

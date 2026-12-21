@@ -58,6 +58,10 @@ class GeneratedMusic(Base):
     steps: Mapped[int] = mapped_column(Integer)
     seed: Mapped[int] = mapped_column(BigInteger)
     render_seconds: Mapped[float] = mapped_column(Float)
+    # The chat session whose turn stored it (migration 0334): a child's by-id reads reach only
+    # what jerv's crew made (BUILDER_AGENTS_PLAN.md §4.3). Stamped by the render tools in B4;
+    # NULL is never crew-made.
+    agent_session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     lyrics: Mapped[str] = mapped_column(Text, server_default="")
     language: Mapped[str] = mapped_column(Text, server_default="en")
     # A loop cut by make_loop (migration 0305): its whole bars, and the track it came from.
@@ -114,8 +118,10 @@ class GeneratedMusicRepo:
         finish: str | None = None,
         score_abc: str | None = None,
         window: tuple[float, float] | None = None,
+        agent_session_id: str | None = None,
     ) -> GeneratedMusic:
         row = GeneratedMusic(
+            agent_session_id=uuid.UUID(agent_session_id) if agent_session_id else None,
             blob_sha256=blob_sha256,
             media_type=media_type,
             model=model,

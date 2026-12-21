@@ -126,3 +126,122 @@ def test_stitch_normalizes_mismatched_heights_and_skips_junk() -> None:
 )
 def test_an_id_may_be_shortened_to_its_first_group(given: str, expected: str | None) -> None:
     assert id_prefix(given) == expected
+
+
+# --- a child's reach (docs/plans/BUILDER_AGENTS_PLAN.md §4.3) -------------------------------
+
+_CHAT = "11111111-2222-4333-8444-555555555555"
+_IMG = "0f0e0d0c-0b0a-4909-8807-060504030201"
+_ATT = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+
+
+def _reach_ctx(depth: int, chat: str | None, handover: set[str] | None = None):  # noqa: ANN202
+    from types import SimpleNamespace
+
+    from jbrain.agent.tree import TreeState
+
+    tree = TreeState()
+    tree.handover |= handover or set()
+    link = SimpleNamespace(chat=chat) if chat is not None else None
+    return SimpleNamespace(depth=depth, helper=link, tree=tree)
+
+
+def test_jerv_reaches_the_whole_library_and_a_child_only_its_crews() -> None:
+    import uuid
+
+    from jbrain.agent.chat_images import CrewReach, crew_reach
+
+    assert crew_reach(_reach_ctx(0, None)) is None  # type: ignore[arg-type]
+    # A blocking fan's child has no crew link, so it reaches nothing by id.
+    assert crew_reach(_reach_ctx(1, None)) == CrewReach(chat=None)  # type: ignore[arg-type]
+    granted = {f"img:{_IMG}", f"att:{_ATT}"}
+    assert crew_reach(_reach_ctx(1, _CHAT, granted)) == CrewReach(  # type: ignore[arg-type]
+        chat=uuid.UUID(_CHAT),
+        images=frozenset({uuid.UUID(_IMG)}),
+        attachments=frozenset({uuid.UUID(_ATT)}),
+    )
+
+
+@pytest.mark.parametrize(
+    ("value", "key"),
+    [
+        (f"img:{_IMG}", f"img:{_IMG}"),
+        (f" ATT:{_ATT.upper()} ", f"att:{_ATT}"),
+        (f"img:{_IMG[:8]}", None),
+        (f"music:{_IMG}", None),
+        (_IMG, None),
+        (3, None),
+    ],
+)
+def test_a_handover_key_names_a_picture_or_upload_by_its_full_id(
+    value: object, key: str | None
+) -> None:
+    from jbrain.agent.chat_images import handover_key
+
+    assert handover_key(value) == key
+
+
+class _CrewRepo:
+    def __init__(self) -> None:
+        self.asked: list[tuple[str, object, object]] = []
+
+    async def get_in_crew(self, _s: object, image_id: str, *, chat: object, granted: object):  # noqa: ANN201
+        self.asked.append((image_id, chat, granted))
+        return None
+
+    async def get(self, *_a: object):  # noqa: ANN202
+        raise AssertionError("a child never resolves owner-wide")
+
+    get_by_prefix = get
+
+
+class _Attachments:
+    def __init__(self) -> None:
+        self.read_in: list[str] = []
+
+    async def session_read_context(self, ctx: object, session_id: str) -> object:
+        self.read_in.append(session_id)
+        return None
+
+
+@pytest.mark.asyncio
+async def test_a_childs_reads_by_id_stay_in_its_crews_reach(monkeypatch) -> None:  # noqa: ANN001
+    import uuid
+    from contextlib import asynccontextmanager
+
+    from jbrain.agent.chat_images import CrewReach, resolve_source
+
+    @asynccontextmanager
+    async def _no_db(*_a: object, **_k: object):  # type: ignore[no-untyped-def]
+        yield None
+
+    monkeypatch.setattr(chat_images, "scoped_session", _no_db)
+    repo, attachments = _CrewRepo(), _Attachments()
+    chat = uuid.UUID(_CHAT)
+    reach = CrewReach(chat=chat, attachments=frozenset({uuid.UUID(_ATT)}))
+
+    async def _resolve(image_id: str, attachment_id: str, reach: CrewReach) -> object:
+        return await resolve_source(
+            image_id,
+            attachment_id,
+            session_ctx=None,  # type: ignore[arg-type]
+            agent_session_id="child-session",
+            blobs=None,  # type: ignore[arg-type]
+            repo=repo,  # type: ignore[arg-type]
+            attachments=attachments,  # type: ignore[arg-type]
+            maker=None,  # type: ignore[arg-type]
+            reach=reach,
+        )
+
+    assert "yours to use" in str(await _resolve(_IMG[:8], "", reach))
+    assert repo.asked == [(_IMG[:8], chat, frozenset())]
+    # An upload is read in jerv's chat, and only once handed over.
+    other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+    assert "yours to use" in str(await _resolve("", other, reach))
+    assert attachments.read_in == []
+    await _resolve("", _ATT, reach)
+    assert attachments.read_in == [_CHAT]
+    # A child with no crew reaches nothing, without a query.
+    repo.asked.clear()
+    assert "yours to use" in str(await _resolve(_IMG, "", CrewReach(chat=None)))
+    assert repo.asked == []

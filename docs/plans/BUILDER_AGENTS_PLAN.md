@@ -365,7 +365,18 @@ the role moves to B2, with the role-first semaphores that need it.
   blocking child has no desk), `/chat` refusing a builder's session, and
   8 `builders_*` eval cases. Until B2b a child's `canvas` takes no picture by id (a photo, a
   background or a `jbrain-image:` in markup), and the by-id read tools are not a builder's.
-- **B2b** — the rest below: crew-scoped by-id reads, hand-overs, the shelf fold of children.
+- **B2b-1 ✅** — a child's picture reads are crew-scoped (`chat_images.crew_reach`,
+  `GeneratedImageRepo.get_in_crew`): `canvas` (photo source, photo background, `jbrain-image:`
+  in markup), `view_images` and `analyze_image` resolve only a picture a child session of the
+  chat stored or one jerv granted with a task's `handover` (`img:<id>`, `att:<id>`; turn-wide on
+  `TreeState.handover`, listed at the end of the child's brief), and an owner's upload only by
+  hand-over. Migration 0334 adds `agent_session_id` to `generated_images` and
+  `generated_music`; canvas shows, `fetch_image` and `save_file` stamp it. The builder gains
+  `view_images` and `analyze_image`. `spawn_subagent` v11, `agent-jerv-v111`,
+  `agent-builder-v2`.
+- **B2b-2** — the shelf fold of children, `find_artifacts` / `read_artifact` / a draft-only
+  `name_artifact` for a builder, `handover` on `message_helper`, and `run_python`'s
+  `artifacts` and `audio` held to the crew's reach.
 
 
 - The `builder` persona (`agents.py`, B2's `BUILD_TOOLS`), `builder.prompt`, the `BUILDER` role

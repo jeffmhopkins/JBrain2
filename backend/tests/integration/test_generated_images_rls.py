@@ -230,3 +230,97 @@ async def test_the_agent_reader_hides_launcher_only_rows_in_sql(maker: async_ses
         assert await agent.get(session, ids["flux2-klein-9b"]) is not None
     assert "flux2-klein-9b-nsfw" not in seen and "flux2-klein-9b" in seen
     assert "flux2-klein-9b-nsfw" in all_seen
+
+
+async def _session(maker: async_sessionmaker, owner: SessionContext, **kw: object) -> str:
+    """An agent session row: a root chat, or a child of one (`parent`)."""
+    parent = kw.get("parent")
+    async with scoped_session(maker, owner) as session:
+        return str(
+            (
+                await session.execute(
+                    text(
+                        "INSERT INTO app.agent_sessions (principal_id, agent, parent_session_id,"
+                        " depth, domain_scopes, subject_ids) VALUES (cast(:p AS uuid), :agent,"
+                        " cast(:parent AS uuid), :depth, ARRAY['general'], ARRAY[]::uuid[])"
+                        " RETURNING id"
+                    ),
+                    {
+                        "p": owner.principal_id,
+                        "agent": "builder" if parent else "jerv",
+                        "parent": parent,
+                        "depth": 1 if parent else 0,
+                    },
+                )
+            ).scalar()
+        )
+
+
+async def test_a_child_reaches_only_its_crews_pictures_and_what_was_handed_over(
+    maker: async_sessionmaker,
+) -> None:
+    """Migration 0334 (BUILDER_AGENTS_PLAN.md §4.3): `get_in_crew` resolves only a row a child
+    session of the chat stored, or one jerv granted; jerv's own, another chat's crew's and an
+    unstamped row read as missing. Deleting the chat keeps the row and forgets its session."""
+    import uuid
+
+    owner = await _owner(maker)
+    repo = GeneratedImageRepo()
+    chat = await _session(maker, owner)
+    child = await _session(maker, owner, parent=chat)
+    other_chat = await _session(maker, owner)
+    other_child = await _session(maker, owner, parent=other_chat)
+
+    async def _image(stamp: str | None) -> uuid.UUID:
+        async with scoped_session(maker, owner) as session:
+            row = await repo.insert(
+                session,
+                blob_sha256="cd" * 32,
+                kind="generate",
+                model="canvas",
+                prompt="p",
+                source_sha256=None,
+                width=8,
+                height=8,
+                steps=0,
+                seed=0,
+                agent_session_id=stamp,
+            )
+        return row.id
+
+    crew_made = await _image(child)
+    jervs = await _image(chat)
+    elsewhere = await _image(other_child)
+    unstamped = await _image(None)
+
+    async def _reach(image_id: uuid.UUID, granted: frozenset[uuid.UUID] = frozenset()) -> bool:
+        async with scoped_session(maker, owner) as session:
+            found = await repo.get_in_crew(
+                session, str(image_id), chat=uuid.UUID(chat), granted=granted
+            )
+        return found is not None
+
+    assert await _reach(crew_made)
+    assert not await _reach(jervs)
+    assert not await _reach(elsewhere)
+    assert not await _reach(unstamped)
+    assert await _reach(jervs, frozenset({jervs}))
+    # A prefix resolves within the reach only.
+    async with scoped_session(maker, owner) as session:
+        short = await repo.get_in_crew(
+            session, str(crew_made)[:8], chat=uuid.UUID(chat), granted=frozenset()
+        )
+    assert short is not None and short.id == crew_made
+    # A non-owner reaches nothing, crew or not.
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert (
+            await repo.get_in_crew(
+                session, str(crew_made), chat=uuid.UUID(chat), granted=frozenset({crew_made})
+            )
+            is None
+        )
+    async with scoped_session(maker, owner) as session:
+        await session.execute(text("DELETE FROM app.agent_sessions WHERE id = :c"), {"c": chat})
+    async with scoped_session(maker, owner) as session:
+        kept = await repo.get(session, str(crew_made))
+    assert kept is not None and kept.agent_session_id is None

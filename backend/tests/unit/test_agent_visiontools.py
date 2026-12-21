@@ -91,7 +91,7 @@ async def test_a_seeing_model_compares_with_its_own_eyes(monkeypatch) -> None:
 
     stored: list[str] = []
 
-    async def _persist(maker, ctx, blobs, repo, *, data, provenance, model, prompt):
+    async def _persist(maker, ctx, blobs, repo, *, data, provenance, model, prompt, **_kw):
         stored.append(prompt)
         return type("Row", (), {"id": "img9"})()
 
@@ -114,6 +114,7 @@ async def test_a_seeing_model_compares_with_its_own_eyes(monkeypatch) -> None:
         agent_session_id: str | None = "sess-1"
         model_override: str | None = None
         can_see_images: bool = True
+        depth: int = 0
 
     router = _Router()
     handlers = build_compare_handlers(*cast(Any, (router, None, None, None, None)))
@@ -172,6 +173,7 @@ def _view_harness(monkeypatch, can_see: bool, pictures: dict[str, bytes]):
         agent_session_id: str | None = "sess-1"
         model_override: str | None = None
         can_see_images: bool = can_see
+        depth: int = 0
 
     handlers = build_compare_handlers(*cast(Any, (_Router(), None, None, None, None)))
     return handlers["view_images"], cast(ToolContext, _Ctx())

@@ -121,6 +121,10 @@ class TreeState:
     # has no crew) holds the same limits.
     role_admitted: dict[str, int] = field(default_factory=dict)
     role_sems: dict[str, asyncio.Semaphore] = field(default_factory=dict)
+    # What jerv handed its crew this turn (`handover` on a spawn task: `img:<id>`, `att:<id>`),
+    # which every child's by-id read consults beside what the crew made
+    # (`chat_images.crew_reach`). Turn-wide, so a builder can read what jerv gave another.
+    handover: set[str] = field(default_factory=set)
 
     @classmethod
     def rooted(cls, base_max_cost_tokens: int) -> "TreeState":
