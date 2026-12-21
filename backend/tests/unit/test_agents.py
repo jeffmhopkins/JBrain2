@@ -191,6 +191,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "jcontrol",
             # Jerv's own desktop browser; ON_REQUEST like jcontrol.
             "desktop",
+            # The owner's past chats; ON_REQUEST, and only with a pass from /chat.
+            "search_chats",
         }
     )
     assert jerv.reads_knowledge_base is False

@@ -1,6 +1,6 @@
 # Jerv searches past chats, when the owner says so
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** S0✅ S1✅ S2◻️ S3◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** S0✅ S1✅ S2✅ S3◻️
 
 **The owner's ask (2026-12-21):** every chat he starts can, by default, be searched by later
 chats, with a flag that bars it. A new chat never searches past chats without his explicit
@@ -291,11 +291,11 @@ Brain chat and a task run with the flag forced true, a widened scope, a subject,
 and no owner table readable beyond the three (lookup tables with `USING (true)` policies excepted
 by name); a turn over 1 MB still saves; the timing check.
 
-**S2, the tool and the gates.** `search_chats.tool` and its two views (the pop-up, the results
+**S2, the tool and the gates. ✅** `search_chats.tool` and its two views (the pop-up, the results
 with chat ids and titles), the phrases, the pass, the ask, answer and Stop routes, the follow-up
-turn, the inbox rule, the link rule, the prompt line, `SENSITIVE_TOOLS`, the panel's words, and
-`past_chats_allowed`. Held off by a settings switch until S3, since a pop-up the app can't draw
-would strand a chat. *Exit:* a test for each row of the pass table and each caller given none; an
+turn, the inbox rule, the link rule, `SENSITIVE_TOOLS`, the panel's words, and
+`past_chats_allowed`. Held off by a settings switch (`chat_search_enabled`) until S3, since a
+pop-up the app can't draw would strand a chat; the prompt line waits for S3 with it. *Exit:* a test for each row of the pass table and each caller given none; an
 old ask in history does not count; Don't allow then an unrelated message does not re-ask; another
 card's outcome claims nothing; two turns racing for one ask; a 409 spends nothing; a crashed run
 then a new message; two asks in one round; an ask while a helper runs loses no helper result and
@@ -312,7 +312,8 @@ same tools as today.
 
 **S3, the screens.** The chosen mock: the switch (in New chat, the *Past chats* sheet and the scope
 sheet, only where `search_eligible`), the row mark, the *Past chats* sheet and its pill (on every
-jerv chat that can ask), Continue, the result links and Stop. The switch from S2 is removed.
+jerv chat that can ask), Continue, the result links and Stop. The switch from S2 is removed, and
+jerv's prompt gains its line.
 *Exit:* component tests, light and dark screenshots against the mock, DESIGN.md and ASSISTANT.md
 updated, and this plan archived.
 

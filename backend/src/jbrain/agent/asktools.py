@@ -226,7 +226,7 @@ def _candidates(value: object) -> str:
     return _clean(value)
 
 
-def _split_candidates(text: str) -> list[str]:
+def split_candidates(text: str) -> list[str]:
     """Top-level split, the PWA's `splitCandidates` rule: a separator inside parentheses
     is the detail's own punctuation, and a semicolon anywhere at the top level is the only
     separator for the whole list (a trailing one marks a one-option list)."""
@@ -266,7 +266,7 @@ def _recommended(fields: Mapping[str, object], candidates: str) -> str:
     it."""
     pick = _clean(fields.get("recommended"))[:MAX_QUESTION_CHARS]
     options: set[str] = set()
-    for entry in _split_candidates(candidates):
+    for entry in split_candidates(candidates):
         options.add(entry.casefold())
         # The card's label: the name before a parenthetical that ENDS the entry, the same
         # rule as the PWA's `parseCandidates`, so a kept recommendation is one it can mark.

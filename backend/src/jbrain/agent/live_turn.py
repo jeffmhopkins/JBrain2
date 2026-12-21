@@ -90,6 +90,9 @@ class _LiveTurn:
         # loop to hand jerv on its next tool step. None for a turn that takes none (a Coder
         # turn, a buffer-retry turn, a headless one).
         self.owner_notes: OwnerInbox | None = None
+        # Whether this turn may search the owner's past chats. A public link to its chat waits
+        # for it to end (`api.chat_search.searching`).
+        self.past_chats = False
 
     @property
     def frame_index(self) -> int:

@@ -1284,6 +1284,23 @@ async def chat_answers_text(
     words rather than dropped: in a chat nothing else would carry them."""
     if not answers:
         return message
+    asked = await chat_questions(maker, ctx, session_id=session_id)
+    by_id = {q.id: q.question for q in asked}
+    parts = [
+        f"Q: {by_id[qid]}\nA: {answer}" if qid in by_id else answer
+        for qid, answer in capped_answers(answers)
+    ]
+    rendered = "\n\n".join(parts)
+    typed = _pair_trim(_strip_pair_labels(message))
+    if rendered and typed:
+        return f"{rendered}\n\n{typed}"
+    return rendered or typed
+
+
+async def chat_questions(
+    maker: async_sessionmaker[AsyncSession], ctx: SessionContext, *, session_id: str
+) -> list[AskedQuestion]:
+    """The questions a chat's last assistant turn asked, for a conversation with no note."""
     async with scoped_session(maker, ctx) as session:
         tools = (
             await session.execute(
@@ -1304,17 +1321,7 @@ async def chat_answers_text(
         ),
         None,
     )
-    asked = questions_from_args(step.get("args")) if step is not None else []
-    by_id = {q.id: q.question for q in asked}
-    parts = [
-        f"Q: {by_id[qid]}\nA: {answer}" if qid in by_id else answer
-        for qid, answer in capped_answers(answers)
-    ]
-    rendered = "\n\n".join(parts)
-    typed = _pair_trim(_strip_pair_labels(message))
-    if rendered and typed:
-        return f"{rendered}\n\n{typed}"
-    return rendered or typed
+    return questions_from_args(step.get("args")) if step is not None else []
 
 
 async def close_owner_reply(

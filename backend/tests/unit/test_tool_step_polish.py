@@ -203,6 +203,7 @@ _AUTHORS_BRIEF = {
     "jstream",
     "jcontrol",
     "desktop",
+    "search_chats",
     "calculate",
     "canvas",
     "check_list_item",

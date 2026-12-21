@@ -111,6 +111,8 @@ class AgentSessionInfo:
     shared: bool = False
     # The owner's switch: whether later chats may find this one.
     searchable: bool = False
+    # A live Allow for rest of conversation (`app.chat_search_asks`). Populated by `list` only.
+    past_chats_allowed: bool = False
 
     @property
     def search_eligible(self) -> bool:
@@ -162,6 +164,7 @@ def _info(
     last_run_status: str | None = None,
     plan_status: str | None = None,
     shared: bool = False,
+    past_chats_allowed: bool = False,
 ) -> AgentSessionInfo:
     return AgentSessionInfo(
         id=str(row.id),
@@ -186,6 +189,7 @@ def _info(
         plan_status=plan_status,
         origin=row.origin,
         shared=shared,
+        past_chats_allowed=past_chats_allowed,
         searchable=row.searchable,
     )
 
@@ -392,6 +396,22 @@ class AgentSessionRepo:
             .where(links.c.session_id == AgentSession.id, links.c.revoked_at.is_(None))
             .correlate(AgentSession)
         )
+        asks = table(
+            "chat_search_asks",
+            column("session_id"),
+            column("answer"),
+            column("ended_at"),
+            schema="app",
+        )
+        past_chats_allowed = (
+            exists()
+            .where(
+                asks.c.session_id == AgentSession.id,
+                asks.c.answer == "chat",
+                asks.c.ended_at.is_(None),
+            )
+            .correlate(AgentSession)
+        )
         async with scoped_session(self._maker, ctx) as session:
             rows = await session.execute(
                 select(
@@ -403,6 +423,7 @@ class AgentSessionRepo:
                     last_run_status,
                     plan_status,
                     shared,
+                    past_chats_allowed,
                 ).order_by(AgentSession.last_active_at.desc())
             )
             return [
@@ -415,8 +436,9 @@ class AgentSessionRepo:
                     last_run_status=rs,
                     plan_status=ps,
                     shared=bool(sh),
+                    past_chats_allowed=bool(pa),
                 )
-                for row, tc, pv, sc, kc, rs, ps, sh in rows
+                for row, tc, pv, sc, kc, rs, ps, sh, pa in rows
             ]
 
     async def get(self, ctx: SessionContext, session_id: str) -> AgentSessionInfo | None:
