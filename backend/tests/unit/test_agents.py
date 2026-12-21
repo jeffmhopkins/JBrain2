@@ -10,6 +10,8 @@ from jbrain.agent.agents import (
     AGENT_NAMES,
     AGENTS,
     ARCHIVIST_TOOLS,
+    BUILD_TOOLS,
+    BUILDER_TOOLS,
     CITES_COMPUTATIONS,
     DEFAULT_AGENT,
     ENGINE_ONLY_PERSONAS,
@@ -42,7 +44,7 @@ from jbrain.agent.toolfile import load_tool
 from jbrain.agent.toolregistry import NEVER_DEFAULT, RegisteredTool, ToolRegistry
 
 
-def test_twelve_agents_are_defined() -> None:
+def test_thirteen_agents_are_defined() -> None:
     assert (
         frozenset(
             {
@@ -51,6 +53,7 @@ def test_twelve_agents_are_defined() -> None:
                 "jerv",
                 "archivist",
                 "research",
+                "builder",
                 "intake",
                 "jmolt",
                 "jmolt_observer",
@@ -313,13 +316,31 @@ def test_subagent_persona_is_web_sandboxed_and_kb_less() -> None:
     assert SPAWN_TOOL not in (research.tools or frozenset())
 
 
-def test_spawn_set_is_the_research_persona() -> None:
-    """The closed spawn set is the one child persona — `spawn_subagent` validates against
+def test_spawn_set_is_the_research_and_builder_personas() -> None:
+    """The closed spawn set is the two child personas — `spawn_subagent` validates against
     it BEFORE agent_for (which would otherwise resolve an unknown name to the KB-capable
     curator). review and summarize went with the feeding waves."""
-    assert frozenset({"research"}) == SUBAGENT_PERSONAS
+    assert frozenset({"research", "builder"}) == SUBAGENT_PERSONAS
     assert SUBAGENT_PERSONAS <= AGENT_NAMES
     assert all(AGENTS[p].reads_knowledge_base is False for p in SUBAGENT_PERSONAS)
+
+
+def test_builder_persona_is_research_plus_the_making_tools() -> None:
+    """A builder reads the web like a helper and adds only the making tools; it never
+    reads the knowledge base, never holds the location, and cannot spawn."""
+    builder = AGENTS["builder"]
+    assert builder.tools == BUILDER_TOOLS == RESEARCH_TOOLS | BUILD_TOOLS
+    assert (
+        frozenset({"canvas", "write_document", "save_file", "fetch_image", "image_search"})
+        == BUILD_TOOLS
+    )
+    assert builder.reads_knowledge_base is False
+    assert "current_location" not in BUILDER_TOOLS
+    assert SPAWN_TOOL not in BUILDER_TOOLS
+    assert builder.budget_multiplier == 2
+    # Only jerv starts one: no owner opens a builder chat, yet its sessions are storable.
+    assert "builder" in ENGINE_ONLY_PERSONAS and not is_owner_agent("builder")
+    assert "builder" in STORABLE_OWNER_AGENTS
 
 
 def test_intake_is_a_capture_only_non_owner_persona() -> None:
@@ -806,8 +827,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v109",
-            "37cf51ba9b37de63553783720cc5846ee0c63d76372a4233c7ef024a2901257e",
+            "agent-jerv-v110",
+            "ccfaf9915e410f646177f8a865a25cc8db3ebef0f97a61f89ff7cd7340089d7d",
         ),
         "archivist": (
             "agent-archivist-v16",
@@ -816,6 +837,11 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         "research": (
             "agent-research-v23",
             "cbde2e871b52e90810eaf365763be3739a9d722bb13133a424324ce1e7a9bdf0",
+        ),
+        # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
+        "builder": (
+            "agent-builder-v1",
+            "ea7be1ad2233c0be5d4a14d624b3c6406f05a1a5b79b0aa80587fc6da16a275f",
         ),
         "intake": (
             "agent-intake-v2",

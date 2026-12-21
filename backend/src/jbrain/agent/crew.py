@@ -155,6 +155,8 @@ class HelperCrew:
     _news: list[str] = field(default_factory=list)
     # The crew's shared findings, (who, what), every helper reads the ones it hasn't seen.
     board: list[tuple[str, str]] = field(default_factory=list)
+    # Each member's crew role ("helper" or "builder"), by child id.
+    roles: dict[str, str] = field(default_factory=dict)
     # What each helper saved on the desk this turn: name to "version N, size".
     _desk: dict[str, dict[str, str]] = field(default_factory=dict)
 
@@ -411,3 +413,5 @@ class HelperLink:
     emit: Callable[[Any], None] | None = None
     # jerv's chat, whose pad holds the desk the helper reads and stashes on.
     chat: str | None = None
+    # Its crew role ("helper" or "builder"), which sets what of the desk it may save.
+    role: str = "helper"

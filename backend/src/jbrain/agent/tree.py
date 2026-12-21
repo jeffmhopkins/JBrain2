@@ -8,8 +8,9 @@ admission floor). It lives in its own module — importing nothing from the loop
 spawn service — so both can reference it without an import cycle.
 """
 
+import asyncio
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # Structural fan caps (docs/archive/SUBAGENT_SPAWNING_PLAN.md, Wave S1). These shape caps
 # bound the tree on their own — no model cooperation.
@@ -114,6 +115,12 @@ class TreeState:
     # A monotonic deadline for the whole tree, or None when unbounded. `rooted` stamps
     # it TREE_WALL_CLOCK_S out; each child's timeout is clamped to it.
     deadline: float | None = None
+    # Per crew role (agent/crewroles.py): how many of it the turn admitted, and the semaphore a
+    # child of it takes before the path's shared one, so a third builder waits without holding
+    # a stream and a helper can always start. Here, not on the crew, so the blocking fan (which
+    # has no crew) holds the same limits.
+    role_admitted: dict[str, int] = field(default_factory=dict)
+    role_sems: dict[str, asyncio.Semaphore] = field(default_factory=dict)
 
     @classmethod
     def rooted(cls, base_max_cost_tokens: int) -> "TreeState":
@@ -164,12 +171,28 @@ class TreeState:
             return 0
         return max(0, self.tree_budget - self.root_reserve - self.spent)
 
-    def can_admit_budget(self, n: int) -> bool:
+    def can_admit_budget(self, n: int, floor: int | None = None) -> bool:
         """The admission floor: a fan of `n` is admitted only if what's left in the
-        children's pool covers a minimum viable slice for each."""
+        children's pool covers a minimum viable slice for each. `floor`, when given, is the
+        fan's whole floor, each child's role's own (a builder needs more than a helper)."""
         if self.tree_budget <= 0:
             return True  # budget not seeded → only the structural caps apply
-        return self.children_remaining() >= n * MIN_VIABLE_CHILD_BUDGET
+        return self.children_remaining() >= (
+            n * MIN_VIABLE_CHILD_BUDGET if floor is None else floor
+        )
+
+    def can_admit_role(self, role: str, n: int, most: int) -> bool:
+        """Whether `n` more of `role` fit under that role's per-turn cap `most`."""
+        return self.role_admitted.get(role, 0) + n <= most
+
+    def admit_role(self, role: str, n: int) -> None:
+        self.role_admitted[role] = self.role_admitted.get(role, 0) + n
+
+    def role_semaphore(self, role: str, max_running: int) -> asyncio.Semaphore:
+        """The turn's one semaphore for `role`, made on first use."""
+        if role not in self.role_sems:
+            self.role_sems[role] = asyncio.Semaphore(max_running)
+        return self.role_sems[role]
 
     def root_exhausted(self) -> bool:
         """True once total tree spend has reached the whole pool — the root itself

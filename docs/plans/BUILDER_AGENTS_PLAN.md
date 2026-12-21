@@ -1,6 +1,6 @@
 # Builders beside helpers — one crew base, two kinds of sub-agent
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2◻️ B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2◐ (B2a✅ B2b◻️) B3◻️ B4◻️ B5◻️
 
 The owner asked on 2026-12-21: "Can helpers talk to each other? Can they pass artifacts?", then
 "I think maybe we need helper sub agents and build sub agents, build get more capacity …
@@ -354,7 +354,19 @@ the role moves to B2, with the role-first semaphores that need it.
 - PWA: a **Desk** button on the crew header and the desk sheet (mock 2, with *shared by jerv*
   marks), and desk files under their own heading in the Artifacts panel's pad list.
 
-**B2 — the builder.**
+**B2 — the builder.** Split in two so the role ships before the by-id reads are crew-scoped:
+
+- **B2a ✅** — the `builder` persona (engine-only, so no owner opens a builder chat; migration
+  0333 admits it to the agent CHECKs), `builder.prompt` v1, the `BUILDER` role and its caps,
+  per-role admission (`max_per_turn`, `min_budget` summed over the fan) and the role-first
+  semaphores on `TreeState`, `spawn_subagent` v10 `role`, `agent-jerv-v110`, a builder's desk
+  scope (`models/pad.builder_scope`: the desk's budgets, edits its own files and deletes one
+  only if no one else wrote a version of it), builders refused where the fan would block (a
+  blocking child has no desk), `/chat` refusing a builder's session, and
+  8 `builders_*` eval cases. Until B2b a child's `canvas` takes no picture by id (a photo, a
+  background or a `jbrain-image:` in markup), and the by-id read tools are not a builder's.
+- **B2b** — the rest below: crew-scoped by-id reads, hand-overs, the shelf fold of children.
+
 
 - The `builder` persona (`agents.py`, B2's `BUILD_TOOLS`), `builder.prompt`, the `BUILDER` role
   and its caps, the role-first semaphores and admission order of §4.1.

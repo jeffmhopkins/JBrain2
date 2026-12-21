@@ -2975,7 +2975,21 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v109") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v110") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+
+
+def test_a_builders_session_takes_no_chat_turn(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    """A builder's session is a child's record: a root turn there would hold the builder's
+    web-steered context with the reach a child is refused (owner pictures by id)."""
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-b", "", "active", (), (), NOW, NOW, agent="builder"))
+    router, fake = _capturing_router()
+    client.app.state.llm_router = router  # type: ignore[attr-defined]
+    resp = client.post("/api/chat", json={"session_id": "sess-b", "message": "hi"})
+    assert resp.status_code == 409
+    assert not fake.stream_calls
 
 
 def test_a_jerv_turn_says_how_helpers_run_and_no_other_persona_is_told(
