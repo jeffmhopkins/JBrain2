@@ -95,15 +95,16 @@ RUN HOME=/tmp HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CH
         && test -s /tmp/shots/at-0.5s.png && test -s /tmp/shots/at-1s.png \
         && rm -rf /tmp/shots /tmp/smoke/shots' \
     && rm -rf /tmp/smoke /tmp/smoke.mp4 /tmp/.cache /tmp/.config
-# /lint is `check` (server.CHECK_ARGS): the smoke page passes it, and the same page with a
-# script that throws comes back with a page_error, so the flags and the report the api reads
-# are this CLI's, not a guess.
+# /lint is `lint` plus `check` (server.CHECK_ARGS, server.lint_report): the smoke page
+# passes, and the same page with a script that throws comes back with a page_error, so the
+# flags and the reports the api reads are this CLI's, not a guess.
 RUN HOME=/tmp HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CHECK=1 \
       HYPERFRAMES_SKIP_SKILLS=1 HYPERFRAMES_NO_OPTIONAL_INSTALL=1 \
       PRODUCER_RESTRICT_PAGE_NETWORK=true \
       python -c "import shutil, subprocess, server; \
 cli = '/app/node_modules/.bin/hyperframes'; \
-run = lambda d: server.lint_report(subprocess.run([cli, server.CHECK_ARGS[0], d, *server.CHECK_ARGS[1:]], capture_output=True, text=True, timeout=300).stdout); \
+out = lambda d, a: subprocess.run([cli, a[0], d, *a[1:]], capture_output=True, text=True, timeout=300).stdout; \
+run = lambda d: server.lint_report(out(d, ['lint', '--json']), out(d, server.CHECK_ARGS)); \
 shutil.copytree('/app/smoke', '/tmp/clean'); shutil.copytree('/app/smoke', '/tmp/throws'); \
 page = '/tmp/throws/index.html'; html = open(page).read(); \
 open(page, 'w').write(html.replace('</body>', '<script>document.querySelector(\"#cd12.97\")</script></body>')); \

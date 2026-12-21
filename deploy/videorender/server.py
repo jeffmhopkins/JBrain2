@@ -57,14 +57,16 @@ MAX_PROJECT_FILES = 2000
 SECONDS_PER_VIDEO_SECOND = float(os.environ.get("VIDEORENDER_SECONDS_PER_VIDEO_SECOND", "20"))
 BASE_TIMEOUT_S = 300.0
 LINT_TIMEOUT_S = 120.0
-# /lint runs `check`, not `lint`: the same static lint plus one load of the page in Chrome,
-# which reports a script that throws (`lint_report`). Contrast, the craft pass and the extra
-# samples are left off, and the budget ends it well inside LINT_TIMEOUT_S: the 11-minute
-# briefing page took 12 s.
+# /lint runs `lint`, then `check` for one load of the page in Chrome, which reports a script
+# that throws (`lint_report`). Contrast, the craft pass and the extra samples are left off,
+# and the budget ends it well inside LINT_TIMEOUT_S: the 11-minute briefing page took 12 s.
 CHECK_ARGS = [
     "check", "--json", "--no-cache", "--no-contrast", "--no-craft", "--samples", "1",
     "--budget", "90s",
 ]  # fmt: skip
+# The runtime findings `check` raises because of the page itself; the rest of its errors are
+# its own stops, not the page's (`lint_report`).
+PAGE_RUNTIME_ERRORS = frozenset({"page_error"})
 SNAPSHOT_TIMEOUT_S = 240.0
 MAX_SNAPSHOTS = 8
 # The page declares its own length, so the sidecar bounds it: a page saying ten hours would
@@ -864,12 +866,13 @@ async def delete_job(job_id: str) -> JobOut:
 
 
 async def _one_shot(
-    request: Request, cmd_tail: list[str], timeout: float, *, keep_free: int = 0
-) -> tuple[Path, str]:
-    """Unpack a project into its own scratch dir and run one short CLI command over it. Lint
-    and snapshots run beside a render, so they never wait for one; at most MAX_ONE_SHOTS at
-    once, because each is its own Chrome under the render's memory limit. `keep_free` slots
-    are left for others: a caller that can do without its answer takes only a spare one."""
+    request: Request, cmd_tails: list[list[str]], timeout: float, *, keep_free: int = 0
+) -> tuple[Path, list[str]]:
+    """Unpack a project into its own scratch dir and run short CLI commands over it, one
+    after another, answering each one's output. Lint and snapshots run beside a render, so
+    they never wait for one; at most MAX_ONE_SHOTS at once, because each is its own Chrome
+    under the render's memory limit. `keep_free` slots are left for others: a caller that
+    can do without its answer takes only a spare one. `timeout` bounds each command."""
     global _one_shots
     if _one_shots >= MAX_ONE_SHOTS - keep_free:
         raise HTTPException(409, "too many checks running; try again in a moment")
@@ -879,18 +882,21 @@ async def _one_shot(
     try:
         await _receive(request, work / "project.tar")
         unpack(work / "project.tar", work / "project")
-        cmd = ["nice", "-n", "10", CLI, cmd_tail[0], str(work / "project"), *cmd_tail[1:]]
-        proc = await _spawn(
-            cmd, work, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-        )
-        try:
-            out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-        except TimeoutError:
-            raise HTTPException(504, f"took over {int(timeout)} s") from None
-        await _kill_group(proc)  # any Chrome the CLI left behind
-        if proc.returncode not in (0, 1):
-            raise HTTPException(502, _brief(err.decode(errors="replace")) or "CLI failed")
-        return work, out.decode(errors="replace")
+        outs = []
+        for tail in cmd_tails:
+            cmd = ["nice", "-n", "10", CLI, tail[0], str(work / "project"), *tail[1:]]
+            proc = await _spawn(
+                cmd, work, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+            )
+            try:
+                out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+            except TimeoutError:
+                raise HTTPException(504, f"took over {int(timeout)} s") from None
+            await _kill_group(proc)  # any Chrome the CLI left behind
+            if proc.returncode not in (0, 1):
+                raise HTTPException(502, _brief(err.decode(errors="replace")) or "CLI failed")
+            outs.append(out.decode(errors="replace"))
+        return work, outs
     except BaseException:
         # Timeout, refusal or a caller that hung up: the Chrome it started goes first, so
         # nothing writes back into the directory after it is wiped.
@@ -901,27 +907,30 @@ async def _one_shot(
         _one_shots -= 1
 
 
-def lint_report(out: str) -> dict[str, object]:
-    """The lint report out of `check --json`, with the page's runtime errors added to it.
+def lint_report(lint_out: str, check_out: str) -> dict[str, object]:
+    """`lint --json`'s report, with the page's own runtime errors from `check --json` added.
 
     Static lint alone passed a page whose script threw on its second card (an id holding a
     dot, `#cd12.97`, is not a valid selector): every tween after that line was never added,
     so the owner's 11-minute video popped where it should have faded, and nothing told the
-    model. `check` loads the page in Chrome, so a thrown error comes back as a runtime
-    `page_error`; only runtime errors join the report, because its warnings (layout, audio
-    fit) are noise for a page check. Raises ValueError for output that is not that JSON."""
-    full = json.loads(out[out.index("{") :])
-    report = full["lint"]
-    if not isinstance(report, dict):
-        raise ValueError("check answered no lint report")
-    runtime = full.get("runtime")
+    model. `check` loads the page in Chrome and reports the throw as `page_error`. Its lint
+    section is not used: its findings carry no line or snippet, which check_video's edits
+    need. Only PAGE_RUNTIME_ERRORS join: `check` also reports its own stops (budget, a Chrome
+    that would not start, media copies left unfinished) as errors, which say nothing about
+    the page and would hold back stills and make_video on a page that renders fine. Raises
+    ValueError for output that is not that JSON."""
+    report = json.loads(lint_out[lint_out.index("{") :])
+    full = json.loads(check_out[check_out.index("{") :])
+    findings = report.get("findings") if isinstance(report, dict) else None
+    if not isinstance(findings, list):
+        raise ValueError("lint answered no findings")
+    runtime = full.get("runtime") if isinstance(full, dict) else None
     listed = runtime.get("findings") if isinstance(runtime, dict) else None
     thrown = [
         f
         for f in (listed if isinstance(listed, list) else [])
-        if isinstance(f, dict) and f.get("severity") == "error"
+        if isinstance(f, dict) and f.get("code") in PAGE_RUNTIME_ERRORS
     ]
-    findings = report.setdefault("findings", [])
     findings.extend(thrown)
     if thrown:
         report["ok"] = False
@@ -938,12 +947,14 @@ def lint_report(out: str) -> dict[str, object]:
 
 @app.post("/lint")
 async def lint(request: Request) -> dict[str, object]:
-    work, out = await _one_shot(request, CHECK_ARGS, LINT_TIMEOUT_S)
+    work, (lint_out, check_out) = await _one_shot(
+        request, [["lint", "--json"], CHECK_ARGS], LINT_TIMEOUT_S
+    )
     _wipe(work)
     try:
-        return lint_report(out)
-    except (ValueError, KeyError, TypeError) as exc:
-        raise HTTPException(502, "check did not answer its JSON report") from exc
+        return lint_report(lint_out, check_out)
+    except ValueError as exc:
+        raise HTTPException(502, "lint or check did not answer its JSON report") from exc
 
 
 @app.post("/snapshots")
@@ -959,9 +970,12 @@ async def snapshots(
     if not 1 <= len(times) <= MAX_SNAPSHOTS or any(t < 0 for t in times):
         raise HTTPException(422, f"1 to {MAX_SNAPSHOTS} times, none negative")
     shots = "shots"
+    snapshot = [
+        "snapshot", "--at", ",".join(f"{t:g}" for t in times), "--no-end", "--keep", "-o", shots,
+    ]  # fmt: skip
     work, _ = await _one_shot(
         request,
-        ["snapshot", "--at", ",".join(f"{t:g}" for t in times), "--no-end", "--keep", "-o", shots],
+        [snapshot],
         SNAPSHOT_TIMEOUT_S,
         keep_free=1 if spare else 0,
     )
