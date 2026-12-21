@@ -57,6 +57,14 @@ MAX_PROJECT_FILES = 2000
 SECONDS_PER_VIDEO_SECOND = float(os.environ.get("VIDEORENDER_SECONDS_PER_VIDEO_SECOND", "20"))
 BASE_TIMEOUT_S = 300.0
 LINT_TIMEOUT_S = 120.0
+# /lint runs `check`, not `lint`: the same static lint plus one load of the page in Chrome,
+# which reports a script that throws (`lint_report`). Contrast, the craft pass and the extra
+# samples are left off, and the budget ends it well inside LINT_TIMEOUT_S: the 11-minute
+# briefing page took 12 s.
+CHECK_ARGS = [
+    "check", "--json", "--no-cache", "--no-contrast", "--no-craft", "--samples", "1",
+    "--budget", "90s",
+]  # fmt: skip
 SNAPSHOT_TIMEOUT_S = 240.0
 MAX_SNAPSHOTS = 8
 # The page declares its own length, so the sidecar bounds it: a page saying ten hours would
@@ -893,20 +901,49 @@ async def _one_shot(
         _one_shots -= 1
 
 
-@app.post("/lint")
-async def lint(request: Request) -> dict[str, object]:
-    work, out = await _one_shot(request, ["lint", "--json"], LINT_TIMEOUT_S)
-    _wipe(work)
-    try:
-        report = json.loads(out[out.index("{") :])
-    except ValueError as exc:
-        raise HTTPException(502, "lint did not answer JSON") from exc
+def lint_report(out: str) -> dict[str, object]:
+    """The lint report out of `check --json`, with the page's runtime errors added to it.
+
+    Static lint alone passed a page whose script threw on its second card (an id holding a
+    dot, `#cd12.97`, is not a valid selector): every tween after that line was never added,
+    so the owner's 11-minute video popped where it should have faded, and nothing told the
+    model. `check` loads the page in Chrome, so a thrown error comes back as a runtime
+    `page_error`; only runtime errors join the report, because its warnings (layout, audio
+    fit) are noise for a page check. Raises ValueError for output that is not that JSON."""
+    full = json.loads(out[out.index("{") :])
+    report = full["lint"]
+    if not isinstance(report, dict):
+        raise ValueError("check answered no lint report")
+    runtime = full.get("runtime")
+    listed = runtime.get("findings") if isinstance(runtime, dict) else None
+    thrown = [
+        f
+        for f in (listed if isinstance(listed, list) else [])
+        if isinstance(f, dict) and f.get("severity") == "error"
+    ]
+    findings = report.setdefault("findings", [])
+    findings.extend(thrown)
+    if thrown:
+        report["ok"] = False
+        report["errorCount"] = int(report.get("errorCount") or 0) + len(thrown)
     report.pop("_meta", None)
     # Paths inside the sidecar mean nothing to the caller; the page is always index.html.
-    for finding in report.get("findings", []):
-        if isinstance(finding, dict) and "file" in finding:
-            finding["file"] = Path(str(finding["file"])).name
+    for finding in findings:
+        if isinstance(finding, dict):
+            for key in ("file", "sourceFile"):
+                if key in finding:
+                    finding[key] = Path(str(finding[key])).name
     return report
+
+
+@app.post("/lint")
+async def lint(request: Request) -> dict[str, object]:
+    work, out = await _one_shot(request, CHECK_ARGS, LINT_TIMEOUT_S)
+    _wipe(work)
+    try:
+        return lint_report(out)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise HTTPException(502, "check did not answer its JSON report") from exc
 
 
 @app.post("/snapshots")

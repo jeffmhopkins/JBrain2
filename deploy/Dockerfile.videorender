@@ -95,6 +95,22 @@ RUN HOME=/tmp HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CH
         && test -s /tmp/shots/at-0.5s.png && test -s /tmp/shots/at-1s.png \
         && rm -rf /tmp/shots /tmp/smoke/shots' \
     && rm -rf /tmp/smoke /tmp/smoke.mp4 /tmp/.cache /tmp/.config
+# /lint is `check` (server.CHECK_ARGS): the smoke page passes it, and the same page with a
+# script that throws comes back with a page_error, so the flags and the report the api reads
+# are this CLI's, not a guess.
+RUN HOME=/tmp HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CHECK=1 \
+      HYPERFRAMES_SKIP_SKILLS=1 HYPERFRAMES_NO_OPTIONAL_INSTALL=1 \
+      PRODUCER_RESTRICT_PAGE_NETWORK=true \
+      python -c "import shutil, subprocess, server; \
+cli = '/app/node_modules/.bin/hyperframes'; \
+run = lambda d: server.lint_report(subprocess.run([cli, server.CHECK_ARGS[0], d, *server.CHECK_ARGS[1:]], capture_output=True, text=True, timeout=300).stdout); \
+shutil.copytree('/app/smoke', '/tmp/clean'); shutil.copytree('/app/smoke', '/tmp/throws'); \
+page = '/tmp/throws/index.html'; html = open(page).read(); \
+open(page, 'w').write(html.replace('</body>', '<script>document.querySelector(\"#cd12.97\")</script></body>')); \
+clean, thrown = run('/tmp/clean'), run('/tmp/throws'); \
+assert clean['errorCount'] == 0, clean; \
+assert any(f.get('code') == 'page_error' for f in thrown['findings']), thrown" \
+    && rm -rf /tmp/clean /tmp/throws /tmp/.cache /tmp/.config
 # A draft paints the same page at a third the scale: lint passes it under --strict, and the
 # frame comes out a third the size (640x360 -> 214x120).
 RUN HOME=/tmp HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CHECK=1 \

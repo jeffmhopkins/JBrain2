@@ -63,14 +63,27 @@ if cmd == "render":
     Path(os.environ["VR_TEST_OUT"], "env.json").write_text(json.dumps(dict(os.environ)))
     Path(os.environ["VR_TEST_OUT"], "argv.json").write_text(json.dumps(sys.argv))
     Path(os.environ["VR_TEST_OUT"], "page.html").write_text(page)
-elif cmd == "lint" and "HANG" in page:
+elif cmd == "check" and "HANG" in page:
     time.sleep(60)
-elif cmd == "lint":
+elif cmd == "check":
+    Path(os.environ["VR_TEST_OUT"], "check-argv.json").write_text(json.dumps(sys.argv))
+    runtime = [{"code": "layout_w", "severity": "warning", "message": "noise"}]
+    if "THROWS" in page:
+        runtime.append({
+            "code": "page_error", "severity": "error", "message": "SyntaxError: '#cd1.5'",
+            "sourceFile": str(project / "index.html"),
+        })
+    print("Checking...")
     print(json.dumps({
-        "ok": True, "errorCount": 0, "warningCount": 1,
-        "findings": [{"code": "w", "severity": "warning", "file": str(project / "index.html")}],
+        "ok": "THROWS" not in page,
+        "lint": {
+            "ok": True, "errorCount": 0, "warningCount": 1,
+            "findings": [{"code": "w", "severity": "warning", "file": str(project / "index.html")}],
+        },
+        "runtime": {"ok": "THROWS" not in page, "findings": runtime},
         "_meta": {"cwd": str(project)},
     }))
+    sys.exit(1 if "THROWS" in page else 0)
 elif cmd == "snapshot":
     times = args[args.index("--at") + 1].split(",")
     shots = Path(args[args.index("-o") + 1])
@@ -588,6 +601,30 @@ def test_lint_answers_findings_without_sidecar_paths(client: TestClient) -> None
     assert report["ok"] is True
     assert "_meta" not in report
     assert report["findings"][0]["file"] == "index.html"
+
+
+def test_lint_runs_check_and_leaves_its_runtime_warnings_out(
+    client: TestClient, tmp_path: Path
+) -> None:
+    report = client.post("/lint", content=_project()).json()
+    assert [f["code"] for f in report["findings"]] == ["w"]
+    argv = json.loads((tmp_path / "check-argv.json").read_text())
+    assert argv[1] == "check" and "--json" in argv and "--no-cache" in argv
+
+
+def test_a_page_whose_script_throws_lints_with_an_error(client: TestClient) -> None:
+    report = client.post("/lint", content=_project("THROWS")).json()
+    assert report["ok"] is False
+    assert report["errorCount"] == 1
+    thrown = report["findings"][-1]
+    assert thrown["code"] == "page_error"
+    assert thrown["sourceFile"] == "index.html"
+
+
+@pytest.mark.parametrize("out", ["not json", '{"runtime": {}}', '{"lint": []}'])
+def test_a_check_answer_without_its_report_is_refused(server: types.ModuleType, out: str) -> None:
+    with pytest.raises((ValueError, KeyError)):
+        server.lint_report(out)
 
 
 def test_snapshots_return_one_still_per_time(client: TestClient, server: types.ModuleType) -> None:
