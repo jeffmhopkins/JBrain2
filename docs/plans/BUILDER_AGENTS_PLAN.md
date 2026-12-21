@@ -132,6 +132,11 @@ ROLES = {r.name: r for r in (HELPER, BUILDER)}
 - **`spawn_subagent` v10:** each task gains `role` (`"helper"` by default, so every brief, saved
   task and eval written so far means the same). Admission checks, in order: the role exists;
   the role's `max_per_turn`; the tree's agent cap; the budget floor (`min_budget`).
+- **Role counts live on `TreeState`.** `max_per_turn`, the per-role budget floor
+  (`can_admit_budget` sums each admitted child's role floor instead of one
+  `MIN_VIABLE_CHILD_BUDGET`) and, in B4, the render counts are kept on the turn's `TreeState`, so
+  the blocking-fan path (`spawn._execute_fan`, used where helpers can't run beside jerv) obeys
+  them too, not only a crew.
 - **Two semaphores, role first.** A child takes its role's semaphore (`max_running`) before the
   crew's shared one, so a third builder waits without holding a stream and a helper can always
   start. A test runs three builders and one helper and checks the helper starts at once.
@@ -155,8 +160,10 @@ not a new store.
   child, built from `ctx`), so a new caller cannot forget it. Under `DESK` every name must start
   `desk/`. That covers the pad tools, `pad:` and `desk:` references, `run_python` loading and
   saving, versions and diffs.
-- **A child reads only the current text of files it did not write.** No `@N`, history or diff of
-  another member's file, so a detail jerv edited out of a shared file can't be read back.
+- **A child reads old versions only of what it wrote itself.** `chat_pad_versions` gains
+  `author` too (set from `ctx`), and a child may read `@N`, history or diff only of versions it
+  wrote. Of anything else, including a file handed to it or one of its own that jerv edited, it
+  sees only the current text, so a detail jerv put in and took out can't be read back.
   `desk_share` copies the text without its history; taking something off the desk means
   `pad_delete`, and the prompt says so.
 
@@ -164,19 +171,27 @@ not a new store.
 
 - The pad's `NAME` pattern gains the one optional `desk/` prefix, and `desk` joins the reserved
   names. The `pysandbox` sidecar (`deploy/pysandbox/server.py` `PAD_NAME`) refuses any name with
-  `/` and returns files from one flat folder, so B1 changes it too: a `desk/` folder goes in and
-  comes back. The owner gets the new sandbox image through Ops → Update.
+  `/` and returns files from one flat folder. B1 keeps the sidecar flat: the api encodes a desk
+  name as a flat reserved form on the way in and decodes it on the way back, so no folder (and no
+  folder a snippet could swap for a link) exists in the sandbox. The sidecar's name rule learns
+  the encoded form, and the owner gets the new sandbox image through Ops → Update.
 - `desk:<name>` in a tool argument is the same swap `pad:desk/<name>` makes (`with_pad_refs`).
   Two kinds of argument are exempt:
-  - **Crew notes pass the name, not the file.** `tell_helper`, `report_progress`, `ask_jerv`
-    and `message_helper` join the pad tools' `_NAMES_A_FILE` exemption, so a note that is
-    `desk:specs.csv` passes as that name.
-  - **Arguments that leave the box take no reference at all, for every agent.** The URL or query
-    of `web_fetch`, `web_search`, `news`, `science_search`, `image_search`, `portal_search`,
-    `public_records`, `grokipedia`, `save_file`, `fetch_image` and `browse` refuse a `pad:` or
-    `desk:` value, so no file's text is sent off the box by reference.
-- **jerv's crew-facing tools pass desk files only.** In `spawn_subagent` briefs, `message_helper`
-  and `desk_handoff`, a `pad:` reference to a non-desk file is refused. Otherwise jerv's private
+  - **Crew notes and desk tools pass the name, not the file.** `tell_helper`,
+    `report_progress`, `ask_jerv`, `message_helper`, `desk_share` and `desk_handoff` join the pad
+    tools' `_NAMES_A_FILE` exemption, so a note that is `desk:specs.csv` passes as that name.
+  - **Egress tools take no reference, by default, for every agent.** Each tool spec gains
+    `takes_refs` (default false). `with_pad_refs` swaps a reference, at any depth of the
+    arguments, only for a tool that sets it, and refuses one anywhere else. The tools that build
+    from files on the box (`canvas`, `write_document`, `check_video`, `make_video`, `run_python`,
+    the pad tools and the like) set it; every tool that reaches the network (`web_fetch`,
+    `web_search`, `news`, `science_search`, `image_search`, `portal_search`, `public_records`,
+    `grokipedia`, `save_file`, `fetch_image`, `browse`, `grab_frame`, `analyze_video`,
+    `transcribe`, `watch_video`, `analyze_stream` and any new one) does not. So no file's text is
+    sent off the box by reference, and a new egress tool is covered without anyone remembering
+    to list it. A test asserts no `web`-class tool that fetches by URL sets `takes_refs`.
+- **jerv's crew-facing tools pass desk files only.** In `spawn_subagent` briefs and
+  `message_helper`, a `pad:` reference to a non-desk file is refused. Otherwise jerv's private
   pad would reach a child sideways, without `desk_share`.
 - `wait_subagents` v3 lists each finished child's desk files (name, size, version, author).
 
@@ -206,9 +221,10 @@ not a new store.
   (`pad_read`'s file list, the `wait_subagents` listing), since names are chosen by a child too.
   A reference swapped into a tool argument is not framed (it is the argument, not context), the
   same as `pad:` today.
-- Putting something on the desk is publishing it to the crew. So every `desk_share`, and every
-  jerv `pad_write` to a `desk/` name (the same act), shows as its own step in the transcript and
-  is marked *shared by jerv* on the desk sheet, where the owner can see it.
+- Putting something on the desk is publishing it to the crew. So every jerv write to `desk/`,
+  on any path (`desk_share`, `pad_write`, `pad_edit`, a `run_python` save, the
+  `content="pad:x"` copy), shows as its own step in the transcript and is marked *shared by
+  jerv* on the desk sheet, where the owner can see it.
 - The desk stays with the chat, so a later turn can say "use the table from before". The
   Artifacts panel's pad list shows desk files under their own heading with their author.
 
@@ -228,14 +244,24 @@ not a new store.
 - **A child's reads by id are crew-scoped.** Today an image, track or video id resolves across
   the owner's whole library (owner-only RLS, `get_by_prefix`), which is right for jerv and wrong
   for a web-steered child holding egress. For a child, every by-id read resolves only to:
-  - rows made in this crew (its own session or a sibling's);
-  - items jerv hands over by name in the brief, `message_helper` or `desk_handoff`.
+  - **crew-made rows:** made by any child session of this chat (`parent_session_id = chat`), in
+    this turn or an earlier one, so "use the table from before" works. jerv's own renders in the
+    root chat are not crew-made;
+  - **handed-over items:** what jerv grants with the structured `handover` argument (a list of
+    artifact keys) on a `spawn_subagent` task or a `message_helper` call. Grants are recorded in
+    the turn's crew grant set, which every by-id resolver consults, and never parsed out of a
+    brief's text.
 
-  This covers `view_images`, `analyze_image`, `ocr`, the canvas `jbrain-image:<id>` inlining,
-  `run_python`'s `artifacts` (`sandbox_inputs.py`), and in B4 `video_assets`, `edit_image` and
-  `edit_music`. An upload of the owner's (an attachment in the root chat) reaches a child only by
-  that hand-over, under the same rule as `desk_share`. `edit_image` and `edit_music` take only
-  crew-made sources, so a builder never adds versions to a library song. Tests cover each tool.
+  This covers every by-id resolver a child holds: `view_images`, `analyze_image`, `ocr`, every
+  image id `canvas` takes (inlined `jbrain-image:` ids and a photo figure's base image),
+  `run_python`'s `artifacts` (`sandbox_inputs.py`) and `audio` (`pythontools.music_audio`),
+  `name_artifact` (`artifact_labels.artifact_finder`), `find_artifacts`, `read_artifact`, and in
+  B4 `video_assets`, `edit_image` and `edit_music`. An upload of the owner's (an attachment in
+  the root chat) reaches a child only by hand-over, under the same rule as `desk_share`.
+  `edit_image` and `edit_music` take only crew-made sources, so a builder never adds versions to
+  a library song. Tests cover each resolver.
+- **`desk_handoff` is about desk files only:** it moves a desk file's `author` to a child. Library
+  items are granted by `handover`, never by `desk_handoff`.
 
 ### 4.4 The builder's tools
 
@@ -247,7 +273,7 @@ not a new store.
 - **B4:** `generate_image`, `edit_image`, `generate_music`, `make_loop`, `edit_music`,
   `video_assets`, `check_video`, `make_video`, `video_status`.
 
-`find_artifacts` and `read_artifact` follow §4.3 (crew-made and handed-over items only).
+Every by-id read among them follows §4.3 (crew-made and handed-over items only).
 Everything else jerv holds stays jerv's (§6.3).
 
 ### 4.5 When jerv starts a builder
@@ -288,11 +314,11 @@ a fourth. Their work is output-heavy (a 20 KB page is about 5k tokens, roughly 1
 - `CrewRole`, `HELPER`, `ROLES`, `NEVER_CREW_TOOLS`, the exact-set tests; `tree.py`'s per-child
   constants read from the role. A refactor test pins every helper cap to its value before B1.
 - The desk (§4.2): `ToolContext.crew_chat_id`, `PadScope` on every `PadRepo` method, the `desk/`
-  prefix and reserved name, the `pysandbox` sidecar change, current-text-only reads of others'
-  files, `author` on `chat_pad_files`, one writer per file on every write path, the desk's own
-  budgets, framed listings, and the reference rules (crew notes pass names, outbound arguments
-  refuse references, jerv's crew-facing tools pass desk files only).
-- `author` is a column on an existing owner-only table, so no new table and no new policy. B1
+  prefix and reserved name, the `pysandbox` flat encoding, `author` on `chat_pad_files` and
+  `chat_pad_versions` with own-versions-only reads, one writer per file on every write path, the desk's own
+  budgets, framed listings, and the reference rules (crew notes pass names, `takes_refs` on every
+  tool spec, jerv's crew-facing tools pass desk files only).
+- `author` is a column on two existing owner-only tables, so no new table and no new policy. B1
   adds a desk case to the table's RLS isolation test, and handler tests for every path in §6.1.
 - Helpers gain `pad_read` and a stash-limited `pad_write` (`DeskAccess.STASH`).
 - jerv's crew tools gain `desk_share` and `desk_handoff`; `wait_subagents` v3 lists desk files.
@@ -307,7 +333,8 @@ a fourth. Their work is output-heavy (a 20 KB page is about 5k tokens, roughly 1
 - `spawn_subagent` v10 `role`; the shelf fold and jerv's artifact tools reach the chat's
   children, labels stored under the root chat, and a builder's `name_artifact` cannot set a role
   (§4.3).
-- Crew-scoped by-id reads for every child (§4.3), with a test per tool.
+- Crew-scoped by-id reads for every child and the structured `handover` grants (§4.3), with a
+  test per resolver.
 - `agent-jerv-v107`.
 - About 12 `builders_*` cases in `evals/tool_selection_cases/jerv.json` (should start a builder;
   should use helpers only; should do it alone), run by `POST /api/debug/tool-eval`, plus a case
@@ -355,13 +382,13 @@ handler tests. What is new:
    jerv's pad could send the owner's context out with `web_fetch`. Held by:
    - `PadScope.DESK` on every pad path a child has (tools, references, `run_python` both ways,
      versions, diffs);
-   - current-text-only reads of others' files, and `desk_share` without history;
+   - old versions readable only by the child that wrote them, and `desk_share` without history;
    - no non-desk `pad:` reference in jerv's briefs, messages or hand-overs;
-   - no `pad:` or `desk:` reference in any argument that leaves the box, for every agent;
+   - no reference in any argument of a tool that does not set `takes_refs`, for every agent;
    - every share visible in the transcript and on the desk sheet.
 2. **Owner data by id.** A child's by-id reads resolve only to crew-made and handed-over items
    (§4.3), so an id seen on a page or in a file reaches nothing else in the owner's library. The
-   owner's uploads reach a child only by jerv's hand-over.
+   owner's uploads and jerv's own renders reach a child only by jerv's structured `handover`.
 3. **Tools that reach outside the chat.** Each role is an exact allowlist pinned by a test.
    `NEVER_CREW_TOOLS` is the backstop, listed by name in groups:
    - *Approvals and orchestration:* `plan`, `update_task`, `ask_owner`, `spawn_subagent`, jerv's

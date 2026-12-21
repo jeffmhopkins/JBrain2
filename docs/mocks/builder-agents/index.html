@@ -177,7 +177,7 @@ footer{padding:30px 0 50px;color:var(--ink-2);font-size:14px}
 <thead><tr><th></th><th class="th-h">Helper (today's, plus the desk)</th><th class="th-b">Builder (new, extends helper)</th></tr></thead>
 <tbody>
 <tr><th>Job</th><td>Find things out</td><td>Make things: a table, a page, a document, a figure, a script's output</td></tr>
-<tr><th>Tools</th><td>Web, news, science, portals, calculate, run_python, clock</td><td>All of the helper's, plus <code>canvas</code>, <code>write_document</code>, <code>save_file</code>, <code>fetch_image</code>, <code>image_search</code>, <code>view_images</code>, <code>ocr</code>, <code>read_artifact</code>, <code>find_artifacts</code>, and run_python on desk files</td></tr>
+<tr><th>Tools</th><td>Web, news, science, portals, calculate, run_python, clock</td><td>All of the helper's, plus <code>canvas</code>, <code>write_document</code>, <code>save_file</code>, <code>fetch_image</code>, <code>image_search</code>, <code>view_images</code>, <code>analyze_image</code>, <code>ocr</code>, <code>read_artifact</code>, <code>find_artifacts</code>, a draft-only <code>name_artifact</code>, and run_python on desk files; with the full builder (your pick), pictures, music and video through one render queue</td></tr>
 <tr><th>Desk</th><td>Read all; stash up to 4 text files of 64 KB</td><td>Read all; write and edit its own files (16 files, 4 MB for the desk)</td></tr>
 <tr><th>Steps by effort</th><td>42 / 77 / 112</td><td>112 / 160 / 220</td></tr>
 <tr><th>Time</th><td>30 min</td><td>45 min</td></tr>
@@ -185,7 +185,7 @@ footer{padding:30px 0 50px;color:var(--ink-2);font-size:14px}
 <tr><th>At once</th><td>Up to 3</td><td>Up to 2 (of the same 3)</td></tr>
 <tr><th>A turn</th><td>12 children in all</td><td>4 of those 12</td></tr>
 <tr><th>Hands back</th><td>Summary and sources</td><td>Summary, plus its files and artifacts by name</td></tr>
-<tr><th>Never</th><td>plan, ask_owner, spawning, location, memory, notes</td><td>The same, plus anything that leaves the chat: TV, panel, reminders, browse, desktop, JControl, JStream, radio, Gmail, deletes, reports</td></tr>
+<tr><th>Never</th><td>One list for every role: plan, ask_owner, spawning, location, memory, notes, and everything that leaves the chat</td><td>The same shared list, which covers everything that leaves the chat: TV, panel, reminders, browse, desktop, JControl, JStream, radio, Gmail, deletes, reports</td></tr>
 </tbody>
 </table>
 </div>
@@ -242,7 +242,7 @@ footer{padding:30px 0 50px;color:var(--ink-2);font-size:14px}
 <div class="tb"><span class="bk">‹</span><span class="t">Page · builder</span><span class="stop">Stop</span></div>
 <div class="chat">
 <div class="note b">From jerv: build a comparison page from <span class="ref">desk:specs.csv</span> and <span class="ref">desk:hill-tests.md</span>. One row a bike; sort by hill score. Name it ebikes.html.</div>
-<div class="step"><span class="ck">✓</span><span class="fn">pad_read desk:specs.csv</span></div>
+<div class="step"><span class="ck">✓</span><span class="fn">pad_read desk/specs.csv</span></div>
 <div class="step"><span class="ck">✓</span><span class="fn">run_python · score.py → desk/scored.csv</span></div>
 <div class="step"><span class="ck">✓</span><span class="fn">pad_write desk/ebikes.html · v6</span></div>
 <div class="fig">
@@ -310,14 +310,14 @@ footer{padding:30px 0 50px;color:var(--ink-2);font-size:14px}
     wall_clock_s: float
     max_cost_tokens: int
     min_budget: int                 <span class="c"># admission floor out of the tree budget</span>
-    desk: DeskAccess                <span class="c"># READ_STASH | READ_WRITE</span>
+    desk: DeskAccess                <span class="c"># STASH | BUILD</span>
     max_running: int
     max_per_turn: int
     <span class="k">def</span> extend(self, **changes) -> <span class="s">"CrewRole"</span>: ...
 
-HELPER  = CrewRole(name=<span class="s">"helper"</span>, persona=<span class="s">"research"</span>, tools=RESEARCH_TOOLS, ...)
+HELPER  = CrewRole(name=<span class="s">"helper"</span>, persona=<span class="s">"research"</span>, tools=RESEARCH_TOOLS | {<span class="s">"pad_read"</span>, <span class="s">"pad_write"</span>}, ...)
 BUILDER = HELPER.extend(name=<span class="s">"builder"</span>, persona=<span class="s">"builder"</span>,
-                        tools=HELPER.tools | BUILD_TOOLS, desk=DeskAccess.READ_WRITE,
+                        tools=HELPER.tools | BUILD_TOOLS, desk=DeskAccess.BUILD,
                         steps_by_effort={<span class="s">"low"</span>: 112, <span class="s">"medium"</span>: 160, <span class="s">"high"</span>: 220}, ...)
 <span class="c"># NEVER_CREW_TOOLS is stripped from every role after the clamp, so a new role can't forget it.</span></div>
 <p class="lede" style="margin-top:14px">The desk is not a new store. It is a <code>desk/</code> namespace in the <strong>parent chat's</strong> pad, which already keeps named, versioned files, edits them by find-and-replace, and lets <code>run_python</code> read and write them. Anyone passes a file as <code>desk:&lt;name&gt;</code>, the same swap <code>pad:</code> does today.</p>
