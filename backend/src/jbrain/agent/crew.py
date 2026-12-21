@@ -157,6 +157,11 @@ class HelperCrew:
     streams: list[AsyncGenerator[Any, None]] = field(default_factory=list)
     # News for jerv not yet handed over, one line each.
     _news: list[str] = field(default_factory=list)
+    # Set when something jerv must answer now arrives (a helper asks, the owner sends a note),
+    # so a wait on the helpers ends at once instead of holding it to the timeout. A report is
+    # not: it waits for the end of the wait, or chatty helpers would cost a round each.
+    # Cleared when the news is handed over, since what set it rides on that same result.
+    stir: asyncio.Event = field(default_factory=asyncio.Event)
     # The crew's shared findings, (who, what), every helper reads the ones it hasn't seen.
     board: list[tuple[str, str]] = field(default_factory=list)
     # Each member's crew role ("helper" or "builder"), by child id.
@@ -219,23 +224,35 @@ class HelperCrew:
         *,
         first: bool = False,
         wait_s: float | None = None,
+        wake: bool = False,
     ) -> list[tuple[str, Any]]:
         """Wait for the named helpers (all unread ones by default) and hand back each finished,
         unread one's result once, in start order. With `first`, return as soon as one is done;
-        with `wait_s`, return what finished by then (0 = look without waiting). An id this
-        crew never started is ignored, so a model's typo cannot block the turn."""
+        with `wait_s`, return what finished by then (0 = look without waiting); with `wake`,
+        return early once `stir` is set. An id this crew never started is ignored, so a
+        model's typo cannot block the turn."""
         wanted = [
             cid
             for cid in (self.uncollected() if child_ids is None else child_ids)
             if cid in self.helpers and not self.helpers[cid].collected
         ]
         tasks = [self.helpers[cid].task for cid in wanted]
-        if tasks and wait_s != 0:
-            await asyncio.wait(
-                tasks,
-                timeout=wait_s,
-                return_when=asyncio.FIRST_COMPLETED if first else asyncio.ALL_COMPLETED,
-            )
+        if tasks and wait_s != 0 and not (wake and self.stir.is_set()):
+            when = asyncio.FIRST_COMPLETED if first else asyncio.ALL_COMPLETED
+            if not wake:
+                await asyncio.wait(tasks, timeout=wait_s, return_when=when)
+            else:
+                # asyncio.wait never cancels what it waits on, so dropping these two futures
+                # leaves the helpers running.
+                done = asyncio.ensure_future(asyncio.wait(tasks, return_when=when))
+                stirred = asyncio.ensure_future(self.stir.wait())
+                try:
+                    await asyncio.wait(
+                        (done, stirred), timeout=wait_s, return_when=asyncio.FIRST_COMPLETED
+                    )
+                finally:
+                    done.cancel()
+                    stirred.cancel()
         out: list[tuple[str, Any]] = []
         for cid in wanted:
             h = self.helpers[cid]
@@ -322,6 +339,7 @@ class HelperCrew:
         h.asked += 1
         h.open_question = said(question)
         self._news.append(f"- {h.label} ({child_id}) asks you: {h.open_question}")
+        self.stir.set()
         return None
 
     def report(self, child_id: str, note: str) -> str | None:
@@ -359,6 +377,7 @@ class HelperCrew:
         """What changed since jerv last heard, for the loop to hand jerv between its own steps,
         or "" when nothing did. Each item is told once."""
         now = time.monotonic()
+        self.stir.clear()
         lines = list(self._news)
         self._news.clear()
         for cid, h in self.helpers.items():

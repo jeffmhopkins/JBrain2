@@ -11,6 +11,8 @@ import {
   coderRunKey,
   diffTotals,
   isCoderTool,
+  presentTense,
+  stepLabel,
 } from "./toolSummary";
 
 export type StepItem =
@@ -41,7 +43,7 @@ function coderRunArg(run: readonly ToolStep[]): string {
 
 /** Consecutive steps of one tool, GROUP_MIN or more, become one group; anything else in
  * between ends the run, so the Worked list still reads in the order things happened. */
-export function groupSteps(steps: readonly ToolStep[]): StepItem[] {
+export function groupSteps(steps: readonly ToolStep[], running = false): StepItem[] {
   const out: StepItem[] = [];
   let i = 0;
   while (i < steps.length) {
@@ -51,6 +53,9 @@ export function groupSteps(steps: readonly ToolStep[]): StepItem[] {
     const key = (s: ToolStep) => (coder ? coderRunKey(s.name, s.args) : s.name);
     while (j < steps.length && key(steps[j] as ToolStep) === key(first)) j++;
     const run = steps.slice(i, j);
+    // A run with a call still out in a live turn reads in the present, like a single live row.
+    const tense = (label: string) =>
+      running && run.some((s) => s.ok === undefined) ? presentTense(label) : label;
     if (coder && run.length >= CODER_GROUP_MIN) {
       const count = run.reduce((n, s) => n + coderCount(s.name, s.args), 0);
       const totals = diffTotals(run.flatMap((s) => s.diffs ?? []));
@@ -58,7 +63,7 @@ export function groupSteps(steps: readonly ToolStep[]): StepItem[] {
         kind: "group",
         id: `g:${first.id}`,
         name: first.name,
-        label: coderLabel(first.name, count, first.args),
+        label: tense(coderLabel(first.name, count, first.args)),
         steps: run,
         arg: coderRunArg(run),
         ...(totals ? { result: totals } : {}),
@@ -68,7 +73,7 @@ export function groupSteps(steps: readonly ToolStep[]): StepItem[] {
         kind: "group",
         id: `g:${first.id}`,
         name: first.name,
-        label: first.label,
+        label: tense(stepLabel(first.name)),
         steps: run,
       });
     } else {

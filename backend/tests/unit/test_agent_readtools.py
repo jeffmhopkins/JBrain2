@@ -1839,10 +1839,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.
         # v3 lists the desk files each finished helper stashed (BUILDER_AGENTS_PLAN.md B1).
+        # v4: the wait ends early when a helper asks, or the owner sends a note.
         "wait_subagents.tool": (
             "wait_subagents",
-            3,
-            "48eec75cfffb9389fe3cbeca3f995fcde6cac75581fc65e880c58cfcabb8532f",
+            4,
+            "14e1dd5349b51d0f36790856365e54ec83a2d9524d904b82139f1afaf4772834",
         ),
         # jerv's desk tools: share a pad file with the crew, hand a desk file to one helper.
         "desk_share.tool": (

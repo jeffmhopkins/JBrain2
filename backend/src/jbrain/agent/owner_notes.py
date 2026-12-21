@@ -13,6 +13,7 @@ and the PWA takes that refusal the same way.
 import re
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 # A mid-turn word is a steer, not a new brief. Generous, so a pasted paragraph fits.
@@ -33,6 +34,9 @@ class OwnerInbox:
     """The owner's notes for one live turn, waiting for jerv's next tool step."""
 
     closed: bool = False
+    # Called on each note queued: a long wait (`wait_subagents`) ends on it, so a note is read
+    # at once instead of after the wait times out.
+    on_put: Callable[[], None] | None = None
     _waiting: list[OwnerNote] = field(default_factory=list)
     _count: int = 0
 
@@ -50,6 +54,8 @@ class OwnerInbox:
         self._count += 1
         note = OwnerNote(uuid.uuid4().hex, text, time.time())
         self._waiting.append(note)
+        if self.on_put is not None:
+            self.on_put()
         return note
 
     def take(self) -> list[OwnerNote]:

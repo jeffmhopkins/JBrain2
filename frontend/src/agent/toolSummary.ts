@@ -437,6 +437,132 @@ export function diffTotals(diffs: readonly ViewPayload[] | undefined): string | 
   return `+${sum("added")} −${sum("removed")}`;
 }
 
+// A call still running reads as what is happening now ("Painting a picture"), not as done
+// (owner, 2026-12-21): a past-tense row under a live mark claims work that has not landed.
+// Every label leads with its verb, so the verb alone flips; a compound label's second verb
+// ("Read the note and recorded what it says") flips with it. A word this table lacks is
+// left as it is, and `toolSummary.test.ts` holds every label's lead verb to the table.
+const PRESENT: Record<string, string> = {
+  added: "adding",
+  aimed: "aiming",
+  analyzed: "analyzing",
+  archived: "archiving",
+  asked: "asking",
+  broke: "breaking",
+  browsed: "browsing",
+  cast: "casting",
+  charted: "charting",
+  checked: "checking",
+  clicked: "clicking",
+  commented: "commenting",
+  compared: "comparing",
+  composed: "composing",
+  consulted: "consulting",
+  corrected: "correcting",
+  counted: "counting",
+  created: "creating",
+  cropped: "cropping",
+  decomposed: "decomposing",
+  deleted: "deleting",
+  dragged: "dragging",
+  edited: "editing",
+  excluded: "excluding",
+  fetched: "fetching",
+  filed: "filing",
+  followed: "following",
+  forgot: "forgetting",
+  found: "finding",
+  gathered: "gathering",
+  grabbed: "grabbing",
+  handed: "handing",
+  labeled: "labeling",
+  listed: "listing",
+  logged: "logging",
+  looked: "looking",
+  made: "making",
+  managed: "managing",
+  mapped: "mapping",
+  measured: "measuring",
+  messaged: "messaging",
+  moved: "moving",
+  named: "naming",
+  noted: "noting",
+  observed: "observing",
+  painted: "painting",
+  posted: "posting",
+  pressed: "pressing",
+  produced: "producing",
+  programmed: "programming",
+  queued: "queuing",
+  ran: "running",
+  read: "reading",
+  recalled: "recalling",
+  recorded: "recording",
+  relabeled: "relabeling",
+  released: "releasing",
+  remembered: "remembering",
+  removed: "removing",
+  rendered: "rendering",
+  reported: "reporting",
+  requested: "requesting",
+  resolved: "resolving",
+  retraced: "retracing",
+  saved: "saving",
+  scanned: "scanning",
+  scrolled: "scrolling",
+  searched: "searching",
+  set: "setting",
+  shared: "sharing",
+  showed: "showing",
+  spawned: "spawning",
+  staged: "staging",
+  stopped: "stopping",
+  summarized: "summarizing",
+  switched: "switching",
+  tallied: "tallying",
+  thought: "thinking",
+  ticked: "ticking",
+  tidied: "tidying",
+  told: "telling",
+  took: "taking",
+  transcribed: "transcribing",
+  transported: "transporting",
+  tuned: "tuning",
+  typed: "typing",
+  updated: "updating",
+  used: "using",
+  voted: "voting",
+  waited: "waiting",
+  watched: "watching",
+  worked: "working",
+  wrote: "writing",
+};
+
+function presentWord(word: string): string {
+  const ing = PRESENT[word.toLowerCase()];
+  if (ing === undefined) return word;
+  return word[0] === word[0]?.toUpperCase() ? ing[0]?.toUpperCase() + ing.slice(1) : ing;
+}
+
+/** A finished step's label as the call in progress: "Searched the web" → "Searching the
+ * web". A raw tool name, with no verb to flip, comes back unchanged. */
+export function presentTense(label: string): string {
+  return label
+    .replace(/^(\S+)/, (w) => presentWord(w))
+    .replace(/ and (\S+)/g, (_m, w: string) => ` and ${presentWord(w)}`);
+}
+
+/** Every label a step row can show, for the test that holds each lead verb to `PRESENT`. */
+export function allStepLabels(): string[] {
+  const pairs = [...Object.values(CODER_LABELS), ...Object.values(DESKTOP_LABELS)];
+  return [
+    ...Object.values(STEP_LABELS),
+    ...pairs.flatMap(([one, many]) => [one, many(2)]),
+    stepLabel("lookup_medication"),
+    "Updated the plan",
+  ];
+}
+
 export function stepLabel(name: string): string {
   if (STEP_LABELS[name]) return STEP_LABELS[name];
   if (isCoderTool(name)) return coderLabel(name);
@@ -910,7 +1036,9 @@ function uniqueEntities(refs: EntityRef[] | undefined): EntityRef[] {
   return [...seen.values()];
 }
 
-export function toolStep(t: ToolActivity): ToolStep {
+/** `running` is whether the turn is still streaming: a call left without a result when its
+ * turn ended (stopped, cut short) is not happening now, so it keeps the past tense. */
+export function toolStep(t: ToolActivity, running = false): ToolStep {
   let sources: SourceRef[];
   if (t.sources && t.sources.length > 0) {
     // Structured from the result event — just strip search highlight marks.
@@ -925,15 +1053,16 @@ export function toolStep(t: ToolActivity): ToolStep {
   const coder = isCoderTool(t.name);
   const todos = coderTodos(t.name, t.summary);
   const done = todos?.filter((e) => e.status === "completed").length ?? 0;
+  const label = todos
+    ? "Updated the plan"
+    : coder
+      ? coderLabel(t.name, coderCount(t.name, t.args), t.args)
+      : stepLabel(t.name);
   return {
     id: t.id,
     name: t.name,
     ok: t.ok,
-    label: todos
-      ? "Updated the plan"
-      : coder
-        ? coderLabel(t.name, coderCount(t.name, t.args), t.args)
-        : stepLabel(t.name),
+    label: running && t.ok === undefined ? presentTense(label) : label,
     inline: todos
       ? `${done} of ${todos.length} done`
       : coder

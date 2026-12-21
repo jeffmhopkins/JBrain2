@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
-import { HelperLanes, isCrewFan, laneFile, laneLine } from "./HelperLanes";
+import { HelperLanes, HelperStartMarker, isCrewFan, laneFile, laneLine } from "./HelperLanes";
 import type { SubagentFan as Fan, SubagentChild, ToolActivity } from "./transcript";
 
 function child(over: Partial<SubagentChild> & { childId: string }): SubagentChild {
@@ -225,5 +225,45 @@ describe("builder lanes", () => {
       ],
     });
     expect(laneFile(c)).toBe("");
+  });
+});
+
+describe("HelperStartMarker", () => {
+  it("counts the crew, colors a segment per helper, and scrolls to the lanes", () => {
+    const f = fan([
+      child({ childId: "a", status: "done" }),
+      child({ childId: "b" }),
+      child({ childId: "c", status: "failed" }),
+    ]);
+    const lanes = document.createElement("div");
+    lanes.id = "fb-hl-c1";
+    const scroll = vi.fn();
+    lanes.scrollIntoView = scroll;
+    document.body.appendChild(lanes);
+    const { container } = render(<HelperStartMarker fan={f} callId="c1" />);
+    const btn = screen.getByRole("button", {
+      name: "3 helpers working, 2 of 3 done. Show their live work below",
+    });
+    expect(btn.textContent).toContain("· 2 done");
+    expect([...container.querySelectorAll(".fb-hsm-segs i")].map((i) => i.className)).toEqual([
+      "done",
+      "running",
+      "failed",
+    ]);
+    fireEvent.click(btn);
+    expect(scroll).toHaveBeenCalledWith({ behavior: "smooth", block: "nearest" });
+    lanes.remove();
+  });
+
+  it("reads finished once every helper ended, and shows nothing for an empty crew", () => {
+    const { container, rerender } = render(
+      <HelperStartMarker fan={fan([child({ childId: "a", status: "done" })])} callId="c1" />,
+    );
+    expect(container.textContent).toContain("1 helper finished");
+    expect(container.textContent).toContain("Below ↓");
+    expect(container.textContent).not.toContain("Live below");
+    expect(container.querySelector(".fb-hsm-dot.done")).not.toBeNull();
+    rerender(<HelperStartMarker fan={fan([])} callId="c1" />);
+    expect(container.querySelector(".fb-hsm")).toBeNull();
   });
 });

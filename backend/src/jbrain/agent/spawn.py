@@ -635,18 +635,25 @@ class SpawnService:
             ids = [cid for r in raw if isinstance(r, str) and (cid := crew.resolve(r))]
             if not ids:
                 return f"No helper {raw!r} in this turn; the helpers are: {_roster(crew)}."
-        got = await crew.collect(ids, first=args.get("first") is True, wait_s=wait_s)
+        got = await crew.collect(ids, first=args.get("first") is True, wait_s=wait_s, wake=True)
         results = [r for _cid, r in got if isinstance(r, _ChildResult)]
         # Every running helper, not only the named ones: "all read" must never hide one.
         status = crew.status()
         tail = f"\n\nStill running:\n{status}" if status else ""
+        if status and wait_s and crew.stir.is_set() and not (results and args.get("first")):
+            # The wait ended early on a helper's question or the owner's message, which the
+            # loop hands jerv with this round's results.
+            tail = (
+                "\n\nStopped waiting early: a helper asked you something or the owner sent you "
+                "a message. Act on it, then wait again if you still need the helpers." + tail
+            )
         if not results:
             unread = len(crew.uncollected())
             if not status and not unread:
                 return "No unread helper results: every helper has been read."
             if not status:
                 return f"{unread} finished helper(s) not read yet: call again without `ids`."
-            waited = f" after {wait_s:.0f}s" if wait_s else ""
+            waited = f" after {wait_s:.0f}s" if wait_s and not crew.stir.is_set() else ""
             n_run = status.count("\n") + 1
             return ToolOutput(
                 f"No helper has finished{waited} that you have not read." + tail,
