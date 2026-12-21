@@ -561,8 +561,9 @@ def gallery_thumbnail(
             if img.width * img.height > max_pixels:
                 return None
             # JPEG can decode straight at a fraction of its size, which is most of the cost
-            # for a multi-megapixel photo; other formats ignore the hint.
-            img.draft("RGB", (width, width * GALLERY_THUMB_MAX_RATIO))
+            # for a multi-megapixel photo; other formats ignore the hint. Square, so both raw
+            # sides stay at least `width` and a rotated photo is still wide enough upright.
+            img.draft("RGB", (width, width))
             # The browser honours EXIF orientation on the full image, so the tile must too.
             upright = ImageOps.exif_transpose(img)
             out = upright.convert("RGBA" if upright.mode in ("RGBA", "LA", "P") else "RGB")
@@ -572,6 +573,9 @@ def gallery_thumbnail(
             buf = io.BytesIO()
             out.save(buf, format="WEBP", quality=80, method=4)
             return buf.getvalue()
+    except MemoryError:
+        # A box short of memory is not a broken file: the caller must not remember it as one.
+        raise
     except Exception:  # noqa: BLE001 — Pillow's plugins raise SyntaxError, struct.error,
         # EOFError and more on a malformed file; any of them means "serve the original".
         return None
