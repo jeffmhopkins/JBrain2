@@ -376,13 +376,14 @@ async def test_a_repeat_is_held_to_its_limits() -> None:
     assert "15 to 1440" in await tool({"message": "x", "every_minutes": 1, "times": 3}, _ctx())
     # A daily one 24 times would end past 30 days when it starts 8 days out.
     far = {"message": "x", "in_minutes": 8 * 24 * 60, "every_minutes": 1440, "times": 24}
-    assert "past 30 days" in await tool(far, _ctx())
+    too_far = await tool(far, _ctx())
+    assert "past 30 days" in too_far and "don't promise" in too_far
     assert repo.rows == []
     # A reminder's own turn can't start one, however shallow.
     token = reminder_depth.set(0)
     try:
         refused = await tool({"message": "x", "every_minutes": 60, "times": 3}, _ctx())
-        assert "Only the owner's own turn" in refused
+        assert "Only the owner's own turn" in refused and "don't promise" in refused
     finally:
         reminder_depth.reset(token)
     for _ in range(MAX_SERIES_PER_CHAT):

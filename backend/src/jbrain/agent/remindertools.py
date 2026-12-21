@@ -682,7 +682,7 @@ def _repeat_from(arguments: dict) -> tuple[int, int] | None | str:
     if not 2 <= t <= MAX_REPEATS:
         return (
             f"times must be 2 to {MAX_REPEATS}; for one, leave both out. For a longer ask, set"
-            f" {MAX_REPEATS} and tell the owner when they end; don't promise to set it again"
+            f" {MAX_REPEATS} and tell the owner when the last one runs; don't promise to set it"
             " later, since a reminder's own turn can't start a repeat."
         )
     return e, t
