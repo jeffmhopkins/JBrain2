@@ -140,16 +140,16 @@ describe("the reminder strip", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("every listed reminder drains a bar of the time it has left", async () => {
+  it("every listed reminder fills a bar toward going off", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
     vi.spyOn(api, "listReminders").mockResolvedValue([oven, laundry]);
     const { container } = render(<ReminderStrip sessionId="s1" refreshKey="0" />);
     await screen.findAllByText("Check the oven");
     const bars = [...container.querySelectorAll<HTMLElement>(".rem-bar i")];
-    // The head and one bar per row; the oven has 85 s of its 120 s left.
+    // The head and one bar per row; the oven is 35 s into its 120 s.
     expect(bars).toHaveLength(3);
-    expect(Number.parseFloat(bars[0]?.style.width ?? "")).toBeCloseTo((85 / 120) * 100, 0);
-    expect(Number.parseFloat(bars[1]?.style.width ?? "")).toBeCloseTo((85 / 120) * 100, 0);
+    expect(Number.parseFloat(bars[0]?.style.width ?? "")).toBeCloseTo((35 / 120) * 100, 0);
+    expect(Number.parseFloat(bars[1]?.style.width ?? "")).toBeCloseTo((35 / 120) * 100, 0);
   });
 
   it("says so when a cancel fails, and keeps the reminder", async () => {

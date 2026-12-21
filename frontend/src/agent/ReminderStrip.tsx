@@ -372,7 +372,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
             <span className="rem-msg">{soonest.message}</span>
             <span className="rem-at"> · {clock(soonest.fire_at, now)}</span>
           </span>
-          <TimeLeftBar r={soonest} now={now} />
+          <WaitBar r={soonest} now={now} />
         </span>
         <span className="rem-count">
           {due(soonest) ? "Going off" : countdown(soonest.fire_at, now)}
@@ -392,7 +392,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
               <span className="rem-sub">
                 {clock(r.fire_at, now)} · {due(r) ? "going off" : `in ${countdown(r.fire_at, now)}`}
               </span>
-              <TimeLeftBar r={r} now={now} />
+              <WaitBar r={r} now={now} />
             </span>
             <button
               type="button"
@@ -434,12 +434,12 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   );
 }
 
-/** How much of a reminder's wait is left: a bar that drains from the right toward the left
- *  (owner 2026-12-20), full when it was set and empty when it goes off. */
-function TimeLeftBar({ r, now }: { r: ChatReminder; now: number }): ReactNode {
+/** How far along a reminder's wait is: a bar that fills from the left and is full when it
+ *  goes off (owner 2026-12-21: "a bar filling up when time is up"), on the head and every row. */
+function WaitBar({ r, now }: { r: ChatReminder; now: number }): ReactNode {
   return (
     <span className="rem-bar" aria-hidden="true">
-      <i style={{ width: `${(1 - progress(r, now)) * 100}%` }} />
+      <i style={{ width: `${progress(r, now) * 100}%` }} />
     </span>
   );
 }
