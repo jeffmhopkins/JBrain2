@@ -515,6 +515,9 @@ export function AgentTranscript({
     : null;
 
   const isHelperChat = Boolean(fb.active?.parent_session_id) || fb.parentChat != null;
+  // The helper's own turn is its first: a turn the owner asks it after it settles is an
+  // ordinary exchange, drawn as one.
+  const helperTurn = isHelperChat ? fb.messages.findIndex((m) => m.role === "assistant") : -1;
 
   return (
     <div className="fullbrain" ref={setOverlayRoot}>
@@ -536,15 +539,15 @@ export function AgentTranscript({
                 {/* A helper's chat is its talk with jerv: the brief and jerv's words on
                     jerv's side, its thinking, steps and questions on its own, then its
                     answer as the turn's bubble (owner's pick A, docs/mocks/helper-chat/). */}
-                {isHelperChat && m.role === "assistant" && <HelperWork message={m} />}
-                {isHelperChat && m.role === "user" ? (
+                {helperTurn === i && <HelperWork message={m} />}
+                {isHelperChat && i === 0 && m.role === "user" ? (
                   <HelperSaid from="jerv" verb="jerv's brief" text={m.text} />
-                ) : isHelperChat && m.streaming && m.text === "" ? null : (
+                ) : helperTurn === i && m.streaming && m.text === "" ? null : (
                   <Bubble
                     // Transcript is append-only; the positional key is stable.
                     // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
                     key={i}
-                    message={isHelperChat ? helperAnswer(m) : m}
+                    message={helperTurn === i ? helperAnswer(m) : m}
                     // A turn that ended on `ask_owner` carries its question block. It is LIVE
                     // only while it is the last turn — a reply after it is what settles the
                     // set, live and on reopen alike (§3b I8/I9) — and a settled block reads
@@ -1981,12 +1984,14 @@ function HelperWork({ message }: { message: TranscriptMessage }): ReactNode {
                 {it.live ? "Thinking…" : "Thought"}
               </p>
             )}
-            <div className="fb-hw-trace" data-stream-runway={it.live ? "" : undefined}>
-              {it.text.trim()}
-            </div>
+            <div className="fb-hw-trace">{it.text.trim()}</div>
           </div>
         );
       })}
+      {/* Between a step landing and its next words nothing above moves, so say it works. */}
+      {message.streaming && message.text === "" && items.at(-1)?.kind !== "think" && (
+        <p className="fb-answer-pending">Working…</p>
+      )}
     </>
   );
 }

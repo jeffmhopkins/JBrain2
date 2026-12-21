@@ -32,7 +32,8 @@ const ARG_KEY: Record<string, string> = {
 };
 
 /** The brief jerv gave this helper, off the call that started it: each task there carries its
- * label and brief, and a helper's label is unique in its fan. */
+ * label and brief. Labels are not checked unique, so a label two tasks share names no brief
+ * rather than maybe the wrong one. */
 export function helperBrief(
   messages: readonly TranscriptMessage[] | undefined,
   childId: string,
@@ -43,13 +44,12 @@ export function helperBrief(
       if (!c) continue;
       const tasks = t.args?.tasks;
       if (!Array.isArray(tasks)) return null;
-      for (const task of tasks) {
-        if (task && typeof task === "object" && (task as { label?: unknown }).label === c.label) {
-          const brief = (task as { brief?: unknown }).brief;
-          return typeof brief === "string" && brief.trim() ? brief : null;
-        }
-      }
-      return null;
+      const same = tasks.filter(
+        (task) =>
+          task && typeof task === "object" && (task as { label?: unknown }).label === c.label,
+      );
+      const brief = same.length === 1 ? (same[0] as { brief?: unknown }).brief : undefined;
+      return typeof brief === "string" && brief.trim() ? brief : null;
     }
   }
   return null;

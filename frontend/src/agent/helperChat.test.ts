@@ -131,6 +131,26 @@ describe("helperBrief", () => {
     expect(helperBrief(msgs, "nope")).toBeNull();
   });
 
+  it("names no brief when two tasks share the helper's label", () => {
+    const tasks = [
+      { label: "100m", brief: "First." },
+      { label: "100m", brief: "Second." },
+    ];
+    const msgs = [
+      turn({
+        tools: [
+          {
+            id: "sp",
+            name: "spawn_subagent",
+            args: { tasks },
+            fan: { children: [child()], treeSpent: 0, treeBudget: 0 },
+          },
+        ],
+      }),
+    ];
+    expect(helperBrief(msgs, "k1")).toBeNull();
+  });
+
   it("leads the live transcript with the brief as jerv's message", () => {
     const [lead, work] = helperTranscript(child(), "Find the 100m record.");
     expect(lead?.role).toBe("user");

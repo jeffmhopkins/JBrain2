@@ -159,6 +159,51 @@ describe("FullBrainSurface", () => {
     expect(getTranscript).toHaveBeenCalledWith("s1");
   });
 
+  it("draws a stored helper's chat as its talk with jerv, and a later ask as a plain turn", async () => {
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [
+        { role: "user", content: "Find the 100m record.", tools: [] },
+        {
+          role: "assistant",
+          content: "Bolt, 9.58.",
+          reasoning: "Plan the search.",
+          tools: [
+            {
+              id: "c1",
+              name: "ask_jerv",
+              ok: true,
+              args: { question: "Indoor too?" },
+              sources: [],
+              reasoning_offset: 16,
+            },
+          ],
+        },
+        { role: "user", content: "And the women's?", tools: [] },
+        { role: "assistant", content: "Flo-Jo, 10.49.", tools: [] },
+      ],
+    );
+    render(
+      <Harness
+        d={deps({
+          getTranscript,
+          listSessions: vi.fn(async () => [
+            session({ id: "k1", title: "100m", parent_session_id: "s1" }),
+            session(),
+          ]),
+        })}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("Flo-Jo, 10.49.")).toBeInTheDocument());
+    expect(screen.getByText("jerv's brief").closest(".fb-hs")).toHaveTextContent(
+      "Find the 100m record.",
+    );
+    expect(screen.getByText("asked jerv").closest(".fb-hs")).toHaveTextContent("Indoor too?");
+    expect(screen.getByText("Plan the search.")).toHaveClass("fb-hw-trace");
+    // The owner's own later question is his, not jerv's.
+    expect(screen.getByText("And the women's?").closest(".fb-hs")).toBeNull();
+    expect(screen.getAllByText("jerv's brief")).toHaveLength(1);
+  });
+
   it("draws the continuing-plan divider above an auto-continued step only", async () => {
     const getTranscript = vi.fn(
       async (): Promise<TranscriptTurn[]> => [
