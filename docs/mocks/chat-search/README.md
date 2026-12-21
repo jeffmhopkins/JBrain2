@@ -12,15 +12,18 @@ faked in the browser, and S3 is built from the plan.
 - **The ask** (`ask-dark.png`, `ask-light.png`): the shared `Sheet`, titled *Past chats*, with the
   Plan sheet's card. It opens by itself once when jerv asks. Swiping it away answers nothing, and
   the pill reopens it.
-- **The pill** in the composer's foot, beside the context meter, on every chat where the switch
-  applies: a plain magnifier; amber *search?* while an ask waits; green *past chats* while the
+- **The pill** in the composer's foot, beside the context meter, on every jerv chat that can
+  ask: a plain magnifier; amber *search?* while an ask waits (`waiting.png`); green *past chats* while the
   rest-of-conversation grant is on (`answer.png`); crossed out when this chat is barred.
-- **The same sheet, opened from the pill** (`allowed.png`): the grant with **Stop**, or how to ask,
-  and always the switch *Future chats can search this one*.
+- **The same sheet, opened from the pill** (`allowed.png`, `barred-sheet.png`): the grant with
+  **Stop**, or how to ask. The switch *Future chats can search this one* is there only where the
+  server says `search_eligible`.
 - **The results card** (`answer.png`): each row opens that chat as a normal chat.
-- **Chats** (`chats.png`): a crossed magnifier marks a barred chat. The swipe rail keeps five
-  buttons: *bar* / *unbar* takes the place of *scope* on a searchable jerv chat.
+- **Chats** (`chats.png`, `scope.png`): a crossed magnifier marks a barred chat. The swipe rail is
+  unchanged; the sheet its *scope* button opens gains the switch, which saves at once, where the
+  chat is `search_eligible`.
 - **New chat** (`newchat.png`): the switch above **Start**, only while Jerv is picked.
 
 Not drawn, and the same card in the same sheet: *Allowed* with **Continue** (the reply never
-started), *Expired, ask again*, and jerv's words when the chat has a public link.
+started), *Expired, ask again*, and jerv's words when the chat has a public link. The pill crossed
+out is not in a screenshot either; it uses the same icon as the row's mark.

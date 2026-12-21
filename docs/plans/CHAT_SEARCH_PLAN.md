@@ -13,8 +13,8 @@ a past chat reaches a new one on its own.
 ## What the owner sees
 
 1. **New chat** has a switch, *Future chats can search this one*, on by default. It can be changed
-   at any time, in the chat's *Past chats* sheet or from its row's swipe rail in Chats, and a
-   barred chat shows a crossed-out magnifier in Chats.
+   at any time, in the chat's *Past chats* sheet or in the sheet its row's *scope* button opens in
+   Chats, and a barred chat shows a crossed-out magnifier in Chats.
 2. He asks in his own words: "search my past chats for the porch paint".
 3. The pop-up is the app's pull-up sheet, the same one Context and Plan use, and it opens by
    itself. It says what jerv wants to look for and offers **Allow**, **Allow for rest of
@@ -307,10 +307,11 @@ confirmed by any answer to the pop-up; Full Brain is never offered it; a link re
 search reply runs, and a search refused once a link exists; a chat that never asks is offered the
 same tools as today.
 
-**S3, the screens.** The chosen mock: the switch (only where `search_eligible`), the row mark and
-rail button, the sheet and its pill, Continue, the result links and Stop. The switch from S2 is
-removed. *Exit:* component tests, light and dark screenshots against the mock, DESIGN.md and
-ASSISTANT.md updated, and this plan archived.
+**S3, the screens.** The chosen mock: the switch (in New chat, the *Past chats* sheet and the scope
+sheet, only where `search_eligible`), the row mark, the *Past chats* sheet and its pill (on every
+jerv chat that can ask), Continue, the result links and Stop. The switch from S2 is removed.
+*Exit:* component tests, light and dark screenshots against the mock, DESIGN.md and ASSISTANT.md
+updated, and this plan archived.
 
 ## Decisions taken, easy to change
 

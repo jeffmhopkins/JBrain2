@@ -1,9 +1,9 @@
 diff --git a/src/agent/PastChatsSheet.tsx b/src/agent/PastChatsSheet.tsx
 new file mode 100644
-index 0000000..01c69d0
+index 0000000..49a0726
 --- /dev/null
 +++ b/src/agent/PastChatsSheet.tsx
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,184 @@
 +import type { ReactNode } from "react";
 +import { getProto, isSearchable, setProto, setSearchable, useProto } from "../chatSearchProto";
 +import { Sheet } from "../components/Sheet";
@@ -11,7 +11,17 @@ index 0000000..01c69d0
 +
 +export function SearchOffIcon({ size = 12 }: { size?: number }): ReactNode {
 +  return (
-+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
++    <svg
++      width={size}
++      height={size}
++      viewBox="0 0 24 24"
++      fill="none"
++      stroke="currentColor"
++      strokeWidth="1.8"
++      strokeLinecap="round"
++      strokeLinejoin="round"
++      aria-hidden="true"
++    >
 +      <circle cx="11" cy="11" r="6.5" />
 +      <path d="m16 16 4.5 4.5M4 20 20 4" />
 +    </svg>
@@ -25,20 +35,36 @@ index 0000000..01c69d0
 +  return isSearchable(id) ? "idle" : "barred";
 +}
 +
-+export function PastChatsPill({ chatId, onOpen }: { chatId: string; onOpen: () => void }): ReactNode {
++export function PastChatsPill({
++  chatId,
++  onOpen,
++}: { chatId: string; onOpen: () => void }): ReactNode {
 +  useProto();
 +  const st = pastChatsState(chatId);
 +  const flag = st === "ask" ? " flag-not_approved" : st === "on" ? " flag-approved" : "";
 +  const label = { ask: "search?", on: "past chats", barred: "", idle: "" }[st];
 +  return (
-+    <button type="button" className={`plan-pill pc-pill${flag}`} aria-label={`Past chats${label ? `: ${label}` : ""}`} onClick={onOpen}>
++    <button
++      type="button"
++      className={`plan-pill pc-pill${flag}`}
++      aria-label={`Past chats${label ? `: ${label}` : ""}`}
++      onClick={onOpen}
++    >
 +      {st === "barred" ? <SearchOffIcon size={14} /> : <SearchIcon size={14} />}
 +      {label}
 +    </button>
 +  );
 +}
 +
-+export function PastChatsSheet({ chatId, onClose, onAnswer }: { chatId: string; onClose: () => void; onAnswer: (a: "once" | "chat" | "no") => void }): ReactNode {
++export function PastChatsSheet({
++  chatId,
++  onClose,
++  onAnswer,
++}: {
++  chatId: string;
++  onClose: () => void;
++  onAnswer: (a: "once" | "chat" | "no") => void;
++}): ReactNode {
 +  const p = useProto();
 +  const st = pastChatsState(chatId);
 +  const on = isSearchable(chatId);
@@ -50,8 +76,12 @@ index 0000000..01c69d0
 +            <span className="plan-kb" aria-hidden="true">
 +              <SearchIcon size={14} />
 +            </span>
-+            <span className="plan-title">{st === "ask" ? "Let jerv search your past chats?" : "Searching past chats"}</span>
-+            <span className={`plan-chip ${st === "ask" ? "flag-not_approved" : st === "on" ? "flag-approved" : ""}`}>
++            <span className="plan-title">
++              {st === "ask" ? "Let jerv search your past chats?" : "Searching past chats"}
++            </span>
++            <span
++              className={`plan-chip ${st === "ask" ? "flag-not_approved" : st === "on" ? "flag-approved" : ""}`}
++            >
 +              {st === "ask" ? "Needs your OK" : st === "on" ? "Allowed" : "Asks first"}
 +            </span>
 +          </div>
@@ -61,7 +91,9 @@ index 0000000..01c69d0
 +                <p>
 +                  Looking for <b>{p.ask?.words}</b>.
 +                </p>
-+                <p className="pc-note">Barred chats are never searched. Jerv can keep using what it finds in this chat.</p>
++                <p className="pc-note">
++                  Barred chats are never searched. Jerv can keep using what it finds in this chat.
++                </p>
 +              </div>
 +              <div className="pc-acts">
 +                <button type="button" className="plan-approve" onClick={() => onAnswer("once")}>
@@ -82,7 +114,11 @@ index 0000000..01c69d0
 +              <span className="plan-resume-body">
 +                <span className="plan-resume-txt">Allowed for the rest of this conversation</span>
 +              </span>
-+              <button type="button" className="plan-mini" onClick={() => setProto({ grant: { ...p.grant, [chatId]: false } })}>
++              <button
++                type="button"
++                className="plan-mini"
++                onClick={() => setProto({ grant: { ...p.grant, [chatId]: false } })}
++              >
 +                Stop
 +              </button>
 +            </div>
@@ -95,9 +131,18 @@ index 0000000..01c69d0
 +            <span className="settings-meta" style={{ margin: 0 }}>
 +              <b>Future chats can search this one</b>
 +              <br />
-+              {on ? "Only when you ask, and only after you allow it." : "Barred. No other chat can find it."}
++              {on
++                ? "Only when you ask, and only after you allow it."
++                : "Barred. No other chat can find it."}
 +            </span>
-+            <button type="button" role="switch" aria-label="Future chats can search this one" aria-checked={on} className={`settings-switch${on ? " on" : ""}`} onClick={() => setSearchable(chatId, !on)}>
++            <button
++              type="button"
++              role="switch"
++              aria-label="Future chats can search this one"
++              aria-checked={on}
++              className={`settings-switch${on ? " on" : ""}`}
++              onClick={() => setSearchable(chatId, !on)}
++            >
 +              <span className="knob" />
 +            </button>
 +          </div>
@@ -113,14 +158,29 @@ index 0000000..01c69d0
 +    <div className="pc-hits">
 +      <p className="pc-hits-h">From your past chats</p>
 +      {hits.map((h) => (
-+        <button key={h.id} type="button" className="pc-hit" onClick={() => window.dispatchEvent(new CustomEvent("proto-open", { detail: h.id }))}>
++        <button
++          key={h.id}
++          type="button"
++          className="pc-hit"
++          onClick={() => window.dispatchEvent(new CustomEvent("proto-open", { detail: h.id }))}
++        >
 +          <span className="pc-hit-m">
 +            <span className="pc-hit-t">{h.title}</span>
 +            <span className="pc-hit-s">
 +              {h.when} · {h.text}
 +            </span>
 +          </span>
-+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
++          <svg
++            width="15"
++            height="15"
++            viewBox="0 0 24 24"
++            fill="none"
++            stroke="currentColor"
++            strokeWidth="1.6"
++            strokeLinecap="round"
++            strokeLinejoin="round"
++            aria-hidden="true"
++          >
 +            <path d="M9 6l6 6-6 6" />
 +          </svg>
 +        </button>
@@ -129,7 +189,7 @@ index 0000000..01c69d0
 +  );
 +}
 diff --git a/src/agent/SessionsPanel.tsx b/src/agent/SessionsPanel.tsx
-index d484334..3da9b90 100644
+index d484334..aa9aa12 100644
 --- a/src/agent/SessionsPanel.tsx
 +++ b/src/agent/SessionsPanel.tsx
 @@ -7,6 +7,8 @@
@@ -141,7 +201,15 @@ index d484334..3da9b90 100644
  import { Sheet } from "../components/Sheet";
  import { LinkIcon, PencilIcon, SearchIcon, TrashIcon } from "../components/icons";
  import { getFontScale } from "../fontScale";
-@@ -491,6 +493,9 @@ function SessionRow({
+@@ -448,6 +450,7 @@ export function SessionsPanel({
+           sheetTitle="Change scope"
+           lead="Adjust what this chat can read — scope is a rail you nudge, not frozen at the start."
+           seed={rescoping.domain_scopes}
++          searchId={rescoping.agent === "jerv" ? rescoping.id : undefined}
+           actionLabel="Save scope"
+           onClose={() => setRescoping(null)}
+           onSubmit={(scope) => {
+@@ -491,6 +494,9 @@ function SessionRow({
    onRailChange: (open: boolean) => void;
  }): ReactNode {
    const isArchived = session.status === "archived";
@@ -151,35 +219,7 @@ index d484334..3da9b90 100644
    const [drag, setDrag] = useState<Drag | null>(null);
    const dragged = useRef(false);
    const renameRef = useRef<HTMLInputElement>(null);
-@@ -588,6 +593,19 @@ function SessionRow({
-             <LinkIcon size={18} />
-             share
-           </button>
-+          {canSearch ? (
-+            <button
-+              type="button"
-+              className="rail-btn rail-scope"
-+              onClick={() => {
-+                onRailChange(false);
-+                setSearchable(session.id, !searchable);
-+              }}
-+            >
-+              {searchable ? <SearchOffIcon size={18} /> : <SearchIcon size={18} />}
-+              {searchable ? "bar" : "unbar"}
-+            </button>
-+          ) : (
-           <button
-             type="button"
-             className="rail-btn rail-scope"
-@@ -599,6 +617,7 @@ function SessionRow({
-             <ScopeGlyph />
-             scope
-           </button>
-+          )}
-           <button
-             type="button"
-             className="rail-btn rail-archive"
-@@ -700,6 +719,11 @@ function SessionRow({
+@@ -700,6 +706,11 @@ function SessionRow({
                    {session.staged_count ? (
                      <span className="stat staged">{session.staged_count} staged</span>
                    ) : null}
@@ -191,15 +231,62 @@ index d484334..3da9b90 100644
                    {session.shared ? (
                      <span className="r-shared" title="Shared by link">
                        <LinkIcon size={12} />
-@@ -970,6 +994,7 @@ function ScopeSheet({
+@@ -948,6 +959,7 @@ function ScopeSheet({
+   actionLabel,
+   withTitle = false,
+   agents = [],
++  searchId,
+   onClose,
+   onSubmit,
+ }: {
+@@ -963,6 +975,8 @@ function ScopeSheet({
+    * no agent choice (re-scoping). A single agent rides the payload without a
+    * picker; two or more show the picker — and a no-data agent hides the scope dial. */
+   agents?: AgentChoice[];
++  /** Re-scoping a chat past-chats search covers: its switch saves at once. */
++  searchId?: string | undefined;
+   onClose: () => void;
+   onSubmit: (scope: string[], title: string, agent?: string) => void | Promise<void>;
+ }): ReactNode {
+@@ -970,6 +984,10 @@ function ScopeSheet({
    const [custom, setCustom] = useState<Set<string>>(() => new Set(seed));
    const [title, setTitle] = useState("");
    const [agent, setAgent] = useState(agents[0]?.id ?? "curator");
-+  const [findable, setFindable] = useState(true);
++  const [newOn, setNewOn] = useState(true);
++  useProto();
++  const findable = searchId ? isSearchable(searchId) : newOn;
++  const setFindable = (on: boolean) => (searchId ? setSearchable(searchId, on) : setNewOn(on));
  
    // One agent rides the payload silently; two or more earn the picker.
    const includeAgent = agents.length > 0;
-@@ -1010,6 +1035,7 @@ function ScopeSheet({
+@@ -986,6 +1004,26 @@ function ScopeSheet({
+     ? currentAgent.hint
+     : `reads ${scope.length === 0 ? "nothing yet" : summary.label}`;
+ 
++  const searchSwitch = (
++    <div className="settings-switch-row pc-row pc-new">
++      <span className="settings-meta" style={{ margin: 0 }}>
++        <b>Future chats can search this one</b>
++        <br />
++        {searchId ? "Saves right away." : "You can change this later."}
++      </span>
++      <button
++        type="button"
++        role="switch"
++        aria-label="Future chats can search this one"
++        aria-checked={findable}
++        className={`settings-switch${findable ? " on" : ""}`}
++        onClick={() => setFindable(!findable)}
++      >
++        <span className="knob" />
++      </button>
++    </div>
++  );
++
+   function pick(id: string): void {
+     // Entering Custom continues from whatever the pills currently read, so the
+     // grid mirrors the active preset rather than jumping to a stale selection.
+@@ -1010,6 +1048,7 @@ function ScopeSheet({
    function submit(): void {
      const effScope = showScope ? scope : [];
      if (showScope && effScope.length === 0) return;
@@ -207,29 +294,20 @@ index d484334..3da9b90 100644
      if (effScope.length) writeLastScope(effScope); // the chosen scope seeds the next chat
      void onSubmit(effScope, title.trim(), includeAgent ? agent : undefined);
    }
-@@ -1043,6 +1069,26 @@ function ScopeSheet({
+@@ -1018,6 +1057,8 @@ function ScopeSheet({
+     <Sheet title={sheetTitle} onClose={onClose}>
+       <p className="lead">{lead}</p>
+ 
++      {searchId && searchSwitch}
++
+       {showAgentPicker && (
+         <div className="agent-opts">
+           {agents.map((a) => (
+@@ -1043,6 +1084,8 @@ function ScopeSheet({
          </div>
        )}
  
-+      {includeAgent && agent === "jerv" && (
-+        <div className="settings-switch-row pc-row pc-new">
-+          <span className="settings-meta" style={{ margin: 0 }}>
-+            <b>Future chats can search this one</b>
-+            <br />
-+            You can change this later.
-+          </span>
-+          <button
-+            type="button"
-+            role="switch"
-+            aria-label="Future chats can search this one"
-+            aria-checked={findable}
-+            className={`settings-switch${findable ? " on" : ""}`}
-+            onClick={() => setFindable(!findable)}
-+          >
-+            <span className="knob" />
-+          </button>
-+        </div>
-+      )}
++      {includeAgent && agent === "jerv" && searchSwitch}
 +
        <button type="button" className="start-big" disabled={!canStart} onClick={submit}>
          <span className="start-main">{actionLabel}</span>
