@@ -281,6 +281,27 @@ async def test_a_video_is_kept_as_a_chat_attachment_with_a_card() -> None:
     assert fetcher.calls == [("https://cdn.example/media/run.mp4", MAX_SAVE_BYTES)]
 
 
+async def test_a_file_saved_quietly_is_kept_but_marked_shelf_only() -> None:
+    atts = FakeAttachments()
+    out = await _tool(FakeFetcher(_got(_MP3, "audio/mpeg")), atts)(
+        {"url": "https://cdn.example/a.mp3", "show": False}, _ctx()
+    )
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert out.view.view == "saved_file" and out.view.data["shelf_only"] is True
+    assert "Artifacts without a card in the chat as attachment_id" in out
+    assert len(atts.added) == 1
+
+
+@pytest.mark.parametrize("show", [True, "false", None])
+async def test_only_an_explicit_false_hides_the_card(show: object) -> None:
+    out = await _tool(FakeFetcher(_got(_MP3, "audio/mpeg")))(
+        {"url": "https://cdn.example/a.mp3", "show": show}, _ctx()
+    )
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert "shelf_only" not in out.view.data
+    assert "without a card" not in out
+
+
 async def test_a_song_points_at_the_soundtrack() -> None:
     out = await _tool(FakeFetcher(_got(_MP3, "audio/mpeg")))(
         {"url": "https://cdn.example/a.mp3"}, _ctx()

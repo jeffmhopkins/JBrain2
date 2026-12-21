@@ -116,7 +116,7 @@ import type {
   WebSource,
 } from "./types";
 import { type FullBrain, MAX_LIVE_TURNS } from "./useFullBrain";
-import { PREVIEW_BLUR_FLOOR, STEP_VIEWS, ToolView } from "./views/registry";
+import { PREVIEW_BLUR_FLOOR, STEP_VIEWS, ToolView, isShelfOnly } from "./views/registry";
 
 // A tool call can finish in a blink; pin its label for at least this long so the
 // "what it's doing" status is actually readable. A new tool inside the window
@@ -1433,6 +1433,7 @@ function Bubble({
     // plan lives behind the composer pill (owner, 2026-12-15: "the component that is inline
     // with the chat should probably just go away").
     .filter((v) => v.view !== "plan_card")
+    .filter((v) => !isShelfOnly(v))
     .map((v) => {
       if (v.view !== "generated_image") return v;
       const preview = imagePreviews[nextImagePreview++];
