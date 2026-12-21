@@ -4560,7 +4560,7 @@ place, so that spot is never empty.
 "keeping the component that we already have just making it sticky to the top when we
 scroll"). Once a crew's marker and its lanes have both scrolled above the chat's top while
 any of its helpers works, the same marker pins over the chat's top (`PinnedHelperMarkers`,
-`.fb-hsm-pin`), under the reminder strip, its jump reading *Live above ↑* and still scrolling
+`.fb-hsm-pin`), under the reminder strip and beside its tucked bell, its jump reading *Live above ↑* and still scrolling
 the lanes into view. It is drawn beside the chat rather than in it, since the chat is shifted
 by part of a pixel while a reply streams. It lets go when the reader scrolls back to the
 marker or lanes, or once the last helper ends, leaving the marker in the answer as it was.

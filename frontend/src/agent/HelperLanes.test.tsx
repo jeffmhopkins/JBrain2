@@ -294,6 +294,7 @@ describe("PinnedHelperMarkers", () => {
     return chat;
   }
   afterEach(() => {
+    vi.restoreAllMocks();
     document.body.innerHTML = "";
   });
 
@@ -322,7 +323,6 @@ describe("PinnedHelperMarkers", () => {
       chat.dispatchEvent(new Event("scroll"));
     });
     expect(container.querySelector(".fb-hsm-pin")).toBeNull();
-    vi.restoreAllMocks();
   });
 
   it("stays out while the lanes are still on screen", () => {

@@ -13346,6 +13346,10 @@ button.small {
   pointer-events: none;
   animation: fb-hsm-pin-in 0.18s ease-out;
 }
+/* Beside the tucked reminder bell, never over it: the bell floats at the same top-right. */
+.fb-shell:has(> .rem-tuck) .fb-hsm-pin {
+  padding-right: calc(68px * var(--font-scale));
+}
 .fb-shell .fb-hsm-pin .fb-hsm {
   pointer-events: auto;
   box-shadow: var(--shadow-card);

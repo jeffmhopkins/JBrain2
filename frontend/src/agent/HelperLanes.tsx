@@ -6,7 +6,7 @@
 // steel running, green done, rose failed (DESIGN.md "Sub-agent spawning surfaces"); the role
 // mark is the one exception, helper violet and builder amber (BUILDER_AGENTS_PLAN B3, mock 1).
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { DeskSheet, isDesk, usePadFiles } from "./PadFiles";
 import { SubagentFan } from "./SubagentFan";
@@ -254,10 +254,12 @@ export interface LiveCrew {
 /** Of the live crews, those still working whose marker and lanes have both gone above the
  * chat's top edge: the reader has scrolled past where they work. */
 function crewsAbove(chat: HTMLElement, crews: readonly LiveCrew[]): string[] {
+  // Measured on every transcript change, so a chat with no working crew reads no layout.
+  const working = crews.filter((c) => c.fan.children.some((k) => k.status === "running"));
+  if (working.length === 0) return [];
   const top = chat.getBoundingClientRect().top;
   const out: string[] = [];
-  for (const c of crews) {
-    if (!c.fan.children.some((k) => k.status === "running")) continue;
+  for (const c of working) {
     const marker = chat.querySelector(`[data-hsm="${CSS.escape(c.callId)}"]`);
     // No marker in the answer (a deep-research turn nests its fan instead): nothing to pin.
     if (!marker) continue;
@@ -293,6 +295,10 @@ export function PinnedHelperMarkers({
   }, [chat, crews]);
   // Each transcript change can move the marker (a reply streaming in below it) or end a helper.
   useLayoutEffect(measure);
+  // The scroll listener reads the newest measure through a ref, so a streamed delta (a new
+  // crews array) does not re-subscribe it.
+  const latest = useRef(measure);
+  latest.current = measure;
   useEffect(() => {
     if (!chat) return;
     let frame = 0;
@@ -300,7 +306,7 @@ export function PinnedHelperMarkers({
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        measure();
+        latest.current();
       });
     };
     chat.addEventListener("scroll", onScroll, { passive: true });
@@ -308,7 +314,7 @@ export function PinnedHelperMarkers({
       chat.removeEventListener("scroll", onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [chat, measure]);
+  }, [chat]);
   const pinned = crews.filter((c) => above.includes(c.callId));
   if (pinned.length === 0) return null;
   return (
