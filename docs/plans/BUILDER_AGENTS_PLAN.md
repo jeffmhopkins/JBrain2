@@ -180,12 +180,12 @@ not a new store.
   the encoded form, and the owner gets the new sandbox image through Ops → Update.
 - `desk:<name>` in a tool argument is the same swap `pad:desk/<name>` makes (`with_pad_refs`).
   Two kinds of argument are exempt:
-  - **Crew notes, briefs and desk tools pass the name, not the file.** `spawn_subagent`,
-    `tell_helper`, `report_progress`, `ask_jerv`, `message_helper`, `desk_share` and
-    `desk_handoff` join the pad tools' `_NAMES_A_FILE` exemption, so a reference in them is
-    never swapped for a file's text: `desk:specs.csv` passes as that name and the receiving child
-    reads it with `pad_read`, where it is framed as data. File text never becomes a brief or a
-    message.
+  - **Crew notes, briefs and desk tools pass the name, not the file.** `tell_helper`,
+    `report_progress`, `ask_jerv`, `desk_share` and `desk_handoff` are in the pad tools'
+    `_NAMES_A_FILE` exemption, so a reference in them is never swapped for a file's text.
+    `spawn_subagent` and `message_helper` (`_TO_A_HELPER`) refuse a `pad:` reference, and with
+    the desk let a `desk:` one through as its name: the receiving child reads it with
+    `pad_read`, where it is framed as data. File text never becomes a brief or a message.
   - **Egress tools take no reference, by default, for every agent.** `padtools.TAKES_REFS`
     names the tools that may take one (a code set rather than a spec flag, so no tool's digest
     moves). `with_pad_refs` swaps a reference, at any depth of the arguments, only for a tool in
