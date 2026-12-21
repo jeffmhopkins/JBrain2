@@ -658,9 +658,13 @@ async def test_a_song_with_no_score_header_falls_back_to_the_request(
     _offered(monkeypatch)
     gufo = FakeGufoMusic(score="X:1\nV:1\nCDEF|\n")
     svc, rows, _ = _storing(tmp_path, monkeypatch, gufo)
-    await svc.music(_OWNER_CTX, prompt="p", duration_s=60.0, bpm=120, model=YUE2)
+    await svc.music(
+        _OWNER_CTX, prompt="p", duration_s=60.0, bpm=120, model=YUE2, agent_session_id="child-1"
+    )
     assert rows.inserted is not None
     assert (rows.inserted["bpm"], rows.inserted["keyscale"]) == (120, "D minor")
+    # A builder's song is its crew's, the same as an ACE-Step track (BUILDER_AGENTS_PLAN B4a).
+    assert rows.inserted["agent_session_id"] == "child-1"
 
 
 @pytest.mark.usefixtures("yue2_probe_only")

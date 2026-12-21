@@ -161,6 +161,13 @@ async def test_a_track_renders_with_defaults_and_is_stored(tmp_path: Path) -> No
     assert (repo.inserted["lyrics"], repo.inserted["language"]) == ("", "en")
 
 
+async def test_a_track_is_stamped_with_the_agent_session_that_asked(tmp_path: Path) -> None:
+    """A builder's track is its crew's (BUILDER_AGENTS_PLAN B4a)."""
+    svc, _, repo, _ = _service(_provision(tmp_path))
+    await svc.music(_OWNER, prompt="drones", duration_s=30, agent_session_id="child-1")
+    assert repo.inserted is not None and repo.inserted["agent_session_id"] == "child-1"
+
+
 async def test_an_ace_track_with_no_length_renders_the_default(tmp_path: Path) -> None:
     """A null length means "the model chooses" only for YuE2; ACE-Step needs one."""
     svc, fake, repo, _ = _service(_provision(tmp_path))

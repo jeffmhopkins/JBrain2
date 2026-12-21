@@ -533,9 +533,11 @@ class ImageRenderService:
         seed: object = None,
         model: str | None = None,
         on_progress: OnProgress | None = None,
+        agent_session_id: str | None = None,
     ) -> GeneratedImage:
         """Text→image within the co-load budget, stored as one immutable row under the
-        caller's RLS scope. Returns the inserted row (or raises the typed errors)."""
+        caller's RLS scope, stamped with the agent session that asked (so a builder's render
+        is its crew's). Returns the inserted row (or raises the typed errors)."""
         png, spec, _stats = await self.render_generate(
             prompt=prompt,
             aspect=aspect,
@@ -556,6 +558,7 @@ class ImageRenderService:
             height=out_h,
             steps=spec.steps,
             seed=spec.seed,
+            agent_session_id=agent_session_id,
         )
 
     async def render_generate(
@@ -628,6 +631,7 @@ class ImageRenderService:
         seed: object = None,
         model: str | None = None,
         on_progress: OnProgress | None = None,
+        agent_session_id: str | None = None,
     ) -> GeneratedImage:
         """Image→image: the primary source bytes (+sha) and any extra references are ALREADY
         resolved by the caller (who also enforces the MAX_EDIT_IMAGES cap). Renders within the
@@ -655,6 +659,7 @@ class ImageRenderService:
             height=out_h,
             steps=spec.steps,
             seed=spec.seed,
+            agent_session_id=agent_session_id,
         )
 
     async def render_music(
@@ -781,6 +786,7 @@ class ImageRenderService:
         source_id: uuid.UUID | None = None,
         window: tuple[float, float] | None = None,
         extend_from: float | None = None,
+        agent_session_id: str | None = None,
     ) -> GeneratedMusic:
         """Render a track and store it as one row under the caller's RLS scope. `in_library`
         False keeps a chat track out of the Music library until the owner adds it; `title` is
@@ -847,6 +853,7 @@ class ImageRenderService:
                 source_id=source_id,
                 window=window,
                 extend_from=extend_from,
+                agent_session_id=agent_session_id,
             )
         audio, spec, stats = await self.render_music(
             prompt=prompt,
@@ -882,6 +889,7 @@ class ImageRenderService:
                 # A new take of a stored song keeps its lineage for the Versions tab, ACE-Step
                 # as much as YuE2 (YUE2_MUSIC_PLAN Y6).
                 source_id=source_id,
+                agent_session_id=agent_session_id,
             )
 
     async def _spliced(
@@ -952,6 +960,7 @@ class ImageRenderService:
         source_id: uuid.UUID | None = None,
         window: tuple[float, float] | None = None,
         extend_from: float | None = None,
+        agent_session_id: str | None = None,
     ) -> GeneratedMusic:
         """A YuE2 song stored as a row. The stored tempo, key and metre are what its score's
         header says the song was written in (plan §2); with no header, the caller's tempo and
@@ -1003,6 +1012,7 @@ class ImageRenderService:
                 score_abc=result.score or None,
                 source_id=source_id,
                 window=cut,
+                agent_session_id=agent_session_id,
             )
 
     def image_model(self, kind: str, model: str | None) -> ImageModel:
@@ -1481,6 +1491,7 @@ class ImageRenderService:
         height: int,
         steps: int,
         seed: int,
+        agent_session_id: str | None = None,
     ) -> GeneratedImage:
         """Put the result PNG (rule 2) and insert one immutable row on the caller's RLS-scoped
         session (rule 3). Returns the inserted row."""
@@ -1497,6 +1508,7 @@ class ImageRenderService:
                 height=height,
                 steps=steps,
                 seed=seed,
+                agent_session_id=agent_session_id,
             )
 
 

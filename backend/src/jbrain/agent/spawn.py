@@ -217,6 +217,9 @@ _TOOL_ARG_KEY = {
     "write_document": "title",
     "image_search": "query",
     "fetch_image": "url",
+    "generate_image": "prompt",
+    "edit_image": "prompt",
+    "generate_music": "prompt",
     "search": "query",
     "recall": "query",
     "web_search": "query",
@@ -1047,6 +1050,7 @@ class SpawnService:
             def _on_tool(name: str, args: dict, ok: bool) -> None:
                 if stats is not None:
                     stats.on_tool(name, _tool_arg(name, args))
+                    stats.renders = tree.renders_by.get(child.id, 0)
                 # Forward the child's tool step so the fan frame shows its work as a live
                 # "Worked" list (the query / url it used, like the main step rows), with the
                 # card it made, if any.

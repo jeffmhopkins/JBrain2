@@ -166,6 +166,29 @@ async def test_generate_resolves_dims_seed_and_stores(tmp_path: Path, drops: lis
     assert repo.inserted is not None and repo.inserted["blob_sha256"] in blobs.blobs
 
 
+async def test_a_render_is_stamped_with_the_agent_session_that_asked(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """A builder's picture is its crew's (BUILDER_AGENTS_PLAN B4a): the row carries the
+    child's session, which the crew's shelf reads by; a call with none stamps none."""
+    svc, repo, _, _ = _service(FakeImageGen(), _provision(tmp_path))
+    await svc.generate(
+        _OWNER, prompt="x", aspect="square", resolution="medium", agent_session_id="child-1"
+    )
+    assert repo.inserted is not None and repo.inserted["agent_session_id"] == "child-1"
+    await svc.edit(
+        _OWNER,
+        prompt="y",
+        source_bytes=b"src",
+        source_sha="abc",
+        resolution="medium",
+        agent_session_id="child-2",
+    )
+    assert repo.inserted["agent_session_id"] == "child-2"
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert repo.inserted["agent_session_id"] is None
+
+
 async def test_generate_random_seed_is_recorded(tmp_path: Path, drops: list[str]) -> None:
     fake = FakeImageGen()
     svc, _, _, _ = _service(fake, _provision(tmp_path))

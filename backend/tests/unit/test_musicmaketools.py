@@ -80,6 +80,9 @@ class _Ctx:
         default_factory=lambda: SessionContext(principal_id="owner", principal_kind="owner")
     )
     emit_progress: Any = None
+    agent_session_id: str | None = None
+    depth: int = 0
+    tree: Any = None
 
 
 def _ctx(**kw: Any) -> ToolContext:
@@ -482,3 +485,21 @@ async def test_yue2_never_takes_an_instrumental(usable: list[str], lyrics: str |
         ["ace-step-1.5-turbo"] if len(usable) > 1 else [None]
     )
     assert "only for songs with lyrics" in named
+
+
+@pytest.mark.asyncio
+async def test_a_builders_track_is_stamped_and_capped() -> None:
+    """A builder's track is its crew's, and stops at its render cap (BUILDER_AGENTS_PLAN B4a)."""
+    from jbrain.agent.renderqueue import BUILDER_RENDERS
+    from jbrain.agent.tree import TreeState
+
+    render = _Render()
+    tool = _tool(render)
+    tree = TreeState()
+    ctx = _ctx(depth=1, tree=tree, agent_session_id="child-1")
+    for _ in range(BUILDER_RENDERS):
+        await tool({"prompt": "ambient", "seconds": "30"}, ctx)
+    assert {kw["agent_session_id"] for kw in render.calls} == {"child-1"}
+    out = await tool({"prompt": "ambient", "seconds": "30"}, ctx)
+    assert isinstance(out, str) and out.startswith("Nothing was rendered")
+    assert len(render.calls) == BUILDER_RENDERS

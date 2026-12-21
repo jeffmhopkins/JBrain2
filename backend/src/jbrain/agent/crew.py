@@ -81,6 +81,9 @@ class HelperStats:
     context_tokens: int = 0
     last_tool: str = ""
     last_arg: str = ""
+    # Renders it spent against the crew's caps (agent/renderqueue.py), so jerv sees where the
+    # turn's GPU time went.
+    renders: int = 0
     # The newest of its answer and thinking, for a stopped helper's partial result.
     answer: str = ""
     reasoning_tail: str = ""
@@ -107,7 +110,8 @@ class HelperStats:
         return (
             f"{self.alive_s():.0f}s alive, {self.steps} steps, {self.tool_calls} tool calls, "
             f"{self.reasoning_chars} chars thought, {self.answer_chars} chars answered, "
-            f"{self.context_tokens} context tokens{last}"
+            f"{self.context_tokens} context tokens"
+            f"{f', {self.renders} renders' if self.renders else ''}{last}"
         )
 
 

@@ -29,12 +29,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain.agent.chat_images import (
     PICTURE_LIFETIME,
     chat_image_view,
+    crew_reach,
     look_hint,
     model_view,
     resolve_source,
     sniff_image_media_type,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.renderqueue import admit_render, render_turn
 from jbrain.image_gen.comfyui import (
     MAX_EDIT_IMAGES,
     ImageGenError,
@@ -119,6 +121,8 @@ def build_image_make_handlers(
             repo=repo,
             attachments=attachments,
             maker=maker,
+            # A builder edits only what its crew made or jerv handed it (§4.3).
+            reach=crew_reach(ctx),
         )
 
     async def generate_image_tool(arguments: dict, ctx: ToolContext) -> str:
@@ -130,16 +134,20 @@ def build_image_make_handlers(
             model = _model(arguments, GEN_HD_MODEL)
         except _Invalid as exc:
             return str(exc)
+        if refused := admit_render(ctx, "generate_image"):
+            return refused
         try:
-            row = await render.generate(
-                ctx.session,
-                prompt=prompt,
-                aspect=aspect,
-                resolution=resolution,
-                seed=seed,
-                model=model,
-                on_progress=_progress(ctx),
-            )
+            async with render_turn(ctx):
+                row = await render.generate(
+                    ctx.session,
+                    prompt=prompt,
+                    aspect=aspect,
+                    resolution=resolution,
+                    seed=seed,
+                    model=model,
+                    on_progress=_progress(ctx),
+                    agent_session_id=ctx.agent_session_id,
+                )
         except _RENDER_ERRORS as exc:
             return _failure(exc, "generate_image")
         return await _shown(row, "generated", ctx, blob_store)
@@ -176,18 +184,22 @@ def build_image_make_handlers(
             if refused := _not_editable(got[0]):
                 return f"Reference image {ref}: {refused}"
             extra.append(got[0])
+        if refused := admit_render(ctx, "edit_image"):
+            return refused
         try:
-            row = await render.edit(
-                ctx.session,
-                prompt=prompt,
-                source_bytes=source[0],
-                source_sha=source[1],
-                resolution=resolution,
-                extra_sources=extra,
-                seed=seed,
-                model=model,
-                on_progress=_progress(ctx),
-            )
+            async with render_turn(ctx):
+                row = await render.edit(
+                    ctx.session,
+                    prompt=prompt,
+                    source_bytes=source[0],
+                    source_sha=source[1],
+                    resolution=resolution,
+                    extra_sources=extra,
+                    seed=seed,
+                    model=model,
+                    on_progress=_progress(ctx),
+                    agent_session_id=ctx.agent_session_id,
+                )
         except _RENDER_ERRORS as exc:
             return _failure(exc, "edit_image")
         return await _shown(row, "edited", ctx, blob_store)

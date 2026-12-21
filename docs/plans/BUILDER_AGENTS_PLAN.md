@@ -1,6 +1,6 @@
 # Builders beside helpers — one crew base, two kinds of sub-agent
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2✅ B3✅ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2✅ B3✅ B4🔶 (B4a✅) B5◻️
 
 The owner asked on 2026-12-21: "Can helpers talk to each other? Can they pass artifacts?", then
 "I think maybe we need helper sub agents and build sub agents, build get more capacity …
@@ -444,6 +444,23 @@ jerv's own renders included, so two renders never race the GPU or each other's r
   gathers only crew-made and handed-over items (§4.3).
 - The eval gains render cases (a music-video brief, an image set with a cast line).
 - PWA: a builder's lane shows *rendering* or *queued 2nd* while it waits on the queue.
+
+B4 lands in three parts:
+
+- **B4a ✅ — the queue, the caps, pictures and music.** `agent/renderqueue.py`: every render
+  tool takes the turn's one slot (`TreeState.render_lock`) after `admit_render` counts it
+  against the caps (`TreeState.renders_by`, `crew_renders`; a refusal costs nothing, a render
+  that fails later still spent its place); a waiting call says *Queued 2nd for a render* on its
+  live line, and a cancelled one leaves the line. `generate_image`, `edit_image` and
+  `generate_music` join `BUILD_TOOLS`; jerv's `edit_music` and `make_loop` renders queue too.
+  The render core stamps each picture and track with the asking session
+  (`agent_session_id` through `generate`, `edit` and `music`), so a builder's render is its
+  crew's on the shelf; `edit_image` resolves its sources within the crew's reach; a builder's
+  stats line counts its renders (`agent-jerv-v113`, `agent-builder-v4`).
+- **B4b — remixes and loops.** `edit_music` and `make_loop` for a builder, their source song
+  found within the crew's reach (today's `_find` is library-wide).
+- **B4c — video, the lane, the eval.** The video tools with `video_assets` held to the crew,
+  `make_video` counted as 3, the lane's *rendering* / *queued 2nd*, and the eval's render cases.
 
 **B5 — measured on the box.** Folds into `JERV_HELPERS_PLAN` H3: a helper-plus-builder turn's
 wall clock against serial, real desk sizes, how often jerv picks the right kind (the eval), the

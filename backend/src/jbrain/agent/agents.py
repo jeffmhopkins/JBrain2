@@ -559,10 +559,15 @@ RESEARCH_TOOLS = WEB_TOOLS | frozenset(
 # jerv handed over (`chat_images.crew_reach`, §4.3). `ocr` reads only an upload in the caller's
 # own session, which a child has none of. A builder finds and names the shelf's things within
 # that reach, names and notes only (Final and Source stay jerv's, B2b-3). The desk's pad
-# tools are a crew tool, not here (crewroles.BUILDER_DESK_TOOLS).
+# tools are a crew tool, not here (crewroles.BUILDER_DESK_TOOLS). It renders pictures and
+# music through the turn's one render queue, within the crew's caps (agent/renderqueue.py,
+# B4a); remixing a stored song and the video tools follow in B4b and B4c.
 BUILD_TOOLS: frozenset[str] = frozenset(
     {
         "canvas",
+        "generate_image",
+        "edit_image",
+        "generate_music",
         "write_document",
         "save_file",
         "fetch_image",
