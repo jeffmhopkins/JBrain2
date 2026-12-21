@@ -1952,7 +1952,7 @@ class AgentLoop:
                     # itself still runs only once the round's turn carries it whole.
                     for delta in args_stream.feed(part):
                         yield delta
-                else:
+                elif isinstance(part, LlmTurn):
                     turn = part
                 # Throttled live-meter tick: count streamed content (answer, thinking and tool
                 # arguments) as generated tokens on top of the step's prompt. Cheap and

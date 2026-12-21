@@ -442,6 +442,18 @@ function fromFrame(value: unknown): GpuBusy {
     : { percent: null, state: "absent" };
 }
 
+/** A prefill's token counts off the wire: all three or none, since each is read against the
+ *  others. */
+function counts(
+  row: Record<string, unknown>,
+): Pick<ModelLoad, "prompt_tokens" | "cached_tokens" | "read_tokens"> {
+  const { prompt_tokens, cached_tokens, read_tokens } = row;
+  const real = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
+  return real(prompt_tokens) && real(cached_tokens) && real(read_tokens)
+    ? { prompt_tokens, cached_tokens, read_tokens }
+    : {};
+}
+
 /** A frame's in-flight load, or null. Validated field by field rather than trusted: an
  *  older box sends no `loading` key at all, and a half-populated one must read as "nothing
  *  loading" rather than put an empty name on the status line. `percent` is optional in a
@@ -453,6 +465,7 @@ function loadFromFrame(value: unknown): ModelLoad | null {
   const { model, at_ms: at, percent, kind, reading, tps, ref } = value as Record<string, unknown>;
   if (typeof model !== "string" || model === "") return null;
   if (typeof at !== "number" || !Number.isFinite(at)) return null;
+  const { others } = value as Record<string, unknown>;
   return {
     model,
     at_ms: at,
@@ -464,6 +477,10 @@ function loadFromFrame(value: unknown): ModelLoad | null {
     // Absent stays absent: an older box names no owner, and its prefill keeps showing.
     ...("ref" in (value as object)
       ? { ref: typeof ref === "string" && ref !== "" ? ref : null }
+      : {}),
+    ...counts(value as Record<string, unknown>),
+    ...(Array.isArray(others)
+      ? { others: others.map(loadFromFrame).filter((l): l is ModelLoad => l !== null) }
       : {}),
   };
 }

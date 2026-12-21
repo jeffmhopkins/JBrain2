@@ -729,7 +729,10 @@ fast it read and wrote.
   search results (owner: "we have bleed through"). The prefill row carries its run's
   `model_calls` ref (`chat:<uuid>`, `task:<uuid>`; `box_events.ref`) and the chat drops any
   prefill that is not `chat:<its id>` (`status.loadForChat`), falling back to its own turn's
-  line. A sub-agent's prefill names the child chat, so its parent shows its own tool line.
+  line. The frame carries every open prefill (`others`), since with helpers reading too the
+  newest is often one of theirs. On Gufo each call's figure is the engine's own count for that
+  call, from its stream (`prefill.StreamedPrefill`), with the prompt, cached and read token
+  counts beside the fraction; a pinned engine's is still estimated off its slot. A sub-agent's prefill names the child chat, so its parent shows its own tool line.
 - **It rides the stream that is already open** [decided]. The load is a field on the 1 Hz
   vitals frame (`/ops/vitals/stream`), not a poll or a socket of its own. That stream is
   already open on every screen, already foreground-gated, already access-probed, and
@@ -929,7 +932,8 @@ the engine-switch mock's.
   Stage/Load refusal's 409 detail shows under the row instead of failing silently.
 
 The **prompt cache's two owner knobs** (*Keep chats on disk*, *Prompt cache disk*) live on
-this page under the status, because they are about the engine. The update's engine switches
+this page under the status, because they are about the engine. Both say they leave Gufo out:
+it keeps only primed prefixes on a disk tier of its own, and no chat. The update's engine switches
 — *Track newest llama.cpp* and *Fast Qwen loads* — left the PWA with the segmented control:
 their stored values hold (Fast Qwen loads stays on — it builds the patched engine whose
 checkpoint sidecar Flash-Next's restore gate relies on).
