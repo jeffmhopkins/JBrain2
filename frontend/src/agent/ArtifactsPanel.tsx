@@ -49,8 +49,10 @@ import {
   planProgress,
   planWork,
   shelfMatch,
+  withCrew,
 } from "./artifacts";
 import type { TranscriptMessage } from "./transcript";
+import { fromTurn } from "./useFullBrain";
 import { Lightbox } from "./views/Lightbox";
 import { DocumentCard } from "./views/documentCard";
 import { ToolView } from "./views/registry";
@@ -184,7 +186,8 @@ function useSeen(el: Element | null): boolean {
 
 function origin(a: Artifact): string {
   if (isMine(a)) return "you attached";
-  return a.origin === "web" ? "saved from the web" : "made in this chat";
+  if (a.origin === "web") return "saved from the web";
+  return a.by ? `made by ${a.by}, of this chat's crew` : "made in this chat";
 }
 
 function RowIcon({ a }: { a: Artifact }): ReactNode {
@@ -314,6 +317,32 @@ function useLabels(
   return [labels, errors, change];
 }
 
+type CrewWork = { name: string; messages: TranscriptMessage[] };
+
+/** What the chat's helpers and builders made, each member's turns as messages. A box
+ * without the route, or a chat with no crew, folds in nothing. */
+function useCrew(sessionId: string | undefined, shown: boolean, stamp: number): CrewWork[] {
+  const [crew, setCrew] = useState<CrewWork[]>([]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: stamp is a re-read trigger
+  useEffect(() => {
+    if (!sessionId || !shown) return;
+    let live = true;
+    api.getCrew(sessionId).then(
+      (got) => {
+        if (live)
+          setCrew(got.map((m) => ({ name: m.title || m.agent, messages: m.turns.map(fromTurn) })));
+      },
+      () => {
+        if (live) setCrew([]);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [sessionId, shown, stamp]);
+  return crew;
+}
+
 export function ArtifactsPanel({
   messages,
   sessionId,
@@ -321,7 +350,10 @@ export function ArtifactsPanel({
   shown = true,
   onPlanChanged,
 }: Props): ReactNode {
-  const everything = useMemo(() => collectArtifacts(messages), [messages]);
+  // The crew's work is read again as the chat moves on, like the pad: a turn whose helper
+  // or builder finished made something the chat's own transcript doesn't hold.
+  const crew = useCrew(sessionId, shown, messages.length);
+  const everything = useMemo(() => withCrew(collectArtifacts(messages), crew), [messages, crew]);
   const [labels, labelErrors, setLabel] = useLabels(sessionId, messages);
   const [query, setQuery] = useState("");
   // Finals and Sources toggle on their own, so both on shows a chat's finals with their parts.
@@ -808,7 +840,9 @@ function ArtifactTile({
       : KIND_LABEL[a.kind];
   // Made by a plan's step: the shelf says so, so a plan's work reads apart from the rest.
   const fromPlan = "plan" in a && Boolean(a.plan) && !inPlan;
-  const tagText = made && fromPlan ? `${made} · plan` : made || (fromPlan ? "plan" : "");
+  const by = a.by ? `by ${a.by}` : "";
+  const baseTag = made && fromPlan ? `${made} · plan` : made || (fromPlan ? "plan" : "");
+  const tagText = baseTag && by ? `${baseTag} · ${by}` : baseTag || by;
   const kind = src ? made : kindText;
   const length = thumb && seconds > 0 ? ` · ${fmtLength(seconds)}` : "";
   // A name the owner or jerv gave it stands in for the prompt or file name.

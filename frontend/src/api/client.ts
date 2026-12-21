@@ -3336,6 +3336,14 @@ export interface SharedChat {
   turns: TranscriptTurn[];
 }
 
+/** One of a chat's helpers or builders, as `GET /api/sessions/{id}/crew` returns it. */
+export interface CrewMember {
+  session_id: string;
+  title: string;
+  agent: string;
+  turns: TranscriptTurn[];
+}
+
 export interface MintedShare {
   id: string;
   target_kind: "report" | "group";
@@ -9601,6 +9609,13 @@ export const api = {
       `/api/sessions/${encodeURIComponent(sessionId)}/pad/${encodeURIComponent(name)}`,
       { method: "DELETE" },
     );
+  },
+
+  /** The helpers and builders a chat started, newest first, with their turns: the shelf
+   * folds what they made in beside the chat's own. */
+  async getCrew(sessionId: string): Promise<CrewMember[]> {
+    const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/crew`);
+    return (await response.json()) as CrewMember[];
   },
 
   async getTranscript(sessionId: string): Promise<TranscriptTurn[]> {

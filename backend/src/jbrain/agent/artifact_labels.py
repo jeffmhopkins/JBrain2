@@ -66,6 +66,48 @@ class ChatArtifact:
     origin: str  # made | upload | web (saved from the web by `save_file`)
     # The plan whose step made it (`plan:<id>`), as the panel ties a plan's work to its tile.
     plan: str = ""
+    # The crew member that made it (its chat title), for one folded in from a child's session.
+    by: str = ""
+
+
+# How many of a chat's helpers and builders the shelf reads, newest first: a turn starts at most
+# twelve, so this is a few turns of crew without a long chat reading hundreds of transcripts.
+MAX_CREW_SESSIONS = 24
+
+
+@dataclass(frozen=True)
+class CrewMember:
+    session_id: str
+    title: str
+    agent: str
+    turns: list[TurnRecord]
+
+
+async def load_crew(
+    sessions: AgentSessionRepo, transcript: AgentTranscript, ctx: SessionContext, chat: str
+) -> list[CrewMember]:
+    """The chat's direct children (one level: a child never spawns) with their turns, newest
+    first, read under `ctx`, the chat's own read context, so a child's work joins the shelf
+    jerv and the owner see (BUILDER_AGENTS_PLAN.md §4.3). Another chat's children never do:
+    the read keys on `parent_session_id = chat`."""
+    infos = [await sessions.get(ctx, cid) for cid in await sessions.children(ctx, chat)]
+    found = sorted((i for i in infos if i is not None), key=lambda i: i.created_at, reverse=True)[
+        :MAX_CREW_SESSIONS
+    ]
+    return [CrewMember(i.id, i.title, i.agent, await transcript.load(ctx, i.id)) for i in found]
+
+
+def crew_artifacts(chat: Sequence[ChatArtifact], crew: Sequence[CrewMember]) -> list[ChatArtifact]:
+    """The chat's own shelf, then each member's things it doesn't already hold, marked by who
+    made them. A child's uploads are none (it has no composer), so only what it made."""
+    seen = {a.key for a in chat}
+    out = list(chat)
+    for member in crew:
+        for a in chat_artifacts(member.turns):
+            if a.key not in seen and a.origin != "upload":
+                seen.add(a.key)
+                out.append(replace(a, by=member.title or member.agent, plan=""))
+    return out
 
 
 ArtifactFinder = Callable[[SessionContext, str], Awaitable["ChatArtifact | None"]]
@@ -497,6 +539,8 @@ def describe(a: ChatArtifact | None, key: str, label: Label | None) -> str:
         parts.append("· saved from the web")
     if a and a.plan:
         parts.append(f"· made for {a.plan}")
+    if a and a.by:
+        parts.append(f"· made by {_one_line(a.by)}, of your crew")
     line = " ".join(parts)
     if label and label.note:
         line += f" — note: {_one_line(label.note)}"
@@ -601,10 +645,12 @@ def build_artifact_label_handlers(
     transcript: AgentTranscript,
     find_made: ArtifactFinder,
     attachments: TurnAttachmentRepo | None = None,
+    sessions: AgentSessionRepo | None = None,
 ) -> dict[str, ToolHandler]:
     """`attachments`, if given, finds a file `save_file` kept earlier in THIS turn by its
     attachment id, which the stored transcript doesn't hold yet (as `find_made` does for a
-    render)."""
+    render). `sessions`, if given, folds the chat's helpers' and builders' work in, so jerv
+    names and finds what its crew made like its own; labels stay the chat's."""
 
     async def _catalog(
         ctx: ToolContext,
@@ -617,7 +663,11 @@ def build_artifact_label_handlers(
         label_ctx, domain = resolved
         turns = await transcript.load(label_ctx, ctx.agent_session_id)
         rows = await labels.list(label_ctx, ctx.agent_session_id)
-        return label_ctx, domain, chat_artifacts(turns), {lb.key: lb for lb in rows}
+        shelf = chat_artifacts(turns)
+        if sessions is not None and ctx.depth == 0:
+            crew = await load_crew(sessions, transcript, label_ctx, ctx.agent_session_id)
+            shelf = crew_artifacts(shelf, crew)
+        return label_ctx, domain, shelf, {lb.key: lb for lb in rows}
 
     async def _this_turns_file(
         label_ctx: SessionContext, ctx: ToolContext, ref: str

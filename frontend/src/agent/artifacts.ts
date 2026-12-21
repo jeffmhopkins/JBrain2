@@ -30,6 +30,8 @@ export type Artifact =
       attachmentId?: string;
       /** The plan whose step made it (`plan:<id>`), so the plan's tile lists its work. */
       plan?: string;
+      /** The crew member that made it, for a thing folded in from a helper or builder. */
+      by?: string;
     }
   // A view the dock re-renders through the tool-view registry when tapped: a music track
   // (its own player), a rendered video, a research report, a video analysis, a set of crops.
@@ -43,6 +45,7 @@ export type Artifact =
       view: ViewPayload;
       mine?: boolean;
       plan?: string;
+      by?: string;
     }
   // An owner upload the browser plays or opens natively.
   | {
@@ -52,6 +55,7 @@ export type Artifact =
       title: string;
       attachmentId: string;
       plan?: string;
+      by?: string;
       mediaType: string;
       /** The file's size, when the upload said it: an audio tile skips a waveform too
        * big to decode before fetching it. */
@@ -353,4 +357,24 @@ export function shelfMatch(
     .split(/\s+/)
     .filter(Boolean)
     .every((w) => hay.includes(w));
+}
+
+/** The chat's shelf, then what its crew made that the chat doesn't already show, each marked
+ * by who made it (`by`). A member's uploads are none of the crew's making, so they stay out;
+ * so does its plan tie, which names a plan of the member's own session. */
+export function withCrew(
+  own: readonly Artifact[],
+  crew: readonly { name: string; messages: readonly TranscriptMessage[] }[],
+): Artifact[] {
+  const seen = new Set(own.map((a) => a.key));
+  const out = [...own];
+  for (const member of crew) {
+    for (const a of collectArtifacts(member.messages)) {
+      if (seen.has(a.key) || a.origin === "upload") continue;
+      seen.add(a.key);
+      const { plan: _plan, ...rest } = a;
+      out.push({ ...rest, by: member.name } as Artifact);
+    }
+  }
+  return out;
 }

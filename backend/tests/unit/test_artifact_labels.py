@@ -603,3 +603,71 @@ async def test_a_file_already_on_a_message_or_another_kind_is_not_looked_up() ->
     h = _with_files(FakeLabels(), atts)
     missing = await h["name_artifact"]({"artifact": "music:eeeeeeee", "name": "x"}, _ctx())
     assert "find_artifacts" in missing and atts.asked == []
+
+
+# --- the crew's work on the shelf (BUILDER_AGENTS_PLAN.md §4.3) -----------------------------
+
+
+def _crew_turn(*views: dict[str, Any]) -> list[TurnRecord]:
+    return [TurnRecord(role="assistant", content="made", tools=list(views))]
+
+
+def test_the_crews_things_join_the_shelf_after_the_chats_marked_by_who_made_them() -> None:
+    from jbrain.agent.artifact_labels import CrewMember, crew_artifacts
+
+    own = chat_artifacts(_turns())
+    page = "cccccccc-4444-4444-8444-444444444444"
+    crew = [
+        CrewMember(
+            "s-b",
+            "Page",
+            "builder",
+            _crew_turn(
+                _view("generated_image", image_id=page, provenance="html"),
+                # Already the chat's (jerv showed it too): it stays jerv's, unmarked.
+                _view("generated_image", image_id=IMG_A, prompt="a red fox"),
+            ),
+        ),
+        CrewMember(
+            "s-h",
+            "",
+            "research",
+            _crew_turn(_view("markdown_document", title="Notes", markdown="x")),
+        ),
+    ]
+    shelf = crew_artifacts(own, crew)
+    assert shelf[: len(own)] == own
+    added = shelf[len(own) :]
+    assert [(a.key, a.by) for a in added] == [(f"img:{page}", "Page"), ("doc:Notes", "research")]
+    assert "made by Page, of your crew" in describe(added[0], added[0].key, None)
+
+
+async def test_load_crew_reads_only_this_chats_children_newest_first() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from jbrain.agent.artifact_labels import load_crew
+    from jbrain.agent.session import AgentSessionInfo
+
+    now = datetime.now(UTC)
+
+    def _info(sid: str, age: int) -> AgentSessionInfo:
+        return AgentSessionInfo(
+            sid, sid.upper(), "active", (), (), now - timedelta(minutes=age), now, agent="builder"
+        )
+
+    class _Sessions:
+        async def children(self, _ctx: object, chat: str) -> set[str]:
+            return {"old", "new"} if chat == "chat" else {"elsewhere"}
+
+        async def get(self, _ctx: object, sid: str) -> AgentSessionInfo:
+            return _info(sid, 10 if sid == "old" else 1)
+
+    class _Transcript:
+        async def load(self, _ctx: object, sid: str) -> list[TurnRecord]:
+            return [TurnRecord(role="assistant", content=sid)]
+
+    crew = await load_crew(_Sessions(), _Transcript(), CTX, "chat")  # type: ignore[arg-type]
+    assert [(m.session_id, m.title, m.turns[0].content) for m in crew] == [
+        ("new", "NEW", "new"),
+        ("old", "OLD", "old"),
+    ]

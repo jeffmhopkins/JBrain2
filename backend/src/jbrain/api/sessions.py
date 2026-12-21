@@ -28,6 +28,7 @@ from jbrain.agent.artifact_labels import (
     ArtifactLabelRepo,
     Label,
     LabelConflict,
+    load_crew,
 )
 from jbrain.agent.remindertools import Reminder, ReminderRepo
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, EngineSessionRescope
@@ -350,6 +351,37 @@ async def list_artifact_labels(
         raise HTTPException(status_code=404, detail="no such chat")
     labels = await repo.list(resolved[0], session_id)
     return [ArtifactLabelOut.of(lb) for lb in labels]
+
+
+class CrewMemberOut(BaseModel):
+    session_id: str
+    title: str
+    agent: str
+    turns: list[TurnOut]
+
+
+@router.get("/{session_id}/crew")
+async def chat_crew(
+    request: Request, principal: PrincipalDep, session_id: str
+) -> list[CrewMemberOut]:
+    """The helpers and builders this chat started, newest first, with their turns, so the
+    panel folds what they made into the chat's shelf (BUILDER_AGENTS_PLAN.md §4.3). Read under
+    the chat's own read context, as its labels are."""
+    resolved = await _artifact_labels(request).session_context(ctx_for(principal), session_id)
+    if resolved is None:
+        raise HTTPException(status_code=404, detail="no such chat")
+    crew = await load_crew(
+        get_agent_sessions(request), get_agent_transcript(request), resolved[0], session_id
+    )
+    return [
+        CrewMemberOut(
+            session_id=m.session_id,
+            title=m.title,
+            agent=m.agent,
+            turns=[turn_out(t) for t in m.turns],
+        )
+        for m in crew
+    ]
 
 
 @router.put("/{session_id}/artifact-labels")
