@@ -90,7 +90,7 @@ from jbrain.agent.tool_artifacts import ToolArtifactRepo
 from jbrain.agent.transcribetools import build_transcribe_handlers
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.agent.videoassettools import build_video_asset_handlers
-from jbrain.agent.videomaketools import build_video_make_handlers
+from jbrain.agent.videomaketools import build_video_make_handlers, video_watch
 from jbrain.agent.videotools import build_video_handlers
 from jbrain.agent.videowatchtools import build_video_watch_handlers, whisper_hear
 from jbrain.agent.visiontools import build_compare_handlers
@@ -1959,6 +1959,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             },
             moltbook_handlers=moltbook_handlers,
             moltbook_write_handlers=moltbook_write_handlers,
+            # A render the chat started ends its `wait`, so jerv hears the track or video
+            # landed then rather than when the pause runs out.
+            wait_watches=[
+                video_watch(app.state.video_render),
+                *(
+                    [music.pending_for]
+                    if (music := getattr(app.state, "music_renders", None)) is not None
+                    else []
+                ),
+            ],
             external_handlers=build_external_handlers(
                 maker,
                 TeiEmbedClient(settings.embed_url),

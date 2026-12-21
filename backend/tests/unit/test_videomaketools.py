@@ -22,6 +22,7 @@ import pytest
 from PIL import Image
 
 from jbrain.agent import videomaketools
+from jbrain.agent.crew import HelperCrew
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.videomaketools import (
     apply_edits,
@@ -31,6 +32,7 @@ from jbrain.agent.videomaketools import (
     gl_cut_hint,
     jbfx_hint,
     snapshot_times,
+    video_watch,
 )
 from jbrain.db.session import SessionContext
 from jbrain.models.video import VideoAssets, VideoDraft
@@ -156,10 +158,13 @@ class Rig:
     pad: FakePad
     progress: list[tuple[int, int, str | None]] = field(default_factory=list)
 
-    def ctx(self, *, chat: uuid.UUID | None = CHAT, see: bool = True) -> ToolContext:
+    def ctx(
+        self, *, chat: uuid.UUID | None = CHAT, see: bool = True, crew: HelperCrew | None = None
+    ) -> ToolContext:
         return ToolContext(
             session=OWNER,
             scopes=(),
+            crew=crew,
             agent_session_id=str(chat) if chat else None,
             can_see_images=see,
             agent_tools=frozenset({"pad_read"}),
@@ -392,6 +397,29 @@ async def test_video_status_says_where_a_render_stands(recipe_calls: list) -> No
     await rig.service.close()
 
 
+async def test_video_status_waits_until_the_render_ends(recipe_calls: list) -> None:
+    rig = _rig()
+    rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}, *_done()])
+    await rig.call("make_video", {"recipe": "slideshow"})
+    (row,) = rig.videos.rows.values()
+    out = await rig.call("video_status", {"video_id": str(row.id), "wait_s": 1800})
+    assert isinstance(out, ToolOutput) and "Video made" in out
+    await rig.service.close()
+
+
+async def test_video_status_wait_ends_when_the_owner_writes(recipe_calls: list) -> None:
+    rig = _rig()
+    rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
+    await rig.call("make_video", {"recipe": "slideshow"})
+    (row,) = rig.videos.rows.values()
+    crew = HelperCrew()
+    crew.stir.set()
+    out = await rig.call("video_status", {"video_id": str(row.id), "wait_s": 1800}, crew=crew)
+    assert isinstance(out, ToolOutput) and out.result_brief == "news came in"
+    assert row.status == "rendering"
+    await rig.service.close()
+
+
 async def test_video_status_takes_only_a_video_of_this_chat() -> None:
     rig = _rig()
     bad = await rig.call("video_status", {"video_id": "abc"})
@@ -444,6 +472,38 @@ async def test_stop_video_ends_a_render_and_frees_the_renderer(recipe_calls: lis
     assert out.view is None
     again = await rig.call("stop_video", {"video_id": str(row.id)})
     assert again == f"Video {row.id} is not rendering ({render.STOPPED}): nothing to stop."
+    await rig.service.close()
+
+
+async def test_a_chats_running_video_ends_its_wait_and_says_how(recipe_calls: list) -> None:
+    rig = _rig()
+    rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
+    await rig.call("make_video", {"recipe": "slideshow"})
+    (row,) = rig.videos.rows.values()
+    watch = video_watch(rig.service)
+    assert watch(OTHER_CHAT) == []
+    (pending,) = watch(CHAT)
+    assert not pending.ended.is_set()
+    await rig.call("stop_video", {"video_id": str(row.id)})
+    assert pending.ended.is_set()
+    assert pending.outcome() == (
+        f"the video {str(row.id)[:8]} you started did not finish; video_status says why."
+    )
+    assert watch(CHAT) == []
+    await rig.service.close()
+
+
+async def test_a_finished_video_says_so_when_it_ends_a_wait(recipe_calls: list) -> None:
+    rig = _rig()
+    rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}, *_done()])
+    await rig.call("make_video", {"recipe": "slideshow"})
+    (row,) = rig.videos.rows.values()
+    (pending,) = video_watch(rig.service)(CHAT)
+    await asyncio.wait_for(pending.ended.wait(), timeout=5)
+    assert row.status == "ready"
+    assert pending.outcome() == (
+        f"the video {str(row.id)[:8]} you started has finished rendering; video_status has it."
+    )
     await rig.service.close()
 
 

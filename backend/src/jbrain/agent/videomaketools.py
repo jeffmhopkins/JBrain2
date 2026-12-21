@@ -36,6 +36,13 @@ import structlog
 from sqlalchemy import select
 
 from jbrain.agent.chat_images import model_view
+from jbrain.agent.clock import (
+    NEWS_CAME_IN,
+    Pending,
+    Watch,
+    until_done_seconds,
+    until_ended,
+)
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.padtools import EditError, apply_edits, chat_of, has_pad, scope_of
 from jbrain.agent.renderqueue import admit_render, refund_render
@@ -472,7 +479,8 @@ def _rendered(
             + ". It renders on its own, about a second for every 2-3 seconds of"
             " video: carry on with anything else the ask needs. To see where it is, call"
             f" video_status video_id={row.id}; to have the finished video before going on,"
-            " wait 30-120 seconds and check again. Don't call make_video again for it."
+            " call video_status with wait_s to wait until it is done. Don't call make_video"
+            " again for it."
         )
         brief = "rendering"
     else:
@@ -513,6 +521,25 @@ def _start_failed(exc: VideoProjectError, *, crew: bool = False) -> str:
         then = "Say so in your summary." if crew else "Tell the owner."
         return f"Nothing was started: {exc}. {then}"
     return f"The video could not be started: {exc}."
+
+
+def video_watch(service: VideoRenderService) -> Watch:
+    """A chat's videos still rendering, for its `wait` to end on when one does."""
+
+    def pending(chat: uuid.UUID) -> list[Pending]:
+        return [
+            Pending(ended=live.done, outcome=lambda vid=vid, live=live: _ended(vid, live.ok))
+            for vid, live in service.running_for(chat)
+        ]
+
+    return pending
+
+
+def _ended(video_id: uuid.UUID, ok: bool | None) -> str:
+    short = str(video_id)[:8]
+    if ok:
+        return f"the video {short} you started has finished rendering; video_status has it."
+    return f"the video {short} you started did not finish; video_status says why."
 
 
 def build_video_make_handlers(
@@ -678,6 +705,15 @@ def build_video_make_handlers(
         row = await chat_video(arguments, ctx)
         if isinstance(row, str):
             return row
+        wait_s = until_done_seconds(arguments.get("wait_s", 0))
+        ended = service.ended(row.id) if row.status == "rendering" and wait_s else None
+        if ended is not None:
+            if ctx.emit_progress is not None:
+                ctx.emit_progress(0, 0, None, "Waiting for the video to finish")
+            if await until_ended(ctx, ended, wait_s) == "news":
+                return ToolOutput(NEWS_CAME_IN, result_brief="news came in")
+            async with scoped_session(maker, ctx.session) as session:
+                row = await videos.get(session, row.id) or row
         return _rendered(
             row,
             can_watch="watch_video" in ctx.agent_tools,

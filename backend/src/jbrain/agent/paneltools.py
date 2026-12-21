@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.chat_images import resolve_source
+from jbrain.agent.clock import unless_news
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.jpanel import notice as N
 from jbrain.jpanel.notice_service import NoticeService
@@ -118,7 +119,14 @@ def build_panel_handlers(
         except (TypeError, ValueError):
             wait_s = WAIT_DEFAULT_S
         wait_s = max(WAIT_MIN_S, min(WAIT_MAX_S, wait_s))
-        view = await notices.wait(sent.id, wait_s)
+        answered_first, view = await unless_news(ctx, notices.wait(sent.id, wait_s))
+        if not answered_first:
+            return ToolOutput(
+                f"Stopped waiting for his answer on {on}: news came in (his note in the chat,"
+                f" or a helper's). The question stays up there for {N.TTL_DEFAULT_S // 60}"
+                f" minutes. Notice id {sent.id}.",
+                result_brief="news came in",
+            )
         state = view.state if view else "expired"
         if view is not None and view.state == "answered":
             return ToolOutput(

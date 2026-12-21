@@ -1,6 +1,6 @@
 ---
 name: wait_subagents
-version: 4
+version: 5
 permission: web
 cost_class: cheap
 params:
@@ -20,7 +20,7 @@ params:
     timeout_s:
       type: number
       description: >-
-        Optional. The most seconds to wait, 0 to 300 (default 60). When it runs out you get
+        Optional. The most seconds to wait, 0 to 1800 (default 60); a long builder is worth a long wait. When it runs out you get
         what finished plus how the rest are doing, and decide: wait again, message or stop
         one, or answer with what you have. The wait also ends early when a helper asks you
         something or the owner sends you a message: act on it, then wait again if you still

@@ -8,6 +8,7 @@ stand-in service.
 
 from __future__ import annotations
 
+import dataclasses
 import shutil
 from typing import Any, cast
 
@@ -15,6 +16,7 @@ import httpx
 import pytest
 
 from jbrain.agent import paneltools
+from jbrain.agent.crew import HelperCrew
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.db.session import SessionContext
 from jbrain.jpanel import notice as N
@@ -306,3 +308,15 @@ async def test_a_picture_is_resolved_from_the_chat(monkeypatch: pytest.MonkeyPat
     both = await tool(fake)({"title": "Look", "image_id": "a", "attachment_id": "b"}, CTX)
     assert both == "Give image_id or attachment_id, not both."
     assert calls == [("good", ""), ("bad", "")]
+
+
+async def test_an_owner_note_in_the_chat_ends_the_wait_for_a_panel_answer() -> None:
+    """He may answer in the chat instead of at the panel: his note ends the wait at once."""
+    crew = HelperCrew()
+    crew.stir.set()
+    fake = FakeNotices()
+    out = await tool(fake)(
+        {"title": "Run it?", "choices": ["Yes"]}, dataclasses.replace(CTX, crew=crew)
+    )
+    assert out.startswith("Stopped waiting for his answer") and "Notice id n-1" in out
+    assert isinstance(out, ToolOutput) and out.result_brief == "news came in"

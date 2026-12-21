@@ -110,7 +110,7 @@ of the brainstorm at once. Built in one PR (`backend/src/jbrain/agent/crew.py`, 
   "[Helper news …]" block, recorded as that result's model-only suffix so a reopened chat
   replays what jerv read. A helper's own inbox (jerv's direction, another helper's word, the
   crew board) rides its newest tool result the same way.
-- **jerv's crew tools.** `wait_subagents` v2 takes `timeout_s` (default 60, at most 300) and on
+- **jerv's crew tools.** `wait_subagents` v2 takes `timeout_s` (default 60, at most 300; 1800 since v5) and on
   running out returns what finished plus each running helper's stats. `check_helpers` looks
   without waiting: time alive, steps, tool calls, last tool, characters thought and answered,
   context tokens, and any question waiting on jerv. `stop_helper` ends one helper; it hands back
