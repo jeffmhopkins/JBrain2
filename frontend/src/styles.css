@@ -12549,6 +12549,12 @@ button.small {
   color: var(--text-2);
   white-space: pre-wrap;
 }
+/* In a helper's own chat the trace IS the content, so it runs full height and the chat's
+   own foot-follow carries the newest line instead of the box's. */
+.fb-shell .fb-helper-chat .fb-thinking-trace {
+  max-height: none;
+  overflow: visible;
+}
 /* Streaming text keeps one line of runway under it, so a box following it by the pixel
    (footFollow.ts) always has its newest line in view. */
 [data-stream-live]::after,

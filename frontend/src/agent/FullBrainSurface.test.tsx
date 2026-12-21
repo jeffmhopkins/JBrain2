@@ -904,8 +904,11 @@ describe("FullBrainSurface", () => {
     // Its lane shows the newest word: what jerv told it.
     const lane = await screen.findByRole("button", { name: /100m world record.*Open its chat/ });
     expect(lane).toHaveTextContent("jerv says · Outdoor only.");
+    // The parent's thinking stays in its capped box; the helper's runs full height.
+    expect(screen.getByLabelText("Conversation")).not.toHaveClass("fb-helper-chat");
     fireEvent.click(lane);
     expect((await screen.findAllByText("Indoor too?")).length).toBeGreaterThan(0);
+    expect(screen.getByLabelText("Conversation")).toHaveClass("fb-helper-chat");
     expect(screen.getAllByText("Outdoor only.").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Stop this helper" }));
     await waitFor(() => expect(stopChatHelper).toHaveBeenCalledWith("run-7", "k1"));
