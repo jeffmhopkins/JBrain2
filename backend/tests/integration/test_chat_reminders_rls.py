@@ -304,3 +304,110 @@ async def test_canceling_a_series_open_occurrence_ends_it(
     assert await repo.cancel(general, session_id, made.id)
     assert not await repo.claim_turn(owner, made.id, now=NOW)
     assert await repo.pending(general, session_id) == []
+
+
+async def test_a_held_series_still_announces_and_never_opens_two(
+    repo: ReminderRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    """The announcement opens the next one, so a turn held back (a busy chat, the night hold)
+    does not silence the series; a turn finally claimed after a later slot passed opens no
+    second one beside it; and canceling either open one ends the whole series."""
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("general",))
+    general = read_context(pid, ("general",))
+    hour = timedelta(hours=1)
+    first = await repo.create(
+        general,
+        session_id,
+        domain_code="general",
+        message="hourly",
+        fire_at=NOW,
+        every_minutes=60,
+        times=4,
+    )
+
+    def mine(rows: list[Reminder]) -> list[str]:
+        return [r.id for r in rows if r.session_id == session_id]
+
+    assert mine(await repo.claim_notify(owner, now=NOW)) == [first.id]
+    open_now = await repo.pending(general, session_id)
+    assert [r.repeat_index for r in open_now] == [0, 1]
+    assert await repo.open_series(general, session_id) == 1
+    # The second is announced while the first's turn still waits; nothing more opens yet.
+    second = open_now[1]
+    assert mine(await repo.claim_notify(owner, now=NOW + hour)) == [second.id]
+    assert [r.repeat_index for r in await repo.pending(general, session_id)] == [0, 1]
+    # The first's turn, claimed late, opens nothing beside the open second.
+    assert await repo.claim_turn(owner, first.id, now=NOW + hour)
+    assert [r.repeat_index for r in await repo.pending(general, session_id)] == [1]
+    # The second's turn opens the third.
+    assert await repo.claim_turn(owner, second.id, now=NOW + hour)
+    [third] = await repo.pending(general, session_id)
+    assert third.repeat_index == 2
+    assert mine(await repo.claim_notify(owner, now=NOW + 2 * hour)) == [third.id]
+    assert len(await repo.pending(general, session_id)) == 2
+    # Canceling the waiting one takes the opened next one along.
+    assert await repo.cancel(general, session_id, third.id)
+    assert await repo.pending(general, session_id) == []
+
+
+async def test_moving_a_series_first_one_moves_the_series(
+    repo: ReminderRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("general",))
+    general = read_context(pid, ("general",))
+    first = await repo.create(
+        general,
+        session_id,
+        domain_code="general",
+        message="m",
+        fire_at=NOW + timedelta(hours=1),
+        every_minutes=60,
+        times=3,
+    )
+    tomorrow = NOW + timedelta(days=1)
+    moved = await repo.reschedule(general, session_id, first.id, fire_at=tomorrow, now=NOW)
+    assert moved is not None and moved.repeat_anchor == tomorrow
+    assert await repo.claim_turn(owner, first.id, now=tomorrow)
+    [second] = await repo.pending(general, session_id)
+    assert (second.repeat_index, second.fire_at) == (1, tomorrow + timedelta(hours=1))
+
+
+async def test_a_chat_holds_only_so_many_series(
+    repo: ReminderRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("general",))
+    general = read_context(pid, ("general",))
+    for _ in range(3):
+        await repo.create(
+            general,
+            session_id,
+            domain_code="general",
+            message="m",
+            fire_at=NOW + timedelta(hours=1),
+            every_minutes=60,
+            times=3,
+        )
+    with pytest.raises(ValueError):
+        await repo.create(
+            general,
+            session_id,
+            domain_code="general",
+            message="m",
+            fire_at=NOW + timedelta(hours=1),
+            every_minutes=60,
+            times=3,
+        )
+    # A one-off is not a series.
+    await repo.create(general, session_id, domain_code="general", message="m", fire_at=NOW)

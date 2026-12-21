@@ -1,5 +1,6 @@
 """jerv's `reminder` tool: when a reminder is for, what it refuses, and what fires."""
 
+from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -21,6 +22,7 @@ from jbrain.agent.remindertools import (
     build_reminder_handlers,
     every_words,
     next_occurrence,
+    owner_turn,
     reminder_depth,
     repeat_words,
 )
@@ -290,8 +292,28 @@ def test_the_next_occurrence_keeps_the_cadence_and_skips_what_passed() -> None:
     assert repeat_words(Reminder(id="r", session_id="c", message="m", fire_at=NOW)) == ""
 
 
+@pytest.fixture
+def owners_turn() -> Iterator[None]:
+    token = owner_turn.set(True)
+    yield
+    owner_turn.reset(token)
+
+
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("frozen")
+async def test_an_unattended_turn_cannot_start_a_series() -> None:
+    """A scheduled task or plan step leaves the flag unset, so it reads as unattended."""
+    repo = FakeRepo()
+    tool = build_reminder_handlers(repo)["reminder"]  # type: ignore[arg-type]
+    refused = await tool({"message": "x", "every_minutes": 60, "times": 3}, _ctx())
+    assert "Only the owner's own turn" in refused
+    assert repo.rows == []
+    # A one-off still sets there.
+    assert "set for" in await tool({"message": "x", "in_minutes": 5}, _ctx())
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen", "owners_turn")
 async def test_set_list_and_cancel_a_repeating_reminder() -> None:
     repo = FakeRepo()
     tool = build_reminder_handlers(repo)["reminder"]  # type: ignore[arg-type]
@@ -312,7 +334,23 @@ async def test_set_list_and_cancel_a_repeating_reminder() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("frozen")
+@pytest.mark.usefixtures("frozen", "owners_turn")
+async def test_a_series_is_canceled_by_its_first_id_after_that_one_ran() -> None:
+    repo = FakeRepo()
+    tool = build_reminder_handlers(repo)["reminder"]  # type: ignore[arg-type]
+    await tool({"message": "Launch update", "every_minutes": 60, "times": 3}, _ctx())
+    first = repo.rows[0]
+    # The first has run and the second, a new row of the same series, is open.
+    repo.rows[0] = replace(first, fired_at=NOW)
+    repo.rows.append(replace(first, id="ffffffff-uuid", repeat_index=1))
+    assert "00000000" in await tool({"action": "list"}, _ctx())
+    stopped = await tool({"action": "cancel", "id": "00000000"}, _ctx())
+    assert "Stopped the repeating reminder" in stopped
+    assert repo.rows[1].canceled_at is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen", "owners_turn")
 async def test_a_repeat_with_no_start_begins_one_gap_from_now() -> None:
     repo = FakeRepo()
     tool = build_reminder_handlers(repo)["reminder"]  # type: ignore[arg-type]
@@ -321,7 +359,7 @@ async def test_a_repeat_with_no_start_begins_one_gap_from_now() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("frozen")
+@pytest.mark.usefixtures("frozen", "owners_turn")
 async def test_a_repeat_is_held_to_its_limits() -> None:
     repo = FakeRepo()
     tool = build_reminder_handlers(repo)["reminder"]  # type: ignore[arg-type]

@@ -87,6 +87,7 @@ from jbrain.agent.readtools import (
     canvas_hidden_tools,
     compose_hidden_tools,
 )
+from jbrain.agent.remindertools import owner_turn
 from jbrain.agent.rpgtools import traveller_rules_prompt
 from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.runlog import AgentRunLog, StepTally
@@ -2358,7 +2359,13 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         if body.deferred_outcome
         else "Answering your message",
     ):
-        live.task = asyncio.create_task(drive_turn(live))
+        # The owner typed this turn (a deferred result's pickup is the box's own), so it alone
+        # may start a repeating reminder; the task copies the flag with the context.
+        owner_token = owner_turn.set(not body.deferred_outcome)
+        try:
+            live.task = asyncio.create_task(drive_turn(live))
+        finally:
+            owner_turn.reset(owner_token)
     request.app.state.live_turns[run_id] = live
     runs = getattr(request.app.state, "run_bus", None)
 

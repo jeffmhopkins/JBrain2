@@ -362,6 +362,7 @@ def test_a_repeating_reminder_says_where_it_is_in_its_series() -> None:
     assert "repeats every 1 h: this is 2 of 3" in text
     # 13:00 New York is the third slot, already opened by the claim.
     assert "already set for 13:00, so don't set another" in text
+    assert "cancel id s." in text
     last = reminder_conversation(
         _occurrence(2), "", "America/New_York", now=NOW + timedelta(hours=2)
     )

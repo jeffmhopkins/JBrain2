@@ -11,10 +11,11 @@ loop runs unattended forever.
 
 A reminder can also repeat (owner 2026-12-21: "a repeat timer like if I want one every hour",
 with limits): `every_minutes` apart, `times` in all. Each occurrence is its own row in one
-series, and only the next is ever open, since claiming one's turn inserts the one after
-(`next_occurrence`). Only the owner's own turn may start a series, the cadence is 15 minutes
-to a day, a series holds at most 24 and ends within 30 days, and a chat runs at most 3. Those
-bound a series on their own, so its turns don't count against the daily cap on one-offs.
+series. The one after an occurrence opens when that one is announced or its turn claimed,
+whichever comes first (`next_occurrence`), so a held turn does not silence the rest. Only the
+owner's own /chat turn may start a series (`owner_turn`), the cadence is 15 minutes to a day,
+a series holds at most 24 and ends within 30 days, and a chat runs at most 3. Those bound a
+series on their own, so its turns don't count against the daily cap on one-offs.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from datetime import UTC, datetime, time, timedelta
 from typing import Final
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -67,6 +68,13 @@ MAX_SERIES_PER_CHAT: Final = 3
 reminder_depth: contextvars.ContextVar[int | None] = contextvars.ContextVar(
     "reminder_depth", default=None
 )
+
+
+# Set only by the owner's interactive /chat turn. Every other turn (a reminder's, a plan step,
+# a scheduled task, a resumed job) runs unattended, and an unattended turn that read a hostile
+# page must not be able to start a series of more unattended turns. Default False, so a new
+# runner is unattended until it says otherwise.
+owner_turn: contextvars.ContextVar[bool] = contextvars.ContextVar("owner_turn", default=False)
 
 
 @dataclass(frozen=True)
@@ -130,6 +138,61 @@ def _open() -> tuple:
     return (ChatReminder.fired_at.is_(None), ChatReminder.canceled_at.is_(None))
 
 
+async def _open_series(session: AsyncSession, session_id: str) -> int:
+    count = await session.scalar(
+        select(func.count(func.distinct(ChatReminder.series_id))).where(
+            ChatReminder.session_id == uuid.UUID(session_id),
+            ChatReminder.series_id.is_not(None),
+            *_open(),
+        )
+    )
+    return int(count or 0)
+
+
+async def _open_next(session: AsyncSession, row: ChatReminder, now: datetime) -> None:
+    """Open the occurrence after `row` unless another of its series is already open: the
+    announcement and the turn both call this, and a turn handed back and claimed again after a
+    later slot passed must not open a second one beside the first."""
+    if row.series_id is None:
+        return
+    nxt = next_occurrence(_info(row), now)
+    if nxt is None:
+        return
+    other = await session.scalar(
+        select(func.count())
+        .select_from(ChatReminder)
+        .where(
+            ChatReminder.series_id == row.series_id,
+            ChatReminder.id != row.id,
+            *_open(),
+        )
+    )
+    if other:
+        return
+    index, fire_at = nxt
+    await session.execute(
+        insert(ChatReminder)
+        .values(
+            id=uuid.uuid4(),
+            session_id=row.session_id,
+            domain_code=row.domain_code,
+            message=row.message,
+            prompt=row.prompt,
+            depth=row.depth,
+            fire_at=fire_at,
+            series_id=row.series_id,
+            repeat_every_minutes=row.repeat_every_minutes,
+            repeat_count=row.repeat_count,
+            repeat_index=index,
+            repeat_anchor=row.repeat_anchor,
+        )
+        .on_conflict_do_nothing(
+            index_elements=["series_id", "repeat_index"],
+            index_where=ChatReminder.series_id.is_not(None),
+        )
+    )
+
+
 class ReminderRepo:
     """A chat's reminders, read and written on RLS-scoped sessions."""
 
@@ -162,7 +225,9 @@ class ReminderRepo:
         every_minutes: int | None = None,
         times: int | None = None,
     ) -> Reminder:
-        """One reminder, or with `every_minutes` and `times` the first of a series."""
+        """One reminder, or with `every_minutes` and `times` the first of a series. A series is
+        counted against `MAX_SERIES_PER_CHAT` under a per-chat lock in the same transaction,
+        so two calls in one round can't both slip past; ValueError when the chat is full."""
         row_id = uuid.uuid4()
         series = {}
         if every_minutes and times:
@@ -173,6 +238,13 @@ class ReminderRepo:
                 "repeat_anchor": fire_at,
             }
         async with scoped_session(self._maker, ctx) as session:
+            if series:
+                await session.execute(
+                    text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                    {"key": f"reminder-series:{session_id}"},
+                )
+                if await _open_series(session, session_id) >= MAX_SERIES_PER_CHAT:
+                    raise ValueError("too many repeating reminders")
             row = ChatReminder(
                 id=row_id,
                 session_id=uuid.UUID(session_id),
@@ -225,19 +297,30 @@ class ReminderRepo:
 
     async def cancel(self, ctx: SessionContext, session_id: str, reminder_id: str) -> bool:
         """Take back a reminder of this chat whose turn has not run; False when there is none
-        by that id (already run, already canceled, another chat's, or out of scope)."""
+        by that id (already run, already canceled, another chat's, or out of scope). An
+        occurrence of a series takes every open one of it along, which ends the series."""
         async with scoped_session(self._maker, ctx) as session:
-            result = await session.execute(
-                update(ChatReminder)
-                .where(
-                    ChatReminder.id == uuid.UUID(reminder_id),
-                    ChatReminder.session_id == uuid.UUID(session_id),
-                    *_open(),
+            row = (
+                await session.execute(
+                    update(ChatReminder)
+                    .where(
+                        ChatReminder.id == uuid.UUID(reminder_id),
+                        ChatReminder.session_id == uuid.UUID(session_id),
+                        *_open(),
+                    )
+                    .values(canceled_at=func.now())
+                    .returning(ChatReminder.series_id)
                 )
-                .values(canceled_at=func.now())
-                .returning(ChatReminder.id)
-            )
-            return result.first() is not None
+            ).first()
+            if row is None:
+                return False
+            if row.series_id is not None:
+                await session.execute(
+                    update(ChatReminder)
+                    .where(ChatReminder.series_id == row.series_id, *_open())
+                    .values(canceled_at=func.now())
+                )
+            return True
 
     async def snooze(
         self, ctx: SessionContext, session_id: str, reminder_id: str, *, minutes: int, now: datetime
@@ -296,6 +379,10 @@ class ReminderRepo:
             if fire_at - now > MAX_AHEAD:
                 raise ValueError("a reminder can be at most 30 days ahead")
             row.fire_at = fire_at
+            # Moving a series' first one moves the series: otherwise a first one pushed to
+            # tomorrow would skip every slot before it.
+            if row.series_id is not None and row.repeat_index == 0:
+                row.repeat_anchor = fire_at
             # A moved reminder pings the phone again at its new time.
             row.notified_at = None
             await session.flush()
@@ -327,6 +414,8 @@ class ReminderRepo:
                 .scalars()
                 .all()
             )
+            for row in rows:
+                await _open_next(session, row, now)
         return sorted((_info(r) for r in rows), key=lambda r: r.fire_at)
 
     async def due_turns(self, ctx: SessionContext, *, now: datetime) -> list[Reminder]:
@@ -362,18 +451,9 @@ class ReminderRepo:
         return int(count or 0)
 
     async def open_series(self, ctx: SessionContext, session_id: str) -> int:
-        """How many repeating reminders this chat has running (each has one open row)."""
+        """How many repeating reminders this chat has running."""
         async with scoped_session(self._maker, ctx) as session:
-            count = await session.scalar(
-                select(func.count())
-                .select_from(ChatReminder)
-                .where(
-                    ChatReminder.session_id == uuid.UUID(session_id),
-                    ChatReminder.series_id.is_not(None),
-                    *_open(),
-                )
-            )
-        return int(count or 0)
+            return await _open_series(session, session_id)
 
     async def release_turn(self, ctx: SessionContext, reminder_id: str) -> None:
         """Hand a claimed turn back, for a turn that could not start: the next tick tries it
@@ -405,30 +485,7 @@ class ReminderRepo:
             ).scalar_one_or_none()
             if row is None:
                 return False
-            nxt = next_occurrence(_info(row), now)
-            if nxt is not None:
-                index, fire_at = nxt
-                await session.execute(
-                    insert(ChatReminder)
-                    .values(
-                        id=uuid.uuid4(),
-                        session_id=row.session_id,
-                        domain_code=row.domain_code,
-                        message=row.message,
-                        prompt=row.prompt,
-                        depth=row.depth,
-                        fire_at=fire_at,
-                        series_id=row.series_id,
-                        repeat_every_minutes=row.repeat_every_minutes,
-                        repeat_count=row.repeat_count,
-                        repeat_index=index,
-                        repeat_anchor=row.repeat_anchor,
-                    )
-                    .on_conflict_do_nothing(
-                        index_elements=["series_id", "repeat_index"],
-                        index_where=ChatReminder.series_id.is_not(None),
-                    )
-                )
+            await _open_next(session, row, now)
             return True
 
 
@@ -589,7 +646,8 @@ def build_reminder_handlers(repo: ReminderRepo) -> dict[str, ToolHandler]:
             if not pending:
                 return ToolOutput("No reminders are set in this chat.", result_brief="none set")
             lines = [
-                f"- {r.id[:8]}: {_local(r.fire_at, zone, now)} ({_until(r.fire_at, now)}):"
+                f"- {(r.series_id or r.id)[:8]}: {_local(r.fire_at, zone, now)}"
+                f" ({_until(r.fire_at, now)}):"
                 f" {r.message}" + (f" (repeats {repeat_words(r)})" if r.repeats else "")
                 for r in pending
             ]
@@ -602,7 +660,13 @@ def build_reminder_handlers(repo: ReminderRepo) -> dict[str, ToolHandler]:
             ref = str(arguments.get("id") or "").strip().lower()
             if not ref:
                 return "cancel needs the reminder's id, from action list."
-            matches = [r for r in await repo.pending(scoped, session_id) if r.id.startswith(ref)]
+            # A series answers to its first id, the one its set result named, whichever of its
+            # occurrences is open now.
+            seen: dict[str, Reminder] = {}
+            for r in await repo.pending(scoped, session_id):
+                if r.id.startswith(ref) or (r.series_id or "").startswith(ref):
+                    seen.setdefault(r.series_id or r.id, r)
+            matches = list(seen.values())
             if len(matches) != 1:
                 return (
                     f"No pending reminder {ref!r} in this chat."
@@ -639,12 +703,12 @@ def build_reminder_handlers(repo: ReminderRepo) -> dict[str, ToolHandler]:
         parent = reminder_depth.get()
         if repeat is not None:
             every, times = repeat
-            if parent is not None:
+            if parent is not None or not owner_turn.get():
                 return (
                     "Only the owner's own turn can start a repeating reminder. Set a one-off,"
                     " or tell the owner and let them ask for the repeat."
                 )
-            if not arguments.get("in_minutes") and not str(arguments.get("at") or "").strip():
+            if arguments.get("in_minutes") is None and not str(arguments.get("at") or "").strip():
                 arguments = {**arguments, "in_minutes": every}
         when = _when_from(arguments, zone, now)
         if isinstance(when, str):
@@ -680,17 +744,23 @@ def build_reminder_handlers(repo: ReminderRepo) -> dict[str, ToolHandler]:
                 f"This chat already has {MAX_PENDING_PER_CHAT} reminders waiting. Cancel one"
                 " first (action list shows them)."
             )
-        made = await repo.create(
-            scoped,
-            session_id,
-            domain_code=domain,
-            message=message,
-            fire_at=when,
-            prompt=prompt,
-            depth=depth,
-            every_minutes=repeat[0] if repeat else None,
-            times=repeat[1] if repeat else None,
-        )
+        try:
+            made = await repo.create(
+                scoped,
+                session_id,
+                domain_code=domain,
+                message=message,
+                fire_at=when,
+                prompt=prompt,
+                depth=depth,
+                every_minutes=repeat[0] if repeat else None,
+                times=repeat[1] if repeat else None,
+            )
+        except ValueError:
+            return (
+                f"This chat already has {MAX_SERIES_PER_CHAT} repeating reminders. Cancel"
+                " one first (action list shows them)."
+            )
         at = _local(when, zone, now)
         then = (
             "you get a new turn in this chat with your prompt, as soon as no other turn is"

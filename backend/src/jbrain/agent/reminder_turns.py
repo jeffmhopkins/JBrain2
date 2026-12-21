@@ -128,7 +128,8 @@ def reminder_conversation(
         )
         series = (
             f" It repeats {every_words(reminder.every_minutes or 0)}: this is"
-            f" {reminder.repeat_index + 1} of {reminder.repeat_count}.{after}"
+            f" {reminder.repeat_index + 1} of {reminder.repeat_count}.{after} If the owner"
+            f" asked to stop it, cancel id {(reminder.series_id or reminder.id)[:8]}."
         )
     seed = (
         "(System event — not owner input. A reminder you set in this chat"
