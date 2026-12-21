@@ -79,6 +79,8 @@ async def test_a_pinned_engine_is_not_asked() -> None:
         _progress(100, 0, 101),
         _progress("100", 0, 1),
         _progress(True, 0, 0),
+        _progress(10**400, 0, 10**399),
+        _progress(2**31, 0, 1),
         {"prompt_progress": None, "choices": []},
     ],
 )
@@ -165,6 +167,100 @@ async def test_a_hung_database_costs_the_line_not_the_first_word() -> None:
         await watch.stop()
     # One write in flight at a time, and none left to reopen the row once it is settled.
     assert begun == [0.1]
+
+
+async def test_a_cancel_that_lands_while_a_write_unwinds_still_cancels() -> None:
+    clock = _Clock()
+    unwinding = asyncio.Event()
+    release = asyncio.Event()
+
+    async def publish(fraction: float, rate: float | None = None, prompt: Any = None) -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            unwinding.set()
+            await release.wait()
+
+    watch = prefill.StreamedPrefill(publish, clock)
+    clock.at += 5
+    watch.observe(PromptProgress(total=10, cached=0, processed=5))
+    await asyncio.sleep(0)
+    stopping = asyncio.create_task(watch.stop())
+    await unwinding.wait()
+    stopping.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await stopping
+    release.set()
+
+
+class _Engine:
+    """Reads one progress frame, then answers when told to."""
+
+    def __init__(self, answer: asyncio.Event) -> None:
+        self.answer = answer
+
+    async def converse_stream(self, **kw: Any) -> AsyncIterator[Any]:
+        yield PromptProgress(total=100, cached=0, processed=50)
+        await self.answer.wait()
+        yield TextChunk(text="hi")
+
+
+def _stream(engine: _Engine) -> AsyncIterator[Any]:
+    async def slots(served: str) -> list[dict[str, object]]:
+        return []
+
+    router = LlmRouter(
+        {"local": cast(LlmClient, engine)}, {"agent.turn": ("local", GUFO)}, slots_probe=slots
+    )
+    return router.converse_stream(
+        "agent.turn", system="s", messages=[UserMessage(text="q")], max_tokens=16
+    )
+
+
+async def test_a_hung_settle_does_not_hold_the_first_word(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Through the real span: its settling write hangs, and the answer comes out regardless."""
+    opened, hung, answer = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def write(sql: str, params: dict[str, Any]) -> None:
+        if sql == box_events._SETTLE:
+            await hung.wait()
+        opened.set()
+
+    monkeypatch.setattr(box_events, "_write", write)
+    monkeypatch.setattr(prefill.StreamedPrefill, "_AFTER_S", 0.0)
+    parts = _stream(_Engine(answer))
+    first = asyncio.ensure_future(anext(parts))
+    await asyncio.wait_for(opened.wait(), 1)
+    answer.set()
+    try:
+        assert await asyncio.wait_for(first, 1) == TextChunk(text="hi")
+    finally:
+        hung.set()
+        await parts.aclose()  # type: ignore[attr-defined]
+
+
+async def test_a_call_cancelled_mid_prefill_settles_its_row_last(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    writes: list[str] = []
+    opened = asyncio.Event()
+
+    async def write(sql: str, params: dict[str, Any]) -> None:
+        writes.append(sql)
+        opened.set()
+
+    monkeypatch.setattr(box_events, "_write", write)
+    monkeypatch.setattr(prefill.StreamedPrefill, "_AFTER_S", 0.0)
+    call = asyncio.ensure_future(anext(_stream(_Engine(asyncio.Event()))))
+    await asyncio.wait_for(opened.wait(), 1)
+    call.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await call
+    await asyncio.sleep(0)
+    assert writes[0] == box_events._INSERT_OPEN
+    assert writes[-1] == box_events._SETTLE
 
 
 async def test_the_router_narrates_progress_and_hands_none_on(

@@ -611,6 +611,7 @@ class _Live:
         self._read_prompt = read_prompt
         self._streamed = streamed
         self._prompt_task: asyncio.Task[None] | None = None
+        self._settling: asyncio.Task[None] | None = None
         self.begun = False
         self._chars = 0
 
@@ -621,8 +622,10 @@ class _Live:
         if not self.begun:
             self.begun = True
             if self._streamed is not None:
-                await self._streamed.stop()
-            await self._prefill_done()
+                # In the background: a hung database may cost the row, never the first word.
+                self._settling = asyncio.create_task(self._settle_row(self._streamed))
+            else:
+                await self._prefill_done()
             if self._read_prompt is not None:
                 # In the background: a `/slots` read waits out a batch, and the stream it
                 # describes must not.
@@ -633,9 +636,16 @@ class _Live:
         if self._prompt_task is not None and not self._prompt_task.done():
             self._prompt_task.cancel()
 
+    async def _settle_row(self, streamed: prefill.StreamedPrefill) -> None:
+        await streamed.stop()
+        await self._prefill_done()
+
     async def settle(self) -> None:
-        """A call that ends without a word (refused, cancelled) leaves no write behind it."""
-        if self._streamed is not None:
+        """The call is over and leaves no write behind it, whether it answered or ended
+        without a word (refused, cancelled)."""
+        if self._settling is not None:
+            await asyncio.wait({self._settling})
+        elif self._streamed is not None:
             await self._streamed.stop()
 
     async def part(self, part: StreamPart) -> None:

@@ -344,8 +344,8 @@ class StreamedPrefill:
         it again for a wait that is over."""
         if self._writing is not None and not self._writing.done():
             self._writing.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await self._writing
+            # `wait`, not a suppressed await: that would swallow the caller's own cancellation.
+            await asyncio.wait({self._writing})
 
 
 async def _answered_within(arrived: asyncio.Event, seconds: float) -> bool:

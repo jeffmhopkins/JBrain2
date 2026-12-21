@@ -82,6 +82,10 @@ def _timing_ms(body: Any, key: str) -> float | None:
     return float(value)
 
 
+# The widest count the columns these land in can hold.
+_INT32_MAX = 2**31 - 1
+
+
 def _prompt_progress(event: dict[str, Any]) -> PromptProgress | None:
     """A chunk's `prompt_progress`, or None when absent or malformed: an instrument's reading
     is dropped rather than allowed to fail the call it describes."""
@@ -92,7 +96,7 @@ def _prompt_progress(event: dict[str, Any]) -> PromptProgress | None:
     if any(isinstance(n, bool) or not isinstance(n, int) or n < 0 for n in counts):
         return None
     total, cached, processed = (cast(int, n) for n in counts)
-    if total == 0 or cached > processed or processed > total:
+    if total == 0 or total > _INT32_MAX or cached > processed or processed > total:
         return None
     return PromptProgress(total=total, cached=cached, processed=processed)
 
