@@ -2276,7 +2276,8 @@ class AgentLoop:
                 # round's newest result, so jerv hears it between its own steps instead of
                 # polling. Recorded as that result's model-only suffix, so a reopened chat
                 # replays what jerv actually read.
-                news = crew.news()
+                # Helper-written, so it must not be able to pose as the owner's note either.
+                news = defang_owner_marker(crew.news())
                 if news:
                     last = results[-1].tool_call_id
                     results[-1] = _with_note(results[-1], news)

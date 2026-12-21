@@ -67,14 +67,39 @@ class OwnerInbox:
 
 
 MARKER = "[The owner sent this while you were working."
-# The header as untrusted text might spell it: any case or spacing, the bracket optional.
-_MARKER_RE = re.compile(r"\[?\s*the\s+owner\s+sent\s+this\s+while\s+you\s+were\s+working", re.I)
+# The header as untrusted text might spell it: any case, any non-word run between the words
+# (a no-break space, punctuation), a word slipped in after "this", the bracket optional.
+_SEP = r"\W+"
+_MARKER_RE = re.compile(
+    r"\[?\W*the"
+    + _SEP
+    + r"owner"
+    + _SEP
+    + r"sent"
+    + _SEP
+    + r"this(?:"
+    + _SEP
+    + r"\w+)?"
+    + _SEP
+    + r"while"
+    + _SEP
+    + r"you"
+    + _SEP
+    + r"were"
+    + _SEP
+    + r"working",
+    re.I,
+)
+# Characters that render as nothing, stripped first so they cannot split a word.
+_INVISIBLE_RE = re.compile("[\u200b-\u200f\u2060-\u2064\ufeff\u00ad]")
 
 
 def defang_owner_marker(text: str) -> str:
     """Tool output that quotes the note header, made inert: the prompt gives that header the
     owner's voice, so a page must never be able to write it."""
-    return _MARKER_RE.sub("(quoted owner-note header removed)", text)
+    if not _INVISIBLE_RE.search(text) and "owner" not in text.lower():
+        return text
+    return _MARKER_RE.sub("(quoted owner-note header removed)", _INVISIBLE_RE.sub("", text))
 
 
 def note_block(notes: list[OwnerNote]) -> str:

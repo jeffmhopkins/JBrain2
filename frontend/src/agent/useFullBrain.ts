@@ -815,6 +815,14 @@ export function useFullBrain(
   const [refused, setRefused] = useState<{ session: string; text: string } | null>(null);
   // Stable: the omnibox's seeding effect keys on this identity (`HomeScreen`).
   const consumeRestoredText = useCallback(() => setHandedBack(null), []);
+  // Words handed back to the box join any already waiting there for the same chat.
+  const handBackText = useCallback((session: string, text: string) => {
+    setHandedBack((cur) =>
+      cur && cur.session === session
+        ? { session, text: `${cur.text}\n\n${text}` }
+        : { session, text },
+    );
+  }, []);
   // Guards a single auto-create per mode entry against a fast double-fire.
   const creatingFor = useRef<ConvMode | null>(null);
 
@@ -1127,21 +1135,26 @@ export function useFullBrain(
     });
   }
 
-  // What the owner sent mid-turn that jerv never read (the turn was already answering) is
-  // sent as the next message the moment the turn settles, so nothing he wrote is lost.
+  // What the owner sent mid-turn from this device that jerv never read (the turn was already
+  // answering) is sent as the next message the moment the turn settles, so none of it is
+  // lost; after a Stop it goes back to the box instead.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a settle or a new note is the trigger
   useEffect(() => {
     if (busy || activeId === null) return;
     const last = messages[messages.length - 1];
     if (!last || last.role !== "assistant" || last.streaming) return;
-    const [, unread] = takeUnreadNotes(messages);
+    const [, unread] = takeUnreadNotes(messages, { local: true });
     if (unread.length === 0) return;
     const session = activeId;
     const text = unread.map((n) => n.text).join("\n\n");
-    setSessionMessages(session, (ms) => takeUnreadNotes(ms)[0]);
+    setSessionMessages(session, (ms) => takeUnreadNotes(ms, { local: true })[0]);
+    if (last.stopReason === "stopped" || last.stopReason === "cancelled") {
+      handBackText(session, text);
+      return;
+    }
     // Refused (a queued send took the chat first, or the box is at its cap): the words go
     // back to the box rather than nowhere.
-    const handBack = () => setHandedBack({ session, text });
+    const handBack = () => handBackText(session, text);
     void send(text, { lateNote: true }).then((started) => started || handBack(), handBack);
   }, [busy, activeId, messages]);
 
@@ -1718,13 +1731,9 @@ export function useFullBrain(
     if (!turn || activeId === null) return;
     if (turn.runId) void cancelChatRun(turn.runId).catch(() => {});
     turn.controller.abort();
+    // What jerv never read goes back to the box once the turn settles (the settle effect),
+    // and one still on its way does too (`sendMidTurn`): a Stop is not a send.
     turn.stopped = true;
-    // A Stop is not a send: what jerv never read goes back to the box, not into a new turn.
-    const [, unread] = takeUnreadNotes(messagesRef.current[activeId] ?? []);
-    if (unread.length) {
-      setSessionMessages(activeId, (ms) => takeUnreadNotes(ms)[0]);
-      setHandedBack({ session: activeId, text: unread.map((n) => n.text).join("\n\n") });
-    }
   }
 
   async function sendMidTurn(textRaw: string): Promise<boolean> {
@@ -1740,15 +1749,20 @@ export function useFullBrain(
     }
     if (turn.stopped) {
       // Stop landed while it was on its way: it goes back to the box, like every unread word.
-      setHandedBack((cur) =>
-        cur && cur.session === sessionId
-          ? { session: sessionId, text: `${cur.text}\n\n${text}` }
-          : { session: sessionId, text },
-      );
+      handBackText(sessionId, text);
       return true;
     }
     if (sent === null) return false;
-    const note = { id: sent.id, text, sentAt: sent.sentAt };
+    if (turnsRef.current.get(sessionId) !== turn) {
+      // The turn settled before the answer came back, and another may have started: this
+      // note was never read, so it goes on as its own message.
+      void send(text, { lateNote: true }).then(
+        (started) => started || handBackText(sessionId, text),
+        () => handBackText(sessionId, text),
+      );
+      return true;
+    }
+    const note = { id: sent.id, text, sentAt: sent.sentAt, local: true };
     setSessionMessages(sessionId, (ms) => addWaitingNote(ms, note));
     return true;
   }

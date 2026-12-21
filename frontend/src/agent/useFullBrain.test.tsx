@@ -1418,7 +1418,7 @@ describe("useFullBrain — messaging jerv mid-turn", () => {
       release = r;
     });
     const bodies: ChatRequest[] = [];
-    async function* chat(body: ChatRequest): AsyncGenerator<ChatEvent> {
+    async function* chat(body: ChatRequest, signal?: AbortSignal): AsyncGenerator<ChatEvent> {
       bodies.push(body);
       yield { type: "run", run_id: `r${bodies.length}` };
       if (bodies.length > 1) {
@@ -1427,6 +1427,8 @@ describe("useFullBrain — messaging jerv mid-turn", () => {
       }
       yield { type: "tool_call", id: "c1", name: "web_fetch", arguments: {} };
       await gate;
+      // A stopped fetch throws, as the real stream does.
+      if (signal?.aborted) throw new DOMException("aborted", "AbortError");
       yield { type: "tool_result", tool_call_id: "c1", ok: true, summary: "page" };
       if (readId) {
         yield {
@@ -1459,7 +1461,7 @@ describe("useFullBrain — messaging jerv mid-turn", () => {
     expect(sendOwnerNote).toHaveBeenCalledWith("r1", "skip Estero");
     await waitFor(() =>
       expect(result.current.messages.at(-1)?.notes).toEqual([
-        { id: "n1", text: "skip Estero", sentAt: 1000 },
+        { id: "n1", text: "skip Estero", sentAt: 1000, local: true },
       ]),
     );
     await act(async () => turn.release());
@@ -1507,11 +1509,10 @@ describe("useFullBrain — messaging jerv mid-turn", () => {
     });
     await waitFor(() => expect(result.current.messages.at(-1)?.notes).toHaveLength(1));
     act(() => result.current.stop());
+    // Let the stopped stream end; nothing is sent after it.
+    await act(async () => turn.release());
     await waitFor(() => expect(result.current.restoredText).toBe("never mind"));
     expect(result.current.messages.some((m) => m.notes?.length)).toBe(false);
-    // The fake stream ignores the abort; let it end, and nothing is sent after it.
-    await act(async () => turn.release());
-    await waitFor(() => expect(result.current.busy).toBe(false));
     expect(turn.bodies).toHaveLength(1);
   });
 

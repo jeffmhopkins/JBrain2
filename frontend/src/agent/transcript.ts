@@ -261,12 +261,15 @@ export interface MidTurnNote {
   sentAt: number;
   /** When jerv's turn took it in; absent while it waits. */
   readAt?: number;
+  /** Sent from this device, so this device sends it on if jerv never reads it (another
+   * device watching the same turn only shows it). */
+  local?: boolean;
 }
 
 /** Add a just-sent mid-turn message to the live turn, waiting to be read. */
 export function addWaitingNote(
   messages: TranscriptMessage[],
-  note: { id: string; text: string; sentAt: number },
+  note: { id: string; text: string; sentAt: number; local?: boolean },
 ): TranscriptMessage[] {
   const last = messages[messages.length - 1];
   if (!last || last.role !== "assistant") return messages;
@@ -288,14 +291,17 @@ export function carryUnreadNotes(
   return [...next.slice(0, -1), { ...last, notes: [...kept, ...unread] }];
 }
 
-/** The settled last turn's notes that jerv never read, and the buffer without them. */
+/** The settled last turn's notes that jerv never read (only this device's, with `local`),
+ * and the buffer without them. */
 export function takeUnreadNotes(
   messages: TranscriptMessage[],
+  { local = false }: { local?: boolean } = {},
 ): [TranscriptMessage[], MidTurnNote[]] {
   const last = messages[messages.length - 1];
-  const unread = last?.notes?.filter((n) => n.readAt === undefined) ?? [];
+  const taken = (n: MidTurnNote) => n.readAt === undefined && (!local || n.local === true);
+  const unread = last?.notes?.filter(taken) ?? [];
   if (!last || unread.length === 0) return [messages, []];
-  const read = last.notes?.filter((n) => n.readAt !== undefined) ?? [];
+  const read = last.notes?.filter((n) => !taken(n)) ?? [];
   const { notes: _all, ...rest } = last;
   const kept: TranscriptMessage = read.length ? { ...rest, notes: read } : rest;
   return [[...messages.slice(0, -1), kept], unread];
