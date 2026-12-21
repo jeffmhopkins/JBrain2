@@ -428,14 +428,33 @@ class PadRepo:
         await self._trim_history(session, chat, name, version)
         return version
 
-    async def author_of(
-        self, session: AsyncSession, chat: uuid.UUID, name: str, *, scope: PadScope
+    async def written_by(
+        self,
+        session: AsyncSession,
+        chat: uuid.UUID,
+        name: str,
+        version: int | None = None,
+        *,
+        scope: PadScope,
     ) -> str | None:
+        """Who saved one version's text (None: the file as it stands). Not the file's owner: a
+        file handed to jerv still holds the text a helper wrote, and is read as that."""
         if not scope.sees(name):
             return None
+        at = PadFile.version if version is None else version
         return (
             await session.execute(
-                select(PadFile.author).where(PadFile.agent_session_id == chat, PadFile.name == name)
+                select(PadVersion.author)
+                .join(
+                    PadFile,
+                    (PadFile.agent_session_id == PadVersion.agent_session_id)
+                    & (PadFile.name == PadVersion.name),
+                )
+                .where(
+                    PadVersion.agent_session_id == chat,
+                    PadVersion.name == name,
+                    PadVersion.version == at,
+                )
             )
         ).scalar_one_or_none()
 

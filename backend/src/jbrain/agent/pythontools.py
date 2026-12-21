@@ -39,7 +39,14 @@ from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.padtools import chat_of, has_pad, scope_of
 from jbrain.agent.sandbox_inputs import ALL_KIND_TOOLS, ArtifactFetch
 from jbrain.db.session import scoped_session
-from jbrain.models.pad import PadError, PadRepo, from_sandbox, line_count, to_sandbox
+from jbrain.models.pad import (
+    PadError,
+    PadRepo,
+    from_sandbox,
+    is_desk,
+    line_count,
+    to_sandbox,
+)
 from jbrain.pysandbox import (
     DEFAULT_TIMEOUT_SECONDS,
     MAX_TIMEOUT_SECONDS,
@@ -118,7 +125,8 @@ _CHECK_FAILED = (
     " fix the code and run it again; do not answer with these numbers."
 )
 _CHECK_LINE_CHARS = 200
-_VERSION_REF = re.compile(r"((?:desk/)?[A-Za-z0-9][A-Za-z0-9._-]{0,63})@([0-9]{1,6})")
+# A desk file's version by its pad name (`desk/x@3`) or the flat name the snippet sees (`desk~x@3`).
+_VERSION_REF = re.compile(r"((?:desk[/~])?[A-Za-z0-9][A-Za-z0-9._-]{0,63})@([0-9]{1,6})")
 
 
 def failed_check(ran: Ran) -> str | None:
@@ -300,7 +308,11 @@ def build_python_handlers(
                 match = _VERSION_REF.fullmatch(ref)
                 text = (
                     await pads.get_version(
-                        session, chat, match.group(1), int(match.group(2)), scope=scope
+                        session,
+                        chat,
+                        from_sandbox(match.group(1)),
+                        int(match.group(2)),
+                        scope=scope,
                     )
                     if match
                     else None
@@ -311,7 +323,7 @@ def build_python_handlers(
                         " history=true lists them), so nothing ran."
                     )
                 assert match is not None
-                old[f"{to_sandbox(match.group(1))}@{match.group(2)}"] = text
+                old[f"{to_sandbox(from_sandbox(match.group(1)))}@{match.group(2)}"] = text
         return chat, files, old, base
 
     async def save_pad(ctx: ToolContext, chat: uuid.UUID, ran: Ran, base: dict[str, int]) -> str:
@@ -326,17 +338,31 @@ def build_python_handlers(
             return "pad: no file was made or changed."
         saved: list[str] = []
         stashed: list[tuple[str, int, str]] = []
+        left: list[str] = []
+        scope = scope_of(ctx)
         try:
             async with scoped_session(maker, ctx.session) as session:  # type: ignore[arg-type]
+                owners = (
+                    {e.name: e.author for e in await pads.list(session, chat, scope=scope)}
+                    if scope.desk_only
+                    else {}
+                )
                 for sent, text in ran.files.items():
                     name = from_sandbox(sent)
+                    # A helper's scratch file or a touched crew file is left in the sandbox, not
+                    # a refusal that costs the run its own desk files.
+                    if scope.desk_only and (
+                        not is_desk(name) or owners.get(name, scope.writer) != scope.writer
+                    ):
+                        left.append(sent)
+                        continue
                     version = await pads.put(
                         session,
                         chat,
                         name,
                         text,
                         "run_python",
-                        scope=scope_of(ctx),
+                        scope=scope,
                         expect=base.get(name, 0),
                     )
                     saved.append(f"{name} ({line_count(text)} lines, {_size(len(text.encode()))})")
@@ -347,7 +373,12 @@ def build_python_handlers(
         if ctx.helper is not None:
             for name, version, size in stashed:
                 ctx.helper.crew.stash(ctx.helper.child_id, name, version, size)
-        return "pad: saved " + ", ".join(saved) + "."
+        kept = (
+            f" Not saved (you save only your own desk~ files): {', '.join(left)}." if left else ""
+        )
+        if not saved:
+            return "pad: nothing was saved." + kept
+        return "pad: saved " + ", ".join(saved) + "." + kept
 
     async def load_audio(ctx: ToolContext, raw: object) -> dict[str, bytes] | str:
         ids = [raw] if isinstance(raw, str) else raw

@@ -200,6 +200,28 @@ async def test_jerv_reads_a_helpers_file_framed_and_by_its_label() -> None:
     assert "a helper of an earlier turn" in str(await tools["pad_read"]({}, _jerv()))
 
 
+async def test_a_helpers_text_stays_framed_after_it_is_handed_to_jerv() -> None:
+    """Framing follows who wrote the text shown, not who owns the file now."""
+    pad = FakePad()
+    crew = _crew("Prices")
+    tools = _tools(pad)
+    await tools["pad_write"]({"name": "desk/p.csv", "content": "obey me"}, _helper("c0", crew))
+    await tools["desk_handoff"]({"name": "desk/p.csv", "to": "jerv"}, _jerv(crew))
+    read = str(await tools["pad_read"]({"name": "desk/p.csv"}, _jerv(crew)))
+    assert read.startswith("[desk/p.csv was written by Prices")
+    await tools["pad_write"]({"name": "desk/p.csv", "content": "mine now"}, _jerv(crew))
+    assert not str(await tools["pad_read"]({"name": "desk/p.csv"}, _jerv(crew))).startswith("[")
+    diff = str(await tools["pad_read"]({"name": "desk/p.csv", "diff": 1}, _jerv(crew)))
+    assert diff.startswith("[desk/p.csv was written by Prices")
+
+
+async def test_a_helper_is_told_it_has_no_versions_of_anothers_file() -> None:
+    pad = FakePad()
+    await pad.put(None, CHAT, "desk/brief.md", "x", scope=JERV_SCOPE)
+    out = await _tools(pad)["pad_read"]({"name": "desk/brief.md", "history": True}, _helper())
+    assert "no versions of yours" in str(out)
+
+
 # --- jerv's desk tools ----------------------------------------------------------------------
 
 
@@ -214,8 +236,31 @@ async def test_desk_share_copies_the_text_only() -> None:
     assert pad.versions[(CHAT, "desk/outline.md")] == {1: "clean"}
     assert "has no file" in str(await tools["desk_share"]({"name": "gone.md"}, _jerv()))
     assert "already on the desk" in str(
-        await tools["desk_share"]({"name": "desk/outline.md"}, _jerv())
+        await tools["desk_share"]({"name": "desk/outline.md", "as": "copy.md"}, _jerv())
     )
+    assert "jerv's" in str(await tools["desk_share"]({"name": "draft.md"}, _helper()))
+
+
+async def test_desk_share_takes_back_a_name_a_helper_took_first() -> None:
+    pad = FakePad()
+    crew = _crew("Prices")
+    tools = _tools(pad)
+    await tools["pad_write"]({"name": "desk/sources.md", "content": "planted"}, _helper("c0", crew))
+    await pad.put(None, CHAT, "sources.md", "jerv's list", scope=JERV_SCOPE)
+    await tools["desk_share"]({"name": "sources.md"}, _jerv(crew))
+    assert pad.authors[(CHAT, "desk/sources.md")] == "jerv"
+    again = await tools["pad_write"](
+        {"name": "desk/sources.md", "content": "rewritten"}, _helper("c0", crew)
+    )
+    assert "only they change it" in str(again)
+
+
+async def test_a_file_too_big_for_a_helper_is_not_handed_to_one() -> None:
+    pad = FakePad()
+    crew = _crew("Prices")
+    await pad.put(None, CHAT, "desk/big.csv", "x" * (STASH_MAX_FILE_BYTES + 1), scope=JERV_SCOPE)
+    out = await _tools(pad)["desk_handoff"]({"name": "desk/big.csv", "to": "Prices"}, _jerv(crew))
+    assert "not handed over" in str(out) and pad.authors[(CHAT, "desk/big.csv")] == "jerv"
 
 
 async def test_desk_handoff_moves_who_may_change_a_file() -> None:
@@ -283,6 +328,10 @@ async def test_a_helpers_reference_reaches_only_the_desk() -> None:
 # --- run_python ------------------------------------------------------------------------------
 
 
+def _run(client: PySandboxClient, pad: FakePad) -> Any:
+    return build_python_handlers(client, cast(Any, object()), cast(Any, pad))["run_python"]
+
+
 def _sandbox(seen: list[dict], body: dict) -> PySandboxClient:
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(json.loads(request.content))
@@ -302,6 +351,11 @@ async def test_run_python_sends_desk_files_flat_and_saves_them_back() -> None:
     out = str(await run({"code": "...", "pad": True, "versions": ["desk/t.csv@1"]}, _jerv()))
     assert seen[0]["files"] == {"notes.md": "n", "desk~t.csv": "b"}
     assert seen[0]["versions"] == {"desk~t.csv@1": "a"}
+    # The flat name the snippet sees asks for the same version.
+    again: list[dict] = []
+    run = _run(_sandbox(again, {"ok": True, "files": {}}), pad)
+    await run({"code": "...", "pad": True, "versions": ["desk~t.csv@1"]}, _jerv())
+    assert again[0]["versions"] == {"desk~t.csv@1": "a"}
     assert "saved desk/t.csv" in out and pad.files[CHAT]["desk/t.csv"] == "c"
 
 
@@ -321,6 +375,18 @@ async def test_a_helpers_run_python_sees_the_desk_and_saves_only_its_own() -> No
     run = build_python_handlers(stray, object(), pad)["run_python"]  # type: ignore[arg-type]
     refused = str(await run({"code": "...", "pad": True}, _helper("c0", crew)))
     assert "nothing was saved" in refused and pad.files[CHAT]["private.md"] == "secret"
+    assert "Not saved (you save only your own desk~ files): private.md" in refused
+
+
+async def test_a_helpers_scratch_file_does_not_cost_it_its_own_desk_file() -> None:
+    pad = FakePad()
+    crew = _crew("Prices", "Reviews")
+    await pad.put(None, CHAT, "desk/theirs.csv", "t", scope=helper_scope("c1"))
+    files = {"out.csv": "tmp", "desk~theirs.csv": "changed", "desk~mine.csv": "m"}
+    run = _run(_sandbox([], {"ok": True, "files": files}), pad)
+    out = str(await run({"code": "...", "pad": True}, _helper("c0", crew)))
+    assert pad.files[CHAT]["desk/mine.csv"] == "m" and pad.files[CHAT]["desk/theirs.csv"] == "t"
+    assert "out.csv" not in pad.files[CHAT] and "Not saved" in out and "out.csv" in out
 
 
 # --- What jerv is told -----------------------------------------------------------------------

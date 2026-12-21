@@ -4,8 +4,9 @@ jerv and the helpers running beside it pass files on a shared desk, kept in the 
 under `desk/` (docs/plans/BUILDER_AGENTS_PLAN.md §4.2). The table is owner-only and a helper
 runs as the owner, so Postgres cannot tell a helper from jerv: who may change a desk file, and
 which versions of it a helper reads back, is decided by who saved it, and that is what
-`author` records. Rows from before carry 'jerv', whose the pad was alone. The name checks take
-the `desk/` prefix, and only it.
+`author` records. Rows from before carry 'jerv', since the pad was jerv's alone then. The name
+checks take the `desk/` prefix, and only it; a file named `desk`, now a reserved name, is renamed
+`desk.txt` so jerv can still open it.
 
 No new table, so no new RLS surface: both keep their owner policy and jmolt's deny.
 
@@ -40,6 +41,17 @@ def _names(pattern: str, reserved: str) -> None:
 def upgrade() -> None:
     for table in ("chat_pad_files", "chat_pad_versions"):
         op.execute(f"ALTER TABLE app.{table} ADD COLUMN author text NOT NULL DEFAULT 'jerv'")
+    op.execute(
+        "UPDATE app.chat_pad_files t SET name = 'desk.txt' WHERE name = 'desk' AND NOT EXISTS"
+        " (SELECT 1 FROM app.chat_pad_files o WHERE o.agent_session_id = t.agent_session_id"
+        " AND o.name = 'desk.txt')"
+    )
+    # A file kept as `desk` (its chat already had a desk.txt) keeps its versions too.
+    op.execute(
+        "UPDATE app.chat_pad_versions t SET name = 'desk.txt' WHERE name = 'desk' AND NOT EXISTS"
+        " (SELECT 1 FROM app.chat_pad_files f WHERE f.agent_session_id = t.agent_session_id"
+        " AND f.name = 'desk')"
+    )
     _names(f"(desk/)?{_PLAIN}", " AND name <> 'desk/versions'")
     # A handover (desk_handoff) moves a file to another member, so the file's author is
     # updatable; a version's never changes once saved, except when a re-save takes its number.

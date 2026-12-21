@@ -17,6 +17,7 @@ from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.pad import (
+    DESK_MAX_CHAT_HISTORY_BYTES,
     JERV_SCOPE,
     MAX_CHAT_HISTORY_BYTES,
     MAX_FILES,
@@ -314,7 +315,8 @@ async def test_the_desk_holds_authored_files_a_helper_reaches_only_there(
         # jerv's earlier draft of what it shared is not a helper's to read back.
         assert await repo.get_version(s, chat, "desk/brief.md", 1, scope=a) is None
         assert await repo.history(s, chat, "desk/brief.md", scope=a) == []
-        assert await repo.author_of(s, chat, "desk/a.csv", scope=JERV_SCOPE) == "helper:a"
+        assert await repo.written_by(s, chat, "desk/a.csv", scope=JERV_SCOPE) == "helper:a"
+        assert await repo.written_by(s, chat, "desk/brief.md", 1, scope=JERV_SCOPE) == "jerv"
         assert [e.author for e in await repo.history(s, chat, "desk/a.csv", scope=a)] == [
             "helper:a"
         ]
@@ -353,3 +355,23 @@ async def test_the_desk_is_owner_only_like_the_rest_of_the_pad(maker: async_sess
     with pytest.raises(ProgrammingError):
         async with scoped_session(maker, NON_OWNER) as s:
             await PadRepo().put(s, chat, "desk/b.csv", "x", scope=helper_scope("a"))
+
+
+async def test_the_desks_history_is_trimmed_apart_from_jervs(maker: async_sessionmaker) -> None:
+    """A busy desk trims its own history, never the versions of jerv's own files."""
+    owner = await _owner(maker)
+    chat = await _chat(maker, owner)
+    repo = PadRepo()
+    size = 900_000
+    async with scoped_session(maker, owner) as s:
+        for i in range(3):
+            await repo.put(s, chat, "mine.txt", str(i) * size, scope=JERV_SCOPE)
+    for f in range(3):
+        async with scoped_session(maker, owner) as s:
+            for i in range(5):
+                await repo.put(s, chat, f"desk/d{f}.txt", str(i) * size, scope=JERV_SCOPE)
+    async with scoped_session(maker, owner) as s:
+        desk = [await repo.history(s, chat, f"desk/d{f}.txt", scope=JERV_SCOPE) for f in range(3)]
+        mine = await repo.history(s, chat, "mine.txt", scope=JERV_SCOPE)
+    assert sum(e.size for h in desk for e in h) <= DESK_MAX_CHAT_HISTORY_BYTES
+    assert [e.version for e in mine] == [3, 2, 1]
