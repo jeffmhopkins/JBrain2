@@ -156,6 +156,7 @@ class _Ctx:
     canvas_show_budget: ToolCallBudget | None = None
     figure_gate: FigureGate = field(default_factory=FigureGate)
     can_see_images: bool = False
+    depth: int = 0
 
 
 def _photo(width: int = 400, height: int = 300) -> bytes:
@@ -289,6 +290,18 @@ async def test_no_chat_session_is_a_clean_refusal(monkeypatch) -> None:
         {"on_attachment_id": "att-1", "ops": []}, _ctx(agent_session_id=None)
     )
     assert "only exists inside a chat" in out
+
+
+@pytest.mark.asyncio
+async def test_a_childs_canvas_opens_on_no_picture_by_id(monkeypatch) -> None:
+    """A picture id reaches the owner's whole library, so a crew child's canvas takes none
+    (BUILDER_AGENTS_PLAN.md B2a), while a page of its own still opens."""
+    handlers, _b, _a, _p = _build(monkeypatch)
+    for source in ({"on_attachment_id": "att-1"}, {"on_image_id": _PIC}):
+        out = await handlers["canvas"]({**source, "ops": []}, _ctx(depth=1))
+        assert "cannot place a picture by id" in out
+    page = await handlers["canvas"]({"ops": []}, _ctx(depth=1))
+    assert "cannot place" not in page
 
 
 # --- the result the model reads --------------------------------------------

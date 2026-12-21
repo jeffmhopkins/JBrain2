@@ -70,6 +70,7 @@ from jbrain.agent.htmltools import (
     RENDER_SCALE,
     InlinedHtml,
     clamp_dim,
+    has_image_refs,
     inline_image_refs,
     model_number,
 )
@@ -111,6 +112,14 @@ PROVENANCE_CANVAS = "canvas"
 
 ARTIFACT_KIND = CANVAS_KIND
 _SOURCE_PREFIX = "canvas://"
+
+# A picture id resolves across the owner's whole library, which a web-steered child must not
+# reach (docs/plans/BUILDER_AGENTS_PLAN.md §4.3). Until a builder's reads are held to what the
+# crew made or was handed, a child's figure takes no picture by id.
+_CHILD_NO_PICTURES = (
+    "a builder's figure cannot place a picture by id yet; describe the picture in your"
+    " summary and jerv places it"
+)
 
 
 # Owner-ratified ceilings (§10.4), enforced in the engine because a /chat turn is
@@ -247,6 +256,8 @@ def build_canvas_handlers(
         ref = scene.background.ref
         if scene.kind != "photo" or not ref:
             return None
+        if ctx.depth > 0:
+            return _CHILD_NO_PICTURES
         image_id = ref if scene.background.kind == "image" else ""
         attachment_id = ref if scene.background.kind == "attachment" else ""
         resolved = await resolve_source(
@@ -292,6 +303,8 @@ def build_canvas_handlers(
         return replace(scene, elements=tuple(elements)), notes
 
     async def _inline(ctx: ToolContext, markup: str) -> InlinedHtml:
+        if ctx.depth > 0 and has_image_refs(markup):
+            return InlinedHtml(markup, _CHILD_NO_PICTURES)
         return await inline_image_refs(
             markup,
             ctx.session,
@@ -538,6 +551,8 @@ def build_canvas_handlers(
             return _new_page(arguments, canvas_id)
         if attachment_id and image_id:
             return "Give on_attachment_id OR on_image_id, not both."
+        if ctx.depth > 0:
+            return _CHILD_NO_PICTURES
         if not qualified:
             return UNQUALIFIED
         resolved = await resolve_source(

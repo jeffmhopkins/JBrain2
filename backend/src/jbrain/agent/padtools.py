@@ -37,6 +37,7 @@ from jbrain.models.pad import (
     PadError,
     PadRepo,
     PadScope,
+    builder_scope,
     check_name,
     helper_scope,
     is_desk,
@@ -133,17 +134,22 @@ def chat_of(ctx: ToolContext) -> uuid.UUID | None:
 
 
 def scope_of(ctx: ToolContext) -> PadScope:
-    """What of the pad this turn reaches: a helper only the desk, the root turn all of it."""
-    return helper_scope(ctx.helper.child_id) if ctx.helper is not None else JERV_SCOPE
+    """What of the pad this turn reaches: a crew member only the desk (a helper a stash of it,
+    a builder the desk's budgets), the root turn all of it."""
+    link = ctx.helper
+    if link is None:
+        return JERV_SCOPE
+    return builder_scope(link.child_id) if link.role == "builder" else helper_scope(link.child_id)
 
 
 def who(ctx: ToolContext, author: str) -> str:
     """An author as the model knows them: a helper by its crew label, not its id."""
-    if not author.startswith("helper:"):
+    kind, _, child = author.partition(":")
+    if kind not in ("helper", "builder") or not child:
         return author
     crew = ctx.helper.crew if ctx.helper is not None else ctx.crew
-    member = crew.helpers.get(author.removeprefix("helper:")) if crew is not None else None
-    return member.label if member is not None else "a helper of an earlier turn"
+    member = crew.helpers.get(child) if crew is not None else None
+    return member.label if member is not None else f"a {kind} of an earlier turn"
 
 
 def crew_framed(ctx: ToolContext, name: str, writers: set[str], body: str) -> str:
@@ -625,16 +631,20 @@ def build_pad_handlers(
             child = ctx.crew.resolve(to) if ctx.crew is not None else None
             if child is None:
                 return f"No helper of this turn is {to!r}; check_helpers lists them."
-            author, label = f"helper:{child}", who(ctx, f"helper:{child}")
+            assert ctx.crew is not None
+            author = f"{ctx.crew.roles.get(child, 'helper')}:{child}"
+            label = who(ctx, author)
+        # Only a helper is held to a stash's limits; a builder works within the desk's.
+        stash = author.startswith("helper:")
         async with scoped_session(maker, ctx.session) as session:
             text = await pad.get(session, chat, name, scope=scope_of(ctx))
-            if text is not None and author != JERV and len(text.encode()) > STASH_MAX_FILE_BYTES:
+            if text is not None and stash and len(text.encode()) > STASH_MAX_FILE_BYTES:
                 # A helper saves at most a stash's size, so it could never change this one.
                 return (
                     f"{name} is over {STASH_MAX_FILE_BYTES // 1000} KB, more than a helper can"
                     " save, so it was not handed over; have the helper write its own file."
                 )
-            if author != JERV:
+            if stash:
                 held = await pad.list(session, chat, scope=JERV_SCOPE)
                 if sum(e.author == author and e.name != name for e in held) >= STASH_MAX_FILES:
                     return (

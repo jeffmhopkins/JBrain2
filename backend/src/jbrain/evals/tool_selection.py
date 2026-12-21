@@ -192,7 +192,8 @@ AUTHORED: dict[str, str] = {
     ),
     "spawn_subagent": (
         "Send several sandboxed helpers to research parts of a question at once, then write "
-        "the answer from what they find."
+        "the answer from what they find; a builder among them makes one big page, document "
+        "or table from what the desk holds."
     ),
     "wait_subagents": ("Read what the helpers started this turn found, before writing the answer."),
     "check_helpers": (

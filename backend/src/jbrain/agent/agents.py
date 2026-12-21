@@ -537,7 +537,7 @@ MINECRAFT_DAVE_INGAME_TOOLS = frozenset(
 # refused, never resolved to a knowledge agent.
 # The review and summarize personas went with the feeding waves (JERV_PLANS_AND_TASKS_PLAN
 # P4): a check or a condensation is the parent's own job now, not a second child.
-SUBAGENT_PERSONAS = frozenset({"research"})
+SUBAGENT_PERSONAS = frozenset({"research", "builder"})
 
 # research children: the internet tools and the dataless clock — and NO
 # `spawn_subagent`. A child is always a leaf: child-initiated nesting was removed
@@ -552,6 +552,17 @@ SUBAGENT_PERSONAS = frozenset({"research"})
 RESEARCH_TOOLS = WEB_TOOLS | frozenset(
     {*MATH_TOOLS, "news", "science_search", "current_time", "portal_search"}
 )
+
+# What a builder adds to a helper's tools (docs/plans/BUILDER_AGENTS_PLAN.md §4.4): it makes
+# things (a page or figure, a document, a saved file) rather than only finding them out. B2a
+# holds the making tools that read no library item by id; the by-id readers (view_images,
+# analyze_image, ocr, read_artifact, find_artifacts, name_artifact) come with the crew-scoped
+# resolvers that keep a builder to what the crew made or was handed (§4.3). The desk's pad
+# tools are a crew tool, not here (crewroles.BUILDER_DESK_TOOLS).
+BUILD_TOOLS: frozenset[str] = frozenset(
+    {"canvas", "write_document", "save_file", "fetch_image", "image_search"}
+)
+BUILDER_TOOLS = RESEARCH_TOOLS | BUILD_TOOLS
 
 # The guided-intake interviewer's allowlist: EMPTY. A non-owner stranger drives this
 # persona, so it reads no knowledge base and may call no tool at all — capture is the
@@ -930,6 +941,16 @@ AGENTS: dict[str, AgentProfile] = {
         reads_knowledge_base=False,
         budget_multiplier=2,
     ),
+    # The builder sub-agent jerv spawns for a big, separable making part
+    # (docs/plans/BUILDER_AGENTS_PLAN.md): a helper's web sandbox plus the making tools, and
+    # like it no KB, no location, no memory. Its longer loops come from its crew role.
+    "builder": _profile(
+        "builder",
+        "builder.prompt",
+        tools=BUILDER_TOOLS,
+        reads_knowledge_base=False,
+        budget_multiplier=2,
+    ),
     # The guided-intake interviewer (docs/archive/GUIDED_INTAKE_PLAN.md). A closed, capture-only
     # persona a non-owner stranger runs: empty tool allowlist, no knowledge base, and a 1x
     # budget — a short bounded interview, NOT the 4x many-tool chain jerv/archivist run
@@ -1037,7 +1058,10 @@ CITES_COMPUTATIONS = frozenset({"curator", "jerv", "archivist"})
 # `coder` is one because a Coder chat is only itself with a sandbox behind it: the Coder
 # create route opens it in the same transaction as its `coder_sandboxes` row, with no domain
 # scopes, and refuses any. Engine-only also keeps it out of the re-scope route.
-ENGINE_ONLY_PERSONAS = frozenset({"note_ingest", CODER_AGENT})
+#
+# `builder` is one because it only makes sense as jerv's child: its prompt works on jerv's desk
+# and hands its files back to jerv, so a chat an owner opened as it would have neither.
+ENGINE_ONLY_PERSONAS = frozenset({"note_ingest", CODER_AGENT, "builder"})
 
 # Personas whose turns never run in the AgentLoop: the `/chat` route refuses them (the Coder
 # runner, C3, owns their turns), and only jerv's history is ever replayed, so none of them

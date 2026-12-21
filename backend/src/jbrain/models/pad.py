@@ -71,7 +71,7 @@ class PadScope:
     one: the table is owner-only and a helper runs as the owner, so Postgres cannot tell a
     helper from jerv, and this is where the desk's boundary holds."""
 
-    # Stamped on what they save: "jerv", "owner", or "helper:<child id>".
+    # Stamped on what they save: "jerv", "owner", "helper:<child id>" or "builder:<child id>".
     writer: str
     # A helper: it sees and saves only desk files, and of another's file only the text as it
     # stands, so a detail jerv put on the desk and took out again can't be read back.
@@ -92,6 +92,11 @@ OWNER_SCOPE = PadScope("owner")
 
 def helper_scope(child_id: str) -> PadScope:
     return PadScope(f"helper:{child_id}", desk_only=True, stash=True)
+
+
+def builder_scope(child_id: str) -> PadScope:
+    """A builder makes its work on the desk: the desk's budgets, not a stash's."""
+    return PadScope(f"builder:{child_id}", desk_only=True)
 
 
 def check_name(name: object) -> str:

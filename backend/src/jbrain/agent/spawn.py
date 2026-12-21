@@ -31,6 +31,7 @@ import asyncio
 import contextlib
 import dataclasses
 import time
+from collections import Counter
 from dataclasses import dataclass
 
 import structlog
@@ -59,7 +60,7 @@ from jbrain.agent.crew import (
     HelperStats,
     clip,
 )
-from jbrain.agent.crewroles import DESK_TOOLS, NEVER_CREW_TOOLS, role_for
+from jbrain.agent.crewroles import NEVER_CREW_TOOLS, ROLES, role_for
 from jbrain.agent.loop import AgentLoop, Guardrails, ToolContext, ToolOutput
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, read_context
@@ -95,6 +96,7 @@ _STAMP_BRIEF_MAX = 400
 # tag carries the persona itself — see DESIGN.md "Sub-agent spawning surfaces").
 _PHASE = {
     "research": "researching",
+    "builder": "building",
 }
 
 
@@ -218,13 +220,14 @@ def _tool_arg(name: str, args: object) -> str:
 
 
 def _crew_line(link: HelperLink, steps: int) -> str:
-    """What a helper running beside jerv is told about its crew and budget."""
+    """What a helper or builder running beside jerv is told about its crew and budget."""
     others = [h.label for cid, h in link.crew.helpers.items() if cid != link.child_id]
-    beside = f" The other helpers are: {', '.join(others)}." if others else ""
+    beside = f" The others in the crew are: {', '.join(others)}." if others else ""
+    kind = "builders" if link.role == "builder" else "helpers"
     return (
-        f"\n\n(You are one of jerv's helpers, running beside it. You have about {steps} steps."
+        f"\n\n(You are one of jerv's {kind}, running beside it. You have about {steps} steps."
         f"{beside} `ask_jerv` if the brief is unclear, `report_progress` with a finding jerv "
-        "can use early, `tell_helper` to pass something to another helper.)"
+        "can use early, `tell_helper` to pass something to another member of the crew.)"
     )
 
 
@@ -340,9 +343,24 @@ class SpawnService:
                 return _refuse(f"task {i} is not an object.")
             persona = task.get("persona")
             label = task.get("label")
+            # `role` picks the kind (helper by default, so a brief written before builders
+            # means what it did); `persona` alone still names one, and the two must agree.
+            asked = task.get("role")
+            if asked is None:
+                asked = "builder" if persona == "builder" else "helper"
+            role = ROLES.get(asked) if isinstance(asked, str) else None
+            if role is None:
+                return _refuse(f"unknown role {asked!r}; choose one of {sorted(ROLES)}.")
+            if persona is None:
+                persona = role.persona
             if persona not in SUBAGENT_PERSONAS:
                 return _refuse(
                     f"unknown persona {persona!r}; choose one of {sorted(SUBAGENT_PERSONAS)}."
+                )
+            if persona != role.persona:
+                return _refuse(
+                    f"task {i}: a {role.name} runs as {role.persona!r}, not {persona!r}; "
+                    "give `role` alone."
                 )
             if not isinstance(label, str) or not label.strip():
                 return _refuse(f"task {i} needs a non-empty `label`.")
@@ -362,6 +380,14 @@ class SpawnService:
 
         # --- tree-wide total cap ---------------------------------------------
         tree = ctx.tree  # never None here (guarded above)
+        wanted = Counter(role_for(p.persona).name for p in plans)
+        for name, n in sorted(wanted.items()):
+            role = ROLES[name]
+            if not tree.can_admit_role(name, n, role.max_per_turn):
+                return _refuse(
+                    f"this fan would start more than {role.max_per_turn} {name}s this turn "
+                    f"({tree.role_admitted.get(name, 0)} already started)."
+                )
         if not tree.can_admit(len(plans)):
             return _refuse(
                 f"this fan of {len(plans)} would exceed the tree limit of "
@@ -371,12 +397,15 @@ class SpawnService:
         # Refuse rather than launch children too small to be useful: the children's
         # pool (tree budget minus the root's synthesis reserve, minus all spend so
         # far) must cover a minimum viable slice for each child in the fan.
-        if not tree.can_admit_budget(len(plans)):
+        floor = sum(role_for(p.persona).min_budget for p in plans)
+        if not tree.can_admit_budget(len(plans), floor):
             return _refuse(
                 f"the remaining sub-agent budget (~{tree.children_remaining()} tokens) is too low "
                 f"to launch {len(plans)} children; narrow the fan or let the current work finish."
             )
         tree.admit(len(plans))
+        for name, n in wanted.items():
+            tree.admit_role(name, n)
 
         max_parallel = await self._effective_max_parallel(args.get("max_parallel"))
         # A helper beside jerv is a second stream on the device; on an engine that cannot
@@ -430,7 +459,13 @@ class SpawnService:
                         sem,
                         plan,
                         child,
-                        link=HelperLink(crew, child.id, _stamped, chat=ctx.agent_session_id),
+                        link=HelperLink(
+                            crew,
+                            child.id,
+                            _stamped,
+                            chat=ctx.agent_session_id,
+                            role=role_for(plan.persona).name,
+                        ),
                     )
             except asyncio.CancelledError:
                 reason = crew.stop_requested(child.id)
@@ -486,6 +521,7 @@ class SpawnService:
             return res
 
         for plan, child in minted:
+            crew.roles[child.id] = role_for(plan.persona).name
             crew.start(child.id, plan.label, _run(plan, child), emit=_stamped)
         lines = "\n".join(f"- {child.id}: {plan.label}" for plan, child in minted)
         n = len(minted)
@@ -775,10 +811,12 @@ class SpawnService:
             # reads it and stashes on it when jerv holds the pad (§4.2).
             child_tools = child_tools | HELPER_TOOLS
             if "pad_read" in ctx.agent_tools:
-                child_tools = child_tools | DESK_TOOLS
+                child_tools = child_tools | role.desk_tools
         child_tools = child_tools - NEVER_CREW_TOOLS
         child_depth = ctx.depth + 1
-        async with sem:
+        # The role's own semaphore first: a builder past its role's limit waits here without
+        # holding one of the path's shared streams, so a helper can always start.
+        async with tree.role_semaphore(role.name, role.max_running), sem:
             # Now actually running (the session was minted + announced up front): flip
             # this child from "queued" to its working phase.
             _emit(

@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from jbrain.agent.agents import GMAIL_TOOLS, RESEARCH_TOOLS
+from jbrain.agent.agents import BUILDER_TOOLS, GMAIL_TOOLS, RESEARCH_TOOLS
 from jbrain.agent.crew import JERV_CREW_TOOLS
 from jbrain.agent.tree import (
     CHILD_MAX_COST_TOKENS,
@@ -95,6 +95,8 @@ class CrewRole:
     min_budget: int = MIN_VIABLE_CHILD_BUDGET
     max_running: int = MAX_PARALLEL
     max_per_turn: int = MAX_TOTAL_AGENTS_PER_TREE
+    # What it holds of the pad with a crew (only then: a blocking fan's child has no desk).
+    desk_tools: frozenset[str] = frozenset()
 
     def steps_for(self, effort: str | None) -> int:
         return self.steps_by_effort.get(effort or "", self.default_steps)
@@ -107,15 +109,35 @@ class CrewRole:
 # files there (`models/pad.helper_scope`), and never edits or deletes, so nothing it does can
 # change jerv's work.
 DESK_TOOLS = frozenset({"pad_read", "pad_write"})
+# A builder makes its work on the desk: it also edits and deletes its own files there, within
+# the desk's budgets rather than a stash's (`models/pad.builder_scope`).
+BUILDER_DESK_TOOLS = DESK_TOOLS | {"pad_edit", "pad_delete"}
 
 HELPER = CrewRole(
     name="helper",
     persona="research",
     tools=RESEARCH_TOOLS,
     steps_by_effort=dict(CHILD_STEPS_BY_EFFORT),
+    desk_tools=DESK_TOOLS,
+)
+# The helper extended (§4.1): the making tools, longer loops, and fewer of them. Its output is
+# output-heavy (a 20 KB page is ~5k tokens), so at most two of the crew's three streams and
+# four a turn, each admitted only while the tree's pool still holds a builder's worth.
+BUILDER = HELPER.extend(
+    name="builder",
+    persona="builder",
+    tools=BUILDER_TOOLS,
+    steps_by_effort={"medium": 160, "high": 220},
+    default_steps=112,
+    wall_clock_s=2700.0,
+    max_cost_tokens=4_800_000,
+    min_budget=400_000,
+    max_running=2,
+    max_per_turn=4,
+    desk_tools=BUILDER_DESK_TOOLS,
 )
 
-ROLES: Mapping[str, CrewRole] = {r.name: r for r in (HELPER,)}
+ROLES: Mapping[str, CrewRole] = {r.name: r for r in (HELPER, BUILDER)}
 _BY_PERSONA: Mapping[str, CrewRole] = {r.persona: r for r in ROLES.values()}
 
 

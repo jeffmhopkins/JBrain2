@@ -103,6 +103,7 @@ class _Ctx:
     canvas_show_budget: ToolCallBudget | None = None
     figure_gate: FigureGate = field(default_factory=FigureGate)
     can_see_images: bool = False
+    depth: int = 0
 
 
 def _ctx(**kw: Any) -> ToolContext:
@@ -131,6 +132,25 @@ def _build(monkeypatch: pytest.MonkeyPatch, *, html: _Html | None = None, router
 
 def _card(markup: str = "<p>hello</p>") -> dict:
     return {"op": "html", "html": markup}
+
+
+@pytest.mark.asyncio
+async def test_a_childs_page_refuses_a_picture_by_id_but_renders_plain_markup(
+    monkeypatch,
+) -> None:
+    """A picture id reaches the owner's whole library, so a crew child's page takes none
+    (BUILDER_AGENTS_PLAN.md B2a), and markup without one renders as ever."""
+    canvas, renderer, _p = _build(monkeypatch)
+    out = await canvas(
+        {
+            "ops": [_card('<img src="jbrain-image:0f0e0d0c-0b0a-4909-8807-060504030201">')],
+            "show": True,
+        },
+        _ctx(depth=1),
+    )
+    assert "cannot place a picture by id" in out and not renderer.calls
+    out = await canvas({"ops": [_card()], "show": True}, _ctx(depth=1))
+    assert "image_id img1" in out and len(renderer.calls) == 1
 
 
 # --- a page renders as the old render_html page did ---------------------------

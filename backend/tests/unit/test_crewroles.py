@@ -3,7 +3,15 @@ caps, the exact tools it holds under jerv, and the never-list every role is stri
 
 from jbrain.agent.agents import AGENTS, JERV_TOOLS, SUBAGENT_PERSONAS
 from jbrain.agent.crew import HELPER_TOOLS
-from jbrain.agent.crewroles import HELPER, NEVER_CREW_TOOLS, ROLES, role_for
+from jbrain.agent.crewroles import (
+    BUILDER,
+    BUILDER_DESK_TOOLS,
+    DESK_TOOLS,
+    HELPER,
+    NEVER_CREW_TOOLS,
+    ROLES,
+    role_for,
+)
 from jbrain.agent.readtools import TOOLS_DIR
 from jbrain.agent.spawn import effective_child_tools
 from jbrain.agent.toolregistry import ON_REQUEST
@@ -49,6 +57,32 @@ def test_a_helper_under_jerv_holds_exactly_these_tools() -> None:
         "current_time",
     }
     assert not (held | HELPER_TOOLS) & NEVER_CREW_TOOLS
+
+
+def test_a_builder_under_jerv_holds_the_helpers_tools_and_the_making_ones() -> None:
+    held = effective_child_tools(BUILDER.tools, JERV_TOOLS) - NEVER_CREW_TOOLS
+    helper = effective_child_tools(HELPER.tools, JERV_TOOLS) - NEVER_CREW_TOOLS
+    assert held - helper == {
+        "canvas",
+        "write_document",
+        "save_file",
+        "fetch_image",
+        "image_search",
+    }
+    assert helper <= held
+
+
+def test_a_builder_has_more_room_but_fewer_run() -> None:
+    for effort in ("low", "medium", "high"):
+        assert BUILDER.steps_for(effort) > HELPER.steps_for(effort)
+    assert BUILDER.wall_clock_s > HELPER.wall_clock_s
+    assert BUILDER.max_cost_tokens > HELPER.max_cost_tokens
+    assert BUILDER.min_budget > HELPER.min_budget
+    assert BUILDER.max_running < HELPER.max_running
+    assert BUILDER.max_per_turn < HELPER.max_per_turn
+    # Only a builder edits and deletes on the desk, and only its own files (pad.builder_scope).
+    assert HELPER.desk_tools == DESK_TOOLS
+    assert BUILDER.desk_tools == BUILDER_DESK_TOOLS == DESK_TOOLS | {"pad_edit", "pad_delete"}
 
 
 def test_the_never_list_names_real_tools_and_no_role_lists_one() -> None:

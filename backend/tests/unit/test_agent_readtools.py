@@ -1828,10 +1828,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v8: in a chat the helpers run beside jerv and the call returns at once
         # (JERV_HELPERS_PLAN.md H1).
+        # v10: `role` starts a builder beside the helpers (BUILDER_AGENTS_PLAN.md B2).
         "spawn_subagent.tool": (
             "spawn_subagent",
-            9,
-            "f54a04ed8773c436f9249788384646139e4e2ea997acc50b3fada986878ed678",
+            10,
+            "2e3840568dd3c6c30b2ad8e901e15f96d613832d2d74bfebaade107ba0eb28b4",
         ),
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.

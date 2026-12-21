@@ -4,6 +4,7 @@ return before any DB/model touch; the success path uses fakes + a loop seam so t
 service's wiring (clamp, depth, no-location, tree threading, lineage) is asserted
 without a database or an LLM."""
 
+import asyncio
 from dataclasses import replace
 
 import pytest
@@ -11,6 +12,7 @@ import pytest
 from jbrain import model_calls
 from jbrain.agent import spawn as spawn_mod
 from jbrain.agent.agents import AGENTS, JERV_TOOLS
+from jbrain.agent.crewroles import BUILDER, HELPER, NEVER_CREW_TOOLS
 from jbrain.agent.loop import AgentResult, ToolContext
 from jbrain.agent.spawn import SpawnService, effective_child_tools
 from jbrain.agent.tree import (
@@ -1088,3 +1090,122 @@ async def test_a_childs_model_calls_list_as_a_sub_agent_of_the_parents_work(
             purpose="Find flights",
         )
     ]
+
+
+# --- the builder role (docs/plans/BUILDER_AGENTS_PLAN.md B2) -----------------
+
+
+async def test_a_builder_runs_its_own_persona_with_its_own_caps(service: SpawnService) -> None:
+    await service.spawn_fan(
+        _ctx(), {"tasks": [{"role": "builder", "brief": "make a page", "label": "Page"}]}
+    )
+    sessions: _FakeSessions = service._sessions  # type: ignore[assignment]
+    assert sessions.created[-1]["agent"] == "builder"
+    assert _FakeLoop.last_guardrails.max_steps == BUILDER.default_steps  # type: ignore[attr-defined]
+    assert _FakeLoop.calls[-1]["system"] == AGENTS["builder"].prompt
+    held = _FakeLoop.calls[-1]["tools_allow"]
+    assert {"canvas", "write_document"} <= held
+    assert not held & NEVER_CREW_TOOLS
+
+
+async def test_role_alone_and_persona_alone_both_name_a_builder(service: SpawnService) -> None:
+    await service.spawn_fan(
+        _ctx(), {"tasks": [{"persona": "builder", "brief": "make it", "label": "B"}]}
+    )
+    sessions: _FakeSessions = service._sessions  # type: ignore[assignment]
+    assert sessions.created[-1]["agent"] == "builder"
+    # A brief written before builders (persona research, no role) still means a helper.
+    await service.spawn_fan(
+        _ctx(), {"tasks": [{"persona": "research", "brief": "find it", "label": "H"}]}
+    )
+    assert sessions.created[-1]["agent"] == "research"
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        {"role": "builder", "persona": "research"},
+        {"role": "helper", "persona": "builder"},
+        {"role": "coder"},
+        {"role": 3},
+    ],
+)
+async def test_a_role_and_persona_that_disagree_are_refused(
+    service: SpawnService, task: dict
+) -> None:
+    out = await service.spawn_fan(_ctx(), {"tasks": [{**task, "brief": "x", "label": "L"}]})
+    assert "refused" in out.lower()
+    assert not _FakeLoop.calls
+
+
+async def test_a_fifth_builder_in_one_turn_is_refused(service: SpawnService) -> None:
+    tree = TreeState()
+    four = [{"role": "builder", "brief": f"b{i}", "label": f"B{i}"} for i in range(4)]
+    assert "refused" not in (await service.spawn_fan(_ctx(tree=tree), {"tasks": four})).lower()
+    assert tree.role_admitted == {"builder": 4}
+    out = await service.spawn_fan(
+        _ctx(tree=tree),
+        {
+            "tasks": [
+                {"role": "builder", "brief": "b5", "label": "B5"},
+                {"brief": "h", "label": "H"},
+            ]
+        },
+    )
+    assert "refused" in out.lower() and "builder" in out
+    assert tree.agents_spawned == 4 and tree.role_admitted == {"builder": 4}
+
+
+async def test_the_budget_floor_counts_a_builder_at_its_own_minimum(
+    service: SpawnService,
+) -> None:
+    """A pool that seats two helpers cannot seat one builder (BUILDER.min_budget)."""
+    pool = 2 * HELPER.min_budget
+    assert pool < BUILDER.min_budget
+    tree = TreeState(tree_budget=pool + 50_000, root_reserve=50_000)
+    out = await service.spawn_fan(
+        _ctx(tree=tree), {"tasks": [{"role": "builder", "brief": "x", "label": "B"}]}
+    )
+    assert "refused" in out.lower() and "budget" in out.lower()
+    helpers = [{"brief": f"h{i}", "label": f"H{i}"} for i in range(2)]
+    assert "refused" not in (await service.spawn_fan(_ctx(tree=tree), {"tasks": helpers})).lower()
+
+
+async def test_at_most_two_builders_run_and_a_helper_never_waits_behind_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Three builders and a helper on three streams: the third builder waits on its role's
+    semaphore without holding a stream, so the helper starts while two builders run."""
+    running: dict[str, int] = {"builder": 0, "research": 0}
+    peak: dict[str, int] = {"builder": 0, "research": 0}
+    helper_started = asyncio.Event()
+    release = asyncio.Event()
+
+    class _HoldingLoop(_FakeLoop):
+        async def run(self, **kw):  # noqa: ANN003
+            name = "builder" if kw["system"] == AGENTS["builder"].prompt else "research"
+            running[name] += 1
+            peak[name] = max(peak[name], running[name])
+            if name == "research":
+                helper_started.set()
+            await release.wait()
+            running[name] -= 1
+            return await super().run(**kw)
+
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _HoldingLoop)
+    svc = SpawnService(
+        router=_FakeRouter("local", "gufo"),  # type: ignore[arg-type]
+        registry=object(),  # type: ignore[arg-type]
+        sessions=_FakeSessions(),  # type: ignore[arg-type]
+        runlog=_FakeRunLog(),  # type: ignore[arg-type]
+        transcript=_FakeTranscript(),  # type: ignore[arg-type]
+    )
+    tasks = [{"role": "builder", "brief": f"b{i}", "label": f"B{i}"} for i in range(3)]
+    fan = asyncio.create_task(
+        svc.spawn_fan(_ctx(), {"tasks": [*tasks, {"brief": "h", "label": "H"}]})
+    )
+    await asyncio.wait_for(helper_started.wait(), timeout=5)
+    assert running == {"builder": 2, "research": 1}
+    release.set()
+    await asyncio.wait_for(fan, timeout=5)
+    assert peak == {"builder": 2, "research": 1}

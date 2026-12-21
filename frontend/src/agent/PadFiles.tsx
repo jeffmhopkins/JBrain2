@@ -72,9 +72,10 @@ export function isDesk(name: string): boolean {
 export function savedBy(author: string | undefined, labels?: ReadonlyMap<string, string>): string {
   if (!author || author === "jerv") return "shared by jerv";
   if (author === "owner") return "by you";
-  if (author.startsWith("helper:")) {
-    const label = labels?.get(author.slice("helper:".length));
-    return label ? `by ${label}` : "by a helper";
+  const [kind, child] = author.split(":", 2);
+  if ((kind === "helper" || kind === "builder") && child) {
+    const label = labels?.get(child);
+    return label ? `by ${label}` : `by a ${kind}`;
   }
   return `by ${author}`;
 }

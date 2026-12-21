@@ -81,6 +81,10 @@ class InlinedHtml:
         self.error = error
 
 
+def has_image_refs(html: str) -> bool:
+    return _IMAGE_REF.search(html) is not None
+
+
 async def inline_image_refs(
     html: str,
     session_ctx: SessionContext,
