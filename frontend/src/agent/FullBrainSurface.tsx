@@ -1474,6 +1474,14 @@ function Bubble({
     })),
   ];
   const runs = answerRuns(shownText, anchored, spot);
+  // The answer is being written only while nothing has started after its last words: a call
+  // being written or made, or reasoning, means the model has moved on, and the line of runway
+  // the live text keeps under it read as a blank band over the foot until the next words.
+  const answerGrowing =
+    message.streaming &&
+    !message.thinking &&
+    !message.draftCall &&
+    !message.tools.some((t) => t.textOffset === message.text.length);
   const calcMarkers = (shownText.match(/\[=\d+\]/g) ?? []).length;
   const renderRun = (r: AnswerRun<AnswerItem>, i: number) => {
     if (r.kind === "text") {
@@ -1503,6 +1511,7 @@ function Bubble({
           // past the card, so prose above a card is done, and a live runway there was a blank
           // line over the card.
           streaming={message.streaming && i === runs.length - 1}
+          growing={answerGrowing && i === runs.length - 1}
           calcMarkers={calcMarkers}
           marks={markNodes(r.base, r.text.length)}
         />
@@ -1664,6 +1673,7 @@ function Bubble({
               entities={entities}
               onEntity={onOpenEntity}
               streaming={message.streaming}
+              growing={answerGrowing}
               marks={markNodes(0, shownText.length)}
             />
           </div>

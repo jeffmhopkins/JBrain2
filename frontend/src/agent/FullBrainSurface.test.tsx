@@ -1312,6 +1312,46 @@ describe("FullBrainSurface", () => {
     await waitFor(() => expect(chat.scrollTop).toBe(900));
   });
 
+  it("drops the live answer's runway once the model moves on to tools or reasoning", async () => {
+    let next: () => void = () => {};
+    const step = () =>
+      new Promise<void>((r) => {
+        next = r;
+      });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "text_delta", text: "I'll find the launch details." };
+      await step();
+      yield { type: "tool_call", id: "a1", name: "web_search", arguments: { query: "x" } };
+      yield { type: "tool_result", tool_call_id: "a1", ok: true, summary: "found" };
+      await step();
+      yield { type: "reasoning_delta", text: "hmm thinking more" };
+      await step();
+      yield { type: "text_delta", text: " Found it." };
+      await new Promise(() => {});
+    }
+    const { container } = render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "go" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    const live = () => container.querySelector(".bubble.ai .md[data-stream-live]");
+
+    // Writing: the answer keeps its line of runway.
+    await screen.findByText(/find the launch details/);
+    expect(live()).not.toBeNull();
+    // A call made after its last words: the model has moved on, so no reserved line.
+    act(() => next());
+    await screen.findByRole("button", { name: /Worked/ });
+    await waitFor(() => expect(live()).toBeNull());
+    // Reasoning after the answer: still not writing it.
+    act(() => next());
+    await screen.findByText(/hmm thinking more/);
+    expect(live()).toBeNull();
+    // Words again: the runway comes back for them.
+    act(() => next());
+    await screen.findByText(/Found it/);
+    await waitFor(() => expect(live()).not.toBeNull());
+  });
+
   it("splits an image turn into preamble, image, and reply bubbles", async () => {
     async function* answer(): AsyncGenerator<ChatEvent> {
       yield { type: "text_delta", text: "I'll make that now." };
