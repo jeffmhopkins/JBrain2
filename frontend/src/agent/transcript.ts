@@ -38,6 +38,9 @@ export interface SubagentChild {
   status: "running" | "done" | "failed";
   /** The child's ReAct step so far — shown as live movement ("· N steps") while running. */
   step?: number;
+  /** What a builder's running tool reports of itself ("Queued 2nd for a render",
+   * "Rendering 40%"); cleared when the tool returns. */
+  activity?: string | undefined;
   /** The child's answer (or its error / truncation note), shown on expand. */
   summary?: string;
   stopReason?: string;
@@ -660,7 +663,13 @@ export function applyEvent(
         next.tools,
         event.tool_call_id,
         event.child_id,
-        (c) => ({ ...c, phase: event.phase, status: "running", step: event.step }),
+        (c) => ({
+          ...c,
+          phase: event.phase,
+          status: "running",
+          step: event.step,
+          activity: event.activity || undefined,
+        }),
         { treeSpent: event.tree_spent, treeBudget: event.tree_budget },
       );
       break;
@@ -698,6 +707,7 @@ export function applyEvent(
       // the reasoning, not a separate flat list (a 20-search child stays readable).
       next.tools = withFanChild(next.tools, event.tool_call_id, event.child_id, (c) => ({
         ...c,
+        activity: undefined,
         liveTrace: [
           ...(c.liveTrace ?? []),
           {

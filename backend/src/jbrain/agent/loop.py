@@ -1355,6 +1355,10 @@ class AgentLoop:
         on_tool: Callable[[str, dict, bool], None] | None = None,
         # The card a tool step made, reported just before that step's `on_tool`.
         on_view: Callable[[ViewPayload], None] | None = None,
+        # What a running tool reports of itself (`ToolContext.emit_progress`: a render's step
+        # of its total, and the words a tool gives, such as its place in the render queue),
+        # so a caller can show a long step's state; with none, a tool reports nothing.
+        on_activity: Callable[[int, int, str | None], None] | None = None,
         # Per-model-call usage (input_tokens, output_tokens) — the fullest the context
         # has been this call. The spawn service forwards it as a child context-fill meter,
         # the non-streaming twin of run_stream's UsageEvent.
@@ -1396,6 +1400,11 @@ class AgentLoop:
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
             riding_video_tokens=message_video_tokens(messages),
             helper=helper,
+            emit_progress=(
+                (lambda step, total, _preview, label: on_activity(step, total, label))
+                if on_activity is not None
+                else None
+            ),
         )
         # A caller can swap the system prompt (the wiki Editor uses its own persona); existing
         # callers pass nothing and keep the Full Brain prompt — fully backward-compatible.

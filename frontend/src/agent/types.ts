@@ -334,6 +334,9 @@ export interface SubagentProgressEvent {
   step: number;
   tree_spent: number;
   tree_budget: number;
+  /** What a builder's running tool reports of itself ("Queued 2nd for a render"); empty
+   * between tools. Absent from an older box. */
+  activity?: string;
 }
 /** A running child's live context fill (its loop's per-call usage, forwarded by
  * child_id) so the fan row shows a context meter — the non-streaming twin of the

@@ -1,6 +1,6 @@
 # Builders beside helpers — one crew base, two kinds of sub-agent
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2✅ B3✅ B4🔶 (B4a✅ B4b✅) B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2✅ B3✅ B4✅ B5◻️
 
 The owner asked on 2026-12-21: "Can helpers talk to each other? Can they pass artifacts?", then
 "I think maybe we need helper sub agents and build sub agents, build get more capacity …
@@ -472,8 +472,19 @@ B4 lands in three parts:
   it is its crew's. A child's `run_python` `artifacts`, `find_artifacts` and `name_artifact`
   reach the crew's tracks the same way (`spawn_subagent` v12, `message_helper` v3,
   `agent-jerv-v114`, `agent-builder-v5`).
-- **B4c — video, the lane, the eval.** The video tools with `video_assets` held to the crew,
-  `make_video` counted as 3, the lane's *rendering* / *queued 2nd*, and the eval's render cases.
+- **B4c ✅ — video, the lane, the eval.** `video_assets`, `check_video`, `make_video`,
+  `video_status` and `wait` join `BUILD_TOOLS`. A builder's video is its own session's
+  (manifest, drafts, render, as a chat's are); `video_assets` gathers a picture, track or clip
+  only within the crew's reach (an upload by hand-over, read in jerv's chat), with no hint that
+  names what an out-of-reach id is; a recipe page lands on the desk (`desk/recipe-*.html`);
+  `make_video` counts 3 against the caps (handed back if the start fails) but takes no slot,
+  since it renders on the video sidecar's own queue and returns as it starts, and the owner is
+  not notified of a builder's video. jerv's `video_status` and `watch_video` find a video its
+  builders made as the chat's (`find_chat_video(crew=True)`). A builder's running tool reports
+  to its lane (`AgentLoop.run(on_activity=)`, `SubagentProgressEvent.activity`: its place in the
+  queue, a sampler's progress in tens of percent, a tool's words), cleared at the step's end.
+  The eval gains a music-video brief, an image set with a cast line, and a one-picture case
+  that must not spawn (`agent-jerv-v115`, `agent-builder-v6`).
 
 **B5 — measured on the box.** Folds into `JERV_HELPERS_PLAN` H3: a helper-plus-builder turn's
 wall clock against serial, real desk sizes, how often jerv picks the right kind (the eval), the

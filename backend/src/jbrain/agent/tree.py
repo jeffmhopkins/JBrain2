@@ -10,6 +10,7 @@ spawn service — so both can reference it without an import cycle.
 
 import asyncio
 import time
+import uuid
 from dataclasses import dataclass, field
 
 # Structural fan caps (docs/archive/SUBAGENT_SPAWNING_PLAN.md, Wave S1). These shape caps
@@ -132,6 +133,9 @@ class TreeState:
     render_waiting: int = 0
     renders_by: dict[str, int] = field(default_factory=dict)
     crew_renders: int = 0
+    # The videos the crew started this turn: one renders at a time, so a builder cannot hold
+    # the box's two video slots against the owner's own (B4c).
+    crew_videos: list[uuid.UUID] = field(default_factory=list)
 
     @classmethod
     def rooted(cls, base_max_cost_tokens: int) -> "TreeState":

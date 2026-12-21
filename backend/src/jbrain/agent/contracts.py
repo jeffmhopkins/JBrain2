@@ -528,6 +528,9 @@ class SubagentProgressEvent(BaseModel):
     step: int = 0
     tree_spent: int = 0
     tree_budget: int = 0
+    # What a builder's running tool reports of itself ("Queued 2nd for a render", "Rendering
+    # 40%"), so its lane shows a long render's state; empty between tools (B4c).
+    activity: str = ""
 
 
 class SubagentUsageEvent(BaseModel):

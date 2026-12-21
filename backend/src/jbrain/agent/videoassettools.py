@@ -26,9 +26,13 @@ from typing import TYPE_CHECKING, Any
 import structlog
 
 from jbrain.agent.chat_images import (
+    CREW_MISS,
+    CREW_TRACK_MISS,
     MAX_IMAGE_PIXELS,
+    CrewReach,
     ImageTooLarge,
     UndecodableImage,
+    crew_reach,
     id_prefix,
     image_dimensions,
     resolve_source,
@@ -127,9 +131,16 @@ def build_video_asset_handlers(
     async def attachment_of(raw: str, ctx: ToolContext) -> AttachmentInfo | None:
         """The chat's own attachment by full id or prefix, or None. A full id is looked up
         owner-wide under the domain firewall, so the chat is checked here: another chat's file
-        is a miss even where RLS would show it."""
+        is a miss even where RLS would show it. A builder's session holds no uploads: it reads
+        one only by jerv's hand-over, by full id, in jerv's chat where it was attached."""
         sid = ctx.agent_session_id
         prefix = id_prefix(raw)
+        if (reach := crew_reach(ctx)) is not None:
+            if reach.chat is None or not _is_uuid(raw):
+                return None
+            if uuid.UUID(raw.strip()) not in reach.attachments:
+                return None
+            sid = str(reach.chat)
         if sid is None or prefix is None:
             return None
         att_ctx = await attachments.session_read_context(ctx.session, sid)
@@ -147,7 +158,10 @@ def build_video_asset_handlers(
         prefix = id_prefix(raw)
         if prefix is None:
             return None
+        reach = crew_reach(ctx)
         async with scoped_session(maker, ctx.session) as session:
+            if reach is not None:
+                return await _in_crew(music, session, prefix, reach, reach.music)
             if _is_uuid(raw):
                 return await music.get(session, raw.strip())
             return await music.get_by_prefix(session, prefix)
@@ -156,7 +170,10 @@ def build_video_asset_handlers(
         prefix = id_prefix(raw)
         if prefix is None:
             return False
+        reach = crew_reach(ctx)
         async with scoped_session(maker, ctx.session) as session:
+            if reach is not None:
+                return await _in_crew(images, session, prefix, reach, reach.images) is not None
             if _is_uuid(raw):
                 return await images.get(session, raw.strip()) is not None
             return await images.get_by_prefix(session, prefix) is not None
@@ -174,6 +191,8 @@ def build_video_asset_handlers(
                 repo=images,
                 attachments=attachments,
                 maker=maker,
+                # A builder gathers only what its crew made or jerv handed it (§4.3).
+                reach=crew_reach(ctx),
             )
             if not isinstance(got, str) or "no longer available" in got:
                 break
@@ -182,6 +201,8 @@ def build_video_asset_handlers(
                 raise _Refused(f"Picture {raw} is no longer available on the box.")
             if await music_of(raw, ctx) is not None:
                 raise _Refused(f"{raw} is a music track, not a picture: pass it as `audio`.")
+            if crew_reach(ctx) is not None:
+                raise _Refused(f"Picture {raw}: {CREW_MISS}")
             raise _Refused(
                 f"No picture {raw} is in this chat. Use an image id or an attachment id from"
                 " this chat (the first 8 characters are enough)."
@@ -209,6 +230,8 @@ def build_video_asset_handlers(
         if info is None:
             if await is_image(raw, ctx):
                 raise _Refused(f"{raw} is a picture, not a video clip: pass it in `pictures`.")
+            if crew_reach(ctx) is not None:
+                raise _Refused(f"Clip {raw}: {CREW_MISS}")
             raise _Refused(f"No video attachment {raw} is in this chat.")
         if info.media_type not in _CLIP_EXT:
             if info.media_type.startswith("video/"):
@@ -246,6 +269,8 @@ def build_video_asset_handlers(
             if info is None:
                 if await is_image(raw, ctx):
                     raise _Refused(f"{raw} is a picture, not audio: pass it in `pictures`.")
+                if crew_reach(ctx) is not None:
+                    raise _Refused(f"Audio {raw}: {CREW_TRACK_MISS}")
                 raise _Refused(
                     f"No audio {raw} is in this chat. Use an audio attachment's id or a"
                     " music_id from generate_music."
@@ -386,6 +411,15 @@ def build_video_asset_handlers(
         ]
 
     return {"video_assets": video_assets_tool}
+
+
+async def _in_crew(
+    repo: Any, session: AsyncSession, prefix: str, reach: CrewReach, granted: frozenset[uuid.UUID]
+) -> Any:
+    """A picture or track a builder may gather: one its crew made or jerv handed it."""
+    if reach.chat is None:
+        return None
+    return await repo.get_in_crew(session, prefix, chat=reach.chat, granted=granted)
 
 
 async def _probe_clip(path: Path) -> tuple[float | None, int | None, int | None]:

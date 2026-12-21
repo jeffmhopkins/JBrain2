@@ -719,6 +719,37 @@ describe("applyEvent reducer", () => {
     ]);
   });
 
+  it("keeps what a builder's running tool reports until the tool returns", () => {
+    let ms: TranscriptMessage[] = [streaming()];
+    ms = applyEvent(ms, { type: "tool_call", id: "c1", name: "spawn_subagent", arguments: {} });
+    const tick = (activity?: string) =>
+      applyEvent(ms, {
+        type: "subagent_progress",
+        tool_call_id: "c1",
+        child_id: "k1",
+        phase: "building",
+        step: 3,
+        tree_spent: 0,
+        tree_budget: 0,
+        ...(activity === undefined ? {} : { activity }),
+      });
+    ms = tick("Queued 2nd for a render");
+    expect(ms[0]?.tools[0]?.fan?.children[0]?.activity).toBe("Queued 2nd for a render");
+    ms = tick("Rendering 40%");
+    expect(ms[0]?.tools[0]?.fan?.children[0]?.activity).toBe("Rendering 40%");
+    const done = applyEvent(ms, {
+      type: "subagent_tool",
+      tool_call_id: "c1",
+      child_id: "k1",
+      name: "generate_image",
+      arg: "a fox",
+      ok: true,
+    });
+    expect(done[0]?.tools[0]?.fan?.children[0]?.activity).toBeUndefined();
+    // A step tick from an older box, with no activity, clears it too.
+    expect(tick()[0]?.tools[0]?.fan?.children[0]?.activity).toBeUndefined();
+  });
+
   it("folds a sub-agent's live context fill onto its child (the per-row meter)", () => {
     let ms: TranscriptMessage[] = [streaming()];
     ms = applyEvent(ms, { type: "tool_call", id: "c1", name: "spawn_subagent", arguments: {} });
