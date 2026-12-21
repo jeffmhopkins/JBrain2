@@ -18,11 +18,11 @@ long as its cast. A clip is the same, at `/media/<nonce>.mp4`, with byte ranges.
     GET  /tvs/<id>/history?since=<t>  that TV's timeline of readings and events
     POST /tvs/<id>/test {"seconds": n}
                                       gate, cast the card, quit after n s if ours
-    POST /tvs/<id>/cast {"image_b64", "seconds", "title"}
+    POST /tvs/<id>/cast {"image_b64", "seconds", "title"[, "replace": true]}
                                       the same for a notice's frame (a PNG, or a
                                       JPEG for a photo the phone drew on); 202
                                       carries the `cast_id` that names it
-    POST /tvs/<id>/play?seconds=n&title=t
+    POST /tvs/<id>/play?seconds=n&title=t[&replace=1]
                                       a clip with sound or motion, the MP4 itself as
                                       the body (media.py), on disk until its cast is
                                       over; 202 carries the `cast_id`
@@ -80,6 +80,7 @@ class FleetLike(Protocol):
         title: str,
         mime: str = "image/png",
         long: bool = False,
+        replace: bool = False,
     ) -> dict[str, Any]: ...
     def stop(self, key: str, cast_id: str) -> bool: ...
 
@@ -199,6 +200,7 @@ def route(
                 image = base64.b64decode(str(raw), validate=True)
                 seconds = gate.clamp_notice_seconds(int(req.get("seconds", 30)))
                 title = str(req.get("title") or "jbrain")[:80]
+                replace = req.get("replace") is True
             except (ValueError, TypeError, KeyError, binascii.Error):
                 return _json(
                     400, {"error": 'body must be {"image_b64", "seconds", "title"}'}
@@ -208,7 +210,10 @@ def route(
                 return _json(400, {"error": "image_b64 is not a PNG or a JPEG"})
             url_out = _frame_url(frames, fleet, key, seconds, image, address_for, port)
             try:
-                return _json(202, fleet.cast(key, url_out, seconds, title, mime))
+                return _json(
+                    202,
+                    fleet.cast(key, url_out, seconds, title, mime, replace=replace),
+                )
             except gate.Refused as exc:
                 return _refused(exc)
         if method == "POST" and leaf == "/stop":
@@ -250,6 +255,7 @@ def play(
     except ValueError:
         return _json(400, {"error": "seconds must be a whole number"})
     title = str((q.get("title") or ["jbrain"])[0])[:80]
+    replace = (q.get("replace") or ["0"])[0] == "1"
     try:
         host = fleet.host_of(key)
     except KeyError:
@@ -266,7 +272,10 @@ def play(
     url_out = f"http://{box}:{port}/media/{nonce}.mp4"
     try:
         return _json(
-            202, fleet.cast(key, url_out, seconds, title, "video/mp4", long=True)
+            202,
+            fleet.cast(
+                key, url_out, seconds, title, "video/mp4", long=True, replace=replace
+            ),
         )
     except gate.Refused as exc:
         clips.drop(nonce)

@@ -1,11 +1,17 @@
 ---
 name: cast_to_tv
-version: 2
+version: 4
 permission: web
 side_effecting: true
 params:
   type: object
   properties:
+    action:
+      type: string
+      description: cast (the default) sends something; update sends it in place of what the box already has up on that `tv` (an ordinary cast when nothing is); status says what each TV is doing and what the box has up now, with the time left; stop takes one down (by `tv` or `notice`).
+    notice:
+      type: string
+      description: For stop, the notice to take down, by the id status shows (8 characters are enough). Or give `tv` for the newest one up there.
     tv:
       type: string
       description: The TV, in the owner's words or as listed ("Parents", "Big TV"). Omit it to list the TVs and whether each would take a cast now.
@@ -30,15 +36,25 @@ params:
     seconds:
       type: integer
       description: How long a still stays up before the box takes it down, 5-300 (default 60). Sound and video play to their end (up to 30 minutes).
+    show:
+      type: boolean
+      description: Also show the cast frame in the chat. Default false; set it only when the owner asks to see what went up.
 ---
 Cast to one of the house's TVs: a picture or a few words, a picture with a track playing
 or an announcement spoken over it, or a video. Use it when the owner asks ("cast this to
 the parents' TV", "play that song on the big TV", "announce dinner on the twins' TV").
-Name the TV in `tv` as he said it; call with no `tv` to see the TVs. A web page or canvas
+Name the TV in `tv` in the owner's words; call with no `tv` to see the TVs. A web page or canvas
 is not cast live: render it to a picture, or make it a video with make_video, and cast that.
 
 A cast only goes to a TV that is idle or off (a cast wakes an off TV, and it stays on
 afterwards); a TV showing something is never interrupted, and the tool says so.
+
+To change what is already up on a TV ("show the next slide", "now put the score up"),
+use `update` rather than stop and cast: a plain cast refuses a TV showing anything, the
+box's own notice included. An update waits on the owner's card like any cast.
+
+`status` and `stop` need no approval: stop only ever takes down the box's own cast, and
+only while it is still on the screen.
 
 The owner approves each cast on a card in the chat, unless he already allowed that TV for
 this chat. When the tool says it is waiting on his approval, stop and say so; the outcome

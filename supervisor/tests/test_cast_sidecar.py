@@ -128,6 +128,7 @@ class FakeFleet:
         self.tests: list[tuple[str, str, int]] = []
         self.casts: list[tuple[str, str, int, str]] = []
         self.mimes: list[str] = []
+        self.replaces: list[bool] = []
 
     def snapshot(self) -> list[dict[str, Any]]:
         return [{"id": TV, "state": "idle"}]
@@ -159,7 +160,9 @@ class FakeFleet:
         title: str,
         mime: str = "image/png",
         long: bool = False,
+        replace: bool = False,
     ) -> dict[str, Any]:
+        self.replaces.append(replace)
         if key != TV:
             raise KeyError(key)
         if self.refuse:
@@ -657,3 +660,35 @@ def test_the_clips_folder_is_emptied_at_start_and_holds_a_bounded_total(
         clips.receive(io.BytesIO(MP4), len(MP4), ttl_s=60)
     (code, _, _), fleet, _ = _play(clips=clips)
     assert code == 507 and fleet.casts == []
+
+
+def test_an_update_replaces_only_the_boxs_own_cast(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Our own card reads busy, so a plain cast never stacks on it; `replace` may take
+    its place, and still never goes over anything else."""
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    fleet, cc = _fleet_with_tv()
+    first = fleet.cast(TV, "http://x/1.png", 30, "One")["cast_id"]
+    with pytest.raises(gate.Refused):
+        fleet.cast(TV, "http://x/2.png", 30, "Two")
+    out = fleet.cast(TV, "http://x/2.png", 30, "Two", replace=True)
+    assert out["replaced"] == first and out["state_before"] == "ours"
+    assert cc.played[-1] == ("http://x/2.png", "Two")
+    assert fleet.stop(TV, first) is False  # the old cast is no longer ours to quit
+    # Somebody's own photo on the same receiver is not ours: no replace goes over it.
+    cc.media_controller.status.content_id = "http://phone/cat.jpg"
+    with pytest.raises(gate.Refused):
+        fleet.cast(TV, "http://x/3.png", 30, "Three", replace=True)
+    cc.status.app_id = "Netflix"
+    with pytest.raises(gate.Refused):
+        fleet.cast(TV, "http://x/4.png", 30, "Four", replace=True)
+
+
+def test_replace_rides_both_routes() -> None:
+    fleet = FakeFleet()
+    _route("POST", f"/tvs/{TV}/cast", body=_cast_body(replace=True), fleet=fleet)
+    _route("POST", f"/tvs/{TV}/cast", body=_cast_body(replace="yes"), fleet=fleet)
+    _play(f"/tvs/{TV}/play?seconds=40&title=S&replace=1", fleet=fleet)
+    _play(f"/tvs/{TV}/play?seconds=40&title=S", fleet=fleet)
+    assert fleet.replaces == [True, False, True, False]

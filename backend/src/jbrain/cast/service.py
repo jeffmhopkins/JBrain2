@@ -110,9 +110,11 @@ class CastService:
         seconds: int,
         meta: str,
         frame: bytes | None = None,
+        replace: bool = False,
     ) -> CastView:
         """`frame` is a picture the phone drew whole (a photo with the words placed over it);
-        without one, the box draws the frame from `title`, `body` and `picture`."""
+        without one, the box draws the frame from `title`, `body` and `picture`. `replace`
+        lets it take the place of the box's own notice still up on a TV (an update)."""
         title, body = title.strip(), body.strip()
         if not title:
             raise CastRefused("bad_field", field="title", want="1-120 bytes")
@@ -139,7 +141,7 @@ class CastService:
             png,
             seconds,
             tv_ids,
-            lambda tv, name: self._cast_one(tv, name, image_b64, seconds, title),
+            lambda tv, name: self._cast_one(tv, name, image_b64, seconds, title, replace),
         )
 
     async def play(
@@ -151,6 +153,7 @@ class CastService:
         clip: bytes,
         clip_seconds: float,
         tv_ids: list[str],
+        replace: bool = False,
     ) -> CastView:
         """A notice with sound or motion (K3): `clip` is the MP4 the TVs play to its end, and
         `poster` the still the record and the Sent list show for it."""
@@ -172,7 +175,7 @@ class CastService:
             png,
             seconds,
             tv_ids,
-            lambda tv, name: self._play_one(tv, name, clip, seconds, title),
+            lambda tv, name: self._play_one(tv, name, clip, seconds, title, replace),
         )
 
     async def _deliver(
@@ -240,7 +243,13 @@ class CastService:
         return view
 
     async def _cast_one(
-        self, tv_id: str, name: str | None, image_b64: str, seconds: int, title: str
+        self,
+        tv_id: str,
+        name: str | None,
+        image_b64: str,
+        seconds: int,
+        title: str,
+        replace: bool = False,
     ) -> TvOutcome:
         if name is None:
             return TvOutcome(tv_id, "TV", "skipped", "not on the network")
@@ -250,12 +259,23 @@ class CastService:
             self._sidecar.call(
                 "POST",
                 f"/tvs/{tv_id}/cast",
-                json={"image_b64": image_b64, "seconds": seconds, "title": title},
+                json={
+                    "image_b64": image_b64,
+                    "seconds": seconds,
+                    "title": title,
+                    "replace": replace,
+                },
             ),
         )
 
     async def _play_one(
-        self, tv_id: str, name: str | None, clip: bytes, seconds: int, title: str
+        self,
+        tv_id: str,
+        name: str | None,
+        clip: bytes,
+        seconds: int,
+        title: str,
+        replace: bool = False,
     ) -> TvOutcome:
         if name is None:
             return TvOutcome(tv_id, "TV", "skipped", "not on the network")
@@ -265,7 +285,11 @@ class CastService:
             self._sidecar.call(
                 "POST",
                 f"/tvs/{tv_id}/play",
-                params={"seconds": seconds, "title": title[:80]},
+                params={
+                    "seconds": seconds,
+                    "title": title[:80],
+                    **({"replace": "1"} if replace else {}),
+                },
                 content=clip,
                 timeout_s=CLIP_UPLOAD_TIMEOUT_S,
             ),
@@ -282,11 +306,16 @@ class CastService:
                 return TvOutcome(tv_id, name, "skipped", "not on the network")
             return TvOutcome(tv_id, name, "failed", str(detail.get("error") or detail)[:200])
         woke = out.get("state_before") == "standby"
+        replaced = out.get("state_before") == "ours"
         return TvOutcome(
             tv_id,
             name,
             "woke" if woke else "shown",
-            "was off" if woke else str(out.get("why_before") or ""),
+            "was off"
+            if woke
+            else "updated in place"
+            if replaced
+            else str(out.get("why_before") or ""),
             str(out.get("cast_id") or "") or None,
         )
 

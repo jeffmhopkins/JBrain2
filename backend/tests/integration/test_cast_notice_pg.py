@@ -92,6 +92,7 @@ class FakeSidecar:
                 "seconds": int(request.url.params["seconds"]),
                 "title": request.url.params["title"],
                 "clip": len(request.content),
+                "replace": request.url.params.get("replace") == "1",
             }
         else:
             body = json.loads(request.content)
@@ -106,6 +107,8 @@ class FakeSidecar:
         if tv == BROKEN:
             return httpx.Response(500, json={"error": "RuntimeError: socket closed"})
         before = ("standby", "standby") if tv == OFF else ("idle", "home screen")
+        if body.get("replace"):
+            before = ("ours", "replaced what the box had up")
         return httpx.Response(
             202,
             json={
@@ -562,3 +565,43 @@ def test_a_clip_plays_to_its_end_and_is_kept_with_its_poster(box: Box) -> None:
     frame = box.as_owner().get(f"/api/cast/{view.id}/frame")
     assert frame.status_code == 200
     assert Image.open(io.BytesIO(frame.content)).size == (1920, 1080)
+
+
+def test_an_update_asks_the_sidecar_to_replace_and_reads_as_shown(box: Box) -> None:
+    """An update rides both routes as `replace`; a TV that had the box's own notice up reads
+    "shown, updated in place", not the sidecar's "ours"."""
+    svc = box.client.app.state.cast_notices  # type: ignore[attr-defined]
+    mp4 = b"\x00\x00\x00\x18ftypisom" + b"\x00" * 64
+    still = asyncio.run(
+        svc.send(
+            sender="jerv",
+            tv_ids=[IDLE],
+            title="Next",
+            body="",
+            picture=None,
+            seconds=30,
+            meta="Jerv",
+            replace=True,
+        )
+    )
+    clip = asyncio.run(
+        svc.play(
+            sender="jerv",
+            title="Song",
+            poster=base64.b64decode(_png_b64()),
+            clip=mp4,
+            clip_seconds=20,
+            tv_ids=[IDLE],
+            replace=True,
+        )
+    )
+    plain = asyncio.run(
+        svc.send(
+            sender="jerv", tv_ids=[IDLE], title="Hi", body="", picture=None, seconds=30, meta="J"
+        )
+    )
+    assert [c["replace"] for c in box.sidecar.casts] == [True, True, False]
+    for view in (still, clip):
+        (tv,) = view.tvs
+        assert (tv.outcome, tv.why) == ("shown", "updated in place")
+    assert plain.tvs[0].why == "home screen"

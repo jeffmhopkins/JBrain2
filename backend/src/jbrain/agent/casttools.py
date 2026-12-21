@@ -20,6 +20,7 @@ import asyncio
 import re
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
@@ -53,6 +54,7 @@ from jbrain.cast.service import (
     BODY_MAX,
     SECONDS_MAX,
     SECONDS_MIN,
+    SENDER_LABELS,
     TITLE_MAX,
     CastRefused,
     CastService,
@@ -73,6 +75,9 @@ CAST_OP = "cast_frame"
 #: The chat image the frame is kept as, so the card and the chat can show it.
 PROVENANCE_CAST = "cast"
 SECONDS_DEFAULT = 60
+#: How far back `status` and `stop` look: more notices than are ever up at once.
+LIVE_LOOKBACK = 20
+_UP = frozenset({"shown", "woke"})
 #: Said by the owner, never part of a TV's name: "my parents' TV" names the set "Parents".
 _FILLER = frozenset({"the", "my", "our", "tv", "television", "screen", "s"})
 
@@ -216,7 +221,14 @@ def _seconds(raw: Any) -> int | str:
 
 
 async def _send(
-    casts: CastService, tv_id: str, title: str, body: str, frame: bytes, seconds: int, meta: str
+    casts: CastService,
+    tv_id: str,
+    title: str,
+    body: str,
+    frame: bytes,
+    seconds: int,
+    meta: str,
+    replace: bool = False,
 ) -> CastView:
     # The frame was drawn whole when the tool ran, so the send only holds it to the screen.
     return await casts.send(
@@ -228,7 +240,74 @@ async def _send(
         seconds=seconds,
         meta=meta,
         frame=frame,
+        replace=replace,
     )
+
+
+def live(views: list[CastView], now: datetime) -> list[tuple[CastView, int]]:
+    """The notices still up, newest first, each with the seconds it has left: not taken down,
+    inside its time, and shown on at least one TV."""
+    out = []
+    # An update takes an older notice's place on its TV: only the newest counts there.
+    taken: set[str] = set()
+    for v in sorted(views, key=lambda v: v.created_at, reverse=True):
+        left = round(v.seconds - (now - v.created_at).total_seconds())
+        on = {t.tv_id for t in v.tvs if t.outcome in _UP} - taken
+        taken |= {t.tv_id for t in v.tvs if t.outcome in _UP}
+        if v.stopped_at is None and left > 0 and on:
+            out.append((v, left))
+    return out
+
+
+def up_words(up: list[tuple[CastView, int]]) -> str:
+    if not up:
+        return "Nothing the box cast is up on any TV now."
+    lines = []
+    for v, left in up:
+        on = ", ".join(t.name for t in v.tvs if t.outcome in _UP and _newest(up, v, t.tv_id))
+        who = SENDER_LABELS.get(v.sender, v.sender)
+        lines.append(f"- “{v.title}” on {on}, from {who}, {left} s left (notice {v.id[:8]})")
+    return "Up now (stop takes one down):\n" + "\n".join(lines)
+
+
+def _newest(up: list[tuple[CastView, int]], view: CastView, tv_id: str) -> bool:
+    """Whether `view` is the newest of `up` shown on that TV."""
+    for v, _ in up:
+        if any(t.tv_id == tv_id and t.outcome in _UP for t in v.tvs):
+            return v is view
+    return False
+
+
+async def take_down(
+    casts: CastService, tvs: list[dict[str, Any]], wanted: str, notice: str
+) -> str | ToolOutput:
+    """Take a notice down: the one named, or the newest up on the TV named. No card: it only
+    ever quits the box's own cast, and only while it is still on the screen (the sidecar
+    checks), so it can't touch what anyone else is watching."""
+    up = live(await casts.history(LIVE_LOOKBACK), datetime.now(UTC))
+    if notice:
+        pick = [v for v, _ in up if v.id.startswith(notice.strip().lower())]
+        if len(pick) != 1:
+            return f"No one notice {notice!r} is up now.\n\n{up_words(up)}"
+        view = pick[0]
+    elif wanted:
+        tv = match_tv(tvs, wanted)
+        if isinstance(tv, str):
+            return tv
+        on = [v for v, _ in up if _newest(up, v, str(tv["id"]))]
+        if not on:
+            return f"Nothing the box cast is up on {tv.get('name') or 'that TV'} now."
+        view = on[0]
+    else:
+        return f"Name the `tv` or the `notice` to take down.\n\n{up_words(up)}"
+    stopped = await casts.stop(view.id) or {}
+    names = {t.tv_id: t.name for t in view.tvs}
+    gone = [names.get(k, k) for k, ok in stopped.items() if ok]
+    moved = [names.get(k, k) for k, ok in stopped.items() if not ok]
+    said = f"Took “{view.title}” down from {', '.join(gone)}." if gone else ""
+    if moved:
+        said += f" {', '.join(moved)} had already moved on to something else, so it was left alone."
+    return ToolOutput(said.strip() or "Nothing was left up to take down.", result_brief="stopped")
 
 
 async def _play(
@@ -238,6 +317,7 @@ async def _play(
     frame: bytes,
     sound: bytes | None,
     film: bytes | None,
+    replace: bool = False,
 ) -> CastView:
     made = await (K.video(film) if film is not None else K.still_with_sound(frame, sound or b""))
     if len(made.data) > MEDIA_MAX_BYTES:
@@ -249,6 +329,7 @@ async def _play(
         clip=made.data,
         clip_seconds=made.seconds,
         tv_ids=[tv_id],
+        replace=replace,
     )
 
 
@@ -274,7 +355,19 @@ def build_cast_handlers(
             tvs = list((await casts.tvs()).get("tvs") or [])
         except HTTPException as exc:
             return f"The TVs can't be reached right now ({exc.detail}). Tell the owner."
+        action = str(arguments.get("action") or "cast").strip().lower()
         wanted = str(arguments.get("tv") or "").strip()
+        if action == "status":
+            up = live(await casts.history(LIVE_LOOKBACK), datetime.now(UTC))
+            return ToolOutput(
+                listing(tvs) + "\n\n" + up_words(up), result_brief=f"{len(up)} up now"
+            )
+        if action == "stop":
+            return await take_down(casts, tvs, wanted, str(arguments.get("notice") or ""))
+        if action not in ("cast", "update"):
+            return "`action` is cast (the default), update, status or stop."
+        if action == "update" and not wanted:
+            return "Name the `tv` to update."
         if not wanted:
             return ToolOutput(listing(tvs), result_brief=f"{len(tvs)} TVs")
         tv = match_tv(tvs, wanted)
@@ -282,7 +375,12 @@ def build_cast_handlers(
             return tv
         tv_id, tv_name = str(tv["id"]), str(tv.get("name") or "TV")
         state = str(tv.get("state") or "unknown")
-        if state not in ("idle", "standby"):
+        replace = False
+        if action == "update":
+            up = live(await casts.history(LIVE_LOOKBACK), datetime.now(UTC))
+            # In its place, if the box has something up there; else an ordinary cast.
+            replace = any(_newest(up, v, tv_id) for v, _ in up)
+        if not replace and state not in ("idle", "standby"):
             # The sidecar's gate would skip it anyway; saying so now spares the owner a card.
             return (
                 f"Not cast: {tv_name} is {_state_words(tv)}. A cast never goes over something"
@@ -390,9 +488,9 @@ def build_cast_handlers(
         if await granted(ctx.session, ctx.agent_session_id, tv_id):
             try:
                 if runs is None:
-                    view = await _send(casts, tv_id, title, body, frame, seconds, top)
+                    view = await _send(casts, tv_id, title, body, frame, seconds, top, replace)
                 else:
-                    view = await _play(casts, tv_id, title, frame, sound, film)
+                    view = await _play(casts, tv_id, title, frame, sound, film, replace)
             except K.ClipError as exc:
                 return _clip_words(exc)
             except CastRefused as exc:
@@ -400,8 +498,12 @@ def build_cast_handlers(
             except HTTPException as exc:
                 return f"The TVs can't be reached right now ({exc.detail}). Nothing was cast."
             said, shown = outcome_words(view)
+            # The frame stays out of the chat unless asked: it is mostly an artifact the chat
+            # already shows, and a copy per cast is noise (owner, 2026-12-20).
             return ToolOutput(
-                said, view=chat_image_view(row), result_brief="shown" if shown else "not shown"
+                said,
+                view=chat_image_view(row) if arguments.get("show") is True else None,
+                result_brief="shown" if shown else "not shown",
             )
 
         pid = ctx.session.principal_id
@@ -410,7 +512,9 @@ def build_cast_handlers(
                 f"Not cast: casting to {tv_name} needs the owner's approval, and it can't be put"
                 " to them here."
             )
-        if film is not None:
+        if replace:
+            label = f"Update what's on {tv_name}"
+        elif film is not None:
             label = f"Play a video on {tv_name}"
         elif say:
             label = f"Say this on {tv_name}"
@@ -438,6 +542,8 @@ def build_cast_handlers(
                 "video": artifact if film is not None else "",
                 "say": say,
                 "runs_s": round(runs) if runs is not None else None,
+                # In place of what the box has up there; the sidecar checks it is still ours.
+                "replace": replace,
             },
         )
         domain, stager = card_scope(ctx)
@@ -500,8 +606,11 @@ def cast_executor(
         title = str(p.get("title") or "")
         sound_ref, video_ref = str(p.get("sound") or ""), str(p.get("video") or "")
         say = str(p.get("say") or "")
+        replace = p.get("replace") is True
         if sound_ref or video_ref or say:
-            await _enact_clip(ctx, proposal, tv_id, title, frame, sound_ref, video_ref, say)
+            await _enact_clip(
+                ctx, proposal, tv_id, title, frame, sound_ref, video_ref, say, replace
+            )
             return
         try:
             view = await _send(
@@ -512,6 +621,7 @@ def cast_executor(
                 frame,
                 seconds if isinstance(seconds, int) else SECONDS_DEFAULT,
                 str(p.get("meta") or ""),
+                replace,
             )
         except CastRefused as exc:
             raise LeafRefused(refusal_words(exc)) from None
@@ -530,6 +640,7 @@ def cast_executor(
         sound_ref: str,
         video_ref: str,
         say: str,
+        replace: bool,
     ) -> None:
         sound: bytes | None = None
         film: bytes | None = None
@@ -560,7 +671,7 @@ def cast_executor(
                 raise LeafRefused(f"{ref} is not the {kind} the card named")
             film, sound = (data, None) if video_ref else (None, data)
         try:
-            view = await _play(casts, tv_id, title, frame, sound, film)
+            view = await _play(casts, tv_id, title, frame, sound, film, replace)
         except K.ClipError as exc:
             raise LeafRefused(f"the clip couldn't be made ({exc})") from None
         except CastRefused as exc:
