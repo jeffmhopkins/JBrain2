@@ -513,7 +513,7 @@ export function AgentTranscript({
       )
     : null;
 
-  const isHelperChat = Boolean(fb.active?.parent_session_id) || fb.parentChat !== null;
+  const isHelperChat = Boolean(fb.active?.parent_session_id) || fb.parentChat != null;
 
   return (
     <div className="fullbrain" ref={setOverlayRoot}>
