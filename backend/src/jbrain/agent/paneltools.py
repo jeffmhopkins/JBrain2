@@ -71,7 +71,7 @@ def build_panel_handlers(
         again = str(arguments.get("notice_id") or "")
         if again:
             mine = asked.get(again)
-            if mine is None or mine[0] != ctx.agent_session_id:
+            if mine is None or mine[0] is None or mine[0] != ctx.agent_session_id:
                 return ToolOutput(
                     "notice_id must be a question panel_notify put up from this chat."
                 )
