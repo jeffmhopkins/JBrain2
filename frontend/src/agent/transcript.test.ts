@@ -825,11 +825,23 @@ describe("applyEvent reducer", () => {
       arg: "https://x.test",
       ok: false,
     });
+    const page = { view: "generated_image", surface: "inline" as const, data: {}, refs: [] };
+    ms = applyEvent(ms, {
+      type: "subagent_tool",
+      tool_call_id: "c1",
+      child_id: "k1",
+      name: "canvas",
+      arg: "",
+      ok: true,
+      view: page,
+    });
     expect(ms[0]?.tools[0]?.fan?.children[0]?.liveTrace).toEqual([
       { kind: "reasoning", text: "let me look" },
       { kind: "tool", name: "web_search", arg: "pricing tiers", ok: true },
       { kind: "reasoning", text: "now the source" },
       { kind: "tool", name: "web_fetch", arg: "https://x.test", ok: false },
+      // A builder's card rides on the step that made it.
+      { kind: "tool", name: "canvas", arg: "", ok: true, view: page },
     ]);
   });
 

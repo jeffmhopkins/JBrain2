@@ -69,6 +69,30 @@ describe("helperTranscript", () => {
     expect(m?.thinking).toBe(false);
   });
 
+  it("shows a working builder's cards where its steps made them", () => {
+    const page = { view: "generated_image", surface: "inline" as const, data: {}, refs: [] };
+    const [m] = helperTranscript(
+      child({
+        liveTrace: [
+          { kind: "tool", name: "pad_write", arg: "desk/a.html", ok: true },
+          { kind: "tool", name: "canvas", arg: "", ok: true, view: page },
+        ],
+      }),
+    );
+    const id = m?.tools[1]?.id;
+    expect(id).toBeTruthy();
+    expect(m?.views).toEqual([{ ...page, tool_call_id: id }]);
+  });
+
+  it("keeps a step's own view (a code run) on its row, not among the cards", () => {
+    const run = { view: "code_run", surface: "inline" as const, data: { ok: true }, refs: [] };
+    const [m] = helperTranscript(
+      child({ liveTrace: [{ kind: "tool", name: "run_python", arg: "", ok: true, view: run }] }),
+    );
+    expect(m?.views).toEqual([]);
+    expect(m?.tools[0]?.view).toEqual(run);
+  });
+
   it("keeps what it asked and what jerv told it, with their words", () => {
     const [m] = helperTranscript(
       child({

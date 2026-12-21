@@ -1,6 +1,6 @@
 # Builders beside helpers — one crew base, two kinds of sub-agent
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2✅ B3◐ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2✅ B3✅ B4◻️ B5◻️
 
 The owner asked on 2026-12-21: "Can helpers talk to each other? Can they pass artifacts?", then
 "I think maybe we need helper sub agents and build sub agents, build get more capacity …
@@ -421,10 +421,12 @@ spawning surfaces" gains the builder.
   and its bar against its own 112 steps; the settled roster's amber builder tag and each
   member's desk files (`subagent_synthesis` children gain `desk`); the shelf's *by <member> ·
   draft* tag and ▣ Crew chip.
-- **B3b** — a working builder's chat shows its cards as it makes them (mock 3). A child's
-  chat is drawn live from the parent's `subagent_*` events, which carry no tool views, so this
-  needs the child's views streamed through the spawn's events; once it settles, its stored
-  transcript already shows them.
+- **B3b ✅** — a working builder's chat shows its cards as it makes them (mock 3): the loop
+  reports each step's card (`AgentLoop.run(on_view=)`) and the spawn sends a builder's on that
+  step's `subagent_tool` event (`view`, up to 32 KB serialized), which the PWA keeps on the
+  child's trace and draws in step order after its words (a code run stays on its step row).
+  Live only: the stored turn keeps the step without it, so a reload mid-run shows only later
+  cards, and the child's own transcript holds every card once it settles.
 
 **B4 — renders through one queue (the owner's pick of the full builder).** B4's `BUILD_TOOLS`
 (§4.4) join the builder, each render going through one turn-wide render queue held by `TreeState` (§4.1),

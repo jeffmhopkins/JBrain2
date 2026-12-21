@@ -12,6 +12,7 @@ import pytest
 from jbrain import model_calls
 from jbrain.agent import spawn as spawn_mod
 from jbrain.agent.agents import AGENTS, JERV_TOOLS
+from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.crew import HelperCrew
 from jbrain.agent.crewroles import BUILDER, HELPER, NEVER_CREW_TOOLS
 from jbrain.agent.loop import AgentResult, ToolContext
@@ -764,6 +765,8 @@ async def test_child_tool_steps_forwarded_to_the_fan(monkeypatch: pytest.MonkeyP
         async def run(self, **kw):  # noqa: ANN003
             _FakeLoop.calls.append(kw)
             kw["on_tool"]("web_search", {"query": "port saint john news"}, True)
+            kw["on_view"](ViewPayload(view="generated_image", data={"image_id": "i1"}))
+            kw["on_tool"]("canvas", {}, True)
             kw["on_tool"]("web_fetch", {"url": "https://floridatoday.test/x"}, False)
             return AgentResult(text="ok", stop_reason="end_turn", steps=2, cost_tokens=5)
 
@@ -792,6 +795,8 @@ async def test_child_tool_steps_forwarded_to_the_fan(monkeypatch: pytest.MonkeyP
     assert any(
         t.name == "web_fetch" and t.arg == "https://floridatoday.test/x" and not t.ok for t in tools
     )
+    # A helper's chat draws no cards live, so none rides its steps.
+    assert all(t.view is None for t in tools)
 
 
 async def test_fan_without_a_sink_does_not_emit(service: SpawnService) -> None:
@@ -1137,6 +1142,35 @@ async def test_a_builder_runs_its_own_persona_with_its_own_caps(service: SpawnSe
     held = _FakeLoop.calls[-1]["tools_allow"]
     assert {"canvas", "write_document"} <= held
     assert not held & NEVER_CREW_TOOLS
+
+
+async def test_a_builders_card_rides_live_on_the_step_that_made_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A working builder's chat shows its cards as they land (BUILDER_AGENTS_PLAN B3b); a card
+    too big to replay to every reconnect waits for its transcript."""
+    from jbrain.agent.contracts import SubagentToolEvent
+
+    class _Making(_FakeLoop):
+        async def run(self, **kw):  # noqa: ANN003
+            _FakeLoop.calls.append(kw)
+            kw["on_tool"]("pad_write", {"name": "desk/a.html"}, True)
+            kw["on_view"](ViewPayload(view="generated_image", data={"image_id": "i1"}))
+            kw["on_tool"]("canvas", {}, True)
+            kw["on_view"](ViewPayload(view="markdown_document", data={"markdown": "x" * 40_000}))
+            kw["on_tool"]("write_document", {"title": "Long"}, True)
+            return AgentResult(text="ok", stop_reason="end_turn", steps=3, cost_tokens=5)
+
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _Making)
+    captured: list = []
+    ctx = replace(_crew_ctx(), emit_event=captured.append)
+    await _fan(_beside(), ctx, [{"role": "builder", "brief": "make a page", "label": "Page"}])
+    tools = [e for e in captured if isinstance(e, SubagentToolEvent)]
+    assert [(t.name, t.view.view if t.view else None) for t in tools] == [
+        ("pad_write", None),
+        ("canvas", "generated_image"),
+        ("write_document", None),
+    ]
 
 
 async def test_role_alone_and_persona_alone_both_name_a_builder(service: SpawnService) -> None:

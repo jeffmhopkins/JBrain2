@@ -65,6 +65,8 @@ export interface SubagentToolStep {
   name: string;
   arg: string;
   ok: boolean;
+  /** The card it made, live only (a working builder's chat shows it as it lands). */
+  view?: ViewPayload;
 }
 
 /** One item in a child's interleaved live trace: a run of reasoning text, or a tool
@@ -698,7 +700,13 @@ export function applyEvent(
         ...c,
         liveTrace: [
           ...(c.liveTrace ?? []),
-          { kind: "tool", name: event.name, arg: event.arg, ok: event.ok },
+          {
+            kind: "tool",
+            name: event.name,
+            arg: event.arg,
+            ok: event.ok,
+            ...(event.view ? { view: event.view } : {}),
+          },
         ],
       }));
       break;

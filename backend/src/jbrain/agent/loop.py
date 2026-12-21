@@ -1353,6 +1353,8 @@ class AgentLoop:
         on_text: Callable[[str], None] | None = None,
         on_reasoning: Callable[[str], None] | None = None,
         on_tool: Callable[[str, dict, bool], None] | None = None,
+        # The card a tool step made, reported just before that step's `on_tool`.
+        on_view: Callable[[ViewPayload], None] | None = None,
         # Per-model-call usage (input_tokens, output_tokens) — the fullest the context
         # has been this call. The spawn service forwards it as a child context-fill meter,
         # the non-streaming twin of run_stream's UsageEvent.
@@ -1562,6 +1564,8 @@ class AgentLoop:
                 )
                 # Surface the tool step to a caller streaming the run (the sub-agent fan's
                 # live "Worked" list); the args go too so it can show what was searched.
+                if on_view is not None and dispatched.view is not None:
+                    on_view(dispatched.view)
                 if on_tool is not None:
                     on_tool(call.name, call.arguments, dispatched.shown_ok)
                 idx += 1

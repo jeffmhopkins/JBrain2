@@ -235,6 +235,8 @@ _TOOL_ARG_KEY = {
     "where_is": "subject",
     "weather": "location",
 }
+# The largest card a child's step sends live (serialized); a bigger one shows once it settles.
+_LIVE_VIEW_MAX = 32_000
 _TOOL_ARG_LEN = 200  # a child tool step's inline preview is short; longer is clamped
 
 
@@ -1033,15 +1035,30 @@ class SpawnService:
                     ),
                 )
 
+            made: list[ViewPayload] = []
+
+            def _on_view(view: ViewPayload) -> None:
+                # Only a builder's chat draws its cards live, and the turn's frame buffer
+                # replays every frame to each reconnect, so a big card (a long document)
+                # waits for the child's own transcript instead.
+                if role.name == "builder" and len(view.model_dump_json()) <= _LIVE_VIEW_MAX:
+                    made.append(view)
+
             def _on_tool(name: str, args: dict, ok: bool) -> None:
                 if stats is not None:
                     stats.on_tool(name, _tool_arg(name, args))
                 # Forward the child's tool step so the fan frame shows its work as a live
-                # "Worked" list (the query / url it used, like the main step rows).
+                # "Worked" list (the query / url it used, like the main step rows), with the
+                # card it made, if any.
+                view = made.pop() if made else None
                 _emit(
                     ctx,
                     SubagentToolEvent(
-                        child_id=child.id, name=name, arg=_tool_arg(name, args), ok=ok
+                        child_id=child.id,
+                        name=name,
+                        arg=_tool_arg(name, args),
+                        ok=ok,
+                        view=view,
                     ),
                 )
 
@@ -1071,6 +1088,7 @@ class SpawnService:
                         on_text=_on_text,
                         on_reasoning=_on_reasoning,
                         on_tool=_on_tool,
+                        on_view=_on_view,
                         on_usage=_on_usage,
                         # The spawner's per-child reasoning effort (the router drops it
                         # for a non-reasoning child model).
