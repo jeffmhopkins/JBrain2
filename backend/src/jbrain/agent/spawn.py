@@ -60,7 +60,7 @@ from jbrain.agent.crew import (
     HelperStats,
     clip,
 )
-from jbrain.agent.crewroles import NEVER_CREW_TOOLS, ROLES, role_for
+from jbrain.agent.crewroles import BUILDER, NEVER_CREW_TOOLS, ROLES, role_for
 from jbrain.agent.loop import AgentLoop, Guardrails, ToolContext, ToolOutput
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, read_context
@@ -350,7 +350,7 @@ class SpawnService:
                 asked = "builder" if persona == "builder" else "helper"
             role = ROLES.get(asked) if isinstance(asked, str) else None
             if role is None:
-                return _refuse(f"unknown role {asked!r}; choose one of {sorted(ROLES)}.")
+                return _refuse(f"task {i}: unknown role {asked!r}; choose one of {sorted(ROLES)}.")
             if persona is None:
                 persona = role.persona
             if persona not in SUBAGENT_PERSONAS:
@@ -381,6 +381,14 @@ class SpawnService:
         # --- tree-wide total cap ---------------------------------------------
         tree = ctx.tree  # never None here (guarded above)
         wanted = Counter(role_for(p.persona).name for p in plans)
+        # A builder makes its work on the desk, which only a crew beside jerv has: a blocking
+        # child holds no pad, so a builder there could only fail its brief.
+        beside = ctx.crew is not None and await self._streams_together()
+        if wanted.get("builder") and not beside:
+            return _refuse(
+                "builders run only beside you, and this turn's helpers run one at a time; "
+                "make the thing yourself, or start helpers alone."
+            )
         for name, n in sorted(wanted.items()):
             role = ROLES[name]
             if not tree.can_admit_role(name, n, role.max_per_turn):
@@ -410,7 +418,7 @@ class SpawnService:
         max_parallel = await self._effective_max_parallel(args.get("max_parallel"))
         # A helper beside jerv is a second stream on the device; on an engine that cannot
         # decode two at once it only slows both, so there the fan blocks as it always did.
-        if ctx.crew is not None and await self._streams_together():
+        if beside and ctx.crew is not None:
             return await self._start_helpers(ctx, ctx.crew, tree, plans)
         results = await self._execute_fan(ctx, tree, plans, max_parallel=max_parallel)
         # The text observation is what the parent synthesizes from; the view is the
@@ -525,8 +533,16 @@ class SpawnService:
             crew.start(child.id, plan.label, _run(plan, child), emit=_stamped)
         lines = "\n".join(f"- {child.id}: {plan.label}" for plan, child in minted)
         n = len(minted)
+        builders = sum(role_for(plan.persona).name == "builder" for plan, _c in minted)
+        # The PWA reads "N helpers started" from the brief (B3 names builders there too).
+        kinds = f"{n} helper{'' if n == 1 else 's'}"
+        if builders:
+            kinds += (
+                f", {builders} of them builder{'' if builders == 1 else 's'} (at most"
+                f" {BUILDER.max_running} builders run at once)"
+            )
         return ToolOutput(
-            f"Started {n} helper{'' if n == 1 else 's'} (at most {MAX_PARALLEL} run at once):\n"
+            f"Started {kinds} (at most {MAX_PARALLEL} run at once):\n"
             f"{lines}\n\nThey work while you do. Get on with your own part: news of them (one "
             "finished, asked you something, reported a finding) arrives with your tool results. "
             "Answer a question with `message_helper`, look in with `check_helpers`, stop one "

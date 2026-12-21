@@ -548,6 +548,8 @@ def build_pad_handlers(
         except (PadError, EditError) as exc:
             return str(exc)
         assert isinstance(edits, list)
+        if ctx.helper is not None:
+            ctx.helper.crew.stash(ctx.helper.child_id, name, version, _size(len(changed.encode())))
         if changed == text:
             return ToolOutput(
                 f"{name} is unchanged (version {version}): each replace equals its find.",
@@ -573,7 +575,15 @@ def build_pad_handlers(
         async with scoped_session(maker, ctx.session) as session:
             gone = await pad.delete(session, chat, name, scope=scope_of(ctx))
         if not gone:
+            if ctx.helper is not None:
+                return (
+                    f"Nothing was deleted: the desk has no file {name} that is wholly yours"
+                    " (a file you were handed keeps the versions others wrote)."
+                )
             return f"The pad has no file {name}; nothing was deleted."
+        crew = ctx.helper.crew if ctx.helper is not None else ctx.crew
+        if crew is not None:
+            crew.unstash(name)
         return ToolOutput(f"Deleted {name} and its versions.", result_brief=f"{name} deleted")
 
     async def desk_share(arguments: dict, ctx: ToolContext) -> ToolOutput | str:

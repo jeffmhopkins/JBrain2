@@ -12,6 +12,7 @@ import pytest
 from jbrain import model_calls
 from jbrain.agent import spawn as spawn_mod
 from jbrain.agent.agents import AGENTS, JERV_TOOLS
+from jbrain.agent.crew import HelperCrew
 from jbrain.agent.crewroles import BUILDER, HELPER, NEVER_CREW_TOOLS
 from jbrain.agent.loop import AgentResult, ToolContext
 from jbrain.agent.spawn import SpawnService, effective_child_tools
@@ -1095,11 +1096,32 @@ async def test_a_childs_model_calls_list_as_a_sub_agent_of_the_parents_work(
 # --- the builder role (docs/plans/BUILDER_AGENTS_PLAN.md B2) -----------------
 
 
-async def test_a_builder_runs_its_own_persona_with_its_own_caps(service: SpawnService) -> None:
-    await service.spawn_fan(
-        _ctx(), {"tasks": [{"role": "builder", "brief": "make a page", "label": "Page"}]}
+def _beside() -> SpawnService:
+    """A Gufo route, so a turn with a crew runs its children beside jerv."""
+    return SpawnService(
+        router=_FakeRouter("local", "gufo"),  # type: ignore[arg-type]
+        registry=object(),  # type: ignore[arg-type]
+        sessions=_FakeSessions(),  # type: ignore[arg-type]
+        runlog=_FakeRunLog(),  # type: ignore[arg-type]
+        transcript=_FakeTranscript(),  # type: ignore[arg-type]
     )
-    sessions: _FakeSessions = service._sessions  # type: ignore[assignment]
+
+
+def _crew_ctx(tree: TreeState | None = None) -> ToolContext:
+    return replace(_ctx(tree=tree), crew=HelperCrew())
+
+
+async def _fan(svc: SpawnService, ctx: ToolContext, tasks: list[dict]) -> str:
+    out = str(await svc.spawn_fan(ctx, {"tasks": tasks}))
+    if ctx.crew is not None:
+        await ctx.crew.collect()
+    return out
+
+
+async def test_a_builder_runs_its_own_persona_with_its_own_caps(service: SpawnService) -> None:
+    svc = _beside()
+    await _fan(svc, _crew_ctx(), [{"role": "builder", "brief": "make a page", "label": "Page"}])
+    sessions: _FakeSessions = svc._sessions  # type: ignore[assignment]
     assert sessions.created[-1]["agent"] == "builder"
     assert _FakeLoop.last_guardrails.max_steps == BUILDER.default_steps  # type: ignore[attr-defined]
     assert _FakeLoop.calls[-1]["system"] == AGENTS["builder"].prompt
@@ -1109,15 +1131,12 @@ async def test_a_builder_runs_its_own_persona_with_its_own_caps(service: SpawnSe
 
 
 async def test_role_alone_and_persona_alone_both_name_a_builder(service: SpawnService) -> None:
-    await service.spawn_fan(
-        _ctx(), {"tasks": [{"persona": "builder", "brief": "make it", "label": "B"}]}
-    )
-    sessions: _FakeSessions = service._sessions  # type: ignore[assignment]
+    svc = _beside()
+    await _fan(svc, _crew_ctx(), [{"persona": "builder", "brief": "make it", "label": "B"}])
+    sessions: _FakeSessions = svc._sessions  # type: ignore[assignment]
     assert sessions.created[-1]["agent"] == "builder"
     # A brief written before builders (persona research, no role) still means a helper.
-    await service.spawn_fan(
-        _ctx(), {"tasks": [{"persona": "research", "brief": "find it", "label": "H"}]}
-    )
+    await _fan(svc, _crew_ctx(), [{"persona": "research", "brief": "find it", "label": "H"}])
     assert sessions.created[-1]["agent"] == "research"
 
 
@@ -1139,18 +1158,16 @@ async def test_a_role_and_persona_that_disagree_are_refused(
 
 
 async def test_a_fifth_builder_in_one_turn_is_refused(service: SpawnService) -> None:
-    tree = TreeState()
+    svc, tree = _beside(), TreeState()
+    ctx = _crew_ctx(tree)
     four = [{"role": "builder", "brief": f"b{i}", "label": f"B{i}"} for i in range(4)]
-    assert "refused" not in (await service.spawn_fan(_ctx(tree=tree), {"tasks": four})).lower()
+    started = await _fan(svc, ctx, four)
+    assert "refused" not in started.lower() and "4 of them builders" in started
     assert tree.role_admitted == {"builder": 4}
-    out = await service.spawn_fan(
-        _ctx(tree=tree),
-        {
-            "tasks": [
-                {"role": "builder", "brief": "b5", "label": "B5"},
-                {"brief": "h", "label": "H"},
-            ]
-        },
+    out = await _fan(
+        svc,
+        ctx,
+        [{"role": "builder", "brief": "b5", "label": "B5"}, {"brief": "h", "label": "H"}],
     )
     assert "refused" in out.lower() and "builder" in out
     assert tree.agents_spawned == 4 and tree.role_admitted == {"builder": 4}
@@ -1163,12 +1180,22 @@ async def test_the_budget_floor_counts_a_builder_at_its_own_minimum(
     pool = 2 * HELPER.min_budget
     assert pool < BUILDER.min_budget
     tree = TreeState(tree_budget=pool + 50_000, root_reserve=50_000)
-    out = await service.spawn_fan(
-        _ctx(tree=tree), {"tasks": [{"role": "builder", "brief": "x", "label": "B"}]}
-    )
+    svc = _beside()
+    out = await _fan(svc, _crew_ctx(tree), [{"role": "builder", "brief": "x", "label": "B"}])
     assert "refused" in out.lower() and "budget" in out.lower()
     helpers = [{"brief": f"h{i}", "label": f"H{i}"} for i in range(2)]
-    assert "refused" not in (await service.spawn_fan(_ctx(tree=tree), {"tasks": helpers})).lower()
+    assert "refused" not in (await _fan(svc, _crew_ctx(tree), helpers)).lower()
+
+
+async def test_a_builder_is_refused_where_the_fan_blocks(service: SpawnService) -> None:
+    """A blocking child holds no desk, so a builder there could only fail its brief: on an
+    engine that runs one stream, and on a turn with no crew, the fan is refused unstarted."""
+    builder = [{"role": "builder", "brief": "make a page", "label": "Page"}]
+    tree = TreeState()
+    for svc, ctx in ((service, _crew_ctx(tree)), (_beside(), _ctx(tree=tree))):
+        out = await svc.spawn_fan(ctx, {"tasks": builder})
+        assert "refused" in out.lower() and "beside you" in out
+    assert not _FakeLoop.calls and tree.agents_spawned == 0 and not tree.role_admitted
 
 
 async def test_at_most_two_builders_run_and_a_helper_never_waits_behind_them(
@@ -1193,17 +1220,8 @@ async def test_at_most_two_builders_run_and_a_helper_never_waits_behind_them(
             return await super().run(**kw)
 
     monkeypatch.setattr(spawn_mod, "AgentLoop", _HoldingLoop)
-    svc = SpawnService(
-        router=_FakeRouter("local", "gufo"),  # type: ignore[arg-type]
-        registry=object(),  # type: ignore[arg-type]
-        sessions=_FakeSessions(),  # type: ignore[arg-type]
-        runlog=_FakeRunLog(),  # type: ignore[arg-type]
-        transcript=_FakeTranscript(),  # type: ignore[arg-type]
-    )
     tasks = [{"role": "builder", "brief": f"b{i}", "label": f"B{i}"} for i in range(3)]
-    fan = asyncio.create_task(
-        svc.spawn_fan(_ctx(), {"tasks": [*tasks, {"brief": "h", "label": "H"}]})
-    )
+    fan = asyncio.create_task(_fan(_beside(), _crew_ctx(), [*tasks, {"brief": "h", "label": "H"}]))
     await asyncio.wait_for(helper_started.wait(), timeout=5)
     assert running == {"builder": 2, "research": 1}
     release.set()

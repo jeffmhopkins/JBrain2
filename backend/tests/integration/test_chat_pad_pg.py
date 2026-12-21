@@ -26,6 +26,7 @@ from jbrain.models.pad import (
     OWNER_SCOPE,
     PadError,
     PadRepo,
+    builder_scope,
     helper_scope,
 )
 from tests.conftest import docker_available
@@ -332,7 +333,11 @@ async def test_the_desk_holds_authored_files_a_helper_reaches_only_there(
         assert await repo.set_author(s, chat, "desk/a.csv", "helper:b", scope=JERV_SCOPE)
         await repo.put(s, chat, "desk/a.csv", "y,2", scope=b)
         assert await repo.delete(s, chat, "desk/a.csv", scope=a) is False
-        assert await repo.delete(s, chat, "desk/a.csv", scope=b) is True
+        # Handed over, it keeps a's versions, so b may change it but not wipe them with it.
+        assert await repo.delete(s, chat, "desk/a.csv", scope=b) is False
+        await repo.put(s, chat, "desk/page.html", "<p>b</p>", scope=builder_scope("b"))
+        assert await repo.delete(s, chat, "desk/page.html", scope=builder_scope("b")) is True
+        assert await repo.delete(s, chat, "desk/a.csv", scope=JERV_SCOPE) is True
     # The one folder a name may have; any other stays refused by the table itself.
     with pytest.raises(DBAPIError):
         async with scoped_session(maker, owner) as s:

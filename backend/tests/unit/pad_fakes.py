@@ -145,6 +145,11 @@ class FakePad:
             return False
         if scope.desk_only and self.authors.get((chat, name), JERV) != scope.writer:
             return False
+        kept = self.versions.get((chat, name), {})
+        if scope.desk_only and any(
+            self.version_authors.get((chat, name, v), JERV) != scope.writer for v in kept
+        ):
+            return False
         self.versions.pop((chat, name), None)
         self.authors.pop((chat, name), None)
         return self.files.get(chat, {}).pop(name, None) is not None

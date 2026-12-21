@@ -551,6 +551,19 @@ class PadRepo:
             ).scalar_one_or_none()
             if author != scope.writer:
                 return False
+            # A file handed to a member keeps the versions others wrote, which a delete would
+            # wipe with it: a crew member deletes only a file that is wholly its own.
+            others = await session.execute(
+                select(PadVersion.author)
+                .where(
+                    PadVersion.agent_session_id == chat,
+                    PadVersion.name == name,
+                    PadVersion.author != scope.writer,
+                )
+                .limit(1)
+            )
+            if others.first() is not None:
+                return False
         await session.execute(
             delete(PadVersion).where(PadVersion.agent_session_id == chat, PadVersion.name == name)
         )

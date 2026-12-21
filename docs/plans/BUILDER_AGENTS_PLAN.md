@@ -360,7 +360,9 @@ the role moves to B2, with the role-first semaphores that need it.
   0333 admits it to the agent CHECKs), `builder.prompt` v1, the `BUILDER` role and its caps,
   per-role admission (`max_per_turn`, `min_budget` summed over the fan) and the role-first
   semaphores on `TreeState`, `spawn_subagent` v10 `role`, `agent-jerv-v110`, a builder's desk
-  scope (`models/pad.builder_scope`: the desk's budgets, edits and deletes its own files), and
+  scope (`models/pad.builder_scope`: the desk's budgets, edits its own files and deletes one
+  only if no one else wrote a version of it), builders refused where the fan would block (a
+  blocking child has no desk), `/chat` refusing a builder's session, and
   8 `builders_*` eval cases. Until B2b a child's `canvas` takes no picture by id (a photo, a
   background or a `jbrain-image:` in markup), and the by-id read tools are not a builder's.
 - **B2b** — the rest below: crew-scoped by-id reads, hand-overs, the shelf fold of children.

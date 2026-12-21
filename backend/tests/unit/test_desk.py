@@ -376,6 +376,31 @@ async def test_a_builder_edits_and_deletes_only_its_own_desk_files() -> None:
     assert "desk/page.html" not in pad.files[CHAT]
 
 
+async def test_what_a_builder_hands_back_follows_its_edits_and_deletes() -> None:
+    pad = FakePad()
+    crew = _crew("Page")
+    tools = _tools(pad)
+    await tools["pad_write"]({"name": "desk/a.html", "content": "<p>a</p>"}, _builder("c0", crew))
+    await tools["pad_write"]({"name": "desk/b.md", "content": "b"}, _builder("c0", crew))
+    edit = [{"find": "<p>a</p>", "replace": "<p>aa</p>"}]
+    await tools["pad_edit"]({"name": "desk/a.html", "edits": edit}, _builder("c0", crew))
+    await tools["pad_delete"]({"name": "desk/b.md"}, _builder("c0", crew))
+    assert [s.split(" (")[0] for s in crew.stashed("c0")] == ["desk/a.html"]
+    assert "version 2" in crew.stashed("c0")[0]
+
+
+async def test_a_builder_never_deletes_a_file_others_wrote_versions_of() -> None:
+    """A handed-over file keeps jerv's versions, which a delete would wipe with it."""
+    pad = FakePad()
+    crew = _crew("Page")
+    crew.roles["c0"] = "builder"
+    tools = _tools(pad)
+    await pad.put(None, CHAT, "desk/page.html", "<p>jerv's</p>", scope=JERV_SCOPE)
+    await tools["desk_handoff"]({"name": "desk/page.html", "to": "Page"}, _jerv(crew))
+    out = str(await tools["pad_delete"]({"name": "desk/page.html"}, _builder("c0", crew)))
+    assert "wholly yours" in out and "desk/page.html" in pad.files[CHAT]
+
+
 async def test_jerv_hands_a_file_to_a_builder_without_a_stashs_limit() -> None:
     pad = FakePad()
     crew = _crew("Page")

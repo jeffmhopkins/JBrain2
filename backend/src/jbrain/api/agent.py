@@ -32,6 +32,7 @@ from jbrain import model_calls
 from jbrain.agent import chat_replay, desktoptools, history_replay, jcontroltools, jstreamtools
 from jbrain.agent.agents import (
     CITES_COMPUTATIONS,
+    CREW_ONLY_PERSONAS,
     MINECRAFT_DAVE_AGENT,
     SPAWN_TOOL,
     TRAVELLER_RULES_AGENT,
@@ -1245,6 +1246,11 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     session = await sessions.get(owner_ctx, body.session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="no such session")
+    if session.agent in CREW_ONLY_PERSONAS:
+        raise HTTPException(
+            status_code=409,
+            detail="a builder's chat is jerv's record of its work; talk to jerv instead",
+        )
     if not runs_in_agent_loop(session.agent):
         # A Coder chat's turns run in its sandbox (the Coder runner, C3), never here.
         return await _coder_chat(request, principal.id, str(session.id), body)

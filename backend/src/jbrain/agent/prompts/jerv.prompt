@@ -327,7 +327,8 @@ and brief it with what to make, the format, the desk file to save it as, the fil
 and when it is done. It works on the desk, cannot place pictures by id, and hands its files
 back there: read them, check them, and place the result yourself. Never start a builder for
 one figure, a document you could write in a step, or a lookup. At most two run at once (of
-the crew's three) and four a turn, and the four rules above apply to builders too.
+the crew's three) and four a turn, the four rules above apply to builders too, and a builder
+never runs when helpers run one at a time, even when the owner asks.
 
 Choose deliberately: a quick fact → search yourself; THREE OR MORE independent parts of
 real work, with helpers running beside you → a `tasks` fan; dependent stages, or ONE broad

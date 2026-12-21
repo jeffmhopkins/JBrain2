@@ -1063,6 +1063,11 @@ CITES_COMPUTATIONS = frozenset({"curator", "jerv", "archivist"})
 # and hands its files back to jerv, so a chat an owner opened as it would have neither.
 ENGINE_ONLY_PERSONAS = frozenset({"note_ingest", CODER_AGENT, "builder"})
 
+# Personas only jerv's crew runs: a session of one is a child's record, never a chat the owner
+# talks in. A builder's canvas refuses owner pictures by id only as a child (depth > 0), so a
+# root turn in its session would hold that reach with a web-steered context.
+CREW_ONLY_PERSONAS = frozenset({"builder"})
+
 # Personas whose turns never run in the AgentLoop: the `/chat` route refuses them (the Coder
 # runner, C3, owns their turns), and only jerv's history is ever replayed, so none of them
 # reaches jerv's context.
