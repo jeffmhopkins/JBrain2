@@ -802,11 +802,17 @@ class VideoRenderService:
         """Stop a render and keep its row, failed as stopped: the agent that started it saw
         it was the wrong one. False when it was no longer rendering (it finished, or failed,
         first). No one is notified; the card shows the stop as it polls."""
+        live = self._live.get(video_id)
+        notify = live.notify if live is not None else False
         await self.cancel(video_id)
         async with scoped_session(self._maker, ctx) as session:
-            return await self._videos.fail_rendering(
+            stopped = await self._videos.fail_rendering(
                 session, video_id, error=STOPPED, at=datetime.now(UTC)
             )
+        if not stopped and live is not None:
+            # It finished first and is kept: its owner still hears it is ready.
+            live.notify = notify
+        return stopped
 
     def _spawn(self, coro: Any) -> None:
         task = asyncio.create_task(coro)
@@ -866,6 +872,10 @@ class VideoRenderService:
             try:
                 await asyncio.wait_for(self._lock.acquire(), timeout=self._queue_wait_s)
             except TimeoutError:
+                if live.cancelled:
+                    # Stopped while it waited: the row already says so.
+                    await self._ended(video_id, live, ok=False)
+                    return
                 minutes = round(self._queue_wait_s / 60)
                 await self._fail(
                     live,
@@ -1019,7 +1029,9 @@ class VideoRenderService:
             # either finished before (so the file is checked for, and fetched again) or waits
             # and then finds this row holding them.
             await blob_refs.lock_blobs(session, stored)
-            row = await self._videos.get(session, video_id)
+            # Locked and still rendering: a stop's failed write either landed first (this
+            # finds nothing) or waits for this commit and then finds the video ready.
+            row = await self._videos.rendering_for_update(session, video_id)
             if row is None or live.cancelled:
                 return True
             blob = await self._refetch(blob, lambda: self._client.stream_output(job.id))

@@ -182,6 +182,10 @@ class FakeVideos:
                 setattr(row, name, value)
         return row
 
+    async def rendering_for_update(self, session: Any, video_id: Any) -> Any:
+        row = await self.get(session, video_id)
+        return row if row is not None and row.status == "rendering" else None
+
     async def fail_rendering(
         self, session: Any, video_id: Any, *, error: str, at: datetime
     ) -> bool:
@@ -655,6 +659,27 @@ async def test_stop_frees_a_queued_render_before_it_starts() -> None:
     assert (second.status, second.error) == ("failed", STOPPED)
     await rig.service.wait(first.id, 5)
     assert first.status == "ready" and len(rig.sidecar.started) == 1
+
+
+async def test_a_stopped_render_whose_queue_wait_runs_out_still_reads_stopped() -> None:
+    rig = await _rig(queue_wait_s=0.2)
+    rig.sidecar.scripts.append([_running(1, 2)] * 100 + [{"state": "done", "total": 2}])
+    first = await _start(rig)
+    second = await _start(rig)
+    assert await rig.service.stop(OWNER, second.id) is True
+    await asyncio.sleep(0.4)  # past the wait the stopped render's task was still in
+    assert (second.status, second.error) == ("failed", STOPPED)
+    await rig.service.cancel(first.id)
+
+
+async def test_a_stop_that_loses_to_the_finish_keeps_the_ready_notice() -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(1, 2)] * 100)
+    row = await _start(rig, notify_when_done=True)
+    live = rig.service._live[row.id]
+    row.status = "ready"  # the render committed just before the stop's write
+    assert await rig.service.stop(OWNER, row.id) is False
+    assert live.notify is True
 
 
 async def test_a_render_cancelled_while_queued_never_starts() -> None:

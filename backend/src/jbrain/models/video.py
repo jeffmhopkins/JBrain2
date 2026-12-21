@@ -204,6 +204,17 @@ class GeneratedVideoRepo:
             )
         return cast("GeneratedVideo | None", await _refetch(session, GeneratedVideo, key))
 
+    async def rendering_for_update(
+        self, session: AsyncSession, video_id: uuid.UUID
+    ) -> GeneratedVideo | None:
+        """The row, locked for this transaction, while it still reads `rendering`."""
+        found = await session.execute(
+            select(GeneratedVideo)
+            .where(GeneratedVideo.id == video_id, GeneratedVideo.status == "rendering")
+            .with_for_update()
+        )
+        return found.scalar_one_or_none()
+
     async def fail_rendering(
         self, session: AsyncSession, video_id: uuid.UUID, *, error: str, at: datetime
     ) -> bool:

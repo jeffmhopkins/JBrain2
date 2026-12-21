@@ -138,6 +138,10 @@ async def test_a_stop_fails_only_a_video_still_rendering(maker: async_sessionmak
     at = datetime.now(UTC)
     async with scoped_session(maker, owner) as s:
         await repo.update_outcome(s, finished, status="ready", blob_sha256="b" * 64)
+        assert await repo.rendering_for_update(s, uuid.UUID(finished)) is None
+        locked = await repo.rendering_for_update(s, uuid.UUID(rendering))
+        assert locked is not None and str(locked.id) == rendering
+    async with scoped_session(maker, owner) as s:
         assert await repo.fail_rendering(s, uuid.UUID(rendering), error="stopped", at=at)
         assert not await repo.fail_rendering(s, uuid.UUID(finished), error="stopped", at=at)
         stopped, kept = await repo.get(s, rendering), await repo.get(s, finished)
