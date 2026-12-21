@@ -217,7 +217,7 @@ def chat_share_context(link_id: str = "") -> SessionContext:
 
 
 def chat_search_context(ask_id: str) -> SessionContext:
-    """The session a search of the owner's past chats runs under (migration 0337).
+    """The session a search of the owner's past chats runs under (migration 0338).
 
     The same non-owner, scope-less shape as the share contexts, so every owner-only table
     denies it: jerv's own loop runs as the owner, and a bug in its search tool must not be able

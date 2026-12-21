@@ -22,15 +22,15 @@ session row and gets only one the sessions policy admits.
 and a turn must never fail to save because it could not be indexed. There is no GIN index, since
 `@@` is not leakproof and Postgres will not use one under RLS.
 
-Revision ID: 0337
-Revises: 0336
+Revision ID: 0338
+Revises: 0337
 Create Date: 2026-12-21
 """
 
 from alembic import op
 
-revision = "0337"
-down_revision = "0336"
+revision = "0338"
+down_revision = "0337"
 branch_labels = None
 depends_on = None
 
