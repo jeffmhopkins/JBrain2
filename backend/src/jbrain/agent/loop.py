@@ -1671,6 +1671,11 @@ class AgentLoop:
         if crew is not None and on_crew is not None:
             # The caller's handle on this turn's helpers: the PWA stops one by it.
             on_crew(crew)
+        if crew is not None and owner_notes is not None:
+            # A note ends a wait on the helpers, so jerv reads it now, not at the timeout.
+            owner_notes.on_put = crew.stir.set
+            if owner_notes.waiting():
+                crew.stir.set()
         turn = self._run_stream_turn(
             session=session,
             scopes=scopes,
@@ -2101,7 +2106,9 @@ class AgentLoop:
                 messages.append(_step_message(turn))
                 yield ToolCallEvent(id=wait_call.id, name=wait_call.name, arguments={})
                 started = time.monotonic()
-                joined = asyncio.ensure_future(crew.collect())
+                # Ends early when a helper asks or reports, or the owner sends a note: with
+                # no timeout, it would otherwise hold both until every helper is done.
+                joined = asyncio.ensure_future(crew.collect(wake=True))
                 joined.add_done_callback(lambda _t: live_q.put_nowait(None))
                 try:
                     while (item := await live_q.get()) is not None:
@@ -2110,11 +2117,21 @@ class AgentLoop:
                 except asyncio.CancelledError:
                     joined.cancel()
                     raise
-                content = (
-                    defang_owner_marker(crew.describe([r for _cid, r in joined.result()]))
-                    + "\n\n(You had started answering before these arrived: continue from where"
-                    " you stopped, without restating it.)"
-                )
+                got = [r for _cid, r in joined.result()]
+                if crew.running():
+                    # Woken before every helper was done: jerv reads what woke it, below.
+                    content = (
+                        (defang_owner_marker(crew.describe(got)) + "\n\n" if got else "")
+                        + "(You had started answering, but stopped to wait for your helpers. "
+                        "A helper or the owner has something for you, below: act on it, and "
+                        "the rest of the helpers' results come once they finish.)"
+                    )
+                else:
+                    content = (
+                        defang_owner_marker(crew.describe(got))
+                        + "\n\n(You had started answering before these arrived: continue from"
+                        " where you stopped, without restating it.)"
+                    )
                 seen_texts.append(content)
                 tool_results.append(content)
                 if tool_ctx.seen_sites is not None:
@@ -2125,13 +2142,36 @@ class AgentLoop:
                     summary=content,
                     duration_ms=_ms_since(started),
                 )
+                # The same news and owner notes a tool round carries, as the result's
+                # model-only suffix, so a reopened chat replays what jerv read. Another round
+                # always follows this one, so a note taken here does reach jerv.
+                join_suffix = ""
+                news = defang_owner_marker(crew.news())
+                if news:
+                    join_suffix += _note_text(news)
+                taken = owner_notes.take() if owner_notes is not None else []
+                if taken:
+                    join_suffix += _note_text(note_block(taken))
+                    seen_texts.extend(n.text for n in taken)
+                    read_at = time.time()
+                    yield OwnerNoteReadEvent(
+                        tool_call_id=wait_call.id,
+                        notes=[
+                            OwnerNoteRead(id=n.id, text=n.text, sent_at=n.sent_at, read_at=read_at)
+                            for n in taken
+                        ],
+                    )
                 messages.append(
                     ToolResultMessage(
-                        results=[ToolResult(tool_call_id=wait_call.id, content=content)]
+                        results=[
+                            ToolResult(tool_call_id=wait_call.id, content=content + join_suffix)
+                        ]
                     )
                 )
                 if on_round is not None:
-                    on_round(RoundRecord.of(turn))
+                    on_round(
+                        RoundRecord.of(turn, {wait_call.id: join_suffix} if join_suffix else None)
+                    )
                 await self._record(idx, "tool", WAIT_TOOL, ok=True, cost_tokens=0)
                 idx += 1
                 continue

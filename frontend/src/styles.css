@@ -42733,7 +42733,7 @@ button.lyc-pill {
 
 /* ===== Mid-turn messages (docs/mocks/midturn-message/) =====
    The owner's words sent while jerv works sit under the live turn: dashed with a clock while
-   they wait for jerv's next step, solid with two ticks once it read them. */
+   they wait for jerv's next step, solid with a check once it read them. */
 .fb-shell .bubble.me.midturn.waiting {
   background: transparent;
   border: 1px dashed var(--steel);

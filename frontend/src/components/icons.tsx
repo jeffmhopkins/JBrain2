@@ -490,14 +490,6 @@ export const CheckIcon = (p: IconProps) => (
   </Icon>
 );
 
-// Two ticks: a mid-turn message jerv has read (docs/mocks/midturn-message/).
-export const CheckCheckIcon = (p: IconProps) => (
-  <Icon {...p}>
-    <path d="M2 12.5l4 4L15 7.5" />
-    <path d="M11 15.5l1 1L22 7.5" />
-  </Icon>
-);
-
 export const CoinsIcon = (p: IconProps) => (
   <Icon {...p}>
     <circle cx="12" cy="12" r="9" />
