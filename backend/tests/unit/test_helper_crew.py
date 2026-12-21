@@ -6,6 +6,7 @@ import asyncio
 import dataclasses
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -1095,7 +1096,8 @@ async def test_news_warns_about_a_long_runner_on_a_freshly_booted_host(
     from jbrain.agent import crew as crew_mod
 
     # A monotonic clock younger than the warn interval (a fresh CI runner, a rebooted box).
-    monkeypatch.setattr(crew_mod.time, "monotonic", lambda: 100.0)
+    # Swapped on the crew module only: patching `time.monotonic` itself froze asyncio's clock.
+    monkeypatch.setattr(crew_mod, "time", SimpleNamespace(monotonic=lambda: 100.0))
     crew = HelperCrew()
     crew.start("a", "A", _value("r", asyncio.Event()))
     stats = crew.stats("a")
