@@ -1,0 +1,117 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>:root {
+  color-scheme: dark;
+  --bg: #0e0f11;
+  --surface: #17181b;
+  --surface-2: #1e2024;
+  --border: #26282c;
+  --text: #e6e7e9;
+  --text-2: #9a9da3;
+  --text-3: #5c5f66;
+  --surface-composer: #141518;
+  --scrim: rgba(14, 15, 17, 0.6);
+  --steel: #7fa7c9;
+  --steel-tint: rgba(127, 167, 201, 0.13);
+  --green: #8fbc9a;
+  --green-tint: rgba(143, 188, 154, 0.13);
+  --amber: #c9a36a;
+  --amber-tint: rgba(201, 163, 106, 0.13);
+  --rose: #cf8a8f;
+  --rose-tint: rgba(207, 138, 143, 0.13);
+  --violet: #a493c9;
+  --violet-tint: rgba(164, 147, 201, 0.13);
+  --accent: var(--steel);
+  --accent-tint: var(--steel-tint);
+  --ok: var(--green);
+  --warn: var(--amber);
+  --danger: var(--rose);
+  --danger-tint: var(--rose-tint);
+  --info: var(--steel);
+  --ok-text: var(--green);
+  --warn-text: var(--amber);
+  --danger-text: var(--rose);
+  --steel-text: var(--steel);
+  --violet-text: var(--violet);
+  --font-scale: 0.75;
+  --fs-micro: calc(12px * var(--font-scale));
+  --fs-head: calc(13px * var(--font-scale));
+  --fs-secondary: calc(14px * var(--font-scale));
+  --fs-note: calc(15px * var(--font-scale));
+  --fs-body: calc(16px * var(--font-scale));
+  --fs-title: calc(18px * var(--font-scale));
+  --fs-screen: calc(22px * var(--font-scale));
+  --fs-hero: calc(28px * var(--font-scale));
+  --r-input: 12px;
+  --r-seg: 14px;
+  --r-card: 16px;
+  --r-box: 16px;
+  --r-pill: 999px;
+  --shadow-card: none;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --surface-2: #f0f0ee;
+  --border: #e2e2df;
+  --text: #1a1b1e;
+  --text-2: #5c5f66;
+  --text-3: #9a9da3;
+  --surface-composer: #ffffff;
+  --scrim: rgba(247, 247, 245, 0.6);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --ok-text: color-mix(in srgb, var(--green) 46%, var(--text));
+  --warn-text: color-mix(in srgb, var(--amber) 50%, var(--text));
+  --danger-text: color-mix(in srgb, var(--rose) 54%, var(--text));
+  --steel-text: color-mix(in srgb, var(--steel) 52%, var(--text));
+  --violet-text: color-mix(in srgb, var(--violet) 52%, var(--text));
+}
+</style><style>
+*{box-sizing:border-box}html,body{margin:0}
+body{background:#05070a;color:var(--text);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:28px;width:2210px}
+h1{color:#c9ccd1;font-size:24px;margin:0 0 4px 4px}
+.sub{color:#8a8e96;font-size:14px;margin:0 0 22px 4px;max-width:2000px}
+.cols{display:flex;gap:24px}.col{width:410px}
+.ttl{font-size:18px;font-weight:650;color:#dfe1e4;margin:0 0 4px 2px}
+.desc{font-size:13.5px;color:#8a8e96;margin:0 0 12px 2px;min-height:58px}
+.phone{width:410px;height:700px;background:var(--bg);border:1px solid #1c1e22;border-radius:28px;overflow:hidden;display:flex;flex-direction:column;position:relative}
+.top{padding:20px 18px 10px;display:flex;align-items:center;gap:10px}
+.top b{font-size:17px;flex:1}.top .pct{color:var(--text-3);font-size:11px}
+.stripwrap{position:relative;height:52px;margin:0 12px 4px}
+.strip{position:absolute;inset:0;border:1px solid var(--border);background:var(--surface);border-radius:14px;padding:8px 12px;display:flex;align-items:center;gap:10px;font-size:13px}
+.strip .w{flex:1;min-width:0}.strip .n{color:var(--text-2);font-size:11.5px}
+.strip .msg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{height:3px;border-radius:3px;background:var(--border);margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--amber)}
+.am{color:var(--amber)}.mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.chat{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:0 12px 10px;overflow:hidden}
+.u{align-self:flex-end;max-width:82%;background:#1b2128;border:1px solid #262c33;border-radius:18px;padding:10px 14px;font-size:14.5px}
+.a{background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:11px 14px 9px;font-size:14.5px}
+.meta{display:flex;gap:14px;color:var(--text-3);font-size:11px;border-top:1px solid var(--border);margin-top:9px;padding-top:7px}
+.comp{margin:0 10px 12px;border:1px solid var(--border);border-radius:18px;background:var(--surface-composer)}
+.tabs{display:flex;border-bottom:1px solid var(--border);font-size:13px;color:var(--text-2)}
+.tabs div{flex:1;text-align:center;padding:9px 0}.tabs .on{background:#29251d;color:var(--text)}
+.ph{color:var(--text-3);font-size:13.5px;padding:10px 14px 26px}
+.ringbtn{position:absolute;right:14px;width:46px;height:46px;border-radius:50%;background:var(--surface);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(0,0,0,.5);z-index:3}
+.ringbtn svg.r{position:absolute;inset:-1px}
+.ringbtn .b{color:var(--amber);display:flex}
+.badge{position:absolute;right:-4px;top:-4px;font-size:10px;font-weight:700;background:var(--amber);color:#1a1408;border-radius:99px;padding:0 5px;line-height:15px}
+.ringing{box-shadow:0 0 0 4px rgba(201,163,106,.18),0 6px 18px rgba(0,0,0,.5);border-color:rgba(201,163,106,.6)}
+.finger{position:absolute;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.18);border:2px solid rgba(255,255,255,.55);z-index:5}
+.arrow{position:absolute;z-index:5;color:rgba(255,255,255,.7);font-size:22px}
+.lbl{position:absolute;left:14px;font-size:11px;color:var(--text-3);z-index:4}
+.note{font-size:12.5px;color:#8a8e96;margin:8px 2px 0}
+.tip{position:absolute;right:66px;background:var(--surface-2);border:1px solid #33363b;border-radius:10px;padding:5px 9px;font-size:11.5px;color:var(--text-2);z-index:4;white-space:nowrap}
+</style><style>
+body{width:auto}.grid{display:grid;grid-template-columns:220px repeat(4,300px);gap:14px 18px;align-items:center}
+.hd{color:#8a8e96;font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.rowname{font-size:17px;font-weight:650;color:#dfe1e4}.rowname div{font-size:12.5px;font-weight:400;color:#8a8e96;margin-top:4px}
+.cell{background:var(--bg);border:1px solid #1c1e22;border-radius:18px;height:110px;position:relative;display:flex;align-items:center;justify-content:center;padding:0 12px}
+.cur{outline:1px dashed #3a3d43}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--amber);background:var(--amber-tint);border-radius:99px;padding:2px 7px}
+.listrow{width:100%;border:1px solid var(--border);background:var(--surface);border-radius:12px;padding:9px 12px;font-size:13px;display:flex;align-items:center;gap:8px}
+.listrow .t{flex:1}.listrow .s{color:var(--text-3);font-size:11px}
+.div{display:flex;align-items:center;gap:8px;width:100%;color:var(--amber);font-size:11.5px}.div hr{flex:1;border:0;border-top:1px solid #3a342a}
+.ringbtn{position:relative;right:auto}
+.rep{color:var(--text-2);font-size:11px;display:inline-flex;align-items:center;gap:3px}
+</style></head><body><h1>Timer icon: swap the bell</h1><div class="sub">Every place a timer shows today uses the bell. Here are three replacements side by side in each spot, at real size, in the Starship chat. The strip row also previews how a <b>repeating</b> timer would read ("↻ every 1 h · 6 left").</div><div class="grid"><div></div><div class="hd">Tucked button (top right)</div><div class="hd">Strip head</div><div class="hd">Chats list chip</div><div class="hd">"Went off" divider in chat</div><div class="rowname">Bell (today)<div>Reads as a notification, so it looks like the app alerts, not a timer.</div></div><div class="cell cur"><div class="ringbtn" style="position:relative"><svg class="r" width="46" height="46" viewBox="0 0 46 46"><circle cx="23" cy="23" r="20.25" stroke="var(--border)" stroke-width="3.5" fill="none"/><circle cx="23" cy="23" r="20.25" stroke="var(--amber)" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-dasharray="54.7 127.2" transform="rotate(-90 23 23)"/></svg><span class="b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span><span class="badge">5</span></div></div><div class="cell cur"><div class="strip" style="position:relative;inset:auto;width:100%;height:auto"><span class="am"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span><div class="w"><div class="msg">Starship hourly update <span class="n">· 1:00 PM</span></div><div class="rep"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg> every 1 h · 6 left</div></div><span class="mono am">17 min</span></div></div><div class="cell cur"><div class="listrow"><div class="t">Starship Launch Today<div class="s">Locked in. Every update from here…</div></div><span class="chip"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg> 17 min</span></div></div><div class="cell cur"><div class="div"><hr><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg> Reminder went off · 1:00 PM<hr></div></div><div class="rowname">A · Clock<div>Plain and calm. Reads as "a time", which fits a reminder at 5 PM as well as a 20-minute timer.</div></div><div class="cell"><div class="ringbtn" style="position:relative"><svg class="r" width="46" height="46" viewBox="0 0 46 46"><circle cx="23" cy="23" r="20.25" stroke="var(--border)" stroke-width="3.5" fill="none"/><circle cx="23" cy="23" r="20.25" stroke="var(--amber)" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-dasharray="54.7 127.2" transform="rotate(-90 23 23)"/></svg><span class="b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 6.5V12l3.6 2"/></svg></span><span class="badge">5</span></div></div><div class="cell"><div class="strip" style="position:relative;inset:auto;width:100%;height:auto"><span class="am"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 6.5V12l3.6 2"/></svg></span><div class="w"><div class="msg">Starship hourly update <span class="n">· 1:00 PM</span></div><div class="rep"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg> every 1 h · 6 left</div></div><span class="mono am">17 min</span></div></div><div class="cell"><div class="listrow"><div class="t">Starship Launch Today<div class="s">Locked in. Every update from here…</div></div><span class="chip"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 6.5V12l3.6 2"/></svg> 17 min</span></div></div><div class="cell"><div class="div"><hr><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 6.5V12l3.6 2"/></svg> Reminder went off · 1:00 PM<hr></div></div><div class="rowname">B · Hourglass<div>Most "time is running out". Busier at 11 px on the Chats chip.</div></div><div class="cell"><div class="ringbtn" style="position:relative"><svg class="r" width="46" height="46" viewBox="0 0 46 46"><circle cx="23" cy="23" r="20.25" stroke="var(--border)" stroke-width="3.5" fill="none"/><circle cx="23" cy="23" r="20.25" stroke="var(--amber)" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-dasharray="54.7 127.2" transform="rotate(-90 23 23)"/></svg><span class="b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg></span><span class="badge">5</span></div></div><div class="cell"><div class="strip" style="position:relative;inset:auto;width:100%;height:auto"><span class="am"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg></span><div class="w"><div class="msg">Starship hourly update <span class="n">· 1:00 PM</span></div><div class="rep"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg> every 1 h · 6 left</div></div><span class="mono am">17 min</span></div></div><div class="cell"><div class="listrow"><div class="t">Starship Launch Today<div class="s">Locked in. Every update from here…</div></div><span class="chip"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg> 17 min</span></div></div><div class="cell"><div class="div"><hr><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg> Reminder went off · 1:00 PM<hr></div></div><div class="rowname">C · Stopwatch<div>The kitchen-timer look. Strongest "countdown" read; the hand pairs with the ring filling up.</div></div><div class="cell"><div class="ringbtn" style="position:relative"><svg class="r" width="46" height="46" viewBox="0 0 46 46"><circle cx="23" cy="23" r="20.25" stroke="var(--border)" stroke-width="3.5" fill="none"/><circle cx="23" cy="23" r="20.25" stroke="var(--amber)" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-dasharray="54.7 127.2" transform="rotate(-90 23 23)"/></svg><span class="b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4"/><path d="M12 14l3-3"/><circle cx="12" cy="14" r="8"/></svg></span><span class="badge">5</span></div></div><div class="cell"><div class="strip" style="position:relative;inset:auto;width:100%;height:auto"><span class="am"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4"/><path d="M12 14l3-3"/><circle cx="12" cy="14" r="8"/></svg></span><div class="w"><div class="msg">Starship hourly update <span class="n">· 1:00 PM</span></div><div class="rep"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg> every 1 h · 6 left</div></div><span class="mono am">17 min</span></div></div><div class="cell"><div class="listrow"><div class="t">Starship Launch Today<div class="s">Locked in. Every update from here…</div></div><span class="chip"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4"/><path d="M12 14l3-3"/><circle cx="12" cy="14" r="8"/></svg> 17 min</span></div></div><div class="cell"><div class="div"><hr><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4"/><path d="M12 14l3-3"/><circle cx="12" cy="14" r="8"/></svg> Reminder went off · 1:00 PM<hr></div></div></div><div class="note" style="margin-top:18px;font-size:14px">Dashed outline = what ships today. Pick A, B or C and it changes in all four spots (and the timer tool's line in the chat).</div></body></html>

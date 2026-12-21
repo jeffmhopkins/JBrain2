@@ -188,7 +188,10 @@ export function fmtGb(bytes: number): string {
 /** "Today 4:31 PM", "Yesterday 7:48 PM", "Wed 8:20 PM", or a date past a week. */
 export function fmtWhen(epochS: number, now: Date = new Date()): string {
   const d = new Date(epochS * 1000);
-  const time = d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const time = d.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
   const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const days = Math.round((startOf(now) - startOf(d)) / 86_400_000);
   if (days <= 0) return `Today ${time}`;
@@ -359,13 +362,19 @@ function CompactionCard({
         <span className="ctxs-compact-fill" style={{ width: pctOf(c.prompt) }} />
         <span
           className="ctxs-compact-tick"
-          style={{ left: pctOf(c.suggest), ["--tick" as string]: "var(--warn)" }}
+          style={{
+            left: pctOf(c.suggest),
+            ["--tick" as string]: "var(--warn)",
+          }}
         >
           <span>suggest {fmtCells(c.suggest)}</span>
         </span>
         <span
           className="ctxs-compact-tick ctxs-compact-tick-force"
-          style={{ left: pctOf(c.force), ["--tick" as string]: "var(--danger)" }}
+          style={{
+            left: pctOf(c.force),
+            ["--tick" as string]: "var(--danger)",
+          }}
         >
           <span>auto {fmtCells(c.force)}</span>
         </span>
@@ -515,7 +524,10 @@ function PoolView({
 }) {
   // The pick shows at once. A read that agrees with it, or the first read after the box took
   // it, ends it: from then on the box's value is the truth, even one it stored differently.
-  const [chosen, setChosen] = useState<{ minutes: number; saved: boolean } | null>(null);
+  const [chosen, setChosen] = useState<{
+    minutes: number;
+    saved: boolean;
+  } | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   const served = storedMinutes(pool);
   // Each poll is a new `pool`.
@@ -599,7 +611,8 @@ function PoolView({
       <div className="ctxs-head ctxs-head-split">
         <h3>Warm and ready</h3>
         <small>
-          {roles} role{roles === 1 ? "" : "s"} · {freeSlots} slot{freeSlots === 1 ? "" : "s"} free
+          {roles} role{roles === 1 ? "" : "s"} · {freeSlots} slot
+          {freeSlots === 1 ? "" : "s"} free
         </small>
       </div>
       {warm.length > 0 ? (
@@ -800,7 +813,11 @@ function EngineCacheLine({ cache }: { cache: EngineCache }) {
       <h3 className="ctxs-head">Prompt cache</h3>
       <p className="ctxs-sub">
         {[
-          cache.ram_bytes ? `${fmtGb(cache.ram_bytes)} kept in RAM` : "Kept in RAM",
+          cache.ram_bytes
+            ? `${fmtGb(cache.ram_bytes)} kept in RAM`
+            : cache.disk_tier
+              ? "Chats kept live in the pool, persona prefixes saved to the SSD"
+              : "Kept in RAM",
           reuse !== null && `${reuse}% of prompt tokens served from cache since Gufo started`,
           !cache.disk_tier && "not saved to the SSD on this engine yet",
         ]
@@ -952,7 +969,13 @@ function RecordedSlots({ usage }: { usage: ContextUsage }) {
 
 // ---- Disk cache -------------------------------------------------------------------------
 
-function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading: boolean }) {
+function DiskTab({
+  disk,
+  loading,
+}: {
+  disk: SessionContextView["disk"];
+  loading: boolean;
+}) {
   if (!disk) {
     return (
       <p className="ctxs-empty">
@@ -982,8 +1005,8 @@ function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading:
     return (
       <>
         <p className="ctxs-sub">
-          Gufo keeps its prompt prefixes in its own RAM cache, so nothing on the SSD is used by this
-          chat. The files below are prefixes the other engines saved.
+          Gufo keeps its prompt prefixes in its own cache, apart from these files, so nothing listed
+          here is used by this chat. The files below are prefixes the other engines saved.
         </p>
         {held.map((e) => (
           <p key={e.engine} className="ctxs-sub ctxs-engine-other">
@@ -999,8 +1022,8 @@ function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading:
       <div className="ctxs-total">
         <span className="ctxs-total-value">{fmtGb(shown)}</span>
         <span className="ctxs-sub">
-          of the {budgetText} {current ? `${current.engine} engine ` : "SSD "}budget · {count}{" "}
-          checkpoint{count === 1 ? "" : "s"}
+          of the {budgetText} {current ? `${current.engine} engine ` : "SSD "}
+          budget · {count} checkpoint{count === 1 ? "" : "s"}
         </span>
       </div>
       <div className="ctxs-poolbar" aria-hidden="true">
@@ -1025,7 +1048,11 @@ function DiskTab({ disk, loading }: { disk: SessionContextView["disk"]; loading:
   );
 }
 
-function DiskLists({ disk }: { disk: NonNullable<SessionContextView["disk"]> }) {
+function DiskLists({
+  disk,
+}: {
+  disk: NonNullable<SessionContextView["disk"]>;
+}) {
   return (
     <>
       <h3 className="ctxs-head">Saved conversations · {disk.conversations.length}</h3>
@@ -1148,7 +1175,15 @@ function PrefixRow({ p }: { p: DiskPrefix }) {
 
 // ---- shared -----------------------------------------------------------------------------
 
-function Tile({ label, value, sub }: { label: string; value: string; sub: string }) {
+function Tile({
+  label,
+  value,
+  sub,
+}: {
+  label: string;
+  value: string;
+  sub: string;
+}) {
   return (
     <div className="ctxs-tile">
       <div className="ctxs-tile-label">{label}</div>

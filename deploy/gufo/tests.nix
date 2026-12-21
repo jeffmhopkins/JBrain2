@@ -24,6 +24,8 @@ let
     # The generation parser over its corpus, with the real Qwen scanner and tool grammar,
     # whose expected stream patch 0009 changes.
     "generation_parse_test"
+    # The session cache, whose cold pick patch 0010 orders by `cache_sacrificial`.
+    "component_text_cache_test"
   ];
 in
 checked.overrideAttrs (old: {
@@ -46,7 +48,7 @@ checked.overrideAttrs (old: {
       -L '^(mem|qwen4exp)$' 2>&1 | tee $out/ctest-mem-qwen4exp.log
     test "''${PIPESTATUS[0]}" -eq 0
     ctest --output-on-failure \
-      -R '^(text_model_runner_test|chat_request_test|generation_parse_.*_test)$' 2>&1 \
+      -R '^(text_model_runner_test|chat_request_test|component_text_cache_test|generation_parse_.*_test)$' 2>&1 \
       | tee $out/ctest-text-model-runner.log
     test "''${PIPESTATUS[0]}" -eq 0
     runHook postInstall

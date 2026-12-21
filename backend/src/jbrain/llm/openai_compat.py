@@ -18,6 +18,7 @@ import structlog
 from jbrain import cache_verdict
 from jbrain.llm import (
     cache_capture,
+    gufo_cache,
     live,
     local_catalog,
     mkv_frames,
@@ -436,9 +437,10 @@ class OpenAiCompatClient:
         return payload
 
     def _apply_cache_capture(self, payload: dict[str, Any]) -> None:
-        # Gufo's own field; the router scopes it to Gufo, and a cloud API never sees it.
+        # Gufo's own fields; the router scopes them to Gufo, and a cloud API never sees them.
         if self.provider == "local":
             cache_capture.apply(payload)
+            gufo_cache.apply(payload)
 
     def _apply_slot(self, payload: dict[str, Any], id_slot: int | None) -> None:
         # llama-server's own field; a cloud OpenAI-compatible API would reject or misread it.

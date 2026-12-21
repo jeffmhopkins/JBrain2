@@ -10857,6 +10857,11 @@ button.small {
   color: var(--text-2);
   font-size: var(--fs-micro);
 }
+.fb-shell .rem-repeat {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(3px * var(--font-scale));
+}
 .fb-shell .rem-bar {
   display: block;
   height: calc(3px * var(--font-scale));

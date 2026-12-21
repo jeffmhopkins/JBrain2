@@ -75,7 +75,13 @@ const VIEW: SessionContextView = {
         used: 98_304,
         last_used: ago(560),
       }),
-      slot({ slot: 5, state: "warm", label: "jerv chat", used: 29_696, holds: "warm_prefix" }),
+      slot({
+        slot: 5,
+        state: "warm",
+        label: "jerv chat",
+        used: 29_696,
+        holds: "warm_prefix",
+      }),
       slot({ slot: 6, state: "free", role: "free", label: "Free", used: 0 }),
       slot({ slot: 7, state: "free", role: "free", label: "Free", used: 0 }),
     ],
@@ -84,8 +90,18 @@ const VIEW: SessionContextView = {
     total_bytes: 3.5 * 1024 ** 3,
     budget_bytes: 40 * 1024 ** 3,
     engines: [
-      { engine: "Pooled", bytes: 3 * 1024 ** 3, budget_bytes: 40 * 1024 ** 3, current: true },
-      { engine: "Standard", bytes: 0.5 * 1024 ** 3, budget_bytes: 40 * 1024 ** 3, current: false },
+      {
+        engine: "Pooled",
+        bytes: 3 * 1024 ** 3,
+        budget_bytes: 40 * 1024 ** 3,
+        current: true,
+      },
+      {
+        engine: "Standard",
+        bytes: 0.5 * 1024 ** 3,
+        budget_bytes: 40 * 1024 ** 3,
+        current: false,
+      },
     ],
     conversations_enabled: true,
     conversations: [
@@ -205,8 +221,16 @@ describe("ContextSheet", () => {
 
   it("puts a conversation unused since the box restarted first, with no clock", async () => {
     const pool = VIEW.pool as NonNullable<SessionContextView["pool"]>;
-    const unknown = slot({ slot: 8, state: "conversation", title: "Old chat", used: 4096 });
-    const view = { ...VIEW, pool: { ...pool, slots: [...pool.slots, unknown] } };
+    const unknown = slot({
+      slot: 8,
+      state: "conversation",
+      title: "Old chat",
+      used: 4096,
+    });
+    const view = {
+      ...VIEW,
+      pool: { ...pool, slots: [...pool.slots, unknown] },
+    };
     render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => view} />);
     const list = await screen.findByRole("list", { name: "Release order" });
     const [first, second] = within(list).getAllByRole("listitem") as HTMLElement[];
@@ -278,7 +302,10 @@ describe("ContextSheet", () => {
       // next read after the save wins over the pick.
       const pool = VIEW.pool as NonNullable<SessionContextView["pool"]>;
       let stored = 720;
-      const load = vi.fn(async () => ({ ...VIEW, pool: { ...pool, idle_timeout_s: stored * 60 } }));
+      const load = vi.fn(async () => ({
+        ...VIEW,
+        pool: { ...pool, idle_timeout_s: stored * 60 },
+      }));
       const setIdleTimeout = vi.fn(async () => {
         stored = 450;
         return {};
@@ -390,7 +417,10 @@ describe("ContextSheet", () => {
 
   it("says why there are no saved conversations", async () => {
     const disk = VIEW.disk as NonNullable<SessionContextView["disk"]>;
-    const off = { ...VIEW, disk: { ...disk, conversations: [], conversations_enabled: false } };
+    const off = {
+      ...VIEW,
+      disk: { ...disk, conversations: [], conversations_enabled: false },
+    };
     render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => off} />);
     fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
     expect(await screen.findByText(/Keep chats on disk is off/)).toBeInTheDocument();
@@ -410,7 +440,12 @@ describe("ContextSheet", () => {
     render(
       <ContextSheet
         sessionId="s"
-        usage={{ used: 112_000, base: 112_000, window: 1_048_576, slot: "interactive" }}
+        usage={{
+          used: 112_000,
+          base: 112_000,
+          window: 1_048_576,
+          slot: "interactive",
+        }}
         onClose={vi.fn()}
         load={async () => floating}
       />,
@@ -437,7 +472,12 @@ describe("ContextSheet", () => {
         n_ctx: n,
         now: 1000,
         pins_slots: false,
-        slots: pool.slots.map((s) => ({ ...s, mine: false, holds: null, used: 0 })),
+        slots: pool.slots.map((s) => ({
+          ...s,
+          mine: false,
+          holds: null,
+          used: 0,
+        })),
         engine_cache: {
           shared_bytes: n * 10,
           held_bytes: n * 9,
@@ -484,7 +524,12 @@ describe("ContextSheet", () => {
     render(
       <ContextSheet
         sessionId="s"
-        usage={{ used: 57_344, base: 57_344, window: 1_048_576, slot: "interactive" }}
+        usage={{
+          used: 57_344,
+          base: 57_344,
+          window: 1_048_576,
+          slot: "interactive",
+        }}
         onClose={vi.fn()}
         load={async () => floating}
       />,
@@ -518,14 +563,19 @@ describe("ContextSheet", () => {
         ...disk,
         engine_disk_tier: false,
         engines: [
-          { engine: "Pooled", bytes: 41 * 1024 ** 3, budget_bytes: 40 * 1024 ** 3, current: false },
+          {
+            engine: "Pooled",
+            bytes: 41 * 1024 ** 3,
+            budget_bytes: 40 * 1024 ** 3,
+            current: false,
+          },
         ],
       },
     };
     render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => gufo} />);
     fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
     expect(
-      await screen.findByText(/keeps its prompt prefixes in its own RAM cache/),
+      await screen.findByText(/keeps its prompt prefixes in its own cache/),
     ).toBeInTheDocument();
     expect(screen.getByText(/41.0 GB left by the Pooled engine/)).toBeInTheDocument();
     expect(document.querySelector(".ctxs-total")).toBeNull();
@@ -533,7 +583,10 @@ describe("ContextSheet", () => {
   });
 
   it("falls back to the chat's own recorded fill when there is no pool to read", async () => {
-    const usage = { ...USAGE, slots: { scheduled: { used: 412_000, window: 1_048_576 } } };
+    const usage = {
+      ...USAGE,
+      slots: { scheduled: { used: 412_000, window: 1_048_576 } },
+    };
     render(
       <ContextSheet
         sessionId="s"
@@ -542,7 +595,9 @@ describe("ContextSheet", () => {
         load={async () => ({ model: null, pool: null, disk: null })}
       />,
     );
-    const list = await screen.findByRole("list", { name: "Slots this chat used" });
+    const list = await screen.findByRole("list", {
+      name: "Slots this chat used",
+    });
     expect(within(list).getByText("Plan steps")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
     expect(await screen.findByText("No prompt cache on this box's engine.")).toBeInTheDocument();
@@ -572,7 +627,12 @@ describe("ContextSheet", () => {
 });
 
 describe("compaction card", () => {
-  const LEVELS = { window: 1_048_576, suggest: 393_216, force: 524_288, keep: 196_608 };
+  const LEVELS = {
+    window: 1_048_576,
+    suggest: 393_216,
+    force: 524_288,
+    keep: 196_608,
+  };
   // No slot of this chat's in the pool, so the card reads the server's figure alone.
   const POOL = VIEW.pool ? { ...VIEW.pool, slots: VIEW.pool.slots.filter((s) => !s.mine) } : null;
   const at = (prompt: number): SessionContextView => ({
@@ -645,7 +705,12 @@ describe("compaction card", () => {
   });
 
   it("brings a Later back before the force level on a 262k window, and drops it after a compaction", async () => {
-    const small = { window: 262_144, suggest: 157_286, force: 209_715, keep: 131_072 };
+    const small = {
+      window: 262_144,
+      suggest: 157_286,
+      force: 209_715,
+      keep: 131_072,
+    };
     localStorage.setItem("jbrain.compactLater.c7", "160000");
     const view = (prompt: number): SessionContextView => ({
       ...VIEW,
@@ -728,7 +793,10 @@ describe("compaction card", () => {
     render(
       <ContextSheet
         sessionId="c8"
-        usage={{ ...USAGE, slots: { interactive: { used: 400_000, window: 1_048_576 } } }}
+        usage={{
+          ...USAGE,
+          slots: { interactive: { used: 400_000, window: 1_048_576 } },
+        }}
         onClose={vi.fn()}
         load={async () => at(0)}
         onCompactRequest={vi.fn()}
@@ -773,7 +841,10 @@ describe("compaction card", () => {
         sessionId="c9"
         usage={USAGE}
         onClose={vi.fn()}
-        load={async () => ({ ...at(0), compaction: { ...own, prompt: 100_000 } })}
+        load={async () => ({
+          ...at(0),
+          compaction: { ...own, prompt: 100_000 },
+        })}
         onCompactRequest={vi.fn()}
         setCompactLevel={setLevel}
       />,
@@ -809,7 +880,10 @@ describe("compaction card", () => {
         sessionId="c10"
         usage={USAGE}
         onClose={vi.fn()}
-        load={async () => ({ ...at(0), compaction: { ...own, prompt: 100_000 } })}
+        load={async () => ({
+          ...at(0),
+          compaction: { ...own, prompt: 100_000 },
+        })}
         onCompactRequest={vi.fn()}
         setCompactLevel={setLevel}
       />,

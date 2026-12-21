@@ -592,8 +592,9 @@ def test_the_device_column_is_the_host_column_minus_what_never_reaches_the_gpu(
         * local_catalog.ctx_checkpoints(model.checkpoint_gb, model.served_ctx_checkpoints)
         * model.effective_slots(model.default_slots)
     )
-    # Gufo's RAM prefix cache is per entry (`cache_ram_gb`), host memory like `-cram`.
-    host_only = checkpoints + local_catalog.CACHE_RAM_GB + model.cache_ram_gb
+    # Gufo's RAM prefix cache is per entry (`cache_ram_gb`), host memory like `-cram`; with it
+    # off, a disk tier still stages its writes in host memory (`engine_cache_host_gb`).
+    host_only = checkpoints + local_catalog.CACHE_RAM_GB + local_catalog.engine_cache_host_gb(model)
     assert device <= host
     assert host - device == pytest.approx(host_only, abs=0.011)
 

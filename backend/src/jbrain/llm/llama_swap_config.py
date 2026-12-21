@@ -757,6 +757,11 @@ def _gufo_kv_type(m: Mapping[str, object], kv_types: Mapping[str, str] | None) -
 _GUFO_MAX_REQUEST_BYTES = 128 * 1024 * 1024
 
 
+# Gufo's disk prompt cache, on the `gufo_cache` volume beside its weight-digest cache: the one
+# writable, gufo-owned place in its read-only container (deploy/docker-compose.yml).
+GUFO_PROMPT_CACHE_DIR = "/home/gufo/.cache/prompt"
+
+
 def _render_gufo(
     models: Sequence[Mapping[str, object]],
     root: str,
@@ -825,11 +830,16 @@ def _render_gufo(
         if "mmproj" in files:
             cmd += ["--mmproj", files["mmproj"]]
         cache_ram = float(cast(float, m.get("cache_ram_gb") or 0.0))
-        # The RAM prefix cache only. Gufo's disk tier would persist every cached prompt,
-        # firewalled-domain and knowledge-base chats included, past the rule
-        # `kv_conversation.cache_allowed` holds the standard engine's disk cache to; it comes
-        # back in G4 with a per-request "do not persist" that rule drives.
-        cmd += ["--cache-ram-bytes", str(int(cache_ram * _GIB))]
+        # Gufo reads 0 as "automatic" (up to 32 GiB, never booked here), so none is `off`.
+        cmd += ["--cache-ram-bytes", str(int(cache_ram * _GIB)) if cache_ram else "off"]
+        cache_disk = float(cast(float, m.get("cache_disk_gb") or 0.0))
+        if cache_disk:
+            # Primed prefixes only: every other request says `cache_persist: false`
+            # (`gufo_cache.apply`, `openai_slot_fit`'s relays), so no conversation lands here.
+            # One directory per model, since one Gufo server owns a directory and refuses one
+            # another server's checkpoints are in.
+            cmd += ["--cache-disk", f"{GUFO_PROMPT_CACHE_DIR}/{model_id}"]
+            cmd += ["--cache-disk-bytes", str(int(cache_disk * _GIB))]
         cmd = _drop_operator_overridden(cmd, catalog_args)
         cmd += catalog_args
         cmd = _drop_operator_overridden(cmd, operator_args)

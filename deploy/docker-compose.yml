@@ -714,8 +714,9 @@ services:
       # Gufo's weight-digest cache. A named volume, so it starts with the image's own 0700
       # gufo-owned directory: Gufo ignores a digest cache that is not owner-only, and then
       # hashes every weight file in full on each start that fingerprints them, which is
-      # every start once G4 turns the disk prompt cache on. That cache stays off for now
-      # (llama_swap_config._render_gufo), so no prompt text lands here.
+      # every start now the disk prompt cache is on. That cache (`prompt/<model>` here,
+      # llama_swap_config.GUFO_PROMPT_CACHE_DIR) holds the keeper's primed persona prefixes
+      # only: every conversation is sent `cache_persist: false` (llm/gufo_cache.py).
       - gufo_cache:/home/gufo/.cache
     networks:
       internal:

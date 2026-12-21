@@ -104,8 +104,8 @@ class EngineCacheOut(BaseModel):
     # Prompt tokens served from cache since the engine started, out of all it was sent.
     reused_tokens: int | None = None
     prompt_tokens: int | None = None
-    # Whether the engine saves prompts to the SSD. Gufo's disk tier is off until a request can
-    # opt out of it (GUFO_ENGINE_PLAN G4).
+    # Whether the engine saves prompts to the SSD: on Gufo, its disk tier, which holds the
+    # keeper's primed prefixes only (`llm/gufo_cache.py`).
     disk_tier: bool = False
 
 
@@ -433,7 +433,10 @@ async def add_floating(
         assert read_metrics is not None
         entry = local_catalog.get(local_catalog.id_for_served(served_model) or "")
         ram = int(entry.cache_ram_gb * 1024**3) if entry is not None else None
-        pool.engine_cache = engine_cache(await read_metrics(served_model), ram or None)
+        disk = entry is not None and entry.cache_disk_gb > 0
+        pool.engine_cache = engine_cache(
+            await read_metrics(served_model), ram or None, disk_tier=disk
+        )
 
     async def bounded(part: Callable[[], Awaitable[None]], what: str) -> None:
         try:
@@ -449,7 +452,9 @@ async def add_floating(
     await asyncio.gather(*parts)
 
 
-def engine_cache(metrics_text: str, ram_bytes: int | None) -> EngineCacheOut:
+def engine_cache(
+    metrics_text: str, ram_bytes: int | None, *, disk_tier: bool = False
+) -> EngineCacheOut:
     """Gufo's `/metrics` gauges the sheet shows. A gauge the build does not export stays
     None, so the sheet says nothing rather than zero."""
     v: dict[str, float] = {}
@@ -471,6 +476,7 @@ def engine_cache(metrics_text: str, ram_bytes: int | None) -> EngineCacheOut:
         ram_bytes=ram_bytes,
         reused_tokens=got("gufo_prefix_cache_hits_total"),
         prompt_tokens=got("gufo_prefix_cache_queries_total"),
+        disk_tier=disk_tier,
     )
 
 

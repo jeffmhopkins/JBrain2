@@ -22,6 +22,7 @@ from jbrain.llm import (
     LlmTurn,
     LlmUsage,
     UserMessage,
+    gufo_cache,
     kv_prefix,
     local_catalog,
     openai_compat,
@@ -97,6 +98,7 @@ def test_a_relayed_gufo_request_loses_speculation_and_the_duplicate_effort() -> 
         "speculative.p_min": 0.5,
         "n_draft": 4,
         "draft_model": "x",
+        "cache_sacrificial": False,
         "reasoning_effort": "low",
         "chat_template_kwargs": {"reasoning_effort": "xhigh"},
         "temperature": 0.6,
@@ -106,7 +108,10 @@ def test_a_relayed_gufo_request_loses_speculation_and_the_duplicate_effort() -> 
         "model": _served(GUFO),
         "chat_template_kwargs": {"reasoning_effort": "xhigh"},
         "temperature": 0.6,
+        "cache_persist": False,  # a relay's conversation stays off Gufo's disk tier
     }
+    # and its idle tool rounds hold the keeper's persona primes back, as a chat's do
+    assert gufo_cache.owner_quiet_s(_served(GUFO)) < 5.0
 
 
 def test_a_lone_top_level_effort_is_kept_on_gufo() -> None:
