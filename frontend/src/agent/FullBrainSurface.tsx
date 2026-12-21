@@ -556,7 +556,7 @@ export function AgentTranscript({
   const rowReadAloud = useStableReadAloud(readAloud);
   const streaming = fb.messages[fb.messages.length - 1]?.streaming === true;
   useStreamFrameMeter(streaming, fb.messages.length, fb.active?.id);
-  const skipOffScreen = useLaidOut(fb.messages[0]) && streaming;
+  const skipOffScreen = useLaidOut(fb.active?.id, fb.messages.length) && streaming;
 
   return (
     <div className="fullbrain" ref={setOverlayRoot}>
@@ -679,26 +679,28 @@ function useRowActions(now: {
   );
 }
 
-/** Whether the transcript starting at `first` has been laid out in full. A chat opened while it
- * streams has to be drawn whole once before its older turns may be skipped, or they stand at a
- * guessed height and the chat jumps. Keyed on the first turn, which a delta never replaces and
- * a switch of chat or a reload of the transcript does. */
-function useLaidOut(first: TranscriptMessage | undefined): boolean {
-  const [laidOut, setLaidOut] = useState<TranscriptMessage | undefined>(undefined);
+/** Whether every turn of the open chat has been laid out. A chat opened while it streams has to
+ * be drawn whole once before its older turns may be skipped, or they stand at a guessed height
+ * and the chat jumps. Asked again when the chat or its number of turns changes, never by a
+ * delta: a running helper's messages are all rebuilt on each one, so their identity says
+ * nothing here. */
+function useLaidOut(chatId: string | undefined, turns: number): boolean {
+  const key = chatId !== undefined && turns > 0 ? `${chatId}:${turns}` : undefined;
+  const [laidOut, setLaidOut] = useState<string | undefined>(undefined);
   useEffect(() => {
-    if (!first) return;
+    if (key === undefined) return;
     // The browser records a turn's height as it finishes a frame: the first callback runs
     // before that frame's layout, the second after it.
     let raf = requestAnimationFrame(() => {
-      raf = requestAnimationFrame(() => setLaidOut(first));
+      raf = requestAnimationFrame(() => setLaidOut(key));
     });
     return () => {
       cancelAnimationFrame(raf);
       // Leaving forgets it: the rows are about to take another chat's heights.
       setLaidOut(undefined);
     };
-  }, [first]);
-  return first !== undefined && laidOut === first;
+  }, [key]);
+  return key !== undefined && laidOut === key;
 }
 
 /** The host rebuilds the read-aloud object on every render; its parts only change when what is

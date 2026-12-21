@@ -4,8 +4,9 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FullBrainSurface } from "./FullBrainSurface";
+import type { TranscriptMessage } from "./transcript";
 import type { AgentSession, ChatEvent, ChatRequest, TranscriptTurn } from "./types";
-import { type FullBrainDeps, useFullBrain } from "./useFullBrain";
+import { type FullBrain, type FullBrainDeps, useFullBrain } from "./useFullBrain";
 
 const drawn: string[] = [];
 vi.mock("./markdown", async (load) => {
@@ -110,6 +111,14 @@ function Harness({ d, onOpenNote }: { d: FullBrainDeps; onOpenNote: (id: string)
   );
 }
 
+const blank: Omit<TranscriptMessage, "role" | "text"> = {
+  reasoning: "",
+  thinking: false,
+  streaming: false,
+  tools: [],
+  views: [],
+};
+
 describe("a transcript turn", () => {
   beforeEach(() => {
     drawn.length = 0;
@@ -195,5 +204,33 @@ describe("a transcript turn", () => {
     await act(async () => void (await finishEnact?.()));
     await waitFor(() => expect(asked).toHaveLength(1));
     expect(asked[0]).toMatchObject({ session_id: "A", proposal_outcome: true });
+  });
+
+  it("keeps skipping while a delta rebuilds every message, as a running helper's chat does", async () => {
+    const stream = gated();
+    let fb: FullBrain | null = null;
+    function Capture({ d }: { d: FullBrainDeps }) {
+      fb = useFullBrain("fullbrain", d);
+      return null;
+    }
+    render(<Capture d={depsFor({ chat: () => stream.chat() })} />);
+    await waitFor(() => expect(fb?.sessions).toHaveLength(2));
+    const base = fb as unknown as FullBrain;
+    const at = (n: number): FullBrain => ({
+      ...base,
+      active: SESSION,
+      messages: [
+        { ...blank, role: "user", text: "the brief" },
+        { ...blank, role: "assistant", text: `word${n}`, streaming: true },
+      ],
+    });
+    const { container, rerender } = render(<FullBrainSurface fb={at(0)} />);
+    await waitFor(() => expect(container.querySelector(".fb-streaming")).not.toBeNull());
+    for (let n = 1; n <= 4; n++) {
+      rerender(<FullBrainSurface fb={at(n)} />);
+      expect(container.querySelector(".fb-streaming")).not.toBeNull();
+      await act(async () => void (await new Promise((r) => setTimeout(r, 40))));
+      expect(container.querySelector(".fb-streaming")).not.toBeNull();
+    }
   });
 });
