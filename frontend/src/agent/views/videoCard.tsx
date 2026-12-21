@@ -107,7 +107,11 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
     if (!id || !rendering) return;
     let alive = true;
     let busy = false;
+    // Set by a 404 or a finished render: nothing more to ask.
     let gone = false;
+    // A resume that lands while a request is out (the one the suspend left hanging, say) is
+    // kept, not dropped: that request's end asks again at once instead of waiting out a poll.
+    let resumed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     failures.current = 0;
     // A full-quality re-render is a new id: its own stills, not the last render's.
@@ -123,13 +127,17 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
       timer = undefined;
       if (!alive || busy || gone || !isForeground()) return;
       busy = true;
+      resumed = false;
       try {
         const next = await api.getGeneratedVideo(id);
         if (!alive) return;
         failures.current = 0;
         setLost(false);
         setVideo(next);
-        if (next.status !== "rendering") return;
+        if (next.status !== "rendering") {
+          gone = true;
+          return;
+        }
         if (!stills) {
           const got = await api.getGeneratedVideoStrip(id).catch(() => null);
           if (!alive) return;
@@ -142,7 +150,7 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
       } catch (err) {
         if (!alive) return;
         // A miss while the app was going away is the suspend, not the box.
-        if (isForeground()) failures.current += 1;
+        if (isForeground() && !resumed) failures.current += 1;
         gone = err instanceof ApiError && err.status === 404;
         if (gone || failures.current >= MAX_POLL_FAILURES) {
           setLost(true);
@@ -153,11 +161,14 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
         }
       } finally {
         busy = false;
+        if (resumed && alive && !gone) schedule(0);
       }
     }
     schedule(VIDEO_POLL_MS);
     const stopResume = onForegroundSignals(() => {
-      if (alive && !gone && !busy && isForeground()) schedule(0);
+      if (!alive || gone || !isForeground()) return;
+      if (busy) resumed = true;
+      else schedule(0);
     });
     return () => {
       alive = false;

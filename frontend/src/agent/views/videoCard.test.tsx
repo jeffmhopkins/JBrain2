@@ -156,8 +156,13 @@ describe("generated_video card", () => {
     });
     expect(screen.getByText("Lost track of the render")).toBeInTheDocument();
 
+    // Lost, it asks on the slow beat, not the 2 s one.
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(LOST_POLL_MS);
+      await vi.advanceTimersByTimeAsync(LOST_POLL_MS - 1);
+    });
+    expect(get).toHaveBeenCalledTimes(MAX_POLL_FAILURES);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
     });
     expect(screen.queryByText("Lost track of the render")).toBeNull();
     expect(container.querySelector<HTMLElement>(".fb-vrender-fill")?.style.width).toBe("80%");
@@ -180,6 +185,32 @@ describe("generated_video card", () => {
     });
     expect(container.querySelector("video")).not.toBeNull();
     expect(get).toHaveBeenCalledTimes(MAX_POLL_FAILURES + 1);
+  });
+
+  it("asks again at once when the app returns during a request that then fails", async () => {
+    vi.useFakeTimers();
+    let fail: (e: unknown) => void = () => {};
+    const get = vi
+      .spyOn(api, "getGeneratedVideo")
+      .mockImplementationOnce(
+        () =>
+          new Promise<GeneratedVideoStatus>((_, reject) => {
+            fail = reject;
+          }),
+      )
+      .mockResolvedValueOnce(card());
+    const { container } = show(card({ status: "rendering", progress: 0.1, frames_done: 90 }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(VIDEO_POLL_MS);
+    });
+    expect(get).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      window.dispatchEvent(new Event("pageshow"));
+      fail(new DOMException("aborted", "AbortError"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(container.querySelector("video")).not.toBeNull();
   });
 
   it("stops asking once the row is gone", async () => {
