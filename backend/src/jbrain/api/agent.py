@@ -153,7 +153,12 @@ from jbrain.notes.service import NotesRepo
 from jbrain.storage import BlobStore
 from jbrain.web import FaviconFetcher, FaviconResult
 from jbrain.web.favicon import normalize_host
-from jbrain.web.youtube_card import YouTubeCardFetcher, YouTubeMeta, valid_id
+from jbrain.web.youtube_card import (
+    YouTubeCardFetcher,
+    YouTubeMeta,
+    YouTubeUnavailable,
+    valid_id,
+)
 
 log = structlog.get_logger()
 
@@ -2723,8 +2728,9 @@ async def serve_favicon(request: Request, host: str) -> Response:
 # A YouTube link in a reply shows a card (thumbnail, title, channel; tap to play). The PWA
 # asks us for the card's data by video id and we fetch it ON-BOX from YouTube's fixed oEmbed
 # and thumbnail hosts, so the phone touches YouTube only once the owner taps play
-# (ASSISTANT.md "The chat's YouTube link cards"). Misses are cached too: a private or
-# not-yet-public video isn't re-asked on every render.
+# (ASSISTANT.md "The chat's YouTube link cards"). Misses are cached too, so a private or
+# not-yet-public video isn't re-asked on every render; an outage is not, or one blip would
+# leave every card plain for hours.
 _YT_TTL_SECONDS = 6 * 3600
 _YT_CACHE_MAX = 512
 _yt_meta_cache: _TtlCache[YouTubeMeta] = _TtlCache(_YT_TTL_SECONDS, _YT_CACHE_MAX)
@@ -2740,7 +2746,10 @@ async def agent_youtube_meta(video_id: str, owner: OwnerDep, request: Request) -
     found, meta = _yt_meta_cache.get(video_id)
     if not found:
         fetcher = cast(YouTubeCardFetcher, request.app.state.youtube_card_fetcher)
-        meta = await fetcher.meta(video_id)
+        try:
+            meta = await fetcher.meta(video_id)
+        except YouTubeUnavailable:
+            raise HTTPException(status_code=503, detail="YouTube unreachable") from None
         _yt_meta_cache.put(video_id, meta)
     if meta is None:
         raise HTTPException(status_code=404, detail="no such video")
@@ -2755,7 +2764,10 @@ async def agent_youtube_thumbnail(video_id: str, owner: OwnerDep, request: Reque
     found, data = _yt_thumb_cache.get(video_id)
     if not found:
         fetcher = cast(YouTubeCardFetcher, request.app.state.youtube_card_fetcher)
-        data = await fetcher.thumbnail(video_id)
+        try:
+            data = await fetcher.thumbnail(video_id)
+        except YouTubeUnavailable:
+            raise HTTPException(status_code=503, detail="YouTube unreachable") from None
         _yt_thumb_cache.put(video_id, data)
     if data is None:
         raise HTTPException(status_code=404, detail="no thumbnail")

@@ -7,7 +7,12 @@ import json
 import httpx
 import pytest
 
-from jbrain.web.youtube_card import YouTubeCardFetcher, YouTubeMeta, valid_id
+from jbrain.web.youtube_card import (
+    YouTubeCardFetcher,
+    YouTubeMeta,
+    YouTubeUnavailable,
+    valid_id,
+)
 
 _ID = "HP8cnsgYsn8"
 _JPEG = b"\xff\xd8\xff" + b"\x00" * 64
@@ -24,6 +29,7 @@ def test_valid_id_is_exactly_youtubes_alphabet() -> None:
     assert not valid_id("HP8cnsgYsn8x")
     assert not valid_id("../../etc/p")
     assert not valid_id("HP8cnsg%2Fn8")
+    assert not valid_id("HP8cnsgYsn8\n")
 
 
 async def test_meta_reads_oembed_from_the_fixed_host() -> None:
@@ -64,12 +70,15 @@ async def test_meta_refuses_a_bad_id_without_a_request() -> None:
     assert await _fetcher(handle).thumbnail("not-an-id") is None
 
 
-async def test_meta_network_failure_is_none() -> None:
-    def handle(request: httpx.Request) -> httpx.Response:
+async def test_an_outage_is_unavailable_not_a_miss() -> None:
+    def down(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("down", request=request)
 
-    assert await _fetcher(handle).meta(_ID) is None
-    assert await _fetcher(handle).thumbnail(_ID) is None
+    for handle in (down, lambda _r: httpx.Response(503), lambda _r: httpx.Response(429)):
+        with pytest.raises(YouTubeUnavailable):
+            await _fetcher(handle).meta(_ID)
+        with pytest.raises(YouTubeUnavailable):
+            await _fetcher(handle).thumbnail(_ID)
 
 
 async def test_thumbnail_serves_only_jpeg_from_the_cdn() -> None:
@@ -90,7 +99,7 @@ async def test_thumbnail_serves_only_jpeg_from_the_cdn() -> None:
         httpx.Response(200, content=b""),
         httpx.Response(200, content=b"<html>nope</html>"),
         httpx.Response(200, content=b"\x89PNG\r\n\x1a\n" + b"\x00" * 16),
-        httpx.Response(200, content=b"\xff\xd8\xff" + b"\x00" * 500_000),
+        httpx.Response(200, content=b"\xff\xd8\xff" + b"\x00" * 200_000),
     ],
 )
 async def test_thumbnail_refuses_anything_else(response: httpx.Response) -> None:

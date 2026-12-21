@@ -27,15 +27,20 @@ from jbrain.web.netguard import pinned_transport
 
 log = structlog.get_logger()
 
-VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
+VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 
 _OEMBED_URL = "https://www.youtube.com/oembed"
 _THUMB_URL = "https://i.ytimg.com/vi/{id}/hqdefault.jpg"
 _TIMEOUT = 8.0
 _MAX_OEMBED_BYTES = 64_000
-_MAX_THUMB_BYTES = 400_000
+_MAX_THUMB_BYTES = 150_000
 # oEmbed titles are the uploader's free text; the card clamps to two lines anyway.
 _MAX_TEXT = 300
+
+
+class YouTubeUnavailable(Exception):
+    """YouTube couldn't be asked just now (the box offline, a timeout, a 5xx, a 429). Unlike
+    a miss, it says nothing about the video, so the caller must not remember it."""
 
 
 @dataclass(frozen=True)
@@ -47,7 +52,12 @@ class YouTubeMeta:
 
 
 def valid_id(video_id: str) -> bool:
-    return bool(VIDEO_ID.match(video_id))
+    # fullmatch, not `^…$`: Python's `$` also matches before a trailing newline.
+    return bool(VIDEO_ID.fullmatch(video_id))
+
+
+def _transient(status: int) -> bool:
+    return status == 429 or status >= 500
 
 
 def _clean(value: object) -> str:
@@ -71,7 +81,8 @@ class YouTubeCardFetcher:
 
     async def meta(self, video_id: str) -> YouTubeMeta | None:
         """The video's title and channel, or None for a bad id, a private, removed or
-        not-yet-public video (oEmbed answers those with a 4xx or an untitled body)."""
+        not-yet-public video (oEmbed answers those with a 4xx or an untitled body). Raises
+        `YouTubeUnavailable` when YouTube couldn't be asked."""
         if not valid_id(video_id):
             return None
         watch = f"https://www.youtube.com/watch?v={video_id}"
@@ -81,11 +92,16 @@ class YouTubeCardFetcher:
                 resp = await client.get(
                     _OEMBED_URL, params={"url": watch, "format": "json"}, headers=BROWSER_HEADERS
                 )
-            if resp.is_error or len(resp.content) > _MAX_OEMBED_BYTES:
-                return None
-            body = resp.json()
-        except (httpx.HTTPError, WebFetchError, ValueError) as exc:
+        except (httpx.HTTPError, httpx.InvalidURL, WebFetchError) as exc:
             log.info("youtube_card.meta_failed", video_id=video_id, error=repr(exc))
+            raise YouTubeUnavailable from exc
+        if _transient(resp.status_code):
+            raise YouTubeUnavailable(f"oembed {resp.status_code}")
+        if resp.is_error or len(resp.content) > _MAX_OEMBED_BYTES:
+            return None
+        try:
+            body = resp.json()
+        except ValueError:
             return None
         if not isinstance(body, dict):
             return None
@@ -96,7 +112,8 @@ class YouTubeCardFetcher:
 
     async def thumbnail(self, video_id: str) -> bytes | None:
         """The video's 480x360 JPEG thumbnail, or None. Only JPEG bytes are served back:
-        anything else (an HTML error page, a placeholder in another format) is refused."""
+        anything else (an HTML error page, a placeholder in another format) is refused.
+        Raises `YouTubeUnavailable` when YouTube couldn't be asked."""
         if not valid_id(video_id):
             return None
         url = _THUMB_URL.format(id=video_id)
@@ -104,9 +121,11 @@ class YouTubeCardFetcher:
             guard_public_host(url, skip_dns=self._transport is not None)
             async with self._client() as client:
                 resp = await client.get(url, headers=BROWSER_HEADERS)
-        except (httpx.HTTPError, WebFetchError) as exc:
+        except (httpx.HTTPError, httpx.InvalidURL, WebFetchError) as exc:
             log.info("youtube_card.thumb_failed", video_id=video_id, error=repr(exc))
-            return None
+            raise YouTubeUnavailable from exc
+        if _transient(resp.status_code):
+            raise YouTubeUnavailable(f"thumbnail {resp.status_code}")
         data = resp.content
         if resp.is_error or not data or len(data) > _MAX_THUMB_BYTES:
             return None

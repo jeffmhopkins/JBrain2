@@ -751,15 +751,16 @@ function inlineRun(text: string, key: string, ctx: Ctx): ReactNode[] {
       );
     } else if (/^https?:\/\//.test(tok)) {
       const href = safeHref(tok);
-      out.push(
-        href ? (
+      if (href) {
+        out.push(
           <a key={k} className="md-link" href={href} target="_blank" rel="noreferrer noopener">
             {tok}
-          </a>
-        ) : (
-          tok
-        ),
-      );
+          </a>,
+          hostChip(ctx, href, tok, k),
+        );
+      } else {
+        out.push(tok);
+      }
     } else {
       const lm = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(tok);
       const href = safeHref(lm?.[2]);
@@ -801,14 +802,13 @@ function paragraph(text: string, key: string, ctx: Ctx): ReactNode {
       )}
     </p>
   );
-  const cards = youtubeCards(text, key, ctx);
-  return cards.length ? (
+  // Always the same wrapper, so the paragraph isn't remounted the moment a card first
+  // streams in under it.
+  return (
     <Fragment key={key}>
       {p}
-      {cards}
+      {youtubeCards(text, key, ctx)}
     </Fragment>
-  ) : (
-    p
   );
 }
 

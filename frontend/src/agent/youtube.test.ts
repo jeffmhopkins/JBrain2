@@ -53,6 +53,7 @@ describe("trimUrl", () => {
     expect(trimUrl("https://en.wikipedia.org/wiki/Foo_(bar)")).toBe(
       "https://en.wikipedia.org/wiki/Foo_(bar)",
     );
+    expect(trimUrl("https://x.com/a.)")).toBe("https://x.com/a");
     expect(trimUrl("https://en.wikipedia.org/wiki/Foo_(bar))")).toBe(
       "https://en.wikipedia.org/wiki/Foo_(bar)",
     );

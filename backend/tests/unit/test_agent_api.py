@@ -3671,7 +3671,29 @@ def test_youtube_card_misses_are_404_and_cached(client: TestClient, repo: FakeAu
     # A malformed id never leaves the box.
     assert client.get("/api/agent/youtube/not-an-id").status_code == 404
     assert client.get("/api/agent/youtube/not-an-id/thumbnail").status_code == 404
+    assert client.get("/api/agent/youtube/HP8cnsgYsn8%0A/thumbnail").status_code == 404
     assert len(calls) == 2
+
+
+def test_youtube_card_outage_is_503_and_not_cached(client: TestClient, repo: FakeAuthRepo) -> None:
+    import httpx
+
+    from jbrain.web.youtube_card import YouTubeCardFetcher
+
+    login(client, repo)
+    calls: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        return httpx.Response(502)
+
+    client.app.state.youtube_card_fetcher = YouTubeCardFetcher(  # type: ignore[attr-defined]
+        transport=httpx.MockTransport(handle)
+    )
+    for _ in range(2):
+        assert client.get("/api/agent/youtube/OUTAGEvid01").status_code == 503
+        assert client.get("/api/agent/youtube/OUTAGEvid01/thumbnail").status_code == 503
+    assert len(calls) == 4
 
 
 def test_model_message_frames_a_proposal_outcome_as_data() -> None:

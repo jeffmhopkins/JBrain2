@@ -1677,9 +1677,10 @@ link, once per video per message (`agent/youtube.ts`, `agent/YouTubeCard.tsx`). 
 card is built only from our own API: `GET /api/agent/youtube/{id}` (title and channel, from
 YouTube's public oEmbed) and `GET /api/agent/youtube/{id}/thumbnail` (the `hqdefault` JPEG),
 both owner-gated, fetched on-box by `web/youtube_card.py` and cached six hours, misses
-included. A tap swaps in YouTube's player from `youtube-nocookie.com`, the same isolated
+included (an outage is a 503 and is not cached). A tap swaps in YouTube's player from `youtube-nocookie.com`, the same isolated
 iframe the stream card uses (no YouTube JS in our origin). Unlike the stream card, the id
-here is **model-authored**, so the bound is on what an id can carry and where it can go,
+here can be any text the PWA renders as markdown (a reply, a helper's report, a note, an
+intake submission), so the bound is on what an id can carry and where it can go,
 not on where it came from: it must match YouTube's 11-character alphabet before anything
 leaves the box, and it only ever reaches two fixed Google hosts (`www.youtube.com/oembed`,
 `i.ytimg.com`), never a host the text names. An oEmbed or thumbnail request is not a view,
@@ -1687,7 +1688,9 @@ so whoever planted an id learns nothing from it being looked up; the one load a 
 can cause on an outside party's side is the owner's own tap on play, the same as tapping
 any link. Only a JPEG is served back as a thumbnail. Cards are off on an untrusted surface
 (`LinkHostContext`, a Coder session) and a share page shows them plain (no lookups, still
-playable on tap), since its viewer holds no owner session.
+playable on tap), since its viewer holds no owner session. Bare URLs in rendered markdown
+are links too (through `safeHref`, with the host chip on an untrusted surface); square
+brackets end one, so a `[^n]` or `[=n]` glued onto it stays a marker.
 
 ### External connectors (the egress chokepoint)
 

@@ -86,6 +86,16 @@ describe("YouTube link cards", () => {
     expect(container.querySelectorAll(".md-yt")).toHaveLength(1);
   });
 
+  it("asks again after an outage", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 503 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const first = render(<Markdown text="https://youtu.be/Ab3_-Ab3_-9" />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    first.unmount();
+    render(<Markdown text="https://youtu.be/Ab3_-Ab3_-9" />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+
   it("asks nothing of the owner routes when lookups are off (a share page)", () => {
     const fetchMock = stubMeta("x");
     setYouTubeLookups(false);

@@ -49,8 +49,9 @@ export function youtubeRef(url: string): YouTubeRef | null {
 }
 
 // A bare http(s) URL in prose. Trailing punctuation is trimmed by `trimUrl`, not here, so a
-// URL that really ends in `)` (a Wikipedia title) can keep it.
-export const BARE_URL_SRC = String.raw`https?:\/\/[^\s<>"'\x60【】]+`;
+// URL that really ends in `)` (a Wikipedia title) can keep it. Square brackets end it: a
+// model glues `[^1]` and `[=1]` straight onto a URL, and those must stay markers.
+export const BARE_URL_SRC = String.raw`https?:\/\/[^\s<>"'\x60【】[\]]+`;
 
 /** A bare URL's real extent: drop sentence punctuation that followed it, and a closing
  * bracket it never opened ("(see https://x.com/a)" must not swallow the ")"). */
@@ -62,7 +63,7 @@ export function trimUrl(raw: string): string {
       url = url.slice(0, -1);
       continue;
     }
-    const pair = last === ")" ? "(" : last === "]" ? "[" : null;
+    const pair = last === ")" ? "(" : null;
     if (pair && url.split(pair).length <= url.split(last).length - 1) {
       url = url.slice(0, -1);
       continue;

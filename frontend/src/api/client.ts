@@ -4390,8 +4390,16 @@ export function youtubeMeta(id: string): Promise<YouTubeMeta | null> {
       .then((t) =>
         t(`/api/agent/youtube/${encodeURIComponent(id)}`, { credentials: "same-origin" }),
       )
-      .then((r) => (r.ok ? (r.json() as Promise<YouTubeMeta>) : null))
-      .catch(() => null);
+      .then((r) => {
+        if (r.ok) return r.json() as Promise<YouTubeMeta>;
+        // Only a 404 is an answer about the video; anything else is asked again next render.
+        if (r.status !== 404) youtubeMetaCache.delete(id);
+        return null;
+      })
+      .catch(() => {
+        youtubeMetaCache.delete(id);
+        return null;
+      });
     youtubeMetaCache.set(id, hit);
   }
   return hit;
