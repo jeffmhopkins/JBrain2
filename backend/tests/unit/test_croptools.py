@@ -78,7 +78,7 @@ def _build(monkeypatch, *, source: bytes | str = b"", router: _Router | None = N
             return source
         return (source, "sha-src")
 
-    async def _fake_persist(maker, ctx, blobs, repo, *, data, provenance, model, prompt):
+    async def _fake_persist(maker, ctx, blobs, repo, *, data, provenance, model, prompt, **_kw):
         counter["n"] += 1
         persisted.append({"data": data, "provenance": provenance, "prompt": prompt})
         return _Row(id=f"img{counter['n']}", provenance=provenance)

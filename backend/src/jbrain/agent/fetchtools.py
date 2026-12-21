@@ -89,6 +89,7 @@ def build_fetch_image_handlers(
                 provenance=PROVENANCE_FETCHED,
                 model="web_fetch",
                 prompt=url,
+                agent_session_id=ctx.agent_session_id,
             )
         except (UndecodableImage, ImageTooLarge) as exc:
             return str(exc)

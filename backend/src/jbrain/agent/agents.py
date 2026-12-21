@@ -554,13 +554,22 @@ RESEARCH_TOOLS = WEB_TOOLS | frozenset(
 )
 
 # What a builder adds to a helper's tools (docs/plans/BUILDER_AGENTS_PLAN.md §4.4): it makes
-# things (a page or figure, a document, a saved file) rather than only finding them out. B2a
-# holds the making tools that read no library item by id; the by-id readers (view_images,
-# analyze_image, ocr, read_artifact, find_artifacts, name_artifact) come with the crew-scoped
-# resolvers that keep a builder to what the crew made or was handed (§4.3). The desk's pad
+# things (a page or figure, a document, a saved file) rather than only finding them out, and
+# looks at pictures by id. Every by-id read a child makes resolves only to what its crew made or
+# jerv handed over (`chat_images.crew_reach`, §4.3). `ocr` reads only an upload in the caller's
+# own session, which a child has none of, and the artifact tools (read_artifact,
+# find_artifacts, name_artifact) wait for the shelf to fold in the crew's work. The desk's pad
 # tools are a crew tool, not here (crewroles.BUILDER_DESK_TOOLS).
 BUILD_TOOLS: frozenset[str] = frozenset(
-    {"canvas", "write_document", "save_file", "fetch_image", "image_search"}
+    {
+        "canvas",
+        "write_document",
+        "save_file",
+        "fetch_image",
+        "image_search",
+        "view_images",
+        "analyze_image",
+    }
 )
 BUILDER_TOOLS = RESEARCH_TOOLS | BUILD_TOOLS
 

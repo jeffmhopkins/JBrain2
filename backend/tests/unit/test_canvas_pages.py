@@ -104,6 +104,8 @@ class _Ctx:
     figure_gate: FigureGate = field(default_factory=FigureGate)
     can_see_images: bool = False
     depth: int = 0
+    helper: Any = None
+    tree: Any = None
 
 
 def _ctx(**kw: Any) -> ToolContext:
@@ -114,7 +116,7 @@ def _build(monkeypatch: pytest.MonkeyPatch, *, html: _Html | None = None, router
     renderer = html or _Html()
     persisted: list[dict] = []
 
-    async def _persist(maker, ctx, blobs, repo, *, data, provenance, model, prompt):
+    async def _persist(maker, ctx, blobs, repo, *, data, provenance, model, prompt, **_kw):
         persisted.append({"data": data, "provenance": provenance, "model": model})
         return _Row(id="img1", provenance=provenance, width=1800, height=824)
 
@@ -135,11 +137,11 @@ def _card(markup: str = "<p>hello</p>") -> dict:
 
 
 @pytest.mark.asyncio
-async def test_a_childs_page_refuses_a_picture_by_id_but_renders_plain_markup(
+async def test_a_child_with_no_crew_places_no_picture_by_id_but_renders_plain_markup(
     monkeypatch,
 ) -> None:
-    """A picture id reaches the owner's whole library, so a crew child's page takes none
-    (BUILDER_AGENTS_PLAN.md B2a), and markup without one renders as ever."""
+    """A picture id reaches the owner's whole library, so a child outside a crew reaches none
+    (BUILDER_AGENTS_PLAN.md §4.3), and markup without one renders as ever."""
     canvas, renderer, _p = _build(monkeypatch)
     out = await canvas(
         {
@@ -148,7 +150,7 @@ async def test_a_childs_page_refuses_a_picture_by_id_but_renders_plain_markup(
         },
         _ctx(depth=1),
     )
-    assert "cannot place a picture by id" in out and not renderer.calls
+    assert "yours to use" in out and not renderer.calls
     out = await canvas({"ops": [_card()], "show": True}, _ctx(depth=1))
     assert "image_id img1" in out and len(renderer.calls) == 1
 
@@ -654,7 +656,7 @@ async def test_a_caption_is_capped(monkeypatch) -> None:
     canvas, _r, _p = _build(monkeypatch)
     seen: list[str] = []
 
-    async def _persist(maker, ctx, blobs, repo, *, data, provenance, model, prompt):
+    async def _persist(maker, ctx, blobs, repo, *, data, provenance, model, prompt, **_kw):
         seen.append(prompt)
         return _Row(id="img1", width=1800, height=824)
 

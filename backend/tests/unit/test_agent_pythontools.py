@@ -15,6 +15,7 @@ import shutil
 import uuid
 import wave
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 
 import httpx
@@ -575,3 +576,23 @@ async def test_a_wrong_file_name_is_not_called_an_old_sandbox() -> None:
     tool = build_python_handlers(_responding(body), artifacts=_shelf)["run_python"]
     out = str(await tool({"code": "1", "artifacts": ["img:11111111"]}, _ctx()))
     assert "artifacts: artifacts/img-11111111.png" in out and "Ops → Update" not in out
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("given", [{"artifacts": ["img:11111111"]}, {"audio": ["0a1b2c3d"]}])
+async def test_a_crew_member_loads_nothing_by_id_and_nothing_runs(given: dict) -> None:
+    """An id reaches the owner's whole library, so a web-steered child (a builder holds
+    view_images, which unlocks pictures) loads no artifact or track (BUILDER_AGENTS_PLAN.md
+    §4.3)."""
+    ran: list[object] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        ran.append(request)
+        return httpx.Response(200, json={"ok": True})
+
+    tool = build_python_handlers(_client(handler), tracks=_tracks_ok, artifacts=_shelf)[
+        "run_python"
+    ]
+    child = replace(_ctx(frozenset({"view_images", "generate_music", "run_python"})), depth=1)
+    out = str(await tool({"code": "1", **given}, child))
+    assert "crew member loads no artifacts" in out and not ran

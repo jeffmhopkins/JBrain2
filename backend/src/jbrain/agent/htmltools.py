@@ -29,13 +29,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.chat_images import (
+    CREW_MISS,
+    CrewReach,
     resolve_source,
 )
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.htmlrender import (
     MAX_HTML_BYTES,
 )
-from jbrain.models.images import GeneratedImageRepo
+from jbrain.models.images import GeneratedImage, GeneratedImageRepo
 from jbrain.storage import BlobStore
 
 log = structlog.get_logger()
@@ -81,10 +83,6 @@ class InlinedHtml:
         self.error = error
 
 
-def has_image_refs(html: str) -> bool:
-    return _IMAGE_REF.search(html) is not None
-
-
 async def inline_image_refs(
     html: str,
     session_ctx: SessionContext,
@@ -94,6 +92,7 @@ async def inline_image_refs(
     blobs: BlobStore,
     attachments: TurnAttachmentRepo | None = None,
     agent_session_id: str | None = None,
+    reach: CrewReach | None = None,
 ) -> InlinedHtml:
     """Swap each `jbrain-image:<id>` for its bytes as a data: URI (RLS-scoped lookup:
     an id from another owner, or a guess, is a clean miss the model can correct). Shared
@@ -110,8 +109,18 @@ async def inline_image_refs(
             html, f"At most {MAX_INLINE_IMAGES} jbrain-image references in one render."
         )
     uris: dict[str, str] = {}
-    async with scoped_session(maker, session_ctx) as session:
-        rows = {i: await images.get(session, i) for i in ids}
+    rows: dict[str, GeneratedImage | None] = dict.fromkeys(ids)
+    if reach is None:
+        async with scoped_session(maker, session_ctx) as session:
+            rows = {i: await images.get(session, i) for i in ids}
+    elif reach.chat is not None:
+        # A child's page places only what its crew made or was handed (§4.3).
+        chat = reach.chat
+        async with scoped_session(maker, session_ctx) as session:
+            rows = {
+                i: await images.get_in_crew(session, i, chat=chat, granted=reach.images)
+                for i in ids
+            }
     for image_id, row in rows.items():
         if row is not None:
             try:
@@ -129,10 +138,13 @@ async def inline_image_refs(
                     repo=images,
                     attachments=attachments,
                     maker=maker,
+                    reach=reach,
                 )
                 if attachments is not None
                 else None
             )
+            if not isinstance(attached, tuple) and reach is not None:
+                return InlinedHtml(html, f"{image_id}: {CREW_MISS}")
             if not isinstance(attached, tuple):
                 return InlinedHtml(
                     html,

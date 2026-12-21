@@ -40,6 +40,7 @@ from jbrain.agent.chat_images import (
     ImageTooLarge,
     UndecodableImage,
     chat_image_view,
+    crew_reach,
     model_view,
     persist_chat_image,
     resolve_source,
@@ -169,6 +170,7 @@ def build_compare_handlers(
             repo=repo,
             attachments=attachments,
             maker=maker,
+            reach=crew_reach(ctx),
         )
 
     async def _resolve_all(sources: list[tuple[str, str]], ctx: ToolContext) -> list[bytes] | str:
