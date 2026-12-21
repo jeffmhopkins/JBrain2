@@ -1,29 +1,28 @@
-// Ops → Engine: what the box's local inference engine is doing, and the one place to change it.
-// The Engine row names the serving engine with its model and pool, and its Change opens one
-// Sheet of the three engines (binding mock docs/mocks/engine-three/c-engine-sheet.html, the
-// owner's pick of 2026-12-18). Whatever the Sheet picks, the page arms an inline confirm that
-// states the consequence before anything is sent; the way back to the chosen engine after a
-// fallback or a failed start (Start / Retry / Try again) goes through the same register.
+// Ops → Engine: what Gufo, the box's local inference engine, is doing, and the one place to
+// change what it serves. The Engine row names its model, pool and K/V type, and its Change opens
+// the engine Sheet (binding mock docs/mocks/engine-three/c-engine-sheet.html, the owner's pick of
+// 2026-12-18, now Gufo's alone). Whatever the Sheet picks, the page arms an inline confirm that
+// states the consequence before anything is sent; starting Gufo again after a failed start goes
+// through the same register.
 //
 // Original binding mock: docs/mocks/engine-switch/a-segmented-toggle.html (the progress, notice
-// and confirm registers are still its); the page layout is docs/mocks/ops-launcher/. The Pooled
-// engine's model list is docs/mocks/flash-model/a-model-row-sheet.html, now inside the Sheet.
+// and confirm registers are still its); the page layout is docs/mocks/ops-launcher/. The model
+// list is docs/mocks/flash-model/a-model-row-sheet.html, inside the Sheet.
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { EngineId, EngineState, EngineSwitchStatus } from "../api/client";
 import { EngineCancelUnsupported, api } from "../api/client";
 import {
-  ENGINE_LABEL,
   activeSince,
   armEngineSwitch,
   dismissEngineSwitch,
+  engineLabel,
   hhmm,
   hhmmss,
   holdEngineArm,
   isTerminal,
   kickEnginePoll,
   noEngineUp,
-  peekEngineSnapshot,
   setEngineState,
   switchInFlight,
   switchSteps,
@@ -38,21 +37,18 @@ import {
   gufoModel,
   loadGb,
 } from "./EngineSheet";
-import { flashModelName, poolLabel } from "./FlashModelSheet";
+import { gufoModelName, poolLabel } from "./GufoModelOptions";
 const DASH = "—";
 
-/** The name of a Pooled-engine model id, or the id itself. */
+/** The name of a Gufo model id, or the id itself. */
 function modelName(s: EngineState, id: string | null | undefined): string {
-  const models = s.flash_models?.some((m) => m.id === id) ? s.flash_models : s.gufo_models;
-  return flashModelName(models, id) ?? DASH;
+  return gufoModelName(s.gufo_models, id) ?? DASH;
 }
 
-/** The switch changed the model on an already-running Pooled or Gufo engine. From another engine
- *  the engine itself changes, and the engines are what the owner should read. */
+/** The switch changed Gufo's model, rather than starting it again on the same one. */
 function changesModel(sw: EngineSwitchStatus): boolean {
   return (
     sw.previous === sw.target &&
-    sw.target !== "standard" &&
     typeof sw.flash_model === "string" &&
     sw.flash_model !== sw.flash_model_previous
   );
@@ -60,7 +56,13 @@ function changesModel(sw: EngineSwitchStatus): boolean {
 
 /** What a switch is called in its notices: the model on a model change, else the engine. */
 function switchTarget(s: EngineState, sw: EngineSwitchStatus): string {
-  return changesModel(sw) ? modelName(s, sw.flash_model) : ENGINE_LABEL[sw.target];
+  return changesModel(sw) ? modelName(s, sw.flash_model) : engineLabel(sw.target);
+}
+
+/** What serves after a switch that did not land: the model it left on a model change, else the
+ *  engine. */
+function switchCurrent(s: EngineState, sw: EngineSwitchStatus): string {
+  return changesModel(sw) ? modelName(s, sw.flash_model_previous) : engineLabel(s.effective);
 }
 
 function fmtGb(v: number | null | undefined): string {
@@ -77,35 +79,34 @@ function elapsed(fromIso: string, toIso?: string | null): string {
 
 function oneshotText(oneshot: string): string {
   if (oneshot === "update")
-    return "A server update is running — the switch waits until it finishes.";
+    return "A server update is running — the change waits until it finishes.";
   if (oneshot === "perplexity")
-    return "The perplexity test (a debug one-shot) is running on the engine — the switch waits until it finishes.";
-  return `A supervisor one-shot (${oneshot}) is running — the switch waits until it finishes.`;
+    return "The perplexity test (a debug one-shot) is running on the engine — the change waits until it finishes.";
+  return `A supervisor one-shot (${oneshot}) is running — the change waits until it finishes.`;
 }
 
 type Blocked = { kind: "oneshot" | "install" | "missing"; text: string };
 
-/** Why switching TO `to` cannot start right now, before the server is even asked. */
-export function blockedReason(s: EngineState, to: EngineId): Blocked | null {
+/** Why (re)starting Gufo cannot begin right now, before the server is even asked. */
+export function blockedReason(s: EngineState, to: EngineId = "gufo"): Blocked | null {
   if (s.oneshot !== null) return { kind: "oneshot", text: oneshotText(s.oneshot) };
   if (!s.installed[to])
     return {
       kind: "install",
-      text: `${ENGINE_LABEL[to]} isn't installed — its weights aren't on the box.`,
+      text: `${engineLabel(to)} isn't installed — its weights aren't on the box.`,
     };
   if (s.services[to]?.state === "missing")
     return {
       kind: "missing",
-      text: `${ENGINE_LABEL[to]} has no container yet — Ops → Update creates it once its weights are installed.`,
+      text: `${engineLabel(to)} has no container yet — Ops → Update creates it once its weights are installed.`,
     };
   return null;
 }
 
-/** Why a Sheet choice cannot be carried out now: another engine that cannot start, or any
- *  change at all while a one-shot runs (a settings PUT on the serving engine re-stamps the
- *  gateway mid-update). */
-function choiceBlocked(s: EngineState, c: EngineChoice): Blocked | null {
-  return c.engine !== s.effective || s.oneshot !== null ? blockedReason(s, c.engine) : null;
+/** Why a Sheet choice cannot be carried out now: any change at all while a one-shot runs (a
+ *  settings PUT re-stamps the gateway mid-update). */
+function choiceBlocked(s: EngineState): Blocked | null {
+  return s.oneshot !== null ? blockedReason(s) : null;
 }
 
 function errText(err: unknown): string {
@@ -151,7 +152,7 @@ function Progress({
   cancel: { run: () => void; busy: boolean } | null;
 }) {
   const loads = sw.model ? modelName(state, sw.model) : sw.model;
-  const steps = switchSteps(sw.previous, sw.target, loads);
+  const steps = switchSteps(loads);
   const at = new Map(sw.stages.map((x) => [x.stage, x.at]));
   // A terminal stage can show for a beat while the api still holds its lock (it waits out
   // the other processes' engine caches before releasing): every step is then behind it.
@@ -160,8 +161,8 @@ function Progress({
   const step = steps[cur];
   const detail: Record<string, string> = {
     draining: "calls in flight finish first · new local calls wait",
-    stopping: `unloading ${ENGINE_LABEL[sw.previous]} · GTT ${fmtGb(state.memory.gtt_used_gb)}`,
-    starting: `waiting for ${ENGINE_LABEL[sw.target]} to report running`,
+    stopping: `unloading ${engineLabel(sw.previous)} · GTT ${fmtGb(state.memory.gtt_used_gb)}`,
+    starting: `waiting for ${engineLabel(sw.target)} to report running`,
     loading: loads ? `loading ${loads}` : "loading the test model",
     smoke: "text · tool call · image",
   };
@@ -215,14 +216,12 @@ export function engineGlance(
 ): { word: string; tone: "" | "warn" | "bad" } {
   if (s === null) return { word: error ? "unavailable" : "checking…", tone: "" };
   const sw = s.switch;
-  if (switchInFlight(s)) return { word: "switching", tone: "warn" };
+  if (switchInFlight(s)) return { word: "changing", tone: "warn" };
   if (noEngineUp(s)) return { word: "no engine up", tone: "bad" };
   if (sw !== null && (sw.stage === "rolled_back" || sw.stage === "failed") && !dismissed.has(sw.id))
     return { word: "start failed", tone: "bad" };
-  if (s.desired !== s.effective)
-    return { word: `${ENGINE_LABEL[s.effective]} (fallback)`, tone: "warn" };
-  if (!s.consistent) return { word: `${ENGINE_LABEL[s.effective]} · not up`, tone: "warn" };
-  return { word: ENGINE_LABEL[s.effective], tone: "" };
+  if (!s.consistent) return { word: `${engineLabel(s.effective)} · not up`, tone: "warn" };
+  return { word: engineLabel(s.effective), tone: "" };
 }
 
 export function LocalEngineSection() {
@@ -251,7 +250,6 @@ export function LocalEngineSection() {
   const [note, setNote] = useState<string | null>(null);
   // A double tap must not send two POSTs: state updates land a render too late to stop it.
   const starting = useRef(false);
-  const lastEffective = useRef<EngineId | null>(null);
 
   const inFlight = switchInFlight(s);
   const sw = s?.switch ?? null;
@@ -259,41 +257,27 @@ export function LocalEngineSection() {
     sw !== null &&
     (sw.stage === "rolled_back" || sw.stage === "failed") &&
     !snap.dismissed.has(sw.id);
-  const fallback = s !== null && !inFlight && s.desired !== s.effective;
 
-  // A confirm armed against one engine must not survive that engine changing under it: its
-  // stated consequence ("Standard stops…") would be describing a box that no longer exists.
-  const effective = s?.effective ?? null;
-  useEffect(() => {
-    const prev = lastEffective.current;
-    lastEffective.current = effective;
-    if (prev !== null && effective !== null && prev !== effective) {
-      armEngineSwitch(null);
-      setChoiceArm(null);
-    }
-  }, [effective]);
-
-  // The same for a Sheet confirm: a switch starting anywhere, or the served model changing by
-  // another route, leaves it describing a change that no longer applies.
-  const servingModel = `${s?.flash_model ?? ""}|${s?.gufo_model ?? ""}`;
+  // A Sheet confirm describes the box it was armed against: a switch starting anywhere, or the
+  // served model changing by another route, leaves it describing a change that no longer applies.
+  const servingModel = s?.gufo_model ?? "";
   useEffect(() => {
     if (inFlight) setChoiceArm(null);
   }, [inFlight]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: drop only when the served model moves
   useEffect(() => setChoiceArm(null), [servingModel]);
-  // A resize or K/V confirm on the serving engine states the memory before and after; a pool or
-  // K/V set by another route makes that stale. A switch confirm reads only its own choice, and
-  // this page's own PUTs (`savingOwn`) are the change the confirm is carrying out.
+  // A resize or K/V confirm states the memory before and after; a pool or K/V set by another
+  // route makes that stale. This page's own PUTs (`savingOwn`) are the change the confirm is
+  // carrying out.
   const gufoNow = s === null ? null : gufoModel(s);
   const gufoPool = gufoNow?.pool_cells ?? null;
   const gufoKv = gufoNow?.kv_type ?? null;
-  const servedPool = s?.flash_models?.find((m) => m.id === s.flash_model)?.pool_cells ?? null;
   const savingOwn = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: drop only when those settings move
   useEffect(() => {
     if (savingOwn.current) return;
-    setChoiceArm((c) => (c !== null && c.engine === effective ? null : c));
-  }, [gufoPool, gufoKv, servedPool]);
+    setChoiceArm(null);
+  }, [gufoPool, gufoKv]);
 
   // Each arming starts unacknowledged.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on every new arm
@@ -382,94 +366,29 @@ export function LocalEngineSection() {
     }
   }
 
-  /** Save what the choice sets on an engine that is not serving: nothing resident reads it, so
-   *  no confirm guards it. Returns the note to show, "" when nothing was saved, or null when a
-   *  save failed (its error already shown). */
-  async function saveIdleSettings(c: EngineChoice): Promise<string | null> {
-    if (s === null) return null;
-    if (c.engine === "flash-next" && c.id !== null && c.pool !== null) {
-      const m = s.flash_models?.find((x) => x.id === c.id);
-      if (m === undefined || c.pool === m.pool_cells) return "";
-      const err = await savePool(c.id, c.pool);
-      if (err !== null) {
-        setPostError(err);
-        return null;
-      }
-      return `${modelName(s, c.id)}'s pool is set to ${poolLabel(c.pool)}; it applies when the Pooled engine next starts.`;
-    }
-    if (c.engine === "gufo") {
-      const g = s.gufo_models?.find((x) => x.id === c.id);
-      if (g === undefined) return "";
-      // "Gufo" while it has one model; its name once there is a choice.
-      const name = (s.gufo_models?.length ?? 0) > 1 ? modelName(s, c.id) : "Gufo";
-      const parts: string[] = [];
-      if (c.kv !== (g.kv_type ?? null)) {
-        const err = await saveKv(c.id, c.kv);
-        if (err !== null) {
-          setPostError(err);
-          return null;
-        }
-        parts.push(`K/V is set to ${c.kv ?? "its default"}`);
-      }
-      if (c.pool !== g.pool_cells) {
-        const err = await savePool(c.id, c.pool);
-        if (err !== null) {
-          // The K/V did land: say so, or the owner retries a change that already took.
-          setPostError(
-            parts.length > 0 ? `${name}'s ${parts[0]}; the pool change failed: ${err}` : err,
-          );
-          return null;
-        }
-        parts.push(`pool is set to ${poolLabel(c.pool)}`);
-      }
-      return parts.length > 0
-        ? `${name}'s ${parts.join(" and its ")}; it applies when Gufo next starts.`
-        : "";
-    }
-    return "";
-  }
-
-  /** The Sheet's Continue. Nothing that interrupts the engine happens here: another engine, a
-   *  model change, or a resize or K/V change of what serves now arms the inline confirm. What
-   *  the choice sets on an engine that is not serving is saved straight away, with a note. */
-  async function chooseEngine(choice: EngineChoice) {
+  /** The Sheet's Continue. Nothing that interrupts the engine happens here: a model change, a
+   *  resize or a K/V change arms the inline confirm. */
+  function chooseEngine(choice: EngineChoice) {
     setSheet(false);
     setPostError(null);
     setNote(null);
     if (s === null || !choiceChanges(s, choice)) return;
     if (posting || starting.current || switchInFlight(s)) {
-      setPostError("A switch is running; choose again once it has finished.");
+      setPostError("A change is running; choose again once it has finished.");
       return;
     }
-    const why = choiceBlocked(s, choice);
+    const why = choiceBlocked(s);
     if (why !== null) {
       setPostError(why.text);
       return;
-    }
-    if (choice.engine !== s.effective) {
-      starting.current = true;
-      setPosting(true);
-      let saved: string | null;
-      try {
-        saved = await saveIdleSettings(choice);
-      } finally {
-        starting.current = false;
-        setPosting(false);
-      }
-      if (saved === null) return;
-      if (saved !== "") setNote(saved);
-      // The box may have moved during the save: a confirm armed now would describe the old one.
-      const now = peekEngineSnapshot().state;
-      if (now === null || switchInFlight(now) || now.effective !== s.effective) return;
     }
     armEngineSwitch(null);
     setChoiceArm(choice);
   }
 
-  /** The Sheet confirm's action. A switch to another engine sends the switch (its settings
-   *  were saved at Continue). On the serving engine: the pool first (a new model's load is
-   *  sized by it), then the model switch — or, for a resize or K/V change, the setting alone,
-   *  which unloads what serves. */
+  /** The Sheet confirm's action: the K/V and pool first (a new model's load is sized by them),
+   *  then the model switch — or, for a resize or K/V change alone, the setting, which unloads
+   *  what serves. */
   async function confirmChoice(choice: EngineChoice, force: boolean) {
     if (s === null || starting.current) return;
     setPostError(null);
@@ -478,93 +397,58 @@ export function LocalEngineSection() {
       setChoiceArm(null);
       return;
     }
-    const why = choiceBlocked(s, choice);
+    const why = choiceBlocked(s);
     if (why !== null) {
       setPostError(why.text);
       return;
     }
+    const g = s.gufo_models?.find((x) => x.id === choice.id);
+    if (g === undefined) return;
     // Held across the PUTs and the switch, so a double tap sends neither twice.
     starting.current = true;
     try {
-      if (choice.engine !== s.effective) {
-        // Gufo's model only when it changes, so a one-model Gufo switch reads as it always did.
-        const model =
-          choice.engine === "flash-next"
-            ? (choice.id ?? undefined)
-            : choice.engine === "gufo" && choice.id !== gufoModel(s)?.id
-              ? choice.id
-              : undefined;
-        await post(choice.engine, force, model);
-        return;
-      }
-      if (choice.engine === "flash-next" && choice.id !== null && choice.pool !== null) {
-        const m = s.flash_models?.find((x) => x.id === choice.id);
-        if (m === undefined) return;
-        if (choice.pool !== m.pool_cells) {
-          setPosting(true);
-          savingOwn.current = true;
-          const err = await savePool(choice.id, choice.pool);
-          savingOwn.current = false;
-          setPosting(false);
-          if (err !== null) setPostError(err);
-          if (err !== null || choiceArmRef.current !== choice) return;
-        }
-        if (choice.id === (s.flash_model ?? null)) {
-          setChoiceArm(null);
-          setNote(
-            `${modelName(s, m.id)} was unloaded and reloads with a ${poolLabel(choice.pool)} pool on its next call.`,
-          );
-          return;
-        }
-        await post("flash-next", force, choice.id);
-        return;
-      }
-      if (choice.engine === "gufo") {
-        const g = s.gufo_models?.find((x) => x.id === choice.id);
-        if (g === undefined) return;
-        setPosting(true);
-        savingOwn.current = true;
-        try {
-          let kvSet = false;
-          if (choice.kv !== (g.kv_type ?? null)) {
-            const err = await saveKv(choice.id, choice.kv);
-            if (err !== null) {
-              setPostError(err);
-              return;
-            }
-            kvSet = true;
-            if (choiceArmRef.current !== choice) return;
-          }
-          if (choice.pool !== g.pool_cells) {
-            const err = await savePool(choice.id, choice.pool);
-            if (err !== null) {
-              // The K/V did land and unloaded Gufo: say so, or a retry repeats a change that took.
-              setChoiceArm(null);
-              setPostError(
-                kvSet
-                  ? `K/V set to ${choice.kv ?? "its default"} (Gufo unloaded); the pool change failed: ${err}`
-                  : err,
-              );
-              return;
-            }
-            if (choiceArmRef.current !== choice) return;
-          }
-          // Another model: its settings are saved, so the switch's load is sized by them.
-          if (choice.id !== gufoModel(s)?.id) {
-            savingOwn.current = false;
-            setPosting(false);
-            await post("gufo", force, choice.id);
+      setPosting(true);
+      savingOwn.current = true;
+      try {
+        let kvSet = false;
+        if (choice.kv !== (g.kv_type ?? null)) {
+          const err = await saveKv(choice.id, choice.kv);
+          if (err !== null) {
+            setPostError(err);
             return;
           }
-          setChoiceArm(null);
-        } finally {
+          kvSet = true;
+          if (choiceArmRef.current !== choice) return;
+        }
+        if (choice.pool !== g.pool_cells) {
+          const err = await savePool(choice.id, choice.pool);
+          if (err !== null) {
+            // The K/V did land and unloaded Gufo: say so, or a retry repeats a change that took.
+            setChoiceArm(null);
+            setPostError(
+              kvSet
+                ? `K/V set to ${choice.kv ?? "its default"} (Gufo unloaded); the pool change failed: ${err}`
+                : err,
+            );
+            return;
+          }
+          if (choiceArmRef.current !== choice) return;
+        }
+        // Another model: its settings are saved, so the switch's load is sized by them.
+        if (choice.id !== gufoModel(s)?.id) {
           savingOwn.current = false;
           setPosting(false);
+          await post("gufo", force, choice.id);
+          return;
         }
-        setNote(
-          `Gufo was unloaded and reloads at ${poolLabel(choice.pool)}${choice.kv ? ` · ${choice.kv}` : ""} on its next call.`,
-        );
+        setChoiceArm(null);
+      } finally {
+        savingOwn.current = false;
+        setPosting(false);
       }
+      setNote(
+        `Gufo was unloaded and reloads at ${poolLabel(choice.pool)}${choice.kv ? ` · ${choice.kv}` : ""} on its next call.`,
+      );
     } finally {
       starting.current = false;
     }
@@ -588,7 +472,6 @@ export function LocalEngineSection() {
           armed={armed}
           inFlight={inFlight}
           failed={failed}
-          fallback={fallback}
           posting={posting}
           postError={postError}
           watched={watched}
@@ -615,9 +498,9 @@ export function LocalEngineSection() {
       {sheet && s !== null && (
         <EngineSheet
           s={s}
-          blocked={(e) => blockedReason(s, e)}
+          blocked={blockedReason(s)}
           onClose={() => setSheet(false)}
-          onContinue={(choice) => void chooseEngine(choice)}
+          onContinue={chooseEngine}
         />
       )}
     </section>
@@ -633,7 +516,6 @@ function EngineBody({
   armed,
   inFlight,
   failed,
-  fallback,
   posting,
   postError,
   watched,
@@ -657,7 +539,6 @@ function EngineBody({
   armed: EngineId | null;
   inFlight: boolean;
   failed: boolean;
-  fallback: boolean;
   posting: boolean;
   postError: string | null;
   watched: string | null;
@@ -673,8 +554,8 @@ function EngineBody({
   onChoiceStart: (choice: EngineChoice, force: boolean) => void;
 }) {
   const sw = s.switch;
-  // The engine the owner chose — the only one this page offers to (re)start.
-  const chosen = s.desired;
+  // Gufo is the only engine this page offers to (re)start.
+  const chosen: EngineId = "gufo";
   const chosenStartable = blockedReason(s, chosen) === null;
 
   const logs = sw ? logLines(s, sw) : [];
@@ -692,29 +573,25 @@ function EngineBody({
   let engineSub: string;
   let engineWarn = false;
   if (inFlight && sw && changesModel(sw)) {
-    engineHead = `Switching to ${modelName(s, sw.flash_model)}`;
+    engineHead = `Changing to ${modelName(s, sw.flash_model)}`;
     engineSub = `${modelName(s, sw.flash_model_previous)} → ${modelName(s, sw.flash_model)}`;
     engineWarn = true;
   } else if (inFlight && sw) {
-    engineHead = `Switching to ${ENGINE_LABEL[sw.target]}`;
-    engineSub = `${ENGINE_LABEL[sw.previous]} → ${ENGINE_LABEL[sw.target]}`;
-    engineWarn = true;
-  } else if (fallback) {
-    engineHead = `${ENGINE_LABEL[s.desired]} selected · ${ENGINE_LABEL[s.effective]} serving`;
-    engineSub = `fallback: ${s.fallback_reason ?? `${ENGINE_LABEL[s.desired]} could not be started`}`;
+    engineHead = `Starting ${engineLabel(sw.target)}`;
+    engineSub = sw.model ? modelName(s, sw.model) : "local calls wait until it is up";
     engineWarn = true;
   } else if (!s.consistent) {
-    engineHead = `${ENGINE_LABEL[s.effective]} recorded`;
+    engineHead = `${engineLabel(s.effective)} recorded`;
     engineSub =
       s.running.length === 0
         ? "no engine is up"
-        : `up: ${s.running.map((e) => ENGINE_LABEL[e]).join(", ")}`;
+        : `up: ${s.running.map((e) => engineLabel(e)).join(", ")}`;
     engineWarn = true;
   } else {
     const serves = servingShape(s);
     engineHead = serves
-      ? `${ENGINE_LABEL[s.effective]} · ${serves.what}`
-      : `${ENGINE_LABEL[s.effective]} serving`;
+      ? `${engineLabel(s.effective)} · ${serves.what}`
+      : `${engineLabel(s.effective)} serving`;
     const when = since ? `${serves ? "serving " : ""}since ${since}` : null;
     engineSub =
       [serves?.count, when].filter(Boolean).join(" · ") || (s.services[s.effective]?.service ?? "");
@@ -759,14 +636,14 @@ function EngineBody({
             {switchTarget(s, sw)} is serving{" "}
             <span>
               — {sw.smoke.length > 0 ? "smoke test passed" : "smoke test skipped (see the log)"},
-              switched in {elapsed(sw.started_at, sw.ended_at)} at {hhmm(sw.ended_at) ?? DASH}.
+              ready in {elapsed(sw.started_at, sw.ended_at)} at {hhmm(sw.ended_at) ?? DASH}.
             </span>
           </div>
         )}
 
         {!inFlight && sw?.stage === "cancelled" && watched === sw.id && (
           <div className="engine-notice off">
-            Switch canceled — {ENGINE_LABEL[s.effective]} still serving{" "}
+            Change canceled — {switchCurrent(s, sw)} still serving{" "}
             <span>— nothing was stopped.</span>
           </div>
         )}
@@ -783,7 +660,7 @@ function EngineBody({
                   disabled={posting}
                   onClick={() => onArm(chosen)}
                 >
-                  Start {ENGINE_LABEL[chosen]}
+                  Start {engineLabel(chosen)}
                 </button>
               </div>
             )}
@@ -794,55 +671,22 @@ function EngineBody({
           <div className="engine-notice err" role="alert">
             {sw.stage === "rolled_back" ? (
               <>
-                Switch to {switchTarget(s, sw)} failed — <b>rolled back</b>;{" "}
-                {changesModel(sw)
-                  ? modelName(s, sw.flash_model_previous)
-                  : ENGINE_LABEL[s.effective]}{" "}
-                is serving again.
+                Loading {switchTarget(s, sw)} failed — <b>rolled back</b>; {switchCurrent(s, sw)} is
+                serving again.
               </>
             ) : (
               <>
-                Switch to {switchTarget(s, sw)} <b>failed</b> and could not be rolled back cleanly.
+                Loading {switchTarget(s, sw)} <b>failed</b> and could not be rolled back cleanly.
               </>
             )}
             {sw.reason && <span className="engine-reason">Reason: {sw.reason}</span>}
             <div className="engine-acts">
-              {sw.target === chosen && chosenStartable && sw.target !== s.effective && (
-                <button
-                  type="button"
-                  className="engine-btn secondary"
-                  onClick={() => onArm(sw.target)}
-                >
-                  Try again
-                </button>
-              )}
               <button
                 type="button"
                 className="engine-btn ghost"
                 onClick={() => dismissEngineSwitch(sw.id)}
               >
                 Dismiss
-              </button>
-            </div>
-          </div>
-        )}
-
-        {fallback && (
-          <div className="engine-notice warn">
-            {ENGINE_LABEL[s.desired]} selected · {ENGINE_LABEL[s.effective]} serving{" "}
-            <span>
-              — the last start fell back to {ENGINE_LABEL[s.effective]}
-              {s.fallback_reason ? `: ${s.fallback_reason}` : ""}. The next update tries{" "}
-              {ENGINE_LABEL[s.desired]} again.
-            </span>
-            <div className="engine-acts">
-              <button
-                type="button"
-                className="engine-btn secondary"
-                disabled={posting || !chosenStartable}
-                onClick={() => onArm(chosen)}
-              >
-                Retry now
               </button>
             </div>
           </div>
@@ -912,7 +756,7 @@ function EngineBody({
               <span className="ops-vv">
                 {sw.smoke.every((x) => x.ok) ? "passed" : "failed"}{" "}
                 <small>
-                  · {ENGINE_LABEL[sw.target]}
+                  · {engineLabel(sw.target)}
                   {sw.model ? ` · ${sw.model}` : ""} · {hhmm(sw.ended_at ?? sw.updated_at) ?? DASH}
                 </small>
               </span>
@@ -939,7 +783,7 @@ function EngineBody({
         {logs.length > 0 ? (
           <pre className="ops-update-log engine-log">{logs.slice(-8).join("\n")}</pre>
         ) : (
-          <span className="muted">No switch recorded yet.</span>
+          <span className="muted">No change recorded yet.</span>
         )}
       </div>
     </>
@@ -963,19 +807,15 @@ function Confirm({
   onCancel: () => void;
   onStart: (e: EngineId, force: boolean) => void;
 }) {
-  const eff = s.effective;
-  const others = s.running.filter((e) => e !== to).map((e) => ENGINE_LABEL[e]);
   const guard = s.guard;
+  const name = engineLabel(to);
   return (
-    <section className="engine-confirm" aria-label="Confirm engine switch">
-      <div className="engine-confirm-title">Start {ENGINE_LABEL[to]}?</div>
+    <section className="engine-confirm" aria-label="Confirm engine start">
+      <div className="engine-confirm-title">Start {name}?</div>
       <p>
         Local AI pauses for <b>a few minutes</b> — calls in flight finish first (up to a minute),{" "}
-        {others.length > 0 ? `${others.join(" and ")} stops` : "nothing else is up"},{" "}
-        {ENGINE_LABEL[to]} loads and is smoke-tested (text · tool call · image).{" "}
-        {to !== eff
-          ? `If a check fails it rolls back to ${ENGINE_LABEL[eff]} on its own.`
-          : "If a check fails it is stopped again and the reason shown here."}
+        {name} loads and is smoke-tested (text · tool call · image). If a check fails it is stopped
+        again and the reason shown here.
       </p>
       {guard !== null && (
         <>
@@ -1006,37 +846,26 @@ function Confirm({
           disabled={posting || (guard !== null && !acked)}
           onClick={() => onStart(to, guard !== null)}
         >
-          {posting ? "Starting…" : `Start ${ENGINE_LABEL[to]}${guard !== null ? " anyway" : ""}`}
+          {posting ? "Starting…" : `Start ${name}${guard !== null ? " anyway" : ""}`}
         </button>
       </div>
     </section>
   );
 }
 
-/** What the serving engine serves, for the Engine row: the model and its pool (and Gufo's K/V
- *  type), and its slot count. Null for Standard, whose roster has no one model. */
+/** What Gufo serves, for the Engine row: the model, its pool and K/V type, and its session
+ *  count. Null when it reports no model. */
 function servingShape(s: EngineState): { what: string; count: string } | null {
-  if (s.effective === "flash-next") {
-    const m = s.flash_models?.find((x) => x.id === s.flash_model);
-    if (!m) return null;
-    return {
-      what: `${modelName(s, m.id)} · ${poolLabel(m.pool_cells)}`,
-      count: `${m.quant} · ${m.n_slots} slots`,
-    };
-  }
-  if (s.effective === "gufo") {
-    const g = gufoModel(s);
-    if (!g) return null;
-    return {
-      what: `${modelName(s, g.id)} · ${poolLabel(g.pool_cells)}${g.kv_type ? ` · ${g.kv_type}` : ""}`,
-      count: `${g.n_slots} sessions`,
-    };
-  }
-  return null;
+  const g = gufoModel(s);
+  if (!g) return null;
+  return {
+    what: `${modelName(s, g.id)} · ${poolLabel(g.pool_cells)}${g.kv_type ? ` · ${g.kv_type}` : ""}`,
+    count: `${g.n_slots} sessions`,
+  };
 }
 
-/** The confirm a Sheet choice arms: a switch to another engine, a model change on the Pooled
- *  engine, or a resize / K/V change of what serves now (which unloads it). */
+/** The confirm a Sheet choice arms: another model on Gufo, or a resize / K/V change of what
+ *  serves now (which unloads it). */
 function ChoiceConfirm({
   s,
   choice,
@@ -1056,79 +885,13 @@ function ChoiceConfirm({
 }) {
   const guard = s.guard;
   // Became unable to start after it was armed (a one-shot began): no action, rather than a dead one.
-  const blocked = choiceBlocked(s, choice);
-  const current =
-    s.effective === "flash-next"
-      ? modelName(s, s.flash_model)
-      : s.effective === "gufo"
-        ? modelName(s, gufoModel(s)?.id)
-        : ENGINE_LABEL[s.effective];
+  const blocked = choiceBlocked(s);
+  const served = gufoModel(s);
+  const current = modelName(s, served?.id);
   let title: string;
   let verb: string;
   let body: ReactNode;
-  if (choice.engine !== s.effective) {
-    const to = ENGINE_LABEL[choice.engine];
-    let loads: ReactNode = null;
-    if (choice.engine === "flash-next" && choice.id !== null && choice.pool !== null) {
-      const m = s.flash_models?.find((x) => x.id === choice.id);
-      loads = (
-        <>
-          {" "}
-          and loads <b>{modelName(s, choice.id)}</b> on its {m?.n_slots ?? DASH} slots with a{" "}
-          <b>{poolLabel(choice.pool)}</b> shared pool
-          {m ? ` (${gbText(loadGb(m, choice.pool, m.kv_type ?? null))})` : ""}
-        </>
-      );
-    } else if (choice.engine === "gufo") {
-      const g = s.gufo_models?.find((x) => x.id === choice.id);
-      loads = (
-        <>
-          {" "}
-          and loads <b>{modelName(s, choice.id)}</b> with a <b>{poolLabel(choice.pool)}</b> pool
-          {choice.kv ? (
-            <>
-              {" "}
-              and <b>{choice.kv}</b> K/V
-            </>
-          ) : null}
-          {g ? ` (${gbText(loadGb(g, choice.pool, choice.kv))})` : ""}
-        </>
-      );
-    }
-    title = `Switch to ${to}?`;
-    verb = "Switch";
-    body = (
-      <p>
-        Local AI pauses for <b>a few minutes</b> — calls in flight finish first (up to a minute),{" "}
-        {ENGINE_LABEL[s.effective]} stops, {to} starts{loads}, then it is smoke-tested (text · tool
-        call · image). If a check fails, {current} comes back by itself.
-      </p>
-    );
-  } else if (choice.engine === "flash-next" && choice.id !== null && choice.pool !== null) {
-    const next = modelName(s, choice.id);
-    const nextSlots = s.flash_models?.find((m) => m.id === choice.id)?.n_slots;
-    if (choice.id === (s.flash_model ?? null)) {
-      title = `Resize ${next}'s pool to ${poolLabel(choice.pool)}?`;
-      verb = "Resize it";
-      body = (
-        <p>
-          {next} <b>unloads now</b> — calls in flight are cut off — and reloads with a{" "}
-          <b>{poolLabel(choice.pool)}</b> shared pool on its next call, which waits for the load.
-        </p>
-      );
-    } else {
-      title = `Serve ${next}?`;
-      verb = "Serve it";
-      body = (
-        <p>
-          Local calls pause, in-flight work finishes (up to a minute), then {current} unloads and{" "}
-          <b>{next}</b> loads on its {nextSlots ?? DASH} slots with a{" "}
-          <b>{poolLabel(choice.pool)}</b> shared pool. It is smoke-tested (text · tool call ·
-          image); if a check fails, {current} comes back by itself.
-        </p>
-      );
-    }
-  } else if (choice.engine === "gufo" && choice.id !== gufoModel(s)?.id) {
+  if (served === null || choice.id !== served.id) {
     const next = modelName(s, choice.id);
     const g = s.gufo_models?.find((x) => x.id === choice.id);
     title = `Serve ${next}?`;
@@ -1148,10 +911,10 @@ function ChoiceConfirm({
         tool call · image); if a check fails, {current} comes back by itself.
       </p>
     );
-  } else if (choice.engine === "gufo") {
-    const g = gufoModel(s);
-    const kvChanged = choice.kv !== (g?.kv_type ?? null);
-    const poolChanged = choice.pool !== g?.pool_cells;
+  } else {
+    const g = served;
+    const kvChanged = choice.kv !== (g.kv_type ?? null);
+    const poolChanged = choice.pool !== g.pool_cells;
     const parts: ReactNode[] = [];
     if (kvChanged)
       parts.push(
@@ -1165,8 +928,8 @@ function ChoiceConfirm({
           {kvChanged ? " and " : ""}pool to <b>{poolLabel(choice.pool)}</b>
         </span>,
       );
-    const was = g ? loadGb(g, g.pool_cells, g.kv_type ?? null) : null;
-    const now = g ? loadGb(g, choice.pool, choice.kv) : null;
+    const was = loadGb(g, g.pool_cells, g.kv_type ?? null);
+    const now = loadGb(g, choice.pool, choice.kv);
     title = kvChanged
       ? `Change Gufo's K/V to ${choice.kv}?`
       : `Resize Gufo's pool to ${poolLabel(choice.pool)}?`;
@@ -1183,8 +946,6 @@ function ChoiceConfirm({
         ) : null}
       </p>
     );
-  } else {
-    return null;
   }
   return (
     <section className="engine-confirm" aria-label="Confirm engine change">

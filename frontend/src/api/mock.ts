@@ -143,11 +143,11 @@ const CONTAINERS: ContainerStatus[] = [
     image: "jbrain/supervisor:edge",
   },
   {
-    service: "local-llm",
+    service: "gufo",
     state: "running",
     health: null,
     started_at: new Date(Date.now() - 36e5 * 2).toISOString(),
-    image: "jbrain/local-llm:edge",
+    image: "jbrain/gufo:edge",
   },
   {
     service: "embed",
@@ -1556,136 +1556,80 @@ const SETTINGS: AppSettings = {
   browse_loop: "fast",
 };
 
-// The Context sheet's Live tab on Qwen4's 2M pool, twenty floating slots (warm slot pool mock
-// C): this chat's turn decoding, warm prefixes, idle conversations at ages that spread across
-// the 12 h timeout, and a few free slots. Ages are minutes before the read, so the queue's time
-// left stays true however long the mock has been open.
+// The Context sheet's Live tab on Gufo's 2M shared pool: sessions float, so the sheet reads the
+// streams that ran in the last hour and Gufo's own cache gauges, not pinned slots. Ages are
+// minutes before the read, so "ago" stays true however long the mock has been open.
 const K = 1024;
-type MockSlot = {
-  role: string;
-  label: string;
-  cap: number;
-  used?: number;
-  state: "warm" | "conversation" | "free";
-  age?: number;
-  busy?: boolean;
-  mine?: boolean;
-  title?: string;
-  saved?: boolean;
-};
-const CONTEXT_SLOTS: MockSlot[] = [
+const MOCK_STREAMS: {
+  whose: "this chat" | "helper" | "other";
+  title: string;
+  kind: string;
+  prompt: number;
+  cached: number;
+  calls: number;
+  running?: boolean;
+  age: number;
+}[] = [
   {
-    state: "conversation",
-    role: "interactive",
-    label: "jerv chat",
+    whose: "this chat",
     title: "Slot plans",
-    cap: 1024 * K,
-    used: 184 * K,
+    kind: "chat",
+    prompt: 184 * K,
+    cached: 179 * K,
+    calls: 6,
+    running: true,
     age: 0,
-    busy: true,
-    mine: true,
-  },
-  { state: "warm", role: "interactive", label: "jerv chat", cap: 1024 * K, used: 29 * K },
-  {
-    state: "conversation",
-    role: "scheduled",
-    label: "Scheduled tasks",
-    cap: 1024 * K,
-    used: 411 * K,
-    age: 3,
   },
   {
-    state: "conversation",
-    role: "research",
-    label: "Research and sub-agents",
-    cap: 512 * K,
-    used: 120 * K,
-    age: 0,
-    busy: true,
+    whose: "helper",
+    title: "Research sub-agent",
+    kind: "research",
+    prompt: 120 * K,
+    cached: 96 * K,
+    calls: 14,
+    age: 2,
   },
   {
-    state: "conversation",
-    role: "research",
-    label: "Research and sub-agents",
-    cap: 512 * K,
-    used: 96 * K,
-    age: 0,
-    busy: true,
+    whose: "other",
+    title: "Nightly digest",
+    kind: "scheduled",
+    prompt: 41 * K,
+    cached: 30 * K,
+    calls: 3,
+    age: 38,
   },
-  { state: "warm", role: "growbot", label: "GrowBot", cap: 64 * K, used: 9 * K },
-  { state: "conversation", role: "growbot", label: "GrowBot", cap: 64 * K, used: 38 * K, age: 47 },
-  { state: "warm", role: "workshop", label: "Wiki, notes, intake", cap: 128 * K, used: 7 * K },
-  { state: "conversation", role: "jcode", label: "jcode", cap: 1024 * K, used: 140 * K, age: 128 },
-  { state: "warm", role: "ingest", label: "Ingest and analysis", cap: 128 * K, used: 22 * K },
-  {
-    state: "conversation",
-    role: "interactive",
-    label: "jerv chat",
-    title: "Garden layout",
-    cap: 1024 * K,
-    used: 210 * K,
-    age: 190,
-    saved: true,
-  },
-  { state: "warm", role: "scheduled", label: "Scheduled tasks", cap: 1024 * K, used: 31 * K },
-  {
-    state: "conversation",
-    role: "browse",
-    label: "Browser agent",
-    cap: 128 * K,
-    used: 40 * K,
-    age: 9,
-  },
-  {
-    state: "conversation",
-    role: "interactive",
-    label: "jerv chat",
-    title: "Taxes 2026",
-    cap: 1024 * K,
-    used: 96 * K,
-    age: 560,
-    saved: true,
-  },
-  { state: "warm", role: "pet", label: "Kid pet", cap: 32 * K, used: 1 * K },
-  {
-    state: "conversation",
-    role: "interactive",
-    label: "jerv chat",
-    title: "Ferry times",
-    cap: 1024 * K,
-    used: 88 * K,
-    age: 662,
-  },
-  { state: "free", role: "free", label: "Free", cap: 1024 * K },
-  { state: "free", role: "free", label: "Free", cap: 1024 * K },
-  { state: "free", role: "free", label: "Free", cap: 1024 * K },
-  { state: "free", role: "free", label: "Free", cap: 1024 * K },
+  { whose: "other", title: "Pip", kind: "pet", prompt: 9 * K, cached: 8 * K, calls: 22, age: 11 },
 ];
+const MOCK_POOL_BYTES = 2048 * K * 18 * K;
 
 function sessionContextView(): SessionContextView {
   const now = Date.now() / 1000;
   return {
-    model: { label: "Qwen4 35B-A3B · Q8 engram", engine: "Pooled", reasoning_effort: "high" },
+    model: { label: "Qwen4 35B-A3B · Q8 engram", engine: "Gufo", reasoning_effort: "high" },
     pool: {
       n_ctx: 2048 * K,
-      idle_timeout_s: (SETTINGS.llm_slot_idle_timeout_min ?? 720) * 60,
       now,
-      slots: CONTEXT_SLOTS.map((m, slot) => ({
-        slot,
-        role: m.role,
-        label: m.label,
-        cap: m.cap,
-        used: m.used ?? 0,
-        busy: m.busy ?? false,
-        holds:
-          m.state === "warm" ? "warm_prefix" : m.state === "free" ? null : "older_conversation",
-        mine: m.mine ?? false,
-        disk: m.saved ? { kind: "saved", at: now - 60 * 60, tokens: m.used ?? null } : null,
-        state: m.state,
-        last_used: m.age === undefined ? null : now - m.age * 60 - 20,
-        owner: m.state !== "conversation" ? null : m.mine ? "this chat" : "another chat",
-        title: m.title ?? null,
+      slots: [],
+      pins_slots: false,
+      streams: MOCK_STREAMS.map((st) => ({
+        whose: st.whose,
+        title: st.title,
+        kind: st.kind,
+        prompt: st.prompt,
+        cached: st.cached,
+        calls: st.calls,
+        running: st.running ?? false,
+        last_used: now - st.age * 60 - 20,
       })),
+      engine_cache: {
+        shared_bytes: MOCK_POOL_BYTES,
+        held_bytes: Math.round(MOCK_POOL_BYTES * 0.31),
+        idle_bytes: Math.round(MOCK_POOL_BYTES * 0.12),
+        ram_bytes: 6 * 1024 ** 3,
+        reused_tokens: 8_400_000,
+        prompt_tokens: 10_100_000,
+        disk_tier: false,
+      },
     },
     disk: null,
     compaction: mockCompaction(),
@@ -1732,56 +1676,28 @@ const GUFO_MOCK_PRICES: [number, string, number][] = (
   [cells, "f16", f16],
 ]);
 
-// The on-box engine (GET/POST /api/settings/llm/engine): Standard serving, all three installed.
+// The on-box engine (GET/POST /api/settings/llm/engine): Gufo serving, the only engine.
 const ENGINE_STATE: EngineState = {
-  desired: "standard",
-  effective: "standard",
-  services: {
-    standard: { service: "local-llm", state: "running" },
-    "flash-next": { service: "flash-next", state: "exited" },
-    gufo: { service: "gufo", state: "exited" },
-  },
-  running: ["standard"],
+  desired: "gufo",
+  effective: "gufo",
+  services: { gufo: { service: "gufo", state: "running" } },
+  running: ["gufo"],
   consistent: true,
-  installed: { standard: true, "flash-next": true, gufo: true },
+  installed: { gufo: true },
   oneshot: null,
   perplexity_running: false,
   switching: false,
   admission: { closed: false, reason: null, until: null },
   memory: {
-    gtt_used_gb: 81.9,
+    gtt_used_gb: 58.1,
     gtt_total_gb: 120,
-    gtt_free_gb: 38.1,
+    gtt_free_gb: 61.9,
     host_total_gb: 121.2,
-    host_used_gb: 94.9,
+    host_used_gb: 71.4,
   },
   guard: null,
   switch: null,
-  flash_model: "qwen3.8-flash-next",
-  flash_models: [
-    {
-      id: "qwen3.8-flash-next",
-      label: "Qwen3.8 Flash-Next · vision + reasoning (Pooled engine)",
-      quant: "UD-IQ4_XS",
-      installed: true,
-      pool_cells: 524288,
-      pool_choices: [524288, 1048576],
-      n_slots: 11,
-      load_gb: 84,
-      supports_vision: true,
-    },
-    {
-      id: "qwen4-35b-a3b",
-      label: "Qwen4 35B-A3B · vision + reasoning (Pooled engine)",
-      quant: "UD-Q4_K_XL",
-      installed: true,
-      pool_cells: 2097152,
-      pool_choices: [2097152],
-      n_slots: 14,
-      load_gb: 62.1,
-      supports_vision: true,
-    },
-  ],
+  decode_tps: 41.7,
   gufo_models: [
     {
       id: "qwen4-35b-a3b-q8e-gufo",
@@ -1827,9 +1743,7 @@ const ENGINE_STATE: EngineState = {
 
 /** Mirror a pool or K/V save onto the engine page's model rows, re-priced from their choices. */
 function mockEngineModelSet(id: string, set: { pool?: number | null; kv?: string | null }): void {
-  const m = [...(ENGINE_STATE.flash_models ?? []), ...(ENGINE_STATE.gufo_models ?? [])].find(
-    (x) => x.id === id,
-  );
+  const m = ENGINE_STATE.gufo_models?.find((x) => x.id === id);
   if (!m) return;
   if (set.pool != null) m.pool_cells = set.pool;
   if (set.kv !== undefined) m.kv_type = set.kv ?? m.default_kv_type ?? null;
@@ -1890,203 +1804,80 @@ const LLM_SETTINGS: LlmSettings = {
   // mock only — the backend is the source of truth; this may drift. One model is
   // provisioned (enabled) so the redesign's Installed/Catalog tabs + the Uninstall
   // control are exercisable in `dev:mock`.
+  // Gufo's models: since the Standard and Pooled engines retired, these are the box's only
+  // on-box LLMs. Qwen4 serves; Flash-Next is installed beside it, one model change away.
   local_models: [
     {
-      id: "qwen3-vl-30b",
-      label: "Qwen3-VL 30B · vision",
+      id: "qwen4-35b-a3b-q8e-gufo",
+      label: "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)",
       enabled: true,
       available: true,
       queued: false,
       remove_queued: false,
-      loaded: false,
+      loaded: true,
       supports_vision: true,
       supports_tools: true,
-      supports_reasoning: false,
-      tiers: ["vision", "low"],
-      quant: "Q8_0",
-      size_gb: 32,
-      disk_gb: 31.7,
-      download_gb: null,
-      note: "Vision + a capable cheap text model.",
-      context_window: 32768,
-      max_context_window: 262144,
-      context_window_override: null,
-      parallel_slots: 1,
-      slots_drop_disk_cache: false,
-      image_min_tokens: null,
-      image_min_tokens_default: null,
-      kv_gb: 1.5,
-      keep_loaded: false,
-    },
-    {
-      id: "gpt-oss-120b",
-      label: "GPT-OSS 120B · reasoning",
-      enabled: false,
-      available: false,
-      queued: false,
-      remove_queued: false,
-      loaded: false,
-      supports_vision: false,
-      supports_tools: true,
       supports_reasoning: true,
-      tiers: ["high"],
-      quant: "MXFP4",
-      size_gb: 59,
-      disk_gb: null,
+      tiers: ["vision", "high"],
+      quant: "UD-Q4_K_XL",
+      size_gb: 54.86,
+      own_size_gb: 11.57,
+      disk_gb: 54.86,
       download_gb: null,
-      note: "Strongest open reasoning that still runs fast here.",
-      context_window: 131072,
-      max_context_window: 131072,
-      context_window_override: null,
-      parallel_slots: 1,
-      slots_drop_disk_cache: false,
-      image_min_tokens: null,
-      image_min_tokens_default: null,
-      kv_gb: 4.5,
-      keep_loaded: false,
-    },
-    {
-      id: "nemotron-3.5-lightning-30b",
-      label: "Nemotron 3.5 Lightning 30B · reasoning (alt)",
-      enabled: false,
-      available: false,
-      queued: false,
-      remove_queued: false,
-      loaded: false,
-      supports_vision: false,
-      supports_tools: true,
-      supports_reasoning: true,
-      tiers: ["high"],
-      quant: "Q8_0",
-      size_gb: 32.6,
-      disk_gb: null,
-      download_gb: null,
-      note: "30B MoE, 3B active — hybrid Mamba-2 + MoE reasoner at 8-bit. Only ~3B active per token, so fast even at Q8 (~50-65 t/s) with a tiny KV cache. Co-resides beside gpt-oss-120b.",
-      context_window: 32768,
+      kv_type: "q8_0",
+      kv_types: ["f16", ...GUFO_MOCK_Q8_TYPES],
+      note: "Qwen4 35B-A3B Q4 with the Q8_0 engram, served by Gufo over a shared pool of up to 2M tokens across fourteen sessions with q8_0 K/V. Images and video.",
+      context_window: 1048576,
       max_context_window: 1048576,
       context_window_override: null,
-      parallel_slots: 1,
-      slots_drop_disk_cache: false,
-      image_min_tokens: null,
-      image_min_tokens_default: null,
-      kv_gb: 0.8,
-      keep_loaded: false,
-    },
-    {
-      id: "qwen3.6-27b",
-      label: "Qwen3.6 27B · vision + reasoning (Q8)",
-      enabled: false,
-      available: false,
-      queued: false,
-      remove_queued: false,
-      loaded: false,
-      supports_vision: true,
-      supports_tools: true,
-      supports_reasoning: true,
-      tiers: ["vision", "high"],
-      quant: "Q8_0",
-      size_gb: 27.5,
-      disk_gb: null,
-      download_gb: null,
-      note: "Dense 27B (text + vision) hybrid reasoner at 8-bit. Bandwidth-bound here (~7 t/s) — prefer the Q4 twin for interactive use. Co-resides beside gpt-oss-120b.",
-      context_window: 32768,
-      max_context_window: 262144,
-      context_window_override: null,
-      parallel_slots: 1,
-      slots_drop_disk_cache: false,
-      image_min_tokens: null,
-      image_min_tokens_default: null,
-      kv_gb: 1.5,
-      keep_loaded: false,
-    },
-    {
-      id: "qwen3.6-27b-q4",
-      label: "Qwen3.6 27B · vision + reasoning (Q4, interactive)",
-      enabled: false,
-      available: false,
-      queued: false,
-      remove_queued: false,
-      loaded: false,
-      supports_vision: true,
-      supports_tools: true,
-      supports_reasoning: true,
-      tiers: ["vision", "high"],
-      quant: "Q4_K_M",
-      size_gb: 16.5,
-      disk_gb: null,
-      download_gb: null,
-      note: "Dense 27B (text + vision) hybrid reasoner at Q4_K_M — the interactive twin of the Q8 entry (~12-13 t/s). ~16 GB, co-resides beside gpt-oss-120b.",
-      context_window: 32768,
-      max_context_window: 262144,
-      context_window_override: null,
-      parallel_slots: 1,
-      slots_drop_disk_cache: false,
-      image_min_tokens: null,
-      image_min_tokens_default: null,
-      kv_gb: 1.5,
-      keep_loaded: false,
-    },
-    // The Flash-Next pool model: the mock engine serves Standard, so it reads off-engine and
-    // its row shows the pool's caps (what it will use) instead of window/slot selects.
-    {
-      id: "qwen3.8-flash-next",
-      label: "Qwen3.8 Flash-Next · vision + reasoning (Pooled engine)",
-      enabled: true,
-      available: true,
-      queued: false,
-      remove_queued: false,
-      loaded: false,
-      supports_vision: true,
-      supports_tools: true,
-      supports_reasoning: true,
-      tiers: ["vision", "high"],
-      quant: "UD-IQ4_XS",
-      size_gb: 88.1,
-      disk_gb: 88.1,
-      download_gb: null,
-      note: "125B MoE (~6B active) + a 51B n-gram engram table — served from its own engine with one shared KV pool across twenty floating slots.",
-      context_window: 262144,
-      max_context_window: 262144,
-      context_window_override: null,
-      parallel_slots: 8,
-      parallel_slots_max: 8,
-      default_slots: 8,
+      parallel_slots: 14,
+      parallel_slots_max: 14,
+      default_slots: 14,
       slots_drop_disk_cache: false,
       image_min_tokens: 2048,
       image_min_tokens_default: 2048,
-      kv_gb: 20,
+      kv_gb: 18,
       keep_loaded: false,
-      engine: "flash-next",
+      engine: "gufo",
+      loadable_now: true,
+      blocked_reason: null,
+      kv_pool: { n_ctx: 2097152, n_slots: 14, slots: [] },
+    },
+    {
+      id: "qwen3.8-flash-next-gufo",
+      label: "Qwen3.8 Flash-Next · vision + reasoning (Gufo engine)",
+      enabled: true,
+      available: true,
+      queued: false,
+      remove_queued: false,
+      loaded: false,
+      supports_vision: true,
+      supports_tools: true,
+      supports_reasoning: true,
+      tiers: ["vision", "high"],
+      quant: "UD-Q4_K_XL",
+      size_gb: 107.13,
+      own_size_gb: 107.13,
+      disk_gb: 107.13,
+      download_gb: null,
+      kv_type: null,
+      kv_types: [],
+      note: "Qwen3.8 Flash-Next (UD-Q4_K_XL) on Gufo, with MTP: a 262k context over a shared pool of 256k to 512k at F16 K/V. No room for image or music beside it.",
+      context_window: 262144,
+      max_context_window: 262144,
+      context_window_override: null,
+      parallel_slots: 11,
+      parallel_slots_max: 11,
+      default_slots: 11,
+      slots_drop_disk_cache: false,
+      image_min_tokens: 2048,
+      image_min_tokens_default: 2048,
+      kv_gb: 7,
+      keep_loaded: false,
+      engine: "gufo",
       loadable_now: false,
-      blocked_reason: "Runs on the Pooled engine — switch engines to load it",
-      // Since the warm slot pool: one row per role sharing twenty floating slots, and which
-      // slot holds each stable-prefix role's warm prompt now.
-      kv_pool: {
-        n_ctx: 524288,
-        n_slots: 20,
-        slots: [
-          ["interactive", "jerv chat", 262144, 1, 4],
-          ["ingest", "Ingest and analysis", 131072, 9, 1],
-          ["scheduled", "Scheduled tasks", 262144, 11, 2],
-          ["research", "Research and sub-agents", 262144, null, 3],
-          ["jcode", "jcode", 262144, null, 1],
-          ["workshop", "Wiki, notes, intake", 131072, 7, 1],
-          ["pet", "Kid pet", 32768, 14, 1],
-          ["small", "Small prompts", 65536, null, 0],
-          ["browse", "Browser agent", 131072, null, 1],
-          ["growbot", "GrowBot", 65536, 5, 2],
-        ].map(([role, label, cap, warm, held], slot) => ({
-          slot,
-          role: role as string,
-          label: label as string,
-          cap: cap as number,
-          overflow: null,
-          holds: warm === null ? null : "warm_prefix",
-          stable_prefix: warm !== null,
-          warm_slot: warm as number | null,
-          slots_held: held as number,
-        })),
-      },
+      blocked_reason: "Gufo serves Qwen4 35B-A3B now — change its model in Ops → Engine",
+      kv_pool: { n_ctx: 262144, n_slots: 11, slots: [] },
     },
   ],
   host_memory: null,
@@ -2227,8 +2018,8 @@ function applyLlmPatch(
     : null;
 }
 
-// Flash-Next's own reasoning levels (PUT/DELETE /api/settings/llm/engine-effort/…), kept apart
-// from the Standard picks. Rebuilt on every read so an engine switch flips `active`/`applies`.
+// Gufo's own reasoning levels (PUT/DELETE /api/settings/llm/engine-effort/…), kept apart from the
+// per-task picks. Rebuilt on every read so Gufo going down or up flips `active`/`applies`.
 const MOCK_EFFORT_TIERS: [string, string][] = [
   ["high", "High reasoning"],
   ["medium", "Medium reasoning"],
@@ -2250,7 +2041,7 @@ const MOCK_TASK_TIER: Record<string, string> = {
   "vision.ocr": "vision",
   "vision.caption": "vision",
 };
-const MOCK_FLASH_ROWS: {
+const MOCK_EFFORT_ROWS: {
   tiers: Record<string, ReasoningEffort>;
   tasks: Record<string, ReasoningEffort>;
 } = {
@@ -2261,24 +2052,24 @@ const MOCK_FLASH_ROWS: {
 const MOCK_REPLAY_OFF = new Set<string>();
 
 function mockEngineEfforts(): Record<string, EngineEffortInfo> {
-  const active = ENGINE_STATE.effective === "flash-next";
+  const active = ENGINE_STATE.running.includes("gufo");
   // The bucket default the router sends: medium travels as no level at all.
   const bucket = (tier: string | null): ReasoningEffort | null =>
     tier === "high" || tier === "low" ? tier : null;
   return {
-    "flash-next": {
-      label: "Pooled",
-      model_label: "Qwen3.8 Flash-Next · vision + reasoning (Pooled engine)",
+    gufo: {
+      label: "Gufo",
+      model_label: "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)",
       active,
       levels: ["none", "low", "medium", "high"],
-      // Qwen3.8's template thinks hard when no level is sent.
+      // Qwen4's template thinks hard when no level is sent.
       model_default: "high",
-      replay_reasoning: !MOCK_REPLAY_OFF.has("flash-next"),
+      replay_reasoning: !MOCK_REPLAY_OFF.has("gufo"),
       replay_supported: true,
       tiers: MOCK_EFFORT_TIERS.map(([id, label]) => ({
         id,
         label,
-        level: MOCK_FLASH_ROWS.tiers[id] ?? null,
+        level: MOCK_EFFORT_ROWS.tiers[id] ?? null,
         default: bucket(id),
       })),
       // session.title is a mock-only leftover the real server no longer routes.
@@ -2286,9 +2077,9 @@ function mockEngineEfforts(): Record<string, EngineEffortInfo> {
         .filter((t) => t.id !== "session.title")
         .map((t) => {
           const tier = MOCK_TASK_TIER[t.id] ?? null;
-          const tierLevel = tier ? (MOCK_FLASH_ROWS.tiers[tier] ?? null) : null;
+          const tierLevel = tier ? (MOCK_EFFORT_ROWS.tiers[tier] ?? null) : null;
           const fallback = tierLevel ?? t.reasoning_effort ?? bucket(tier);
-          const level = MOCK_FLASH_ROWS.tasks[t.id] ?? null;
+          const level = MOCK_EFFORT_ROWS.tasks[t.id] ?? null;
           return {
             id: t.id,
             tier,
@@ -2301,8 +2092,8 @@ function mockEngineEfforts(): Record<string, EngineEffortInfo> {
         })
         .concat(
           MOCK_CODE_TASKS.map(([id, label]) => {
-            const fallback = MOCK_FLASH_ROWS.tiers.code ?? null;
-            const level = MOCK_FLASH_ROWS.tasks[id] ?? null;
+            const fallback = MOCK_EFFORT_ROWS.tiers.code ?? null;
+            const level = MOCK_EFFORT_ROWS.tasks[id] ?? null;
             return {
               id,
               tier: "code",
@@ -2331,12 +2122,12 @@ function applyMockEngineEfforts(body: {
   const levels = ["none", "low", "medium", "high"];
   const changes: [Record<string, ReasoningEffort>, string, ReasoningEffort | null][] = [];
   for (const [rows, entries] of [
-    [MOCK_FLASH_ROWS.tiers, body.tiers ?? {}],
-    [MOCK_FLASH_ROWS.tasks, body.tasks ?? {}],
+    [MOCK_EFFORT_ROWS.tiers, body.tiers ?? {}],
+    [MOCK_EFFORT_ROWS.tasks, body.tasks ?? {}],
   ] as const) {
     for (const [key, level] of Object.entries(entries)) {
       if (level !== null && !levels.includes(level))
-        return json({ detail: `Pooled takes ${levels.join(", ")}; not '${level}'` }, 422);
+        return json({ detail: `Gufo takes ${levels.join(", ")}; not '${level}'` }, 422);
       changes.push([rows, key, level]);
     }
   }
@@ -6660,7 +6451,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
       jcodePowerOn = pbody.on ?? jcodePowerOn;
       if (!jcodePowerOn) jcodeWarmStarted = false; // powering off unloads the coder
     }
-    const services = ["local-llm", "jcode"].map((name) => ({
+    const services = ["gufo", "jcode"].map((name) => ({
       name,
       running: jcodePowerOn,
     }));
@@ -7339,13 +7130,12 @@ export const mockFetch: typeof fetch = async (input, init) => {
       model?: string;
     };
     const now = new Date().toISOString();
+    // Mirror the API: Gufo is the only engine a switch can name.
+    if (body.engine !== "gufo") return json({ detail: `unknown engine: ${body.engine}` }, 422);
     const previous = ENGINE_STATE.effective;
-    const previousModel = ENGINE_STATE.flash_model ?? null;
-    if (body.model !== undefined && body.engine === "gufo") ENGINE_STATE.gufo_model = body.model;
-    else if (body.model !== undefined) ENGINE_STATE.flash_model = body.model;
-    ENGINE_STATE.desired = body.engine;
-    ENGINE_STATE.effective = body.engine;
-    ENGINE_STATE.running = [body.engine];
+    const previousModel = ENGINE_STATE.gufo_model ?? null;
+    if (body.model !== undefined) ENGINE_STATE.gufo_model = body.model;
+    ENGINE_STATE.running = ["gufo"];
     ENGINE_STATE.switch = {
       id: `mock-${Date.now()}`,
       source: "owner",
@@ -7358,7 +7148,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
       updated_at: now,
       ended_at: now,
       stages: [{ stage: "done", at: now }],
-      model: null,
+      model: ENGINE_STATE.gufo_model ?? null,
       smoke: [],
       notes: ["mock: switched instantly"],
       flash_model: body.model ?? null,
@@ -7372,7 +7162,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
   );
   if (effortMatch && (method === "PUT" || method === "DELETE")) {
     const [, engine, scope, key] = effortMatch;
-    if (engine !== "flash-next") return json({ detail: `unknown engine: ${engine}` }, 422);
+    if (engine !== "gufo") return json({ detail: `unknown engine: ${engine}` }, 422);
     let body: {
       tiers?: Record<string, ReasoningEffort | null>;
       tasks?: Record<string, ReasoningEffort | null>;
@@ -7393,7 +7183,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
   const replayMatch = path.match(/^\/api\/settings\/llm\/engine-replay\/([^/]+)$/);
   if (replayMatch && method === "PUT") {
     const engine = decodeURIComponent(replayMatch[1] ?? "");
-    if (engine !== "flash-next") return json({ detail: `unknown engine: ${engine}` }, 422);
+    if (engine !== "gufo") return json({ detail: `unknown engine: ${engine}` }, 422);
     const { on } = JSON.parse(String(init?.body)) as { on: boolean };
     if (on) MOCK_REPLAY_OFF.delete(engine);
     else MOCK_REPLAY_OFF.add(engine);
@@ -8515,16 +8305,10 @@ export const mockFetch: typeof fetch = async (input, init) => {
       })),
       processes: [
         {
-          service: "local-llm",
+          service: "gufo",
           pid: 101,
           rss_bytes: 1.9 * 2 ** 30,
-          command: "llama-server --model /models/gpt-oss-120b/x.gguf",
-        },
-        {
-          service: "local-llm",
-          pid: 102,
-          rss_bytes: 1.1 * 2 ** 30,
-          command: "llama-server --model /models/qwen3-vl-30b/x.gguf",
+          command: "gufo-server --model /models/qwen4-35b-a3b-q8e-gufo/x.gguf",
         },
         {
           service: "comfyui",

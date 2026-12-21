@@ -551,7 +551,7 @@ describe("OpsScreen", () => {
   it("files every running service under its purpose, with nothing left in Other", async () => {
     serveContainers([
       container("proxy"),
-      container("flash-next"),
+      container("gufo"),
       container("rapidocr"),
       container("byparr"),
       container("browser"),
@@ -568,7 +568,7 @@ describe("OpsScreen", () => {
 
     const expected: Record<string, string[]> = {
       Core: ["proxy"],
-      Models: ["flash-next", "rapidocr"],
+      Models: ["gufo", "rapidocr"],
       "Assistant tools": ["byparr", "browser", "pysandbox", "videorender"],
       Devices: ["wall", "endpoint", "cast"],
       Apps: ["minecraft", "jlaunch"],
@@ -645,22 +645,11 @@ describe("OpsScreen", () => {
   });
 
   it("shows a service switched off on purpose as gray 'off', never as down", async () => {
-    // comfyui and jcode are opt-in; local-llm is the engine the owner did not choose.
-    setEngineState(
-      engineState({
-        desired: "flash-next",
-        effective: "flash-next",
-        running: ["flash-next"],
-        services: {
-          standard: { service: "local-llm", state: "exited" },
-          "flash-next": { service: "flash-next", state: "running" },
-          gufo: { service: "gufo", state: "missing" },
-        },
-      }),
-    );
+    // comfyui and jcode are opt-in; local-llm is a retired engine's leftover container.
+    setEngineState(engineState());
     serveContainers([
       container("api"),
-      container("flash-next"),
+      container("gufo"),
       container("local-llm", "exited"),
       container("comfyui", "exited"),
       container("jcode", "exited"),
@@ -683,8 +672,9 @@ describe("OpsScreen", () => {
     expect(card.querySelectorAll(".ops-sdot-off")).toHaveLength(2);
   });
 
-  it("lists Gufo among the models as an engine switched off, not down", async () => {
-    serveContainers([container("api"), container("flash-next"), container("gufo", "exited")]);
+  it("lists a retired engine's leftover container as switched off, not down", async () => {
+    setEngineState(engineState());
+    serveContainers([container("api"), container("gufo"), container("flash-next", "exited")]);
     render(<OpsScreen />);
     await openTile("Services");
     const models = await screen.findByRole("button", { name: /^Models/ });
@@ -692,25 +682,17 @@ describe("OpsScreen", () => {
     fireEvent.click(models);
     const card = models.closest("section") as HTMLElement;
     expect(within(card).getByText(/Gufo engine/)).toBeInTheDocument();
+    expect(within(card).getByText(/retired engine/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /down/ })).toBeNull();
   });
 
   it("treats the chosen engine stopping as a failure even though it is opt-in", async () => {
     setEngineState(
-      engineState({
-        desired: "flash-next",
-        effective: "flash-next",
-        running: [],
-        services: {
-          standard: { service: "local-llm", state: "exited" },
-          "flash-next": { service: "flash-next", state: "exited" },
-          gufo: { service: "gufo", state: "missing" },
-        },
-      }),
+      engineState({ running: [], services: { gufo: { service: "gufo", state: "exited" } } }),
     );
-    serveContainers([container("api"), container("flash-next", "exited")]);
+    serveContainers([container("api"), container("gufo", "exited")]);
     render(<OpsScreen />);
-    expect(await screen.findByRole("button", { name: /flash-next down/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /gufo down/ })).toBeInTheDocument();
   });
 
   it("the History graphs are open on the 6h window and switch range", async () => {
@@ -1083,16 +1065,12 @@ describe("OpsScreen engine", () => {
 
   it("names the serving engine on its tile and on its page", async () => {
     resetEngineStore();
-    serveEngine(
-      engineState({ desired: "flash-next", effective: "flash-next", running: ["flash-next"] }),
-    );
-    setEngineState(
-      engineState({ desired: "flash-next", effective: "flash-next", running: ["flash-next"] }),
-    );
+    serveEngine(engineState());
+    setEngineState(engineState());
     render(<OpsScreen />);
-    expect(await screen.findByRole("button", { name: /^Engine: Pooled/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Engine: Gufo/ })).toBeInTheDocument();
     await openTile("Engine");
-    expect(await screen.findByText("Pooled serving")).toBeInTheDocument();
+    expect(await screen.findByText("Gufo · Qwen4 35B-A3B · 2M · q8_0")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Local engine" })).toBeNull();
   });
 
@@ -1102,7 +1080,7 @@ describe("OpsScreen engine", () => {
     render(<OpsScreen />);
     await screen.findByRole("region", { name: "Vitals" });
     act(() => openEngineCard());
-    expect(await screen.findByText("Standard serving")).toBeInTheDocument();
+    expect(await screen.findByText("Gufo · Qwen4 35B-A3B · 2M · q8_0")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back" })).toHaveTextContent("Engine");
   });
 });

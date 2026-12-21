@@ -2,24 +2,24 @@
 // that has one (DESIGN.md "Status banner"; binding mock
 // docs/mocks/engine-switch/a-segmented-toggle.html).
 //
-// It exists because a switch or a failure changes what every local answer runs on, and the
-// owner should never have to open Ops to learn that. Problems and transitions only: amber
-// while something holds the engine (a switch, a fallback, a debug/perplexity job), rose after
-// a rollback until dismissed. Flash-Next serving normally shows nothing — the owner removed
-// that steel strip (2026-10-03); Ops → Engine says which engine serves. It reads the shared store
-// only — the shell polls — so rendering a top bar never costs a request.
+// It exists because a model change or a failure changes what every local answer runs on, and
+// the owner should never have to open Ops to learn that. Problems and transitions only: amber
+// while something holds the engine (a model change, a debug/perplexity job), rose after a
+// rollback until dismissed. Gufo serving normally shows nothing — the owner removed that steel
+// strip (2026-10-03); Ops → Engine says what serves. It reads the shared store only — the shell
+// polls — so rendering a top bar never costs a request.
 
 import {
-  ENGINE_LABEL,
   type EngineSnapshot,
   dismissEngineSwitch,
+  engineLabel,
   noEngineUp,
   openEngineCard,
   switchInFlight,
   switchSteps,
   useEngineSnapshot,
 } from "../engineState";
-import { flashModelName } from "./FlashModelSheet";
+import { gufoModelName } from "./GufoModelOptions";
 import { XIcon } from "./icons";
 
 export interface EngineBannerItem {
@@ -39,13 +39,13 @@ export function engineBanners(snap: EngineSnapshot): EngineBannerItem[] {
   const sw = s.switch;
   const details = { label: "Details", run: () => openEngineCard() };
   if (switchInFlight(s) && sw !== null) {
-    const loads = flashModelName(s.flash_models, sw.model);
-    const step = switchSteps(sw.previous, sw.target, loads).find((x) => x.stage === sw.stage);
+    const loads = gufoModelName(s.gufo_models, sw.model);
+    const step = switchSteps(loads).find((x) => x.stage === sw.stage);
     out.push({
       key: "switching",
       tone: "amber",
       live: true,
-      title: `Switching to ${ENGINE_LABEL[sw.target]}`,
+      title: loads ? `Loading ${loads}` : `Starting ${engineLabel(sw.target)}`,
       detail: `${step ? step.label.toLowerCase() : sw.stage} · local AI paused`,
       action: details,
     });
@@ -67,24 +67,17 @@ export function engineBanners(snap: EngineSnapshot): EngineBannerItem[] {
     out.push({
       key: "rollback",
       tone: "rose",
-      title:
-        sw.stage === "rolled_back"
-          ? `Switch to ${ENGINE_LABEL[sw.target]} failed`
-          : "Engine switch failed",
+      title: sw.model
+        ? `Loading ${gufoModelName(s.gufo_models, sw.model)} failed`
+        : `Starting ${engineLabel(sw.target)} failed`,
       detail:
         sw.stage === "rolled_back"
-          ? `rolled back to ${ENGINE_LABEL[s.effective]}`
-          : `${ENGINE_LABEL[s.effective]} recorded as serving — check Ops`,
+          ? sw.flash_model_previous
+            ? `rolled back to ${gufoModelName(s.gufo_models, sw.flash_model_previous)}`
+            : "rolled back"
+          : `${engineLabel(s.effective)} recorded as serving — check Ops`,
       action: details,
       dismiss: () => dismissEngineSwitch(sw.id),
-    });
-  } else if (s.desired !== s.effective) {
-    out.push({
-      key: "fallback",
-      tone: "amber",
-      title: `${ENGINE_LABEL[s.desired]} selected`,
-      detail: `${ENGINE_LABEL[s.effective]} serving (fallback)`,
-      action: details,
     });
   }
   if (s.perplexity_running || s.oneshot === "perplexity") {

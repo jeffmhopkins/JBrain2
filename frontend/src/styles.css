@@ -35796,7 +35796,7 @@ button.wf-sigpill {
    Binding mock: docs/mocks/engine-switch/a-segmented-toggle.html. */
 
 /* Global engine banner — DESIGN.md "Status banner": a full-width strip under the top bar.
-   Steel = Flash-Next serving (a mode, not a problem); amber = something holds the engine;
+   Steel = an engine mode (not a problem); amber = something holds the engine;
    rose = a switch rolled back. */
 .engine-banners {
   display: flex;
@@ -36055,6 +36055,15 @@ button.wf-sigpill {
   margin: 4px 0 0;
 }
 
+/* Gufo's own settings sit at the Sheet's edge: there is no engine radio to indent under. */
+.eng-list > .eng-more {
+  margin-left: 0;
+}
+
+.eng-list > .fmodel-list {
+  margin: 0;
+}
+
 .eng-more .fmodel-pool {
   margin: 0;
   flex-wrap: wrap;
@@ -36102,7 +36111,7 @@ button.wf-sigpill {
   transition: width 0.18s ease-out;
 }
 
-/* The Pooled engine's model sheet (docs/mocks/flash-model/a-model-row-sheet.html). */
+/* Gufo's model list in the engine Sheet (docs/mocks/flash-model/a-model-row-sheet.html). */
 .fmodel-list {
   display: flex;
   flex-direction: column;
@@ -36430,7 +36439,7 @@ button.wf-sigpill {
   accent-color: var(--rose);
 }
 
-/* LLM settings: the per-engine reasoning card (Flash-Next reasoning, GUI gate B — binding mock
+/* LLM settings: the per-engine reasoning card (Gufo reasoning, GUI gate B — binding mock
    docs/mocks/flash-reasoning/b-flash-card.html). A tier-card twin with a steel rail; its rows
    carry reasoning selects only, since the engine's model is fixed. */
 .llm-fxcard {
