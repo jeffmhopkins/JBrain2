@@ -496,7 +496,11 @@ not a refcount). A JControl screenshot is the owner's own screen, kept on the bo
 pictures, on an engine that takes no clip) used to be shown for its own turn only. On the box a
 21k-token clip was missing from the follow-up's prompt, which re-read 518k tokens (5.6 min).
 `RoundRecord.videos` and `wire.videos` (`{media_type, sha, seconds}`) now keep it, for a route
-that takes video, and compaction counts each merged frame pair as one picture.
+that takes video, and compaction counts each merged frame pair as one picture. A chat also
+compacts when its pictures and clips, booked at the router's 4,096-token ceiling each, would be
+refused as past the window. Replayed media stops at `chat_replay.MAX_REPLAYED_MEDIA_BYTES`,
+newest first, under the engine's request size. These clips do not count against the turn's own
+watching budget.
 
 **The ONE deliberate divergence is compaction — rare and deep.** When the boundary
 (`agent_sessions.replay_floor_seq`) moves, the turns it passes re-render compact (stubbed

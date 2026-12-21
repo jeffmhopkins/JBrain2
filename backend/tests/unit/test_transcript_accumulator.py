@@ -364,6 +364,8 @@ def test_a_round_cut_mid_dispatch_is_the_records_last_one() -> None:
     assert [c["id"] for c in wire["rounds"][0]["calls"]] == ["c1", "c2", "c3"]
     assert wire["cut"] == ["c3"] and "final" not in wire
     assert wire["usage"] == {"input": 9, "output": 0}
+    # Asked again, the cut round is not recorded twice.
+    assert acc.wire() == wire
 
 
 def test_a_finished_round_is_recorded_once() -> None:

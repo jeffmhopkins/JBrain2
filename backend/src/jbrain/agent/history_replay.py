@@ -29,7 +29,7 @@ calibrated estimate that drifts, which would move the boundary on its own.
 
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -49,7 +49,7 @@ from jbrain.llm import (
     ToolResultMessage,
     UserMessage,
 )
-from jbrain.llm.slot_roles import VIDEO_FPS
+from jbrain.llm.slot_roles import IMAGE_TOKENS_CHARGE, VIDEO_FPS
 
 # Fixed, so the boundary depends on the stored text alone.
 CHARS_PER_TOKEN = 4
@@ -253,9 +253,7 @@ def _turn_chars(turn: TurnRecord, *, exact: bool = False) -> int:
     # A replayed picture has no characters, but it has tokens: counted at a typical tool
     # picture's size so the boundary moves with them, and the chat's measured ratio is not
     # skewed by tokens no character accounts for.
-    pictures = sum(len(refs) for refs in _image_refs(wire).values())
-    pictures += sum(_frame_pairs(s) for refs in _video_refs(wire).values() for *_, s in refs)
-    results += pictures * PICTURE_TOKENS * CHARS_PER_TOKEN
+    results += _pictures(turn) * PICTURE_TOKENS * CHARS_PER_TOKEN
     thinking = sum(len(r["reasoning"]) for r in rounds)
     thinking += len(wire["final"]["reasoning"]) if wire.get("final") else 0
     own = _input(wire)
@@ -293,11 +291,12 @@ def _unread_results(turn: TurnRecord) -> int:
     last = rounds[-1] if isinstance(rounds, list) and rounds else None
     called = {c.get("id") for c in last.get("calls", [])} if isinstance(last, dict) else set()
     suffixes = wire.get("suffixes") or {}
-    return sum(
+    text = sum(
         len(str(s.get("summary") or "")) + len(str(suffixes.get(s.get("id"), "")))
         for s in turn.tools
         if s.get("id") in called
     )
+    return text + _pictures(turn, called) * PICTURE_TOKENS * CHARS_PER_TOKEN
 
 
 def _ended_full(turns: Sequence[TurnRecord]) -> bool:
@@ -416,18 +415,25 @@ def _whole_prompt(
     size, ratio = prompt_tokens(
         turns, floor, overhead_tokens=overhead_tokens, pending_chars=pending_chars
     )
-    if size < levels.force and not compact_now and not _ended_full(turns):
+    # The router books each picture and frame pair at its ceiling, not at what it reads as, and
+    # refuses a prompt past the window before sending it. A refused turn stores nothing that
+    # would compact the chat, so the chat compacts here first.
+    booked = sum(_pictures(t) for t in kept) * (IMAGE_TOKENS_CHARGE - PICTURE_TOKENS)
+    room = window - OUTPUT_ROOM_TOKENS
+    crowded = booked > 0 and size + booked > room
+    if size < levels.force and not crowded and not compact_now and not _ended_full(turns):
         return floor
     if compact_now and size <= levels.keep and not _ended_full(turns):
         # Already as small as a compaction would leave it: moving now buys a re-read for nothing.
         return floor
     protected = _protected(kept)
     for turn in kept:
-        if turn.seq >= protected and size <= window - OUTPUT_ROOM_TOKENS:
+        if turn.seq >= protected and size + booked <= room:
             break
         size -= _turn_chars(turn, exact=True) / ratio
+        booked -= _pictures(turn) * (IMAGE_TOKENS_CHARGE - PICTURE_TOKENS)
         floor = turn.seq + 1
-        if size <= levels.keep:
+        if size <= levels.keep and size + booked <= room:
             break
     return floor
 
@@ -530,24 +536,33 @@ def _frame_pairs(seconds: float | None) -> int:
     return math.ceil(((seconds or 0) * VIDEO_FPS + 1) / 2)
 
 
-def _digests(turns: Sequence[TurnRecord], floor: int, key: str) -> set[str]:
-    out: set[str] = set()
-    for turn in turns:
+def media_digests(
+    turns: Sequence[TurnRecord], floor: int, *, images: bool, videos: bool
+) -> list[str]:
+    """The digests of every tool picture and clip an exact render from `floor` replays, newest
+    turn first, so the caller can read their bytes before `build`."""
+    keys = [k for k, wanted in (("images", images), ("videos", videos)) if wanted]
+    out: dict[str, None] = {}
+    for turn in reversed(turns):
         wire = _wire(turn) if turn.seq >= floor else None
-        if wire is not None:
-            out.update(r["sha"] for refs in _refs(wire, key).values() for r in refs)
-    return out
+        for key in keys if wire is not None else ():
+            for refs in _refs(wire or {}, key).values():
+                out.update(dict.fromkeys(r["sha"] for r in refs))
+    return list(out)
 
 
-def image_digests(turns: Sequence[TurnRecord], floor: int) -> set[str]:
-    """The digests of every tool picture an exact render from `floor` replays, so the caller
-    can read their bytes before `build`."""
-    return _digests(turns, floor, "images")
-
-
-def video_digests(turns: Sequence[TurnRecord], floor: int) -> set[str]:
-    """`image_digests` for the clips results showed the model (`watch_video`)."""
-    return _digests(turns, floor, "videos")
+def _pictures(turn: TurnRecord, calls: Set[str] | None = None) -> int:
+    """How many images the turn's replayed tool pictures and clips cost (`calls` only those
+    calls'): a clip costs one per merged pair of frames."""
+    wire = _wire(turn)
+    if wire is None:
+        return 0
+    count = 0
+    for call_id, stills in _image_refs(wire).items():
+        count += len(stills) if calls is None or call_id in calls else 0
+    for call_id, clips in _video_refs(wire).items():
+        count += sum(_frame_pairs(s) for *_, s in clips) if calls is None or call_id in calls else 0
+    return count
 
 
 def _shown(
@@ -697,8 +712,8 @@ def build(
     `exact` (a local route) replays each recorded turn at or after `floor` exactly as it was
     sent — its own user-side messages included, on the user turn before it (or on itself when
     no user turn was stored, the deferred auto-resume), and the pictures and clips its results
-    showed the model, from `media` (base64 by digest, `image_digests` and `video_digests`; none
-    of a kind the route cannot see).
+    showed the model, from `media` (base64 by digest, `media_digests`; none of a kind the
+    route cannot see).
     Off, every turn replays from its prose."""
     entries: list[Entry] = []
     for index, turn in enumerate(turns):

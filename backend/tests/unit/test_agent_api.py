@@ -5301,6 +5301,7 @@ def test_a_follow_up_shows_a_watched_clip_again(
     import base64
 
     from jbrain.llm import LlmVideo
+    from jbrain.llm.openai_compat import _openai_messages
 
     login(client, repo)
     _jerv_session(sessions_store)
@@ -5335,8 +5336,9 @@ def test_a_follow_up_shows_a_watched_clip_again(
     assert chat_blobs.data[ref["sha"]] == b"the clip"
     transcript.turns["sess-j"] = _stored(transcript.recorded[-1], 1)
     client.post("/api/chat", json={"session_id": "sess-j", "message": "and the ending?"})
-    last, follow_up = (fake.stream_calls[k]["messages"] for k in (1, 2))
-    assert last[-1].results[0].videos == (clip,)
+    # As the adapter sends them, so a list and a tuple of the same results are the same prompt.
+    last, follow_up = (_openai_messages("", fake.stream_calls[k]["messages"]) for k in (1, 2))
+    assert any("input_video" in str(m["content"]) for m in last)
     assert follow_up[: len(last)] == last
 
 
@@ -5602,8 +5604,20 @@ async def test_a_tool_picture_that_cannot_be_read_replays_without_failing_the_tu
 
     blobs = FakeChatBlobs()
     blobs.data["a" * 64] = b"kept"
-    found = await tool_media(blobs, {"a" * 64, "b" * 64})  # type: ignore[arg-type]
+    found = await tool_media(blobs, ["a" * 64, "b" * 64])  # type: ignore[arg-type]
     assert found == {"a" * 64: "a2VwdA=="}
+
+
+async def test_replayed_media_stays_under_the_engines_request_size_newest_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.agent import chat_replay
+
+    monkeypatch.setattr(chat_replay, "MAX_REPLAYED_MEDIA_BYTES", 8)
+    blobs = FakeChatBlobs()
+    blobs.data |= {"new": b"12345", "old": b"67890"}
+    found = await chat_replay.tool_media(blobs, ["new", "old"])  # type: ignore[arg-type]
+    assert list(found) == ["new"]
 
 
 async def test_presence_and_the_disk_conversation_cache_never_meet() -> None:

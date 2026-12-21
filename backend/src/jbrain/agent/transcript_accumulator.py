@@ -68,11 +68,12 @@ class RoundRecord:
             turn.reasoning,
             turn.model,
             tuple(turn.tool_calls),
-            suffixes or {},
+            # Kept by reference, empty or not: a round still running has them filled in later.
+            {} if suffixes is None else suffixes,
             turn.usage.input_tokens,
             turn.usage.output_tokens,
-            images or {},
-            videos or {},
+            {} if images is None else images,
+            {} if videos is None else videos,
         )
 
     @classmethod
@@ -112,7 +113,7 @@ class TranscriptAccumulator:
     _videos: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     _media_blobs: dict[str, bytes] = field(default_factory=dict)
     # The round whose calls are running: what a Stop cuts (`open_round`).
-    _open: dict[str, Any] | None = None
+    _open: RoundRecord | None = None
     _final: dict[str, str] | None = None
     # The last recorded call's real (input, output) tokens, when the engine reported them.
     _usage: tuple[int, int] | None = None
@@ -349,9 +350,10 @@ class TranscriptAccumulator:
     def open_round(self, record: RoundRecord) -> None:
         """The loop's `on_calls` sink: the round's calls are about to run. The engine already holds
         them, so a turn cut before `record_round` must still replay every one, or the next
-        prompt stops matching what the engine read and the whole chat is read again."""
+        prompt stops matching what the engine read and the whole chat is read again. The loop
+        fills the record's suffixes, pictures and clips in as each call returns."""
         self._count(record)
-        self._open = self._round(record)
+        self._open = record
 
     def _count(self, record: RoundRecord) -> None:
         self._recording = True
@@ -397,6 +399,9 @@ class TranscriptAccumulator:
         if not record.calls:
             self._final = self._round(record)
             return
+        self._absorb(record)
+
+    def _absorb(self, record: RoundRecord) -> None:
         self._rounds.append(self._round(record))
         self._suffixes.update({k: v for k, v in record.suffixes.items() if v})
         for kept, shown in ((self._images, record.images), (self._videos, record.videos)):
@@ -426,7 +431,10 @@ class TranscriptAccumulator:
         have no step, and replay as interrupted. None when a round went unrecorded (a producer
         that reports none): the replay then rebuilds the turn from its prose, as for a turn
         stored before this existed."""
-        rounds = [*self._rounds, *([self._open] if self._open is not None else [])]
+        if self._open is not None:
+            self._absorb(self._open)
+            self._open = None
+        rounds = self._rounds
         recorded = {c["id"] for r in rounds for c in r["calls"]}
         if not self._recording or not self._resulted <= recorded:
             return None

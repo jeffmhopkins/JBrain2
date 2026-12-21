@@ -40,18 +40,27 @@ FULL_HEADROOM_TOKENS = 32_768
 # The per-turn replay record's ceiling. It holds thinking, arguments and the turn's own blocks (the
 # results stay in `tools`); a turn past this replays from its prose.
 MAX_WIRE_CHARS = 2_000_000
+# Tool pictures and clips one prompt replays, in bytes. The engine refuses a request body over
+# 128 MiB (`--max-request-bytes`), and base64 adds a third.
+MAX_REPLAYED_MEDIA_BYTES = 72 * 1024 * 1024
 
 
-async def tool_media(blobs: BlobStore, digests: set[str]) -> dict[str, str]:
-    """The stored tool pictures and clips an exact replay shows again, base64 by digest. One
-    that cannot be read is left out, and its result replays without its media."""
+async def tool_media(blobs: BlobStore, digests: Sequence[str]) -> dict[str, str]:
+    """The stored tool pictures and clips an exact replay shows again, base64 by digest, from
+    `digests` newest first. One that cannot be read, or that `MAX_REPLAYED_MEDIA_BYTES` has no
+    room for, is left out, and its result replays without its media."""
+    room = MAX_REPLAYED_MEDIA_BYTES
     out: dict[str, str] = {}
-    for sha in sorted(digests):
+    for sha in digests:
         try:
             data = await blobs.get(sha)
         except Exception:  # noqa: BLE001 - missing media costs one re-read, not the turn
             log.warning("agent.tool_media_unread", sha=sha, exc_info=True)
             continue
+        room -= len(data)
+        if room < 0:
+            log.warning("agent.tool_media_over_budget", kept=len(out), of=len(digests))
+            break
         out[sha] = base64.b64encode(data).decode()
     return out
 
@@ -94,11 +103,11 @@ async def replayed_history(
         if moved != floor:
             await sessions.advance_replay_floor(ctx, session_id, moved)
             log.info("agent.replay_floor_advanced", session=session_id, floor=moved)
-        digests: set[str] = set()
-        if exact and can_see_images:
-            digests |= history_replay.image_digests(turns, moved)
-        if exact and can_see_video:
-            digests |= history_replay.video_digests(turns, moved)
+        digests = (
+            history_replay.media_digests(turns, moved, images=can_see_images, videos=can_see_video)
+            if exact
+            else []
+        )
         media = await tool_media(blobs, digests)
         return history_replay.build(turns, moved, exact=exact, media=media), moved != floor
     except Exception:  # noqa: BLE001 - a turn must never fail on its history

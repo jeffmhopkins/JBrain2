@@ -64,6 +64,7 @@ from jbrain.llm import (
     AssistantMessage,
     FakeLlmClient,
     LlmImage,
+    LlmMessage,
     LlmRouter,
     LlmTurn,
     LlmUsage,
@@ -71,8 +72,10 @@ from jbrain.llm import (
     TextChunk,
     ToolCall,
     ToolCallChunk,
+    ToolResult,
     ToolResultMessage,
     UserMessage,
+    slot_roles,
 )
 from jbrain.llm.errors import LlmToolArgumentsError
 from jbrain.llm.slot_roles import SlotRole, video_tokens_charge
@@ -3081,6 +3084,60 @@ async def test_a_clip_a_tool_shows_is_kept_for_replay_beside_its_pictures() -> N
     assert rounds[0].videos == {"c2": (LlmVideo("video/mp4", "aGk=", 3.0),)}
     # The tool round is announced as its calls start; the answer has none to announce.
     assert [o.calls for o in opened] == [calls]
+
+
+async def test_a_round_cut_partway_keeps_what_its_finished_calls_showed() -> None:
+    from jbrain.agent.transcript_accumulator import TranscriptAccumulator
+
+    async def hang(args: dict, ctx: ToolContext) -> str:
+        await asyncio.Event().wait()
+        return ""
+
+    calls = (ToolCall("c1", "shot", {}), ToolCall("c2", "hang", {}))
+    router, _ = stream_router_with([LlmTurn("", calls, "tool_use", LlmUsage(1, 1))])
+    loop = AgentLoop(router, registry_with(_picture_tool(), make_tool("hang", hang)))
+    loop.see_tool_images(True)
+    acc = TranscriptAccumulator()
+
+    async def drive() -> None:
+        async for event in loop.run_stream(
+            session=OWNER,
+            scopes=("general",),
+            conversation=[UserMessage(text="look")],
+            on_round=acc.record_round,
+            on_calls=acc.open_round,
+        ):
+            acc.feed(event)
+
+    with pytest.raises(TimeoutError):
+        await asyncio.wait_for(drive(), 0.2)
+    wire = acc.wire()
+    assert wire is not None and set(wire["images"]) == {"c1"}
+
+
+async def test_clips_watched_on_earlier_turns_leave_this_turns_watching_alone() -> None:
+    seen: list[int] = []
+
+    async def watch(args: dict, ctx: ToolContext) -> str:
+        seen.append(ctx.riding_video_tokens)
+        return "ok"
+
+    clip = LlmVideo("video/mp4", "aGk=", 60.0)
+    earlier: list[LlmMessage] = [
+        UserMessage(text="mine", videos=(clip,)),
+        AssistantMessage(text="", tool_calls=(ToolCall("p1", "peek", {}),)),
+        ToolResultMessage(results=(ToolResult("p1", "watched", videos=(clip, clip)),)),
+        UserMessage(text="again"),
+    ]
+    turns = [
+        LlmTurn("", (ToolCall("c1", "peek", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = stream_router_with(turns)
+    loop = AgentLoop(router, registry_with(make_tool("peek", watch)))
+    async for _ in loop.run_stream(session=OWNER, scopes=("general",), conversation=earlier):
+        pass
+    assert seen == [slot_roles.video_tokens_charge(60.0)]
 
 
 async def test_watch_video_is_offered_to_a_route_that_watches_as_pictures() -> None:

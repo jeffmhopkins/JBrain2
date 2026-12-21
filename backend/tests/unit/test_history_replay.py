@@ -252,6 +252,10 @@ def test_before_the_floor_an_exact_turn_is_compacted_like_any_other() -> None:
     assert assistant.messages[1].results[0].content == hr.STUB  # type: ignore[union-attr]
 
 
+def _shas(turns: list[TurnRecord], floor: int) -> list[str]:
+    return hr.media_digests(turns, floor, images=True, videos=True)
+
+
 def _pictured() -> list[TurnRecord]:
     turns = _wired()
     wire = {
@@ -268,7 +272,7 @@ def _pictured() -> list[TurnRecord]:
 
 def test_a_result_that_showed_pictures_shows_them_again() -> None:
     turns = _pictured()
-    assert hr.image_digests(turns, 0) == {"s1", "s2"}
+    assert _shas(turns, 0) == ["s1", "s2"]
     (_, assistant) = hr.build(turns, 0, exact=True, media={"s1": "AAA=", "s2": "BBB="})
     shown = [
         r.images for m in assistant.messages if isinstance(m, ToolResultMessage) for r in m.results
@@ -288,7 +292,7 @@ def test_a_picture_that_cannot_be_read_drops_its_whole_set() -> None:
 
 def test_a_compacted_turn_names_and_shows_no_pictures() -> None:
     turns = _pictured()
-    assert hr.image_digests(turns, 3) == set()
+    assert _shas(turns, 3) == []
     (_, assistant) = hr.build(turns, 3, exact=True, media={"s1": "AAA=", "s2": "BBB="})
     assert all(
         r.images == ()
@@ -302,7 +306,7 @@ def test_a_malformed_picture_record_replays_the_result_without_it() -> None:
     turns = _pictured()
     broken = {**(turns[1].wire or {}), "images": {"b": [{"sha": "s1"}], "c": "nope"}}
     turns[1] = dataclasses.replace(turns[1], wire=broken)
-    assert hr.image_digests(turns, 0) == set()
+    assert _shas(turns, 0) == []
     (_, assistant) = hr.build(turns, 0, exact=True, media={"s1": "AAA="})
     assert all(
         r.images == ()
@@ -691,7 +695,8 @@ def test_a_result_that_showed_a_clip_shows_it_again_and_counts_it() -> None:
     clip = {"media_type": "video/mp4", "sha": "v1", "seconds": 20.0}
     wire = {**(plain[1].wire or {}), "videos": {"b": [clip], "c": [{"sha": "v2"}]}}
     turns = [plain[0], dataclasses.replace(plain[1], wire=wire)]
-    assert hr.video_digests(turns, 0) == {"v1"} and hr.image_digests(turns, 0) == set()
+    assert _shas(turns, 0) == ["v1"]
+    assert hr.media_digests(turns, 0, images=True, videos=False) == []
     (_, assistant) = hr.build(turns, 0, exact=True, media={"v1": "AAA="})
     shown = [
         r.videos for m in assistant.messages if isinstance(m, ToolResultMessage) for r in m.results
@@ -708,3 +713,39 @@ def test_a_result_that_showed_a_clip_shows_it_again_and_counts_it() -> None:
         if isinstance(m, ToolResultMessage)
         for r in m.results
     )
+
+
+def _watched(seq: int, *, used: int, seconds: float, final: bool = True) -> list[TurnRecord]:
+    """One turn that watched a clip of `seconds`, whose last call filled `used` tokens."""
+    call = f"c{seq}"
+    wire: dict = {
+        "v": 1,
+        "rounds": [_round("", "look", (call, "{}"))],
+        "videos": {call: [{"media_type": "video/mp4", "sha": call, "seconds": seconds}]},
+        "usage": {"input": used, "output": 0},
+    }
+    if final:
+        wire["final"] = {"text": "a", "reasoning": "", "model": "m"}
+    return [
+        TurnRecord(role="user", content="q", seq=seq),
+        TurnRecord(role="assistant", content="a", tools=[_step(call)], seq=seq + 1, wire=wire),
+    ]
+
+
+def test_a_chat_whose_clips_are_booked_past_the_window_compacts_before_it_is_refused() -> None:
+    # Three clips read as ~185k tokens in all, under the force level, but the router books each
+    # frame pair at 4,096 and would refuse the prompt before it was sent.
+    turns = [
+        t for i in range(3) for t in _watched(1 + 2 * i, used=100_000 + 40_000 * i, seconds=39.0)
+    ]
+    window = 262_144
+    assert hr.prompt_tokens(turns, 0)[0] < hr.compact_levels(window).force
+    assert hr.advance_floor(turns, 0, exact=True, context_window=window) > 0
+    # The same chat in a window with room for the booking is left alone.
+    assert hr.advance_floor(turns, 0, exact=True, context_window=1_048_576) == 0
+
+
+def test_a_clip_the_last_call_never_read_is_added_to_the_size() -> None:
+    read = hr.prompt_tokens(_watched(1, used=100_000, seconds=39.0), 0)[0]
+    unread = hr.prompt_tokens(_watched(1, used=100_000, seconds=39.0, final=False), 0)[0]
+    assert unread - read > 20 * hr.PICTURE_TOKENS * 0.8
