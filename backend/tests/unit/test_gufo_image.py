@@ -110,6 +110,18 @@ def test_list_arguments_stream_and_the_image_tests_the_parser_corpus() -> None:
     assert '"generation_parse_test"' in tests and "|generation_parse_.*_test)$" in tests
 
 
+def test_sacrificial_sessions_go_first_and_the_image_tests_the_cold_pick() -> None:
+    """Patch 0010 is how the owner's chats keep their Gufo sessions ahead of automated work
+    (`llm/gufo_cache.py` sends `cache_sacrificial`): an empty or sacrificial session leads the
+    cold pick and the reclaim order. The session cache's test, which checks that order, must run
+    in the image's test step."""
+    text = (_PATCHES / "0010-sacrificial-sessions.patch").read_text()
+    assert "+    return Rank{!e.sacrificial && bool(e.live)," in text
+    assert '"invalid_cache_sacrificial"' in text
+    tests = (_DEPLOY / "gufo" / "tests.nix").read_text()
+    assert '"component_text_cache_test"' in tests and "|component_text_cache_test|" in tests
+
+
 def test_base_images_are_pinned_by_digest() -> None:
     for arg in ("GUFO_NIX_IMAGE", "GUFO_RUNTIME_IMAGE"):
         assert re.fullmatch(r"\S+@sha256:[0-9a-f]{64}", _arg(arg)), arg
