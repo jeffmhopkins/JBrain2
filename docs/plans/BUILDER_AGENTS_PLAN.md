@@ -268,9 +268,10 @@ not a new store.
   image id `canvas` takes (inlined `jbrain-image:` ids and a photo figure's base image),
   `run_python`'s `artifacts` (`sandbox_inputs.py`) and `audio` (`pythontools.music_audio`),
   `name_artifact` (`artifact_labels.artifact_finder`), `find_artifacts`, `read_artifact`, and in
-  B4 `video_assets`, `edit_image` and `edit_music`. An upload of the owner's (an attachment in
+  B4 `video_assets` (its picture, clip, track and attachment ids), `edit_image` (its source and
+  reference ids), `edit_music` and `make_loop` (`source_music_id`). An upload of the owner's (an attachment in
   the root chat) reaches a child only by hand-over, under the same rule as `desk_share`.
-  `edit_image` and `edit_music` take only crew-made sources, so a builder never adds versions to
+  `edit_image`, `edit_music` and `make_loop` take only crew-made sources, so a builder never adds versions to
   a library song. Tests cover each resolver.
 - **`desk_handoff` is about desk files only:** it moves a desk file's `author` to a child. Library
   items are granted by `handover`, never by `desk_handoff`.
