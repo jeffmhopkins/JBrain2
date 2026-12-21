@@ -58,8 +58,12 @@ QWEN38_TEMPLATE_DEFAULT_EFFORT = "xhigh"
 
 # Qwen4's template takes `reasoning_effort` in xhigh / high / low / off and applies `high` when a
 # call sends none (model card, 2026-12-04). "none" is the hybrid toggle (`off`), so it never
-# appears here; our medium is its default.
-QWEN4_EFFORT_LEVELS: dict[str, str] = {"low": "low", "medium": "high", "high": "xhigh"}
+# appears here; our medium is its default. Only two thinking levels are offered (owner,
+# 2026-12-21): measured per level, xhigh averaged 77.9 against high's 75.3 for 27% more tokens,
+# and tied high on reasoning Q&A, the work our high-bucket arbiters do (Bottlecap, Qwen4-35B-A3B,
+# 7 benchmarks). Our "high" has no key, so a stored or per-call "high" sends the toggle alone and
+# runs at the template's high, the same as medium.
+QWEN4_EFFORT_LEVELS: dict[str, str] = {"low": "low", "medium": "high"}
 QWEN4_TEMPLATE_DEFAULT_EFFORT = "high"
 
 # Qwen3.8-27B is NOT a plain dense transformer: its config declares `full_attention_interval:

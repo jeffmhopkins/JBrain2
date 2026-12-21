@@ -226,6 +226,18 @@ async def test_qwen38_hybrid_maps_our_top_level_onto_the_cards_xhigh() -> None:
     assert captured["payload"]["chat_template_kwargs"]["reasoning_effort"] == "xhigh"
 
 
+async def test_qwen4_runs_our_high_at_its_default_high_not_xhigh() -> None:
+    # Qwen4 offers two thinking levels. A stored or per-call "high" (from before, or the chat
+    # sheet of an old client) sends the toggle alone, so the template's high applies.
+    captured, client = _capturing_client()
+    await client.complete(model="qwen4-35b-a3b", system="s", user_text="u", reasoning_effort="high")
+    assert captured["payload"]["chat_template_kwargs"] == {"enable_thinking": True}
+    await client.complete(
+        model="qwen4-35b-a3b", system="s", user_text="u", reasoning_effort="medium"
+    )
+    assert captured["payload"]["chat_template_kwargs"]["reasoning_effort"] == "high"
+
+
 async def test_qwen38_hybrid_sends_no_level_when_thinking_is_off() -> None:
     # "none" is the toggle, not a level: thinking off means no effort to express, and sending
     # one alongside enable_thinking=false would be contradictory.

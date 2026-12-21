@@ -28,8 +28,9 @@ log = structlog.get_logger()
 
 TASK = "session.title"
 _PROMPT = load_prompt(Path(__file__).parent / "prompts" / "session_title.prompt")
-# A short title plus a low-tier model's thinking trace.
-_MAX_TOKENS = 400
+# A short title plus a low-tier model's thinking trace. Qwen4's low trace on even a
+# one-line prompt can run several hundred tokens, and a cap it fills returns no title.
+_MAX_TOKENS = 1536
 # The subject is in the opening; a pasted document is wasted prefill.
 _MESSAGE_CAP = 1500
 # A chat title is a short label: longer is clamped, so a flourish still makes a tidy card.
