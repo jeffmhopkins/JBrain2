@@ -138,3 +138,15 @@ def test_main_hands_the_agents_only_the_hidden_reader() -> None:
     src = inspect.getsource(main)
     assert src.count("app.state.generated_image_repo") == 2  # its creation + the render service
     assert "app.state.agent_image_repo = GeneratedImageRepo(" in src
+
+
+def test_no_agent_module_builds_an_unfiltered_image_reader() -> None:
+    """An agent tool that made its own bare `GeneratedImageRepo()` (the artifact finders once
+    did) would resolve a retired NSFW render by id; every one must hide them."""
+    from pathlib import Path
+
+    import jbrain.agent
+
+    root = Path(jbrain.agent.__file__).parent
+    bare = [p.name for p in root.rglob("*.py") if "GeneratedImageRepo()" in p.read_text()]
+    assert bare == []

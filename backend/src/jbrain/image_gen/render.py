@@ -728,8 +728,7 @@ class ImageRenderService:
         length the model chooses, and the admission is sized for its longest song.
 
         A `probe_only` model (YuE2 until it is measured) renders only for a caller that says
-        `allow_probe_only`: the debug probe. The API's own launcher-only check is a route check,
-        so the core keeps this one itself."""
+        `allow_probe_only`: the debug probe, so the core keeps this check itself."""
         if self._gufo_music is None:
             raise RenderValidationError("YuE2's music service isn't set up on this box.")
         if not prompt.strip():

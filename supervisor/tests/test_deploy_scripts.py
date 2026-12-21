@@ -785,6 +785,22 @@ def test_image_models_sync_prunes_only_retired_weights(tmp_path: Path) -> None:
     assert "all weights present" in result.stdout
 
 
+def test_image_models_sync_prunes_the_retired_nsfw_lora(tmp_path: Path) -> None:
+    """The NSFW klein's LoRA left the catalog (2026-12-21): an update deletes it,
+    spaces in its name and all, while the base weights a kept model lists stay."""
+    for sub in ("vae", "loras"):
+        (tmp_path / sub).mkdir()
+    kept = tmp_path / "vae" / "flux2-vae.safetensors"
+    lora = tmp_path / "loras" / "Flux Klein - NSFW v2.safetensors"
+    for f in (kept, lora):
+        f.write_bytes(b"w")
+
+    result = _run_sync(tmp_path, [_KLEIN], [_KLEIN])
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert kept.exists() and not lora.exists()
+
+
 def test_image_models_sync_sizes_a_missing_lora_by_itself_not_its_base(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
