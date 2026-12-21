@@ -372,7 +372,7 @@ quiesce_stack() {
   # stop, so an update would silently switch it back on. `docker ps` without -a is
   # running-only in every version, and the label says exactly which service it is.
   for _svc in $(docker ps --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
-      --format '{{.Label "com.docker.compose.service"}}' 2>/dev/null); do
+      --format '{{.Label "com.docker.compose.service"}}' 2>/dev/null | sort -u); do
     case " $QUIESCE_KEEP " in
       *" $_svc "*) continue ;;
     esac
@@ -380,17 +380,21 @@ quiesce_stack() {
   done
   if [ -n "$QUIESCED" ]; then
     echo "[update] quiescing for the build and the model load:$QUIESCED"
-    # One at a time, NOT one batched `stop`. Compose validates every name up front and
+    # One command per service, NOT one batched `stop`. Compose validates every name up front and
     # refuses the WHOLE command if any is unknown to the file — and this box carries
     # containers from renamed services (server-brain, whisper, claude-shim; see
     # prune-orphans.sh). One orphan would make the batch fail, `|| true` would swallow
     # it, and the log would still say "quiesced" over a stack that never stopped.
     # Recorded BEFORE the first stop, so a kill between the two still leaves a trail.
     printf '%s\n' $QUIESCED > "$QUIESCE_STATE" 2>/dev/null || true
+    # Each in the background, then one wait: serially, every service that ignores SIGTERM
+    # spent its whole 30 s grace in turn, and the quiesce took 5 minutes of every update
+    # (measured 2026-12-21). Parallel, it takes the slowest one's grace.
     for _svc in $QUIESCED; do
-      docker compose $ALL_PROFILES stop -t 30 "$_svc" >/dev/null 2>&1 \
-        || echo "[update] could not stop $_svc — leaving it up"
+      { docker compose $ALL_PROFILES stop -t 30 "$_svc" >/dev/null 2>&1 \
+        || echo "[update] could not stop $_svc — leaving it up"; } &
     done
+    wait
   fi
   echo "[update] quiesced ($(mem_available_gb) GB available)"
 }
@@ -401,6 +405,9 @@ quiesce_stack() {
 # running service is a no-op — and clearing QUIESCED makes the EXIT trap a no-op once the
 # normal path has already run.
 unquiesce_stack() {
+  # A signal can land while the quiesce's background stops are in flight: let them finish
+  # first, or a start would race a stop the daemon completes after the state file is gone.
+  wait
   [ -n "$QUIESCED" ] || return 0
   echo "[update] restoring quiesced services:$QUIESCED"
   for _svc in $QUIESCED; do
@@ -472,7 +479,7 @@ trap on_exit EXIT
 trap on_signal INT TERM
 
 echo "[update] starting ($(mem_available_gb) GB available)"
-./backup.sh || echo "[update] backup skipped (stack not fully up?)"
+BACKUP_DB_ONLY=1 ./backup.sh || echo "[update] backup skipped (stack not fully up?)"
 
 echo "[update] pulling latest main"
 # The pull runs as root inside the ephemeral updater container, but the
@@ -1239,5 +1246,9 @@ sh src/deploy/gufo-music-service.sh \
 # the real work is done — a transient daemon error here once surfaced as a bogus
 # "update failed" with a fully-updated stack.
 docker image prune -f || true
-docker builder prune -f --keep-storage 10GB >/dev/null 2>&1 || true
+# The build cache keeps what was used in the last two weeks, up to 80 GB. Capped at 10 GB it
+# evicted the Flash-Next llama.cpp compile and Gufo's Nix build every time, so each update
+# recompiled them from scratch with nothing changed (3+ minutes, measured 2026-12-21).
+docker builder prune -f --filter until=336h >/dev/null 2>&1 || true
+docker builder prune -f --keep-storage 80GB >/dev/null 2>&1 || true
 echo "[update] complete"

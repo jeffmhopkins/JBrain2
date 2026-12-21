@@ -97,6 +97,9 @@ MAX_LOG_TAIL = 2000
 
 class RestartRequest(BaseModel):
     service: str
+    # `docker restart` starts a stopped container. The api's ComfyUI restart (freeing
+    # what ComfyUI's own free keeps) sets this so it never undoes the owner's Stop.
+    only_if_running: bool = False
 
 
 class DiskCleanupRequest(BaseModel):
@@ -913,6 +916,20 @@ def create_app(
                 _guard_engine_start(body.service)
                 gateway.restart(body.service)
         else:
+            if body.only_if_running:
+                state = next(
+                    (
+                        c.state
+                        for c in gateway.list_containers()
+                        if c.service == body.service
+                    ),
+                    "missing",
+                )
+                if state != "running":
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"{body.service} is {state}, not running; not restarted",
+                    )
             gateway.restart(body.service)
         return RestartResponse(restarting=[body.service])
 

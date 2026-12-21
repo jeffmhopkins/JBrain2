@@ -25,6 +25,7 @@ from jbrain.api.deps import OwnerDep, SettingsDep, owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.config import Settings
 from jbrain.image_gen import catalog, weights
+from jbrain.image_gen.comfyui_restart import COMFYUI_SERVICE
 from jbrain.image_gen.gateway import ComfyUiGatewayClient, ComfyUiGatewayError
 from jbrain.image_gen.gufo_music import YUE2_BEAT_CHECKED, YUE2_MODEL
 from jbrain.image_gen.render import GUFO_BACKEND
@@ -33,9 +34,6 @@ from jbrain.settings_store import (
     IMAGE_KEEP_WARM_MAX,
     SqlSettingsStore,
 )
-
-# The compose service name this surface controls (the `comfyui` profile service).
-COMFYUI_SERVICE = "comfyui"
 
 log = structlog.get_logger(__name__)
 
@@ -184,11 +182,17 @@ async def free_image_memory(
     try:
         await gateway.free()
     except ComfyUiGatewayError as exc:
-        raise HTTPException(status_code=502, detail=f"comfyui free failed: {exc}") from exc
+        # Unreachable because the render core is restarting it to free what it kept: that
+        # restart is the free the owner asked for, not a failure.
+        if render is None or not render.busy():
+            raise HTTPException(status_code=502, detail=f"comfyui free failed: {exc}") from exc
     # The render service may be holding the model warm on its idle timer; it is gone now, so
     # the next render must budget for a full load again.
     if render is not None:
         render.mark_cold()
+        # ComfyUI's free keeps the weights in its RAM on this box: a restart, under the render
+        # lock, gives them back once this answer is on its way.
+        render.restart_held_in_background()
     return await _snapshot(settings, gateway, request)
 
 

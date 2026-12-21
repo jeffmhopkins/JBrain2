@@ -194,6 +194,7 @@ from jbrain.api import (
     appointments as appointments_api,
 )
 from jbrain.api import brave_settings as brave_settings_api
+from jbrain.api import client_frames as client_frames_api
 from jbrain.api import client_ip as client_ip_api
 from jbrain.api import dictate as dictate_api
 from jbrain.api import drills as drills_api
@@ -279,6 +280,7 @@ from jbrain.host_settings import kernel_has_eviction_fixes
 from jbrain.htmlrender import HtmlRenderClient
 from jbrain.image_gen import catalog as image_catalog
 from jbrain.image_gen.comfyui import ComfyUiImageGen
+from jbrain.image_gen.comfyui_restart import SupervisorComfyUi
 from jbrain.image_gen.gateway import ComfyUiGatewayClient
 from jbrain.image_gen.gufo_music import GufoMusicGen, GufoMusicMemory, GufoMusicMemoryError
 from jbrain.image_gen.llm_lend import lent_here
@@ -1448,6 +1450,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ),
                 gufo_music=gufo_music,
                 gufo_memory=gufo_memory,
+                # ComfyUI's free keeps the weights in its RAM here: a restart gives them back.
+                comfyui_process=SupervisorComfyUi(
+                    lambda: getattr(app.state, "supervisor_client", None),
+                    settings.supervisor_token,
+                    app.state.comfyui_gateway,
+                ),
             )
         else:
             app.state.image_gen = None
@@ -2695,6 +2703,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(engine_api.router, prefix="/api")
     app.include_router(jpanel_api.router, prefix="/api")
     app.include_router(dictate_api.router, prefix="/api")
+    app.include_router(client_frames_api.router, prefix="/api")
     app.include_router(panel_ws_api.router, prefix="/api")
     app.include_router(family.router, prefix="/api")
     app.include_router(feed.router, prefix="/api")

@@ -1,6 +1,6 @@
 # JBrain2 — Architecture
 
-> **Status:** Living · **Last verified:** 2026-12-19
+> **Status:** Living · **Last verified:** 2026-12-21 — an update backs up the database alone, stops services in parallel and keeps its build cache (Updates). Prior: 2026-12-19
 
 A personal knowledge system: notes go in, a RAG pipeline indexes them, and an
 LLM maintains a wiki built **exclusively from notes as primary sources**. Around
@@ -311,7 +311,13 @@ restarted every minute.
 
 Deployments build from source: `jbrain update` (SSH) and the **Ops screen's
 one-tap "Update"** both run backup → git pull → image rebuild →
-Alembic migrations → restart. The PWA path works by the supervisor spawning
+Alembic migrations → restart. The update's backup is the database alone (sidecar `db-only`): an
+update never touches the attachments, which the nightly backup archives, so a restore of it
+leaves the live attachments as they are. It archives them itself when the newest blob archive
+is over 36 hours old, and retention never lets a `db-only` dump stand in for its day's
+nightly. The quiesce stops its services side by side, and the update prunes only build cache
+unused for two weeks (then trims to about 80 GB), so an unchanged engine image is not
+recompiled. The PWA path works by the supervisor spawning
 a **detached one-shot updater container** (docker:cli, project dir mounted
 at its host path) that survives the stack — supervisor included —
 restarting beneath it; the Ops screen polls its status and log tail,
