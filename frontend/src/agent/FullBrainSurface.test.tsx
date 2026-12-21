@@ -2448,8 +2448,8 @@ describe("FullBrainSurface", () => {
 
   it("opens the trace for a call being written after the answer, and closes it with no reasoning", async () => {
     // Every call streams its arguments first (`tool_call_delta`), so the draft must not hold
-    // the turn in "thinking": the trace opens for the draft and stays open once the call
-    // lands — Worked never opens on its own (owner 2026-12-21).
+    // the turn in "thinking": the trace opens for the draft. With no reasoning the landed
+    // call leaves it empty, so it closes — and Worked never opens on its own (owner 2026-12-21).
     const s = scriptedStream();
     render(<Harness d={deps({ chat: s.chat })} />);
     await waitFor(() => screen.getByLabelText("Conversation"));

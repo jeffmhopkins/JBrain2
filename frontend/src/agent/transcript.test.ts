@@ -1048,8 +1048,6 @@ describe("foot-strip auto-expand state machine", () => {
   it("opens the trace on thinking and holds it until the turn settles", () => {
     // Owner 2026-12-21: no auto switch to Worked; the trace stays until settle.
     expect(nextAutoSection("think")).toBe("think");
-    expect(nextAutoSection("think")).toBe("think");
-    expect(nextAutoSection("settle")).toBe("none");
     expect(nextAutoSection("settle")).toBe("none");
   });
 
