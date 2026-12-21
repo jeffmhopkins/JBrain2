@@ -177,6 +177,7 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "video_assets",
         "make_video",
         "video_status",
+        "stop_video",
         "check_video",
         "read_video",
         # Watch a render or an attached video in jerv's own context, a span at a time. Hidden
@@ -576,6 +577,7 @@ BUILD_TOOLS: frozenset[str] = frozenset(
         "check_video",
         "make_video",
         "video_status",
+        "stop_video",
         # A bounded pause, to let a video it started finish before it hands back.
         "wait",
         "write_document",

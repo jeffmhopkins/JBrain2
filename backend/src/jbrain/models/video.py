@@ -204,6 +204,19 @@ class GeneratedVideoRepo:
             )
         return cast("GeneratedVideo | None", await _refetch(session, GeneratedVideo, key))
 
+    async def fail_rendering(
+        self, session: AsyncSession, video_id: uuid.UUID, *, error: str, at: datetime
+    ) -> bool:
+        """Mark a render failed only while it still reads `rendering`: a render that finished
+        in the same moment keeps its video. True when this write ended it."""
+        result = await session.execute(
+            update(GeneratedVideo)
+            .where(GeneratedVideo.id == video_id, GeneratedVideo.status == "rendering")
+            .values(status="failed", error=error[:500], finished_at=at)
+            .execution_options(synchronize_session=False)
+        )
+        return (cast("CursorResult[Any]", result).rowcount or 0) > 0
+
     async def holds_blob(self, session: AsyncSession, sha256: str) -> bool:
         """Whether any video the session can see still plays these bytes: two renders of one
         page can come out byte-identical."""

@@ -109,6 +109,7 @@ UNREACHABLE = "the video renderer did not answer"
 BUSY = "the renderer stayed busy with something else; ask again once it is free"
 TOO_LONG = "the render ran past its time limit and was stopped"
 CANCELLED = "the render was cancelled"
+STOPPED = "the render was stopped before it finished"
 CRASHED = "the render stopped on an unexpected error"
 QUEUE_FULL = "two videos are already rendering or waiting; ask again once one is done"
 ALREADY = "a full-quality copy of this video is already rendering"
@@ -796,6 +797,16 @@ class VideoRenderService:
             # finally takes the lock only to find itself cancelled.
             self._live.pop(video_id, None)
             live.done.set()
+
+    async def stop(self, ctx: SessionContext, video_id: uuid.UUID) -> bool:
+        """Stop a render and keep its row, failed as stopped: the agent that started it saw
+        it was the wrong one. False when it was no longer rendering (it finished, or failed,
+        first). No one is notified; the card shows the stop as it polls."""
+        await self.cancel(video_id)
+        async with scoped_session(self._maker, ctx) as session:
+            return await self._videos.fail_rendering(
+                session, video_id, error=STOPPED, at=datetime.now(UTC)
+            )
 
     def _spawn(self, coro: Any) -> None:
         task = asyncio.create_task(coro)

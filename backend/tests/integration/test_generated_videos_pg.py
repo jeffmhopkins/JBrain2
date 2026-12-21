@@ -5,7 +5,9 @@ the repos round-trip, a video's full-quality original is an outcome column kept 
 only, a chat's deletion takes its assets and drafts but leaves its videos, and
 `blob_referenced` finds a digest held only inside a manifest or as a video's original."""
 
+import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -126,6 +128,24 @@ async def test_a_video_round_trips_and_takes_its_render_outcome(
         assert await repo.holds_blob(s, "b" * 64)
         assert await repo.rendering(s) == []
         assert [str(r.id) for r in await repo.recent(s, limit=5)] == [video_id]
+
+
+async def test_a_stop_fails_only_a_video_still_rendering(maker: async_sessionmaker) -> None:
+    owner = await _owner(maker)
+    chat = await _chat(maker, owner)
+    rendering, finished = await _video(maker, owner, chat), await _video(maker, owner, chat)
+    repo = GeneratedVideoRepo()
+    at = datetime.now(UTC)
+    async with scoped_session(maker, owner) as s:
+        await repo.update_outcome(s, finished, status="ready", blob_sha256="b" * 64)
+        assert await repo.fail_rendering(s, uuid.UUID(rendering), error="stopped", at=at)
+        assert not await repo.fail_rendering(s, uuid.UUID(finished), error="stopped", at=at)
+        stopped, kept = await repo.get(s, rendering), await repo.get(s, finished)
+        assert stopped is not None and (stopped.status, stopped.error) == ("failed", "stopped")
+        assert stopped.finished_at is not None
+        assert kept is not None and (kept.status, kept.error) == ("ready", None)
+    async with scoped_session(maker, NON_OWNER) as s:
+        assert not await repo.fail_rendering(s, uuid.UUID(rendering), error="x", at=at)
 
 
 async def test_what_a_video_was_asked_for_refuses_an_update(maker: async_sessionmaker) -> None:
