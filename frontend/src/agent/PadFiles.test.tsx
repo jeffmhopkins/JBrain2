@@ -15,6 +15,18 @@ const file = (version: number, lines = 2): PadFile => ({
 describe("the pad in the Artifacts panel", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  it("lists desk files under their own heading with who saved each", async () => {
+    vi.spyOn(api, "listPad").mockResolvedValue([
+      file(2),
+      { ...file(1), name: "desk/specs.csv", author: "helper:abc" },
+    ]);
+    render(<ArtifactsPanel messages={[]} sessionId="s1" onClose={vi.fn()} />);
+    expect(await screen.findByText("Pad · 1")).toBeInTheDocument();
+    expect(screen.getByText("Desk · 1")).toBeInTheDocument();
+    expect(screen.getByText("specs.csv")).toBeInTheDocument();
+    expect(screen.getByText(/by a helper/)).toBeInTheDocument();
+  });
+
   it("colors a file by its extension, and leaves an unknown one plain", () => {
     expect(padLang("video.html")).toBe("xml");
     expect(padLang("shots.py")).toBe("python");

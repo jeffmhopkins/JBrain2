@@ -569,6 +569,7 @@ export function AgentTranscript({
                     // Every session a turn links to (a helper's lane, the roster card's rows) is
                     // a child of this chat, so it opens with this chat to return to.
                     onOpenSession={fb.openChild}
+                    chatId={fb.active?.id}
                     // The positional key doubles as the read-aloud turn key (append-only,
                     // so it stays put for the turn's lifetime).
                     audio={
@@ -1090,6 +1091,7 @@ function Bubble({
   onOpenEntity,
   onStop,
   onOpenSession,
+  chatId,
   onDeferredComplete,
   onPlanChanged,
   audio,
@@ -1112,6 +1114,8 @@ function Bubble({
   onStop?: (() => void) | undefined;
   /** Open a sub-agent child's own session by id (from the fan's row). */
   onOpenSession?: ((sessionId: string) => void) | undefined;
+  /** This chat's id: its helpers' Desk button reads the desk from its pad. */
+  chatId?: string | undefined;
   /** A deferred tool call's task_status card finished — send the auto-resume turn. */
   onDeferredComplete?: ((resumeMessage: string) => void) | undefined;
   /** An in-card plan action fired — refresh the session list so the composer plan pill
@@ -1415,6 +1419,7 @@ function Bubble({
             running={message.streaming}
             onStop={onStop}
             onOpen={onOpenSession}
+            chatId={chatId}
           />
         ) : (
           <SubagentFan

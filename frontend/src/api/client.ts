@@ -110,6 +110,8 @@ export interface PadFile {
   updated_at: string;
   /** A version's note of what saved it ("pad_edit, 2 changes", "restored v3"). */
   note?: string;
+  /** Who saved it: "jerv", "owner", or "helper:<child session id>" (absent: an older box). */
+  author?: string;
 }
 
 export interface PadText {
