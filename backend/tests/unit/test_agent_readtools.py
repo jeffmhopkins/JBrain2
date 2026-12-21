@@ -1369,7 +1369,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "wait.tool": (
             "wait",
             3,
-            "f90d3a0f483d167fdbe09f535b01d0cd1aa64007bc20a18be86c45adc8304b1b",
+            "a656f2f97492c0bfb35dbfaed6771e99d7b51b8abe7908772d7962462c58322c",
         ),
         # v2: dice_at_least / dice_at_most / dice_exactly, and a bad probability is a bad formula.
         "calculate.tool": (
@@ -2277,8 +2277,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # `hide_after_s` now hides a plain notice after 20 s, and 0 asks for "until tapped".
         "panel_notify.tool": (
             "panel_notify",
-            2,
-            "72299688bd493e0ce43920d9c8722a06ed6c70c3dfc8bc0ef481e977b5eb5c40",
+            3,
+            "c6312576709b96c2886bd1549600e5b3726d22dc7ebbe0e56197067bb5ec7d14",
         ),
         # A picture on one of the house's TVs, on the owner's card (agent/casttools.py).
         # v2: a track, an announcement or a video too (K3). v3: status and stop. v4: update,

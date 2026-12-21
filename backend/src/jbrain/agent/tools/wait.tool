@@ -28,7 +28,7 @@ waiting, not computing. Wait only as long as the site asked, or 10 to 30 seconds
 gave no hint, and never wait just to pass time. Don't wait on a site that rate-limits a
 picture or file download when another site has one: take it from there instead
 (image_search lists several). The owner can stop the turn while you wait.
-The wait ends early when the owner writes to you, a helper has news, or a track or video
+The wait ends early when the owner writes to you, a helper asks you something, or a track or video
 you started finishes, fails or is stopped; the result says which. To wait for a render to
 finish, use `video_status` or `music_status` with `wait_s` instead: they wait as long as the
 render takes.

@@ -12,7 +12,7 @@ the model has no clock of its own. Two complementary surfaces close that gap:
   safe even for the sandboxed `jerv` chatbot.
 - `wait` pauses the turn for a bounded number of seconds, so a model backing off a rate
   limit says so as a step instead of hiding an `asyncio.sleep` inside `run_python`. It ends
-  early when the owner writes mid-turn, a helper has news, or a render the chat started
+  early when the owner writes mid-turn, a helper asks something, or a render the chat started
   ends, so jerv never sits out a pause over something it is waiting to hear.
 
 Times render in the owner's IANA display zone (`ToolContext.timezone`), falling back
@@ -91,7 +91,7 @@ Watch = Callable[[uuid.UUID], list[Pending]]
 
 _STIRRED = (
     "Stopped waiting after {s} of {asked} seconds: news came in (the owner's note or a"
-    " helper's). Read it before you wait again."
+    " helper's question). Read it before you wait again."
 )
 _ENDED = "Stopped waiting after {s} of {asked} seconds: {what}"
 
@@ -100,8 +100,9 @@ T = TypeVar("T")
 
 
 async def unless_news(ctx: ToolContext, waiting: Awaitable[T]) -> tuple[bool, T | None]:
-    """Hold a tool for `waiting` unless the owner writes mid-turn (or a helper has news)
-    first: (True, its result), or (False, None) once news came in, with `waiting` cancelled.
+    """Hold a tool for `waiting` unless the owner writes mid-turn (or a helper asks jerv
+    something) first: (True, its result), or (False, None) once news came in, with `waiting`
+    cancelled.
     The loop hands jerv a note only between steps, so any tool that holds the turn on
     something slow must let a note through, or the owner's words sit unread behind it.
     Only for waits that are safe to cancel: the thing waited on runs on regardless."""
@@ -155,8 +156,8 @@ async def until_ended(ctx: ToolContext, ended: asyncio.Event, seconds: float) ->
 
 
 NEWS_CAME_IN = (
-    "Stopped waiting: news came in (the owner's note or a helper's). Read it, then call this"
-    " again with wait_s if you still need the finished render."
+    "Stopped waiting: news came in (the owner's note or a helper's question). Read it, then"
+    " call this again with wait_s if you still need the finished render."
 )
 
 
@@ -176,11 +177,10 @@ def _chat(ctx: ToolContext) -> uuid.UUID | None:
 
 
 def build_clock_handlers(watches: Sequence[Watch] = ()) -> dict[str, ToolHandler]:
-    """`watches` are the render services whose chat renders end a wait (music, video)."""
-
     """The `current_time` and `wait` tools — a clock read and a pause, no owner data.
     Visible to every agent that holds them (the curator by default; the sandboxed jerv by
-    allowlist), since they touch no scoped data and so need no domain."""
+    allowlist), since they touch no scoped data and so need no domain. `watches` are the
+    render services whose chat renders end a wait (music, video)."""
 
     async def current_time_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         requested = str(arguments.get("timezone", "")).strip()
@@ -204,7 +204,7 @@ def build_clock_handlers(watches: Sequence[Watch] = ()) -> dict[str, ToolHandler
 
     async def wait_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         seconds = _wait_seconds(arguments.get("seconds", 1))
-        # The crew's stir is set by an owner note or a helper's news; the loop hands both to
+        # The crew's stir is set by an owner note or a helper's question; the loop hands both to
         # jerv only between steps, so a wait that slept through one would keep it unread.
         stir = ctx.crew.stir if ctx.crew is not None else None
         chat = _chat(ctx)
@@ -237,7 +237,7 @@ def build_clock_handlers(watches: Sequence[Watch] = ()) -> dict[str, ToolHandler
             return ToolOutput(_STIRRED.format(s=took, asked=seconds), result_brief="news")
         text = _ENDED.format(s=took, asked=seconds, what=" ".join(p.outcome() for p in ended))
         if stir is not None and stir.is_set():
-            text += " News came in too (the owner's note or a helper's)."
+            text += " News came in too (the owner's note or a helper's question)."
         return ToolOutput(text, result_brief="render ended")
 
     return {"current_time": current_time_tool, "wait": wait_tool}

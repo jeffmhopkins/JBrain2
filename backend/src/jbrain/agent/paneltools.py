@@ -30,6 +30,8 @@ OPTIONAL_PANEL_TOOL = frozenset({"panel_notify"})
 WAIT_DEFAULT_S = 90
 WAIT_MIN_S = 5
 WAIT_MAX_S = 240
+# Questions the tool remembers for a second wait; far more than 15 minutes of asking holds.
+_ASKED_KEPT = 256
 
 
 def refusal_words(exc: N.NoticeRefused) -> str:
@@ -61,8 +63,22 @@ def build_panel_handlers(
     images: GeneratedImageRepo,
     attachments: TurnAttachmentRepo,
 ) -> dict[str, ToolHandler]:
+    # The questions this process put up, by notice id: the chat that asked and the panel it
+    # is on, so a wait that news cut short can be taken up again by that chat alone.
+    asked: dict[str, tuple[str | None, str]] = {}
+
     async def panel_notify_tool(arguments: dict[str, Any], ctx: ToolContext) -> ToolOutput:
+        again = str(arguments.get("notice_id") or "")
+        if again:
+            mine = asked.get(again)
+            if mine is None or mine[0] != ctx.agent_session_id:
+                return ToolOutput(
+                    "notice_id must be a question panel_notify put up from this chat."
+                )
+            return await answer(arguments, ctx, again, mine[1])
         title = str(arguments.get("title", ""))
+        if not title.strip():
+            return ToolOutput("Give a title, or a notice_id to wait again for an answer.")
         raw_choices = arguments.get("choices") or []
         if not isinstance(raw_choices, list):
             return ToolOutput("`choices` must be a list of short strings.")
@@ -114,17 +130,26 @@ def build_panel_handlers(
                 f"Shown on {on} (notice {sent.id}).",
                 result_brief="sent",
             )
+        if len(asked) >= _ASKED_KEPT:
+            asked.pop(next(iter(asked)))
+        asked[sent.id] = (ctx.agent_session_id, on)
+        return await answer(arguments, ctx, sent.id, on)
+
+    async def answer(
+        arguments: dict[str, Any], ctx: ToolContext, notice_id: str, on: str
+    ) -> ToolOutput:
         try:
             wait_s = int(arguments.get("wait_s", WAIT_DEFAULT_S))
         except (TypeError, ValueError):
             wait_s = WAIT_DEFAULT_S
         wait_s = max(WAIT_MIN_S, min(WAIT_MAX_S, wait_s))
-        answered_first, view = await unless_news(ctx, notices.wait(sent.id, wait_s))
+        answered_first, view = await unless_news(ctx, notices.wait(notice_id, wait_s))
         if not answered_first:
             return ToolOutput(
                 f"Stopped waiting for his answer on {on}: news came in (his note in the chat,"
-                f" or a helper's). The question stays up there for {N.TTL_DEFAULT_S // 60}"
-                f" minutes. Notice id {sent.id}.",
+                f" or a helper's question). The question stays up there for {N.TTL_DEFAULT_S // 60}"
+                f" minutes; to wait for his tap again, call panel_notify with notice_id"
+                f" {notice_id}.",
                 result_brief="news came in",
             )
         state = view.state if view else "expired"
@@ -142,7 +167,8 @@ def build_panel_handlers(
             )
         return ToolOutput(
             f"No answer yet after {wait_s} s (the notice is {state} on {on}; the question "
-            f"stays up for {N.TTL_DEFAULT_S // 60} minutes). Notice id {sent.id}.",
+            f"stays up for {N.TTL_DEFAULT_S // 60} minutes). To wait again, call panel_notify"
+            f" with notice_id {notice_id}.",
             result_brief="no answer yet",
         )
 

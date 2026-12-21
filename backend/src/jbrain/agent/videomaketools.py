@@ -539,7 +539,10 @@ def _ended(video_id: uuid.UUID, ok: bool | None) -> str:
     short = str(video_id)[:8]
     if ok:
         return f"the video {short} you started has finished rendering; video_status has it."
-    return f"the video {short} you started did not finish; video_status says why."
+    return (
+        f"the video {short} you started did not finish (it failed, was stopped or deleted);"
+        " video_status says what it can."
+    )
 
 
 def build_video_make_handlers(
@@ -713,7 +716,15 @@ def build_video_make_handlers(
             if await until_ended(ctx, ended, wait_s) == "news":
                 return ToolOutput(NEWS_CAME_IN, result_brief="news came in")
             async with scoped_session(maker, ctx.session) as session:
-                row = await videos.get(session, row.id) or row
+                ended_row = await videos.get(session, row.id)
+            if ended_row is None or ended_row.status == "rendering":
+                # A stop or delete ends the render a moment before its row says so.
+                return ToolOutput(
+                    f"The render of video {row.id} has ended; call video_status again (no"
+                    " wait_s) for how it ended.",
+                    result_brief="ended",
+                )
+            row = ended_row
         return _rendered(
             row,
             can_watch="watch_video" in ctx.agent_tools,

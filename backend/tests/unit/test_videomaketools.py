@@ -420,6 +420,24 @@ async def test_video_status_wait_ends_when_the_owner_writes(recipe_calls: list) 
     await rig.service.close()
 
 
+async def test_video_status_wait_on_a_render_cut_off_says_it_ended(recipe_calls: list) -> None:
+    """A delete cancels the render before its row says so: the wait says it ended, not that
+    it is still rendering."""
+    rig = _rig()
+    rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
+    await rig.call("make_video", {"recipe": "slideshow"})
+    (row,) = rig.videos.rows.values()
+    waiting = asyncio.ensure_future(
+        rig.call("video_status", {"video_id": str(row.id), "wait_s": 1800})
+    )
+    await asyncio.sleep(0.05)
+    await rig.service.cancel(row.id)
+    out = await asyncio.wait_for(waiting, timeout=5)
+    assert isinstance(out, ToolOutput) and out.result_brief == "ended"
+    assert "has ended" in out
+    await rig.service.close()
+
+
 async def test_video_status_takes_only_a_video_of_this_chat() -> None:
     rig = _rig()
     bad = await rig.call("video_status", {"video_id": "abc"})
@@ -487,7 +505,8 @@ async def test_a_chats_running_video_ends_its_wait_and_says_how(recipe_calls: li
     await rig.call("stop_video", {"video_id": str(row.id)})
     assert pending.ended.is_set()
     assert pending.outcome() == (
-        f"the video {str(row.id)[:8]} you started did not finish; video_status says why."
+        f"the video {str(row.id)[:8]} you started did not finish (it failed, was stopped or"
+        " deleted); video_status says what it can."
     )
     assert watch(CHAT) == []
     await rig.service.close()

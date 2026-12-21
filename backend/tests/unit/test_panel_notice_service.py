@@ -318,5 +318,22 @@ async def test_an_owner_note_in_the_chat_ends_the_wait_for_a_panel_answer() -> N
     out = await tool(fake)(
         {"title": "Run it?", "choices": ["Yes"]}, dataclasses.replace(CTX, crew=crew)
     )
-    assert out.startswith("Stopped waiting for his answer") and "Notice id n-1" in out
+    assert out.startswith("Stopped waiting for his answer") and "notice_id n-1" in out
     assert isinstance(out, ToolOutput) and out.result_brief == "news came in"
+
+
+async def test_a_question_cut_short_is_waited_on_again_by_its_notice_id() -> None:
+    crew = HelperCrew()
+    crew.stir.set()
+    fake = FakeNotices()
+    handler = tool(fake)
+    await handler({"title": "Run it?", "choices": ["Yes"]}, dataclasses.replace(CTX, crew=crew))
+    again = await handler({"notice_id": "n-1", "wait_s": 60}, CTX)
+    assert isinstance(again, ToolOutput) and again.startswith("He answered on")
+    assert again.result_brief == "Yes"
+    assert len(fake.sent) == 1 and fake.waited[-1] == 60
+    other_chat = dataclasses.replace(CTX, agent_session_id="s-2")
+    refused = await handler({"notice_id": "n-1"}, other_chat)
+    assert refused.startswith("notice_id must be a question panel_notify put up from this chat")
+    assert (await handler({"notice_id": "nope"}, CTX)).startswith("notice_id must be")
+    assert (await handler({}, CTX)).startswith("Give a title")
