@@ -10966,7 +10966,7 @@ button.small {
   position: absolute;
   left: 0;
   top: 0;
-  width: 2px;
+  width: calc(2px * var(--font-scale));
   height: calc(11px * var(--font-scale));
   border-radius: 1px;
   background: var(--text-2);
