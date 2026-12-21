@@ -127,6 +127,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "video_assets",
             "make_video",
             "video_status",
+            "stop_video",
             "check_video",
             "read_video",
             "watch_video",
@@ -336,7 +337,7 @@ def test_builder_persona_is_research_plus_the_making_tools() -> None:
     shelf = {"view_images", "analyze_image", "find_artifacts", "name_artifact"}
     # The renders go through the turn's render queue (agent/renderqueue.py).
     renders = {"generate_image", "edit_image", "generate_music", "edit_music", "make_loop"}
-    video = {"video_assets", "check_video", "make_video", "video_status", "wait"}
+    video = {"video_assets", "check_video", "make_video", "video_status", "stop_video", "wait"}
     assert frozenset({*making, *shelf, *renders, *video}) == BUILD_TOOLS
     assert builder.reads_knowledge_base is False
     assert "current_location" not in BUILDER_TOOLS
@@ -831,8 +832,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v115",
-            "3a16f7f48f375b5062f6d7915f2155391a2728a7689c0910308ac676ffacb3bc",
+            "agent-jerv-v116",
+            "f30d841d84ee26568f2379b56b71f19632dca547d41d50ac2dc46cddc4acc0d9",
         ),
         "archivist": (
             "agent-archivist-v16",
@@ -844,8 +845,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         ),
         # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
         "builder": (
-            "agent-builder-v6",
-            "f23e4081bd121a4c7181c5fd1eb33a2140299e1154ef9d4c44cbbcc8090ed649",
+            "agent-builder-v7",
+            "f30da0a3a5784c4bfb272423e11d45caf2ba68d5d2a501b9c98d0a967fd607ca",
         ),
         "intake": (
             "agent-intake-v2",

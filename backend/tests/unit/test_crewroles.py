@@ -81,6 +81,7 @@ def test_a_builder_under_jerv_holds_the_helpers_tools_and_the_making_ones() -> N
         "check_video",
         "make_video",
         "video_status",
+        "stop_video",
         "wait",
     }
     assert helper <= held
