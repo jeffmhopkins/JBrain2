@@ -836,7 +836,7 @@ async def test_a_track_keeps_the_session_that_stored_it_and_only_the_owner_reads
 ) -> None:
     """Migration 0334: a track records the chat session whose turn stored it, so a child's
     reads can be held to its crew's (BUILDER_AGENTS_PLAN.md §4.3); the column is the owner's
-    alone like the row, and a deleted chat leaves the track with no session."""
+    alone like the row, and any turn's session id stores, a chat or not."""
     owner = await _owner_ctx(maker)
     repo = GeneratedMusicRepo()
     async with scoped_session(maker, owner) as session:
@@ -861,8 +861,7 @@ async def test_a_track_keeps_the_session_that_stored_it_and_only_the_owner_reads
             text("SELECT count(*) FROM app.generated_music WHERE agent_session_id IS NOT NULL")
         )
         assert seen.scalar() == 0
+    # No foreign key: a turn's session id is not always a stored chat, and a track stores anyway.
     async with scoped_session(maker, owner) as session:
-        await session.execute(text("DELETE FROM app.agent_sessions WHERE id = :c"), {"c": chat})
-    async with scoped_session(maker, owner) as session:
-        kept = await repo.get(session, music_id)
-    assert kept is not None and kept.agent_session_id is None
+        loose = await repo.insert(session, **_row(), agent_session_id=str(uuid.uuid4()))
+    assert loose.agent_session_id is not None

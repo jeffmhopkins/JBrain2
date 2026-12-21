@@ -264,7 +264,7 @@ async def test_a_child_reaches_only_its_crews_pictures_and_what_was_handed_over(
 ) -> None:
     """Migration 0334 (BUILDER_AGENTS_PLAN.md §4.3): `get_in_crew` resolves only a row a child
     session of the chat stored, or one jerv granted; jerv's own, another chat's crew's and an
-    unstamped row read as missing. Deleting the chat keeps the row and forgets its session."""
+    unstamped row read as missing. Deleting the chat keeps the row, no longer crew-made."""
     owner = await _owner(maker)
     repo = GeneratedImageRepo()
     chat = await _session(maker, owner)
@@ -322,6 +322,7 @@ async def test_a_child_reaches_only_its_crews_pictures_and_what_was_handed_over(
         )
     async with scoped_session(maker, owner) as session:
         await session.execute(text("DELETE FROM app.agent_sessions WHERE id = :c"), {"c": chat})
+    # The chat's children go with it, so what they made is no crew's any more; the row stays.
+    assert not await _reach(crew_made)
     async with scoped_session(maker, owner) as session:
-        kept = await repo.get(session, str(crew_made))
-    assert kept is not None and kept.agent_session_id is None
+        assert await repo.get(session, str(crew_made)) is not None
