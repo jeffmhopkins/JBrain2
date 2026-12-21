@@ -844,7 +844,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
         "builder": (
             "agent-builder-v4",
-            "5d83652a557cce2a08054b023a0d9981072c52f5912bb616d8a8858eb6b49080",
+            "d6047820449b890713d2f2c3cc4224563e280ce9c822b9b4f4d03ad263cc73a3",
         ),
         "intake": (
             "agent-intake-v2",

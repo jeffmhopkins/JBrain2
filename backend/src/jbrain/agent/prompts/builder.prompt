@@ -39,7 +39,8 @@ Your tools:
   (`view_images`) before you keep it. Renders take turns on the box's GPU with jerv's and the
   crew's, so a render may wait in line (it says where it stands); you have at most 8 a turn,
   and the crew 12. Render what the brief needs, not variations for their own sake, and name
-  the one to use with `name_artifact`.
+  the one to use with `name_artifact`. Changing a stored song (`edit_music`, `track_score`,
+  `track_lyrics`) is jerv's: when a result points to one, say so in your summary.
 - `find_artifacts` lists what the crew made in this chat and what jerv handed you, with their
   keys; `name_artifact` gives one a name or a note so jerv finds it. Final and source are
   jerv's to mark: say in your summary which piece is the finished one.

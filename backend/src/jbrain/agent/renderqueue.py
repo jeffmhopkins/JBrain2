@@ -6,7 +6,9 @@ crew of builders from spending the turn's GPU time on drafts. So every render to
 turn's queue first: one render at a time in order of asking, a call that waits saying where it
 stands, and a cap on what the crew renders (`BUILDER_RENDERS` a builder, `CREW_RENDERS` all
 of them, a video counted as `VIDEO_COST`). jerv's own renders queue but are never capped: the
-owner asked for them. A turn with no tree (a call made outside a chat turn) has no queue.
+owner asked for them. A turn with no tree (a call made outside a chat turn) has no queue. A
+stem split (`edit_music`'s remix) runs on its own sidecar, not the render core, and does not
+queue; the video tools join in B4c.
 """
 
 from __future__ import annotations
@@ -15,12 +17,22 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
+from jbrain.image_gen.render import (
+    ModelNotInstalledError,
+    NoRoomError,
+    RenderValidationError,
+)
+
 if TYPE_CHECKING:
     from jbrain.agent.loop import ToolContext
 
 BUILDER_RENDERS = 8
 CREW_RENDERS = 12
 VIDEO_COST = 3
+
+# The render core's refusals before any GPU work: a render refused there never ran, so it
+# hands its place in the caps back.
+_NOT_RENDERED = (NoRoomError, ModelNotInstalledError, RenderValidationError)
 
 # What each render tool costs against the crew's caps.
 RENDER_COST = {
@@ -40,7 +52,9 @@ def _ordinal(n: int) -> str:
 
 def admit_render(ctx: ToolContext, tool: str) -> str | None:
     """Why this render may not run (a crew cap reached), or None. Counts it when admitted, so
-    a refusal costs nothing and a render that fails later still spent its turn."""
+    a refusal costs nothing; `render_turn` hands the count back for a render that never ran
+    (cancelled in line, or refused by the render core before any GPU work), and a render that
+    failed on the GPU still spent its place."""
     tree = ctx.tree
     if tree is None or ctx.depth == 0:
         return None
@@ -55,18 +69,30 @@ def admit_render(ctx: ToolContext, tool: str) -> str | None:
         )
     if tree.crew_renders + cost > CREW_RENDERS:
         return (
-            f"Nothing was rendered: the crew makes at most {CREW_RENDERS} renders a turn and has"
-            " made them. Hand back what you have and say what is left to render."
+            f"Nothing was rendered: the crew makes at most {CREW_RENDERS} renders a turn"
+            f" ({tree.crew_renders} so far, a video counting {VIDEO_COST}). Hand back what you"
+            " have and say what is left to render."
         )
     tree.renders_by[who] = mine + cost
     tree.crew_renders += cost
     return None
 
 
+def _refund(ctx: ToolContext, tool: str) -> None:
+    tree = ctx.tree
+    if tree is None or ctx.depth == 0:
+        return
+    cost = RENDER_COST.get(tool, 1)
+    who = ctx.agent_session_id or ""
+    tree.renders_by[who] = max(0, tree.renders_by.get(who, 0) - cost)
+    tree.crew_renders = max(0, tree.crew_renders - cost)
+
+
 @asynccontextmanager
-async def render_turn(ctx: ToolContext) -> AsyncIterator[None]:
-    """Hold the turn's one render slot for the body, saying where a waiting call stands. A
-    cancel (its child stopped, or Stop) leaves the line without holding anyone up."""
+async def render_turn(ctx: ToolContext, tool: str) -> AsyncIterator[None]:
+    """Hold the turn's one render slot for the body (a render `tool` already admitted),
+    saying where a waiting call stands. A cancel (its child stopped, or Stop) leaves the line
+    without holding anyone up."""
     tree = ctx.tree
     if tree is None:
         yield
@@ -76,9 +102,15 @@ async def render_turn(ctx: ToolContext) -> AsyncIterator[None]:
     tree.render_waiting += 1
     try:
         await tree.render_lock.acquire()
+    except BaseException:
+        _refund(ctx, tool)
+        raise
     finally:
         tree.render_waiting -= 1
     try:
         yield
+    except _NOT_RENDERED:
+        _refund(ctx, tool)
+        raise
     finally:
         tree.render_lock.release()

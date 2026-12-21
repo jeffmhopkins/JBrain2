@@ -137,7 +137,7 @@ def build_image_make_handlers(
         if refused := admit_render(ctx, "generate_image"):
             return refused
         try:
-            async with render_turn(ctx):
+            async with render_turn(ctx, "generate_image"):
                 row = await render.generate(
                     ctx.session,
                     prompt=prompt,
@@ -187,7 +187,7 @@ def build_image_make_handlers(
         if refused := admit_render(ctx, "edit_image"):
             return refused
         try:
-            async with render_turn(ctx):
+            async with render_turn(ctx, "edit_image"):
                 row = await render.edit(
                     ctx.session,
                     prompt=prompt,

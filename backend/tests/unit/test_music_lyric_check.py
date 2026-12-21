@@ -332,7 +332,10 @@ async def test_a_second_start_joins_the_running_check() -> None:
 
 
 def _ctx() -> ToolContext:
-    return cast(ToolContext, SimpleNamespace(session=CTX, emit_progress=None))
+    return cast(
+        ToolContext,
+        SimpleNamespace(session=CTX, emit_progress=None, tree=None, depth=0, agent_session_id=None),
+    )
 
 
 def _tool(checker: LyricChecker | None, repo: _Repo) -> Any:
@@ -482,7 +485,13 @@ async def test_generate_music_waits_for_the_check_and_names_the_skipped_lines() 
     shown: list[str] = []
     ctx = cast(
         ToolContext,
-        SimpleNamespace(session=CTX, emit_progress=lambda *a: shown.append(str(a[-1]))),
+        SimpleNamespace(
+            session=CTX,
+            emit_progress=lambda *a: shown.append(str(a[-1])),
+            tree=None,
+            depth=0,
+            agent_session_id=None,
+        ),
     )
     out = await _generate(row, checker, repo)({"prompt": "folk, male vocal", "lyrics": SONG}, ctx)
     text = str(out)

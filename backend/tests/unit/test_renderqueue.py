@@ -91,7 +91,7 @@ async def test_renders_run_one_at_a_time_in_order_and_a_waiter_says_its_place() 
     ctxs = [_ctx(tree=tree, agent_session_id=n) for n in ("first", "second", "third")]
 
     async def _render(ctx: ToolContext, name: str) -> None:
-        async with render_turn(ctx):
+        async with render_turn(ctx, "generate_image"):
             ran.append(f"{name}+")
             if name == "first":
                 await gate.wait()
@@ -117,14 +117,14 @@ async def test_a_cancelled_waiter_leaves_the_line() -> None:
     gate = asyncio.Event()
 
     async def _hold() -> None:
-        async with render_turn(_ctx(tree=tree)):
+        async with render_turn(_ctx(tree=tree), "generate_image"):
             await gate.wait()
 
     holder = asyncio.create_task(_hold())
     await asyncio.sleep(0)
 
     async def _wait() -> None:
-        async with render_turn(_ctx(tree=tree)):
+        async with render_turn(_ctx(tree=tree), "generate_image"):
             raise AssertionError("a cancelled waiter never renders")
 
     waiter = asyncio.create_task(_wait())
@@ -137,7 +137,7 @@ async def test_a_cancelled_waiter_leaves_the_line() -> None:
     gate.set()
     await holder
     assert not tree.render_lock.locked()
-    async with render_turn(_ctx(tree=tree)):
+    async with render_turn(_ctx(tree=tree), "generate_image"):
         assert tree.render_lock.locked()
 
 
@@ -145,7 +145,7 @@ async def test_a_cancelled_waiter_leaves_the_line() -> None:
 async def test_a_failed_render_frees_the_slot() -> None:
     tree = TreeState()
     with pytest.raises(RuntimeError):
-        async with render_turn(_ctx(tree=tree)):
+        async with render_turn(_ctx(tree=tree), "generate_image"):
             raise RuntimeError("boom")
     assert not tree.render_lock.locked()
 

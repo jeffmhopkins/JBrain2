@@ -132,7 +132,10 @@ def build_music_make_handlers(
             named = await repo.find_by_title(session, music_id)
         exact = [r for r in named if r.title.strip().lower() == music_id.lower()]
         if exact:
-            return exact[0]
+            # A song the owner filed wins over a newer chat track of the same name: a builder
+            # can title its track anything, and the owner's name means the owner's song.
+            filed = [r for r in exact if r.in_library]
+            return (filed or exact)[0]
         if len(named) == 1:
             return named[0]
         if named:
@@ -277,7 +280,7 @@ def build_music_make_handlers(
         if refused := admit_render(ctx, tool):
             return refused
         try:
-            async with render_turn(ctx):
+            async with render_turn(ctx, tool):
                 row = await render.music(
                     ctx.session,
                     **kw,
@@ -393,7 +396,7 @@ def build_music_make_handlers(
             if refused := admit_render(ctx, "make_loop"):
                 return refused
             try:
-                async with render_turn(ctx):
+                async with render_turn(ctx, "make_loop"):
                     source = await render.music(
                         ctx.session,
                         prompt=plan.prompt,

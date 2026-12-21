@@ -452,7 +452,11 @@ B4 lands in three parts:
   against the caps (`TreeState.renders_by`, `crew_renders`; a refusal costs nothing, a render
   that fails later still spent its place); a waiting call says *Queued 2nd for a render* on its
   live line, and a cancelled one leaves the line. `generate_image`, `edit_image` and
-  `generate_music` join `BUILD_TOOLS`; jerv's `edit_music` and `make_loop` renders queue too.
+  `generate_music` join `BUILD_TOOLS`; jerv's `edit_music` re-renders and `make_loop` renders
+  queue too (a stem split runs on its own sidecar and does not). A render that never ran
+  (cancelled in line, or refused by the render core) hands its place in the caps back. An
+  owner-filed song wins over a newer chat track of the same name, so a builder's title cannot
+  shadow it.
   The render core stamps each picture and track with the asking session
   (`agent_session_id` through `generate`, `edit` and `music`), so a builder's render is its
   crew's on the shelf; `edit_image` resolves its sources within the crew's reach; a builder's
