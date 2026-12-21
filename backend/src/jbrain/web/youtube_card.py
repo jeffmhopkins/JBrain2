@@ -10,8 +10,9 @@ say and where it can go, not by its provenance: the id must be YouTube's 11-char
 alphabet (`VIDEO_ID`), and it only ever reaches two FIXED Google hosts, YouTube's public
 oEmbed endpoint and its thumbnail CDN, never a host the text names. Google sees an id; an
 attacker who planted it sees nothing, since an oEmbed or thumbnail request is not a view
-and shows up in no uploader's stats. Any failure yields None and the card falls back to
-a plain "YouTube video" with the link still working.
+and shows up in no uploader's stats. A miss yields None and an outage raises
+`YouTubeUnavailable` (never cached); either way the card falls back to a plain "YouTube
+video" with the link still working.
 """
 
 from __future__ import annotations

@@ -4380,8 +4380,8 @@ export interface YouTubeMeta {
 const youtubeMetaCache = new Map<string, Promise<YouTubeMeta | null>>();
 
 /** The title and channel of a video for its link card, or null when there's none to show
- * (lookups off, a private or not-yet-public video, the box offline). One request per video
- * per page load; bypasses `request` so a miss never reads as a lost session. */
+ * (lookups off, a private or not-yet-public video, the box offline). A miss is asked once
+ * per page load, a failure again when a card next mounts; bypasses `request` so a miss never reads as a lost session. */
 export function youtubeMeta(id: string): Promise<YouTubeMeta | null> {
   if (!youtubeLookups) return Promise.resolve(null);
   let hit = youtubeMetaCache.get(id);
@@ -4392,7 +4392,7 @@ export function youtubeMeta(id: string): Promise<YouTubeMeta | null> {
       )
       .then((r) => {
         if (r.ok) return r.json() as Promise<YouTubeMeta>;
-        // Only a 404 is an answer about the video; anything else is asked again next render.
+        // Only a 404 is an answer about the video; anything else is asked again by the next card.
         if (r.status !== 404) youtubeMetaCache.delete(id);
         return null;
       })
