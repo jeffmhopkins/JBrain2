@@ -584,6 +584,81 @@ describe("FullBrainSurface", () => {
     expect(getPlan).not.toHaveBeenCalled();
   });
 
+  // save_file with show=false keeps the file on the shelf with no card in the chat (owner,
+  // 2026-12-21: a report's source pictures needn't each "spam" the chat).
+  it("shows a saved file's card unless it was saved to the shelf only", async () => {
+    const saved = (id: string, filename: string, extra: Record<string, unknown> = {}) => ({
+      id,
+      name: "save_file",
+      ok: true,
+      sources: [],
+      view: {
+        view: "saved_file",
+        surface: "inline" as const,
+        data: { attachment_id: id, filename, media_type: "application/pdf", ...extra },
+        refs: [],
+      },
+    });
+    render(
+      <Harness
+        d={deps({
+          getTranscript: vi.fn(
+            async (): Promise<TranscriptTurn[]> => [
+              { role: "user", content: "gather sources", tools: [] },
+              {
+                role: "assistant",
+                content: "Gathered them.",
+                tools: [saved("a1", "shown.pdf"), saved("a2", "quiet.pdf", { shelf_only: true })],
+              },
+            ],
+          ),
+        })}
+      />,
+    );
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    expect(await screen.findByText("Gathered them.")).toBeInTheDocument();
+    expect(document.querySelectorAll(".tv-saved")).toHaveLength(1);
+    expect(screen.getByText("shown.pdf")).toBeInTheDocument();
+    expect(screen.queryByText("quiet.pdf")).toBeNull();
+  });
+
+  it("names a turn whose only output was a save kept off the chat", async () => {
+    render(
+      <Harness
+        d={deps({
+          getTranscript: vi.fn(
+            async (): Promise<TranscriptTurn[]> => [
+              { role: "user", content: "keep that", tools: [] },
+              {
+                role: "assistant",
+                content: "",
+                tools: [
+                  {
+                    id: "s1",
+                    name: "save_file",
+                    ok: true,
+                    sources: [],
+                    view: {
+                      view: "saved_file",
+                      surface: "inline",
+                      data: { attachment_id: "s1", filename: "q.pdf", shelf_only: true },
+                      refs: [],
+                    },
+                  },
+                ],
+              },
+            ],
+          ),
+        })}
+      />,
+    );
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    const line = await screen.findByText("Saved to Artifacts", {
+      selector: ".fb-answer-pending",
+    });
+    expect(line.closest(".bubble.ai")).not.toBeNull();
+  });
+
   it("keeps the active session's history when it is re-opened from the list", async () => {
     const getTranscript = vi.fn(
       async (): Promise<TranscriptTurn[]> => [{ role: "user", content: "kept", tools: [] }],
@@ -3214,6 +3289,26 @@ describe("FullBrainSurface", () => {
       expect(b).toContain("0s");
       expect(b).not.toContain("33s");
       expect(b).not.toContain("(23s)");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("counts the turn from its own start, not from when the line mounted", () => {
+    vi.useFakeTimers();
+    try {
+      // The owner left the chat mid-turn and came back: the line mounts fresh, 40s into a
+      // turn the server started. It used to anchor at the mount and read 0s.
+      const answering: AgentStatus = {
+        kind: "answering",
+        label: "Writing the answer",
+        turnKey: "s1#1",
+        turnStartedAt: Date.now() - 40_000,
+      };
+      render(<AgentStatusLine status={answering} />);
+      expect(screen.getByRole("status").textContent).toContain("40s");
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(screen.getByRole("status").textContent).toContain("45s");
     } finally {
       vi.useRealTimers();
     }

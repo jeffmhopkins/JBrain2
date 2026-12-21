@@ -7,13 +7,17 @@ takes pictures alone, at most 10 MB. A cheetah video built from web photos needs
 and a soundtrack or clip from the web had no way in at all. So `save_file`:
 
 - files a picture as a chat image (`persist_chat_image`, as `fetch_image` does), so every
-  image tool and `video_assets` take its image_id, and always shows its card;
+  image tool and `video_assets` take its image_id, and shows its card;
 - files any other kind as a chat attachment, exactly as an owner's upload is (the same
   allowlist and firewall domain, `TurnAttachmentRepo`), so `video_assets`, `transcribe`,
   `watch_video` and the rest take its attachment_id; it shows as a `saved_file` card and on
   the shelf under `att:<id>`, the key the owner's own uploads use;
 - on a web page's URL, lists the pictures and media files the page shows or links, since
-  `web_fetch` strips them and jerv could otherwise only guess at an image's address.
+  `web_fetch` strips them and jerv could otherwise only guess at an image's address;
+- with `show=false`, keeps it on the shelf with no card in the chat (owner 2026-12-21: when
+  building up a report, a dozen saved pictures "spamming" the chat say nothing the shelf
+  doesn't). The view still rides the transcript, marked `SHELF_ONLY`, since the shelf is
+  folded from the transcript's views and a view-less save would be kept but never listed.
 
 The bytes come through the fetcher's per-hop SSRF guard and the same provenance gate as
 `web_fetch`. A file's type is read from its bytes, never taken from the server's word alone,
@@ -102,6 +106,8 @@ _TEXT_TYPES = {
 # audio content type, since two bytes alone collide with plenty of binary.
 _MP3_SYNC = frozenset({b"\xff\xfb", b"\xff\xfa", b"\xff\xf3", b"\xff\xf2", b"\xff\xe3"})
 _UNSAFE_NAME = re.compile(r"[\x00-\x1f\x7f/\\]+")
+# The view data key the PWA reads as "on the shelf, not in the chat" (`isShelfOnly`).
+SHELF_ONLY = "shelf_only"
 
 
 def _base_type(content_type: str) -> str:
@@ -207,6 +213,10 @@ def _uses(media_type: str) -> str:
     return " The owner can open or download it there. To read its text, web_fetch the same URL."
 
 
+def _shelved(view: ViewPayload, show: bool) -> ViewPayload:
+    return view if show else view.model_copy(update={"data": {**view.data, SHELF_ONLY: True}})
+
+
 def _page_listing(url: str, html: str) -> str:
     found = page_media(html, base=url, limit=_MAX_LISTED)
     if not found:
@@ -259,6 +269,10 @@ def build_save_file_handlers(
             return ToolOutput(refused, result_brief=url_provenance.REFUSAL_BRIEF, failed=True)
         if (throttled := host_throttle.refusal(url, ctx)) is not None:
             return ToolOutput(throttled, result_brief=host_throttle.REFUSAL_BRIEF, failed=True)
+        # Only an explicit false hides the card: a model that sends "false" as a string, or
+        # leaves the flag out, gets the card, the safe side of a misread.
+        show = arguments.get("show", True) is not False
+        quietly = "" if show else " without a card in the chat"
         if emit:
             emit("web_fetch", url)
         try:
@@ -302,11 +316,11 @@ def build_save_file_handlers(
                 return str(exc)
             image_id = str(row.id)
             return ToolOutput(
-                f"Saved that picture ({row.width}x{row.height}) to this chat's Artifacts as"
-                f" image_id {image_id}. Pass that id to video_assets `pictures`, canvas,"
-                f" edit_image or {look_hint(image_id, can_see=ctx.can_see_images)}; name it"
+                f"Saved that picture ({row.width}x{row.height}) to this chat's Artifacts"
+                f"{quietly} as image_id {image_id}. Pass that id to video_assets `pictures`,"
+                f" canvas, edit_image or {look_hint(image_id, can_see=ctx.can_see_images)}; name it"
                 " with name_artifact if the work will need it again.",
-                view=chat_image_view(row),
+                view=_shelved(chat_image_view(row), show),
                 web_sources=source,
                 result_brief=f"image_id {image_id}",
             )
@@ -349,8 +363,8 @@ def build_save_file_handlers(
         )
         return ToolOutput(
             f"Saved {info.filename} ({media_type}, {_size(info.size_bytes)}) to this chat's"
-            f" Artifacts as attachment_id {info.id}." + _uses(media_type),
-            view=view,
+            f" Artifacts{quietly} as attachment_id {info.id}." + _uses(media_type),
+            view=_shelved(view, show),
             web_sources=source,
             result_brief=f"attachment_id {info.id}",
         )

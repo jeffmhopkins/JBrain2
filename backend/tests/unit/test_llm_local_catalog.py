@@ -389,10 +389,11 @@ def test_qwen38_hybrids_publish_an_effort_level_map_and_older_hybrids_do_not() -
     for model_id in mapped:
         model = local_catalog.get(model_id)
         assert model is not None
-        # Our four settings levels onto the card's three: "none" is absent because it is the
-        # toggle (thinking off), and "high" means the card's top level, which it spells xhigh.
+        # Our settings levels onto the card's: "none" is absent because it is the toggle
+        # (thinking off), and Flash-Next's "high" is its top level, which it spells xhigh.
+        # Qwen4 offers two thinking levels only, its low and its default high.
         expected = (
-            {"low": "low", "medium": "high", "high": "xhigh"}  # Qwen4's default level is high
+            {"low": "low", "medium": "high"}
             if model_id.startswith("qwen4-35b-a3b")
             else {"low": "low", "medium": "medium", "high": "xhigh"}
         )

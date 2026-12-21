@@ -1,6 +1,6 @@
 # Flash engine: Qwen4-35B-A3B as a second model, and MTP speculation
 
-> **Status:** In progress · **Last verified:** 2026-12-17 · **Waves:** Q1🟡 Q1b✅ Q2🟡 Q3🟡 Q4🟡
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** Q1🟡 Q1b✅ Q2🟡 Q3🟡 Q4🟡
 
 Scheduled by the owner on 2026-12-05 ("do the modifications so we can try the qwen4 model and
 profile against flash"), with one constraint: **the slots stay exactly as they are** — Qwen4
@@ -134,8 +134,16 @@ flag is wrong. The window is the model's 1M (`QWEN4_CTX_TRAIN`, `slot_roles.py`)
 are Flash-Next's. The pool size is set per model from the PWA through the existing
 `PUT /api/settings/llm/local-models/{id}/context-window` route.
 
-**Effort map:** `QWEN4_EFFORT_LEVELS = {"low": "low", "medium": "high", "high": "xhigh"}`, "none"
-through the hybrid toggle (`off`), `template_default_effort="high"`. `preserves_reasoning` is on
+**Effort map:** `QWEN4_EFFORT_LEVELS = {"low": "low", "medium": "high"}`, "none" through the
+hybrid toggle (`off`), `template_default_effort="high"`. Two thinking levels only (owner,
+2026-12-21): per-level measurements on this model ([Bottlecap](https://bottlecapai.com/post/thinkingcap-qwen4-35b-a3b/),
+7 benchmarks) put xhigh at 77.9 against high's 75.3 and low's 73.8 for 27% and 63% more thinking
+tokens, tied with high on reasoning Q&A, and off at 57.3. Our `high` has no key, so a stored or
+per-call `high` runs at the template's high, and the screen and chat sheet offer off / low /
+medium. Budgets sized for shorter traces were raised to leave the answer room after Qwen4's
+(titles, captions, video frames and summary, intake, entity disambiguation, tool review), and
+the two calls whose cap holds the answer alone (the desk panel's 256-token reply, Moltbook's
+32-token solve) are sent `none`. `preserves_reasoning` is on
 (owner, 2026-12-11): the model card turns `preserve_thinking` on by default, and a tool loop that
 hid the model's earlier thinking from it looped until its budget ran out. The owner can turn the
 replay off per engine on the LLM screen's reasoning card.

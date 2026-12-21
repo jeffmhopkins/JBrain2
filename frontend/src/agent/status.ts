@@ -39,6 +39,12 @@ export interface AgentStatus {
    * persists across conversation switches) failed to re-anchor. Absent only when a status
    * is built by hand (tests). */
   turnKey?: string;
+  /** When the live turn began (`Date.now()` scale): the owner's send, or for a turn this
+   * screen attached to, back-dated by the server's own elapsed figure. The turn total counts
+   * from here rather than from when the status line first saw the turn, because the line
+   * mounts afresh whenever the owner leaves the chat or the PWA and comes back, and a count
+   * anchored to that mount restarted from 0s mid-turn (owner, 2026-12-21). */
+  turnStartedAt?: number;
 }
 
 // Friendly verb + object per tool (names come from the agent registry). Anything
@@ -262,5 +268,8 @@ export function agentStatus(messages: TranscriptMessage[], sessionId?: string): 
   // boundary. The last message's index is steady across the turn and bumps when the
   // next turn's user+assistant pair is appended; the session id keeps two conversations'
   // same-index turns from colliding.
-  return { ...phaseStatus(last), turnKey: `${sessionId ?? ""}#${messages.length - 1}` };
+  const turnKey = `${sessionId ?? ""}#${messages.length - 1}`;
+  return last.startedAt === undefined
+    ? { ...phaseStatus(last), turnKey }
+    : { ...phaseStatus(last), turnKey, turnStartedAt: last.startedAt };
 }
