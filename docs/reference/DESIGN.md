@@ -729,7 +729,10 @@ fast it read and wrote.
   search results (owner: "we have bleed through"). The prefill row carries its run's
   `model_calls` ref (`chat:<uuid>`, `task:<uuid>`; `box_events.ref`) and the chat drops any
   prefill that is not `chat:<its id>` (`status.loadForChat`), falling back to its own turn's
-  line. A sub-agent's prefill names the child chat, so its parent shows its own tool line.
+  line. The frame carries every open prefill (`others`), since with helpers reading too the
+  newest is often one of theirs. On Gufo each call's figure is the engine's own count for that
+  call, from its stream (`prefill.StreamedPrefill`), with the prompt, cached and read token
+  counts beside the fraction; a pinned engine's is still estimated off its slot. A sub-agent's prefill names the child chat, so its parent shows its own tool line.
 - **It rides the stream that is already open** [decided]. The load is a field on the 1 Hz
   vitals frame (`/ops/vitals/stream`), not a poll or a socket of its own. That stream is
   already open on every screen, already foreground-gated, already access-probed, and

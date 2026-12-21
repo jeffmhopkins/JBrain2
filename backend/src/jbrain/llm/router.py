@@ -54,6 +54,7 @@ from jbrain.llm.types import (
     LlmTurn,
     LlmUsage,
     LlmVideo,
+    PromptProgress,
     ReasoningChunk,
     Sampling,
     StopReason,
@@ -602,11 +603,13 @@ class _Live:
         prefill_done: Callable[[], Awaitable[None]],
         stop_watch: Callable[[], None],
         read_prompt: Callable[[], Coroutine[Any, Any, None]] | None = None,
+        streamed: prefill.StreamedPrefill | None = None,
     ) -> None:
         self.call = call
         self._prefill_done = prefill_done
         self._stop_watch = stop_watch
         self._read_prompt = read_prompt
+        self._streamed = streamed
         self._prompt_task: asyncio.Task[None] | None = None
         self.begun = False
         self._chars = 0
@@ -629,6 +632,14 @@ class _Live:
             self._prompt_task.cancel()
 
     async def part(self, part: StreamPart) -> None:
+        if isinstance(part, PromptProgress):
+            # Not an answer: the model is still reading. The engine has just said how big the
+            # prompt is, so there is no slot left to go and ask.
+            self._read_prompt = None
+            self.call.prompt_seen(input_tokens=part.total, cached_tokens=part.cached)
+            if self._streamed is not None and not self.begun:
+                await self._streamed.observe(part)
+            return
         await self.begin()
         # Characters on any channel, at ~4 a token until the server's own count settles it.
         # Tool-call arguments are decoded tokens like any other: left out, a 30k-token
@@ -1443,6 +1454,10 @@ class LlmRouter:
         which would otherwise say "Reading your prompt…" over the owner's own turn for a
         wiki rewrite the worker happened to be reading."""
         probe = self._slots_probe if provider == local_catalog.LOCAL_PROVIDER else None
+        # An engine that hands out its own sessions reports each call's prefill in that call's
+        # stream (`PromptProgress`); its `/slots` could only offer the first busy one, which
+        # with helpers running is as likely someone else's.
+        reports = probe is not None and not local_catalog.pins_slots(model)
         if detail is None:
             async with self._tracked(task, provider, model) as call:
                 live = _Live(
@@ -1467,7 +1482,7 @@ class LlmRouter:
                 prefill_done,
             ),
             prefill.watch(
-                probe,
+                None if reports else probe,
                 model,
                 prompt_chars=prompt_chars,
                 on_progress=publish if probe is not None else None,
@@ -1475,7 +1490,13 @@ class LlmRouter:
             ) as stop_watch,
         ):
             live = _Live(
-                call, prefill_done, stop_watch, _prompt_reader(probe, model, id_slot, call)
+                call,
+                prefill_done,
+                stop_watch,
+                _prompt_reader(probe, model, id_slot, call),
+                prefill.StreamedPrefill(publish, asyncio.get_running_loop().time)
+                if reports
+                else None,
             )
             try:
                 yield live
@@ -2197,6 +2218,8 @@ class LlmRouter:
                 )
                 async for part in upstream:
                     await live.part(part)
+                    if isinstance(part, PromptProgress):
+                        continue
                     if isinstance(part, LlmTurn):
                         part = dataclasses.replace(  # noqa: PLW2901 - the stamped turn IS the part
                             part, model=model, replayed_tokens=replayed_tokens

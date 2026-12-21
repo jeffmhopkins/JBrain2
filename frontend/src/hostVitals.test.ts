@@ -444,6 +444,47 @@ describe("useModelLoad", () => {
     );
   });
 
+  it("carries a prefill's token counts, and the prefills running beside it", async () => {
+    const { useModelLoad } = await load();
+    opsVitals.mockResolvedValue({
+      gpu_busy_percent: 94,
+      loading: {
+        model: "qwen4",
+        at_ms: 9,
+        percent: 0.1,
+        kind: "prefill",
+        ref: "chat:helper",
+        prompt_tokens: null,
+        cached_tokens: null,
+        read_tokens: null,
+        others: [
+          {
+            model: "qwen4",
+            at_ms: 5,
+            percent: 0.5,
+            kind: "prefill",
+            ref: "chat:one",
+            prompt_tokens: 100,
+            cached_tokens: 60,
+            read_tokens: 80,
+          },
+          { at_ms: 5 },
+        ],
+      },
+    });
+
+    const line = renderHook(() => useModelLoad());
+
+    await waitFor(() => expect(line.result.current?.others).toHaveLength(1));
+    expect(line.result.current).not.toHaveProperty("prompt_tokens");
+    expect(line.result.current?.others?.[0]).toMatchObject({
+      ref: "chat:one",
+      prompt_tokens: 100,
+      cached_tokens: 60,
+      read_tokens: 80,
+    });
+  });
+
   it("reads a load with no parseable fraction as a load, not as 0%", async () => {
     // A gateway build that prints no progress line is the ordinary case. It still has a
     // model and a start time worth showing.

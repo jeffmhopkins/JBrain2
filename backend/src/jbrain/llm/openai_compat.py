@@ -44,6 +44,7 @@ from jbrain.llm.types import (
     LlmTurn,
     LlmUsage,
     LlmVideo,
+    PromptProgress,
     ReasoningChunk,
     Sampling,
     StopReason,
@@ -79,6 +80,21 @@ def _timing_ms(body: Any, key: str) -> float | None:
     if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
         return None
     return float(value)
+
+
+def _prompt_progress(event: dict[str, Any]) -> PromptProgress | None:
+    """A chunk's `prompt_progress`, or None when absent or malformed: an instrument's reading
+    is dropped rather than allowed to fail the call it describes."""
+    body = event.get("prompt_progress")
+    if not isinstance(body, dict):
+        return None
+    counts = [body.get(k) for k in ("total", "cache", "processed")]
+    if any(isinstance(n, bool) or not isinstance(n, int) or n < 0 for n in counts):
+        return None
+    total, cached, processed = (cast(int, n) for n in counts)
+    if total == 0 or cached > processed or processed > total:
+        return None
+    return PromptProgress(total=total, cached=cached, processed=processed)
 
 
 def _cached_tokens(usage_body: Any) -> int:
@@ -587,7 +603,12 @@ class OpenAiCompatClient:
     async def _stream_once(self, payload: dict[str, Any], model: str) -> AsyncGenerator[StreamPart]:
         """One request's parts, as the engine streamed them."""
         if self.provider == "local":
-            await pin_audit.check(str(payload.get("model", model)), payload=payload)
+            served = str(payload.get("model", model))
+            await pin_audit.check(served, payload=payload)
+            if not local_catalog.pins_slots(served):
+                # Which session the engine gave this call is not ours to know, so its `/slots`
+                # cannot say whose prompt is being read; the call's own stream can.
+                payload = {**payload, "return_progress": True}
         events = stream_sse(
             f"{self._base_url}/chat/completions",
             headers=self._auth_headers(),
@@ -617,6 +638,8 @@ class OpenAiCompatClient:
         # the request now, not when the generator is collected.
         async with contextlib.aclosing(events):
             async for event in events:
+                if progress := _prompt_progress(event):
+                    yield progress
                 usage_body = event.get("usage")
                 if usage_body:
                     input_tokens = int(usage_body.get("prompt_tokens", input_tokens))

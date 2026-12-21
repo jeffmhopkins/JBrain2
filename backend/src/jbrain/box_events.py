@@ -33,6 +33,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
@@ -232,22 +233,40 @@ _SETTLE = """
 # would show a finished prefill's speed as if it were still reading.
 _PROGRESS = """
     UPDATE app.box_events SET progress = GREATEST(COALESCE(progress, 0), :progress),
-        prefill_tps = :rate
+        prefill_tps = :rate, prompt_tokens = :prompt, cached_tokens = :cached,
+        read_tokens = :read
     WHERE id = :id AND ended_at IS NULL
 """
 
 
+@dataclass(frozen=True)
+class PromptTokens:
+    """A prompt being read, in the engine's own counts. `read` includes `cached`."""
+
+    total: int
+    cached: int
+    read: int
+
+
 class ProgressPublish(Protocol):
-    """A lazy span's publish: the fraction done and, for a prefill, its speed in tokens/sec."""
+    """A lazy span's publish: the fraction done and, for a prefill, its speed in tokens/sec
+    and its prompt's token counts, where the engine reports them."""
 
-    async def __call__(self, fraction: float, rate: float | None = None) -> None: ...
+    async def __call__(
+        self, fraction: float, rate: float | None = None, prompt: PromptTokens | None = None
+    ) -> None: ...
 
 
-def _progress_params(row: uuid.UUID, fraction: float, rate: float | None) -> dict[str, object]:
+def _progress_params(
+    row: uuid.UUID, fraction: float, rate: float | None, prompt: PromptTokens | None = None
+) -> dict[str, object]:
     return {
         "id": row,
         "progress": min(1.0, max(0.0, fraction)),
         "rate": rate if rate is not None and rate > 0 else None,
+        "prompt": None if prompt is None else prompt.total,
+        "cached": None if prompt is None else prompt.cached,
+        "read": None if prompt is None else prompt.read,
     }
 
 
@@ -340,7 +359,9 @@ async def lazy_span(
     row: uuid.UUID | None = None
     reason = detail if detail is not None else _reason.get()
 
-    async def publish(fraction: float, rate: float | None = None) -> None:
+    async def publish(
+        fraction: float, rate: float | None = None, prompt: PromptTokens | None = None
+    ) -> None:
         nonlocal row
         if row is None:
             # A ZERO does not open one either. The first sample of a slow turn regularly
@@ -363,7 +384,7 @@ async def lazy_span(
                     "ref": ref,
                 },
             )
-        await _write(_PROGRESS, _progress_params(row, fraction, rate))
+        await _write(_PROGRESS, _progress_params(row, fraction, rate, prompt))
 
     async def finish() -> None:
         """Settle now. Idempotent, so the caller may say so at the moment the work ends and
@@ -497,28 +518,42 @@ async def in_flight(
     Answers for a LOAD or a PREFILL by default, and returns `kind` so the caller can word the
     two differently ("loading gpt-oss-120b" against "reading your prompt"). They are the same
     question to a status line — what is the GPU doing this second — and they cannot overlap
-    for one model, because the prefill runs on weights the load has already finished."""
+    for one model, because the prefill runs on weights the load has already finished.
+
+    `others` are the prefills open beside the newest row. With helpers reading at the same
+    time as the chat that sent them, the newest row is often a helper's, and a chat that shows
+    only its own prefill would lose its line to it."""
     moment = now or datetime.now(tz=UTC)
     async with scoped_session(maker, ctx) as session:
-        row = (
+        rows = (
             await session.execute(
                 text(
                     """
-                    SELECT at, kind, subject, detail, source, progress, prefill_tps, ref
+                    SELECT at, kind, subject, detail, source, progress, prefill_tps, ref,
+                           prompt_tokens, cached_tokens, read_tokens
                     FROM app.box_events
                     WHERE kind = ANY(:kinds)
                       AND ended_at IS NULL
                       AND status = 'running'
                       AND at >= :cut
                     ORDER BY at DESC
-                    LIMIT 1
+                    LIMIT :limit
                     """
                 ),
-                {"kinds": list(kinds), "cut": moment - STALE_AFTER},
+                {"kinds": list(kinds), "cut": moment - STALE_AFTER, "limit": _IN_FLIGHT_MAX},
             )
-        ).first()
-    if row is None:
+        ).all()
+    if not rows:
         return None
+    newest, *rest = (_flying(row) for row in rows)
+    return {**newest, "others": [r for r in rest if r["kind"] == PREFILL]}
+
+
+# More runs than the engine has sessions cannot be reading at once.
+_IN_FLIGHT_MAX = 16
+
+
+def _flying(row: Any) -> dict[str, object]:
     return {
         "at_ms": int(row.at.timestamp() * 1000),
         "kind": row.kind,
@@ -528,6 +563,9 @@ async def in_flight(
         "progress": row.progress,
         "prefill_tps": row.prefill_tps,
         "ref": row.ref,
+        "prompt_tokens": row.prompt_tokens,
+        "cached_tokens": row.cached_tokens,
+        "read_tokens": row.read_tokens,
     }
 
 

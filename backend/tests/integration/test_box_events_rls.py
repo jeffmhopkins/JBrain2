@@ -11,6 +11,7 @@ three minutes ago is the explanation for the last three minutes of trace.
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 import pytest
 from sqlalchemy import text
@@ -255,6 +256,26 @@ async def test_in_flight_prefers_the_newer_of_two_open_rows(wired: async_session
     live = await box_events.in_flight(wired, owner)
     assert live is not None
     assert live["subject"] == "gpt-oss-120b"
+
+
+async def test_in_flight_carries_every_open_prefill_with_its_token_counts(
+    wired: async_sessionmaker,
+) -> None:
+    """A helper that starts reading after the chat that sent it holds the newest row; the
+    chat's own has to come along, or its line goes blank while it is still being read."""
+    owner = await _owner(wired)
+    async with (
+        box_events.lazy_span(box_events.PREFILL, "qwen4", ref="chat:one") as (chat, _),
+        box_events.lazy_span(box_events.PREFILL, "qwen4", ref="chat:helper") as (helper, _),
+    ):
+        await chat(0.5, 3000.0, box_events.PromptTokens(total=100, cached=60, read=80))
+        await helper(0.1, None)
+        now = await box_events.in_flight(wired, owner)
+        assert now is not None
+        assert (now["ref"], now["prompt_tokens"]) == ("chat:helper", None)
+        (own,) = cast("list[dict[str, object]]", now["others"])
+        assert own["ref"] == "chat:one"
+        assert (own["prompt_tokens"], own["cached_tokens"], own["read_tokens"]) == (100, 60, 80)
 
 
 async def test_prune_drops_rows_past_retention(wired: async_sessionmaker) -> None:
