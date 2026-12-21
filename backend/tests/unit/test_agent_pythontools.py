@@ -580,9 +580,9 @@ async def test_a_wrong_file_name_is_not_called_an_old_sandbox() -> None:
 
 @pytest.mark.asyncio
 async def test_a_crew_member_loads_no_track_by_id_and_nothing_runs() -> None:
-    """A track id reaches the owner's whole library, so a web-steered child loads none until
-    the render tools make tracks a crew's (BUILDER_AGENTS_PLAN.md §4.3, B4). Its `artifacts`
-    are held to its crew's reach by the fetch itself (test_sandbox_inputs)."""
+    """`audio` resolves a track id across the owner's whole library, so a web-steered child
+    loads none through it; its tracks go through `artifacts`, held to its crew's reach by the
+    fetch itself (BUILDER_AGENTS_PLAN.md §4.3, B4b; test_sandbox_inputs)."""
     ran: list[object] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -594,4 +594,4 @@ async def test_a_crew_member_loads_no_track_by_id_and_nothing_runs() -> None:
     ]
     child = replace(_ctx(frozenset({"view_images", "generate_music", "run_python"})), depth=1)
     out = str(await tool({"code": "1", "audio": ["0a1b2c3d"]}, child))
-    assert "crew member loads no tracks" in out and not ran
+    assert "crew member loads no decoded tracks" in out and "`artifacts`" in out and not ran
