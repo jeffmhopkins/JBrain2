@@ -77,6 +77,10 @@ reminder_depth: contextvars.ContextVar[int | None] = contextvars.ContextVar(
 owner_turn: contextvars.ContextVar[bool] = contextvars.ContextVar("owner_turn", default=False)
 
 
+class TooManySeries(Exception):
+    """The chat already runs `MAX_SERIES_PER_CHAT` repeating reminders."""
+
+
 @dataclass(frozen=True)
 class Reminder:
     id: str
@@ -150,9 +154,9 @@ async def _open_series(session: AsyncSession, session_id: str) -> int:
 
 
 async def _open_next(session: AsyncSession, row: ChatReminder, now: datetime) -> None:
-    """Open the occurrence after `row` unless another of its series is already open: the
-    announcement and the turn both call this, and a turn handed back and claimed again after a
-    later slot passed must not open a second one beside the first."""
+    """Open the occurrence after `row` unless another of its series is open and not yet
+    announced. The announcement and the turn both call this; an announced one waiting on a
+    held turn does not count, so a long night hold keeps pinging the phone on the cadence."""
     if row.series_id is None:
         return
     nxt = next_occurrence(_info(row), now)
@@ -164,6 +168,7 @@ async def _open_next(session: AsyncSession, row: ChatReminder, now: datetime) ->
         .where(
             ChatReminder.series_id == row.series_id,
             ChatReminder.id != row.id,
+            ChatReminder.notified_at.is_(None),
             *_open(),
         )
     )
@@ -227,7 +232,7 @@ class ReminderRepo:
     ) -> Reminder:
         """One reminder, or with `every_minutes` and `times` the first of a series. A series is
         counted against `MAX_SERIES_PER_CHAT` under a per-chat lock in the same transaction,
-        so two calls in one round can't both slip past; ValueError when the chat is full."""
+        so two calls in one round can't both slip past; TooManySeries when the chat is full."""
         row_id = uuid.uuid4()
         series = {}
         if every_minutes and times:
@@ -244,7 +249,7 @@ class ReminderRepo:
                     {"key": f"reminder-series:{session_id}"},
                 )
                 if await _open_series(session, session_id) >= MAX_SERIES_PER_CHAT:
-                    raise ValueError("too many repeating reminders")
+                    raise TooManySeries
             row = ChatReminder(
                 id=row_id,
                 session_id=uuid.UUID(session_id),
@@ -322,6 +327,22 @@ class ReminderRepo:
                 )
             return True
 
+    async def cancel_series(self, ctx: SessionContext, session_id: str, series_id: str) -> bool:
+        """End a series of this chat: every open occurrence of it is taken back. By series
+        rather than by row, so a turn that opened the next one meanwhile can't outrun it."""
+        async with scoped_session(self._maker, ctx) as session:
+            result = await session.execute(
+                update(ChatReminder)
+                .where(
+                    ChatReminder.series_id == uuid.UUID(series_id),
+                    ChatReminder.session_id == uuid.UUID(session_id),
+                    *_open(),
+                )
+                .values(canceled_at=func.now())
+                .returning(ChatReminder.id)
+            )
+            return bool(result.all())
+
     async def snooze(
         self, ctx: SessionContext, session_id: str, reminder_id: str, *, minutes: int, now: datetime
     ) -> Reminder | None:
@@ -350,7 +371,9 @@ class ReminderRepo:
         `MAX_AHEAD`."""
         if fire_at <= now:
             raise ValueError("pick a time later than now")
-        return await self._move(ctx, session_id, reminder_id, lambda _cur: fire_at, now=now)
+        return await self._move(
+            ctx, session_id, reminder_id, lambda _cur: fire_at, now=now, move_series=True
+        )
 
     async def _move(
         self,
@@ -360,6 +383,7 @@ class ReminderRepo:
         to: Callable[[datetime], datetime],
         *,
         now: datetime,
+        move_series: bool = False,
     ) -> Reminder | None:
         async with scoped_session(self._maker, ctx) as session:
             row = (
@@ -379,10 +403,22 @@ class ReminderRepo:
             if fire_at - now > MAX_AHEAD:
                 raise ValueError("a reminder can be at most 30 days ahead")
             row.fire_at = fire_at
-            # Moving a series' first one moves the series: otherwise a first one pushed to
-            # tomorrow would skip every slot before it.
-            if row.series_id is not None and row.repeat_index == 0:
-                row.repeat_anchor = fire_at
+            # Setting a series' first one to a new time moves the series, or a first one put
+            # off to tomorrow would skip every slot before it. Only while it is the series'
+            # one open row, so no opened occurrence is left on the old cadence; a snooze
+            # leaves the cadence alone.
+            if move_series and row.series_id is not None and row.repeat_index == 0:
+                siblings = await session.scalar(
+                    select(func.count())
+                    .select_from(ChatReminder)
+                    .where(
+                        ChatReminder.series_id == row.series_id,
+                        ChatReminder.id != row.id,
+                        *_open(),
+                    )
+                )
+                if not siblings:
+                    row.repeat_anchor = fire_at
             # A moved reminder pings the phone again at its new time.
             row.notified_at = None
             await session.flush()
@@ -485,6 +521,26 @@ class ReminderRepo:
             ).scalar_one_or_none()
             if row is None:
                 return False
+            if row.series_id is not None:
+                # A held turn whose next occurrence is due too is stale: it is taken back so
+                # the newer one runs instead of the two back to back.
+                newer = await session.scalar(
+                    select(func.count())
+                    .select_from(ChatReminder)
+                    .where(
+                        ChatReminder.series_id == row.series_id,
+                        ChatReminder.repeat_index > row.repeat_index,
+                        ChatReminder.fire_at <= now,
+                        *_open(),
+                    )
+                )
+                if newer:
+                    await session.execute(
+                        update(ChatReminder)
+                        .where(ChatReminder.id == row.id)
+                        .values(fired_at=None, canceled_at=now)
+                    )
+                    return False
             await _open_next(session, row, now)
             return True
 
@@ -674,7 +730,11 @@ def build_reminder_handlers(repo: ReminderRepo) -> dict[str, ToolHandler]:
                     else f"{ref!r} matches more than one reminder; give more of the id."
                 )
             target = matches[0]
-            if not await repo.cancel(scoped, session_id, target.id):
+            if target.series_id is not None:
+                canceled = await repo.cancel_series(scoped, session_id, target.series_id)
+            else:
+                canceled = await repo.cancel(scoped, session_id, target.id)
+            if not canceled:
                 return f"Reminder {ref!r} already went off or was canceled."
             if target.repeats:
                 return ToolOutput(
@@ -756,7 +816,7 @@ def build_reminder_handlers(repo: ReminderRepo) -> dict[str, ToolHandler]:
                 every_minutes=repeat[0] if repeat else None,
                 times=repeat[1] if repeat else None,
             )
-        except ValueError:
+        except TooManySeries:
             return (
                 f"This chat already has {MAX_SERIES_PER_CHAT} repeating reminders. Cancel"
                 " one first (action list shows them)."

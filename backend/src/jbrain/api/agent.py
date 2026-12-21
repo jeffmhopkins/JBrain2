@@ -2359,9 +2359,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         if body.deferred_outcome
         else "Answering your message",
     ):
-        # The owner typed this turn (a deferred result's pickup is the box's own), so it alone
-        # may start a repeating reminder; the task copies the flag with the context.
-        owner_token = owner_turn.set(not body.deferred_outcome)
+        # Only a turn the owner typed (not an outcome the server composed) may start a
+        # repeating reminder; the task copies the flag with the context.
+        owner_token = owner_turn.set(body.owner_authored)
         try:
             live.task = asyncio.create_task(drive_turn(live))
         finally:

@@ -78,6 +78,14 @@ class FakeRepo:
     async def open_series(self, ctx, session_id) -> int:
         return sum(1 for r in await self.pending(ctx, session_id) if r.repeats)
 
+    async def cancel_series(self, ctx, session_id, series_id) -> bool:
+        hit = False
+        for i, r in enumerate(self.rows):
+            if r.series_id == series_id and r.canceled_at is None and r.fired_at is None:
+                self.rows[i] = replace(r, canceled_at=NOW)
+                hit = True
+        return hit
+
     async def pending(self, ctx, session_id) -> list[Reminder]:
         return [r for r in self.rows if r.fired_at is None and r.canceled_at is None]
 

@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from jbrain.agent.remindertools import Reminder, ReminderRepo
+from jbrain.agent.remindertools import Reminder, ReminderRepo, TooManySeries
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.db.session import SessionContext
 from tests.conftest import docker_available
@@ -306,14 +306,14 @@ async def test_canceling_a_series_open_occurrence_ends_it(
     assert await repo.pending(general, session_id) == []
 
 
-async def test_a_held_series_still_announces_and_never_opens_two(
+async def test_a_held_series_still_announces_and_skips_a_stale_turn(
     repo: ReminderRepo,
     sessions: AgentSessionRepo,
     maker: async_sessionmaker,  # noqa: F811
 ) -> None:
     """The announcement opens the next one, so a turn held back (a busy chat, the night hold)
-    does not silence the series; a turn finally claimed after a later slot passed opens no
-    second one beside it; and canceling either open one ends the whole series."""
+    does not silence the series; a held turn whose next occurrence is due too is taken back
+    rather than run back to back; and canceling an open one ends the whole series."""
     pid = await _owner_principal(maker)
     owner = SessionContext(principal_id=pid, principal_kind="owner")
     session_id = await _session(sessions, owner, ("general",))
@@ -332,26 +332,52 @@ async def test_a_held_series_still_announces_and_never_opens_two(
     def mine(rows: list[Reminder]) -> list[str]:
         return [r.id for r in rows if r.session_id == session_id]
 
+    def indexes(rows: list[Reminder]) -> list[int]:
+        return [r.repeat_index for r in rows]
+
     assert mine(await repo.claim_notify(owner, now=NOW)) == [first.id]
-    open_now = await repo.pending(general, session_id)
-    assert [r.repeat_index for r in open_now] == [0, 1]
+    assert indexes(await repo.pending(general, session_id)) == [0, 1]
     assert await repo.open_series(general, session_id) == 1
-    # The second is announced while the first's turn still waits; nothing more opens yet.
-    second = open_now[1]
+    second = (await repo.pending(general, session_id))[1]
+    # The second is announced while the first's turn still waits, and opens the third.
     assert mine(await repo.claim_notify(owner, now=NOW + hour)) == [second.id]
-    assert [r.repeat_index for r in await repo.pending(general, session_id)] == [0, 1]
-    # The first's turn, claimed late, opens nothing beside the open second.
-    assert await repo.claim_turn(owner, first.id, now=NOW + hour)
-    assert [r.repeat_index for r in await repo.pending(general, session_id)] == [1]
-    # The second's turn opens the third.
+    assert indexes(await repo.pending(general, session_id)) == [0, 1, 2]
+    # The first's turn, held until the second was due, is taken back.
+    assert not await repo.claim_turn(owner, first.id, now=NOW + hour)
+    assert indexes(await repo.pending(general, session_id)) == [1, 2]
+    # The second's turn runs and opens nothing more: the third is open, not yet announced.
     assert await repo.claim_turn(owner, second.id, now=NOW + hour)
     [third] = await repo.pending(general, session_id)
     assert third.repeat_index == 2
-    assert mine(await repo.claim_notify(owner, now=NOW + 2 * hour)) == [third.id]
-    assert len(await repo.pending(general, session_id)) == 2
-    # Canceling the waiting one takes the opened next one along.
     assert await repo.cancel(general, session_id, third.id)
     assert await repo.pending(general, session_id) == []
+
+
+async def test_a_series_is_ended_by_its_id_whichever_occurrence_is_open(
+    repo: ReminderRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("general",))
+    other = await _session(sessions, owner, ("general",))
+    general = read_context(pid, ("general",))
+    first = await repo.create(
+        general,
+        session_id,
+        domain_code="general",
+        message="m",
+        fire_at=NOW,
+        every_minutes=60,
+        times=3,
+    )
+    assert await repo.claim_turn(owner, first.id, now=NOW)
+    assert first.series_id is not None
+    assert not await repo.cancel_series(general, other, first.series_id)
+    assert await repo.cancel_series(general, session_id, first.series_id)
+    assert await repo.pending(general, session_id) == []
+    assert not await repo.cancel_series(general, session_id, first.series_id)
 
 
 async def test_moving_a_series_first_one_moves_the_series(
@@ -372,6 +398,9 @@ async def test_moving_a_series_first_one_moves_the_series(
         every_minutes=60,
         times=3,
     )
+    # A snooze keeps the cadence; setting a new time moves the series.
+    snoozed = await repo.snooze(general, session_id, first.id, minutes=5, now=NOW)
+    assert snoozed is not None and snoozed.repeat_anchor == NOW + timedelta(hours=1)
     tomorrow = NOW + timedelta(days=1)
     moved = await repo.reschedule(general, session_id, first.id, fire_at=tomorrow, now=NOW)
     assert moved is not None and moved.repeat_anchor == tomorrow
@@ -399,7 +428,7 @@ async def test_a_chat_holds_only_so_many_series(
             every_minutes=60,
             times=3,
         )
-    with pytest.raises(ValueError):
+    with pytest.raises(TooManySeries):
         await repo.create(
             general,
             session_id,
