@@ -184,5 +184,69 @@ async def test_the_turn_block_names_the_chats_labels(
     assert len(blocks) == 1 and isinstance(blocks[0], UserMessage)
     assert '- img:abc · image ★ final named "hero" (fox)' in blocks[0].text
 
+    # A label on something a builder of the chat made reads with its title and maker.
+    from jbrain.agent.session import AgentSessionInfo
+    from tests.unit.test_agent_api import NOW
+
+    sessions_store.add(
+        AgentSessionInfo(
+            "kid", "Page", "active", (), (), NOW, NOW, agent="builder", parent_session_id=info.id
+        )
+    )
+    transcript.turns["kid"] = [
+        TurnRecord(
+            role="assistant",
+            content="",
+            tools=[
+                {
+                    "view": {
+                        "view": "generated_image",
+                        "data": {"image_id": "pg", "prompt": "a heron"},
+                    }
+                }
+            ],
+        )
+    ]
+    labels.rows[(info.id, "img:pg")] = Label("img:pg", "poster", "", "final")
+    crew_block = (await agent_api._artifact_label_blocks(request, owner, info))[0]
+    assert isinstance(crew_block, UserMessage)
+    assert "img:pg" in crew_block.text and "made by Page, of your crew" in crew_block.text
+
     hidden = replace(info, id="ghost")
     assert await agent_api._artifact_label_blocks(request, owner, hidden) == []
+
+
+def test_the_crew_route_folds_in_this_chats_children_only(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    sessions_store: FakeAgentSessions,  # noqa: F811
+    transcript: FakeTranscript,  # noqa: F811
+    labels: FakeLabelRepo,
+) -> None:
+    from jbrain.agent.session import AgentSessionInfo
+    from tests.unit.test_agent_api import NOW
+
+    def _child(sid: str, parent: str) -> AgentSessionInfo:
+        return AgentSessionInfo(
+            sid,
+            f"{sid} title",
+            "active",
+            (),
+            (),
+            NOW,
+            NOW,
+            agent="builder",
+            parent_session_id=parent,
+        )
+
+    sessions_store.add(_child("b1", "s1"))
+    sessions_store.add(_child("x1", "other"))
+    transcript.turns["b1"] = [TurnRecord(role="assistant", content="made a page")]
+    assert client.get("/api/sessions/s1/crew").status_code == 401
+    login(client, repo)
+    got = client.get("/api/sessions/s1/crew").json()
+    assert [(m["session_id"], m["title"], m["agent"]) for m in got] == [
+        ("b1", "b1 title", "builder")
+    ]
+    assert got[0]["turns"][0]["content"] == "made a page"
+    assert client.get("/api/sessions/ghost/crew").status_code == 404

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { collectArtifacts, isMine, planProgress, planWork, shelfMatch } from "./artifacts";
+import {
+  collectArtifacts,
+  isMine,
+  planProgress,
+  planWork,
+  shelfMatch,
+  withCrew,
+} from "./artifacts";
 import { type TranscriptMessage, streamingAssistant, userMessage } from "./transcript";
 import type { ViewPayload } from "./types";
 
@@ -312,5 +319,25 @@ describe("files jerv saved from the web", () => {
       const a = by(k);
       expect(a && isMine(a)).toBe(false);
     }
+  });
+});
+
+describe("withCrew", () => {
+  it("adds a member's own work after the chat's, marked by it, and drops its plan tie", () => {
+    const own = collectArtifacts([
+      assistant(view("generated_image", { image_id: "g1", prompt: "a fox" })),
+    ]);
+    const member = [
+      { ...assistant(view("generated_image", { image_id: "g1", prompt: "a fox" })) },
+      userMessage("here", [
+        { id: "u1", filename: "x.jpg", media_type: "image/jpeg", size_bytes: 1 },
+      ]),
+      assistant(view("generated_image", { image_id: "g2", prompt: "a heron" })),
+    ];
+    const out = withCrew(own, [{ name: "Heron page", messages: member }]);
+    expect(out.map((a) => a.key)).toEqual(["img:g1", "img:g2"]);
+    expect(out[0]?.by).toBeUndefined();
+    expect(out[1]?.by).toBe("Heron page");
+    expect(out[1] && "plan" in out[1]).toBe(false);
   });
 });

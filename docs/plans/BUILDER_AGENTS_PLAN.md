@@ -1,6 +1,6 @@
 # Builders beside helpers — one crew base, two kinds of sub-agent
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2◐ (B2a✅ B2b◻️) B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2◐ (B2a✅ B2b◐) B3◻️ B4◻️ B5◻️
 
 The owner asked on 2026-12-21: "Can helpers talk to each other? Can they pass artifacts?", then
 "I think maybe we need helper sub agents and build sub agents, build get more capacity …
@@ -375,9 +375,17 @@ the role moves to B2, with the role-first semaphores that need it.
   `view_images` and `analyze_image`; a child's `run_python` loads no `artifacts` or `audio` by
   id until B2b-2 scopes them. `spawn_subagent` v11, `agent-jerv-v111`,
   `agent-builder-v2`.
-- **B2b-2** — the shelf fold of children, `find_artifacts` / `read_artifact` / a draft-only
-  `name_artifact` for a builder, `handover` on `message_helper`, and `run_python`'s
-  `artifacts` and `audio` held to the crew's reach.
+- **B2b-2 ✅** — the shelf folds in the chat's children: `artifact_labels.load_crew` reads the
+  chat's helper and builder sessions (newest 24) and `crew_artifacts` adds what they made after
+  the chat's own items (no member's uploads, no plan tie), each `by` its member, so jerv's
+  `find_artifacts` and `name_artifact` reach it at depth 0 (the crew's listed after the chat's
+  own, their titles framed as data), its labels are stored under the root chat, and the per-turn
+  label block names a labelled crew item by title and maker. `GET /api/sessions/{id}/crew` gives
+  the panel the members' turns (read again when a turn settles), and a crew tile is tagged
+  "by <member>".
+- **B2b-3** — `find_artifacts` / a draft-only `name_artifact` for a builder,
+  `handover` on `message_helper`, and `run_python`'s `artifacts` and `audio` held to the crew's
+  reach.
 
 
 - The `builder` persona (`agents.py`, B2's `BUILD_TOOLS`), `builder.prompt`, the `BUILDER` role

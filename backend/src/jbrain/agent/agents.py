@@ -557,8 +557,8 @@ RESEARCH_TOOLS = WEB_TOOLS | frozenset(
 # things (a page or figure, a document, a saved file) rather than only finding them out, and
 # looks at pictures by id. Every by-id read a child makes resolves only to what its crew made or
 # jerv handed over (`chat_images.crew_reach`, §4.3). `ocr` reads only an upload in the caller's
-# own session, which a child has none of, and the artifact tools (read_artifact,
-# find_artifacts, name_artifact) wait for the shelf to fold in the crew's work. The desk's pad
+# own session, which a child has none of. The shelf folds in the crew's work for jerv (B2b-2);
+# a builder's own find_artifacts and name_artifact wait for B2b-3. The desk's pad
 # tools are a crew tool, not here (crewroles.BUILDER_DESK_TOOLS).
 BUILD_TOOLS: frozenset[str] = frozenset(
     {

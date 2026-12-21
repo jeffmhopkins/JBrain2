@@ -1447,6 +1447,7 @@ def build_registry(
                 AgentTranscript(maker, TurnAttachmentRepo(maker, AgentSessionRepo(maker))),
                 artifact_finder(maker),
                 TurnAttachmentRepo(maker, AgentSessionRepo(maker)),
+                AgentSessionRepo(maker),
             ),
             # `write_document`: a Markdown document the owner keeps, as a chat artifact.
             **build_document_handlers(),

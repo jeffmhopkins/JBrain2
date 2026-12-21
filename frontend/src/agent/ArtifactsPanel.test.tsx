@@ -76,6 +76,74 @@ describe("ArtifactsPanel", () => {
     expect(tile.className).not.toContain("art-tile-mine");
   });
 
+  it("folds in what the chat's crew made, marked by who made it", async () => {
+    vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+    const heron = {
+      view: "generated_image",
+      surface: "inline",
+      data: { image_id: "g9", prompt: "a heron" },
+      refs: [],
+    };
+    const crew = vi.spyOn(api, "getCrew").mockResolvedValue([
+      {
+        session_id: "c1",
+        title: "Heron page",
+        agent: "builder",
+        turns: [
+          {
+            role: "assistant",
+            content: "done",
+            tools: [{ id: "t1", name: "draw_image", ok: true, sources: [], view: heron }],
+          },
+          // The chat's own fox, which a member also shows, stays the chat's.
+          {
+            role: "assistant",
+            content: "",
+            tools: [
+              {
+                id: "t2",
+                name: "view_images",
+                ok: true,
+                sources: [],
+                view: { ...heron, data: { image_id: "g1", prompt: "a fox" } },
+              },
+            ],
+          },
+        ],
+      },
+    ] as Awaited<ReturnType<typeof api.getCrew>>);
+    render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+    expect(
+      await screen.findByRole("button", {
+        name: /^a heron · .*made by Heron page, of this chat's crew/,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("by Heron page")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^a fox · .*made in this chat/ }),
+    ).toBeInTheDocument();
+    expect(crew).toHaveBeenCalledWith("s1");
+  });
+
+  it("reads the crew again when jerv's turn settles", async () => {
+    vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+    const crew = vi.spyOn(api, "getCrew").mockResolvedValue([]);
+    const asked = userMessage("make a page");
+    const live = [asked, { ...streamingAssistant(), streaming: true }];
+    const { rerender } = render(
+      <ArtifactsPanel messages={live} sessionId="s1" onClose={vi.fn()} />,
+    );
+    await waitFor(() => expect(crew).toHaveBeenCalledTimes(1));
+    rerender(
+      <ArtifactsPanel
+        messages={[asked, { ...streamingAssistant(), streaming: false }]}
+        sessionId="s1"
+        onClose={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(crew).toHaveBeenCalledTimes(2));
+  });
+
   it("says what collects here when the chat has nothing yet", () => {
     render(<ArtifactsPanel messages={[]} onClose={vi.fn()} />);
     expect(screen.getByText(/Nothing here yet/)).toBeInTheDocument();

@@ -42,7 +42,13 @@ from jbrain.agent.agents import (
     narrow_for_unlanded_reply,
     runs_in_agent_loop,
 )
-from jbrain.agent.artifact_labels import ArtifactLabelRepo, chat_artifacts, label_block
+from jbrain.agent.artifact_labels import (
+    ArtifactLabelRepo,
+    chat_artifacts,
+    crew_artifacts,
+    label_block,
+    load_crew,
+)
 from jbrain.agent.attachment_content import (
     MAX_ATTACHMENTS_PER_TURN,
     MAX_IMAGES_PER_TURN,
@@ -757,8 +763,16 @@ async def _artifact_label_blocks(
     labels = await repo.list(label_ctx, str(session.id))
     if not labels:
         return []
-    turns = await get_agent_transcript(request).load(label_ctx, str(session.id))
-    body = label_block(labels, chat_artifacts(turns))
+    transcript = get_agent_transcript(request)
+    turns = await transcript.load(label_ctx, str(session.id))
+    shelf = chat_artifacts(turns)
+    # A label on something the crew made reads with its title and maker too; the crew is read
+    # only when a label names a key the chat's own shelf lacks, so most turns skip it.
+    own = {a.key for a in shelf}
+    if any(lb.key not in own for lb in labels):
+        crew = await load_crew(get_agent_sessions(request), transcript, label_ctx, str(session.id))
+        shelf = crew_artifacts(shelf, crew)
+    body = label_block(labels, shelf)
     return [UserMessage(text=body)] if body else []
 
 
