@@ -304,7 +304,7 @@ export class FootFollower {
   private landed: number | null = null;
   private readonly ease = new Glide();
   private last = 0;
-  private footOffset = 0;
+  private footOffset: number | null = null;
 
   constructor(
     readonly box: HTMLElement,
@@ -340,10 +340,17 @@ export class FootFollower {
     const bottom =
       end.getBoundingClientRect().bottom - b.getBoundingClientRect().top - b.clientTop + pad;
     const d = bottom + b.scrollTop - b.scrollHeight;
-    // The rounding is within a pixel of the fixed part; further off, the layout under the foot
-    // changed (a panel opened, a card landed) and the fixed part is taken again.
-    if (Math.abs(d - this.footOffset) > 1.01) this.footOffset = Math.round(d);
-    return d - this.footOffset;
+    // The rounding is within half a pixel of the fixed part, which need not be a whole number
+    // (it scales with the font), so it is found rather than rounded to: wherever the reading
+    // strays past half a pixel the fixed part is drawn after it, and within a pixel of growth
+    // it sits at the middle of the readings. Further off, the layout under the foot changed
+    // (a panel opened, a card landed) and it is taken again.
+    const k = this.footOffset;
+    // A foot that is flush, the usual one, is right from the first reading.
+    if (k === null || Math.abs(d - k) > 1.01) this.footOffset = Math.round(d);
+    else if (d - k > 0.5) this.footOffset = d - 0.5;
+    else if (d - k < -0.5) this.footOffset = d + 0.5;
+    return d - (this.footOffset ?? d);
   }
 
   private target(): number {

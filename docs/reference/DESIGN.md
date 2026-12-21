@@ -1764,13 +1764,16 @@ moment the follow rests). The shift does not depend on what the reader touches: 
 (a computation's popover, a `Sheet`, a `Dialog`) mount beside the chat, not inside it
 (`components/overlayRoot.tsx`), since anything `position: fixed` inside a transformed box is
 placed against that box instead of the screen. When the stream ends the runway eases shut instead of dropping the card.
+Anything taller landing mid-answer is still eased by the follow. Prose with a card after it is
+done, so it keeps no runway, and the line under a code block or table cell still steps, since
+its lines do not wrap across the answer's width.
 
 **A turn with a Thinking line glides like any other** (owner 2026-12-21: "still a little jittery
 in the vertical scrolling if both thinking and main agent reply"). Four things stood in the way.
 The device-pixel shift read the chat's true foot off its last bubble and gave up when the scroll
 range ended anywhere else, which it does by a fixed 4.5px under every turn that has a Thinking
-line, so those turns moved by the whole pixel; the fixed part is now held apart and only the
-rounding is shifted. The follow read its place back off the box each frame, so a step under half
+line, so those turns moved by the whole pixel; the fixed part is now found and held apart, and
+only the rounding is shifted. The follow read its place back off the box each frame, so a step under half
 a pixel never took: it stopped a few pixels short of the foot and started over at each line. It
 keeps its place to the part of a pixel now, and glides on the same spring as the runway, keeping
 its speed when asked again, so the thinking trace growing a line at a time moves the chat in one
@@ -1778,9 +1781,6 @@ rise and not a jolt per line; the shift covers that glide as well. Inside the ca
 text is shifted by the part of a pixel too (its content, not its box, whose edges would shimmer).
 And an answer's first words start from the height of the ghost lines they replace, so the bubble
 does not lose those lines in one frame as the trace folds.
-Anything taller landing mid-answer is still eased by the follow. Prose with a card after it is
-done, so it keeps no runway, and the line under a code block or table cell still steps, since
-its lines do not wrap across the answer's width.
 
 ## Iconography
 

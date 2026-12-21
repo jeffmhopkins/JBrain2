@@ -211,6 +211,21 @@ describe("following by the pixel", () => {
     height = 1001;
     step();
     expect(shown() - at).toBeCloseTo(0.8);
+    // The fixed part is no whole number, so it is found over the first pixel of growth. From
+    // then on the shift stays within half a pixel (past a whole one the host would drop it for
+    // the frame) and every frame shows the same rise.
+    const climb = () => {
+      true_ += 0.1;
+      height = Math.round(true_);
+      step();
+    };
+    for (let i = 0; i < 15; i++) climb();
+    for (let i = 0; i < 30; i++) {
+      const was = shown();
+      climb();
+      expect(shown() - was).toBeCloseTo(0.1);
+      expect(Math.abs(fine.at(-1) as number)).toBeLessThanOrEqual(0.5 + 1e-6);
+    }
   });
 
   it("keeps the part of a pixel between frames, so a slow ease still arrives", () => {
