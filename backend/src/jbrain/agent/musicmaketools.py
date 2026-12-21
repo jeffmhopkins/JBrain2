@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import math
 import re
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -154,7 +155,9 @@ def build_music_make_handlers(
     ) -> GeneratedMusic | None:
         """A track a builder may remix or loop: one its crew made, or one jerv handed it
         (BUILDER_AGENTS_PLAN.md §4.3). Never by name: a name reaches the owner's library."""
-        prefix = id_prefix(music_id)
+        # The shelf's own key (`music:<id>`, as find_artifacts and a handover name it) is the id.
+        kind, _, raw = music_id.strip().rpartition(":")
+        prefix = id_prefix(raw) if kind.lower() in ("", "music") else None
         if reach.chat is None or prefix is None:
             return None
         async with scoped_session(maker, ctx.session) as session:
@@ -212,11 +215,15 @@ def build_music_make_handlers(
                 pct = round(done * 100)
                 emit(pct, 100, None, f"Splitting the song into stems, {pct}% done")
 
-        # A split runs on the GPU too, so it takes the turn's render slot and a builder's cap.
-        if refused := admit_render(ctx, "edit_music"):
+        # A split runs on the GPU too, so it takes the turn's render slot and a builder's cap; a
+        # mix of stems already split is CPU work and needs neither. A loop never splits.
+        if source.loop_bars is not None:
+            return "A loop can't be split: split the song it came from, then loop the mix."
+        split_needed = not source.stems
+        if split_needed and (refused := admit_render(ctx, "edit_music")):
             return refused
         try:
-            async with render_turn(ctx, "edit_music"):
+            async with render_turn(ctx, "edit_music") if split_needed else nullcontext():
                 if emit is not None and not source.stems:
                     emit(0, 100, None, "Splitting the song into stems")
                 split = await stems.split_track(

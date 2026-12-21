@@ -596,10 +596,14 @@ async def test_a_builder_remixes_a_crew_track_by_id_and_never_by_name() -> None:
     not_handed = await edit({"music_id": str(SOURCE), "remove": ["drums"]}, _builder())
     assert "No track with that id is yours to use" in not_handed and repo.inserted is None
     handed = _builder({f"music:{SOURCE}"})
-    out = await edit({"music_id": str(SOURCE)[:8], "remove": ["drums"]}, handed)
+    # The shelf's key names it as well as the bare id.
+    out = await edit({"music_id": f"music:{str(SOURCE)[:8]}", "remove": ["drums"]}, handed)
     assert "Mix made and shown" in out
     assert (repo.inserted or {})["agent_session_id"] == "child-1"
     assert handed.tree is not None and handed.tree.crew_renders == 1
+    # Its stems are split now: another mix is CPU work, outside the render queue and caps.
+    again = await edit({"music_id": str(SOURCE), "levels": {"drums": 50}}, handed)
+    assert "Mix made and shown" in again and handed.tree.crew_renders == 1
 
 
 @pytest.mark.usefixtures("scoped")

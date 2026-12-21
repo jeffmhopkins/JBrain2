@@ -271,8 +271,10 @@ not a new store.
   B4 `video_assets` (its picture, clip, track and attachment ids), `edit_image` (its source and
   reference ids), `edit_music` and `make_loop` (`source_music_id`). An upload of the owner's (an attachment in
   the root chat) reaches a child only by hand-over, under the same rule as `desk_share`.
-  `edit_image`, `edit_music` and `make_loop` take only crew-made sources, so a builder never adds versions to
-  a library song. Tests cover each resolver.
+  `edit_image`, `edit_music` and `make_loop` take a crew-made source or one jerv handed over;
+  what a builder makes from a handed-over library song is a chat-only version (`in_library`
+  false), and a remix's split caches that song's stems on its row, as jerv's own does. Tests
+  cover each resolver.
 - **`desk_handoff` is about desk files only:** it moves a desk file's `author` to a child. Library
   items are granted by `handover`, never by `desk_handoff`.
 
