@@ -17,8 +17,8 @@ a past chat reaches a new one on its own.
    crossed-out magnifier in Chats.
 2. He asks in his own words: "search my past chats for the porch paint".
 3. The pop-up says what jerv wants to look for and offers **Allow**, **Allow for rest of
-   conversation** and **Don't allow**. Jerv stops there until he answers. Closing it is not an
-   answer: it waits in the chat.
+   conversation** and **Don't allow**. Jerv's turn ends there until he answers. Closing it is not
+   an answer: it waits in the chat.
 4. Jerv answers and names the chats it used, each a link that opens that chat.
 5. While the rest-of-conversation grant is on, the chat shows that it is and has a **Stop** (a
    chip over the message box; option B also has it in the top bar's sheet).
@@ -76,8 +76,8 @@ Words jerv already quoted into another chat stay in that chat.
 **Gate 1, the owner's own words, in the message being answered.** The `/chat` route alone works
 out whether a turn may ask or search, and hands the tool a `ToolContext.chat_search` pass. The
 field defaults to none, so every other loop fails closed. Only jerv's own root chats can get a
-pass, and the tool is `permission: web`, so Full Brain's wildcard toolset never picks it up. A
-turn gets one of:
+pass, and the tool is `permission: web`, so Full Brain's wildcard toolset never picks it up. When
+a message asks and a conversation grant is live, `conversation` wins. A turn gets one of:
 
 | Pass | When | What the tool may do |
 |---|---|---|
@@ -88,10 +88,11 @@ turn gets one of:
 
 "The text of this message" is what the owner sent, read before the route rewrites it: answers to
 jerv's questions are rendered with jerv's own question text (`chat_answers_text`), which could
-otherwise do the asking. Only the current message counts. Earlier messages would let one old ask
-stand as direction for good, and stored `user` rows are not all the owner's: an approval's outcome
-text is saved as one (`_record_transcript`). So after **Don't allow**, jerv can't raise it again
-until the owner asks again.
+otherwise do the asking. Words the owner types as an answer count; an option he taps does not.
+Only the current message counts. Earlier messages would let one old ask stand as direction for
+good, and stored `user` rows are not all the owner's: an approval's outcome text is saved as one
+(`_record_transcript`). So after **Don't allow**, jerv can't raise it again until the owner asks
+again.
 
 What counts as asking: "search / look through / check my past (old, previous, other, earlier)
 chats (conversations)", "what did we say (decide, pick) about … in another chat", "find the chat
@@ -123,6 +124,9 @@ to say "search my past chats". It never raises the pop-up on its own idea.
 **Gate 2, the pop-up.** With an `asked` pass the call records the ask, returns the pop-up as its
 view and ends the turn (`ToolOutput.halt` with `AWAITING_OWNER`, as jerv's questions to the owner
 do, which also holds a plan's next step), so the buttons are never offered under a running reply.
+Ending a turn cancels its helpers, so while any helper is running or unread the call records
+nothing and does not halt: it tells jerv to collect its helpers and call again, and the `asked`
+pass lasts the whole run.
 
 | Answer | What it permits |
 |---|---|
@@ -259,7 +263,9 @@ that is a new plan.
 Asking at the panel works, but the panel can't show the pop-up. It says the question is waiting in
 the app (`panel_agent.waiting`), and the answer lands in that chat. A turn from the panel always
 asks, even when that chat has a conversation grant: the panel knows its device, not who is
-talking, and its one thread would keep a grant alive for days.
+talking, and it can be switched to a chat the app gave a grant. So the rule is keyed on the turn
+being spoken at the panel, not on where the chat began. What an app-side **Allow** already found
+in a chat can still be read out if the panel is switched to it, like the rest of that chat.
 
 ## Waves
 
@@ -284,14 +290,16 @@ turn, the inbox rule, the link rule, the prompt line, `SENSITIVE_TOOLS`, the pan
 would strand a chat. *Exit:* a test for each row of the pass table and each caller given none; an
 old ask in history does not count; Don't allow then an unrelated message does not re-ask; another
 card's outcome claims nothing; two turns racing for one ask; a 409 spends nothing; a crashed run
-then a new message; two asks in one round; Stop with two grants; a stopped plan stays stopped
-through each of the three answers; a mid-turn ask raises the pop-up in that turn and starts no
-other; after **Allow for rest of conversation** on one, a later message without the phrase can
-still search; a chat that searched has no file on disk; a tapped answer to a question of jerv's
-that names past chats does not count; the claimed turn is offered `search_chats` and no other
-on-request tool; a JStream step waiting for its yes is not confirmed by any answer to the pop-up;
-Full Brain is never offered it; a link refused while a search reply runs, and a search refused
-once a link exists; a chat that never asks is offered the same tools as today.
+then a new message; two asks in one round; an ask while a helper runs loses no helper result and
+still raises the pop-up in that turn; a panel turn in an app chat that holds a grant still asks;
+Stop with two grants; a stopped plan stays stopped through each of the three answers; a mid-turn
+ask raises the pop-up in that turn and starts no other; after **Allow for rest of conversation**
+on one, a later message without the phrase can still search; a chat that searched has no file on
+disk; a tapped answer to a question of jerv's that names past chats does not count; the claimed
+turn is offered `search_chats` and no other on-request tool; a JStream step waiting for its yes is
+not confirmed by any answer to the pop-up; Full Brain is never offered it; a link refused while a
+search reply runs, and a search refused once a link exists; a chat that never asks is offered the
+same tools as today.
 
 **S3, the screens.** The chosen mock: the switch (only where `search_eligible`), the row mark, the
 pop-up, Continue, the result links, the chip and Stop. The switch from S2 is removed. *Exit:*
