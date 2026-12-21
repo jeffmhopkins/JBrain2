@@ -170,6 +170,118 @@ describe("following by the pixel", () => {
     expect(frames.length).toBe(0);
   });
 
+  it("still hands over the part of a pixel when the scroll range ends a fixed way past the foot", () => {
+    // A turn with a Thinking line: its scroll range ends 4.5px past its last bubble.
+    let height = 1000;
+    const el = box(() => height);
+    let top = 0;
+    Object.defineProperty(el, "scrollTop", {
+      get: () => top,
+      set: (v: number) => {
+        top = Math.round(Math.max(0, Math.min(v, height - 300)));
+      },
+      configurable: true,
+    });
+    let true_ = 1000.2;
+    const end = document.createElement("div");
+    el.append(end);
+    end.getBoundingClientRect = () => ({ bottom: true_ - 4.5 - top }) as DOMRect;
+    const fine: (number | null)[] = [];
+    const f = new FootFollower(
+      el,
+      () => null,
+      undefined,
+      undefined,
+      () => ({ deficit: 0, moving: true }),
+      (px) => fine.push(px),
+    );
+    el.scrollTop = 700;
+    f.request();
+    step();
+    const first = fine.at(-1) as number;
+    expect(first).not.toBeNull();
+    // The true foot climbs 0.4px with the scroll range unchanged, then 0.4px more as the
+    // range ticks a pixel: what is shown (scroll less the shift) climbs 0.4px each time.
+    const shown = () => el.scrollTop - (fine.at(-1) as number);
+    const at = shown();
+    true_ = 1000.6;
+    step();
+    expect(shown() - at).toBeCloseTo(0.4);
+    true_ = 1001.0;
+    height = 1001;
+    step();
+    expect(shown() - at).toBeCloseTo(0.8);
+  });
+
+  it("keeps the part of a pixel between frames, so a slow ease still arrives", () => {
+    const el = box(1000);
+    let top = 0;
+    Object.defineProperty(el, "scrollTop", {
+      get: () => top,
+      set: (v: number) => {
+        top = Math.round(Math.max(0, Math.min(v, 700)));
+      },
+      configurable: true,
+    });
+    el.scrollTop = 697;
+    const f = new FootFollower(el, () => null);
+    f.request();
+    // At 120 Hz each step this close is under half a pixel: read back off the box, none took.
+    for (let i = 0; i < 200 && frames.length; i++) step(8);
+    expect(el.scrollTop).toBe(700);
+    expect(frames.length).toBe(0);
+  });
+
+  it("carries its speed across requests, so lines landing one by one read as one rise", () => {
+    let height = 1000;
+    const el = box(() => height);
+    el.scrollTop = 700;
+    const f = new FootFollower(el, () => null);
+    const moves: number[] = [];
+    let last = 700;
+    // A 20px line every 10 frames, the host asking with each.
+    for (let i = 0; i < 80; i++) {
+      if (i % 10 === 0) {
+        height += 20;
+        f.request();
+      }
+      step();
+      if (i >= 40) moves.push(el.scrollTop - last);
+      last = el.scrollTop;
+    }
+    // 2px a frame on average: once under way no frame stands still or takes a line's jolt.
+    expect(Math.min(...moves)).toBeGreaterThan(0.8);
+    expect(Math.max(...moves)).toBeLessThan(3.5);
+  });
+
+  it("shifts by the part of a pixel while easing with no runway, and clears on arrival", () => {
+    const el = box(1000);
+    let top = 0;
+    Object.defineProperty(el, "scrollTop", {
+      get: () => top,
+      set: (v: number) => {
+        top = Math.round(Math.max(0, Math.min(v, 700)));
+      },
+      configurable: true,
+    });
+    const fine: (number | null)[] = [];
+    const f = new FootFollower(
+      el,
+      () => null,
+      undefined,
+      undefined,
+      undefined,
+      (px) => fine.push(px),
+    );
+    f.request();
+    step();
+    step();
+    expect(fine.at(-1)).not.toBeNull();
+    expect(Math.abs(fine.at(-1) as number)).toBeLessThanOrEqual(0.5);
+    for (let i = 0; i < 300 && frames.length; i++) step();
+    expect(fine.at(-1)).toBeNull();
+  });
+
   it("lands the runway when the reader lets go mid-ease", () => {
     let stuck = true;
     const asked: (number | null)[] = [];
@@ -402,6 +514,15 @@ describe("LiveRunway", () => {
     const r = new LiveRunway();
     r.hold(el);
     expect(r.step(el, 16)?.deficit).toBeGreaterThan(15);
+  });
+
+  it("starts text that took something's place from that height, so the swap moves nothing", () => {
+    // The ghost lines a thinking turn holds for its answer were 46px; its first line is 24.
+    const el = text(() => 24);
+    const r = new LiveRunway();
+    r.hold(el, 46);
+    expect(total(el, 24)).toBeCloseTo(46);
+    expect(r.step(el, 16)?.deficit).toBe(0);
   });
 
   it("eases shut when the stream ends, then takes its mark off the text", () => {
