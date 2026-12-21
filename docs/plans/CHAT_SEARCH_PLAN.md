@@ -46,13 +46,17 @@ Full Brain and Archivist stay out because their chats hold health, finance and m
 jerv, who has web tools, must not reach that by a side door (ASSISTANT.md's domain firewall).
 The whole table is a rule in the database, not only the column: persona, root and `origin IN
 ('pwa', 'panel')` are checked in the policy, so a true flag on any other chat finds nothing.
-`PATCH` refuses the flag on such a chat, and its switch is not shown.
+`PATCH` refuses the flag on such a chat. The app can't work this out for itself (a jerv task run
+looks like any jerv chat), so the server sends `SessionOut.search_eligible`, computed by the same
+rule, and the switch and the barred mark are drawn only where it is true.
 
-Re-scoping a jerv chat past `general` turns its flag off. The owner may turn it on again once
-the scope is back; while the scope is wider, the policy refuses it whatever the flag says.
+A jerv chat created or re-scoped past `general`, or tied to a subject, has its flag turned off in
+the same transaction. The owner may turn it on again once
+the scope is back; while the scope is wider, the policy refuses it whatever the flag says (`domain_scopes` within `{general}` and `subject_ids` empty).
 
 **Chats that already exist** are backfilled to true when they are root jerv chats whose
-`origin` is `pwa` or `panel` and whose scopes are within `general`. Migration 0239 sorted task
+`origin` is `pwa` or `panel`, whose scopes are within `general`, and which are not on the
+disk-exclusion list `rescope_session` keeps for chats that were once wider. Migration 0239 sorted task
 runs, note and game chats out of those two values. One leak in that sort: a jerv task run whose
 task was deleted before 0239 lost its `task_runs` row and was marked `pwa`, so it comes in as
 an ordinary chat. It is the owner's own prompt and jerv's answer to it, it shows in Chats, and
@@ -69,12 +73,14 @@ field defaults to none, so every other loop fails closed. A turn gets one of:
 
 | Pass | When | What the tool may do |
 |---|---|---|
-| `asked` | `owner_spoke`, and the raw text of *this* message asks for past chats | Raise the pop-up |
-| `once` | The turn an **Allow** started | Search, for this run |
+| `asked` | `owner_spoke`, and the text of *this* message asks for past chats | Raise the pop-up |
+| `claimed` | The turn that claimed an ask answered `once` or `chat` | Search, for this run |
 | `conversation` | `owner_spoke`, a live conversation grant, not a panel turn | Search |
 | none | Anything else | Nothing: it returns "ask the owner to say so" |
 
-Only the current message counts. Earlier messages would let one old ask stand as direction for
+"The text of this message" is what the owner sent, read before the route rewrites it: answers to
+jerv's questions are rendered with jerv's own question text (`chat_answers_text`), which could
+otherwise do the asking. Only the current message counts. Earlier messages would let one old ask stand as direction for
 good, and stored `user` rows are not all the owner's: an approval's outcome text is saved as
 one (`_record_transcript`). So after **Don't allow**, jerv can't raise it again until the owner
 asks again.
@@ -88,6 +94,9 @@ table test of matches and near-misses.
 asked is not offered it and pays no context for it. The offer uses the whole chat's words, like
 the other on-request tools, because taking a tool away again would re-read the chat on the
 engine (PROMPT_CACHE.md); the pass, not the offer, is the gate.
+Today's reveal runs only under `owner_spoke`, so a `claimed` turn reveals `search_chats` itself,
+with whatever this chat had already been offered. `owner_spoke` stays false on it, so JControl's
+and JStream's own gates do not open.
 `continuation._names_on_request_tool` learns the phrases, so a plan step in such a chat keeps
 its brief. A message sent *while jerv is replying* that asks is left unread in the
 `OwnerInbox`, so it becomes the next turn's message, where it counts.
@@ -96,7 +105,8 @@ When jerv thinks an old chat would help, one line in its prompt has it say so an
 owner to say "search my past chats". It never raises the pop-up on its own idea.
 
 **Gate 2, the pop-up.** With an `asked` pass the call records the ask, returns the pop-up as
-its view and ends the turn (`ToolOutput.halt`, as jerv's questions to the owner do), so the
+its view and ends the turn (`ToolOutput.halt` with `AWAITING_OWNER`, as jerv's questions to the owner do, which also holds
+a plan's next step), so the
 buttons are never offered under a running reply.
 
 | Answer | What it permits |
@@ -132,6 +142,7 @@ of those doors closed.
 - The route checks the ask belongs to this chat and is answered, then claims it with `UPDATE …
   WHERE claimed_run_id IS NULL RETURNING` *after* the busy and cap checks have admitted the
   turn. Two turns can't share one, and a 409 or 429 spends nothing.
+- `GET /api/chat-search/asks/{id}` gives the card its state after a reload or on another device.
 - If the reply never started (the app was closed in between), the card says *Allowed* with
   **Continue**. An unclaimed **Allow** lapses after 10 minutes and the card then says to ask
   again.
@@ -143,7 +154,13 @@ of those doors closed.
 
 **A chat with a live public link can't search.** The link shows every later turn, tool steps
 included, so results would be published. Jerv says to turn the link off or start a new chat.
-Checked at the ask, the answer and every call. Making a link ends a conversation grant.
+Checked at the ask, the answer and every call.
+
+The other order needs its own rule, because a turn's steps are stored only when it ends, so the
+share warning can't see a search still in progress. Making a link is refused (409, "wait for
+jerv to finish") while a turn that holds a `claimed` or `conversation` pass is running in the
+chat, and it ends a conversation grant. Mint, claim and each call take the same row lock on the
+session, so neither can slip between the other's check and write.
 
 ## The database is the lock
 
@@ -155,7 +172,8 @@ Search never runs as the owner. A `chat_search` context (`db/session.py`, modele
 - **asks**: its own pinned row.
 - **sessions**: rows where the pinned ask is live (answered `once` and claimed within the hour,
   or `chat`, and not ended), `searchable`, `agent = 'jerv'`, `depth = 0`, no parent, `origin IN
-  ('pwa', 'panel')`, scopes within `{general}`, and not the ask's own chat.
+  ('pwa', 'panel')`, scopes within `{general}`, no
+  subject, and not the ask's own chat.
 - **turns**: `user` and `assistant` rows of a session that policy admits.
 
 So a bug in the tool can't widen *which chats* it reads. A policy admits whole rows, so *which
@@ -222,24 +240,27 @@ S1 and S2) before merge.
 
 **S1, the lock and the search.** Migration (flag, backfill, vector, trigger, asks table, the
 three policies), `chat_search_context`, the search and read functions, `searchable` on create,
-on `PATCH`, on re-scope and in `SessionOut`. No tool yet, so nothing can call it. *Exit:* RLS
+on `PATCH`, on re-scope and in `SessionOut`, with `search_eligible`. No tool yet, so nothing can call it. *Exit:* RLS
 tests at 100% for every row of the chats table, plus: no pin, an unanswered, declined, unclaimed,
 ended and hour-old ask, the asking chat, a barred chat, a Full Brain chat and a task run with the
-flag forced true, a widened scope, a write attempt, and no owner table readable beyond the three
+flag forced true, a widened scope, a subject,
+a write attempt, and no owner table readable beyond the three
 (lookup tables with `USING (true)` policies excepted by name); a turn over 1 MB still saves; the
 timing check.
 
 **S2, the tool and the gates.** `search_chats.tool` and its two views (the pop-up, the results
-with chat ids and titles), the phrases, the pass, the answer and Stop routes, the follow-up turn,
+with chat ids and titles), the phrases, the pass, the ask, answer and Stop routes, the follow-up turn,
 the inbox rule, the link rule, the prompt line, `SENSITIVE_TOOLS`, the panel's words, and
 `past_chats_allowed`. Held off by a settings switch until S3, since a pop-up the app can't draw
 would strand a chat. *Exit:* a test for each row of the pass table and each caller given none;
 an old ask in history does not count; Don't allow then an unrelated message does not re-ask;
 another card's outcome claims nothing; two turns racing for one ask; a 409 spends nothing; a
-crashed run then a new message; the link rule both ways round; a chat that never asks is offered
+crashed run then a new message; a tapped answer to a question of jerv's that names past chats does not count; the claimed turn is
+offered `search_chats` and JControl still asks; a link refused while a search reply runs, and a
+search refused once a link exists; a chat that never asks is offered
 the same tools as today.
 
-**S3, the screens.** The chosen mock: the switch (shown for Jerv only), the row mark, the pop-up,
+**S3, the screens.** The chosen mock: the switch (only where `search_eligible`), the row mark, the pop-up,
 Continue, the result links, the chip and Stop. The switch from S2 is removed. *Exit:* component
 tests, light and dark screenshots against the mock, DESIGN.md and ASSISTANT.md updated, and this
 plan archived.
