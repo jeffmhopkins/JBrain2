@@ -91,7 +91,7 @@ and a TV that turned busy since holds the card instead of reporting it cast.
 Then the owner asked for *"a TV cast status and ability to take it down"* and *"a way to just
 update it"* (2026-12-20). `cast_to_tv` v4 takes an `action`. `status` lists the TVs and the box's
 notices still up, the newest on each TV, with their time left and ids. `stop` takes one down by
-TV or notice id, with no card, through `CastService.stop`, which only quits a cast still ours.
+notice id or off the one TV named, with no card, through `CastService.stop`, which only quits a cast still ours.
 `update` casts in place of the box's notice on that TV: the card reads *Update what's on X* (a
 grant still skips it), and the sidecar's `replace` (a field on `/cast`, `replace=1` on `/play`)
 lets it past the busy gate only while the screen still shows the box's own cast, the outcome

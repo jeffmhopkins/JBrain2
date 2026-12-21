@@ -244,38 +244,51 @@ async def _send(
     )
 
 
-def live(views: list[CastView], now: datetime) -> list[tuple[CastView, int]]:
-    """The notices still up, newest first, each with the seconds it has left: not taken down,
-    inside its time, and shown on at least one TV."""
-    out = []
-    # An update takes an older notice's place on its TV: only the newest counts there.
+Up = list[tuple[CastView, int, frozenset[str]]]
+
+
+def live(views: list[CastView], now: datetime, busy: set[str] | None = None) -> Up:
+    """The notices still up, newest first, each with the seconds it has left and the TVs it is
+    still on: not taken down, inside its time, and on at least one TV. A TV counts for a notice
+    only if no newer one went to it since (an update takes an older one's place, and a later
+    cast means the screen had moved on), and, given `busy` (the TVs the sidecar reads as
+    showing something now), only if it is still showing something."""
+    out: Up = []
     taken: set[str] = set()
     for v in sorted(views, key=lambda v: v.created_at, reverse=True):
         left = round(v.seconds - (now - v.created_at).total_seconds())
-        on = {t.tv_id for t in v.tvs if t.outcome in _UP} - taken
-        taken |= {t.tv_id for t in v.tvs if t.outcome in _UP}
+        went = {t.tv_id for t in v.tvs if t.outcome in _UP}
+        on = went - taken
+        if busy is not None:
+            on &= busy
+        taken |= went
         if v.stopped_at is None and left > 0 and on:
-            out.append((v, left))
+            out.append((v, left, frozenset(on)))
     return out
 
 
-def up_words(up: list[tuple[CastView, int]]) -> str:
+def busy_tvs(tvs: list[dict[str, Any]]) -> set[str]:
+    return {str(t["id"]) for t in tvs if t.get("state") == "busy"}
+
+
+async def live_now(casts: CastService, tvs: list[dict[str, Any]]) -> Up | str:
+    try:
+        views = await casts.history(LIVE_LOOKBACK)
+    except Exception as exc:  # noqa: BLE001 - the record is a DB read; say so, not a trace
+        log.warning("cast.history_failed", error=repr(exc))
+        return "What the box has up can't be read right now. Tell the owner."
+    return live(views, datetime.now(UTC), busy_tvs(tvs))
+
+
+def up_words(up: Up) -> str:
     if not up:
         return "Nothing the box cast is up on any TV now."
     lines = []
-    for v, left in up:
-        on = ", ".join(t.name for t in v.tvs if t.outcome in _UP and _newest(up, v, t.tv_id))
+    for v, left, tvs_on in up:
+        on = ", ".join(t.name or t.tv_id for t in v.tvs if t.tv_id in tvs_on)
         who = SENDER_LABELS.get(v.sender, v.sender)
         lines.append(f"- “{v.title}” on {on}, from {who}, {left} s left (notice {v.id[:8]})")
     return "Up now (stop takes one down):\n" + "\n".join(lines)
-
-
-def _newest(up: list[tuple[CastView, int]], view: CastView, tv_id: str) -> bool:
-    """Whether `view` is the newest of `up` shown on that TV."""
-    for v, _ in up:
-        if any(t.tv_id == tv_id and t.outcome in _UP for t in v.tvs):
-            return v is view
-    return False
 
 
 async def take_down(
@@ -284,9 +297,13 @@ async def take_down(
     """Take a notice down: the one named, or the newest up on the TV named. No card: it only
     ever quits the box's own cast, and only while it is still on the screen (the sidecar
     checks), so it can't touch what anyone else is watching."""
-    up = live(await casts.history(LIVE_LOOKBACK), datetime.now(UTC))
+    up = await live_now(casts, tvs)
+    if isinstance(up, str):
+        return up
+    notice = notice.strip().lower()
+    only: list[str] | None = None
     if notice:
-        pick = [v for v, _ in up if v.id.startswith(notice.strip().lower())]
+        pick = [v for v, _, _ in up if v.id.startswith(notice)]
         if len(pick) != 1:
             return f"No one notice {notice!r} is up now.\n\n{up_words(up)}"
         view = pick[0]
@@ -294,13 +311,20 @@ async def take_down(
         tv = match_tv(tvs, wanted)
         if isinstance(tv, str):
             return tv
-        on = [v for v, _ in up if _newest(up, v, str(tv["id"]))]
+        tv_id = str(tv["id"])
+        on = [(v, tvs_on) for v, _, tvs_on in up if tv_id in tvs_on]
         if not on:
             return f"Nothing the box cast is up on {tv.get('name') or 'that TV'} now."
-        view = on[0]
+        view, tvs_on = on[0]
+        # The TV named, not every TV the notice went to.
+        only = None if tvs_on == {tv_id} else [tv_id]
     else:
         return f"Name the `tv` or the `notice` to take down.\n\n{up_words(up)}"
-    stopped = await casts.stop(view.id) or {}
+    try:
+        stopped = await casts.stop(view.id, tv_ids=only) or {}
+    except Exception as exc:  # noqa: BLE001 - a DB write; say so, not a trace
+        log.warning("cast.stop_failed", notice=view.id, error=repr(exc))
+        return "It couldn't be taken down right now. Tell the owner."
     names = {t.tv_id: t.name for t in view.tvs}
     gone = [names.get(k, k) for k, ok in stopped.items() if ok]
     moved = [names.get(k, k) for k, ok in stopped.items() if not ok]
@@ -358,7 +382,9 @@ def build_cast_handlers(
         action = str(arguments.get("action") or "cast").strip().lower()
         wanted = str(arguments.get("tv") or "").strip()
         if action == "status":
-            up = live(await casts.history(LIVE_LOOKBACK), datetime.now(UTC))
+            up = await live_now(casts, tvs)
+            if isinstance(up, str):
+                return up
             return ToolOutput(
                 listing(tvs) + "\n\n" + up_words(up), result_brief=f"{len(up)} up now"
             )
@@ -377,9 +403,11 @@ def build_cast_handlers(
         state = str(tv.get("state") or "unknown")
         replace = False
         if action == "update":
-            up = live(await casts.history(LIVE_LOOKBACK), datetime.now(UTC))
+            up = await live_now(casts, tvs)
+            if isinstance(up, str):
+                return up
             # In its place, if the box has something up there; else an ordinary cast.
-            replace = any(_newest(up, v, tv_id) for v, _ in up)
+            replace = any(tv_id in tvs_on for _, _, tvs_on in up)
         if not replace and state not in ("idle", "standby"):
             # The sidecar's gate would skip it anyway; saying so now spares the owner a card.
             return (

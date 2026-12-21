@@ -605,3 +605,17 @@ def test_an_update_asks_the_sidecar_to_replace_and_reads_as_shown(box: Box) -> N
         (tv,) = view.tvs
         assert (tv.outcome, tv.why) == ("shown", "updated in place")
     assert plain.tvs[0].why == "home screen"
+
+
+def test_taking_it_down_from_one_tv_leaves_the_rest_and_the_notice_open(box: Box) -> None:
+    """Jerv's stop by TV quits that TV alone; the notice is only closed once it is quit on all."""
+    notice = (
+        box.as_owner()
+        .post("/api/cast/send", json={"tv_ids": [IDLE, OFF], "title": "Bed time"})
+        .json()
+    )
+    svc = box.client.app.state.cast_notices  # type: ignore[attr-defined]
+    out = asyncio.run(svc.stop(notice["id"], tv_ids=[IDLE]))
+    assert out == {IDLE: True} and box.sidecar.stops == [(IDLE, "cast-1")]
+    view = asyncio.run(svc.get(notice["id"]))
+    assert view is not None and view.stopped_at is None

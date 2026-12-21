@@ -367,15 +367,16 @@ class CastService:
             ).scalar_one_or_none()
         return await self._blobs.get(str(sha)) if sha else None
 
-    async def stop(self, notice_id: str) -> dict[str, bool] | None:
-        """Take it down: quit the notice on every TV still showing it. A TV somebody took
-        over since is left alone (the sidecar checks the cast is still its own)."""
+    async def stop(self, notice_id: str, tv_ids: list[str] | None = None) -> dict[str, bool] | None:
+        """Take it down: quit the notice on every TV still showing it, or on `tv_ids` alone
+        (then the notice stays open for the rest). A TV somebody took over since is left
+        alone (the sidecar checks the cast is still its own)."""
         view = await self.get(notice_id)
         if view is None:
             return None
         stopped: dict[str, bool] = {}
         for tv in view.tvs:
-            if tv.cast_id is None:
+            if tv.cast_id is None or (tv_ids is not None and tv.tv_id not in tv_ids):
                 continue
             try:
                 out = await self._sidecar.call(
@@ -384,6 +385,8 @@ class CastService:
                 stopped[tv.tv_id] = bool(out.get("stopped"))
             except HTTPException:
                 stopped[tv.tv_id] = False
+        if tv_ids is not None:
+            return stopped
         async with scoped_session(self._maker, _OWNER) as s:
             await s.execute(
                 text(

@@ -747,18 +747,37 @@ def _view(
 
 
 class LiveCasts(FakeCasts):
-    def __init__(self, views: list[CastView], stopped: dict[str, bool] | None = None) -> None:
+    """A TV any notice went to reads busy (the sidecar's word for our own card too), unless
+    `idle` says the screen has since gone back to idle."""
+
+    def __init__(
+        self,
+        views: list[CastView],
+        stopped: dict[str, bool] | None = None,
+        idle: tuple[str, ...] = (),
+        broken: bool = False,
+    ) -> None:
         super().__init__()
         self.views = views
         self.stopped = {} if stopped is None else stopped
-        self.stops: list[str] = []
+        self.stops: list[tuple[str, list[str] | None]] = []
+        went = {t.tv_id for v in views for t in v.tvs if t.outcome in ("shown", "woke")}
+        self.busy = (went | {TWINS}) - set(idle)
+        self.broken = broken
+
+    async def tvs(self) -> dict[str, Any]:
+        return {
+            "tvs": [{**t, "state": "busy" if t["id"] in self.busy else t["state"]} for t in TVS]
+        }
 
     async def history(self, limit: int) -> list[CastView]:
         assert limit == C.LIVE_LOOKBACK
+        if self.broken:
+            raise RuntimeError("db down")
         return self.views
 
-    async def stop(self, notice_id: str) -> dict[str, bool] | None:
-        self.stops.append(notice_id)
+    async def stop(self, notice_id: str, tv_ids: list[str] | None = None) -> dict[str, bool] | None:
+        self.stops.append((notice_id, tv_ids))
         return self.stopped
 
 
@@ -773,7 +792,7 @@ VIEWS = [
 
 async def test_status_says_what_is_up_and_for_how_long() -> None:
     out = str(await _tool(LiveCasts(VIEWS))({"action": "status"}, _ctx()))
-    assert "Big TV: on and idle" in out
+    assert "Big TV: in use" in out
     assert "“Dinner” on Parents, from Jerv, " in out and "(notice aaaa1111)" in out
     assert "“Song” on Big TV" in out and "bbbb2222" in out
     for gone in ("Old", "Gone", "Never"):
@@ -785,14 +804,14 @@ async def test_status_says_what_is_up_and_for_how_long() -> None:
 async def test_stop_takes_down_the_newest_up_on_that_tv() -> None:
     casts = LiveCasts(VIEWS, stopped={PARENTS: True})
     out = await _tool(casts)({"action": "stop", "tv": "parents TV"}, _ctx())
-    assert casts.stops == ["aaaa1111-0000"] and casts.sent == []
+    assert casts.stops == [("aaaa1111-0000", None)] and casts.sent == []
     assert str(out) == "Took “Dinner” down from Parents."
 
 
 async def test_stop_by_notice_and_a_tv_that_moved_on() -> None:
     casts = LiveCasts(VIEWS, stopped={BIG: False})
     out = str(await _tool(casts)({"action": "stop", "notice": "BBBB2222"}, _ctx()))
-    assert casts.stops == ["bbbb2222-0000"]
+    assert casts.stops == [("bbbb2222-0000", None)]
     assert "Big TV had already moved on" in out and "Took" not in out
 
 
@@ -857,7 +876,51 @@ async def test_only_the_newest_notice_on_a_tv_is_up() -> None:
     assert "“Next” on Big TV" in out and "“Song”" not in out
     casts = LiveCasts([*VIEWS, newer], stopped={BIG: True})
     await _tool(casts)({"action": "stop", "tv": "Big TV"}, _ctx())
-    assert casts.stops == ["abab7777-0000"]
+    assert casts.stops == [("abab7777-0000", None)]
+
+
+async def test_a_newer_notice_since_gone_still_says_the_older_one_left() -> None:
+    # Both went to Parents and Big TV; a later short one went to Big TV and is over now.
+    both = _view("acac8888-0000", "Both", [(PARENTS, "shown"), (BIG, "shown")], 300, 60)
+    short = _view("adad9999-0000", "Short", [(BIG, "shown")], 10, 30)
+    casts = LiveCasts([both, short], stopped={PARENTS: True})
+    out = str(await _tool(casts)({"action": "status"}, _ctx()))
+    assert "“Both” on Parents, from" in out
+    assert "Nothing the box cast is up on Big TV" in str(
+        await _tool(casts)({"action": "stop", "tv": "Big TV"}, _ctx())
+    )
+    assert casts.stops == []
+
+
+async def test_stop_by_tv_leaves_the_notices_other_tvs_up() -> None:
+    both = _view("acac8888-0000", "Both", [(PARENTS, "shown"), (BIG, "shown")], 300, 60)
+    casts = LiveCasts([both], stopped={PARENTS: True})
+    out = str(await _tool(casts)({"action": "stop", "tv": "Parents"}, _ctx()))
+    assert casts.stops == [("acac8888-0000", [PARENTS])] and "from Parents" in out
+
+
+async def test_a_tv_back_to_idle_has_nothing_up_and_no_update_replaces(kept: list[bytes]) -> None:
+    casts = LiveCasts(VIEWS, idle=(BIG,))
+    out = str(await _tool(casts)({"action": "status"}, _ctx()))
+    assert "“Song”" not in out
+    await _tool(casts, Grants((CHAT, BIG)))(
+        {"action": "update", "tv": "Big TV", "title": "Hi"}, _ctx()
+    )
+    assert casts.sent[0]["replace"] is False
+
+
+@pytest.mark.parametrize("action", ["status", "stop", "update"])
+async def test_an_unreadable_record_is_said_plainly(action: str) -> None:
+    out = str(
+        await _tool(LiveCasts(VIEWS, broken=True))({"action": action, "tv": "Big TV"}, _ctx())
+    )
+    assert "can't be read right now" in out
+
+
+async def test_a_blank_notice_names_nothing() -> None:
+    casts = LiveCasts([VIEWS[1]])
+    out = str(await _tool(casts)({"action": "stop", "notice": "   "}, _ctx()))
+    assert "Name the `tv` or the `notice`" in out and casts.stops == []
 
 
 async def test_an_approved_update_replaces(no_db: None) -> None:
