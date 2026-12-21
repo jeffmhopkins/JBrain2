@@ -125,6 +125,25 @@ describe("ArtifactsPanel", () => {
     expect(crew).toHaveBeenCalledWith("s1");
   });
 
+  it("reads the crew again when jerv's turn settles", async () => {
+    vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+    const crew = vi.spyOn(api, "getCrew").mockResolvedValue([]);
+    const asked = userMessage("make a page");
+    const live = [asked, { ...streamingAssistant(), streaming: true }];
+    const { rerender } = render(
+      <ArtifactsPanel messages={live} sessionId="s1" onClose={vi.fn()} />,
+    );
+    await waitFor(() => expect(crew).toHaveBeenCalledTimes(1));
+    rerender(
+      <ArtifactsPanel
+        messages={[asked, { ...streamingAssistant(), streaming: false }]}
+        sessionId="s1"
+        onClose={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(crew).toHaveBeenCalledTimes(2));
+  });
+
   it("says what collects here when the chat has nothing yet", () => {
     render(<ArtifactsPanel messages={[]} onClose={vi.fn()} />);
     expect(screen.getByText(/Nothing here yet/)).toBeInTheDocument();

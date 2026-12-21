@@ -186,8 +186,9 @@ function useSeen(el: Element | null): boolean {
 
 function origin(a: Artifact): string {
   if (isMine(a)) return "you attached";
-  if (a.origin === "web") return "saved from the web";
-  return a.by ? `made by ${a.by}, of this chat's crew` : "made in this chat";
+  const crew = a.by ? `made by ${a.by}, of this chat's crew` : "";
+  if (a.origin === "web") return crew ? `saved from the web, ${crew}` : "saved from the web";
+  return crew || "made in this chat";
 }
 
 function RowIcon({ a }: { a: Artifact }): ReactNode {
@@ -321,9 +322,17 @@ type CrewWork = { name: string; messages: TranscriptMessage[] };
 
 /** What the chat's helpers and builders made, each member's turns as messages. A box
  * without the route, or a chat with no crew, folds in nothing. */
-function useCrew(sessionId: string | undefined, shown: boolean, stamp: number): CrewWork[] {
+function useCrew(
+  sessionId: string | undefined,
+  shown: boolean,
+  messages: readonly TranscriptMessage[],
+): CrewWork[] {
   const [crew, setCrew] = useState<CrewWork[]>([]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: stamp is a re-read trigger
+  // A member's turns are stored as it finishes, while jerv's turn still streams, so the
+  // shelf reads again when that turn settles as well as when a new one starts.
+  const turns = messages.length;
+  const settled = turns > 0 && !messages[turns - 1]?.streaming;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: turns and settled are re-read triggers
   useEffect(() => {
     if (!sessionId || !shown) return;
     let live = true;
@@ -332,14 +341,13 @@ function useCrew(sessionId: string | undefined, shown: boolean, stamp: number): 
         if (live)
           setCrew(got.map((m) => ({ name: m.title || m.agent, messages: m.turns.map(fromTurn) })));
       },
-      () => {
-        if (live) setCrew([]);
-      },
+      // A failed read keeps what the shelf already showed; a box without the route shows none.
+      () => {},
     );
     return () => {
       live = false;
     };
-  }, [sessionId, shown, stamp]);
+  }, [sessionId, shown, turns, settled]);
   return crew;
 }
 
@@ -350,9 +358,9 @@ export function ArtifactsPanel({
   shown = true,
   onPlanChanged,
 }: Props): ReactNode {
-  // The crew's work is read again as the chat moves on, like the pad: a turn whose helper
-  // or builder finished made something the chat's own transcript doesn't hold.
-  const crew = useCrew(sessionId, shown, messages.length);
+  // The crew's work is read again as the chat moves on: a helper or builder makes things the
+  // chat's own transcript doesn't hold.
+  const crew = useCrew(sessionId, shown, messages);
   const everything = useMemo(() => withCrew(collectArtifacts(messages), crew), [messages, crew]);
   const [labels, labelErrors, setLabel] = useLabels(sessionId, messages);
   const [query, setQuery] = useState("");

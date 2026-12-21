@@ -378,10 +378,12 @@ the role moves to B2, with the role-first semaphores that need it.
 - **B2b-2 ✅** — the shelf folds in the chat's children: `artifact_labels.load_crew` reads the
   chat's helper and builder sessions (newest 24) and `crew_artifacts` adds what they made after
   the chat's own items (no member's uploads, no plan tie), each `by` its member, so jerv's
-  `find_artifacts`, `read_artifact` and `name_artifact` reach it at depth 0 and its labels are
-  stored under the root chat. `GET /api/sessions/{id}/crew` gives the panel the members' turns,
-  and a crew tile is tagged "by <member>".
-- **B2b-3** — `find_artifacts` / `read_artifact` / a draft-only `name_artifact` for a builder,
+  `find_artifacts` and `name_artifact` reach it at depth 0 (the crew's listed after the chat's
+  own, their titles framed as data), its labels are stored under the root chat, and the per-turn
+  label block names a labelled crew item by title and maker. `GET /api/sessions/{id}/crew` gives
+  the panel the members' turns (read again when a turn settles), and a crew tile is tagged
+  "by <member>".
+- **B2b-3** — `find_artifacts` / a draft-only `name_artifact` for a builder,
   `handover` on `message_helper`, and `run_python`'s `artifacts` and `audio` held to the crew's
   reach.
 
