@@ -140,6 +140,27 @@ export function progress(r: ChatReminder, now: number): number {
   return Math.min(1, Math.max(0, (now - start) / (end - start)));
 }
 
+/** The countdown cut down for a row's chip: *21m*, *1h 51m*, *3d*, and m:ss inside ten minutes. */
+export function shortLeft(iso: string, now: number): string {
+  return countdown(iso, now)
+    .replace(/ days?$/, "d")
+    .replace(/ h/, "h")
+    .replace(/ min$/, "m");
+}
+
+/** Where each of the chat's reminders sits on one shared track, 0 to 1. The track runs from
+ *  when the earliest of them was set to when the last goes off, so "now" walks rightward
+ *  across it and a lone reminder fills like a single bar. */
+export function timelineSpan(
+  items: readonly ChatReminder[],
+  now: number,
+): { start: number; end: number } | null {
+  if (items.length === 0) return null;
+  const end = Math.max(...items.map((r) => Date.parse(r.fire_at)));
+  const start = Math.min(now, ...items.map((r) => (r.created_at ? Date.parse(r.created_at) : now)));
+  return end > start ? { start, end } : null;
+}
+
 export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): ReactNode {
   const [items, setItems] = useState<ChatReminder[]>([]);
   const [now, setNow] = useState(() => Date.now());
@@ -389,7 +410,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
             <span className="rem-msg">{soonest.message}</span>
             <span className="rem-at"> · {clock(soonest.fire_at, now)}</span>
           </span>
-          <WaitBar r={soonest} now={now} />
+          <Timeline items={items} now={now} />
         </span>
         <span className="rem-count">
           {due(soonest) ? "Going off" : countdown(soonest.fire_at, now)}
@@ -407,14 +428,17 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
             <span className="rem-main">
               <span className="rem-msg">{r.message}</span>
               <span className="rem-sub">
-                {clock(r.fire_at, now)} · {due(r) ? "going off" : `in ${countdown(r.fire_at, now)}`}
+                {clock(r.fire_at, now)}
+                {due(r) ? " · going off" : null}
               </span>
               {repeatLine(r) ? (
                 <span className="rem-sub rem-repeat">
                   <RepeatIcon size={11} /> {repeatLine(r)}
                 </span>
               ) : null}
-              <WaitBar r={r} now={now} />
+            </span>
+            <span className={`rem-left${r.id === soonest.id ? " next" : ""}`}>
+              {due(r) ? "now" : shortLeft(r.fire_at, now)}
             </span>
             <button
               type="button"
@@ -457,12 +481,42 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   );
 }
 
-/** How far along a reminder's wait is: a bar that fills from the left and is full when it
- *  goes off (owner 2026-12-21: "a bar filling up when time is up"), on the head and every row. */
-function WaitBar({ r, now }: { r: ChatReminder; now: number }): ReactNode {
+/** Labels closer than this share of the track would overlap, so the later one is left off. */
+const LABEL_GAP = 0.16;
+
+/** Every reminder on one track (owner's pick B of `docs/mocks/timer-bars/`, 2026-12-21: per-row
+ *  bars each counted from their own start, so a 51 min and a 1 h 51 min wait read alike). The
+ *  fill is time gone by, a dot marks each reminder, the next one brightest, with its clock
+ *  time under it. */
+function Timeline({ items, now }: { items: readonly ChatReminder[]; now: number }): ReactNode {
+  const span = timelineSpan(items, now);
+  if (!span) return null;
+  const at = (ms: number) => Math.min(1, Math.max(0, (ms - span.start) / (span.end - span.start)));
+  let lastLabel = Number.NEGATIVE_INFINITY;
   return (
-    <span className="rem-bar" aria-hidden="true">
-      <i style={{ width: `${progress(r, now) * 100}%` }} />
+    <span className="rem-tl" aria-hidden="true">
+      <span className="rem-tl-track">
+        <i style={{ width: `${at(now) * 100}%` }} />
+      </span>
+      {items.map((r, n) => {
+        const x = at(Date.parse(r.fire_at));
+        const label = x - lastLabel >= LABEL_GAP;
+        if (label) lastLabel = x;
+        const edge = x < 0.08 ? " start" : x > 0.92 ? " end" : "";
+        return (
+          <span key={r.id}>
+            <span
+              className={`rem-tl-dot${n === 0 ? " next" : ""}`}
+              style={{ left: `${x * 100}%` }}
+            />
+            {label ? (
+              <span className={`rem-tl-tick${edge}${n === 0 ? " next" : ""}`} style={{ left: `${x * 100}%` }}>
+                {clock(r.fire_at, now)}
+              </span>
+            ) : null}
+          </span>
+        );
+      })}
     </span>
   );
 }
