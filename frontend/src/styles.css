@@ -13265,6 +13265,73 @@ button.small {
 .fb-shell .fb-hl-g.live i:nth-child(3) {
   animation-delay: 0.3s;
 }
+/* Where jerv started its helpers, while they run (owner's pick A of
+   docs/mocks/helper-start-marker/): one line pointing to the lanes under the turn. */
+.fb-shell .fb-hsm {
+  display: flex;
+  align-items: center;
+  gap: calc(9px * var(--font-scale));
+  width: 100%;
+  min-height: 44px;
+  margin: calc(4px * var(--font-scale)) 0;
+  padding: calc(6px * var(--font-scale)) calc(11px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: calc(10px * var(--font-scale));
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.fb-shell .fb-hsm:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: 2px;
+}
+.fb-shell .fb-hsm-dot {
+  flex: none;
+  width: calc(7px * var(--font-scale));
+  height: calc(7px * var(--font-scale));
+  border-radius: 50%;
+  background: var(--steel);
+}
+.fb-shell .fb-hsm-dot.done {
+  background: var(--green);
+}
+.fb-shell .fb-hsm-tx {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fb-shell .fb-hsm-sub {
+  color: var(--text-2);
+}
+.fb-shell .fb-hsm-segs {
+  display: flex;
+  flex: none;
+  gap: calc(3px * var(--font-scale));
+}
+.fb-shell .fb-hsm-segs i {
+  width: calc(12px * var(--font-scale));
+  height: calc(5px * var(--font-scale));
+  border-radius: 2px;
+  background: var(--steel);
+  transition: background-color 0.4s ease;
+}
+.fb-shell .fb-hsm-segs i.done {
+  background: var(--green);
+}
+.fb-shell .fb-hsm-segs i.failed {
+  background: var(--rose);
+}
+.fb-shell .fb-hsm-jump {
+  flex: none;
+  color: var(--steel-text);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+}
 /* A working helper's chat: its one control, ending that helper alone. */
 .fb-shell .fb-helper-stop {
   display: block;
@@ -13294,7 +13361,8 @@ button.small {
     animation: none;
     opacity: 0.85;
   }
-  .fb-shell .fb-hl-pr i {
+  .fb-shell .fb-hl-pr i,
+  .fb-shell .fb-hsm-segs i {
     transition: none;
   }
 }

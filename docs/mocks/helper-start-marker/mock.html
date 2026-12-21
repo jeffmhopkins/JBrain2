@@ -1,0 +1,121 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+:root{--bg:#0e0f11;--surface:#17181b;--surface-2:#1e2024;--border:#26282c;--text:#e6e7e9;--text-2:#9a9da3;--text-3:#5c5f66;
+--steel:#7fa7c9;--steel-tint:rgba(127,167,201,.13);--green:#8fbc9a;--green-tint:rgba(143,188,154,.13);--violet:#a493c9;--violet-tint:rgba(164,147,201,.13);--amber:#c9a36a;--mono:ui-monospace,Menlo,monospace}
+*{box-sizing:border-box}body{margin:0;background:#050506;font-family:-apple-system,Roboto,"Segoe UI",sans-serif;color:var(--text);padding:28px}
+.row{display:flex;gap:26px;align-items:flex-start}
+.col{width:390px}.cap{font-size:15px;color:var(--text);font-weight:600;margin:0 0 4px}.sub{font-size:12.5px;color:var(--text-2);margin:0 0 12px;line-height:1.4;min-height:52px}
+.phone{background:var(--bg);border:1px solid #222;border-radius:28px;overflow:hidden;height:780px;display:flex;flex-direction:column}
+.top{padding:16px 18px 10px;font-weight:700;font-size:16px;border-bottom:1px solid var(--border)}
+.scroll{flex:1;overflow:hidden;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.bubble{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:12px 14px;font-size:14.5px;line-height:1.45}
+.bubble p{margin:0 0 8px}
+.user{align-self:flex-end;background:#1a2028;border:1px solid #2a323c;border-radius:16px;padding:10px 14px;font-size:14.5px;max-width:80%}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--text-2);margin:2px 0 8px}
+.composer{margin:0 10px 12px;border:1px solid var(--border);border-radius:18px;background:#141518;padding:14px;font-size:13px;color:var(--text-3)}
+.status{font-size:12px;color:var(--text-2);padding:0 16px 6px}.status b{color:var(--text)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.d-run{background:var(--steel);animation:none}.d-ok{background:var(--green)}
+/* lanes (existing bottom strip) */
+.lanes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.lane{border:1px solid var(--border);border-radius:12px;padding:8px 9px;background:var(--surface);font-size:11.5px}
+.lane.ok{border-color:rgba(143,188,154,.5)}
+.lane h4{margin:0 0 4px;font-size:13px;display:flex;gap:6px;align-items:center}
+.tag{font-size:10px;font-weight:700;color:var(--violet);background:var(--violet-tint);border-radius:4px;padding:1px 5px;letter-spacing:.04em}
+.lane .ln{color:var(--text-2);margin:5px 0 6px;line-height:1.35;height:30px;overflow:hidden}
+.bar{height:3px;background:var(--surface-2);border-radius:2px;overflow:hidden}.bar i{display:block;height:100%;background:var(--steel)}.ok .bar i{background:var(--green)}
+.hl{}
+.note{font-size:11px;color:var(--amber);margin:-2px 0 0 2px}
+/* A: one-line marker */
+.mA{display:flex;align-items:center;gap:9px;border:1px solid var(--border);background:var(--surface-2);border-radius:12px;padding:9px 11px;font-size:13px}
+.segs{display:flex;gap:3px;flex:none}.segs i{width:12px;height:5px;border-radius:2px;background:var(--surface);border:1px solid var(--border)}
+.segs i.r{background:var(--steel);border-color:var(--steel)}.segs i.g{background:var(--green);border-color:var(--green)}
+.mA .t{flex:1;white-space:nowrap}.mA .t span{color:var(--text-2)}
+.jump{color:var(--steel);font-size:12.5px;white-space:nowrap}
+/* B: skeleton roster */
+.mB{border:1px solid var(--border);border-radius:12px;overflow:hidden;font-size:13px}
+.mB .hd{display:flex;align-items:center;gap:8px;padding:8px 11px;border-bottom:1px solid var(--border);font-weight:600}
+.mB .hd .jump{margin-left:auto;font-weight:400}
+.mB .r{display:flex;align-items:center;gap:8px;padding:6px 11px;color:var(--text-2);border-bottom:1px solid var(--border)}
+.mB .r:last-child{border-bottom:0}.mB .r b{color:var(--text);font-weight:500;flex:1}
+.mini{width:54px;height:3px;background:var(--surface-2);border-radius:2px;overflow:hidden}.mini i{display:block;height:100%;background:var(--steel)}.mini.g i{background:var(--green)}
+/* C: bookend */
+.mC{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text-2);padding:2px 2px}
+.mC .pill{border:1px solid var(--steel);background:var(--steel-tint);color:var(--steel);border-radius:999px;padding:3px 10px}
+.lhead{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-2);margin-bottom:6px}
+.lhead .up{color:var(--steel);margin-left:auto}
+/* done card */
+.done{border:1px solid var(--border);border-radius:12px;font-size:13px}
+.done .hd{padding:8px 11px;border-bottom:1px solid var(--border);font-weight:600;color:var(--text)}
+.done .r{padding:7px 11px;border-bottom:1px solid var(--border);display:flex;gap:8px}.done .r:last-child{border:0}
+.ck{color:var(--green)}
+.fade{color:var(--text-2)}
+</style></head><body>
+<div class="row">
+
+<!-- A -->
+<div class="col"><p class="cap">A · One-line marker (recommended)</p><p class="sub">A slim bar where jerv spawned them: count, a segment per helper that fills steel→green, and "Live below ↓" that scrolls to the lanes. When all finish it grows into the Synthesized card in the same spot.</p>
+<div class="phone"><div class="top">Testing Mid-Response Interruption…</div><div class="scroll">
+<div class="bubble"><p>Fun — I'll spin up a real multi-angle research run… three helpers on independent parts while I take a fourth myself.</p>
+<span class="chip">✺ Spawned sub-agents</span>
+<div class="mA hl"><span class="dot d-run"></span><div class="t">4 helpers working <span>· 2 done</span></div><div class="segs"><i class="g"></i><i class="r"></i><i class="g"></i><i class="r"></i></div><span class="jump">Live below ↓</span></div>
+<p style="margin-top:10px">Helpers are running. I'll take my own part — the launch manifest off the Cape…</p>
+<span class="chip">⌕ Searched the web</span>
+<p class="fade">Why the aerospace engineer got promoted over the software engineer…</p></div>
+<div class="lanes">
+<div class="lane ok"><h4><span class="ck">✓</span>Starship status</h4><span class="tag">HELPER</span><div class="ln">## Starship program status — as of Dec 21…</div><div class="bar"><i style="width:100%"></i></div></div>
+<div class="lane"><h4><span class="fade">•••</span>Artemis and NASA</h4><span class="tag">HELPER</span><div class="ln">…IS (fetched) states that per the HLS IAC…</div><div class="bar"><i style="width:30%"></i></div></div>
+<div class="lane ok"><h4><span class="ck">✓</span>Space Coast local</h4><span class="tag">HELPER</span><div class="ln">## Space Coast (Brevard County) local…</div><div class="bar"><i style="width:100%"></i></div></div>
+<div class="lane"><h4><span class="fade">•••</span>Other US launch</h4><span class="tag">HELPER</span><div class="ln">…ULA grounded from Feb 2026 (SRB anomaly)…</div><div class="bar"><i style="width:15%"></i></div></div>
+</div></div>
+<div class="status">● Using <b>wait_subagents</b>… 48s</div><div class="composer">Ask the web, or work a problem…</div></div></div>
+
+<!-- B -->
+<div class="col"><p class="cap">B · Placeholder roster</p><p class="sub">The Synthesized card's shape, drawn early: one quiet row per helper with a tiny bar, no previews. Done rows tick green in place, so the card never jumps when the turn ends. Bigger than A.</p>
+<div class="phone"><div class="top">Testing Mid-Response Interruption…</div><div class="scroll">
+<div class="bubble"><p>Fun — I'll spin up a real multi-angle research run… three helpers on independent parts while I take a fourth myself.</p>
+<span class="chip">✺ Spawned sub-agents</span>
+<div class="mB hl"><div class="hd"><span class="dot d-run"></span>Working · 2 of 4 done<span class="jump">Live below ↓</span></div>
+<div class="r"><span class="ck">✓</span><b>Starship status</b><div class="mini g"><i style="width:100%"></i></div></div>
+<div class="r"><span class="dot d-run"></span><b>Artemis and NASA</b><div class="mini"><i style="width:30%"></i></div></div>
+<div class="r"><span class="ck">✓</span><b>Space Coast local</b><div class="mini g"><i style="width:100%"></i></div></div>
+<div class="r"><span class="dot d-run"></span><b>Other US launch</b><div class="mini"><i style="width:15%"></i></div></div></div>
+<p style="margin-top:10px">Helpers are running. I'll take my own part — the launch manifest off the Cape…</p>
+<span class="chip">⌕ Searched the web</span></div>
+<div class="lanes">
+<div class="lane ok"><h4><span class="ck">✓</span>Starship status</h4><span class="tag">HELPER</span><div class="ln">## Starship program status…</div><div class="bar"><i style="width:100%"></i></div></div>
+<div class="lane"><h4><span class="fade">•••</span>Artemis and NASA</h4><span class="tag">HELPER</span><div class="ln">…IS (fetched) states that per…</div><div class="bar"><i style="width:30%"></i></div></div>
+<div class="lane ok"><h4><span class="ck">✓</span>Space Coast local</h4><span class="tag">HELPER</span><div class="ln">## Space Coast (Brevard)…</div><div class="bar"><i style="width:100%"></i></div></div>
+<div class="lane"><h4><span class="fade">•••</span>Other US launch</h4><span class="tag">HELPER</span><div class="ln">…ULA grounded from Feb…</div><div class="bar"><i style="width:15%"></i></div></div>
+</div></div>
+<div class="status">● Using <b>wait_subagents</b>… 48s</div><div class="composer">Ask the web, or work a problem…</div></div></div>
+
+<!-- C -->
+<div class="col"><p class="cap">C · Bookends</p><p class="sub">Smallest marker up top (just the existing chip, made live and tappable), plus a header on the bottom lanes that points back up to where they came from. Links both ends; no progress shown up top.</p>
+<div class="phone"><div class="top">Testing Mid-Response Interruption…</div><div class="scroll">
+<div class="bubble"><p>Fun — I'll spin up a real multi-angle research run… three helpers on independent parts while I take a fourth myself.</p>
+<div class="mC hl"><span class="pill">✺ Started 4 helpers · running</span><span class="jump">↓</span></div>
+<p style="margin-top:10px">Helpers are running. I'll take my own part — the launch manifest off the Cape…</p>
+<span class="chip">⌕ Searched the web</span>
+<p class="fade">Why the aerospace engineer got promoted over the software engineer…</p></div>
+<div class="hl" style="padding:2px"><div class="lhead"><span class="dot d-run"></span>Helpers · 2 of 4 done<span class="up">Started above ↑</span></div>
+<div class="lanes">
+<div class="lane ok"><h4><span class="ck">✓</span>Starship status</h4><span class="tag">HELPER</span><div class="ln">## Starship program status…</div><div class="bar"><i style="width:100%"></i></div></div>
+<div class="lane"><h4><span class="fade">•••</span>Artemis and NASA</h4><span class="tag">HELPER</span><div class="ln">…IS (fetched) states that per…</div><div class="bar"><i style="width:30%"></i></div></div>
+<div class="lane ok"><h4><span class="ck">✓</span>Space Coast local</h4><span class="tag">HELPER</span><div class="ln">## Space Coast (Brevard)…</div><div class="bar"><i style="width:100%"></i></div></div>
+<div class="lane"><h4><span class="fade">•••</span>Other US launch</h4><span class="tag">HELPER</span><div class="ln">…ULA grounded from Feb…</div><div class="bar"><i style="width:15%"></i></div></div>
+</div></div></div>
+<div class="status">● Using <b>wait_subagents</b>… 48s</div><div class="composer">Ask the web, or work a problem…</div></div></div>
+
+<!-- Done -->
+<div class="col"><p class="cap">After the turn (all three)</p><p class="sub">Unchanged from today: the lanes go away and the marker becomes the Synthesized card in the same place, so the spot jerv spawned them always holds something.</p>
+<div class="phone"><div class="top">Testing Mid-Response Interruption…</div><div class="scroll">
+<div class="bubble"><p>Fun — I'll spin up a real multi-angle research run… three helpers on independent parts while I take a fourth myself.</p>
+<span class="chip">✺ Spawned sub-agents</span>
+<div class="done hl"><div class="hd"><span class="ck">✓</span> Synthesized from 4 of 4</div>
+<div class="r"><span class="ck">✓</span>Starship status</div><div class="r"><span class="ck">✓</span>Space Coast local</div><div class="r"><span class="ck">✓</span>Artemis and NASA</div><div class="r"><span class="ck">✓</span>Other US launch</div></div>
+<p style="margin-top:10px">Helpers are running. I'll take my own part — the launch manifest off the Cape…</p>
+<span class="chip">⌕ Searched the web</span>
+<p>Why the aerospace engineer got promoted over the software engineer…</p></div>
+</div><div class="composer">Ask the web, or work a problem…</div></div></div>
+
+</div></body></html>
