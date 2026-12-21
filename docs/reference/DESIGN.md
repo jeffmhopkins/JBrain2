@@ -2573,7 +2573,8 @@ unobtrusive "ask jerv in chat" note, never a chat affordance.
   opens a **large view** with its meta and **use as edit source**. Edit's *pick from gallery*
   opens this tab in pick mode, where a tap sets the source and returns to Edit; leaving the tab
   ends pick mode. An empty board is one `--text-2` sentence. Tiles show a small WebP
-  thumbnail (`/api/images/generated/{id}/thumb`, 640 px wide), load as they scroll near with
+  thumbnail (`/api/images/generated/{id}/thumb`, 640 px wide, a tall capture cropped to its top
+  3:1), load as they scroll near with
   their shape reserved, and retry like a chat picture; a tile that gives up reads *Picture
   didn't load · tap to retry* in `--text-2`, and a tap on it retries instead of opening it. The
   large view and the edit source keep the full-size picture.

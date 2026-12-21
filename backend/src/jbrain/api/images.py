@@ -57,7 +57,8 @@ generated_router = APIRouter(prefix="/images/generated", dependencies=[Depends(o
 
 # A row's id names one set of bytes forever (rows are never updated, an edit is a new row), so
 # the phone may keep what it fetched: reopening the gallery then downloads nothing. `private`
-# keeps the owner-only bytes out of any shared cache between the phone and the box.
+# keeps the owner-only bytes out of any shared cache between the phone and the box (the
+# phone's own cache keeps them past a sign-out, fine for the one owner's device).
 _IMMUTABLE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "private, max-age=31536000, immutable",
@@ -88,6 +89,11 @@ def _thumb_cached(sha: str) -> bytes | None:
     if data is not None:
         _thumb_cache.move_to_end(sha)
     return data
+
+
+# Blobs that wouldn't make a thumbnail: served as they are from then on, without reading and
+# failing to decode them again on every tile retry. Digests only, so a few KB at most.
+_thumb_undecodable: set[str] = set()
 
 
 def _thumb_remember(sha: str, data: bytes) -> None:
@@ -144,17 +150,18 @@ async def serve_generated_image_thumb(image_id: str, owner: OwnerDep, request: R
         raise HTTPException(status_code=404, detail="generated image not found")
     sha = row.blob_sha256
     thumb = _thumb_cached(sha)
-    if thumb is None:
+    if thumb is None and sha not in _thumb_undecodable:
         async with _thumb_slots(request):
             thumb = _thumb_cached(sha)
-            if thumb is None:
+            if thumb is None and sha not in _thumb_undecodable:
                 thumb = await asyncio.to_thread(gallery_thumbnail, await blobs.get(sha))
                 if thumb is None:
-                    path = blobs.path_for(sha)
-                    return FileResponse(
-                        path, media_type=sniff_path(path), headers=_IMMUTABLE_HEADERS
-                    )
-                _thumb_remember(sha, thumb)
+                    _thumb_undecodable.add(sha)
+                else:
+                    _thumb_remember(sha, thumb)
+    if thumb is None:
+        path = blobs.path_for(sha)
+        return FileResponse(path, media_type=sniff_path(path), headers=_IMMUTABLE_HEADERS)
     return Response(
         thumb,
         media_type="image/webp",

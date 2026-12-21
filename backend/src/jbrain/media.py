@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import structlog
-from PIL import Image
+from PIL import Image, ImageOps
 
 log = structlog.get_logger()
 
@@ -538,22 +538,40 @@ def jpeg_thumbnail(jpeg: bytes, *, max_edge: int = DEFAULT_THUMB_EDGE, quality: 
 #: A gallery tile is half a phone's width, about 1,100 device pixels on a dense screen, so
 #: 640 wide stays sharp enough while a 20-megapixel web photo shrinks to tens of KB.
 GALLERY_THUMB_WIDTH = 640
-#: Tall renders (a scrolled page capture) keep their shape up to 3:1 before the height caps.
-_GALLERY_THUMB_MAX_RATIO = 3
+#: A tile is at most three times as tall as it is wide; a taller render (a scrolled page
+#: capture) shows its top, so one tile can't fill the screen.
+GALLERY_THUMB_MAX_RATIO = 3
+#: Refused before decoding: Pillow only raises above ~179 MP, and a 170 MP RGBA convert is
+#: ~680 MB. The same ceiling `chat_images` stores pictures under, kept here so media stays
+#: free of the agent package.
+GALLERY_THUMB_MAX_PIXELS = 40_000_000
 
 
-def gallery_thumbnail(data: bytes, *, width: int = GALLERY_THUMB_WIDTH) -> bytes | None:
-    """A WebP tile for the image gallery, `width` wide at most (never upscaled), or None when
-    the bytes don't decode — the caller then serves the original rather than nothing."""
+def gallery_thumbnail(
+    data: bytes,
+    *,
+    width: int = GALLERY_THUMB_WIDTH,
+    max_pixels: int = GALLERY_THUMB_MAX_PIXELS,
+) -> bytes | None:
+    """A WebP tile for the image gallery, `width` wide at most (never upscaled) and cropped
+    to its top `GALLERY_THUMB_MAX_RATIO` widths, or None when the bytes don't decode or are
+    too big to — the caller then serves the original rather than nothing."""
     try:
         with Image.open(io.BytesIO(data)) as img:
+            if img.width * img.height > max_pixels:
+                return None
             # JPEG can decode straight at a fraction of its size, which is most of the cost
             # for a multi-megapixel photo; other formats ignore the hint.
-            img.draft("RGB", (width, width * _GALLERY_THUMB_MAX_RATIO))
-            out = img.convert("RGBA" if img.mode in ("RGBA", "LA", "P") else "RGB")
-            out.thumbnail((width, width * _GALLERY_THUMB_MAX_RATIO), Image.Resampling.LANCZOS)
+            img.draft("RGB", (width, width * GALLERY_THUMB_MAX_RATIO))
+            # The browser honours EXIF orientation on the full image, so the tile must too.
+            upright = ImageOps.exif_transpose(img)
+            out = upright.convert("RGBA" if upright.mode in ("RGBA", "LA", "P") else "RGB")
+            if out.height > out.width * GALLERY_THUMB_MAX_RATIO:
+                out = out.crop((0, 0, out.width, out.width * GALLERY_THUMB_MAX_RATIO))
+            out.thumbnail((width, width * GALLERY_THUMB_MAX_RATIO), Image.Resampling.LANCZOS)
             buf = io.BytesIO()
             out.save(buf, format="WEBP", quality=80, method=4)
             return buf.getvalue()
-    except (OSError, ValueError, Image.DecompressionBombError):
+    except Exception:  # noqa: BLE001 — Pillow's plugins raise SyntaxError, struct.error,
+        # EOFError and more on a malformed file; any of them means "serve the original".
         return None

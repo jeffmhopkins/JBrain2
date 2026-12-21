@@ -262,6 +262,16 @@ describe("ImageScreen", () => {
     expect(tile).toHaveAttribute("height", "576");
   });
 
+  it("a very tall capture reserves only the top it shows", async () => {
+    stubFetch([img({ id: "tall", width: 1000, height: 8000 })]);
+    render(<ImageScreen onClose={noop} />);
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Gallery 1" })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("tab", { name: "Gallery 1" }));
+    const tile = screen.getByRole("img", { name: "a teapot" });
+    expect(tile).toHaveAttribute("width", "1000");
+    expect(tile).toHaveAttribute("height", "3000");
+  });
+
   it("a tile retries on its own, then offers tap to retry instead of opening", async () => {
     stubFetch([img({ id: "t1" })]);
     render(<ImageScreen onClose={noop} />);

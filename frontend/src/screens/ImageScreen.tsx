@@ -1117,6 +1117,9 @@ function GalleryPane({
 // dropped connection used to leave dozens broken with their prompt text spilling over the tile
 // until a reload. A tile that gives up says so plainly, and a tap on it tries again instead of
 // opening it (a Retry button can't sit inside the tile's own button).
+// The backend's GALLERY_THUMB_MAX_RATIO (jbrain/media.py): a tile is never taller than this.
+const THUMB_MAX_RATIO = 3;
+
 function GalleryTile({
   image,
   disabled,
@@ -1127,8 +1130,13 @@ function GalleryTile({
   onTap: () => void;
 }): ReactNode {
   const img = useRetryingImage(generatedImageThumbUrl(image.id));
-  const shape =
-    image.width && image.height ? { aspectRatio: `${image.width} / ${image.height}` } : undefined;
+  // The thumbnail shows at most the top THUMB_MAX_RATIO widths of a tall capture, so the
+  // reserved space matches what loads and the columns don't jump under the reader.
+  const shown =
+    image.width && image.height
+      ? { w: image.width, h: Math.min(image.height, image.width * THUMB_MAX_RATIO) }
+      : null;
+  const shape = shown ? { aspectRatio: `${shown.w} / ${shown.h}` } : undefined;
   return (
     <button
       type="button"
@@ -1146,8 +1154,8 @@ function GalleryTile({
         <img
           src={img.src}
           alt={image.prompt || `${image.kind} render`}
-          width={image.width || undefined}
-          height={image.height || undefined}
+          width={shown?.w}
+          height={shown?.h}
           loading="lazy"
           decoding="async"
           onError={img.onError}

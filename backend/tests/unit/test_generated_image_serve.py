@@ -8,6 +8,7 @@ The repo + session-maker are stubbed so the handler's owner-gate, RLS-scoped loo
 
 import asyncio
 import io
+from collections import OrderedDict
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,12 +19,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from jbrain.api import images as images_api
 from jbrain.api.deps import current_principal
 from jbrain.auth import service as auth_service
 from jbrain.auth.service import PrincipalInfo
 from jbrain.config import Settings
 from jbrain.main import create_app
-from jbrain.media import GALLERY_THUMB_WIDTH
+from jbrain.media import GALLERY_THUMB_MAX_RATIO, GALLERY_THUMB_WIDTH, gallery_thumbnail
 from jbrain.storage import FsBlobStore
 from tests.unit.fakes import FakeAuthRepo
 
@@ -299,15 +301,79 @@ def test_thumb_never_upscales_and_keeps_transparency(
         assert img.mode == "RGBA"
 
 
-def test_thumb_caps_a_very_tall_capture(
+def test_thumb_crops_a_very_tall_capture_to_its_top(
     api: tuple[TestClient, StubGeneratedRepo, FsBlobStore],
 ) -> None:
-    # A full-page capture keeps its shape only up to 3:1, so one tile can't fill the screen.
+    # A full-page capture keeps full tile width and shows its top 3:1, so one tile can't fill
+    # the screen (shrinking it instead would leave a blurry sliver just as tall).
     client, repo, blobs = api
     repo.rows["tall-1"] = asyncio.run(blobs.put(_real_png(1000, 8000)))
     resp = client.get("/api/images/generated/tall-1/thumb")
     with Image.open(io.BytesIO(resp.content)) as img:
-        assert img.size[1] == GALLERY_THUMB_WIDTH * 3
+        assert img.size == (GALLERY_THUMB_WIDTH, GALLERY_THUMB_WIDTH * GALLERY_THUMB_MAX_RATIO)
+
+
+def test_thumb_is_encoded_once_then_served_from_memory(
+    api: tuple[TestClient, StubGeneratedRepo, FsBlobStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, repo, blobs = api
+    calls: list[int] = []
+    real = images_api.gallery_thumbnail
+
+    def counting(data: bytes) -> bytes | None:
+        calls.append(len(data))
+        return real(data)
+
+    monkeypatch.setattr(images_api, "gallery_thumbnail", counting)
+    repo.rows["once-1"] = asyncio.run(blobs.put(_real_png(1500, 900)))
+    first = client.get("/api/images/generated/once-1/thumb")
+    second = client.get("/api/images/generated/once-1/thumb")
+    assert first.content == second.content
+    assert len(calls) == 1
+
+
+def test_an_undecodable_blob_is_not_decoded_again_on_retry(
+    api: tuple[TestClient, StubGeneratedRepo, FsBlobStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A tile retries a failure several times; each retry must not re-read and re-fail the blob.
+    client, repo, blobs = api
+    calls: list[int] = []
+    monkeypatch.setattr(images_api, "gallery_thumbnail", lambda data: calls.append(1))
+    repo.rows["odd-2"] = asyncio.run(blobs.put(b"not an image at all, odd-2"))
+    for _ in range(3):
+        assert client.get("/api/images/generated/odd-2/thumb").status_code == 200
+    assert len(calls) == 1
+
+
+def test_thumb_cache_evicts_oldest_past_its_byte_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(images_api, "_THUMB_CACHE_BYTES", 10)
+    monkeypatch.setattr(images_api, "_thumb_cache", OrderedDict())
+    monkeypatch.setattr(images_api, "_thumb_cache_size", 0)
+    images_api._thumb_remember("a", b"12345")
+    images_api._thumb_remember("b", b"12345")
+    assert images_api._thumb_cached("a") == b"12345"  # now the most recent
+    images_api._thumb_remember("c", b"12345")
+    assert images_api._thumb_cached("b") is None
+    assert images_api._thumb_cached("a") == b"12345"
+    assert images_api._thumb_cache_size == 10
+
+
+def test_gallery_thumbnail_refuses_a_huge_picture_before_decoding() -> None:
+    assert gallery_thumbnail(_real_png(400, 300), max_pixels=100_000) is None
+    assert gallery_thumbnail(_real_png(300, 300), max_pixels=100_000) is not None
+
+
+def test_gallery_thumbnail_turns_a_photo_upright() -> None:
+    # A phone photo stored sideways with an EXIF orientation tag: the browser shows the full
+    # image upright, so the tile must be upright too.
+    buf = io.BytesIO()
+    exif = Image.Exif()
+    exif[0x0112] = 6  # rotate 90° clockwise to view
+    Image.new("RGB", (800, 400), "teal").save(buf, format="JPEG", exif=exif)
+    thumb = gallery_thumbnail(buf.getvalue())
+    assert thumb is not None
+    with Image.open(io.BytesIO(thumb)) as img:
+        assert img.size == (400, 800)
 
 
 def test_thumb_of_undecodable_bytes_serves_the_original(
