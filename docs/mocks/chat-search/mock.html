@@ -35,7 +35,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:
 .q{border-left:2px solid var(--steel);padding:2px 0 2px 10px;margin:8px 0;color:var(--text)}
 .btn{min-height:44px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2);padding:0 12px;font-weight:500;text-align:center;width:100%;display:block}
 .btn.pri{background:var(--steel-tint);border-color:var(--steel);color:var(--steel-t)}
-.btn.no{background:none;border-color:transparent;color:var(--text-2)}
+.bs{display:block;font-size:12px;font-weight:400;color:var(--text-2)}.stack .btn{padding:6px 12px}.btn.no{background:none;border-color:transparent;color:var(--text-2)}
 .stack{display:flex;flex-direction:column;gap:8px;margin-top:10px}
 .hit{display:flex;gap:10px;align-items:center;width:100%;min-height:52px;padding:8px 0;border-top:1px solid var(--border)}
 .hit .m{flex:1;min-width:0}.hit .m div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hit .h{color:var(--steel-t)}
@@ -44,12 +44,12 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:
 .chip .x{margin-left:auto;min-height:44px;padding:0 10px;color:var(--text);font-weight:500}
 .comp{flex:none;margin:0 10px 12px;background:var(--composer);border:1px solid var(--border);border-radius:20px;padding:10px 8px 6px 14px}
 .comp .in{min-height:40px}.comp .in.ph{color:var(--text-3)}.comp .f{display:flex;justify-content:flex-end}
-.send{min-height:40px;padding:0 14px;border-radius:12px;border:1px solid var(--steel);background:var(--steel-tint);color:var(--steel-t);font-weight:500}
+.send{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--steel);background:var(--steel-tint);color:var(--steel-t);font-weight:500}
 .send:disabled{opacity:.4;cursor:default}
 .pin{flex:none;margin:0 10px 8px}
 .scrim{position:absolute;inset:0;background:var(--scrim);display:flex;align-items:flex-end;z-index:5}
 .sheet{width:100%;background:var(--surface);border-radius:16px 16px 0 0;border-top:1px solid var(--border);padding:0 16px 20px;max-height:92%;overflow:auto}
-.grab{display:grid;place-items:center;height:32px;width:100%}.grab i{width:32px;height:4px;border-radius:9px;background:var(--border)}
+.grab{display:grid;place-items:center;height:44px;width:100%}.grab i{width:32px;height:4px;border-radius:9px;background:var(--border)}
 .sheet h3{font-size:16px;font-weight:500;margin:0 0 6px}
 .sw{display:flex;gap:12px;align-items:center;width:100%;min-height:56px;padding:8px 0}.sw .m{flex:1}
 .sw i{width:44px;height:26px;border-radius:99px;background:var(--surface-2);border:1px solid var(--border);position:relative;flex:none}
@@ -61,7 +61,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:
 .rail{position:absolute;right:0;top:0;bottom:0;display:flex}.rail button{width:56px;font-size:11px;color:var(--text-2);display:grid;place-items:center;align-content:center;gap:3px;background:var(--surface-2)}
 .rail .hot{color:var(--steel-t);background:var(--steel-tint)}
 .meta{display:flex;align-items:center;gap:5px;color:var(--text-3);font-size:12px}
-.toast{position:absolute;left:16px;right:16px;bottom:84px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:10px 12px;z-index:9;font-size:13px}
+.pickag{display:flex;gap:8px;margin:8px 0}.toast{position:absolute;left:16px;right:16px;bottom:84px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:10px 12px;z-index:9;font-size:13px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
 <main class="page">
@@ -84,7 +84,7 @@ let v=(location.hash.slice(1)||"B").toUpperCase();if(!ABOUT[v])v="B";
 let S;const fresh=()=>({scr:"chat",ask:null,grant:null,sheet:null,rail:null,n:0,log:[],toast:"",cur:"now",newOn:true,chats:[{id:"now",t:"Porch repaint",m:"Today",on:true},{id:"p1",t:"Porch paint and primer",m:"Sep 14",on:true},{id:"p2",t:"Weekend hardware list",m:"Sep 20",on:true},{id:"p3",t:"Birthday present ideas",m:"Dec 2",on:false},{id:"p4",t:"Sourdough timing",m:"Dec 11",on:true}]});
 const ASKS=["What color did we pick for the porch? Search my past chats.","Search my past chats for which primer, too."];
 const esc=s=>s;const chat=id=>S.chats.find(c=>c.id===id);
-const askBody=()=>`<div class="h">Let jerv search your past chats?</div><div class="q">Looking for: ${S.n===1?"porch, paint, color":"porch, primer"}</div><p class="sub">Chats you've barred are never searched. What jerv finds stays in this chat.</p><div class="stack"><button class="btn pri" data-a="once">Allow</button><button class="btn" data-a="rest">Allow for rest of conversation</button><button class="btn no" data-a="no">Don't allow</button></div>`;
+const askBody=()=>`<div class="h">Let jerv search your past chats?</div><div class="q">Looking for: ${S.n===1?"porch, paint, color":"porch, primer"}</div><p class="sub">Chats you've barred are never searched. Jerv can keep using what it finds here, in this chat.</p><div class="stack"><button class="btn pri" data-a="once">Allow<span class="bs">This reply only</span></button><button class="btn" data-a="rest">Allow for rest of conversation<span class="bs">Until you press Stop</span></button><button class="btn no" data-a="no">Don't allow</button></div>`;
 const chip=()=>`<div class="chip">${ic(MAG,16)}<span>Past chats allowed in this conversation</span><button class="x" data-a="stop">Stop</button></div>`;
 function answer(n){
  const open=n===1?["p1","p2"]:["p1"];const hits=open.map(chat).filter(c=>c.on);
@@ -94,16 +94,16 @@ function answer(n){
 function log(){return S.log.map(e=>e.k==="me"?`<div class="me">${e.t}</div>`:e.k==="ans"?answer(e.n):e.k==="no"?`<div class="ai"><p>Okay, I won't look. If you remember the brand or the store, I can work from that.</p></div>`:`<div class="line">${ic(e.ok?MAG:OFF,15)}<span>${e.t}</span></div>`).join("")}
 function chatScr(){
  const past=S.cur!=="now",c=chat(S.cur);
- const head=`<div class="top"><button class="ib" data-a="list" aria-label="Chats">${ic(BACK)}</button><span class="t">${c.t}</span>${v==="B"?`<button class="ib ${S.grant?"on":""}" data-a="both" aria-label="Chat search settings">${ic(c.on?MAG:OFF)}</button>`:!c.on?`<span class="ib" role="img" aria-label="Barred from search">${ic(OFF,18)}</span>`:""}</div>`;
+ const head=`<div class="top"><button class="ib" data-a="list" aria-label="Chats">${ic(BACK)}</button><span class="t">${c.t}</span>${v==="B"?`<button class="ib" data-a="both" aria-label="Chat search settings">${ic(c.on?MAG:OFF)}</button>`:!c.on?`<span class="ib" role="img" aria-label="Barred from search">${ic(OFF,18)}</span>`:""}</div>`;
  if(past){const t={p1:[["me","The satin Sage Gray for the porch, and leave the trim white."],["ai","Good pick. The old boards are bleeding through, so prime with an oil-based stain blocker first."]],p2:[["me","Add two 3-inch brushes for the porch and a tarp."],["ai","Added both to your weekend list."]],p3:[["me","Ideas for a birthday present, and keep this one quiet."],["ai","Three ideas, all under $60."]],p4:[["me","When do I shape the loaf if I mix at 8?"],["ai","Around 1 PM in a cool kitchen."]]}[c.id];
   return head+`<div class="body"><div class="sub">${c.m}</div>${t.map(([k,x])=>k==="me"?`<div class="me">${x}</div>`:`<p>${x}</p>`).join("")}</div><div class="comp"><div class="in ph">Message jerv…</div></div>`}
  let wait="";if(S.ask){if(v==="A")wait=`<div class="card">${askBody()}</div>`;else if(v==="B"&&!S.ask.open)wait=`<button class="card" data-a="reopen" style="min-height:52px;display:flex;align-items:center;gap:10px;width:100%">${ic(MAG,18)}<span style="flex:1">Jerv is waiting to search your past chats</span><b class="h" style="color:var(--steel-t)">Answer</b></button>`;else wait=`<div class="line">${ic(MAG,15)}<span>Waiting for your answer</span></div>`}
  if(S.busy)wait=`<div class="step">${ic(MAG,15)}<b>Searching past chats…</b></div>`;
  const next=!S.ask&&!S.busy&&S.n<2?ASKS[S.n]:"";
- return head+`<div class="body" id="scroll">${log()}${wait}</div>${v==="C"&&S.ask?`<div class="pin card" style="border-color:var(--steel)">${askBody()}</div>`:""}${S.grant&&v!=="B"?`<div class="pin">${chip()}</div>`:""}<div class="comp"><div class="in ${next?"":"ph"}">${next||"Message jerv…"}</div><div class="f"><button class="send" data-a="send" ${next?"":"disabled"}>Send</button></div></div>${v==="B"&&S.ask&&S.ask.open?`<div class="scrim" data-a="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="Search past chats"><button class="grab" data-a="close" aria-label="Close without answering"><i></i></button>${askBody()}</div></div>`:""}`}
-function listScr(){return `<div class="top"><span class="t" style="padding-left:8px">Chats</span><button class="btn pri" style="width:auto;min-height:40px" data-a="new">+ New chat</button></div><div class="body" style="padding:0;gap:0">${S.chats.map(c=>{const o=v==="A"&&S.rail===c.id;return `<div class="row">${o?`<div class="rail"><button>${ic(PEN,18)}rename</button><button>${ic(SHARE,18)}share</button><button class="hot" data-flag="${c.id}">${ic(c.on?OFF:MAG,18)}${c.on?"bar":"unbar"}</button><button>${ic(BOX,18)}archive</button><button>${ic(BIN,18)}delete</button></div>`:""}<div class="slide" style="${o?"transform:translateX(-280px)":""}"><button class="o" data-open="${c.id}"><div>${c.t}</div><span class="meta">${c.m}${!c.on&&v!=="C"?` · ${ic(OFF,13)} not searchable`:""}</span></button>${v==="A"?`<button class="ib" data-rail="${c.id}" aria-label="Actions for ${c.t}">${ic(o?CHEV:DOTS,18)}</button>`:v==="C"?`<button class="ib ${c.on?"on":""}" data-flag="${c.id}" aria-pressed="${c.on}" aria-label="Future chats can search ${c.t}">${ic(c.on?MAG:OFF,18)}</button>`:""}</div></div>`}).join("")}</div>`}
+ return head+`<div class="body" id="scroll">${log()}${wait}</div>${v==="C"&&S.ask?`<div class="pin card" style="border-color:var(--steel)">${askBody()}</div>`:""}${S.grant?`<div class="pin">${chip()}</div>`:""}<div class="comp"><div class="in ${next?"":"ph"}">${next||"Message jerv…"}</div><div class="f"><button class="send" data-a="send" ${next?"":"disabled"}>Send</button></div></div>${v==="B"&&S.ask&&S.ask.open?`<div class="scrim" data-a="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="Search past chats"><button class="grab" data-a="close" aria-label="Close without answering"><i></i></button>${askBody()}</div></div>`:""}`}
+function listScr(){return `<div class="top"><span class="t" style="padding-left:8px">Chats</span><button class="btn pri" style="width:auto" data-a="new">+ New chat</button></div><div class="body" style="padding:0;gap:0">${S.chats.map(c=>{const o=v==="A"&&S.rail===c.id;return `<div class="row">${o?`<div class="rail"><button>${ic(PEN,18)}rename</button><button>${ic(SHARE,18)}share</button><button class="hot" data-flag="${c.id}">${ic(c.on?OFF:MAG,18)}${c.on?"bar":"unbar"}</button><button>${ic(BOX,18)}archive</button><button>${ic(BIN,18)}delete</button></div>`:""}<div class="slide" style="${o?"transform:translateX(-280px)":""}"><button class="o" data-open="${c.id}"><div>${c.t}</div><span class="meta">${c.m}${!c.on&&v!=="C"?` · ${ic(OFF,13)} not searchable`:""}</span></button>${v==="A"?`<button class="ib" data-rail="${c.id}" aria-label="Actions for ${c.t}">${ic(o?CHEV:DOTS,18)}</button>`:v==="C"?`<button class="ib ${c.on?"on":""}" data-flag="${c.id}" aria-pressed="${c.on}" aria-label="Future chats can search ${c.t}">${ic(c.on?MAG:OFF,18)}</button>`:""}</div></div>`}).join("")}</div>`}
 const sw=(a,on,t,d)=>`<button class="sw" role="switch" aria-checked="${on}" data-a="${a}"><span class="m"><div class="h">${t}</div><div class="sub">${d}</div></span><i></i></button>`;
-function sheet(){if(S.sheet==="new")return `<div class="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="New chat"><button class="grab" data-a="shut" aria-label="Close"><i></i></button><h3>New chat with jerv</h3>${sw("newflag",S.newOn,"Future chats can search this one","You can change this later.")}<button class="btn pri" data-a="start">Start</button></div></div>`;
+function sheet(){if(S.sheet==="new")return `<div class="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="New chat"><button class="grab" data-a="shut" aria-label="Close"><i></i></button><h3>New chat</h3><div class="pickag">${[["jerv","Jerv"],["fb","Full Brain"]].map(([k,t])=>`<button class="btn ${S.ag===k?"pri":""}" data-ag="${k}" aria-pressed="${S.ag===k}">${t}</button>`).join("")}</div>${S.ag==="fb"?`<p class="sub" style="padding:14px 0">Full Brain chats are never searched by other chats.</p>`:sw("newflag",S.newOn,"Future chats can search this one","You can change this later.")}<button class="btn pri" data-a="start">Start</button></div></div>`;
  if(S.sheet==="both"){const c=chat(S.cur);return `<div class="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Past chats"><button class="grab" data-a="shut" aria-label="Close"><i></i></button><h3>Past chats</h3>${sw("curflag",c.on,"Future chats can search this one",c.on?"Only when you ask and allow it.":"Barred. No other chat can find it.")}<div class="sw"><span class="m"><div class="h">This chat searching past chats</div><div class="sub">${S.grant&&S.cur==="now"?"Allowed for the rest of this conversation.":"Asks you each time."}</div></span>${S.grant&&S.cur==="now"?`<button class="btn" style="width:auto" data-a="stop">Stop</button>`:""}</div></div></div>`}return ""}
 function draw(){document.getElementById("phone").innerHTML=(S.scr==="list"?listScr():chatScr())+sheet()+(S.toast?`<div class="toast" role="status">${S.toast}</div>`:"");
  document.getElementById("pick").innerHTML=["A","B","C"].map(k=>`<button data-v="${k}" class="${k===v?"on":""}" aria-pressed="${k===v}">${k}</button>`).join("");
@@ -113,10 +113,10 @@ let tm;const toast=t=>{S.toast=t;clearTimeout(tm);tm=setTimeout(()=>{S.toast="";
 const search=()=>{S.busy=true;draw();const s=S,n=S.n;setTimeout(()=>{s.busy=false;s.log.push({k:"ans",n});if(s===S)draw()},900)};
 const reset=()=>{clearTimeout(tm);S=fresh();draw()};
 const flag=c=>{c.on=!c.on;S.rail=null;toast(c.on?"Future chats can search it":"Barred from search")};
-document.addEventListener("click",e=>{const b=e.target.closest("[data-a],[data-open],[data-rail],[data-flag],[data-v],#again,#theme");if(!b)return;
+document.addEventListener("click",e=>{const b=e.target.closest("[data-a],[data-open],[data-rail],[data-flag],[data-v],[data-ag],#again,#theme");if(!b)return;
  if(b.id==="again")return reset();if(b.id==="theme"){const r=document.documentElement;r.dataset.theme=r.dataset.theme==="light"?"dark":"light";return}
  const d=b.dataset;if(d.v){v=d.v;history.replaceState(null,"","#"+v);return reset()}
- if(d.open){S.cur=d.open;S.scr="chat";S.rail=null}else if(d.rail)S.rail=S.rail===d.rail?null:d.rail;else if(d.flag)flag(chat(d.flag));
+ if(d.ag)S.ag=d.ag;else if(d.open){S.cur=d.open;S.scr="chat";S.rail=null}else if(d.rail)S.rail=S.rail===d.rail?null:d.rail;else if(d.flag)flag(chat(d.flag));
  else switch(d.a){
  case"send":S.log.push({k:"me",t:ASKS[S.n]});S.n++;if(S.grant)return search();S.ask={open:true};break;
  case"once":S.ask=null;S.log.push({k:"l",ok:1,t:"You allowed this once"});return search();
@@ -125,9 +125,10 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-a],[data-o
  case"close":if(b.classList.contains("scrim")&&e.target!==b)return;S.ask.open=false;break;
  case"reopen":S.ask.open=true;break;
  case"stop":S.grant=null;S.sheet=null;toast("Jerv will ask next time");break;
- case"list":S.scr="list";break;case"new":S.sheet="new";S.newOn=true;break;case"shut":S.sheet=null;break;
+ case"list":S.scr="list";break;case"new":S.sheet="new";S.newOn=true;S.ag="jerv";break;case"shut":S.sheet=null;break;
  case"newflag":S.newOn=!S.newOn;break;case"curflag":flag(chat(S.cur));break;case"both":S.sheet="both";break;
- case"start":{const on=S.newOn,k=S.chats;S=fresh();S.chats=k;chat("now").on=on;break}}
+ case"start":{if(S.ag==="fb"){S.sheet=null;toast("This mock only opens Jerv chats");break}const on=S.newOn,k=S.chats;S=fresh();S.chats=k;chat("now").on=on;break}}
  draw()});
+document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(S.sheet)S.sheet=null;else if(v==="B"&&S.ask)S.ask.open=false;else return;draw()});
 reset();
 </script></body></html>
