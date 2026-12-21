@@ -50,7 +50,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:
 .scrim{position:absolute;inset:0;background:var(--scrim);display:flex;align-items:flex-end;z-index:5}
 .sheet{width:100%;background:var(--surface);border-radius:16px 16px 0 0;border-top:1px solid var(--border);padding:0 16px 20px;max-height:92%;overflow:auto}
 .grab{display:grid;place-items:center;height:44px;width:100%}.grab i{width:32px;height:4px;border-radius:9px;background:var(--border)}
-.sheet h3{font-size:18px;font-weight:500;margin:0 0 6px}
+.sheet .askh{font-size:18px;margin-bottom:8px}.sheet h3{font-size:18px;font-weight:500;margin:0 0 6px}
 .sw{display:flex;gap:12px;align-items:center;width:100%;min-height:56px;padding:8px 0}.sw .m{flex:1}
 .sw i{width:44px;height:26px;border-radius:99px;background:var(--surface-2);border:1px solid var(--border);position:relative;flex:none}
 .sw i:after{content:"";position:absolute;width:18px;height:18px;border-radius:50%;background:var(--text-3);top:3px;left:3px;transition:left .15s}
@@ -61,7 +61,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:
 .rail{position:absolute;right:0;top:0;bottom:0;display:flex}.rail button{width:56px;font-size:11px;color:var(--text-2);display:grid;place-items:center;align-content:center;gap:3px;background:var(--surface-2)}
 .rail .hot{color:var(--steel-t);background:var(--steel-tint)}
 .meta{display:flex;align-items:center;gap:5px;color:var(--text-3);font-size:12px}
-.pickag{display:flex;gap:8px;margin:8px 0}.toast{position:absolute;left:16px;right:16px;bottom:84px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:10px 12px;z-index:9;font-size:13px}
+.pickag{display:flex;gap:8px;margin:8px 0}.toast{position:absolute;left:16px;right:16px;top:64px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:10px 12px;z-index:9;font-size:13px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
 <main class="page">
@@ -77,14 +77,14 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:
 const ic=(p,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 const MAG='<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',OFF=MAG+'<path d="M4 20 20 4"/>',BACK='<path d="m15 5-7 7 7 7"/>',DOTS='<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',CHEV='<path d="m9 6 6 6-6 6"/>',PEN='<path d="M4 20h4L19 9l-4-4L4 16z"/>',BIN='<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>',BOX='<path d="M4 5h16v4H4zM6 9v10h12V9M10 13h4"/>',SHARE='<path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/>';
 const ABOUT={
-A:["A · Card in the chat","Where it asks","A card in the conversation, like the one for casting to a TV. It scrolls with the chat and never covers it.","Barring a chat","Swipe the chat's row. Search replaces Scope there, because a jerv chat has no scope to set. In this mock, press ⋯ instead of swiping."],
+A:["A · Card in the chat","Where it asks","A card in the conversation, like the one for casting to a TV. It scrolls with the chat and never covers it.","Barring a chat","Swipe the chat's row. Search takes Scope's place on jerv chats, which rarely need it. In this mock, press ⋯ instead of swiping."],
 B:["B · Pop-up sheet (recommended)","Where it asks","A sheet rises over the chat, so you can't miss it. Closing it is not an answer: a line stays in the chat to bring it back. It waits as that line if you are typing.","Barring a chat","One magnifier at the top of every chat opens both switches: who can search this chat, and whether this chat can search others."],
 C:["C · Pinned above the message box","Where it asks","A card sits on the message box until you answer. The chat above stays readable, and the card stays in reach however far you scroll.","Barring a chat","Tap the magnifier on the chat's row in Chats. No swipe and no menu."]};
 let v=(location.hash.slice(1)||"B").toUpperCase();if(!ABOUT[v])v="B";
 let S;const fresh=()=>({scr:"chat",ask:null,grant:null,sheet:null,rail:null,n:0,log:[],toast:"",cur:"now",newOn:true,chats:[{id:"now",t:"Porch repaint",m:"Today",on:true},{id:"p1",t:"Porch paint and primer",m:"Sep 14",on:true},{id:"p2",t:"Weekend hardware list",m:"Sep 20",on:true},{id:"p3",t:"Birthday present ideas",m:"Dec 2",on:false},{id:"p4",t:"Sourdough timing",m:"Dec 11",on:true}]});
 const ASKS=["What color did we pick for the porch? Search my past chats.","Search my past chats for which primer, too."];
 const esc=s=>s;const chat=id=>S.chats.find(c=>c.id===id);
-const askBody=()=>`<div class="h">Let jerv search your past chats?</div><div class="q">Looking for: ${S.n===1?"porch, paint, color":"porch, primer"}</div><p class="sub">Chats you've barred are never searched. Jerv can keep using what it finds here, in this chat.</p><div class="stack"><button class="btn pri" data-a="once">Allow<span class="bs">This reply only</span></button><button class="btn" data-a="rest">Allow for rest of conversation<span class="bs">Until you press Stop</span></button><button class="btn no" data-a="no">Don't allow</button></div>`;
+const askBody=()=>`<div class="h askh">Let jerv search your past chats?</div><div class="q">Looking for: ${S.n===1?"porch, paint, color":"porch, primer"}</div><p class="sub">Chats you've barred are never searched. Jerv can keep using what it finds here, in this chat.</p><div class="stack"><button class="btn pri" data-a="once">Allow<span class="bs">This reply only</span></button><button class="btn" data-a="rest">Allow for rest of conversation<span class="bs">Until you press Stop</span></button><button class="btn no" data-a="no">Don't allow</button></div>`;
 const chip=()=>`<div class="chip">${ic(MAG,16)}<span>Past chats allowed in this conversation</span><button class="x" data-a="stop">Stop</button></div>`;
 // Hits are fixed when the search runs: barring a chat later never rewrites an old answer.
 const found=n=>(n===1?["p1","p2"]:["p1"]).filter(id=>chat(id).on);

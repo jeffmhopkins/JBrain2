@@ -71,12 +71,15 @@ Words jerv already quoted into another chat stay in that chat.
 out whether a turn may ask or search, and hands the tool a `ToolContext.chat_search` pass. The
 field defaults to none, so every other loop fails closed. A turn gets one of:
 
+Only jerv's own root chats can get a pass, and the tool is `permission: web`, so Full Brain's
+wildcard toolset never picks it up.
+
 | Pass | When | What the tool may do |
 |---|---|---|
 | `asked` | `owner_spoke`, and the text of *this* message asks for past chats | Raise the pop-up |
 | `claimed` | The turn that claimed an ask answered `once` or `chat` | Search, for this run |
 | `conversation` | `owner_spoke`, a live conversation grant, not a panel turn | Search |
-| none | Anything else | Nothing: it returns "ask the owner to say so" |
+| none | Anything else | Nothing: it returns "ask the owner to say so", or points to the pop-up if one is waiting |
 
 "The text of this message" is what the owner sent, read before the route rewrites it: answers to
 jerv's questions are rendered with jerv's own question text (`chat_answers_text`), which could
@@ -95,11 +98,15 @@ asked is not offered it and pays no context for it. The offer uses the whole cha
 the other on-request tools, because taking a tool away again would re-read the chat on the
 engine (PROMPT_CACHE.md); the pass, not the offer, is the gate.
 Today's reveal runs only under `owner_spoke`, so a `claimed` turn reveals `search_chats` itself,
-with whatever this chat had already been offered. `owner_spoke` stays false on it, so JControl's
-and JStream's own gates do not open.
+**and no other on-request tool**, even one the chat was offered before. JStream's confirm counts
+any later run as the owner's yes and relies on server-made turns never being offered it, so an
+Allow must not become that yes. The cost is a re-read of the chat on that one reply. The turn
+after **Don't allow** is offered none of them.
+
 `continuation._names_on_request_tool` learns the phrases, so a plan step in such a chat keeps
-its brief. A message sent *while jerv is replying* that asks is left unread in the
-`OwnerInbox`, so it becomes the next turn's message, where it counts.
+its brief. A message sent *while jerv is replying* that asks reaches jerv at once, as any does (it may
+also say "stop that"). If the running turn has no pass, the same words also start the next turn,
+where they count.
 
 When jerv thinks an old chat would help, one line in its prompt has it say so and tell the
 owner to say "search my past chats". It never raises the pop-up on its own idea.
@@ -160,7 +167,9 @@ The other order needs its own rule, because a turn's steps are stored only when 
 share warning can't see a search still in progress. Making a link is refused (409, "wait for
 jerv to finish") while a turn that holds a `claimed` or `conversation` pass is running in the
 chat, and it ends a conversation grant. Mint, claim and each call take the same row lock on the
-session, so neither can slip between the other's check and write.
+session, so neither can slip between the other's check and write. The lock and the
+link check run as the owner; the `chat_search` context can do neither, and must not be given an
+UPDATE policy to make it.
 
 ## The database is the lock
 
@@ -217,7 +226,8 @@ about real past chats, asked through the tool) misses more than a quarter, that 
   a single Allow jerv can still use what it already read. The pop-up says so.
 - **Not handed on.** The prompt tells jerv not to paste found text into a helper's task.
 - **Sharing.** `search_chats` joins `SENSITIVE_TOOLS` as "past chats": sharing the chat warns,
-  and the nightly tool review withholds its quotes.
+  and the nightly tool review withholds its quotes. Sharing a helper's chat checks the chat that
+  started it too, in case jerv passed something on.
 - **Remaining risk, stated plainly.** After an approval, old private words sit in a chat that
   can also reach the web, so a hostile page read in that same chat could try to draw them out.
   The approval is the control for that; the data wrapping only makes it harder. And a jerv the
@@ -256,7 +266,8 @@ would strand a chat. *Exit:* a test for each row of the pass table and each call
 an old ask in history does not count; Don't allow then an unrelated message does not re-ask;
 another card's outcome claims nothing; two turns racing for one ask; a 409 spends nothing; a
 crashed run then a new message; a tapped answer to a question of jerv's that names past chats does not count; the claimed turn is
-offered `search_chats` and JControl still asks; a link refused while a search reply runs, and a
+offered `search_chats` and no other on-request tool; a JStream step waiting for its yes is not
+confirmed by any answer to the pop-up; Full Brain is never offered it; a link refused while a search reply runs, and a
 search refused once a link exists; a chat that never asks is offered
 the same tools as today.
 
