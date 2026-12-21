@@ -314,7 +314,9 @@ class ChatReminder(Base):
     announced on the owner's devices (`notified_at`), then its `prompt` runs as a jerv turn in
     the chat once the chat is free (`fired_at`); `canceled_at` is taken back first. `depth`
     counts reminders set by a reminder's turn. `domain_code` is stamped like an artifact
-    label's."""
+    label's. A repeating one (migration 0336) is one row per occurrence sharing `series_id`:
+    occurrence `repeat_index` of `repeat_count`, `repeat_every_minutes` after the one before,
+    counted from `repeat_anchor`."""
 
     __tablename__ = "chat_reminders"
     __table_args__ = {"schema": "app"}
@@ -332,6 +334,11 @@ class ChatReminder(Base):
     fired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     canceled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    series_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    repeat_every_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    repeat_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    repeat_index: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    repeat_anchor: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class AgentMemory(Base):

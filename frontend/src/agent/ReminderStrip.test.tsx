@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type ChatReminder, api } from "../api/client";
-import { ReminderStrip, countdown, progress, readTucked } from "./ReminderStrip";
+import { ReminderStrip, countdown, progress, readTucked, repeatLine } from "./ReminderStrip";
 
 const NOW = Date.parse("2026-12-19T15:31:35");
 const at = (sec: number) => new Date(NOW + sec * 1000).toISOString();
@@ -44,6 +44,27 @@ describe("the reminder strip", () => {
     expect(progress(oven, NOW)).toBeCloseTo(35 / 120);
     expect(progress(oven, NOW + 200_000)).toBe(1);
     expect(progress({ ...oven, created_at: null }, NOW)).toBe(0);
+  });
+
+  it("says how a repeating reminder repeats, and nothing for a one-off", () => {
+    const hourly = { ...oven, every_minutes: 60, repeat_index: 2, repeat_count: 8 };
+    expect(repeatLine(hourly)).toBe("every 1 h · 3 of 8");
+    expect(repeatLine({ ...hourly, every_minutes: 90 })).toBe("every 1 h 30 min · 3 of 8");
+    expect(repeatLine({ ...hourly, every_minutes: 15 })).toBe("every 15 min · 3 of 8");
+    expect(repeatLine({ ...hourly, every_minutes: 1440 })).toBe("every day · 3 of 8");
+    expect(repeatLine(oven)).toBeNull();
+  });
+
+  it("lists a repeating reminder with its cadence, and its X stops the repeat", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
+    const hourly = { ...laundry, every_minutes: 60, repeat_index: 0, repeat_count: 5 };
+    vi.spyOn(api, "listReminders").mockResolvedValue([oven, hourly]);
+    render(<ReminderStrip sessionId="s1" refreshKey="0" />);
+    expect(await screen.findByText(/every 1 h · 1 of 5/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Stop repeating Move the laundry" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel Check the oven" })).toBeInTheDocument();
   });
 
   it("shows nothing when the chat has no reminders", async () => {
