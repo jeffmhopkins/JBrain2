@@ -1086,3 +1086,19 @@ async def test_reading_only_read_helpers_points_at_the_unread_finished_ones(
     await crew.collect(["a"])
     out = str(await service.check_helpers(_crew_ctx(crew, []), {"ids": ["a"]}))
     assert out.startswith("1 finished helper(s) not read yet")
+
+
+async def test_news_warns_about_a_long_runner_on_a_freshly_booted_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.agent import crew as crew_mod
+
+    # A monotonic clock younger than the warn interval (a fresh CI runner, a rebooted box).
+    monkeypatch.setattr(crew_mod.time, "monotonic", lambda: 100.0)
+    crew = HelperCrew()
+    crew.start("a", "A", _value("r", asyncio.Event()))
+    stats = crew.stats("a")
+    assert stats is not None
+    stats.started = 100.0 - crew_mod.LONG_RUN_S - 1
+    assert "A (a) is still running" in crew.news()
+    await crew.aclose()
