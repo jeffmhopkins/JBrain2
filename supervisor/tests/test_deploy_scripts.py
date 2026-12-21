@@ -4452,3 +4452,28 @@ def test_the_sync_adds_each_linked_entry_s_base_after_the_subtraction() -> None:
 def test_the_sync_disk_check_counts_only_what_a_linked_entry_downloads() -> None:
     text = (DEPLOY / "local-models-sync.sh").read_text()
     assert 'm.get("own_size_gb") or m.get("size_gb")' in text
+
+
+def test_the_quiesce_stops_services_side_by_side_not_one_after_another() -> None:
+    """Serial stops spent each SIGTERM-deaf service's whole 30 s grace in turn: five
+    minutes of every update (measured 2026-12-21). One command per service still, so an
+    orphaned name fails only itself, but all of them run at once."""
+    text = (DEPLOY / "update-inner.sh").read_text()
+    body = text[text.index("quiesce_stack() {") : text.index("unquiesce_stack() {")]
+    assert '"$_svc" >/dev/null 2>&1 \\' in body
+    assert "\n    wait\n" in body, "the stops run in the background and are awaited"
+    assert "} &\n" in body
+
+
+def test_the_updates_backup_is_the_database_alone() -> None:
+    """Re-archiving every attachment cost 11-15 minutes per update; an update never
+    touches them and the nightly backup keeps them."""
+    text = (DEPLOY / "update-inner.sh").read_text()
+    assert "BACKUP_DB_ONLY=1 ./backup.sh" in text
+
+
+def test_the_build_cache_survives_between_updates() -> None:
+    """A 10 GB cap evicted the Flash-Next and Gufo compiles every update."""
+    text = (DEPLOY / "update-inner.sh").read_text()
+    assert "--keep-storage 10GB" not in text
+    assert "docker builder prune -f --filter until=336h" in text

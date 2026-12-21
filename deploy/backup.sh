@@ -1,5 +1,6 @@
 #!/bin/sh
-# Nightly (and pre-update) backup: schema+data dump plus blob volume archive.
+# Nightly backup: schema+data dump plus blob volume archive. The update's own backup is the
+# dump alone (BACKUP_DB_ONLY=1, sidecar "db-only"), unless the newest blob archive is stale.
 # Restore with restore.sh (jbrain restore <stamp>) — drilled end-to-end; keep
 # both sides in step when adding volumes or moving data outside Postgres.
 #
@@ -8,11 +9,12 @@
 # fails there with "env: can't execute 'bash'". Busybox date/find/stat must do,
 # which is why the date maths goes through `date -d @EPOCH` only.
 #
-# Retention is by stamp, not mtime: every update runs this, so a day of updates
+# Retention is by stamp, not mtime: every update used to archive blobs here, so a day of updates
 # used to keep a full ~1 GB blob tarball per run for 14 days (118 GB on the box,
 # 2026-10-04). Now: every backup from the last 48 h, then the newest per calendar
-# day back KEEP_DAYS days. And a blob tarball is only written when the volume
-# changed since the newest one, so each dump records the tarball it pairs with in
+# day back KEEP_DAYS days; an update's db-only dump never takes a day's slot. And a
+# blob tarball is only written when the volume changed since the newest one, so each
+# dump records the tarball it pairs with in
 # `jbrain-<stamp>.blobs` (its own, or the reused one). restore.sh reads that; only a
 # dump from before the sidecar existed falls back to "newest tarball at or before",
 # and pruning never drops a tarball a kept dump pairs with.
@@ -105,6 +107,15 @@ prune_backups() { # DIR NOW_EPOCH KEEP_DAYS
   _seen=""
   _kept=""
   for _s in $(_stamps "$1" 'jbrain-' '\.dump'); do
+    # An update's database-only dump is kept while recent and never counts as its day's
+    # backup: it would otherwise displace that day's nightly, the dump its blob archive
+    # pairs with, and leave every older day restorable without its attachments.
+    if [ "$(cat "$1/jbrain-$_s.blobs" 2>/dev/null)" = db-only ]; then
+      _ge "$(_stamp_num "$_s")" "$_recent" && continue
+      rm -f "$1/jbrain-$_s.dump" "$1/jbrain-$_s.blobs"
+      echo "pruned jbrain-$_s.dump"
+      continue
+    fi
     if _keep_stamp "$_s"; then
       _kept="$_kept $_s"
     else
@@ -149,6 +160,17 @@ blobs_unchanged_since() { # DIR FP
   printf '%s\n' "$_last"
 }
 
+# True when the newest blob archive is younger than MAX_AGE_S. A database-only backup leans
+# on the nightly for the attachments, so with the nightly missing or failing (nothing on the
+# PWA would say) it takes the full path itself instead of never again. On a box whose
+# attachments never change the newest archive simply ages; the full path then only
+# fingerprints and reuses it, which is cheap.
+blobs_archived_since() { # DIR NOW_EPOCH MAX_AGE_S
+  _last="$(_stamps "$1" 'blobs-' '\.tar\.gz' | head -n 1)"
+  [ -n "$_last" ] || return 1
+  _ge "$(_stamp_num "$_last")" "$(_stamp_at $(($2 - $3)))"
+}
+
 # Sourced by the tests for the functions above; nothing below runs.
 if [ "${BACKUP_LIB_ONLY:-}" = 1 ]; then
   return 0 2>/dev/null || exit 0
@@ -158,6 +180,8 @@ cd "${JBRAIN_DIR:-/opt/jbrain2}"
 STAMP="$(date -u +%Y%m%d-%H%M%S)"
 DUMP_TMP="backups/.jbrain-$STAMP.dump.tmp"
 BLOB_TMP="backups/.blobs-$STAMP.tar.gz.tmp"
+# 36 h: a nightly missed once still leaves an update database-only.
+DB_ONLY_MAX_AGE_S=129600
 # sha256 of no input: what a find that listed nothing (or failed mid-pipe) hashes to.
 EMPTY_SHA=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 
@@ -172,7 +196,15 @@ docker compose exec -T db pg_dump -U jbrain -Fc jbrain > "$DUMP_TMP"
 # Blob volume lands in Phase 1; archive it once it exists. "none" records a dump
 # with no blob volume, which restore leaves alone.
 PAIRED=none
-if docker volume inspect jbrain_blobs >/dev/null 2>&1; then
+# The update's own backup is the database alone (BACKUP_DB_ONLY=1). An update changes the
+# schema and never the attachments, and re-compressing every attachment cost 11-15 minutes
+# of each update (measured 2026-12-21); the nightly backup still archives them. "db-only"
+# is no stamp, so restore leaves the live volume as it is, which for undoing an update is
+# the point.
+if [ "${BACKUP_DB_ONLY:-}" = 1 ] && blobs_archived_since backups "$(date +%s)" "$DB_ONLY_MAX_AGE_S"; then
+  echo "blobs not archived (database-only backup; the nightly backup keeps them)"
+  PAIRED=db-only
+elif docker volume inspect jbrain_blobs >/dev/null 2>&1; then
   # Path, size and mtime of every file: cheap next to a 1 GB tar, and any add,
   # delete or rewrite changes it. Taken BEFORE the tar, so a write racing the
   # archive leaves a stale fingerprint and the next run archives again, never the
