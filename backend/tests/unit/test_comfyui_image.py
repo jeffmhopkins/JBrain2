@@ -9,6 +9,8 @@ rocm-systems at the pinned commit and checks it still matches Gufo's copy.
 import re
 from pathlib import Path
 
+import yaml
+
 _ROOT = Path(__file__).resolve().parents[3]
 _DOCKERFILE = _ROOT / "deploy" / "Dockerfile.comfyui"
 _COMPOSE = _ROOT / "deploy" / "docker-compose.yml"
@@ -96,3 +98,10 @@ def test_comfyui_caps_its_gpu_queues_and_gufo_has_no_memory_cap() -> None:
     # A cgroup memory.max on Gufo makes it cap its budget at free GTT (gufo#2159).
     gufo = re.search(r"^  gufo:\n(.*?)(?=^  \S|\Z)", _COMPOSE.read_text(), re.M | re.S)
     assert gufo and "mem_limit" not in gufo.group(1) and "memory:" not in gufo.group(1)
+
+
+def test_comfyui_runs_without_pinned_memory() -> None:
+    # A partial unload into pinned host RAM faulted the GPU mid-track (2026-12-21); on an
+    # integrated GPU pinning buys nothing, so the flag stays until the base turns it off itself.
+    cmd = yaml.safe_load(_COMPOSE.read_text())["services"]["comfyui"]["command"]
+    assert "--disable-pinned-memory" in cmd
