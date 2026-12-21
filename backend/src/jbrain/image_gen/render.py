@@ -15,7 +15,9 @@ module enforces the fit three ways instead of making room:
   3. **After** — a successful render leaves the model warm for the owner's keep-warm time
      (Settings, default five minutes; "never" keeps it until freed, for an RPG session) so a
      batch of portraits loads it once, then ComfyUI's models are freed and their page cache
-     dropped. A failed or floor-stopped render releases at once (owner, 2026-12-13).
+     dropped. A failed or floor-stopped render releases at once (owner, 2026-12-13). ComfyUI's
+     own free keeps the weights in its RAM on this box, so a ComfyUI still holding more than an
+     idle one after it is restarted (`comfyui_restart`).
 
 The service takes an explicit `SessionContext`, not a `ToolContext`: each caller owns source
 resolution and its own RLS scope. Validation/not-installed/no-room surface as typed exceptions
@@ -53,6 +55,7 @@ from jbrain.image_gen.comfyui import (
     MusicSpec,
     OnProgress,
 )
+from jbrain.image_gen.comfyui_restart import ComfyUiProcess
 from jbrain.image_gen.gateway import ComfyUiGatewayError, ComfyUiMemory
 from jbrain.image_gen.gufo_music import (
     YUE2_BEAT_CHECKED,
@@ -193,6 +196,11 @@ _FREED_POLLS = 12
 # warm sung track measured 5.9 GB (2026-12-14) while its `coload_gb` sits ~1 GB over its
 # weights, so the coload-minus-weights difference alone would wave it through.
 _WARM_MIN_GB = 6.0
+# What ComfyUI's container may still hold after a free before it is restarted. Fresh it held
+# 0.7 GB; after an unload, 6.4-8.9 GB (2026-12-21), so this sits well clear of both.
+_COMFYUI_HELD_RESTART_GB = 3.0
+# ComfyUI acts on a free from its worker loop a moment after answering it.
+_COMFYUI_FREE_SETTLE_S = 2.0
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -407,6 +415,7 @@ class ImageRenderService:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         gufo_music: GufoMusic | None = None,
         gufo_memory: GufoMemory | None = None,
+        comfyui_process: ComfyUiProcess | None = None,
     ) -> None:
         self._imagegen = imagegen
         self._blob_store = blob_store
@@ -434,6 +443,8 @@ class ImageRenderService:
         # without the `gufo-music` service wiring.
         self._gufo_music = gufo_music
         self._gufo_memory = gufo_memory
+        # ComfyUI's container, for the restart a free that leaves its memory held needs.
+        self._comfyui_process = comfyui_process
         # The model a render is running now, read without the lock by `interrupt`.
         self._rendering: ImageModel | None = None
         # Whether YuE2's process may be up: from boot (one may outlive a restart of this
@@ -1456,8 +1467,31 @@ class ImageRenderService:
             await self._comfyui_gateway.free(unload_models=True, free_memory=True)
         except ComfyUiGatewayError as exc:
             log.info("image_gen.comfyui_free_skipped", error=str(exc))
+        await self._restart_comfyui_if_held()
         await self._release_gufo()
         await self._drop_cache(stats)
+
+    async def _restart_comfyui_if_held(self) -> None:
+        """Under the lock, after a free: restart ComfyUI when its container still holds more
+        than an idle one, since its free moved the weights into its RAM rather than letting
+        them go. A stopped ComfyUI reads as nothing held, so this never starts one."""
+        if self._comfyui_process is None:
+            return
+        await self._sleep(_COMFYUI_FREE_SETTLE_S)
+        try:
+            held = await self._comfyui_process.held_gb()
+        except Exception:  # noqa: BLE001 — an unreadable reading leaves ComfyUI as it is
+            log.warning("image_gen.comfyui_held_unreadable", exc_info=True)
+            return
+        if held is None or held < _COMFYUI_HELD_RESTART_GB:
+            return
+        log.warning("image_gen.comfyui_restarting", held_gb=round(held, 1))
+        try:
+            ready = await self._comfyui_process.restart()
+        except Exception:  # noqa: BLE001 — the free already ran; admission reads what is left
+            log.warning("image_gen.comfyui_restart_failed", exc_info=True)
+            return
+        log.info("image_gen.comfyui_restarted", held_gb=round(held, 1), ready=ready)
 
     async def _drop_cache(self, stats: RenderStats | None = None) -> None:
         if not self._models_dir:

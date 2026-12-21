@@ -1,0 +1,104 @@
+"""`SupervisorComfyUi`: ComfyUI's container memory read off the supervisor's `/metrics`, and its
+restart through `/restart`, waited out until ComfyUI answers. httpx's mock transport stands in
+for both the supervisor and ComfyUI."""
+
+import json
+
+import httpx
+
+from jbrain.image_gen.comfyui_restart import SupervisorComfyUi
+from jbrain.image_gen.gateway import ComfyUiGatewayClient
+
+_TOKEN = "sup-token"
+
+
+async def _no_wait(_: float) -> None:
+    return None
+
+
+def _comfyui(answers: list[bool]) -> ComfyUiGatewayClient:
+    """A ComfyUI that answers `/system_stats` per `answers` in turn, then as the last."""
+
+    def handle(_: httpx.Request) -> httpx.Response:
+        up = answers.pop(0) if len(answers) > 1 else answers[0]
+        if not up:
+            return httpx.Response(502)
+        return httpx.Response(200, json={"devices": [{"vram_total": 1, "vram_free": 1}]})
+
+    return ComfyUiGatewayClient("http://comfyui:8188", transport=httpx.MockTransport(handle))
+
+
+def _supervisor(handle: object) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        base_url="http://supervisor:9000",
+        transport=httpx.MockTransport(handle),  # type: ignore[arg-type]
+    )
+
+
+def _metrics(containers: list[dict]) -> object:
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/metrics"
+        assert request.headers["Authorization"] == f"Bearer {_TOKEN}"
+        return httpx.Response(200, json={"containers": containers})
+
+    return handle
+
+
+async def test_held_reads_comfyuis_container_from_the_metrics() -> None:
+    client = _supervisor(
+        _metrics(
+            [{"service": "gufo", "mem_bytes": 4e9}, {"service": "comfyui", "mem_bytes": 8.8e9}]
+        )
+    )
+    proc = SupervisorComfyUi(lambda: client, _TOKEN, _comfyui([True]))
+    assert await proc.held_gb() == 8.8
+
+
+async def test_held_is_unknown_without_a_comfyui_container_or_a_supervisor() -> None:
+    """A stopped ComfyUI has no row, and the restart must never start one."""
+    client = _supervisor(_metrics([{"service": "gufo", "mem_bytes": 4e9}]))
+    assert await SupervisorComfyUi(lambda: client, _TOKEN, _comfyui([True])).held_gb() is None
+    assert await SupervisorComfyUi(lambda: None, _TOKEN, _comfyui([True])).held_gb() is None
+    assert await SupervisorComfyUi(lambda: client, "", _comfyui([True])).held_gb() is None
+    broken = _supervisor(_metrics([{"service": "comfyui", "mem_bytes": "lots"}]))
+    assert await SupervisorComfyUi(lambda: broken, _TOKEN, _comfyui([True])).held_gb() is None
+
+
+async def test_held_is_unknown_when_the_supervisor_fails() -> None:
+    client = _supervisor(lambda _: httpx.Response(500))
+    assert await SupervisorComfyUi(lambda: client, _TOKEN, _comfyui([True])).held_gb() is None
+
+
+async def test_restart_asks_the_supervisor_and_waits_for_comfyui_to_answer() -> None:
+    posted: list[dict] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/restart"
+        assert request.headers["Authorization"] == f"Bearer {_TOKEN}"
+        posted.append(json.loads(request.content))
+        return httpx.Response(202, json={"restarting": ["comfyui"]})
+
+    comfyui = _comfyui([False, False, True])
+    proc = SupervisorComfyUi(lambda: _supervisor(handle), _TOKEN, comfyui, sleep=_no_wait)
+    assert await proc.restart() is True
+    assert posted == [{"service": "comfyui"}]
+
+
+async def test_a_refused_restart_is_reported_not_raised() -> None:
+    proc = SupervisorComfyUi(
+        lambda: _supervisor(lambda _: httpx.Response(409)), _TOKEN, _comfyui([True])
+    )
+    assert await proc.restart() is False
+    assert await SupervisorComfyUi(lambda: None, _TOKEN, _comfyui([True])).restart() is False
+
+
+async def test_a_comfyui_that_never_comes_back_gives_up_at_the_timeout() -> None:
+    proc = SupervisorComfyUi(
+        lambda: _supervisor(lambda _: httpx.Response(202, json={})),
+        _TOKEN,
+        _comfyui([False]),
+        ready_timeout_s=3.0,
+        ready_poll_s=1.0,
+        sleep=_no_wait,
+    )
+    assert await proc.restart() is False

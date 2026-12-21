@@ -276,6 +276,7 @@ from jbrain.host_settings import kernel_has_eviction_fixes
 from jbrain.htmlrender import HtmlRenderClient
 from jbrain.image_gen import catalog as image_catalog
 from jbrain.image_gen.comfyui import ComfyUiImageGen
+from jbrain.image_gen.comfyui_restart import SupervisorComfyUi
 from jbrain.image_gen.gateway import ComfyUiGatewayClient
 from jbrain.image_gen.gufo_music import GufoMusicGen, GufoMusicMemory, GufoMusicMemoryError
 from jbrain.image_gen.llm_lend import lent_here
@@ -1445,6 +1446,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ),
                 gufo_music=gufo_music,
                 gufo_memory=gufo_memory,
+                # ComfyUI's free keeps the weights in its RAM here: a restart gives them back.
+                comfyui_process=SupervisorComfyUi(
+                    lambda: getattr(app.state, "supervisor_client", None),
+                    settings.supervisor_token,
+                    app.state.comfyui_gateway,
+                ),
             )
         else:
             app.state.image_gen = None

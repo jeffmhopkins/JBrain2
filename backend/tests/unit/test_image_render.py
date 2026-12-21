@@ -131,6 +131,7 @@ def _service(
     ledger_room: Callable[[], Awaitable[float | None]] | None = None,
     render_pause: Callable[[], Awaitable[str | None]] | None = None,
     sleep: Callable[[float], Awaitable[None]] = _tick,
+    comfyui_process: object | None = None,
 ) -> tuple[ImageRenderService, _FakeRepo, MemBlobStore, FakeComfyUiGateway]:
     repo, blobs, gateway = _FakeRepo(), MemBlobStore(), FakeComfyUiGateway()
     svc = ImageRenderService(
@@ -147,6 +148,7 @@ def _service(
         ledger_room=ledger_room,
         render_pause=render_pause,
         sleep=sleep,
+        comfyui_process=comfyui_process,  # type: ignore[arg-type]
     )
     return svc, repo, blobs, gateway
 
@@ -290,6 +292,79 @@ async def test_memory_comfyui_holds_untracked_is_freed_before_a_refusal(
     svc, _, _, gateway = _service(fake, _provision(tmp_path), read_memory=_free(27.7, 27.7, roomy))
     await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
     assert gateway.frees[0] == (True, True) and fake.last_gen is not None
+
+
+class _FakeComfyUiProcess:
+    """ComfyUI's container: what it holds after each free, and the restarts asked of it."""
+
+    def __init__(self, held: float | None, *, fail_read: bool = False) -> None:
+        self.held = held
+        self.fail_read = fail_read
+        self.restarts = 0
+
+    async def held_gb(self) -> float | None:
+        if self.fail_read:
+            raise RuntimeError("supervisor down")
+        return self.held
+
+    async def restart(self) -> bool:
+        self.restarts += 1
+        self.held = 0.7
+        return True
+
+
+async def test_a_comfyui_still_holding_after_its_free_is_restarted_and_the_render_runs(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """2026-12-21: a picture refused 0.6 GB short beside Gufo, ComfyUI holding 8.8 GB with
+    nothing loaded after its free. The restart is what makes the room."""
+    fake = FakeImageGen()
+    process = _FakeComfyUiProcess(8.8)
+    roomy = _FLOOR_GB + _COLOAD_GB + 8
+    svc, _, _, gateway = _service(
+        fake,
+        _provision(tmp_path),
+        read_memory=_free(30.4, 30.4, roomy),
+        comfyui_process=process,
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert gateway.frees[0] == (True, True)
+    assert process.restarts == 1 and fake.last_gen is not None
+
+
+async def test_a_comfyui_that_let_go_on_its_free_is_not_restarted(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    process = _FakeComfyUiProcess(0.7)
+    svc, _, _, gateway = _service(FakeImageGen(), _provision(tmp_path), comfyui_process=process)
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert gateway.frees == [(True, True)] and process.restarts == 0
+
+
+@pytest.mark.parametrize("fail_read", [False, True])
+async def test_an_unknown_hold_never_restarts_comfyui(
+    tmp_path: Path, drops: list[str], fail_read: bool
+) -> None:
+    """No container (ComfyUI stopped) or no reading: a restart would start a stopped ComfyUI
+    or bounce one on a guess, so it is left as it is and the render still goes ahead."""
+    process = _FakeComfyUiProcess(8.8 if fail_read else None, fail_read=fail_read)
+    fake = FakeImageGen()
+    svc, _, _, _ = _service(fake, _provision(tmp_path), comfyui_process=process)
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert process.restarts == 0 and fake.last_gen is not None
+
+
+async def test_a_failed_restart_is_logged_not_fatal(tmp_path: Path, drops: list[str]) -> None:
+    class _Broken(_FakeComfyUiProcess):
+        async def restart(self) -> bool:
+            self.restarts += 1
+            raise RuntimeError("docker said no")
+
+    process = _Broken(8.8)
+    fake = FakeImageGen()
+    svc, _, _, _ = _service(fake, _provision(tmp_path), comfyui_process=process)
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert process.restarts == 1 and fake.last_gen is not None
 
 
 async def test_relief_that_makes_room_lets_the_render_run(tmp_path: Path, drops: list[str]) -> None:
@@ -740,6 +815,28 @@ async def test_a_finished_render_stays_warm_then_unloads_when_idle(
     clock.expire.set()
     await _settle()
     assert gateway.frees == [(True, True)]
+
+
+async def test_the_idle_unload_restarts_a_comfyui_that_kept_the_weights(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """The automatic unload ran at 20:18 on 2026-12-21 and ComfyUI's memory rose to 8.8 GB:
+    the timer's own release is where the restart has to happen, not only at the next render."""
+    clock = _IdleClock(120.0)
+    process = _FakeComfyUiProcess(8.8)
+    svc, _, _, gateway = _service(
+        FakeImageGen(),
+        _provision(tmp_path),
+        idle_unload_s=120.0,
+        sleep=clock.sleep,
+        comfyui_process=process,
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    await _settle()
+    assert process.restarts == 0, "warm: nothing freed, nothing restarted"
+    clock.expire.set()
+    await _settle()
+    assert gateway.frees == [(True, True)] and process.restarts == 1
 
 
 async def test_a_warm_model_needs_only_the_room_beyond_its_weights(

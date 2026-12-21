@@ -25,6 +25,7 @@ from jbrain.api.deps import OwnerDep, SettingsDep, owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.config import Settings
 from jbrain.image_gen import catalog, weights
+from jbrain.image_gen.comfyui_restart import COMFYUI_SERVICE
 from jbrain.image_gen.gateway import ComfyUiGatewayClient, ComfyUiGatewayError
 from jbrain.image_gen.gufo_music import YUE2_BEAT_CHECKED, YUE2_MODEL
 from jbrain.image_gen.render import GUFO_BACKEND
@@ -33,9 +34,6 @@ from jbrain.settings_store import (
     IMAGE_KEEP_WARM_MAX,
     SqlSettingsStore,
 )
-
-# The compose service name this surface controls (the `comfyui` profile service).
-COMFYUI_SERVICE = "comfyui"
 
 log = structlog.get_logger(__name__)
 
