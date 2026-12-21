@@ -56,7 +56,8 @@ MAX_DEPTH: Final = 3
 NOTIFY_KIND: Final = "reminder"
 # A repeat is a cadence, not a loop: a quarter hour is the tightest one a person keeps, a day
 # the widest this tool means, and a series ends after 24 (an hourly day, or 24 days of a
-# daily one, still inside MAX_AHEAD).
+# daily one, still inside MAX_AHEAD). An ask that doesn't fit is told so, never chained from
+# the last run (owner 2026-12-21: "keep it as is"), since that would lift every bound here.
 MIN_EVERY_MINUTES: Final = 15
 MAX_EVERY_MINUTES: Final = 24 * 60
 MAX_REPEATS: Final = 24
@@ -679,7 +680,11 @@ def _repeat_from(arguments: dict) -> tuple[int, int] | None | str:
             " a day)."
         )
     if not 2 <= t <= MAX_REPEATS:
-        return f"times must be 2 to {MAX_REPEATS}; for one, leave both out."
+        return (
+            f"times must be 2 to {MAX_REPEATS}; for one, leave both out. For a longer ask, set"
+            f" {MAX_REPEATS} and tell the owner when the last one runs; don't promise to set it"
+            " later, since a reminder's own turn can't start a repeat."
+        )
     return e, t
 
 
@@ -778,7 +783,8 @@ def build_reminder_handlers(repo: ReminderRepo) -> dict[str, ToolHandler]:
             if parent is not None or not owner_turn.get():
                 return (
                     "Only the owner's own turn can start a repeating reminder. Set a one-off,"
-                    " or tell the owner and let them ask for the repeat."
+                    " or tell the owner and let them ask for the repeat; don't promise to set it"
+                    " again yourself."
                 )
             if arguments.get("in_minutes") is None and not str(arguments.get("at") or "").strip():
                 arguments = {**arguments, "in_minutes": every}
@@ -791,7 +797,8 @@ def build_reminder_handlers(repo: ReminderRepo) -> dict[str, ToolHandler]:
             if last - now > MAX_AHEAD:
                 return (
                     f"The last one would be {_local(last, zone, now)}, past 30 days ahead."
-                    " Use fewer times or a shorter gap."
+                    " Use fewer times or a shorter gap, and tell the owner where it will stop;"
+                    " don't promise to set it again later."
                 )
             if await repo.open_series(scoped, session_id) >= MAX_SERIES_PER_CHAT:
                 return (
