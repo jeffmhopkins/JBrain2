@@ -29,6 +29,8 @@ from jbrain.agent.contracts import (
     JobEnqueuedEvent,
     LoopStoppedEvent,
     NoteSource,
+    OwnerNoteRead,
+    OwnerNoteReadEvent,
     ProposalRef,
     ReasoningDelta,
     ReasoningReclassify,
@@ -44,6 +46,7 @@ from jbrain.agent.contracts import (
     WebSource,
 )
 from jbrain.agent.crew import WAIT_TOOL, HelperCrew, HelperLink
+from jbrain.agent.owner_notes import OwnerInbox, defang_owner_marker, note_block
 from jbrain.agent.prompt_capture import record_prompt
 from jbrain.agent.reflexion import (
     MAX_RETRIES,
@@ -1615,6 +1618,7 @@ class AgentLoop:
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
         on_crew: Callable[[HelperCrew], None] | None = None,
+        owner_notes: OwnerInbox | None = None,
     ) -> AsyncGenerator[ChatEvent, None]:
         """The streaming twin of `run`: the same turn loop and guardrails, but it
         yields ChatEvents as they happen — `text_delta` per streamed chunk,
@@ -1677,6 +1681,7 @@ class AgentLoop:
             seen_seed=seen_seed,
             seen_sites=seen_sites,
             crew=crew,
+            owner_notes=None if buffer_retry else owner_notes,
         )
         try:
             # Closed explicitly, so a consumer that stops early still runs the body's own
@@ -1718,6 +1723,7 @@ class AgentLoop:
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
         crew: HelperCrew | None = None,
+        owner_notes: OwnerInbox | None = None,
     ) -> AsyncGenerator[ChatEvent, None]:
         """The body of `run_stream`, with the turn's helper crew (None off the root turn)."""
         if buffer_retry:
@@ -2092,7 +2098,7 @@ class AgentLoop:
                     joined.cancel()
                     raise
                 content = (
-                    crew.describe([r for _cid, r in joined.result()])
+                    defang_owner_marker(crew.describe([r for _cid, r in joined.result()]))
                     + "\n\n(You had started answering before these arrived: continue from where"
                     " you stopped, without restating it.)"
                 )
@@ -2270,11 +2276,42 @@ class AgentLoop:
                 # round's newest result, so jerv hears it between its own steps instead of
                 # polling. Recorded as that result's model-only suffix, so a reopened chat
                 # replays what jerv actually read.
-                news = crew.news()
+                # Helper-written, so it must not be able to pose as the owner's note either.
+                news = defang_owner_marker(crew.news())
                 if news:
                     last = results[-1].tool_call_id
                     results[-1] = _with_note(results[-1], news)
                     suffixes[last] = suffixes.get(last, "") + _note_text(news)
+            if (
+                owner_notes is not None
+                and results
+                and halt_seen is None
+                and deferred_seen is None
+                and _step < self._g.max_steps - 1
+                and not (
+                    any_error and consecutive_errors + 1 >= self._g.max_consecutive_tool_errors
+                )
+            ):
+                # What the owner sent mid-turn rides on this round's newest result, like the
+                # helper news, but only when another round follows: a note taken on the round
+                # that ends the turn would be marked read and never reach jerv. Left waiting,
+                # the PWA sends it as the next message instead.
+                taken = owner_notes.take()
+                if taken:
+                    last = results[-1].tool_call_id
+                    block = note_block(taken)
+                    results[-1] = _with_note(results[-1], block)
+                    suffixes[last] = suffixes.get(last, "") + _note_text(block)
+                    # Owner-supplied figures are a source for the number verifier.
+                    seen_texts.extend(n.text for n in taken)
+                    read_at = time.time()
+                    yield OwnerNoteReadEvent(
+                        tool_call_id=last,
+                        notes=[
+                            OwnerNoteRead(id=n.id, text=n.text, sent_at=n.sent_at, read_at=read_at)
+                            for n in taken
+                        ],
+                    )
             messages.append(ToolResultMessage(results=results))
             if on_round is not None:
                 shown = {
@@ -2790,6 +2827,23 @@ class AgentLoop:
             )
 
     async def _dispatch(
+        self,
+        call: ToolCall,
+        tool_ctx: ToolContext,
+        allowed: frozenset[str],
+        *,
+        held: bool = False,
+    ) -> _Dispatched:
+        d = await self._dispatch_call(call, tool_ctx, allowed, held=held)
+        # A page or file can carry the owner-note header word for word. Defanged here, so the
+        # model, the step's summary and every replay read the same inert text, and only the
+        # loop's own fold (`note_block`) speaks for the owner.
+        content = defang_owner_marker(d.result.content)
+        if content == d.result.content:
+            return d
+        return replace(d, result=replace(d.result, content=content))
+
+    async def _dispatch_call(
         self,
         call: ToolCall,
         tool_ctx: ToolContext,

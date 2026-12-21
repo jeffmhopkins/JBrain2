@@ -9731,6 +9731,8 @@ export const api = {
         elapsed_ms?: number;
         question?: string;
         continuation?: TurnMarker | null;
+        waiting_notes?: { id: string; text: string; sent_at: number }[];
+        takes_notes?: boolean;
       };
       return {
         runId: body.run_id,
@@ -9739,6 +9741,16 @@ export const api = {
         elapsedMs: body.elapsed_ms ?? 0,
         ...(body.question ? { question: body.question } : {}),
         ...(body.continuation ? { continuation: body.continuation } : {}),
+        takesNotes: body.takes_notes === true,
+        ...(body.waiting_notes?.length
+          ? {
+              waitingNotes: body.waiting_notes.map((n) => ({
+                id: n.id,
+                text: n.text,
+                sentAt: n.sent_at * 1000,
+              })),
+            }
+          : {}),
       };
     } catch {
       return null;
@@ -9750,6 +9762,24 @@ export const api = {
    * explicit signal does. Best-effort/idempotent on the server. */
   async cancelChatRun(runId: string): Promise<void> {
     await request(`/api/chat/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
+  },
+
+  /** Send jerv a message while its turn runs: it waits for jerv's next tool step and rides
+   * in on that result. Null when the turn has ended or takes none (a 409), so the caller
+   * sends it as the next message instead. */
+  async sendOwnerNote(runId: string, text: string): Promise<{ id: string; sentAt: number } | null> {
+    try {
+      const response = await request(`/api/chat/runs/${encodeURIComponent(runId)}/notes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const body = (await response.json()) as { id: string; sent_at: number };
+      return { id: body.id, sentAt: body.sent_at * 1000 };
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) return null;
+      throw err;
+    }
   },
 
   /** Stop one helper of a live chat turn, from that helper's own chat: jerv gets what it

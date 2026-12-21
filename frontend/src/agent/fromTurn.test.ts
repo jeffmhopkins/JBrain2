@@ -33,6 +33,25 @@ function deepestProgressTurn(withSources: boolean): TranscriptTurn {
 }
 
 describe("fromTurn", () => {
+  it("replays the mid-turn messages jerv read, from the steps that carried them", () => {
+    const msg = fromTurn({
+      role: "assistant",
+      content: "answer",
+      tools: [
+        { id: "c1", name: "web_fetch", ok: true, sources: [] },
+        {
+          id: "c2",
+          name: "web_fetch",
+          ok: true,
+          sources: [],
+          owner_notes: [{ id: "n1", text: "skip Estero", sent_at: 10, read_at: 12 }],
+        },
+      ],
+    });
+    expect(msg.notes).toEqual([{ id: "n1", text: "skip Estero", sentAt: 10_000, readAt: 12_000 }]);
+    expect(fromTurn({ role: "assistant", content: "x", tools: [] }).notes).toBeUndefined();
+  });
+
   it("does not throw on a server-authored step that omits sources (deepest tick)", () => {
     // Before the `?? []` guard this threw `Cannot read properties of undefined (reading 'map')`.
     expect(() => fromTurn(deepestProgressTurn(false))).not.toThrow();

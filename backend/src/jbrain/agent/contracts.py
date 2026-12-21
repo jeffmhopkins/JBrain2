@@ -574,6 +574,26 @@ class SubagentNoteEvent(BaseModel):
     to: str = ""
 
 
+class OwnerNoteRead(BaseModel):
+    """One mid-turn message, as the turn records it."""
+
+    id: str
+    text: str
+    # When the owner sent it, and when jerv's turn took it in: unix seconds.
+    sent_at: float
+    read_at: float
+
+
+class OwnerNoteReadEvent(BaseModel):
+    """jerv read what the owner sent mid-turn (`agent/owner_notes.py`): it rode in on the
+    result of `tool_call_id`. The PWA turns the waiting bubble into a read one; the step
+    keeps the notes, so a reopened chat shows them where jerv read them."""
+
+    type: Literal["owner_note_read"] = "owner_note_read"
+    tool_call_id: str
+    notes: list[OwnerNoteRead]
+
+
 class SubagentToolEvent(BaseModel):
     """A tool step a running child took (Wave S3 follow-up): forwarded — tagged by
     `child_id` — onto the parent turn's stream so the fan's child frame shows its work
@@ -707,6 +727,7 @@ ChatEvent = Annotated[
     | SubagentToolEvent
     | SubagentNoteEvent
     | SubagentDoneEvent
+    | OwnerNoteReadEvent
     | DoneEvent
     | VerdictEvent
     | GeneralKnowledgeEvent

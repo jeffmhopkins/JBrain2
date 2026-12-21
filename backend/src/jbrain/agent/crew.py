@@ -130,7 +130,8 @@ class _Helper:
     open_question: str = ""
     told: int = 0
     board_seen: int = 0
-    warned_at: float = 0.0
+    # None, not 0.0: monotonic time can be younger than the warn interval on a fresh host.
+    warned_at: float | None = None
     # The spawn's own sink, so a note jerv sends later still lands on that spawn's fan.
     emit: Callable[[Any], None] | None = None
 
@@ -363,7 +364,9 @@ class HelperCrew:
                         "`check_helpers`."
                     )
                 continue
-            if h.stats.alive_s() >= LONG_RUN_S and now - h.warned_at >= LONG_RUN_EVERY_S:
+            if h.stats.alive_s() >= LONG_RUN_S and (
+                h.warned_at is None or now - h.warned_at >= LONG_RUN_EVERY_S
+            ):
                 h.warned_at = now
                 lines.append(f"- {h.label} ({cid}) is still running: {h.stats.line()}.")
         if not lines:

@@ -246,6 +246,65 @@ export interface TranscriptMessage {
   /** The turn's total wall time in ms (send → settle): stamped at `done` from `startedAt`,
    * or replayed from the transcript's `elapsed_ms`. Drives the settled "Thought for …". */
   elapsedMs?: number;
+  /** An assistant turn's mid-turn messages from the owner, in the order sent: each waits until
+   * jerv's next tool step reads it (`owner_note_read`). */
+  notes?: MidTurnNote[];
+  /** A user turn that was sent mid-turn but reached jerv only after that turn had ended,
+   * so it started this one instead. Live-only. */
+  lateNote?: boolean;
+}
+
+/** One message the owner sent while jerv was working. Times are ms since the epoch. */
+export interface MidTurnNote {
+  id: string;
+  text: string;
+  sentAt: number;
+  /** When jerv's turn took it in; absent while it waits. */
+  readAt?: number;
+  /** Sent from this device, so this device sends it on if jerv never reads it (another
+   * device watching the same turn only shows it). */
+  local?: boolean;
+}
+
+/** Add a just-sent mid-turn message to the live turn, waiting to be read. */
+export function addWaitingNote(
+  messages: TranscriptMessage[],
+  note: { id: string; text: string; sentAt: number; local?: boolean },
+): TranscriptMessage[] {
+  const last = messages[messages.length - 1];
+  if (!last || last.role !== "assistant") return messages;
+  // A read event can beat the POST's answer back: then the note is already here.
+  if (last.notes?.some((n) => n.id === note.id)) return messages;
+  return [...messages.slice(0, -1), { ...last, notes: [...(last.notes ?? []), note] }];
+}
+
+/** A buffer replaced from the stored transcript keeps the unread notes the old one held:
+ * the server never stores them, and they are still to be sent. */
+export function carryUnreadNotes(
+  next: TranscriptMessage[],
+  prev: TranscriptMessage[] | undefined,
+): TranscriptMessage[] {
+  const [, unread] = takeUnreadNotes(prev ?? []);
+  const last = next[next.length - 1];
+  if (unread.length === 0 || !last || last.role !== "assistant") return next;
+  const kept = (last.notes ?? []).filter((n) => !unread.some((u) => u.id === n.id));
+  return [...next.slice(0, -1), { ...last, notes: [...kept, ...unread] }];
+}
+
+/** The settled last turn's notes that jerv never read (only this device's, with `local`),
+ * and the buffer without them. */
+export function takeUnreadNotes(
+  messages: TranscriptMessage[],
+  { local = false }: { local?: boolean } = {},
+): [TranscriptMessage[], MidTurnNote[]] {
+  const last = messages[messages.length - 1];
+  const taken = (n: MidTurnNote) => n.readAt === undefined && (!local || n.local === true);
+  const unread = last?.notes?.filter(taken) ?? [];
+  if (!last || unread.length === 0) return [messages, []];
+  const read = last.notes?.filter((n) => !taken(n)) ?? [];
+  const { notes: _all, ...rest } = last;
+  const kept: TranscriptMessage = read.length ? { ...rest, notes: read } : rest;
+  return [[...messages.slice(0, -1), kept], unread];
 }
 
 export function userMessage(text: string, attachments?: ChatAttachment[]): TranscriptMessage {
@@ -655,6 +714,17 @@ export function applyEvent(
         ],
       }));
       break;
+    case "owner_note_read": {
+      const notes = [...(next.notes ?? [])];
+      for (const n of event.notes) {
+        const read = { id: n.id, text: n.text, sentAt: n.sent_at * 1000, readAt: n.read_at * 1000 };
+        const at = notes.findIndex((m) => m.id === n.id);
+        if (at >= 0) notes[at] = read;
+        else notes.push(read);
+      }
+      next.notes = notes;
+      break;
+    }
     case "subagent_done":
       next.tools = withFanChild(
         next.tools,

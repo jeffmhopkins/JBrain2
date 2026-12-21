@@ -42688,3 +42688,23 @@ button.lyc-pill {
 .rem-edit-save:disabled {
   opacity: 0.5;
 }
+
+/* ===== Mid-turn messages (docs/mocks/midturn-message/) =====
+   The owner's words sent while jerv works sit under the live turn: dashed with a clock while
+   they wait for jerv's next step, solid with two ticks once it read them. */
+.fb-shell .bubble.me.midturn.waiting {
+  background: transparent;
+  border: 1px dashed var(--steel);
+}
+.midturn-state {
+  display: flex;
+  align-items: center;
+  gap: calc(5px * var(--font-scale));
+  margin-top: calc(6px * var(--font-scale));
+  font-size: var(--fs-micro);
+  color: var(--steel-text);
+  white-space: normal;
+}
+.bubble.me.midturn.waiting .midturn-state {
+  color: var(--text-3);
+}

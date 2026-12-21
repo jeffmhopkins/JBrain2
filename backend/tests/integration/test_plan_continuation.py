@@ -1068,9 +1068,12 @@ async def test_a_failed_step_keeps_the_work_it_did(maker: async_sessionmaker) ->
         owner_principal_id=lambda: _owner_principal_id(maker),
     )
     await runner.tick()
-    assert len(transcript.recorded) == 1
-    kept = transcript.recorded[0]
-    assert kept["sid"] == sid and kept["run_id"] == "run-1"
+    # The module shares one database across tests, so under xdist the sweep can also claim a
+    # due step another test on this worker left behind: judge only this chat's record.
+    mine = [r for r in transcript.recorded if r["sid"] == sid]
+    assert len(mine) == 1
+    kept = mine[0]
+    assert kept["run_id"] == "run-1"
     assert [t["name"] for t in kept["tools"]] == ["web_search"]  # type: ignore[index]
     assert kept["continuation"] == {"step": 1, "of": 2}
 
