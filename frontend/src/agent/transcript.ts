@@ -905,26 +905,17 @@ export function unsent(messages: TranscriptMessage[] | undefined): boolean {
 /** Which body of a turn's foot strip is open: the reasoning trace, the tool steps, or neither. */
 export type FootSection = "none" | "think" | "work";
 
-/** What the live turn just did, as far as the foot strip cares: reasoning (re)started,
- * answer text arrived, a tool was called after the answer began with no thinking in front
- * of it, or the turn settled. */
-export type FootSignal = "think" | "text" | "tool" | "settle";
+/** What the live turn just did, as far as the foot strip cares: reasoning (or a tool call
+ * being written) started, or the turn settled. */
+export type FootSignal = "think" | "settle";
 
-/** The auto-expand state machine for a LIVE turn's foot strip (owner's spec, 2026-10-03).
- * Thinking opens the trace; answer text collapses whatever was auto-opened; a tool called
- * once the answer has started (no thinking first) opens the steps so the new call is seen
- * while it runs; thinking again switches back to the trace; settling collapses everything.
- * A tool inside a thinking phase keeps the trace — the trace already interleaves the call. */
-export function nextAutoSection(cur: FootSection, signal: FootSignal): FootSection {
-  switch (signal) {
-    case "think":
-      return "think";
-    case "tool":
-      return cur === "think" ? "think" : "work";
-    case "text":
-    case "settle":
-      return "none";
-  }
+/** The auto-expand state machine for a LIVE turn's foot strip (owner 2026-12-21: "stay on
+ * thinking until the turn ends and then minimize it"). Thinking opens the trace, and it stays
+ * open through answer text and tool calls until the turn settles, which collapses it. Worked
+ * never opens on its own: answer text followed by a tool used to switch the panel to it,
+ * which read as the strip jumping tabs mid-turn. */
+export function nextAutoSection(_cur: FootSection, signal: FootSignal): FootSection {
+  return signal === "think" ? "think" : "none";
 }
 
 /** Fold an auto transition into what the panel shows. A section the owner toggled by hand

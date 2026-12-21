@@ -2125,14 +2125,12 @@ function ThinkTool({ step }: { step: ToolStep }): ReactNode {
 // trace ("Thinking") and its tool steps ("Worked") as two segments on a single row,
 // each expanding its own body in place (the violet/steel registers from DESIGN.md).
 // While the model is still thinking the trace auto-opens, a pulse marks it live, and
-// the trace auto-follows the newest text; the moment answer text lands it collapses to
-// "Thought for Ns" (the reasoning time measured here) and stays a tap away. If the model goes
-// back to thinking it re-opens, the answer so far staying above. Once the turn SETTLES the
+// the trace auto-follows the newest text; it stays open through answer text and tool calls
+// until the turn settles, then collapses to a tap away. Once the turn SETTLES the
 // label reads the turn's whole wall time, send → settle (owner request 2026-10-06), and a
 // turn with no reasoning still shows it, as plain text in the same spot.
 // The "Worked" segment appears as soon as a tool runs — on the same line — so a turn that
-// thinks AND uses tools reads as one foot strip; a tool called after the answer began, with
-// no thinking first, opens it until the answer resumes (`nextAutoSection`).
+// thinks AND uses tools reads as one foot strip; it opens only by hand (`nextAutoSection`).
 function ActivityLine({
   reasoning,
   draft,
@@ -2182,8 +2180,6 @@ function ActivityLine({
   const [open, setOpen] = useState<FootSection>(thinking || drafting ? "think" : "none");
   const autoRef = useRef<FootSection>(thinking || drafting ? "think" : "none");
   const ownedRef = useRef<Set<FootSection>>(new Set());
-  const toolCountRef = useRef(0);
-  const answerLengthRef = useRef(answerLength);
   const startRef = useRef<number | null>(null);
   const [ms, setMs] = useState<number | null>(null);
   const traceRef = useRef<HTMLDivElement | null>(null);
@@ -2222,18 +2218,16 @@ function ActivityLine({
     if (thinking) {
       if (startRef.current === null) startRef.current = performance.now();
       // A model that interleaves thinking and answer text (Qwen Flash-Next) comes back here
-      // mid-turn: the trace re-opens, switching away from an auto-opened Worked view.
+      // mid-turn: the trace re-opens if the owner had not closed it.
       signal("think");
     } else {
       // A thinking phase ended — add its duration to the turn's total (an interleaving model
-      // thinks in several phases), and collapse the trace.
+      // thinks in several phases). The trace stays open until the turn settles.
       const started = startRef.current;
       if (started !== null) {
         startRef.current = null;
         setMs((prev) => (prev ?? 0) + (performance.now() - started));
       }
-      // A call still being written keeps the trace it streams in open.
-      if (!drafting) signal(streaming ? "text" : "settle");
     }
   }, [thinking]);
 
@@ -2256,35 +2250,16 @@ function ActivityLine({
   }, [streaming]);
 
   // A tool call being written streams at the end of the trace, so the trace opens for it
-  // whatever the thinking state, and collapses once the call lands if no thinking holds it
-  // open. Declared before the tool-count effect, so a call landing after answer text still
-  // ends on Worked.
+  // whatever the thinking state, and stays open, like thinking, until the turn settles —
+  // unless the turn has no reasoning, when the landed call leaves the trace nothing to show.
   const draftingRef = useRef(drafting);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a draft starting or ending is the only trigger
   useEffect(() => {
     const was = draftingRef.current;
     draftingRef.current = drafting;
     if (drafting && !was) signal("think");
-    else if (!drafting && was && !thinking) signal(streaming ? "text" : "settle");
+    else if (!drafting && was && reasoning === "") signal("settle");
   }, [drafting]);
-
-  // Answer text resuming after an auto-opened Worked collapses it, as text collapses the trace.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: answer growth is the only trigger
-  useEffect(() => {
-    const grew = answerLength > answerLengthRef.current;
-    answerLengthRef.current = answerLength;
-    if (grew && streaming && !thinking && autoRef.current === "work") signal("text");
-  }, [answerLength]);
-
-  // A tool called once the answer is on screen, with no thinking phase in front of it, opens
-  // Worked so the new call's live step shows while it runs. Declared after the answer effect
-  // so a text delta and a tool call landing in one render end on Worked.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new tool call is the only trigger
-  useEffect(() => {
-    const added = tools.length > toolCountRef.current;
-    toolCountRef.current = tools.length;
-    if (added && streaming && !thinking && answerLength > 0) signal("tool");
-  }, [tools.length]);
 
   // Follow the newest line while it streams, so a long trace stays readable without the owner
   // chasing the scrollbar (only while live and open), by the pixel of the reasoning as it is
