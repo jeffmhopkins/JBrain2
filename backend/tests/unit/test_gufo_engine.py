@@ -327,7 +327,10 @@ def test_the_gufo_allowlist_bounds_its_values() -> None:
     tuning = ["--mtp-draft-max", "3", "--mtp-gate", "0.7", "--mtp-alone-gate", "0.65"]
     tuning += ["--mtp-sampled-gate", "0.9", "--mtp-batch-drop", "1"]
     assert launch_flags.validate(tuning, gufo=True) == tuning
+    # The cache trace's debug level (why each checkpoint was skipped), from the debug API.
+    assert launch_flags.validate(["--log-level", "debug"], gufo=True) == ["--log-level", "debug"]
     for bad in (
+        ["--log-level", "trace"],
         ["--speculative", "dflash2"],
         # Gufo's off word is `off`; `none` would make it refuse to start.
         ["--speculative", "none"],

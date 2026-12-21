@@ -27,7 +27,7 @@ import asyncio
 import contextlib
 import json
 import uuid
-from collections.abc import AsyncGenerator, AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any, cast
 import structlog
 from sqlalchemy import text
 
-from jbrain import box_events
+from jbrain import box_events, cache_verdict
 from jbrain.db.session import SessionContext, scoped_session
 
 if TYPE_CHECKING:
@@ -272,6 +272,7 @@ _SETTLE = """
         input_tokens = COALESCE(CAST(:input_tokens AS integer), input_tokens),
         cached_tokens = COALESCE(CAST(:cached_tokens AS integer), cached_tokens),
         prompt_ms = :prompt_ms, decode_ms = :decode_ms,
+        cache_trace = COALESCE(CAST(:cache_trace AS jsonb), cache_trace),
         output_tokens = COALESCE(CAST(:output_tokens AS integer), CAST(:live_tokens AS integer)),
         live_tokens = NULL, live_text = NULL, token_trace = CAST(:token_trace AS jsonb)
     WHERE id = :id
@@ -285,6 +286,7 @@ _NO_USAGE: dict[str, Any] = {
     "output_tokens": None,
     "prompt_ms": None,
     "decode_ms": None,
+    "cache_trace": None,
 }
 
 _ORPHANS = """
@@ -480,6 +482,12 @@ class Call:
             self._outcome["seen_input"] = input_tokens
             self._outcome["seen_cached"] = cached_tokens
 
+    def _cache(self, cache: Mapping[str, object] | None, *, clear: bool) -> None:
+        if cache:
+            self._outcome["cache_trace"] = json.dumps(dict(cache), sort_keys=True)
+        elif clear:
+            self._outcome["cache_trace"] = None
+
     def usage(
         self,
         *,
@@ -488,11 +496,16 @@ class Call:
         cached_tokens: int | None = None,
         prompt_ms: float | None = None,
         decode_ms: float | None = None,
+        cache: Mapping[str, object] | None = None,
     ) -> None:
         """What the server reported. Several reports (a re-ask) add up, so the row carries
         everything the call spent. The engine's own timings, when it sends them, are the
-        honest prefill and decode speeds; the page falls back on the first-token time."""
+        honest prefill and decode speeds; the page falls back on the first-token time. The
+        engine's cache verdict is the last round's: a re-ask's verdict is the one that read
+        the prompt the call kept."""
         out = self._outcome
+        # A re-asked round without a verdict clears the first round's rather than keep it.
+        self._cache(cache, clear=True)
         for key, value in (
             ("input_tokens", input_tokens),
             ("output_tokens", output_tokens),
@@ -512,9 +525,12 @@ class Call:
         cached_tokens: int | None = None,
         prompt_ms: float | None = None,
         decode_ms: float | None = None,
+        cache: Mapping[str, object] | None = None,
     ) -> None:
         """Like `usage`, but the latest report replaces the last: a proxied stream may repeat
-        its running usage on several events, and those are one call's, not several."""
+        its running usage on several events, and those are one call's, not several. A verdict
+        stands until another replaces it: a later event may carry timings alone."""
+        self._cache(cache, clear=False)
         for key, value in (
             ("input_tokens", input_tokens),
             ("output_tokens", output_tokens),
@@ -658,6 +674,7 @@ class Tap:
                 cached_tokens=_int(cached) if cached is not None else _int(timings.get("cache_n")),
                 prompt_ms=_num(timings.get("prompt_ms")),
                 decode_ms=_num(timings.get("predicted_ms")),
+                cache=cache_verdict.from_usage(usage),
             )
 
 
@@ -1480,3 +1497,108 @@ async def streams(
         }
         for r in rows
     ]
+
+
+# The most calls one cache-trace read returns: a busy afternoon's chats, short of a scan.
+CACHE_TRACE_LIMIT = 2000
+
+
+async def cache_trace(
+    maker: async_sessionmaker[AsyncSession],
+    ctx: SessionContext,
+    *,
+    seconds: float,
+    model: str | None = None,
+    ref: str | None = None,
+    limit: int = CACHE_TRACE_LIMIT,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Every settled on-box call in the window, oldest first, grouped by stream (a chat or
+    sub-agent by its ref, else its caller and label), with what it read fresh and the engine's
+    cache verdict: the turn-by-turn record of when a conversation re-read its prompt and why.
+
+    `by_reason` totals the fresh tokens by Gufo's miss reason (`hit` for a call it served from
+    a checkpoint, `unreported` for an engine that sends no verdict), so one read says whether
+    prefill is going to evicted checkpoints or to prompts that changed early."""
+    moment = now or datetime.now(tz=UTC)
+    params: dict[str, Any] = {
+        "cut": moment - timedelta(seconds=seconds),
+        "model": model,
+        "ref": ref,
+        "limit": limit,
+    }
+    async with scoped_session(maker, ctx) as session:
+        rows = (
+            await session.execute(
+                text(
+                    f"""
+                    SELECT * FROM (
+                        SELECT m.started_at, m.ended_at, m.caller, m.label, m.task, m.model,
+                               m.subject, m.ref, m.purpose, m.status, m.input_tokens,
+                               m.cached_tokens, m.prompt_ms, m.cache_trace,
+                               {_STREAM_KEY} AS stream
+                        FROM app.model_calls m
+                        LEFT JOIN app.growbot_personas p ON p.id = m.persona_id
+                        WHERE m.ended_at >= :cut AND m.local AND m.input_tokens IS NOT NULL
+                          AND (CAST(:model AS text) IS NULL OR m.model = :model)
+                          AND (CAST(:ref AS text) IS NULL OR m.ref = :ref)
+                        ORDER BY m.started_at DESC
+                        LIMIT :limit
+                    ) newest ORDER BY started_at
+                    """  # noqa: S608 - fixed SQL fragments, every value is bound
+                ),
+                params,
+            )
+        ).all()
+    streams: dict[str, dict[str, Any]] = {}
+    by_reason: dict[str, dict[str, int]] = {}
+    for r in rows:
+        fresh = max(0, (r.input_tokens or 0) - (r.cached_tokens or 0))
+        verdict = r.cache_trace if isinstance(r.cache_trace, dict) else None
+        reason = (
+            "unreported"
+            if verdict is None
+            else str(
+                verdict.get("cache_miss_reason") or ("hit" if verdict.get("cache_hit") else "miss")
+            )
+        )
+        total = by_reason.setdefault(reason, {"calls": 0, "fresh_tokens": 0})
+        total["calls"] += 1
+        total["fresh_tokens"] += fresh
+        stream = streams.setdefault(
+            r.stream,
+            {
+                "stream": r.stream,
+                "ref": r.ref,
+                "caller": r.caller,
+                "label": r.label,
+                "subject": "",
+                "fresh_tokens": 0,
+                "calls": [],
+            },
+        )
+        if r.subject:
+            stream["subject"] = r.subject
+        stream["fresh_tokens"] += fresh
+        stream["calls"].append(
+            {
+                "started_ms": _ms(r.started_at),
+                "ended_ms": _ms(r.ended_at),
+                "task": r.task,
+                "model": r.model,
+                "purpose": r.purpose,
+                "status": r.status,
+                "input_tokens": r.input_tokens,
+                "cached_tokens": r.cached_tokens,
+                "fresh_tokens": fresh,
+                "prompt_ms": r.prompt_ms,
+                "cache": verdict,
+            }
+        )
+    return {
+        "calls": len(rows),
+        "truncated": len(rows) >= limit,
+        "fresh_tokens": sum(t["fresh_tokens"] for t in by_reason.values()),
+        "by_reason": by_reason,
+        "streams": sorted(streams.values(), key=lambda s: -s["fresh_tokens"]),
+    }

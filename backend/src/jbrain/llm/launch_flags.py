@@ -267,6 +267,9 @@ class LaunchFlagError(ValueError):
 #   --reasoning-budget  the server-wide thinking-token cap
 #   --max-pending       queued requests before Gufo answers 429
 #   --stall-timeout-ms  how long a request may make no progress before it is failed
+#   --log-level         info (Gufo's default) or debug, which adds shared-prefix waits and
+#                       disk-step refusals to the cache lines `GET /api/debug/llm/gufo-cache-log`
+#                       reads, and per-request lines that crowd them out of the log buffer
 # The cache sizes are left out: they are booked (`LocalModel.cache_ram_gb`), and G4 makes them
 # costed owner settings rather than free-form flags. The K/V type likewise (its own setting).
 _GUFO_MTP_GATES = ("--mtp-gate", "--mtp-alone-gate", "--mtp-sampled-gate", "--mtp-batch-drop")
@@ -278,6 +281,7 @@ GUFO_EXTRA_ARG_FLAGS: frozenset[str] = frozenset(
         "--reasoning-budget",
         "--max-pending",
         "--stall-timeout-ms",
+        "--log-level",
         *_GUFO_MTP_GATES,
         "--mtp-draft-max",
     }
@@ -289,6 +293,7 @@ _GUFO_EXTRA_ARG_VALUE: dict[str, re.Pattern[str]] = {
     "--reasoning-budget": _INT,
     "--max-pending": _INT,
     "--stall-timeout-ms": _INT,
+    "--log-level": re.compile(r"^(info|debug)$"),
 }
 _GUFO_EXTRA_ARG_BOUNDS: dict[str, tuple[int, int]] = {
     "--reasoning-budget": (0, 1_048_576),

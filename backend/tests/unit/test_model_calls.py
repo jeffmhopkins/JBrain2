@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from collections.abc import AsyncGenerator, AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -20,7 +21,14 @@ from fastapi.testclient import TestClient
 
 from jbrain import model_calls
 from jbrain.llm import FakeLlmClient, LlmRouter, live
-from jbrain.llm.types import ReasoningChunk, TextChunk, ToolCallChunk, UserMessage
+from jbrain.llm.types import (
+    LlmTurn,
+    LlmUsage,
+    ReasoningChunk,
+    TextChunk,
+    ToolCallChunk,
+    UserMessage,
+)
 
 pytestmark = pytest.mark.usefixtures("legacy_models")
 
@@ -865,3 +873,52 @@ def test_a_loop_cut_mid_line_never_glues_the_stop_onto_half_an_event() -> None:
     half = _delta(content="the next one")[:17]
     sent, _, _ = _relayed([looped + half] + [_delta(content="never sent")] * 5)
     assert _ends_cleanly(sent)
+
+
+def test_the_tap_keeps_gufos_cache_verdict() -> None:
+    """A proxied Gufo stream's `usage.gufo` says why the prompt missed the cache; the row keeps
+    the allowlisted fields of it."""
+    body = (
+        b'data: {"choices":[],"usage":{"prompt_tokens":182000,"completion_tokens":5,'
+        b'"prompt_tokens_details":{"cached_tokens":30000},"gufo":{"cache_hit":false,'
+        b'"cache_miss_reason":"no_compatible_boundary","cache_common_prefix_tokens":180000,'
+        b'"cache_checkpoint_tokens":30000,"execution_plan":"x"}}}\n\n'
+    )
+    seen = _tapped([body])
+    assert json.loads(seen["cache_trace"]) == {
+        "cache_hit": False,
+        "cache_miss_reason": "no_compatible_boundary",
+        "cache_common_prefix_tokens": 180000,
+        "cache_checkpoint_tokens": 30000,
+    }
+
+
+async def test_the_router_hands_the_engines_cache_verdict_to_the_row(writes: Writes) -> None:
+    verdict = {"cache_hit": True, "reuse": "live"}
+    turn = LlmTurn(
+        text="ok", tool_calls=(), stop_reason="end_turn", usage=LlmUsage(7, 1, cache=verdict)
+    )
+    fake = FakeLlmClient(turns=[turn])
+    router = LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")})
+    await router.converse("agent.turn", system="s", messages=[UserMessage(text="hi")])
+    await _drain()
+    assert json.loads(writes[-1][1]["cache_trace"]) == {"cache_hit": True, "reuse": "live"}
+
+
+async def test_a_re_asked_round_without_a_verdict_clears_the_first_rounds(
+    writes: Writes,
+) -> None:
+    async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
+        call.usage(input_tokens=10, output_tokens=1, cache={"cache_hit": True})
+        call.usage(input_tokens=10, output_tokens=1)
+    await _drain()
+    assert writes[-1][1]["cache_trace"] is None
+
+
+def test_a_later_event_with_timings_alone_keeps_the_taps_verdict() -> None:
+    first = (
+        b'data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":1,'
+        b'"gufo":{"cache_hit":true}}}\n\n'
+    )
+    later = b'data: {"choices":[],"timings":{"prompt_n":1,"cache_n":9}}\n\n'
+    assert json.loads(_tapped([first, later])["cache_trace"]) == {"cache_hit": True}
