@@ -1,6 +1,6 @@
 # Builders beside helpers — one crew base, two kinds of sub-agent
 
-> **Status:** Scheduled · **Last verified:** 2026-12-21 · **Waves:** B1◻️ B2◻️ B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1🟡 B2◻️ B3◻️ B4◻️ B5◻️
 
 The owner asked on 2026-12-21: "Can helpers talk to each other? Can they pass artifacts?", then
 "I think maybe we need helper sub agents and build sub agents, build get more capacity …
@@ -186,17 +186,17 @@ not a new store.
     never swapped for a file's text: `desk:specs.csv` passes as that name and the receiving child
     reads it with `pad_read`, where it is framed as data. File text never becomes a brief or a
     message.
-  - **Egress tools take no reference, by default, for every agent.** Each tool spec gains
-    `takes_refs` (default false). `with_pad_refs` swaps a reference, at any depth of the
-    arguments, only for a tool that sets it, and refuses one anywhere else. The tools that build
-    from files on the box (`canvas`, `write_document`, `check_video`, `make_video`, `run_python`,
-    the pad tools, `save_report` and the rest, every one named in B1 and pinned by an exact-set
-    test) set it; every tool that reaches the network (`web_fetch`,
+  - **Egress tools take no reference, by default, for every agent.** `padtools.TAKES_REFS`
+    names the tools that may take one (a code set rather than a spec flag, so no tool's digest
+    moves). `with_pad_refs` swaps a reference, at any depth of the arguments, only for a tool in
+    it, and refuses one anywhere else. The tools that build from files on the box (`canvas`,
+    `write_document`, `check_video`, `make_video`, `run_python`, `pad_write`, `save_report` and
+    the rest, pinned by an exact-set test) are in it; every tool that reaches the network (`web_fetch`,
     `web_search`, `news`, `science_search`, `image_search`, `portal_search`, `public_records`,
     `grokipedia`, `save_file`, `fetch_image`, `browse`, `grab_frame`, `analyze_video`,
     `transcribe`, `watch_video`, `analyze_stream` and any new one) does not. So no file's text is
     sent off the box by reference, and a new egress tool is covered without anyone remembering
-    to list it. A test asserts no `web`-class tool that fetches by URL sets `takes_refs`.
+    to list it. A test asserts no tool in the set takes a `url` or `query` argument.
 - **jerv's crew-facing tools name desk files only.** In `spawn_subagent` briefs and
   `message_helper`, a `pad:` reference to a non-desk name is refused. Otherwise a child could
   read jerv's private file by the name it was given; that is what `desk_share` is for.
@@ -323,15 +323,18 @@ a fourth. Their work is output-heavy (a 20 KB page is about 5k tokens, roughly 1
 
 ## 5. Waves
 
-**B1 — the base and the desk.** No change in what a helper can reach beyond the desk.
+**B1 — the base and the desk.** No change in what a helper can reach beyond the desk. Built
+so far (B1a): `agent/crewroles.py` (`CrewRole`, `HELPER`, `NEVER_CREW_TOOLS`, the exact-set
+tests), the reference rules (`TAKES_REFS`, briefs and crew notes pass names) and
+`agent-jerv-v107`. The desk itself is next.
 
 - `CrewRole`, `HELPER`, `ROLES`, `NEVER_CREW_TOOLS`, the exact-set tests; `tree.py`'s per-child
   constants read from the role. A refactor test pins every helper cap to its value before B1.
 - The desk (§4.2): `ToolContext.crew_chat_id`, `PadScope` on every `PadRepo` method, the `desk/`
   prefix and reserved name, the `pysandbox` flat encoding, `author` on `chat_pad_files` and
   `chat_pad_versions` with own-versions-only reads, one writer per file on every write path, the desk's own
-  budgets, framed listings, and the reference rules (crew notes pass names, `takes_refs` on every
-  tool spec with its exact set named and pinned, jerv's crew-facing tools pass desk names only).
+  budgets, framed listings, and the reference rules (crew notes pass names, `TAKES_REFS` named
+  and pinned, jerv's crew-facing tools pass desk names only).
 - `agent-jerv-v107` lands in B1 for the reference rule (the prompt says any tool takes `pad:`,
   which B1 makes untrue for egress tools) and the desk; B2's prompt change becomes v108.
 - `author` is a column on two existing owner-only tables, so no new table and no new policy. B1
@@ -401,7 +404,7 @@ handler tests. What is new:
      versions, diffs);
    - old versions readable only by the child that wrote them, and `desk_share` without history;
    - no non-desk `pad:` reference in jerv's briefs, messages or hand-overs;
-   - no reference in any argument of a tool that does not set `takes_refs`, for every agent;
+   - no reference in any argument of a tool outside `TAKES_REFS`, for every agent;
    - every share visible in the transcript and on the desk sheet.
 2. **Owner data by id.** A child's by-id reads resolve only to crew-made and handed-over items
    (§4.3), so an id seen on a page or in a file reaches nothing else in the owner's library. The

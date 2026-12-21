@@ -1477,7 +1477,8 @@ def build_registry(
             # owner-only `chat_pad_files` table; always wired (the table always exists).
             **build_pad_handlers(maker),
         },
-        # Every tool takes `pad:<name>` for a pad file's text, so long work passes by name.
+        # A tool that builds from the agent's work takes `pad:<name>` for a pad file's text, so
+        # long work passes by name; every other tool refuses one (padtools.TAKES_REFS).
         wrap=lambda name, handler: with_pad_refs(name, handler, maker),
         optional=(
             OPTIONAL_IMAGE_TOOLS

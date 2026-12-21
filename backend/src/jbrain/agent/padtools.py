@@ -48,9 +48,49 @@ MAX_READ_CHARS = 24_000
 MAX_LINE_CHARS = 2_000
 MAX_MATCHES = 40
 _NO_CHAT = "The pad belongs to a chat; this turn has none."
-# The tools whose own `name` argument names a pad file: expanding a reference there would read
-# the file's text as a file name.
-_NAMES_A_FILE = frozenset({"pad_read", "pad_edit", "pad_delete"})
+# The tools whose arguments name a pad file rather than carry one: expanding a reference there
+# would read the file's text as a file name, or hand a file's text to a helper as its brief or
+# a note. A helper reads a file it was pointed at itself, where its text comes framed as data.
+_NAMES_A_FILE = frozenset(
+    {
+        "pad_read",
+        "pad_edit",
+        "pad_delete",
+        "spawn_subagent",
+        "message_helper",
+        "ask_jerv",
+        "report_progress",
+        "tell_helper",
+    }
+)
+# The tools that may take a file's text by reference: each works on the box with what the agent
+# made (a page, a document, a script, a song). Every other tool refuses one, so no file's text
+# leaves the box by reference through a search, a fetch or a device, and a new tool that sends
+# its arguments out is covered without anyone remembering to list it
+# (docs/plans/BUILDER_AGENTS_PLAN.md §4.2).
+TAKES_REFS = frozenset(
+    {
+        "pad_write",
+        "canvas",
+        "write_document",
+        "run_python",
+        "calculate",
+        "check_video",
+        "make_video",
+        "read_video",
+        "video_assets",
+        "generate_image",
+        "edit_image",
+        "generate_music",
+        "edit_music",
+        "make_loop",
+        "track_score",
+        "save_report",
+        "plan",
+        "update_task",
+        "name_artifact",
+    }
+)
 
 
 def has_pad(ctx: ToolContext) -> bool:
@@ -136,9 +176,9 @@ def with_pad_refs(
     repo: PadRepo | None = None,
 ) -> ToolHandler:
     """The handler, taking any argument (at any depth) that is exactly `pad:<name>` as that
-    file's text. Only a whole value is a reference, so text that merely mentions one is left
-    alone; a reference to a missing file refuses the call rather than running it on the
-    literal."""
+    file's text, for a tool in TAKES_REFS; any other tool refuses a call carrying one. Only a
+    whole value is a reference, so text that merely mentions one is left alone; a reference to
+    a missing file refuses the call rather than running it on the literal."""
 
     pad = repo or PadRepo()
     if name in _NAMES_A_FILE:
@@ -150,6 +190,11 @@ def with_pad_refs(
         chat = chat_of(ctx) if wanted and has_pad(ctx) else None
         if not wanted or chat is None:
             return await handler(arguments, ctx)
+        if name not in TAKES_REFS:
+            return (
+                f"{name} did not run: it takes no pad: reference, since what it is given can"
+                " leave the box. Write the text itself into the argument."
+            )
         files: dict[Ref, str] = {}
         async with scoped_session(maker, ctx.session) as session:
             for ref in wanted:

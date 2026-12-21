@@ -1392,10 +1392,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "65a120ec5f00a06d15135685cafff2b40facae6643b36876dbbd3bf1eefd14f2",
         ),
+        # v2: only a tool that builds on the box takes a pad: reference.
         "pad_write.tool": (
             "pad_write",
-            1,
-            "5ce88836f23be08c8787c1c9b8d7b6e1431950b4136dbcf971c32a4f8b2da57f",
+            2,
+            "d826a67e0275c322f5736d81610fd1e48df495e092be116348a1af2bba96d108",
         ),
         "pad_edit.tool": (
             "pad_edit",
