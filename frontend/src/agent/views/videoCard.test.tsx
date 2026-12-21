@@ -24,6 +24,7 @@ function card(over: Partial<GeneratedVideoStatus> = {}): GeneratedVideoStatus {
     quality: "standard",
     recipe: "slideshow",
     error: null,
+    audio: null,
     ...over,
   };
 }
@@ -99,6 +100,19 @@ describe("generated_video card", () => {
     const link = screen.getByRole("link", { name: "Download original · 371 MB" });
     expect(link.getAttribute("href")).toBe(`/api/videos/${ID}/download`);
     expect(screen.getByText("12.0 MB stream")).toBeInTheDocument();
+  });
+
+  it("shows the render's loudness, and what was off about its sound", () => {
+    const fine = { lufs: -16.2, true_peak_dbtp: -1.3, ok: true, notes: [] };
+    show(card({ audio: fine }));
+    expect(screen.getByText("-16.2 LUFS")).toBeInTheDocument();
+    expect(screen.queryByText(/^Sound:/)).toBeNull();
+    cleanup();
+    const notes = ["loud at 1:42 (-9.0 LUFS)", "peaks at 0.2 dBTP, over -1"];
+    show(card({ audio: { lufs: -15.1, true_peak_dbtp: 0.2, ok: false, notes } }));
+    expect(
+      screen.getByText("Sound: loud at 1:42 (-9.0 LUFS); peaks at 0.2 dBTP, over -1"),
+    ).toBeInTheDocument();
   });
 
   it("follows a render in flight live until it is ready, then swaps the player in", async () => {

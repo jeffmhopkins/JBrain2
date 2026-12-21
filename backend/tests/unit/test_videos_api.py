@@ -181,6 +181,7 @@ def test_status_is_the_contract_dict(rig: Rig) -> None:
         "quality": "draft",
         "recipe": "slideshow",
         "error": None,
+        "audio": None,
     }
     view = video_view(row)
     assert (view.view, view.surface, view.data) == ("generated_video", "inline", body)

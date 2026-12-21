@@ -360,3 +360,22 @@ async def test_a_videos_original_is_an_owner_only_outcome_and_holds_its_blob(
         assert await repo.delete(s, video_id) is True
     async with scoped_session(maker, owner) as s:
         assert await blob_referenced(s, source) is False
+
+
+async def test_a_videos_sound_check_is_an_owner_only_outcome(maker: async_sessionmaker) -> None:
+    owner = await _owner(maker)
+    video_id = await _video(maker, owner, await _chat(maker, owner))
+    repo = GeneratedVideoRepo()
+    check = {"lufs": -16.2, "true_peak_dbtp": -1.3, "ok": True, "notes": []}
+    async with scoped_session(maker, owner) as s:
+        done = await repo.update_outcome(s, video_id, status="ready", audio_check=check)
+        assert done is not None and done.audio_check == check
+    async with scoped_session(maker, NON_OWNER) as s:
+        assert await repo.update_outcome(s, video_id, audio_check={"ok": False}) is None
+        hidden = await s.execute(
+            text("SELECT count(*) FROM app.generated_videos WHERE audio_check IS NOT NULL")
+        )
+        assert hidden.scalar() == 0
+    async with scoped_session(maker, owner) as s:
+        row = await repo.get(s, video_id)
+        assert row is not None and row.audio_check == check

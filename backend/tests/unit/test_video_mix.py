@@ -1,0 +1,440 @@
+"""The build-time sound mix (video.mix): measured gain staging, riding, ducking, the voice
+bus and the master limiter, written as HyperFrames attributes."""
+
+from __future__ import annotations
+
+import html
+import io
+import json
+import math
+import re
+import shutil
+import wave
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from jbrain.video import mix
+from jbrain.video.mix import (
+    CEILING_DBTP,
+    DUCK_LU,
+    MAX_LANE_POINTS,
+    STEP_S,
+    TARGET_LUFS,
+    Loudness,
+    LoudnessError,
+    apply_mix,
+    audio_check,
+    lane_points,
+    measure_bytes,
+    mix_page,
+    parse_ebur128,
+)
+
+needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+
+
+def _loud(integrated: float, short: list[float] | np.ndarray, peak: float = -3.0) -> Loudness:
+    return Loudness(integrated=integrated, lra=5.0, true_peak=peak, short=np.asarray(short, float))
+
+
+def _flat(level: float, seconds: float) -> Loudness:
+    return _loud(level, np.full(int(round(seconds / STEP_S)), level))
+
+
+def _page(body: str, root: str = "") -> str:
+    return (
+        '<!doctype html><html><head></head><body><div id="root" data-composition-id="v"'
+        f' data-start="0" data-duration="40" data-width="640" data-height="360"{root}>'
+        f"{body}</div></body></html>"
+    )
+
+
+BED = '<audio id="track" src="assets/m.wav" data-start="0" data-duration="40" data-volume="1">'
+LINE = (
+    '<audio id="n{i}" src="assets/n{i}.wav" data-start="{start}" data-duration="4"'
+    ' data-volume="1" data-audio-group="voiceover">'
+)
+
+
+def _tag(page: str, element_id: str) -> str:
+    m = re.search(rf'<audio\b[^>]*\bid="{element_id}"[^>]*>', page)
+    assert m is not None
+    return m.group(0)
+
+
+def _attr(tag: str, name: str) -> str | None:
+    m = re.search(rf'\s{name}="([^"]*)"', tag)
+    return html.unescape(m.group(1)) if m else None
+
+
+def _lane(page: str, element_id: str = "track") -> list[dict[str, float]]:
+    raw = _attr(_tag(page, element_id), "data-automation")
+    assert raw is not None
+    lanes = json.loads(raw)["lanes"]
+    assert lanes[0]["target"] == "volume"
+    return lanes[0]["points"]
+
+
+def _gain_at(points: list[dict[str, float]], t: float) -> float:
+    """The lane's gain in dB at t, interpolated linearly as HyperFrames does."""
+    ts = [p["t"] for p in points]
+    vs = [p["v"] for p in points]
+    return 20 * math.log10(float(np.interp(t, ts, vs)))
+
+
+# ---- reading ffmpeg ------------------------------------------------------------------------
+
+
+def _frame(t: float, m: str, s: str, i: str, tpk: str) -> str:
+    return (
+        f"[Parsed_ebur128_0 @ 0x1] t: {t:<10} TARGET:-23 LUFS    M:{m} S:{s}     I: {i} LUFS"
+        f"       LRA:   0.0 LU  FTPK: {tpk} {tpk} dBFS  TPK: {tpk} {tpk} dBFS\n"
+    )
+
+
+LOG = (
+    _frame(0.0999792, "-120.7", "-120.7", "-70.0", "-15.1")
+    + _frame(0.199979, " -20.0", " -18.5", "-70.0", "-15.1")
+    + _frame(0.299979, " -11.0", " -14.1", "-14.9", " -6.0")
+    + """[Parsed_ebur128_0 @ 0x1] Summary:
+
+  Integrated loudness:
+    I:         -14.1 LUFS
+    Threshold: -25.4 LUFS
+
+  Loudness range:
+    LRA:         6.2 LU
+    Threshold: -34.1 LUFS
+    LRA low:   -18.5 LUFS
+    LRA high:  -12.3 LUFS
+
+  True peak:
+    Peak:       -6.0 dBFS
+"""
+)
+
+
+def test_the_meter_log_reads_into_loudness() -> None:
+    loud = parse_ebur128(LOG)
+    assert (loud.integrated, loud.lra, loud.true_peak) == (-14.1, 6.2, -6.0)
+    # ffmpeg's -120.7 is a window with nothing in it yet: silence, not a level.
+    assert loud.short[0] == -math.inf
+    assert list(loud.short[1:]) == [-18.5, -14.1]
+    assert loud.seconds == pytest.approx(0.3)
+
+
+def test_a_log_without_its_summary_is_refused() -> None:
+    with pytest.raises(LoudnessError):
+        parse_ebur128(LOG.split("Summary:")[0])
+    with pytest.raises(LoudnessError):
+        parse_ebur128("Summary:\n  nothing here\n")
+
+
+def _tone_wav(seconds: float, amplitude: float, rate: int = 22050) -> bytes:
+    t = np.arange(int(seconds * rate)) / rate
+    pcm = (np.sin(2 * np.pi * 440 * t) * amplitude * 32767).astype("<i2")
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm.tobytes())
+    return buf.getvalue()
+
+
+@needs_ffmpeg
+async def test_a_real_file_is_measured_and_remembered(monkeypatch: pytest.MonkeyPatch) -> None:
+    quiet, loud = _tone_wav(4, 0.05), _tone_wav(4, 0.5)
+    a, b = await measure_bytes(quiet), await measure_bytes(loud)
+    assert a is not None and b is not None
+    # Ten times the amplitude is 20 dB louder, to the meter's rounding.
+    assert b.integrated - a.integrated == pytest.approx(20, abs=0.3)
+    assert b.true_peak == pytest.approx(20 * math.log10(0.5), abs=0.5)
+    assert b.seconds == pytest.approx(4, abs=0.2)
+
+    async def never(_: Path) -> None:
+        raise AssertionError("measured twice")
+
+    monkeypatch.setattr(mix, "measure_file", never)
+    assert await measure_bytes(loud) == b
+
+
+@needs_ffmpeg
+async def test_bytes_ffmpeg_cannot_read_are_an_error() -> None:
+    with pytest.raises(LoudnessError):
+        await measure_bytes(b"not audio at all" * 10)
+
+
+# ---- gain staging ----------------------------------------------------------------------------
+
+
+def test_each_line_and_the_bed_are_gained_to_the_target() -> None:
+    page = _page(BED + LINE.format(i=1, start=5))
+    out, report = mix_page(
+        page, {"assets/m.wav": _flat(-10.0, 40), "assets/n1.wav": _flat(-22.0, 4)}
+    )
+    assert report.changed
+    # The line is 6 dB under the target, the bed 6 dB over it.
+    assert float(_attr(_tag(out, "n1"), "data-volume") or 0) == pytest.approx(
+        10 ** (6 / 20), abs=1e-3
+    )
+    assert float(_attr(_tag(out, "track"), "data-volume") or 0) == pytest.approx(
+        10 ** (-6 / 20), abs=1e-3
+    )
+
+
+def test_the_pages_own_volume_stays_as_a_trim() -> None:
+    page = _page(BED.replace('data-volume="1"', 'data-volume="0.5"'))
+    out, _ = mix_page(page, {"assets/m.wav": _flat(TARGET_LUFS, 40)})
+    assert float(_attr(_tag(out, "track"), "data-volume") or 0) == pytest.approx(0.5)
+
+
+def test_a_gain_never_passes_hyperframes_ceiling() -> None:
+    page = _page(LINE.format(i=1, start=1).replace('data-volume="1"', 'data-volume="2"'))
+    out, _ = mix_page(page, {"assets/n1.wav": _flat(-60.0, 4)})
+    assert float(_attr(_tag(out, "n1"), "data-volume") or 0) <= mix.MAX_VOLUME
+
+
+# ---- riding ---------------------------------------------------------------------------------
+
+
+def test_a_loud_passage_is_ridden_down_ahead_of_time_and_back_up_after() -> None:
+    short = np.full(400, TARGET_LUFS)
+    short[150:250] = TARGET_LUFS + 10  # 15 s to 25 s, 10 LU over
+    out, report = mix_page(_page(BED), {"assets/m.wav": _loud(TARGET_LUFS, short)})
+    points = _lane(out)
+    assert len(points) <= MAX_LANE_POINTS and points[0]["t"] == 0
+    assert _gain_at(points, 5) == pytest.approx(0, abs=0.6)
+    # Inside, held down to the window's top edge.
+    assert _gain_at(points, 19) <= -(10 - mix.RIDE_OVER_LU) + 0.6
+    # The cut begins before the passage (the reading is centred, then the fall runs early) …
+    assert _gain_at(points, 12.5) < -0.5
+    # … and is gone again a few seconds after.
+    assert _gain_at(points, 35) == pytest.approx(0, abs=0.6)
+    assert any("ride to" in line for line in report.lines)
+
+
+def test_silence_and_fades_are_never_lifted() -> None:
+    short = np.full(400, -70.0)
+    out, _ = mix_page(_page(BED), {"assets/m.wav": _loud(TARGET_LUFS, short)})
+    assert _attr(_tag(out, "track"), "data-automation") is None
+
+
+def test_a_sagging_passage_is_lifted_a_little() -> None:
+    short = np.full(400, TARGET_LUFS)
+    short[100:300] = TARGET_LUFS - 15
+    out, _ = mix_page(_page(BED), {"assets/m.wav": _loud(TARGET_LUFS, short)})
+    assert _gain_at(_lane(out), 20) == pytest.approx(mix.MAX_LIFT_DB, abs=0.6)
+
+
+# ---- ducking ------------------------------------------------------------------------------
+
+
+def test_the_bed_sits_duck_lu_under_each_line() -> None:
+    page = _page(BED + LINE.format(i=1, start=10))
+    bed = _flat(TARGET_LUFS, 40)
+    out, report = mix_page(page, {"assets/m.wav": bed, "assets/n1.wav": _flat(TARGET_LUFS, 4)})
+    points = _lane(out)
+    assert _gain_at(points, 12) == pytest.approx(-DUCK_LU, abs=0.6)
+    # Down by the time the line starts, ramping before it, and up again after.
+    assert _gain_at(points, 10.0) == pytest.approx(-DUCK_LU, abs=0.6)
+    assert -DUCK_LU < _gain_at(points, 9.85) < 0
+    assert _gain_at(points, 16) == pytest.approx(0, abs=0.6)
+    assert any("ducked under 1 line" in line for line in report.lines)
+
+
+def test_a_bed_already_quiet_under_the_voice_still_dips_a_little() -> None:
+    page = _page(BED + LINE.format(i=1, start=10))
+    out, _ = mix_page(
+        page,
+        {"assets/m.wav": _flat(TARGET_LUFS, 40), "assets/n1.wav": _flat(TARGET_LUFS, 4)},
+    )
+    quiet, _ = mix_page(
+        page.replace('data-volume="1">', 'data-volume="0.1">', 1),
+        {"assets/m.wav": _flat(TARGET_LUFS, 40), "assets/n1.wav": _flat(TARGET_LUFS, 4)},
+    )
+    assert _gain_at(_lane(quiet), 12) == pytest.approx(mix.MIN_DUCK_DB, abs=0.6)
+    assert _gain_at(_lane(out), 12) < _gain_at(_lane(quiet), 12)
+
+
+def test_close_lines_stay_ducked_between_them() -> None:
+    page = _page(BED + LINE.format(i=1, start=10) + LINE.format(i=2, start=15))
+    loud = {
+        "assets/m.wav": _flat(TARGET_LUFS, 40),
+        "assets/n1.wav": _flat(TARGET_LUFS, 4),
+        "assets/n2.wav": _flat(TARGET_LUFS, 4),
+    }
+    out, _ = mix_page(page, loud)
+    # A 1 s gap between the lines: no pump back up.
+    assert _gain_at(_lane(out), 14.5) == pytest.approx(-DUCK_LU, abs=0.6)
+
+
+def test_an_unmeasured_bed_still_ducks_at_the_old_depth() -> None:
+    page = _page(BED + LINE.format(i=1, start=10))
+    out, _ = mix_page(page, {"assets/m.wav": None, "assets/n1.wav": None})
+    assert _gain_at(_lane(out), 12) == pytest.approx(mix.FALLBACK_DUCK_DB, abs=0.6)
+    # Unmeasured, its level is left as written.
+    assert _attr(_tag(out, "track"), "data-volume") == "1"
+
+
+def test_a_line_on_a_bed_that_starts_later_is_placed_in_the_beds_own_time() -> None:
+    bed = BED.replace('data-start="0" data-duration="40"', 'data-start="10" data-duration="30"')
+    page = _page(bed + LINE.format(i=1, start=20))
+    out, _ = mix_page(
+        page, {"assets/m.wav": _flat(TARGET_LUFS, 40), "assets/n1.wav": _flat(TARGET_LUFS, 4)}
+    )
+    assert _gain_at(_lane(out), 12) == pytest.approx(-DUCK_LU, abs=0.6)
+    assert _gain_at(_lane(out), 2) == pytest.approx(0, abs=0.6)
+
+
+# ---- what is left alone ---------------------------------------------------------------------
+
+
+def test_data_mix_off_leaves_the_page_as_written() -> None:
+    page = _page(BED + LINE.format(i=1, start=10), root=' data-mix="off"')
+    out, report = mix_page(page, {"assets/m.wav": _flat(-8, 40)})
+    assert out == page and not report.changed
+
+
+def test_an_elements_own_lane_is_kept() -> None:
+    own = '{"version":1,"lanes":[{"target":"volume","points":[{"t":0,"v":0.5}]}]}'
+    bed = BED.replace("<audio ", f"<audio data-automation='{own}' ")
+    page = _page(bed + LINE.format(i=1, start=10))
+    out, _ = mix_page(page, {"assets/m.wav": _flat(-10, 40)})
+    assert own in out
+    assert out.count("data-automation") == 1
+
+
+def test_a_short_sound_effect_is_left_as_written() -> None:
+    sfx = '<audio id="boom" src="assets/b.wav" data-start="3" data-duration="1.5" data-volume="1">'
+    out, _ = mix_page(_page(sfx), {"assets/b.wav": _flat(-3, 1.5)})
+    assert _tag(out, "boom") == sfx
+
+
+def test_audio_inside_a_comment_is_not_mixed() -> None:
+    page = _page(f"<!-- {BED} -->")
+    out, _ = mix_page(page, {"assets/m.wav": _flat(-8, 40)})
+    assert f"<!-- {BED} -->" in out
+    assert "data-fx-chain" not in out  # no audio that plays, so no master either
+
+
+def test_a_page_without_a_root_is_untouched() -> None:
+    out, report = mix_page(BED, {"assets/m.wav": _flat(-8, 40)})
+    assert out == BED and not report.changed
+
+
+# ---- buses and the master -------------------------------------------------------------------
+
+
+def _root(page: str) -> str:
+    m = re.search(r"<div[^>]*data-composition-id[^>]*>", page)
+    assert m is not None
+    return m.group(0)
+
+
+def test_the_master_gets_a_glue_compressor_and_a_true_peak_ceiling() -> None:
+    out, _ = mix_page(_page(BED), {"assets/m.wav": _flat(TARGET_LUFS, 40)})
+    chain = json.loads(_attr(_root(out), "data-fx-chain") or "{}")
+    kinds = [n["type"] for n in chain["nodes"]]
+    assert kinds == ["compressor", "truepeak"]
+    assert chain["nodes"][-1]["params"]["ceiling"] == CEILING_DBTP
+    # Written after the tag's name: the rest of the root reads as the page wrote it.
+    assert _root(out).endswith('data-width="640" data-height="360">')
+
+
+def test_a_pages_own_master_chain_is_kept() -> None:
+    own = html.escape('{"version":1,"nodes":[]}', quote=True)
+    page = _page(BED, root=f' data-fx-chain="{own}"')
+    out, _ = mix_page(page, {"assets/m.wav": _flat(TARGET_LUFS, 40)})
+    assert _root(out).count("data-fx-chain") == 1 and own in _root(out)
+
+
+def test_narration_plays_through_one_voice_bus() -> None:
+    page = _page(BED + LINE.format(i=1, start=5) + LINE.format(i=2, start=20))
+    out, _ = mix_page(page, {})
+    assert out.count('<hf-audio-group id="voiceover"') == 1
+    bus = re.search(
+        r'<hf-audio-group id="voiceover" data-fx-chain="([^"]*)"></hf-audio-group>', out
+    )
+    assert bus is not None
+    assert [n["type"] for n in json.loads(html.unescape(bus.group(1)))["nodes"]] == [
+        "highpass",
+        "compressor",
+    ]
+    # The page's own bus is never doubled.
+    again, _ = mix_page(out, {})
+    assert again.count("<hf-audio-group") == 1
+
+
+# ---- the lane -----------------------------------------------------------------------------
+
+
+def test_a_busy_curve_is_simplified_under_hyperframes_cap() -> None:
+    times = np.arange(0, 600, STEP_S)
+    db = -6 + 5 * np.sin(times * 3.0)
+    points = lane_points(times, db)
+    assert 2 < len(points) <= MAX_LANE_POINTS
+    assert points[0]["t"] == 0 and points[-1]["t"] == pytest.approx(times[-1], abs=0.01)
+
+
+def test_a_flat_curve_needs_no_lane() -> None:
+    times = np.arange(0, 30, STEP_S)
+    assert lane_points(times, np.zeros_like(times)) == []
+
+
+# ---- apply_mix ----------------------------------------------------------------------------
+
+
+async def test_apply_mix_measures_each_file_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[bytes] = []
+
+    async def fake(data: bytes) -> Loudness:
+        seen.append(data)
+        return _flat(-10, 40)
+
+    monkeypatch.setattr(mix, "measure_bytes", fake)
+    page = _page(BED + BED.replace('id="track"', 'id="again"'))
+    out, report = await apply_mix(page, {"assets/m.wav": b"m"})
+    assert seen == [b"m"] and report.changed
+    assert _attr(_tag(out, "again"), "data-volume") == _attr(_tag(out, "track"), "data-volume")
+
+
+async def test_a_file_that_fails_to_measure_is_mixed_unmeasured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def broken(_: bytes) -> Loudness:
+        raise LoudnessError("no")
+
+    monkeypatch.setattr(mix, "measure_bytes", broken)
+    out, _ = await apply_mix(_page(BED + LINE.format(i=1, start=10)), {"assets/m.wav": b"m"})
+    assert _gain_at(_lane(out), 12) == pytest.approx(mix.FALLBACK_DUCK_DB, abs=0.6)
+    assert "truepeak" in out
+
+
+# ---- the finished render ------------------------------------------------------------------
+
+
+def test_a_render_on_target_checks_ok() -> None:
+    check = audio_check(_loud(-16.3, np.full(300, -15.0), peak=-1.2))
+    assert check is not None and check["ok"] is True and check["notes"] == []
+    assert (check["lufs"], check["true_peak_dbtp"], check["target_lufs"]) == (-16.3, -1.2, -16.0)
+
+
+def test_a_render_off_target_says_where_and_why() -> None:
+    short = np.full(1200, -16.0)
+    short[1019] = -9.0  # a window ending at 102 s, so it starts at 1:39
+    check = audio_check(_loud(-21.0, short, peak=0.2))
+    assert check is not None and check["ok"] is False
+    assert check["loudest_at_s"] == 99.0
+    assert check["notes"] == [
+        "overall -21.0 LUFS, aiming for -16",
+        "loud at 1:39 (-9.0 LUFS)",
+        "peaks at 0.2 dBTP, over -1",
+    ]
+
+
+def test_a_silent_render_has_no_check() -> None:
+    assert audio_check(None) is None
+    assert audio_check(_loud(-math.inf, [])) is None

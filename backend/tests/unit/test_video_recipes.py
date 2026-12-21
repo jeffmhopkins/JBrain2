@@ -180,7 +180,7 @@ def test_length_follows_seconds_then_track_then_default() -> None:
 
 def test_capped_track_fades_out_and_a_full_track_does_not() -> None:
     capped = build_recipe("slideshow", {}, _manifest(track=_track(400)), width=640, height=360)
-    assert 'data-duration="180" data-volume="0.9" data-fade-out="2"' in capped.html
+    assert 'data-duration="180" data-volume="1" data-fade-out="2"' in capped.html
     full = build_recipe("slideshow", {}, _manifest(track=_track(40)), width=640, height=360)
     assert "data-fade-out" not in full.html
 
@@ -384,7 +384,7 @@ def test_the_same_params_build_the_same_page() -> None:
 # --- narration ------------------------------------------------------------------------------
 
 
-def test_narration_plays_at_its_suggested_start_and_ducks_the_track() -> None:
+def test_narration_plays_at_its_suggested_start_and_leaves_the_duck_to_the_mix() -> None:
     # The video runs the track's 40 s, the length video_assets placed the lines over.
     page = build_recipe(
         "slideshow",
@@ -395,7 +395,8 @@ def test_narration_plays_at_its_suggested_start_and_ducks_the_track() -> None:
     )
     assert _starts(page.html, "narration") == [4.0, 12.0, 20.0]
     assert 'data-audio-group="voiceover"' in page.html
-    assert "data-automation=" in page.html and "&quot;volume&quot;" in page.html
+    # The duck is measured and written at build time (video.mix), not guessed here.
+    assert "data-automation=" not in page.html
     off = build_recipe(
         "slideshow",
         {"narration": False},
@@ -679,18 +680,6 @@ def test_nearest_recipe_of_free_form_pages() -> None:
     )
     assert nearest_recipe(lines) == "lyrics"
     assert nearest_recipe("<h1>Title</h1>") == "title_card"
-
-
-def test_overlapping_narration_merges_into_one_duck() -> None:
-    manifest = _manifest(2, track=_track(), narration=2)
-    lines = manifest["narration"]
-    assert isinstance(lines, list)
-    lines[1]["suggested_start_s"] = 5.0
-    page = build_recipe("slideshow", {}, manifest, width=640, height=360)
-    lane = re.search(r'data-automation="([^"]+)"', page.html)
-    assert lane is not None
-    ts = [float(t) for t in re.findall(r"&quot;t&quot;:([\d.]+)", lane.group(1))]
-    assert ts == sorted(ts) and len(ts) == 5
 
 
 def _clip_manifest(clip_s: float, pictures: int = 2) -> dict[str, object]:

@@ -1695,10 +1695,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "e73d8e0b6fd9ba2ca73284604ee9b54300f787c637f851d07dce2db152dd878a",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
+        # v2: a made video's `audio` (loudness, true peak, notes) and what to do when it's off.
         "video_status.tool": (
             "video_status",
-            1,
-            "3a338462277146aedb03c9a99067755c3d7bc7a53b926a62cf0ffbaf62b5d691",
+            2,
+            "6c011796b0a155f1f976b442028e374706913fe13beb0e2fb78feab1b40131c7",
         ),
         # Stop a render the turn no longer wants (a stale page), freeing the renderer.
         "stop_video.tool": (
@@ -1716,10 +1717,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v18: trimmed (tool catalog T1); every JBFX helper kept, said tersely.
         # v19: hand-timed clips must overlap by the fade, or a crossfade dips to black.
         # v20: no set count of revisions, drafts or stills; jerv decides.
+        # v21: the mix is automatic (measured gain, riding, ducking, a limiter); data-volume
+        # is a trim, a page's own lane replaces riding, data-mix="off" turns it off.
         "check_video.tool": (
             "check_video",
-            20,
-            "9b154ea58e5073628a4d6f5b08508e1b9d99b13aeceac05fd1ca352c4a24aece",
+            21,
+            "5e0d9e1e97c0d88424a60ff3ca49b38c4a861b81d7808421e793f469acc32e08",
         ),
         "read_video.tool": (
             "read_video",

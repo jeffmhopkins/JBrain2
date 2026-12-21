@@ -10,6 +10,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   ApiError,
+  type GeneratedVideoAudio,
   type GeneratedVideoStatus,
   api,
   generatedVideoDownloadUrl,
@@ -59,6 +60,20 @@ function statusOf(data: Record<string, unknown>): GeneratedVideoStatus | null {
     quality: data.quality === "draft" ? "draft" : "standard",
     recipe: str(data.recipe),
     error: str(data.error),
+    audio: audioOf(data.audio),
+  };
+}
+
+function audioOf(raw: unknown): GeneratedVideoAudio | null {
+  if (!raw || typeof raw !== "object") return null;
+  const a = raw as Record<string, unknown>;
+  if (typeof a.lufs !== "number" || !Number.isFinite(a.lufs)) return null;
+  const peak = a.true_peak_dbtp;
+  return {
+    lufs: a.lufs,
+    true_peak_dbtp: typeof peak === "number" && Number.isFinite(peak) ? peak : null,
+    ok: a.ok !== false,
+    notes: Array.isArray(a.notes) ? a.notes.filter((n): n is string => typeof n === "string") : [],
   };
 }
 
@@ -233,6 +248,7 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
       ? `${fmtSize(video.size_bytes)}${video.source_size_bytes ? " stream" : ""}`
       : "",
     draft ? "draft" : "full quality",
+    video.status === "ready" && video.audio ? `${video.audio.lufs.toFixed(1)} LUFS` : "",
   ].filter(Boolean);
 
   const pct = Math.round(video.progress * 100);
@@ -287,6 +303,9 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
       <div className="tv-video-meta">
         {meta.map((m, i) => (i === 0 ? <b key={m}>{m}</b> : <span key={m}>{m}</span>))}
       </div>
+      {video.status === "ready" && video.audio && !video.audio.ok && (
+        <p className="tv-video-note">Sound: {video.audio.notes.join("; ")}</p>
+      )}
       {video.status === "ready" && (
         <div className="tv-video-acts">
           <a

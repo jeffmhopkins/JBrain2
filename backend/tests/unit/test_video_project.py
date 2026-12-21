@@ -314,7 +314,7 @@ async def test_a_page_with_no_audio_gets_the_chats_track(
     page = files["index.html"].decode()
     root_end = page.index("data-height='1080'>") + len("data-height='1080'>")
     assert page[root_end:].startswith('<audio id="track" src="assets/track.mp3"')
-    assert f'data-start="0" data-duration="{plays}" data-volume="0.9"' in page
+    assert f'data-start="0" data-duration="{plays}" data-volume="1"' in page
     assert ("data-fade-out" in page) is fade
 
 
@@ -364,7 +364,7 @@ async def test_a_loosely_written_root_length_still_bounds_the_track(attr: str, p
     manifest["track"]["duration_s"] = 80.0
     root = SILENT.replace("data-duration='70'", f"data-duration={attr}").replace("'", '"')
     page, added = with_track(root, manifest)
-    assert added and f'data-duration="{plays}" data-volume="0.9"' in page
+    assert added and f'data-duration="{plays}" data-volume="1"' in page
 
 
 async def test_injection_is_idempotent_and_needs_some_length() -> None:

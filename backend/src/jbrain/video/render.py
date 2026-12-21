@@ -61,6 +61,7 @@ from jbrain.video.audio_data import (
     jb_audio_js,
     jb_fx_js,
 )
+from jbrain.video.mix import LoudnessError, apply_mix, audio_check, measure_file
 from jbrain.video.recipes import with_track
 from jbrain.videorender import (
     MAX_PROJECT_BYTES,
@@ -469,6 +470,7 @@ async def build_project(
     html, _ = with_track(expand_shots(html, manifest), manifest)
     pictures = {str(p.get("name")) for p in (manifest or {}).get("pictures") or []}
     html = await add_depth(html, files, depth, pictures)
+    html, _ = await apply_mix(html, files)
     if manifest and manifest.get("track"):
         files[JB_AUDIO_PATH] = jb_audio if jb_audio is not None else _helper()
         html = inject_audio_scripts(html)
@@ -992,11 +994,14 @@ class VideoRenderService:
         except VideoRenderError:
             log.info("video.no_poster", video_id=str(video_id))
         stored = (blob, source[0], poster)
+        sound = await self._sound(video_id, blob)
         if live.cancelled:
             await self._release(live.ctx, stored)
             raise _Stopped(CANCELLED, "deleted while its output was fetched")
         try:
-            gone = await self._commit(live, video_id, job, size, blob, source, poster, stored)
+            gone = await self._commit(
+                live, video_id, job, size, blob, source, poster, stored, sound
+            )
         except BaseException:
             # The row was never pointed at these bytes (a cancel landed during a refetch, or
             # the refetch came back different), so they are this render's alone to free.
@@ -1021,6 +1026,7 @@ class VideoRenderService:
         source: tuple[str | None, int | None],
         poster: str | None,
         stored: tuple[str | None, ...],
+        sound: dict[str, Any] | None = None,
     ) -> bool:
         """Point the row at the stored blobs; True when the video was deleted under the fetch,
         so nothing will name these bytes and the caller frees them."""
@@ -1055,9 +1061,19 @@ class VideoRenderService:
                 frames_total=job.total,
                 progress=1.0,
                 error=None,
+                audio_check=sound,
                 finished_at=datetime.now(UTC),
             )
         return False
+
+    async def _sound(self, video_id: uuid.UUID, blob: str) -> dict[str, Any] | None:
+        """The finished video's loudness against the mix's target, read from the stored file.
+        A reading that fails costs the card its sound line, never the video."""
+        try:
+            return audio_check(await measure_file(self._blobs.path_for(blob)))
+        except LoudnessError as exc:
+            log.warning("video.no_audio_check", video_id=str(video_id), error=str(exc))
+            return None
 
     async def _refetch(self, sha: str, fetch: Callable[[], AsyncIterator[bytes]]) -> str:
         """`sha` as stored, fetched again if a delete freed it between the put and the lock.

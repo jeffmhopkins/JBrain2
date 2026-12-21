@@ -1,6 +1,6 @@
 ---
 name: video_status
-version: 1
+version: 2
 permission: web
 cost_class: cheap
 params:
@@ -18,3 +18,7 @@ so far), made, or failed and why. It returns at once and shows no new card; the 
 already follows the render. A render runs on its own, so do other work while it renders.
 When you need the finished video before going on (to watch it, or to say it is done), wait
 30 to 120 seconds with `wait` and check again.
+A made video carries `audio`: its loudness (`lufs`, aimed at `target_lufs`), `true_peak_dbtp`,
+and `ok` with `notes` when it came out off target, loud somewhere (with the time) or over the
+peak ceiling. When it isn't ok, fix the page (a quieter trim, a volume lane over that stretch)
+and render again; tell the owner the sound was checked only when it is.

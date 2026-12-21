@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 20
+version: 21
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -61,9 +61,16 @@ opaque, or the cut dips to black. `vendor/gsap.min.js` in the head and one pause
 as `window.__timelines.main` (or CSS animations). No timers, Math.random, network or http links.
 Fonts "Noto Sans", "DejaVu Sans", "DejaVu Serif" ("Noto Serif" fails). Assets only as
 `assets/<name>` from video_assets. Audio plays only from an `<audio>` inside the root:
-`<audio id="track" src="assets/<track>" data-start="0" data-duration="S" data-volume="0.9">`.
-A page with none gets exactly that added; write your own to delay or mix it, or
-`data-volume="0"` for silence.
+`<audio id="track" src="assets/<track>" data-start="0" data-duration="S" data-volume="1">`.
+A page with none gets exactly that added; write your own to delay it, or `data-volume="0"`
+for silence. Narration lines take `data-audio-group="voiceover"`. The mix is automatic at
+build: every file is measured and gained to -16 LUFS, a loud stretch of music is faded down
+ahead of time, music ducks under each voiceover line, and a limiter holds peaks under -1 dBTP,
+so write `data-volume` only as a deliberate trim (0.5 = half as loud as the mix), never to
+balance tracks by guess. Your own `data-automation` volume lane on an element replaces its
+riding and ducking (e.g. a fade over the last 10 s); `data-mix="off"` on the root turns the
+whole mix off. After a render, `video_status`'s `audio` gives the loudness and notes such as
+"loud at 1:42".
 
 Numbers come from a tool: one `run_python` call for every number the page needs (positions,
 sizes, paths, timings, keyframes), copied in. Never estimate text width: lay text out with CSS
@@ -130,7 +137,7 @@ stack (grade first); tween your own filter on a wrapper. Helpers reading `durati
     <script src="vendor/gsap.min.js"></script><script src="vendor/jb-fx.js"></script>
     ... <div id="shots" data-shots="p1.png p2.png p3.png"></div><div id="fx"></div>
     <audio id="track" src="assets/song.mp3" data-start="0" data-duration="30"
-    data-volume="0.9" data-fade-out="2"></audio>
+    data-volume="1" data-fade-out="2"></audio>
     <script>const tl = gsap.timeline({paused: true}); window.__timelines = {main: tl};
     tl.to({}, {duration: 30}, 0); const cuts = JBFX.cutTimes(3, {to: 30});
     JBFX.slides(tl, "#shots", {transition: "crossfade", cuts: [{}, {transition: "dip"}, {}]});
