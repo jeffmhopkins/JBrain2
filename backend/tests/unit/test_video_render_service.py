@@ -14,6 +14,7 @@ import contextlib
 import hashlib
 import io
 import json
+import sys
 import uuid
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
@@ -637,6 +638,27 @@ async def test_the_boot_sweep_reattaches_a_job_the_sidecar_still_has() -> None:
     assert render_job.deleted
     # The tool that asked is long gone, so it says so on the owner's devices.
     assert (await asyncio.wait_for(inbox.get(), timeout=5)).kind == "video_ready"
+
+
+async def test_a_reattached_builders_video_tells_the_owner_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A builder's render never notifies (BUILDER_AGENTS_PLAN B4c), a restart included: its
+    title is a web-steered child's words, and jerv places the video."""
+    rig = await _rig()
+    inbox = rig.bus.subscribe()
+    builder = uuid.uuid4()
+    monkeypatch.setattr(sys.modules[__name__], "CREW_SESSIONS", [builder])
+    job_id = "k" * 32
+    rig.sidecar.jobs[job_id] = FakeJob(
+        id=job_id, script=[_running(5, 10), {"state": "done", "done": 10, "total": 10}]
+    )
+    row = rig.videos.add(sidecar_job_id=job_id, fps=10, agent_session_id=builder)
+    counts = await rig.service.boot_sweep(OWNER)
+    assert counts["reattached"] == 1
+    await rig.service.wait(row.id, 5)
+    assert row.status == "ready"
+    assert inbox.empty()
 
 
 async def test_the_boot_sweep_fails_what_the_sidecar_lost() -> None:

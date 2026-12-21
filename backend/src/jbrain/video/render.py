@@ -40,10 +40,12 @@ from typing import Any
 
 import structlog
 from PIL import Image, UnidentifiedImageError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain import blob_refs
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.models.agent import AgentSession
 from jbrain.models.video import (
     GeneratedVideo,
     GeneratedVideoRepo,
@@ -1100,6 +1102,20 @@ class VideoRenderService:
             ),
         )
 
+    async def _crew_sessions(
+        self, session: AsyncSession, ids: set[uuid.UUID | None]
+    ) -> set[uuid.UUID]:
+        """Which of `ids` are sub-agent sessions (they have a parent chat)."""
+        wanted = {i for i in ids if i is not None}
+        if not wanted:
+            return set()
+        rows = await session.execute(
+            select(AgentSession.id).where(
+                AgentSession.id.in_(wanted), AgentSession.parent_session_id.is_not(None)
+            )
+        )
+        return {r for (r,) in rows.all()}
+
     async def boot_sweep(self, ctx: SessionContext) -> dict[str, int]:
         """Run once at api start on the owner's context: re-attach each `rendering` row whose
         sidecar job still exists, and mark the rest failed. Ops -> Update recreates the
@@ -1109,6 +1125,9 @@ class VideoRenderService:
         counts = {"reattached": 0, "failed": 0, "untracked": 0}
         async with scoped_session(self._maker, ctx) as session:
             rows = await self._videos.rendering(session)
+            # A builder's video (a sub-agent's session) never notifies the owner: jerv places
+            # it (BUILDER_AGENTS_PLAN B4c), and its title is a web-steered child's words.
+            crew = await self._crew_sessions(session, {r.agent_session_id for r in rows})
         tracked: set[str] = set()
         for row in rows:
             job: RenderJob | None = None
@@ -1136,11 +1155,12 @@ class VideoRenderService:
                             elapsed_s=0.0,
                             size_bytes=None,
                         )
-            # The tool that asked is long gone, so a re-attached render notifies.
+            # The tool that asked is long gone, so a re-attached render notifies, unless a
+            # builder made it.
             live = _Live(
                 done=asyncio.Event(),
                 ctx=ctx,
-                notify=True,
+                notify=row.agent_session_id not in crew,
                 job_id=None,
                 queued=False,
                 fps=row.fps or 30,

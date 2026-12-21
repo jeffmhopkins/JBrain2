@@ -979,7 +979,7 @@ def _builder_ctx(rig: Rig, tree: Any) -> ToolContext:
     return replace(rig.ctx(), depth=1, tree=tree, helper=link, agent_tools=frozenset({"pad_read"}))
 
 
-async def test_a_builders_video_counts_as_three_renders_and_tells_the_owner_nothing(
+async def test_a_builders_videos_render_one_at_a_time_count_three_and_notify_no_one(
     recipe_calls: list,
 ) -> None:
     from jbrain.agent.renderqueue import BUILDER_RENDERS, VIDEO_COST
@@ -990,15 +990,20 @@ async def test_a_builders_video_counts_as_three_renders_and_tells_the_owner_noth
     ctx = _builder_ctx(rig, tree)
     made = 0
     while (made + 1) * VIDEO_COST <= BUILDER_RENDERS:
-        rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
+        running = [{"state": "running", "done": 30, "total": 900}] * 50
+        rig.sidecar.scripts.append([*running, {"state": "done", "done": 900, "total": 900}])
         out = await rig.tools["make_video"]({"recipe": "slideshow"}, ctx)
         assert isinstance(out, ToolOutput) and out.result_brief == "rendering"
-        assert "notified" not in out
+        assert "notified then" not in out and "notifies no one" in out
+        video_id = list(rig.videos.rows)[-1]
+        live = rig.service.live(video_id)
+        assert live is not None and live["notify"] is False
+        # One crew video at a time: the box's two video slots are not the crew's to hold.
+        busy = await rig.tools["make_video"]({"recipe": "slideshow"}, ctx)
+        assert isinstance(busy, str) and "one video at a time" in busy
+        assert await rig.service.wait(video_id, 5.0)
         made += 1
     assert tree.crew_renders == made * VIDEO_COST
-    for row in rig.videos.rows.values():
-        live = rig.service.live(row.id)
-        assert live is not None and live["notify"] is False
     refused = await rig.tools["make_video"]({"recipe": "slideshow"}, ctx)
     assert isinstance(refused, str) and refused.startswith("Nothing was rendered")
     assert len(rig.videos.rows) == made

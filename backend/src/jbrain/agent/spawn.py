@@ -30,9 +30,11 @@ gathered children.
 import asyncio
 import contextlib
 import dataclasses
+import re
 import time
 from collections import Counter
 from dataclasses import dataclass
+from typing import Any
 
 import structlog
 
@@ -93,8 +95,11 @@ _BATCHING_ENGINES = frozenset({engines.GUFO})
 # A child's brief can run long. The call stamp only needs enough to recognize which
 # child a row is; the full brief stays in the child's own transcript.
 _STAMP_BRIEF_MAX = 400
-# A lane's live activity line ("Queued 2nd for a render"): one short line.
+# A lane's live activity line ("Queued 2nd for a render"): one short line, and a line that
+# only counts on ("step 4 of 8") at most this often.
 _ACTIVITY_MAX = 80
+_ACTIVITY_EVERY_S = 1.0
+_DIGITS = re.compile(r"\d+")
 # Pictures, uploads and tracks one task may be handed.
 _MAX_HANDOVER = 8
 
@@ -1020,12 +1025,13 @@ class SpawnService:
                     ),
                 )
 
-            shown = {"step": 0, "activity": ""}
+            shown: dict[str, Any] = {"step": 0, "activity": "", "at": 0.0}
 
             def _on_activity(step: int, total: int, label: str | None) -> None:
                 # A builder's long render says where it stands in its lane: its place in the
-                # turn's render queue, a step of its total, or the words its tool gives. Sent
-                # only when the words change, since a sampler reports every step.
+                # turn's render queue, a step of its total, or the words its tool gives. A
+                # sampler reports every step, and every frame is replayed to a reconnect, so a
+                # line that only counts on is sent at most once a second.
                 if label:
                     words = label
                 elif total > 0:
@@ -1034,7 +1040,11 @@ class SpawnService:
                     words = "Rendering"
                 if words == shown["activity"]:
                     return
-                shown["activity"] = words
+                now = time.monotonic()
+                counting = _DIGITS.sub("#", words) == _DIGITS.sub("#", shown["activity"])
+                if counting and now - shown["at"] < _ACTIVITY_EVERY_S:
+                    return
+                shown["activity"], shown["at"] = words, now
                 _emit(
                     ctx,
                     SubagentProgressEvent(

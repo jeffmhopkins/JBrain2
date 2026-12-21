@@ -432,9 +432,17 @@ def _rendered(
         small = "x".join(str(side) for side in draft_size(row.width, row.height))
         size, brief_size = f"a {small} draft of the {size} page", f"{small} draft"
     if row.status == "ready":
-        text = (
-            f"Video made and shown (video_id {row.id}, {_clock(row.duration_s)}, {size},"
+        made = (
+            f"Video made by the crew (video_id {row.id}, {_clock(row.duration_s)}, {size},"
+            f" {row.quality}). It is not a card in the owner's chat: the owner finds it on the"
+            " chat's Artifacts shelf, marked by its builder, and can play, download and share"
+            " it there"
+            if crew
+            else f"Video made and shown (video_id {row.id}, {_clock(row.duration_s)}, {size},"
             f" {row.quality}). The owner can play, download and share it from the card"
+        )
+        text = (
+            made
             + ("; its card also offers Render full quality" if row.quality == "draft" else "")
             + (
                 ". You can watch it with watch_video to check how it came out; do not paste a link."
@@ -453,9 +461,14 @@ def _rendered(
     elif row.status == "rendering":
         frames = f"{row.frames_done} of {row.frames_total} frames" if row.frames_total else ""
         text = (
-            f"Video {row.id} is rendering{f' ({frames})' if frames else ''}. Its card in the"
-            " chat follows the render and becomes the player when it is done"
-            + ("" if crew else ", and the owner is notified then")
+            f"Video {row.id} is rendering{f' ({frames})' if frames else ''}. "
+            + (
+                "A builder's video notifies no one: it lands on the chat's Artifacts shelf when"
+                " it is done"
+                if crew
+                else "Its card in the chat follows the render and becomes the player when it is"
+                " done, and the owner is notified then"
+            )
             + ". It renders on its own, about a second for every 2-3 seconds of"
             " video: carry on with anything else the ask needs. To see where it is, call"
             f" video_status video_id={row.id}; to have the finished video before going on,"
@@ -495,9 +508,10 @@ class StillsLog:
         self.times.setdefault(chat, deque()).append(self._clock())
 
 
-def _start_failed(exc: VideoProjectError) -> str:
+def _start_failed(exc: VideoProjectError, *, crew: bool = False) -> str:
     if isinstance(exc, VideoBusyError):
-        return f"Nothing was started: {exc}. Tell the owner."
+        then = "Say so in your summary." if crew else "Tell the owner."
+        return f"Nothing was started: {exc}. {then}"
     return f"The video could not be started: {exc}."
 
 
@@ -591,7 +605,7 @@ def build_video_make_handlers(
             try:
                 size = declared_size(await _page(blobs, found.html_sha256))
             except VideoProjectError as exc:
-                return _start_failed(exc)
+                return _start_failed(exc, crew=ctx.depth > 0)
             if size is None:
                 return (
                     "The draft's page declares no size: give its composition root data-width"
@@ -616,6 +630,16 @@ def build_video_make_handlers(
         # A video holds the renderer for minutes: it counts as several renders against a
         # builder's caps. It renders on the video sidecar's own queue, so it takes no slot in
         # the turn's render queue, and `make_video` returns as it starts.
+        tree = ctx.tree
+        if (
+            ctx.depth > 0
+            and tree is not None
+            and any(service.live(v) is not None for v in tree.crew_videos)
+        ):
+            return (
+                "Nothing was started: the crew renders one video at a time and one is still"
+                " rendering. Check it with video_status, and start this one when it is done."
+            )
         if refused := admit_render(ctx, "make_video"):
             return refused
         try:
@@ -635,7 +659,9 @@ def build_video_make_handlers(
             )
         except VideoProjectError as exc:
             refund_render(ctx, "make_video")
-            return _start_failed(exc)
+            return _start_failed(exc, crew=ctx.depth > 0)
+        if ctx.depth > 0 and tree is not None:
+            tree.crew_videos.append(row.id)
         return _rendered(row, crew=ctx.depth > 0)
 
     async def video_status_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
@@ -650,7 +676,11 @@ def build_video_make_handlers(
         if isinstance(row, str):
             return row
         return _rendered(
-            row, can_watch="watch_video" in ctx.agent_tools, card=False, crew=ctx.depth > 0
+            row,
+            can_watch="watch_video" in ctx.agent_tools,
+            card=False,
+            # A builder's video, whether the builder or jerv asks after it.
+            crew=ctx.depth > 0 or row.agent_session_id != chat,
         )
 
     async def check_video_tool(arguments: dict, ctx: ToolContext) -> str:
@@ -896,8 +926,8 @@ async def find_chat_video(
 ) -> GeneratedVideo | str:
     """The chat's video by full id or prefix. RLS makes every row the owner's; the chat check
     keeps another chat's video a miss, as its drafts are. With `crew` (jerv's own turn), a
-    video its builders made in their sessions is the chat's too: it is how jerv checks, watches
-    and shows one (BUILDER_AGENTS_PLAN B4c)."""
+    video its builders made in their sessions is the chat's too: it is how jerv checks on and
+    watches one (BUILDER_AGENTS_PLAN B4c)."""
     miss = "No video with that id is in this chat."
     ours = {chat}
     crew_read = not crew
