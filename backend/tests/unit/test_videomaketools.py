@@ -429,6 +429,53 @@ async def test_jerv_checks_a_video_its_builder_made_and_a_builder_only_its_own(
     assert miss == "No video with that id is in this chat."
 
 
+async def test_stop_video_ends_a_render_and_frees_the_renderer(recipe_calls: list) -> None:
+    rig = _rig()
+    rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
+    await rig.call("make_video", {"recipe": "slideshow"})
+    (row,) = rig.videos.rows.values()
+    out = await rig.call("stop_video", {"video_id": str(row.id)[:8]})
+    assert isinstance(out, ToolOutput) and out.result_brief == "stopped"
+    assert "Stopped the render" in out and "make_video" in out
+    assert (row.status, row.error) == ("failed", render.STOPPED)
+    assert await rig.service.wait(row.id, 5)
+    assert rig.service.live(row.id) is None
+    # The card it already put in the chat shows the stop as it polls; no new card.
+    assert out.view is None
+    again = await rig.call("stop_video", {"video_id": str(row.id)})
+    assert again == f"Video {row.id} is not rendering ({render.STOPPED}): nothing to stop."
+    await rig.service.close()
+
+
+async def test_stop_video_leaves_a_finished_video_and_another_chats_alone() -> None:
+    rig = _rig()
+    done = rig.videos.add(status="ready", blob_sha256="b" * 64)
+    out = await rig.call("stop_video", {"video_id": str(done.id)})
+    assert "had already finished" in out and done.status == "ready"
+    theirs = rig.videos.add(agent_session_id=OTHER_CHAT)
+    miss = "No video with that id is in this chat."
+    assert await rig.call("stop_video", {"video_id": str(theirs.id)}) == miss
+    assert theirs.status == "rendering"
+    assert await rig.call("stop_video", {"video_id": "abc"}) == (
+        "video_id must be a video id from this chat, or its first 8+ characters."
+    )
+
+
+async def test_stop_video_says_when_the_render_finished_first(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = _rig()
+    row = rig.videos.add()
+
+    async def finished_first(_ctx: Any, video_id: uuid.UUID) -> bool:
+        rig.videos.rows[video_id].status = "ready"
+        return False
+
+    monkeypatch.setattr(rig.service, "stop", finished_first)
+    out = await rig.call("stop_video", {"video_id": str(row.id)})
+    assert "had already finished" in out
+
+
 async def test_a_failed_render_says_why_and_what_next(recipe_calls: list) -> None:
     rig = _rig()
     rig.sidecar.scripts.append([{"state": "failed", "error": "chrome died"}])
