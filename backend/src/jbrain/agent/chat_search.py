@@ -9,6 +9,7 @@ elsewhere (a test pins it).
 
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -27,6 +28,7 @@ _MAX_WORDS = 12
 # A read around a hit starts at the message it answers, unless that is long enough to crowd the
 # hit off the page.
 _LEAD_CHARS = 2_000
+_ADDRESS = re.compile(r"@|\w\.\w")
 # A page never needs more turns than this to fill; it bounds a chat of one-word messages.
 _PAGE_TURNS = 200
 
@@ -82,10 +84,10 @@ class ChatPage:
 
 def _plain(words: str) -> str:
     """The words as Postgres can take and match them: nothing it refuses (NUL, a lone surrogate),
-    and `sage-gray` as two words, since as one it would miss a chat that wrote `sage gray`. A
-    word with a dot, slash or @ in it is an address, which Postgres keeps whole, so it stays."""
+    and `sage-gray` or `sage/gray` as two words, since as one it would miss a chat that wrote
+    `sage gray`. A word with an @ or a dot inside it is an address, which Postgres keeps whole."""
     clean = words.encode("utf-8", "ignore").decode().replace("\x00", " ")
-    return " ".join(w if any(c in w for c in "./@") else w.replace("-", " ") for w in clean.split())
+    return " ".join(w if _ADDRESS.search(w) else re.sub("[-/]", " ", w) for w in clean.split())
 
 
 def _tsquery(lexemes: Sequence[str], joiner: str) -> str:
@@ -287,7 +289,7 @@ async def read(
     except ValueError:
         return None
     # The turn numbers come back from the model: one Postgres can't hold names no turn.
-    if any(not 0 <= n < 2**31 for n in (around or 0, *(start or ()))):
+    if any(not 0 <= n < 2**31 - 1 for n in (around or 0, *(start or ()))):
         return None
     async with scoped_session(maker, chat_search_context(ask_id)) as s:
         title = (
@@ -305,7 +307,7 @@ async def read(
                 # Only the first turn is entered part way; every turn is cut at one page.
                 text(
                     "SELECT seq, role, created_at, length(content) AS size,"
-                    "  substr(content, CASE WHEN seq = :seq THEN :offset + 1 ELSE 1 END, :page)"
+                    "  substr(content, CASE WHEN seq = :seq THEN :first ELSE 1 END, :page)"
                     "   AS body"
                     " FROM app.agent_turns WHERE session_id = :sid AND seq >= :seq"
                     " ORDER BY seq LIMIT :cap"
@@ -313,7 +315,7 @@ async def read(
                 {
                     "sid": sid,
                     "seq": seq,
-                    "offset": offset,
+                    "first": offset + 1,
                     "page": PAGE_CHARS,
                     "cap": _PAGE_TURNS + 1,
                 },

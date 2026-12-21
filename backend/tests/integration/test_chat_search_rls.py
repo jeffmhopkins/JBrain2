@@ -349,7 +349,11 @@ async def test_only_a_jerv_chat_the_owner_started_may_ask(
         with pytest.raises(DBAPIError, match="may not search past chats"):
             await _ask(maker, owner, chat)
     # Being barred or reading wider than general stops a chat being found, not asking.
-    for force in ({"searchable": False}, {"domain_scopes": ["general", "location"]}):
+    allowed: list[dict[str, object]] = [
+        {"searchable": False},
+        {"domain_scopes": ["general", "location"]},
+    ]
+    for force in allowed:
         await _ask(maker, owner, await _chat(maker, owner, "asking", "hi", force=force))
 
 
@@ -484,8 +488,9 @@ async def test_search_finds_titles_questions_and_answers_but_not_tool_text(
     # What a tool returned and what jerv thought are not searched.
     assert (await chat_search.search(maker, ask, words="zebracorn")).hits == []
     # A hyphen joins two words, however the chat wrote them; an address is one word.
-    joined = await chat_search.search(maker, ask, words="sage-gray")
-    assert {h.session_id for h in joined.hits} == {paint, titled}
+    for joined in ("sage-gray", "sage-gray.", "sage/gray"):
+        hits = (await chat_search.search(maker, ask, words=joined)).hits
+        assert {h.session_id for h in hits} == {paint, titled}, joined
     site = await _chat(maker, owner, "Shop", "see my-paint.example.com", "ok")
     addressed = await chat_search.search(maker, ask, words="my-paint.example.com")
     assert [h.session_id for h in addressed.hits] == [site] and addressed.all_words
@@ -584,7 +589,7 @@ async def test_a_page_around_a_hit_always_holds_the_hit(
     assert page is not None and page.turns[0].seq == hit.seq
     first = await chat_search.read(maker, ask, past, around=page.turns[0].seq - 1)
     assert first is not None and first.turns[0].text == "why"
-    for bad in (-1, 2**70):
+    for bad in (-1, 2**31 - 1, 2**70):
         assert await chat_search.read(maker, ask, past, around=bad) is None
         assert await chat_search.read(maker, ask, past, start=(0, bad)) is None
 
