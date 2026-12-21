@@ -1,7 +1,14 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
-import { HelperLanes, HelperStartMarker, isCrewFan, laneFile, laneLine } from "./HelperLanes";
+import {
+  HelperLanes,
+  HelperStartMarker,
+  PinnedHelperMarkers,
+  isCrewFan,
+  laneFile,
+  laneLine,
+} from "./HelperLanes";
 import type { SubagentFan as Fan, SubagentChild, ToolActivity } from "./transcript";
 
 function child(over: Partial<SubagentChild> & { childId: string }): SubagentChild {
@@ -265,5 +272,82 @@ describe("HelperStartMarker", () => {
     expect(container.querySelector(".fb-hsm-dot.done")).not.toBeNull();
     rerender(<HelperStartMarker fan={fan([])} callId="c1" />);
     expect(container.querySelector(".fb-hsm")).toBeNull();
+  });
+});
+
+describe("PinnedHelperMarkers", () => {
+  function box(el: Element, top: number, bottom: number): void {
+    el.getBoundingClientRect = () => ({ top, bottom }) as DOMRect;
+  }
+  // A chat whose top edge sits at 100px, holding the marker and the lanes at the given bottoms.
+  function chatWith(markerBottom: number, lanesBottom: number): HTMLElement {
+    const chat = document.createElement("main");
+    box(chat, 100, 800);
+    const marker = document.createElement("button");
+    marker.dataset.hsm = "c1";
+    box(marker, markerBottom - 40, markerBottom);
+    const lanes = document.createElement("section");
+    lanes.id = "fb-hl-c1";
+    box(lanes, lanesBottom - 120, lanesBottom);
+    chat.append(marker, lanes);
+    document.body.appendChild(chat);
+    return chat;
+  }
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("pins the marker once it and the lanes are above the chat, and lets go on scroll back", () => {
+    const chat = chatWith(60, 90);
+    const crews = [
+      {
+        fan: fan([child({ childId: "a" }), child({ childId: "b", status: "done" })]),
+        callId: "c1",
+      },
+    ];
+    const { container } = render(<PinnedHelperMarkers chat={chat} crews={crews} />);
+    const pinned = screen.getByRole("button", {
+      name: "2 helpers working, 1 of 2 done. Show their live work",
+    });
+    expect(pinned.textContent).toContain("Live above ↑");
+    expect(pinned.hasAttribute("data-hsm")).toBe(false);
+
+    const marker = chat.querySelector("[data-hsm]") as HTMLElement;
+    box(marker, 300, 340);
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+    act(() => {
+      chat.dispatchEvent(new Event("scroll"));
+    });
+    expect(container.querySelector(".fb-hsm-pin")).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it("stays out while the lanes are still on screen", () => {
+    const chat = chatWith(60, 400);
+    const crews = [{ fan: fan([child({ childId: "a" })]), callId: "c1" }];
+    const { container } = render(<PinnedHelperMarkers chat={chat} crews={crews} />);
+    expect(container.querySelector(".fb-hsm-pin")).toBeNull();
+  });
+
+  it("lets go once every helper has ended", () => {
+    const chat = chatWith(60, 90);
+    const working = [{ fan: fan([child({ childId: "a" })]), callId: "c1" }];
+    const { container, rerender } = render(<PinnedHelperMarkers chat={chat} crews={working} />);
+    expect(container.querySelector(".fb-hsm-pin")).not.toBeNull();
+    const ended = [{ fan: fan([child({ childId: "a", status: "done" })]), callId: "c1" }];
+    rerender(<PinnedHelperMarkers chat={chat} crews={ended} />);
+    expect(container.querySelector(".fb-hsm-pin")).toBeNull();
+  });
+
+  it("pins nothing for a crew with no marker in the answer", () => {
+    const chat = document.createElement("main");
+    box(chat, 100, 800);
+    document.body.appendChild(chat);
+    const crews = [{ fan: fan([child({ childId: "a" })]), callId: "c1" }];
+    const { container } = render(<PinnedHelperMarkers chat={chat} crews={crews} />);
+    expect(container.querySelector(".fb-hsm-pin")).toBeNull();
   });
 });
