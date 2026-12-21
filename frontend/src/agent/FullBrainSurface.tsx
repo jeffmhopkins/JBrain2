@@ -1405,6 +1405,9 @@ function Bubble({
   // image+research turn used to drop the fan when it took the image-split early return).
   // A Coder task call's fan stays after the turn and on reopen: its subagents are OpenCode
   // sessions in the sandbox, so no roster card or session of their own replaces it.
+  const deskMoved = message.tools.filter(
+    (t) => DESK_TOOLS.has(t.name) && t.ok !== undefined,
+  ).length;
   const fanBlocks = message.tools
     .filter((t) => t.fan && (liveFanActive || t.name.startsWith("coder.")))
     .map(
@@ -1420,6 +1423,7 @@ function Bubble({
             onStop={onStop}
             onOpen={onOpenSession}
             chatId={chatId}
+            deskMoved={deskMoved}
           />
         ) : (
           <SubagentFan
@@ -2932,6 +2936,10 @@ function ProposalChip({
 // toggle. A read_entity/neighborhood step surfaces every related entity as a chip
 // (one per relationship edge), so a richly-connected entity turns the result into a
 // wall; the cap keeps the step calm on a phone with every entity still one tap away.
+// jerv's calls that change what is on the desk (BUILDER_AGENTS_PLAN B1): each settled one
+// re-reads the helpers' Desk pill.
+const DESK_TOOLS = new Set(["pad_write", "pad_edit", "pad_delete", "desk_share", "desk_handoff"]);
+
 const ENTITY_CHIP_CAP = 6;
 
 // How many ledger lines show on the face of a turn before the rest defer to the steps

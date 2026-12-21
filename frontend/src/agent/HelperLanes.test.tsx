@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { HelperLanes, isCrewFan, laneLine } from "./HelperLanes";
 import type { SubagentFan as Fan, SubagentChild, ToolActivity } from "./transcript";
@@ -126,6 +126,7 @@ describe("HelperLanes", () => {
 });
 
 describe("the crew's desk", () => {
+  afterEach(() => vi.restoreAllMocks());
   const desk = (name: string, author: string) => ({
     name,
     size: 1200,
@@ -140,7 +141,15 @@ describe("the crew's desk", () => {
     render(<HelperLanes fan={fan([child({ childId: "a" })])} running chatId="chat1" />);
     await waitFor(() => expect(list).toHaveBeenCalledWith("chat1"));
     expect(screen.queryByRole("button", { name: /Desk/ })).not.toBeInTheDocument();
-    list.mockRestore();
+  });
+
+  it("reads the desk again when jerv's own desk calls settle", async () => {
+    const list = vi.spyOn(api, "listPad").mockResolvedValue([desk("desk/brief.md", "jerv")]);
+    const kids = fan([child({ childId: "a" })]);
+    const { rerender } = render(<HelperLanes fan={kids} running chatId="chat1" deskMoved={0} />);
+    await screen.findByRole("button", { name: "Desk, 1 file" });
+    rerender(<HelperLanes fan={kids} running chatId="chat1" deskMoved={1} />);
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   });
 
   it("opens the desk with who saved each file, by the helper's label", async () => {
@@ -166,6 +175,5 @@ describe("the crew's desk", () => {
     await waitFor(() =>
       expect(read).toHaveBeenCalledWith("chat1", "desk/specs.csv", undefined, undefined),
     );
-    vi.restoreAllMocks();
   });
 });

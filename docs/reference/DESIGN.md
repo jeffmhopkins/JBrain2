@@ -4508,6 +4508,15 @@ the composer, 2026-12-19: "Just remove it"). Lanes show only while the turn stre
 roster card takes over, as it does for a fan jerv blocked on (which keeps the accordion
 while live), so a finished and a reopened chat read the same.
 
+**The crew's desk** (`plans/BUILDER_AGENTS_PLAN.md` B1, mock 2 of `docs/mocks/builder-agents/`):
+once any file is on the desk (the chat's `desk/` pad files), the lanes gain a **▤ Desk · N**
+pill above them (`.fb-hl-desk`, a 44px tap floor), re-read as a helper stashes and as jerv's own
+desk calls settle. It opens the **Desk** sheet: *N of 16 files · size*, one row a file with who
+saved it (a helper by its lane label, *shared by jerv*, *by you*), lines, size and version, then
+the one-writer rule as a `--text-3` foot. A tap reads the file with its versions (the Artifacts
+panel's file view), **‹ Desk** returning to the list; an open sheet stays while it is read. The
+Artifacts panel lists desk files under their own **Desk · N** heading below the pad's.
+
 ## GrowBot — the desk robot's screen (owner, 2026-11-10 — binding mocks: `docs/mocks/growbot-flash/b-growbot-screen.html` (G2, variant B) for the flash sheet, and `docs/mocks/growbot-personas/b-three-tabs.html` (G4, variant B, "three tabs") for the body, personas and phones; rivals retained in each mock set's README; plan `docs/plans/GROWBOT_PLAN.md` §2c, §3, waves G2 and G4)
 
 GrowBot has its own launcher tile and screen, because the owner opens a persona every day and

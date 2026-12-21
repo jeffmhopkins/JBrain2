@@ -108,19 +108,22 @@ function deskStamp(children: readonly SubagentChild[]): number {
 function DeskButton({
   chatId,
   crew,
+  moved,
 }: {
   chatId: string;
   crew: readonly SubagentChild[];
+  moved: number;
 }): ReactNode {
   const children = crew;
-  const stamp = deskStamp(children);
+  const stamp = deskStamp(children) + moved;
   const [files, reread] = usePadFiles(chatId, true, stamp);
   const [open, setOpen] = useState(false);
   const labels = useMemo(() => new Map(children.map((c) => [c.childId, c.label])), [children]);
   const desk = files.filter((f) => isDesk(f.name));
-  if (desk.length === 0) return null;
+  // An open sheet stays while it is read, even once its last file is deleted from it.
+  if (desk.length === 0 && !open) return null;
   return (
-    <>
+    <div className="fb-hl-head">
       <button
         type="button"
         className="fb-hl-desk"
@@ -142,7 +145,7 @@ function DeskButton({
           onClose={() => setOpen(false)}
         />
       )}
-    </>
+    </div>
   );
 }
 
@@ -152,6 +155,7 @@ export function HelperLanes({
   onStop,
   onOpen,
   chatId,
+  deskMoved = 0,
 }: {
   fan: Fan;
   running: boolean;
@@ -159,6 +163,9 @@ export function HelperLanes({
   onOpen?: ((sessionId: string) => void) | undefined;
   /** jerv's chat, whose pad holds the desk the crew shares; absent, no Desk button. */
   chatId?: string | undefined;
+  /** How many of jerv's own pad and desk calls this turn has settled: the desk is read
+   * again when jerv shares, hands over or deletes a file, not only when a helper stashes. */
+  deskMoved?: number | undefined;
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const children = fan.children;
@@ -175,11 +182,7 @@ export function HelperLanes({
   const live = children.filter((c) => c.status === "running").length;
   return (
     <section className="fb-hl" aria-label="Helpers">
-      {chatId && (
-        <div className="fb-hl-head">
-          <DeskButton chatId={chatId} crew={children} />
-        </div>
-      )}
+      {chatId && <DeskButton chatId={chatId} crew={children} moved={deskMoved} />}
       <output className="fb-hl-sr">
         {live > 0
           ? `${live} helper${live === 1 ? "" : "s"} running`
