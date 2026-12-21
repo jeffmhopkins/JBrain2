@@ -2106,9 +2106,19 @@ class AgentLoop:
                 messages.append(_step_message(turn))
                 yield ToolCallEvent(id=wait_call.id, name=wait_call.name, arguments={})
                 started = time.monotonic()
-                # Ends early when a helper asks or reports, or the owner sends a note: with
-                # no timeout, it would otherwise hold both until every helper is done.
-                joined = asyncio.ensure_future(crew.collect(wake=True))
+                # Ends early when a helper asks or the owner sends a note: with no timeout, it
+                # would otherwise hold both until every helper is done. Not when this join's
+                # round is the last one that may join again, or what is still running would
+                # be cut off unread when the turn ends.
+                may_join_again = _step < self._g.max_steps - 2
+
+                async def _join(wake: bool) -> tuple[list, bool]:
+                    got = await crew.collect(wake=wake)
+                    # Read at once: a helper finishing while the live queue drains must not
+                    # make an early wake look like a full join.
+                    return got, bool(crew.running())
+
+                joined = asyncio.ensure_future(_join(may_join_again))
                 joined.add_done_callback(lambda _t: live_q.put_nowait(None))
                 try:
                     while (item := await live_q.get()) is not None:
@@ -2117,14 +2127,15 @@ class AgentLoop:
                 except asyncio.CancelledError:
                     joined.cancel()
                     raise
-                got = [r for _cid, r in joined.result()]
-                if crew.running():
+                pairs, cut_short = joined.result()
+                got = [r for _cid, r in pairs]
+                if cut_short:
                     # Woken before every helper was done: jerv reads what woke it, below.
                     content = (
                         (defang_owner_marker(crew.describe(got)) + "\n\n" if got else "")
                         + "(You had started answering, but stopped to wait for your helpers. "
-                        "A helper or the owner has something for you, below: act on it, and "
-                        "the rest of the helpers' results come once they finish.)"
+                        "A helper asked you something or the owner sent you a message, below: "
+                        "act on it, and the rest of the helpers' results come once they finish.)"
                     )
                 else:
                     content = (

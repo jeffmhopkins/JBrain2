@@ -1176,8 +1176,11 @@ async def test_a_waking_wait_ends_when_a_helper_asks_and_a_plain_one_does_not() 
     assert "asks you" in crew.news()
     again = asyncio.ensure_future(crew.collect(wait_s=60, wake=True))
     await asyncio.sleep(0.01)
-    assert not again.done()
+    # A report is news for the end of the wait, not a reason to end it.
     crew.report("a", "found the manual")
+    await asyncio.sleep(0.01)
+    assert not again.done()
+    crew.ask("a", "which manual?")
     assert await asyncio.wait_for(again, 1) == []
     await crew.aclose()
 
@@ -1185,7 +1188,7 @@ async def test_a_waking_wait_ends_when_a_helper_asks_and_a_plain_one_does_not() 
 async def test_a_wait_started_with_news_unread_returns_at_once() -> None:
     crew = HelperCrew()
     crew.start("a", "Pumps", _value("r", asyncio.Event()))
-    crew.report("a", "halfway")
+    crew.ask("a", "halfway: go on?")
     assert await asyncio.wait_for(crew.collect(wait_s=60, wake=True), 1) == []
     await crew.aclose()
 
@@ -1254,6 +1257,7 @@ async def test_an_owner_note_ends_the_answers_join_and_reaches_jerv() -> None:
     last = [r for m in sent if isinstance(m, ToolResultMessage) for r in m.results][-1]
     assert last.tool_call_id.startswith("join_")
     assert "stopped to wait for your helpers" in last.content
+    assert "A helper asked you something" in last.content
     assert last.content.endswith("stop all the helpers")
     read = [e for e in events if isinstance(e, OwnerNoteReadEvent)]
     assert len(read) == 1 and read[0].tool_call_id == last.tool_call_id

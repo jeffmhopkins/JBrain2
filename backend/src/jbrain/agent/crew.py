@@ -157,8 +157,9 @@ class HelperCrew:
     streams: list[AsyncGenerator[Any, None]] = field(default_factory=list)
     # News for jerv not yet handed over, one line each.
     _news: list[str] = field(default_factory=list)
-    # Set when something jerv must hear now arrives (a helper asks or reports, the owner sends
-    # a note), so a wait on the helpers ends at once instead of holding it to the timeout.
+    # Set when something jerv must answer now arrives (a helper asks, the owner sends a note),
+    # so a wait on the helpers ends at once instead of holding it to the timeout. A report is
+    # not: it waits for the end of the wait, or chatty helpers would cost a round each.
     # Cleared when the news is handed over, since what set it rides on that same result.
     stir: asyncio.Event = field(default_factory=asyncio.Event)
     # The crew's shared findings, (who, what), every helper reads the ones it hasn't seen.
@@ -353,7 +354,6 @@ class HelperCrew:
         text = said(note)
         self._news.append(f"- {h.label} ({child_id}) reports: {text}")
         self.board.append((h.label, text))
-        self.stir.set()
         return None
 
     def tell(self, from_id: str, to_ref: str, text: str) -> str | None:

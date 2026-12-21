@@ -23,8 +23,8 @@ params:
         Optional. The most seconds to wait, 0 to 300 (default 60). When it runs out you get
         what finished plus how the rest are doing, and decide: wait again, message or stop
         one, or answer with what you have. The wait also ends early when a helper asks you
-        something or reports a finding, or the owner sends you a message: act on it, then
-        wait again if you still need the helpers.
+        something or the owner sends you a message: act on it, then wait again if you still
+        need the helpers.
   required: []
 examples:
   - {}

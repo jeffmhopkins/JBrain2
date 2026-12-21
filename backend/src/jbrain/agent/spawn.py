@@ -640,12 +640,12 @@ class SpawnService:
         # Every running helper, not only the named ones: "all read" must never hide one.
         status = crew.status()
         tail = f"\n\nStill running:\n{status}" if status else ""
-        if status and wait_s and crew.stir.is_set():
-            # The wait ended early on a helper's question or finding, or the owner's message;
-            # the loop sets that on this result, right below what is written here.
+        if status and wait_s and crew.stir.is_set() and not (results and args.get("first")):
+            # The wait ended early on a helper's question or the owner's message, which the
+            # loop hands jerv with this round's results.
             tail = (
-                "\n\nStopped waiting early: a helper or the owner has something for you (below). "
-                "Act on it, then wait again if you still need the helpers." + tail
+                "\n\nStopped waiting early: a helper asked you something or the owner sent you "
+                "a message. Act on it, then wait again if you still need the helpers." + tail
             )
         if not results:
             unread = len(crew.uncollected())
