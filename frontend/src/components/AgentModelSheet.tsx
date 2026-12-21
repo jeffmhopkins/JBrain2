@@ -120,8 +120,12 @@ export function AgentModelSheet({
   // The level control earns its place when it can ever apply: the default route reasons
   // (so it works on Automatic), or a listed/loaded model does.
   const showEfforts = routeReasons || withSelected.some((r) => r.reasons);
-  // A level picked before the model dropped it stays visible, so it can be seen and cleared.
-  const offered = effort == null || levels.includes(effort) ? levels : [...levels, effort];
+  // A level the model dropped stays visible while it is picked or is still the stored default,
+  // so it can be seen and changed.
+  const offered = [...levels];
+  for (const kept of [defaultLevel, effort]) {
+    if (kept != null && !offered.includes(kept)) offered.push(kept);
+  }
 
   function pickModel(next: ModelPick | null) {
     onChooseModel(next);

@@ -215,6 +215,12 @@ describe("AgentModelSheet", () => {
       expect(screen.getByRole("button", { name: "Low" })).toBeInTheDocument();
     });
 
+    it("still marks a stored default the model no longer offers", async () => {
+      const settings = flashSettings("high", true, "medium");
+      settings.engine_efforts["flash-next"].levels = ["none", "low", "medium"];
+      expect(await markedPill(settings)).toHaveTextContent("High");
+    });
+
     it("keeps a picked level the model no longer offers, so it can be cleared", async () => {
       const settings = flashSettings(null, true, "medium");
       settings.engine_efforts["flash-next"].levels = ["none", "low", "medium"];
