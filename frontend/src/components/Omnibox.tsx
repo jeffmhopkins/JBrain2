@@ -916,7 +916,9 @@ function ContextMeter({
         aria-label={`Reading the prompt${label ? `: ${label}` : ""}.${onToggle ? " Opens the context sheet" : ""}`}
         onClick={onToggle}
       >
-        <span className="ctx-bar" aria-hidden="true">
+        {/* Keyed by the read's start, so a new read (the next round of a tool loop, or the
+            plain meter's spans) mounts fresh instead of easing its fill back down to 0. */}
+        <span className="ctx-bar" aria-hidden="true" key={`read-${prefill?.at_ms}`}>
           <span className="ctx-fill ctx-fill-lane" style={{ width: "100%" }} />
           <span className="ctx-fill ctx-fill-read" style={{ width: `${readPct ?? 0}%` }} />
         </span>
