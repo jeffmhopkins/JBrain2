@@ -895,6 +895,7 @@ async def _one_shot(
             await _kill_group(proc)  # any Chrome the CLI left behind
             if proc.returncode not in (0, 1):
                 raise HTTPException(502, _brief(err.decode(errors="replace")) or "CLI failed")
+            proc = None  # reaped: the next command's failure must not signal its old pid
             outs.append(out.decode(errors="replace"))
         return work, outs
     except BaseException:
@@ -925,6 +926,9 @@ def lint_report(lint_out: str, check_out: str) -> dict[str, object]:
     if not isinstance(findings, list):
         raise ValueError("lint answered no findings")
     runtime = full.get("runtime") if isinstance(full, dict) else None
+    if not isinstance(runtime, dict):
+        # check failed as a whole (Chrome would not start): the page gets static lint only.
+        log.warning("check answered no runtime pass: %s", _brief(check_out))
     listed = runtime.get("findings") if isinstance(runtime, dict) else None
     thrown = [
         f
@@ -953,7 +957,7 @@ async def lint(request: Request) -> dict[str, object]:
     _wipe(work)
     try:
         return lint_report(lint_out, check_out)
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         raise HTTPException(502, "lint or check did not answer its JSON report") from exc
 
 

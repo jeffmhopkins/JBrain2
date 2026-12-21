@@ -73,6 +73,11 @@ elif cmd == "lint":
         }],
         "_meta": {"cwd": str(project)},
     }))
+elif cmd == "check" and "CHECKSTALL" in page:
+    time.sleep(60)
+elif cmd == "check" and "CHECKFAIL" in page:
+    print(json.dumps({"ok": False, "error": {"message": "Chrome did not start"}}))
+    sys.exit(1)
 elif cmd == "check":
     Path(os.environ["VR_TEST_OUT"], "check-argv.json").write_text(json.dumps(sys.argv))
     # check's own stop is an error too, but not the page's; its lint section has no lines.
@@ -644,6 +649,21 @@ def test_a_report_that_is_not_the_clis_json_is_refused(
 ) -> None:
     with pytest.raises(ValueError):
         server.lint_report(lint_out, check_out)
+
+
+def test_a_check_that_hangs_times_out_and_frees_its_slot(
+    client: TestClient, server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server, "LINT_TIMEOUT_S", 0.5)
+    assert client.post("/lint", content=_project("CHECKSTALL")).status_code == 504
+    assert server._one_shots == 0
+    assert client.post("/lint", content=_project()).status_code == 200
+
+
+def test_a_check_that_fails_whole_leaves_lints_report(client: TestClient) -> None:
+    report = client.post("/lint", content=_project("CHECKFAIL")).json()
+    assert report["ok"] is True
+    assert [f["code"] for f in report["findings"]] == ["w"]
 
 
 def test_a_check_without_a_runtime_section_adds_nothing(server: types.ModuleType) -> None:
