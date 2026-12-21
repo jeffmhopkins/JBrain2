@@ -225,6 +225,8 @@ describe("the reminder strip", () => {
       vi.spyOn(chat, "getBoundingClientRect").mockImplementation(
         () => ({ top: shell.querySelector(".rem-strip") ? 120 : 66 }) as DOMRect,
       );
+      Object.defineProperty(chat, "scrollHeight", { value: 2000 });
+      Object.defineProperty(chat, "clientHeight", { value: 700 });
       Object.defineProperty(chat, "scrollTop", { value: 300, writable: true });
       const strip = await screen.findByRole("region", { name: "Reminders in this chat" });
       vi.spyOn(strip, "offsetWidth", "get").mockReturnValue(300);
@@ -235,6 +237,34 @@ describe("the reminder strip", () => {
       expect(chat.scrollTop).toBe(246);
       fireEvent.click(screen.getByRole("button", { name: /^Show reminders/ }));
       expect(chat.scrollTop).toBe(300);
+      shell.remove();
+    });
+
+    it("leaves a transcript at its foot to the chat's own follow, and runs fine with none", async () => {
+      vi.spyOn(api, "listReminders").mockResolvedValue([oven]);
+      const shell = document.createElement("div");
+      shell.className = "fb-shell";
+      const chat = document.createElement("main");
+      chat.className = "fb-chat";
+      document.body.append(shell);
+      render(<ReminderStrip sessionId="s1" refreshKey="0" />, { container: shell });
+      shell.append(chat);
+      vi.spyOn(chat, "getBoundingClientRect").mockImplementation(
+        () => ({ top: shell.querySelector(".rem-strip") ? 120 : 66 }) as DOMRect,
+      );
+      Object.defineProperty(chat, "scrollHeight", { value: 2000 });
+      Object.defineProperty(chat, "clientHeight", { value: 700 });
+      Object.defineProperty(chat, "scrollTop", { value: 1290, writable: true });
+      const strip = await screen.findByRole("region", { name: "Reminders in this chat" });
+      vi.spyOn(strip, "offsetWidth", "get").mockReturnValue(300);
+      fireEvent.touchStart(strip, { touches: [{ clientX: 20, clientY: 20 }] });
+      fireEvent.touchMove(strip, { touches: [{ clientX: 220, clientY: 20 }] });
+      fireEvent.touchEnd(strip);
+      // 10 px from the foot: following a reply, so no nudge that would read as scrolling up.
+      expect(chat.scrollTop).toBe(1290);
+      chat.remove();
+      fireEvent.click(screen.getByRole("button", { name: /^Show reminders/ }));
+      expect(screen.getByRole("region")).toBeInTheDocument();
       shell.remove();
     });
 

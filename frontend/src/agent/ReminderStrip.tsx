@@ -260,7 +260,10 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
     const chat = (stripRef.current ?? bellRef.current)
       ?.closest(".fb-shell")
       ?.querySelector<HTMLElement>(".fb-chat");
-    keepScroll.current = chat ? { chat, top: chat.getBoundingClientRect().top } : null;
+    // A transcript at its foot is following the reply: the chat keeps it pinned there, and a
+    // scroll from here would read to it as the owner scrolling up (FullBrainSurface's 64 px).
+    const atFoot = chat ? chat.scrollHeight - chat.scrollTop - chat.clientHeight <= 64 : false;
+    keepScroll.current = chat && !atFoot ? { chat, top: chat.getBoundingClientRect().top } : null;
     // Only a tuck from a focused control moves focus; a swipe must not steal the composer's.
     const el = document.activeElement;
     tuckedByHand.current =
