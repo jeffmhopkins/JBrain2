@@ -1,4 +1,4 @@
-"""Migration 0337 against real Postgres: which past chats a search may read is the database's
+"""Migration 0338 against real Postgres: which past chats a search may read is the database's
 decision (docs/plans/CHAT_SEARCH_PLAN.md S1).
 
 A search runs under `chat_search_context`, a non-owner, empty-scope principal pinned to one ask.
@@ -416,7 +416,7 @@ async def test_any_error_in_the_index_trigger_leaves_the_turn_unindexed(
 
 def _migration():  # type: ignore[no-untyped-def]
     path = Path(__file__).parents[2] / "migrations/versions/0337_chat_search.py"
-    spec = importlib.util.spec_from_file_location("m0337", path)
+    spec = importlib.util.spec_from_file_location("m0338", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

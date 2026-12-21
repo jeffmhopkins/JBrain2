@@ -42,7 +42,7 @@ def search_eligible(
 ) -> bool:
     """Whether a chat may be found by a later one at all, switch aside: a jerv chat the owner
     started, reading nothing past `general`. The database decides (the `agent_sessions_chat_search`
-    policy, migration 0337); this is the same rule for what the app shows and accepts, and a test
+    policy, migration 0338); this is the same rule for what the app shows and accepts, and a test
     holds the two together."""
     return (
         agent == "jerv"
