@@ -11,11 +11,15 @@
 
 import { type RefObject, useLayoutEffect, useRef } from "react";
 
-// Time constant of the ease toward the target: short, so the view stays on the writing. More
-// than a line behind (a paragraph break, a card landing) closes faster, so it is never cut off.
+// Time constant of the spring that carries a box to its target. Growth that lands a line or a
+// card at a time is spread over about the wait for the next, so a run of them reads as one
+// rise; more than a line behind (a paragraph break, a card landing) closes faster, so it is
+// never cut off. A box following its text by the pixel is led in small steps already and
+// trails by twice the constant at the text's speed, so its constant is short.
 const EASE_MS = 70;
 const CATCH_UP_MS = 50;
 const CATCH_UP_PX = 24;
+const TEXT_EASE_MS = 35;
 
 function reducedMotion(): boolean {
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
@@ -208,20 +212,24 @@ export class LiveRunway {
   }
 
   /** After a delta, before it paints: the text's growth comes out of the runway, so the frame
-   *  shows the new words and moves nothing. `md` is the streaming text, null once it settles. */
-  hold(md: HTMLElement | null): void {
+   *  shows the new words and moves nothing. `md` is the streaming text, null once it settles;
+   *  `from` is the height of what the text took the place of when it first showed. */
+  hold(md: HTMLElement | null, from = 0): void {
     const m = this.measure(md);
     if (!m) return;
-    this.begin(m.text);
+    this.begin(m.text, from);
     this.write(m.text);
   }
 
   /** Text seen for the first time eases up from nothing, its first words included: they are
    *  growth like any other, and landing them moved the box a line in one frame. Text taken up
    *  again is already on screen, so only its new words are growth: easing it up from nothing
-   *  held the view still for half a second, or landed its runway in one frame. */
-  private begin(text: number): void {
-    if (this.glide.value === null) this.glide.set(this.el === this.released ? text : 0);
+   *  held the view still for half a second, or landed its runway in one frame. Text that took
+   *  the place of something (the ghost lines a thinking turn holds for its answer) starts from
+   *  that height: from nothing, the bubble lost the ghost's lines in one frame, then took each
+   *  of the answer's first lines whole while the ease climbed back to them. */
+  private begin(text: number, from = 0): void {
+    if (this.glide.value === null) this.glide.set(this.el === this.released ? text : from);
   }
 
   /** Land where the ease is headed at once: reduced motion, or nobody is at the foot. */
@@ -288,8 +296,15 @@ export class LiveRunway {
  */
 export class FootFollower {
   private raf: number | null = null;
+  /** Where the follow has the box, to the part of a pixel: a scroll lands on whole pixels, and
+   *  a follow that read its place back off the box lost every step under half of one, so it
+   *  stopped a few pixels short of the foot and ran on there. */
   private pos: number | null = null;
+  /** Where the box's scroll landed on the last frame, to tell the reader's moves from ours. */
+  private landed: number | null = null;
+  private readonly ease = new Glide();
   private last = 0;
+  private footOffset: number | null = null;
 
   constructor(
     readonly box: HTMLElement,
@@ -305,13 +320,18 @@ export class FootFollower {
     private readonly grows: (now: number | null) => Growth | null = () => null,
     /** Takes the part of a pixel the scroll could not show. A browser lands a scroll on a whole
      *  CSS pixel, so a slow climb showed as frames that moved one pixel and frames that moved
-     *  none, plainest on a dense 120 Hz screen (owner 2026-12-20). While the runway eases, the
+     *  none, plainest on a dense 120 Hz screen (owner 2026-12-20). While the follow moves, the
      *  host shifts the box by this remainder (`shiftBySubpixel`) and the text moves by the
      *  device pixel instead. Null once the follow rests: the shift comes off. */
     private readonly fine?: (px: number | null) => void,
   ) {}
 
-  /** How far the box's true foot lies past the whole pixel its scroll range ends on. */
+  /** How far the box's true foot lies past the whole pixel its scroll range ends on. The foot is
+   *  read off the box's last child, and the scroll range can end a fixed way past that (a turn
+   *  whose Thinking line pulls its bubble's padding in ends 4.5px on): that fixed part is held
+   *  in `footOffset` and only what moves against it is the rounding. Refusing any end that was
+   *  not flush left every such turn moving by the whole pixel (owner 2026-12-21: "still a little
+   *  jittery ... if both thinking and main agent reply"). */
   private footRemainder(): number {
     const b = this.box;
     const end = b.lastElementChild;
@@ -320,8 +340,17 @@ export class FootFollower {
     const bottom =
       end.getBoundingClientRect().bottom - b.getBoundingClientRect().top - b.clientTop + pad;
     const d = bottom + b.scrollTop - b.scrollHeight;
-    // Anything larger is not rounding (an end that is not the last thing laid out): leave it.
-    return Math.abs(d) <= 1 ? d : 0;
+    // The rounding is within half a pixel of the fixed part, which need not be a whole number
+    // (it scales with the font), so it is found rather than rounded to: wherever the reading
+    // strays past half a pixel the fixed part is drawn after it, and within a pixel of growth
+    // it sits at the middle of the readings. Further off, the layout under the foot changed
+    // (a panel opened, a card landed) and it is taken again.
+    const k = this.footOffset;
+    // A foot that is flush, the usual one, is right from the first reading.
+    if (k === null || Math.abs(d - k) > 1.01) this.footOffset = Math.round(d);
+    else if (d - k > 0.5) this.footOffset = d - 0.5;
+    else if (d - k < -0.5) this.footOffset = d + 0.5;
+    return d - (this.footOffset ?? d);
   }
 
   private target(): number {
@@ -346,7 +375,8 @@ export class FootFollower {
     // Sized here too: under reduced motion every re-pin is a snap, a rewrap's included.
     this.grows(null);
     const text = this.live();
-    this.pos = text ? this.target() : null;
+    this.pos = null;
+    this.landed = null;
     this.write(text ? this.target() : this.box.scrollHeight);
   }
 
@@ -358,9 +388,10 @@ export class FootFollower {
       this.snap();
       return;
     }
-    // Asked again: the host still has the reader at the foot, so go on from wherever the box
-    // now is rather than reading a move since the last frame as the reader's.
-    this.pos = null;
+    // Asked again: the host still has the reader at the foot, so a move since the last frame
+    // is not read as the reader's. The follow keeps its place and speed all the same: asked
+    // with every word, one that started over each time moved in a jolt per word.
+    this.landed = null;
     if (this.raf !== null) return;
     this.last = 0;
     this.raf = requestAnimationFrame(this.tick);
@@ -375,9 +406,11 @@ export class FootFollower {
   private tick = (now: number): void => {
     this.raf = null;
     // Something other than the follower moved the box (the reader, mid-drag): let go.
-    const moved = this.pos !== null && Math.abs(this.pos - this.box.scrollTop) > 2;
+    const at = this.box.scrollTop;
+    const moved = this.landed !== null && Math.abs(this.landed - at) > 2;
     if (!this.stuck() || moved) {
       this.pos = null;
+      this.landed = null;
       this.fine?.(null);
       // Nobody is following: the runway lands rather than stopping part-way through its ease.
       try {
@@ -389,16 +422,20 @@ export class FootFollower {
     }
     let target: number;
     let growth: Growth | null = null;
-    let pos = this.pos ?? this.box.scrollTop;
+    let text = false;
+    // The follow's own place while the box is still on it; anything else moved the box (it
+    // clamped as its content shrank, the host snapped it), and the follow starts from there.
+    const kept = this.pos !== null && Math.abs(this.pos - at) <= 1;
+    let pos = kept && this.pos !== null ? this.pos : at;
+    if (!kept) this.ease.set(pos);
     let remainder = 0;
     try {
       growth = this.grows(now);
+      text = this.live() !== null;
       target = this.target();
       // Short of the foot by what the runway has yet to ease, but never back up the box to
       // get there: it waits where it is until the ease passes it.
       if (growth?.deficit) target = Math.max(Math.min(target, pos), target - growth.deficit);
-      // The scroll range's rounding only shows with the box on its foot.
-      else if (growth && this.fine) remainder = this.footRemainder();
     } catch {
       // A measurement that fails lands on the foot, as before the follow existed.
       this.snap();
@@ -406,14 +443,25 @@ export class FootFollower {
     }
     const dt = this.last ? Math.min(64, now - this.last) : 16;
     this.last = now;
-    const tau = target - pos > CATCH_UP_PX ? CATCH_UP_MS : EASE_MS;
-    pos += (target - pos) * (1 - Math.exp(-dt / tau));
-    if (Math.abs(target - pos) < (growth ? CATCH_UP_PX : 0.5)) pos = target;
+    if (growth && Math.abs(target - pos) < CATCH_UP_PX) {
+      // The runway already moves the box by the pixel: easing that again only trails it.
+      pos = target;
+      this.ease.set(pos);
+    } else {
+      const tau = text ? TEXT_EASE_MS : target - pos > CATCH_UP_PX ? CATCH_UP_MS : EASE_MS;
+      pos = this.ease.step(target, dt, tau);
+    }
+    // The scroll range's rounding only shows with the box on its foot.
+    const foot = this.box.scrollHeight - this.box.clientHeight;
+    if (this.fine && pos === target && Math.abs(foot - pos) < 0.5) remainder = this.footRemainder();
     this.write(pos);
     // Where the box really landed (it clamps), so the next frame's check compares like with like.
-    this.pos = this.box.scrollTop;
-    const going = pos !== target || growth?.moving === true;
-    this.fine?.(growth && going ? this.pos - (pos + remainder) : null);
+    this.landed = this.box.scrollTop;
+    this.pos = pos;
+    const going = pos !== target || this.ease.moving || growth?.moving === true;
+    // The part of a pixel the scroll could not show, whatever is moving the box: the runway,
+    // or an ease to a line or a card that just landed.
+    this.fine?.(going ? this.landed - (pos + remainder) : null);
     if (going) this.raf = requestAnimationFrame(this.tick);
   };
 }
@@ -434,7 +482,10 @@ export function shiftBySubpixel(box: HTMLElement, px: number | null): void {
 /**
  * A box that follows its foot while `follow`, by the pixel of `live`'s streaming text when it
  * has one (`live.current` null: eased to the foot), unless the reader has scrolled up in it
- * (`stuck` says whether they are at the foot). `content` marks each delta.
+ * (`stuck` says whether they are at the foot). `content` marks each delta. `shift` names what
+ * holds the box's content, to be moved by the part of a pixel the scroll cannot show: the
+ * content and not the box, whose own edges would shimmer. It must sit inside the box's padding,
+ * so that moving it never changes how far the box scrolls.
  */
 export function useFootFollow(
   box: RefObject<HTMLElement | null>,
@@ -442,8 +493,11 @@ export function useFootFollow(
   follow: boolean,
   content: unknown,
   stuck: RefObject<boolean> = { current: true },
+  shift?: RefObject<HTMLElement | null>,
 ): void {
   const follower = useRef<FootFollower | null>(null);
+  const shiftRef = useRef(shift);
+  shiftRef.current = shift;
   const isLive = useRef(follow);
   isLive.current = follow;
   const liveEl = useRef(live);
@@ -464,6 +518,11 @@ export function useFootFollow(
         // Checked every frame, so a reader who scrolls up mid-follow is let go at once. Not
         // `follow`: an ease under way when the stream settles still finishes at the foot.
         () => stuckRef.current.current !== false,
+        undefined,
+        (px) => {
+          const inner = shiftRef.current?.current;
+          if (inner) shiftBySubpixel(inner, px);
+        },
       );
     }
     if (!stuck.current || !follower.current) return;

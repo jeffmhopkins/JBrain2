@@ -333,6 +333,7 @@ export function AgentTranscript({
     else follower.current.request();
   }, []);
   const followedSession = useRef<string | undefined>(undefined);
+  const ghostHeight = useRef(0);
   function onChatScroll(): void {
     const el = chatRef.current;
     if (!el) return;
@@ -368,8 +369,11 @@ export function AgentTranscript({
     // so the text this delta added comes out of the runway and the frame moves nothing. A
     // reader scrolled up has no follow running, and gets the runway landed.
     if (el) {
-      if (stickRef.current) runway.current?.hold(liveAnswer(el));
+      if (stickRef.current) runway.current?.hold(liveAnswer(el), ghostHeight.current);
       else runway.current?.jump(liveAnswer(el));
+      // Kept for the commit that puts the answer's first words where the ghost lines were.
+      ghostHeight.current =
+        el.lastElementChild?.querySelector(".fb-ghost")?.getBoundingClientRect().height ?? 0;
     }
     if (!el || !stickRef.current) return;
     // A chat just opened lands on its newest turn at once; a growing one is followed.
@@ -2153,6 +2157,8 @@ function ActivityLine({
   const [ms, setMs] = useState<number | null>(null);
   const traceRef = useRef<HTMLDivElement | null>(null);
   const flowRef = useRef<HTMLDivElement | null>(null);
+  // What the trace's follow moves by the part of a pixel its scroll cannot show.
+  const shiftRef = useRef<HTMLDivElement | null>(null);
   useStreamFade(flowRef, streaming, reasoning);
   const stepsRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
@@ -2269,6 +2275,8 @@ function ActivityLine({
     traceLive,
     followTrace,
     `${reasoning.length}:${tools.length}:${draft?.chars}`,
+    undefined,
+    shiftRef,
   );
 
   // The Worked list is capped and scrolls like the trace, so a long run of calls never
@@ -2414,19 +2422,21 @@ function ActivityLine({
                   // trace a line under the follow.
                   data-stream-runway={followTrace ? "" : undefined}
                 >
-                  {/* Its own fade, apart from the draft's: the draft's text is trimmed. */}
-                  <div className="fb-trace-flow" ref={flowRef}>
-                    {thinkingTrace(reasoning, tools, streaming).map((it, i) =>
-                      it.kind === "text" ? (
-                        // biome-ignore lint/suspicious/noArrayIndexKey: trace items append in order
-                        <span key={i}>{it.text}</span>
-                      ) : (
-                        // biome-ignore lint/suspicious/noArrayIndexKey: trace items append in order
-                        <ThinkTool key={i} step={it.step} />
-                      ),
-                    )}
+                  <div ref={shiftRef}>
+                    {/* Its own fade, apart from the draft's: the draft's text is trimmed. */}
+                    <div className="fb-trace-flow" ref={flowRef}>
+                      {thinkingTrace(reasoning, tools, streaming).map((it, i) =>
+                        it.kind === "text" ? (
+                          // biome-ignore lint/suspicious/noArrayIndexKey: trace items append in order
+                          <span key={i}>{it.text}</span>
+                        ) : (
+                          // biome-ignore lint/suspicious/noArrayIndexKey: trace items append in order
+                          <ThinkTool key={i} step={it.step} />
+                        ),
+                      )}
+                    </div>
+                    {draft && <DraftTrace draft={draft} />}
                   </div>
-                  {draft && <DraftTrace draft={draft} />}
                 </div>
               </div>
             )}
