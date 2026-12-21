@@ -81,8 +81,10 @@ from supervisor.gateway import (
     DockerGateway,
     UnknownServiceError,
     UpdateInProgressError,
+    UpdateRun,
     engine_up,
 )
+from supervisor.update_runs import duration_seconds, step_timings
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterator
@@ -271,6 +273,52 @@ class UpdateStatusResponse(BaseModel):
     state: str
     exit_code: int | None
     log_tail: str
+
+
+class UpdateTimedStatusResponse(UpdateStatusResponse):
+    # So the PWA can tell an update that finished a minute ago (show its result on
+    # reopen) from last week's.
+    started_at: str | None = None
+    finished_at: str | None = None
+
+
+class UpdateRunResponse(BaseModel):
+    name: str
+    state: str
+    exit_code: int | None
+    started_at: str | None
+    finished_at: str | None
+    duration_s: float | None
+
+
+class UpdateRunsResponse(BaseModel):
+    runs: list[UpdateRunResponse]
+
+
+class UpdateStepResponse(BaseModel):
+    started_at: str
+    offset_s: float
+    duration_s: float
+    line: str
+
+
+class UpdateRunLogResponse(BaseModel):
+    run: UpdateRunResponse
+    log_tail: str
+    # Read from the WHOLE log, whatever `tail` trimmed the text to: a build's output
+    # can run past the tail cap and still belongs to its step.
+    steps: list[UpdateStepResponse]
+
+
+def _update_run_response(run: UpdateRun) -> UpdateRunResponse:
+    return UpdateRunResponse(
+        name=run.name,
+        state=run.state,
+        exit_code=run.exit_code,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        duration_s=duration_seconds(run.started_at, run.finished_at),
+    )
 
 
 class ImageProvisionStatusResponse(UpdateStatusResponse):
@@ -1032,10 +1080,46 @@ def create_app(
     @authed.get("/update/status")
     def update_status(
         tail: Annotated[int, Query(ge=1)] = 80,
-    ) -> UpdateStatusResponse:
+    ) -> UpdateTimedStatusResponse:
         status = gateway.update_status(min(tail, MAX_LOG_TAIL))
-        return UpdateStatusResponse(
-            state=status.state, exit_code=status.exit_code, log_tail=status.log_tail
+        return UpdateTimedStatusResponse(
+            state=status.state,
+            exit_code=status.exit_code,
+            log_tail=status.log_tail,
+            started_at=status.started_at,
+            finished_at=status.finished_at,
+        )
+
+    @authed.get("/update/runs")
+    def update_runs(
+        limit: Annotated[int, Query(ge=1, le=200)] = 20,
+    ) -> UpdateRunsResponse:
+        return UpdateRunsResponse(
+            runs=[_update_run_response(r) for r in gateway.update_runs(limit)]
+        )
+
+    @authed.get("/update/runs/{name}/log")
+    def update_run_log(
+        name: Annotated[str, Path(pattern=r"^jbrain-updater-\d+$")],
+        tail: Annotated[int, Query(ge=1)] = 200,
+    ) -> UpdateRunLogResponse:
+        found = gateway.update_run_log(name, None, timestamps=True)
+        if found is None:
+            raise HTTPException(status_code=404, detail="no such update run")
+        run, log = found
+        lines = log.splitlines()[-min(tail, MAX_LOG_TAIL) :]
+        return UpdateRunLogResponse(
+            run=_update_run_response(run),
+            log_tail="\n".join(lines),
+            steps=[
+                UpdateStepResponse(
+                    started_at=s.started_at,
+                    offset_s=s.offset_s,
+                    duration_s=s.duration_s,
+                    line=s.line,
+                )
+                for s in step_timings(log, run.finished_at)
+            ],
         )
 
     @authed.post("/export", status_code=202)

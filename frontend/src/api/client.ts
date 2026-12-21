@@ -1607,6 +1607,9 @@ export interface UpdateStatus {
   state: "none" | "running" | "exited";
   exit_code: number | null;
   log_tail: string;
+  // The system update's status alone carries these (an older supervisor omits them).
+  started_at?: string | null;
+  finished_at?: string | null;
 }
 
 export interface ImageProvisionStatus extends UpdateStatus {

@@ -766,11 +766,15 @@ describe("OpsScreen", () => {
   });
 
   it("server update: tap-again confirm, then polls running → done with Reload app", async () => {
+    let started = false;
     let updatePolls = 0;
     serve((path, init) => {
-      if (path === "/api/ops/update" && init?.method === "POST")
+      if (path === "/api/ops/update" && init?.method === "POST") {
+        started = true;
         return json({ updater: "u1" }, 202);
+      }
       if (path === "/api/ops/update/status") {
+        if (!started) return json({ state: "none", exit_code: null, log_tail: "" });
         updatePolls += 1;
         return updatePolls < 2
           ? json({ state: "running", exit_code: null, log_tail: "[update] building" })
@@ -792,6 +796,78 @@ describe("OpsScreen", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("reopening the app attaches to an update already running", async () => {
+    serve((path) =>
+      path === "/api/ops/update/status"
+        ? json({ state: "running", exit_code: null, log_tail: "[update] building images" })
+        : null,
+    );
+    render(<OpsScreen />);
+    expect(await screen.findByText("Updating…")).toBeInTheDocument();
+    expect(screen.getByText("[update] building images")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+  });
+
+  it("opening the app while the stack restarts keeps asking until it attaches", async () => {
+    let reads = 0;
+    serve((path) => {
+      if (path !== "/api/ops/update/status") return null;
+      reads += 1;
+      return reads === 1
+        ? new Response(null, { status: 502 })
+        : json({ state: "running", exit_code: null, log_tail: "[update] restarting stack" });
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<OpsScreen />);
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(await screen.findByText("Updating…")).toBeInTheDocument();
+      expect(screen.getByText("[update] restarting stack")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reopening shows a recent update's result once, until it is dismissed", async () => {
+    localStorage.removeItem("jbrain.ops.update-seen");
+    const finished = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    serve((path) =>
+      path === "/api/ops/update/status"
+        ? json({
+            state: "exited",
+            exit_code: 1,
+            log_tail: "[update] image build failed",
+            finished_at: finished,
+          })
+        : null,
+    );
+    const { unmount } = render(<OpsScreen />);
+    expect(await screen.findByText("Update failed — see log.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(await screen.findByRole("button", { name: "Update" })).toBeInTheDocument();
+    unmount();
+
+    render(<OpsScreen />);
+    expect(await screen.findByRole("button", { name: "Update" })).toBeInTheDocument();
+    expect(screen.queryByText("Update failed — see log.")).toBeNull();
+  });
+
+  it("an old finished update leaves the card idle on open", async () => {
+    serve((path) =>
+      path === "/api/ops/update/status"
+        ? json({
+            state: "exited",
+            exit_code: 0,
+            log_tail: "[update] complete",
+            finished_at: "2026-01-01T00:00:00Z",
+          })
+        : null,
+    );
+    render(<OpsScreen />);
+    expect(await screen.findByRole("button", { name: "Update" })).toBeInTheDocument();
+    expect(screen.queryByText("Update complete.")).toBeNull();
   });
 
   it("a service row pulls its own log tail and copies it with one button", async () => {

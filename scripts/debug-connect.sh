@@ -181,6 +181,10 @@
 #      that has not picked up in 30 s is refused as offline, never queued for later.)
 #   scripts/debug-connect.sh update                    # pull main, rebuild, restart
 #   scripts/debug-connect.sh update-status [tail]      # that update's state + log tail
+#   scripts/debug-connect.sh update-runs [limit]       # every past update: start, end, duration
+#   scripts/debug-connect.sh update-steps [name]       # one update's steps, slowest first
+#     (No name = the newest run. Each step is one `[update]` line to the next, timed from
+#      the updater container's own log timestamps, so every past update is measurable.)
 #   scripts/debug-connect.sh backup                    # full backup ("Back up everything")
 #   scripts/debug-connect.sh backup-status [tail]      # that backup's state + log tail
 #     (The Ops → Update button, reachable with a token. It takes NO ref: the supervisor
@@ -1283,6 +1287,25 @@ print(json.dumps(body))
 
   update-status) # [tail] — the running (or last) update's state and log tail
     _call GET "/api/debug/update/status?tail=${1:-200}" | _pp ;;
+
+  update-runs) # [limit] — every past update, newest first, with its duration
+    _call GET "/api/debug/update/runs?limit=${1:-20}" | _pp ;;
+
+  update-steps) # [name] — one update's steps, slowest first (default: the newest run)
+    name="${1:-}"
+    if [ -z "$name" ]; then
+      name="$(_call GET "/api/debug/update/runs?limit=1" \
+        | python3 -c 'import json,sys; r=json.load(sys.stdin)["runs"]; print(r[0]["name"] if r else "")')"
+      [ -n "$name" ] || { echo "no update runs on the box" >&2; exit 1; }
+    fi
+    _call GET "/api/debug/update/runs/$name/log?tail=1" | python3 -c '
+import json, sys
+body = json.load(sys.stdin)
+run = body["run"]
+print("%s  %s  exit=%s  total=%ss" % (run["name"], run["state"], run["exit_code"], run["duration_s"]))
+for s in sorted(body["steps"], key=lambda s: -s["duration_s"]):
+    print("%8.1fs  +%7.1fs  %s" % (s["duration_s"], s["offset_s"], s["line"][:110]))
+' ;;
 
   listen-probe)
     mhz=""; mode="fm"; secs="5"; serial=""; gain=""; tr=""; band=""; ret=""

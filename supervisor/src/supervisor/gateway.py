@@ -434,6 +434,19 @@ class UpdateStatus:
     exit_code: int | None
     log_tail: str
     target: str | None = None
+    started_at: str | None = None
+    finished_at: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class UpdateRun:
+    """One past (or the running) update, read off its kept updater container."""
+
+    name: str
+    state: str  # 'running' | 'exited'
+    exit_code: int | None
+    started_at: str | None
+    finished_at: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -448,6 +461,23 @@ class ContainerInfo:
     # What the last healthcheck printed when it failed: the owner has no terminal to run
     # `docker inspect` with, and a container's own log says nothing about its probe.
     health_log: str | None = None
+
+
+def _update_run(container: Container) -> UpdateRun:
+    state = (container.attrs or {}).get("State", {})
+    running = bool(state.get("Running"))
+    return UpdateRun(
+        name=container.name or "",
+        state="running" if running else "exited",
+        exit_code=None if running else state.get("ExitCode"),
+        started_at=_docker_time(state.get("StartedAt")),
+        finished_at=None if running else _docker_time(state.get("FinishedAt")),
+    )
+
+
+def _docker_time(value: str | None) -> str | None:
+    # Docker's zero time means "not yet"; a caller must never read it as 1 AD.
+    return None if not value or value.startswith("0001-") else value
 
 
 class DockerGateway(Protocol):
@@ -472,6 +502,12 @@ class DockerGateway(Protocol):
     def start_update(self) -> str: ...
 
     def update_status(self, tail: int) -> UpdateStatus: ...
+
+    def update_runs(self, limit: int) -> list[UpdateRun]: ...
+
+    def update_run_log(
+        self, name: str, tail: int | None, *, timestamps: bool
+    ) -> tuple[UpdateRun, str] | None: ...
 
     def start_export(self) -> str: ...
 
@@ -617,6 +653,28 @@ class ComposeDockerGateway:
 
     def update_status(self, tail: int) -> UpdateStatus:
         return self._status_of(self._latest(f"{UPDATER_LABEL}=1"), tail)
+
+    def update_runs(self, limit: int) -> list[UpdateRun]:
+        runs = self._client.containers.list(
+            all=True, filters={"label": f"{UPDATER_LABEL}=1"}
+        )
+        runs.sort(key=lambda c: (c.attrs or {}).get("Created", ""), reverse=True)
+        return [_update_run(c) for c in runs[:limit]]
+
+    def update_run_log(
+        self, name: str, tail: int | None, *, timestamps: bool
+    ) -> tuple[UpdateRun, str] | None:
+        # Looked up among updater-labelled containers only, never by name alone, so a
+        # caller cannot read some other container's log through this route.
+        for c in self._client.containers.list(
+            all=True, filters={"label": f"{UPDATER_LABEL}=1"}
+        ):
+            if c.name == name:
+                raw: bytes = c.logs(
+                    tail="all" if tail is None else tail, timestamps=timestamps
+                )
+                return _update_run(c), raw.decode("utf-8", errors="replace")
+        return None
 
     def start_export(self) -> str:
         return self._run_oneshot(
@@ -1004,6 +1062,8 @@ class ComposeDockerGateway:
             exit_code=None if running else state.get("ExitCode"),
             log_tail=raw.decode("utf-8", errors="replace"),
             target=labels.get(TARGET_LABEL),
+            started_at=_docker_time(state.get("StartedAt")),
+            finished_at=None if running else _docker_time(state.get("FinishedAt")),
         )
 
     def _latest(self, label: str) -> Container | None:

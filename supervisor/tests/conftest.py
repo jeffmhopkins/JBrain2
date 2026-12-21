@@ -20,6 +20,7 @@ from supervisor.gateway import (
     ProcessMemory,
     UnknownServiceError,
     UpdateInProgressError,
+    UpdateRun,
     UpdateStatus,
     image_models_target,
 )
@@ -70,6 +71,8 @@ class FakeGateway:
         self.updater_running = False
         self.updates_started: list[str] = []
         self.update_log = "[update] starting"
+        self.update_run_logs: dict[str, tuple[UpdateRun, str]] = {}
+        self.update_run_log_reads: list[tuple[str, int | None, bool]] = []
         self.oneshot_running: str | None = None
         self.oneshots_started: list[tuple[str, str | None]] = []
         self.image_target = ""
@@ -229,7 +232,22 @@ class FakeGateway:
             return UpdateStatus(
                 state="running", exit_code=None, log_tail=self.update_log
             )
-        return UpdateStatus(state="exited", exit_code=0, log_tail=self.update_log)
+        return UpdateStatus(
+            state="exited",
+            exit_code=0,
+            log_tail=self.update_log,
+            started_at="2026-12-20T10:00:00Z",
+            finished_at="2026-12-20T10:09:12Z",
+        )
+
+    def update_runs(self, limit: int) -> list[UpdateRun]:
+        return [run for run, _ in self.update_run_logs.values()][:limit]
+
+    def update_run_log(
+        self, name: str, tail: int | None, *, timestamps: bool
+    ) -> tuple[UpdateRun, str] | None:
+        self.update_run_log_reads.append((name, tail, timestamps))
+        return self.update_run_logs.get(name)
 
     def _check(self, service: str) -> None:
         if service not in {c.service for c in self.containers}:

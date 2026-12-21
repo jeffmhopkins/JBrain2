@@ -24,7 +24,13 @@ def test_second_update_conflicts_while_running(client: TestClient) -> None:
 
 def test_update_status_lifecycle(client: TestClient, gateway) -> None:  # type: ignore[no-untyped-def]
     none = client.get("/update/status", headers=AUTH).json()
-    assert none == {"state": "none", "exit_code": None, "log_tail": ""}
+    assert none == {
+        "state": "none",
+        "exit_code": None,
+        "log_tail": "",
+        "started_at": None,
+        "finished_at": None,
+    }
 
     client.post("/update", headers=AUTH)
     running = client.get("/update/status", headers=AUTH).json()
@@ -35,3 +41,4 @@ def test_update_status_lifecycle(client: TestClient, gateway) -> None:  # type: 
     done = client.get("/update/status", headers=AUTH).json()
     assert done["state"] == "exited"
     assert done["exit_code"] == 0
+    assert done["finished_at"] == "2026-12-20T10:09:12Z"
