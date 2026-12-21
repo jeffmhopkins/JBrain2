@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { findHelper, helperTranscript } from "./helperChat";
+import {
+  findHelper,
+  helperAnswer,
+  helperBrief,
+  helperTimeline,
+  helperTranscript,
+} from "./helperChat";
 import type { SubagentChild, TranscriptMessage } from "./transcript";
 
 function child(over: Partial<SubagentChild> = {}): SubagentChild {
@@ -86,5 +92,119 @@ describe("helperTranscript", () => {
     expect(done?.text).toBe("Bolt, 9.58.");
     expect(done?.streaming).toBe(false);
     expect(done?.stopReason).toBe("end_turn");
+  });
+});
+
+function turn(over: Partial<TranscriptMessage> = {}): TranscriptMessage {
+  return {
+    role: "assistant",
+    text: "",
+    tools: [],
+    views: [],
+    streaming: false,
+    reasoning: "",
+    thinking: false,
+    ...over,
+  };
+}
+
+describe("helperBrief", () => {
+  it("reads the brief of the task with this helper's label off the call that started it", () => {
+    const msgs = [
+      turn({
+        tools: [
+          {
+            id: "sp",
+            name: "spawn_subagent",
+            args: {
+              tasks: [
+                { label: "other", brief: "Not this one." },
+                { label: "100m", brief: "Find the 100m record." },
+              ],
+            },
+            fan: { children: [child()], treeSpent: 0, treeBudget: 0 },
+          },
+        ],
+      }),
+    ];
+    expect(helperBrief(msgs, "k1")).toBe("Find the 100m record.");
+    expect(helperBrief(msgs, "nope")).toBeNull();
+  });
+
+  it("names no brief when two tasks share the helper's label", () => {
+    const tasks = [
+      { label: "100m", brief: "First." },
+      { label: "100m", brief: "Second." },
+    ];
+    const msgs = [
+      turn({
+        tools: [
+          {
+            id: "sp",
+            name: "spawn_subagent",
+            args: { tasks },
+            fan: { children: [child()], treeSpent: 0, treeBudget: 0 },
+          },
+        ],
+      }),
+    ];
+    expect(helperBrief(msgs, "k1")).toBeNull();
+  });
+
+  it("leads the live transcript with the brief as jerv's message", () => {
+    const [lead, work] = helperTranscript(child(), "Find the 100m record.");
+    expect(lead?.role).toBe("user");
+    expect(lead?.text).toBe("Find the 100m record.");
+    expect(work?.role).toBe("assistant");
+    expect(helperTranscript(child(), null)).toHaveLength(1);
+  });
+});
+
+describe("helperTimeline", () => {
+  const m = turn({
+    reasoning: "Plan the search.Weigh it.Wrap up.",
+    thinking: true,
+    tools: [
+      { id: "a", name: "web_search", args: { query: "100m" }, reasoningOffset: 16 },
+      { id: "b", name: "ask_jerv", args: { question: "Indoor too?" }, reasoningOffset: 16 },
+      { id: "c", name: "message_helper", args: { text: "Outdoor only." }, reasoningOffset: 25 },
+    ],
+  });
+
+  it("cuts the thinking at each call and pulls the crew's talk out as messages", () => {
+    expect(helperTimeline(m).map((it) => it.kind)).toEqual([
+      "think",
+      "step",
+      "said",
+      "think",
+      "said",
+      "think",
+    ]);
+    const said = helperTimeline(m).filter((it) => it.kind === "said");
+    expect(said).toEqual([
+      expect.objectContaining({ from: "helper", verb: "asked jerv", text: "Indoor too?" }),
+      expect.objectContaining({ from: "jerv", verb: "jerv says", text: "Outdoor only." }),
+    ]);
+  });
+
+  it("marks only the last run of thinking live, and only while it thinks", () => {
+    const live = helperTimeline(m).filter((it) => it.kind === "think" && it.live);
+    expect(live).toHaveLength(1);
+    expect(
+      helperTimeline({ ...m, thinking: false }).some((it) => it.kind === "think" && it.live),
+    ).toBe(false);
+  });
+
+  it("keeps a crew call with no words as a plain step", () => {
+    const items = helperTimeline(turn({ tools: [{ id: "x", name: "ask_jerv", args: {} }] }));
+    expect(items).toEqual([expect.objectContaining({ kind: "step" })]);
+  });
+
+  it("leaves the answer bubble its words and its non-crew steps", () => {
+    const a = helperAnswer({ ...m, text: "9.58s." });
+    expect(a.reasoning).toBe("");
+    expect(a.thinking).toBe(false);
+    expect(a.text).toBe("9.58s.");
+    expect(a.tools.map((t) => t.id)).toEqual(["a"]);
   });
 });

@@ -8,7 +8,7 @@ import { ApiError, type ReasoningEffort, api } from "../api/client";
 import { freshCoords } from "../location";
 import { isForeground } from "../visibility";
 import { type AskedQuestion, answerList, openAsk, openQuestions, ownerTurnText } from "./asked";
-import { findHelper, helperTranscript } from "./helperChat";
+import { findHelper, helperBrief, helperTranscript } from "./helperChat";
 import { endTurnRate, recordStreamedText } from "./tokenMeter";
 import {
   type TranscriptMessage,
@@ -721,15 +721,21 @@ export function useFullBrain(
   const liveHelper = fanChild?.status === "running" && !busy ? fanChild : null;
   const helperRunning = liveHelper !== null;
   const helperMessages = useMemo(
-    () => (liveHelper ? helperTranscript(liveHelper) : null),
-    [liveHelper],
+    () =>
+      liveHelper && parentChat !== null && activeId !== null
+        ? helperTranscript(liveHelper, helperBrief(messagesBySession[parentChat], activeId))
+        : null,
+    [liveHelper, parentChat, activeId, messagesBySession],
   );
   const stored = activeId !== null ? messagesBySession[activeId] : undefined;
   // A settled helper whose turn isn't readable yet (it is written just after it reports
   // done) or was never stored (a parent stopped mid-run) keeps its fan child's view.
   const settledHelper = useMemo(
-    () => (fanChild && !helperRunning && !stored?.length ? helperTranscript(fanChild) : null),
-    [fanChild, helperRunning, stored],
+    () =>
+      fanChild && !helperRunning && !stored?.length && parentChat !== null && activeId !== null
+        ? helperTranscript(fanChild, helperBrief(messagesBySession[parentChat], activeId))
+        : null,
+    [fanChild, helperRunning, stored, parentChat, activeId, messagesBySession],
   );
   const messages = helperMessages ?? settledHelper ?? stored ?? EMPTY_MESSAGES;
   const usage = (activeId !== null ? usageBySession[activeId] : undefined) ?? null;
