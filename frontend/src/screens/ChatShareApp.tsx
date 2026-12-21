@@ -11,7 +11,7 @@ import { parseChatSharePath } from "../agent/chatShare";
 import { ShareModeContext } from "../agent/shareMode";
 import type { FullBrain } from "../agent/useFullBrain";
 import { fromTurn } from "../agent/useFullBrain";
-import { ApiError, type SharedChat, api, setFaviconSource } from "../api/client";
+import { ApiError, type SharedChat, api, setFaviconSource, setYouTubeLookups } from "../api/client";
 import { LinkIcon, LockIcon, RefreshIcon } from "../components/icons";
 
 type State =
@@ -92,6 +92,7 @@ export function ChatShareApp(): ReactNode {
       (host) =>
         `/api/chat-share/${encodeURIComponent(token)}/favicon?host=${encodeURIComponent(host)}`,
     );
+    setYouTubeLookups(false);
     let stale = false;
     api.chatShareView(token).then(
       (chat) => {

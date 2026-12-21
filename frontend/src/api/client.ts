@@ -4363,6 +4363,53 @@ export function setFaviconSource(source: ((host: string) => string) | null): voi
   faviconSource = source;
 }
 
+// A chat reply's YouTube link card reads its title and thumbnail through the owner's on-box
+// routes. A share page has no owner session, so it turns these off and its cards stay plain
+// (still playable on tap) instead of failing a request per card.
+let youtubeLookups = true;
+
+export function setYouTubeLookups(on: boolean): void {
+  youtubeLookups = on;
+}
+
+export interface YouTubeMeta {
+  title: string;
+  author: string;
+}
+
+const youtubeMetaCache = new Map<string, Promise<YouTubeMeta | null>>();
+
+/** The title and channel of a video for its link card, or null when there's none to show
+ * (lookups off, a private or not-yet-public video, the box offline). A miss is asked once
+ * per page load, a failure again when a card next mounts; bypasses `request` so a miss never reads as a lost session. */
+export function youtubeMeta(id: string): Promise<YouTubeMeta | null> {
+  if (!youtubeLookups) return Promise.resolve(null);
+  let hit = youtubeMetaCache.get(id);
+  if (!hit) {
+    hit = getTransport()
+      .then((t) =>
+        t(`/api/agent/youtube/${encodeURIComponent(id)}`, { credentials: "same-origin" }),
+      )
+      .then((r) => {
+        if (r.ok) return r.json() as Promise<YouTubeMeta>;
+        // Only a 404 is an answer about the video; anything else is asked again by the next card.
+        if (r.status !== 404) youtubeMetaCache.delete(id);
+        return null;
+      })
+      .catch(() => {
+        youtubeMetaCache.delete(id);
+        return null;
+      });
+    youtubeMetaCache.set(id, hit);
+  }
+  return hit;
+}
+
+/** The on-box thumbnail for a video's link card, or null when lookups are off. */
+export function youtubeThumbUrl(id: string): string | null {
+  return youtubeLookups ? `/api/agent/youtube/${encodeURIComponent(id)}/thumbnail` : null;
+}
+
 /** Source ("before") URL for an edit: the original bytes the edit started from,
  * resolved by the same id on the backend. */
 export function generatedImageSourceUrl(id: string): string {
@@ -10648,8 +10695,12 @@ export const api = {
     return (await response.json()) as ShareItem;
   },
 
+  // The card's poll holds one request at a time, so a fetch the phone left hanging across a
+  // suspend would freeze it; a bound turns that into a miss it can retry.
   async getGeneratedVideo(id: string): Promise<GeneratedVideoStatus> {
-    const response = await request(`/api/videos/${encodeURIComponent(id)}`);
+    const response = await request(`/api/videos/${encodeURIComponent(id)}`, {
+      signal: abortAfter(10_000),
+    });
     return (await response.json()) as GeneratedVideoStatus;
   },
 
@@ -10668,7 +10719,9 @@ export const api = {
   },
 
   async getGeneratedVideoStrip(id: string): Promise<GeneratedVideoStrip> {
-    const response = await request(`/api/videos/${encodeURIComponent(id)}/strip`);
+    const response = await request(`/api/videos/${encodeURIComponent(id)}/strip`, {
+      signal: abortAfter(20_000),
+    });
     return (await response.json()) as GeneratedVideoStrip;
   },
 
