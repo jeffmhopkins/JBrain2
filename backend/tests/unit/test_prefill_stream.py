@@ -3,6 +3,7 @@ never shows a helper's: which session the engine gave a call is not the box's to
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -113,7 +114,8 @@ async def test_the_bar_measures_the_fresh_tokens_and_skips_a_short_wait() -> Non
     watch = prefill.StreamedPrefill(publish, clock)
     for at, processed in ((100.5, 181_000), (102.0, 184_000), (102.2, 184_500), (104.0, 192_000)):
         clock.at = at
-        await watch.observe(PromptProgress(total=192_000, cached=180_000, processed=processed))
+        watch.observe(PromptProgress(total=192_000, cached=180_000, processed=processed))
+        await asyncio.sleep(0)
     # Nothing in the first second, nothing closer than half a second to the last, and the
     # 180k already in the cache never counted as work.
     assert [round(f, 3) for f, _ in seen] == [0.333, 1.0]
@@ -129,7 +131,8 @@ async def test_a_full_cache_hit_publishes_nothing() -> None:
 
     watch = prefill.StreamedPrefill(publish, clock)
     clock.at += 5
-    await watch.observe(PromptProgress(total=10, cached=10, processed=10))
+    watch.observe(PromptProgress(total=10, cached=10, processed=10))
+    await asyncio.sleep(0)
 
 
 async def test_a_failed_publish_does_not_fail_the_call() -> None:
@@ -140,7 +143,28 @@ async def test_a_failed_publish_does_not_fail_the_call() -> None:
 
     watch = prefill.StreamedPrefill(publish, clock)
     clock.at += 5
-    await watch.observe(PromptProgress(total=10, cached=0, processed=5))
+    watch.observe(PromptProgress(total=10, cached=0, processed=5))
+    await asyncio.sleep(0)
+    await watch.stop()
+
+
+async def test_a_hung_database_costs_the_line_not_the_first_word() -> None:
+    clock = _Clock()
+    begun: list[float] = []
+
+    async def publish(fraction: float, rate: float | None = None, prompt: Any = None) -> None:
+        begun.append(fraction)
+        await asyncio.Event().wait()
+
+    watch = prefill.StreamedPrefill(publish, clock)
+    async with asyncio.timeout(1):
+        for processed in range(1, 9):
+            clock.at += 5
+            watch.observe(PromptProgress(total=10, cached=0, processed=processed))
+            await asyncio.sleep(0)
+        await watch.stop()
+    # One write in flight at a time, and none left to reopen the row once it is settled.
+    assert begun == [0.1]
 
 
 async def test_the_router_narrates_progress_and_hands_none_on(
@@ -174,7 +198,15 @@ async def test_the_router_narrates_progress_and_hands_none_on(
         "prompt_seen",
         lambda self, *, input_tokens, cached_tokens: sizes.append((input_tokens, cached_tokens)),
     )
-    client = _client([_progress(100, 60, 80), *_ANSWER], [])
+    adapter = _client([_progress(100, 60, 80), *_ANSWER], [])
+
+    class _Reading:
+        async def converse_stream(self, **kw: Any) -> AsyncIterator[Any]:
+            async for part in adapter.converse_stream(**kw):
+                yield part
+                await asyncio.sleep(0)  # the engine reads on; the row is written meanwhile
+
+    client = _Reading()
     router = LlmRouter(
         {"local": cast(LlmClient, client)}, {"agent.turn": ("local", GUFO)}, slots_probe=slots
     )

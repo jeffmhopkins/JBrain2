@@ -620,6 +620,8 @@ class _Live:
         "Reading your prompt…" for the whole answer (measured on the box)."""
         if not self.begun:
             self.begun = True
+            if self._streamed is not None:
+                await self._streamed.stop()
             await self._prefill_done()
             if self._read_prompt is not None:
                 # In the background: a `/slots` read waits out a batch, and the stream it
@@ -631,6 +633,11 @@ class _Live:
         if self._prompt_task is not None and not self._prompt_task.done():
             self._prompt_task.cancel()
 
+    async def settle(self) -> None:
+        """A call that ends without a word (refused, cancelled) leaves no write behind it."""
+        if self._streamed is not None:
+            await self._streamed.stop()
+
     async def part(self, part: StreamPart) -> None:
         if isinstance(part, PromptProgress):
             # Not an answer: the model is still reading. The engine has just said how big the
@@ -638,7 +645,7 @@ class _Live:
             self._read_prompt = None
             self.call.prompt_seen(input_tokens=part.total, cached_tokens=part.cached)
             if self._streamed is not None and not self.begun:
-                await self._streamed.observe(part)
+                self._streamed.observe(part)
             return
         await self.begin()
         # Characters on any channel, at ~4 a token until the server's own count settles it.
@@ -1502,6 +1509,7 @@ class LlmRouter:
                 yield live
             finally:
                 live.close()
+                await live.settle()
 
     @contextlib.asynccontextmanager
     async def _slot_pin(

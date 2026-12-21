@@ -305,7 +305,9 @@ class StreamedPrefill:
 
     Held back for the same reason the poll is, by less: progress that is exact from its first
     chunk needs only long enough to know there is a wait worth a row. Spaced, because each
-    publish is a database write and the surfaces read it once a second."""
+    publish is a database write and the surfaces read it once a second. Written from a task of
+    its own, one at a time: the caller is the loop that reads the answer, and a database that
+    hangs may cost the line, never the first word."""
 
     _AFTER_S = 1.0
     _EVERY_S = 0.5
@@ -316,8 +318,9 @@ class StreamedPrefill:
         self._started = now()
         self._speed = PrefillRate(self._started)
         self._published: float | None = None
+        self._writing: asyncio.Task[None] | None = None
 
-    async def observe(self, progress: PromptProgress) -> None:
+    def observe(self, progress: PromptProgress) -> None:
         at = self._now()
         fresh = progress.total - progress.cached
         done = progress.processed - progress.cached
@@ -326,13 +329,23 @@ class StreamedPrefill:
             return
         if self._published is not None and at - self._published < self._EVERY_S:
             return
+        if self._writing is not None and not self._writing.done():
+            return
         self._published = at
+        prompt = PromptTokens(progress.total, progress.cached, progress.processed)
+        self._writing = asyncio.create_task(self._write(done / fresh, rate, prompt))
+
+    async def _write(self, fraction: float, rate: float | None, prompt: PromptTokens) -> None:
         with contextlib.suppress(Exception):
-            await self._publish(
-                done / fresh,
-                rate,
-                PromptTokens(progress.total, progress.cached, progress.processed),
-            )
+            await self._publish(fraction, rate, prompt)
+
+    async def stop(self) -> None:
+        """No write outlives this. Called before the row is settled, or a late one would open
+        it again for a wait that is over."""
+        if self._writing is not None and not self._writing.done():
+            self._writing.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._writing
 
 
 async def _answered_within(arrived: asyncio.Event, seconds: float) -> bool:
