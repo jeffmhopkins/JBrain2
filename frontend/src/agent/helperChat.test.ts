@@ -84,6 +84,15 @@ describe("helperTranscript", () => {
     expect(m?.views).toEqual([{ ...page, tool_call_id: id }]);
   });
 
+  it("keeps a step's own view (a code run) on its row, not among the cards", () => {
+    const run = { view: "code_run", surface: "inline" as const, data: { ok: true }, refs: [] };
+    const [m] = helperTranscript(
+      child({ liveTrace: [{ kind: "tool", name: "run_python", arg: "", ok: true, view: run }] }),
+    );
+    expect(m?.views).toEqual([]);
+    expect(m?.tools[0]?.view).toEqual(run);
+  });
+
   it("keeps what it asked and what jerv told it, with their words", () => {
     const [m] = helperTranscript(
       child({

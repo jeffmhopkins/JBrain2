@@ -235,6 +235,8 @@ _TOOL_ARG_KEY = {
     "where_is": "subject",
     "weather": "location",
 }
+# The largest card a child's step sends live (serialized); a bigger one shows once it settles.
+_LIVE_VIEW_MAX = 32_000
 _TOOL_ARG_LEN = 200  # a child tool step's inline preview is short; longer is clamped
 
 
@@ -1036,7 +1038,11 @@ class SpawnService:
             made: list[ViewPayload] = []
 
             def _on_view(view: ViewPayload) -> None:
-                made.append(view)
+                # Only a builder's chat draws its cards live, and the turn's frame buffer
+                # replays every frame to each reconnect, so a big card (a long document)
+                # waits for the child's own transcript instead.
+                if role.name == "builder" and len(view.model_dump_json()) <= _LIVE_VIEW_MAX:
+                    made.append(view)
 
             def _on_tool(name: str, args: dict, ok: bool) -> None:
                 if stats is not None:

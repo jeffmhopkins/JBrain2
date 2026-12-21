@@ -422,10 +422,11 @@ spawning surfaces" gains the builder.
   member's desk files (`subagent_synthesis` children gain `desk`); the shelf's *by <member> ·
   draft* tag and ▣ Crew chip.
 - **B3b ✅** — a working builder's chat shows its cards as it makes them (mock 3): the loop
-  reports each step's card (`AgentLoop.run(on_view=)`) and the spawn sends it on that step's
-  `subagent_tool` event (`view`), which the PWA keeps on the child's trace and draws where the
-  step ran. Live only: the stored turn keeps the step without it, and the child's own transcript
-  holds the card once it settles.
+  reports each step's card (`AgentLoop.run(on_view=)`) and the spawn sends a builder's on that
+  step's `subagent_tool` event (`view`, up to 32 KB serialized), which the PWA keeps on the
+  child's trace and draws in step order after its words (a code run stays on its step row).
+  Live only: the stored turn keeps the step without it, so a reload mid-run shows only later
+  cards, and the child's own transcript holds every card once it settles.
 
 **B4 — renders through one queue (the owner's pick of the full builder).** B4's `BUILD_TOOLS`
 (§4.4) join the builder, each render going through one turn-wide render queue held by `TreeState` (§4.1),

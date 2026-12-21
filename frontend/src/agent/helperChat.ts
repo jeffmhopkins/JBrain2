@@ -8,6 +8,7 @@
 
 import type { SubagentChild, ToolActivity, TranscriptMessage } from "./transcript";
 import type { ViewPayload } from "./types";
+import { STEP_VIEWS } from "./views/registry";
 
 /** The fan child with this session id in a chat's buffer, if any turn there spawned it. */
 export function findHelper(
@@ -68,9 +69,12 @@ export function helperTranscript(c: SubagentChild, brief?: string | null): Trans
       reasoning += it.text;
       continue;
     }
-    // A card the step made sits where the step ran, as on jerv's own turn.
-    if (it.view) views.push({ ...it.view, tool_call_id: `${c.childId}-${i}` });
+    // A card the step made follows the child's cards in step order, after its words (a
+    // child's steps carry no answer offset); a step's own view (a code run) stays on its row.
+    const stepView = it.view && STEP_VIEWS.has(it.view.view) ? it.view : undefined;
+    if (it.view && !stepView) views.push({ ...it.view, tool_call_id: `${c.childId}-${i}` });
     tools.push({
+      ...(stepView ? { view: stepView } : {}),
       id: `${c.childId}-${i}`,
       name: it.name,
       ok: it.ok,
