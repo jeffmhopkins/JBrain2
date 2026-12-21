@@ -206,5 +206,30 @@ describe("AgentModelSheet", () => {
     it("keeps the Standard effort when agent.turn stays on a cloud model", async () => {
       expect(await markedPill(flashSettings("low", false, "high"))).toHaveTextContent("Medium");
     });
+
+    it("offers only the levels the engine's model honors", async () => {
+      const settings = flashSettings(null, true, "medium");
+      settings.engine_efforts["flash-next"].levels = ["none", "low", "medium"];
+      await markedPill(settings);
+      expect(screen.queryByRole("button", { name: "High" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Low" })).toBeInTheDocument();
+    });
+
+    it("keeps a picked level the model no longer offers, so it can be cleared", async () => {
+      const settings = flashSettings(null, true, "medium");
+      settings.engine_efforts["flash-next"].levels = ["none", "low", "medium"];
+      vi.mocked(api.getLlmSettings).mockResolvedValueOnce(settings as never);
+      render(
+        <AgentModelSheet
+          model={null}
+          effort="high"
+          onChooseModel={noop}
+          onChooseEffort={noop}
+          onClose={noop}
+        />,
+      );
+      await waitFor(() => expect(screen.getByText("GPT-OSS 120B")).toBeInTheDocument());
+      expect(screen.getByRole("button", { name: "High" })).toHaveAttribute("aria-pressed", "true");
+    });
   });
 });

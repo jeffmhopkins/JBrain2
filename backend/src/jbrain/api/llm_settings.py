@@ -764,7 +764,7 @@ def _picked(settings: Settings, task: str, overrides: dict[str, dict[str, str]])
         )
     # Effective effort for the screen: a stored override wins; else the task's bucket
     # default (high/medium/low); else the global fallback for a task with no bucket
-    # (the vision tasks, when routed to a reasoning-capable model).
+    # (the vision tasks, which the router sends that same level).
     effort = (
         (entry.get("reasoning_effort") or TASK_REASONING_BUCKET.get(task) or REASONING_DEFAULT)
         if supports_reasoning(settings, provider_id)
@@ -874,8 +874,14 @@ async def _engine_efforts_info(
                 label=EFFORT_TIER_LABELS[tier],
                 level=stored.level(engine, "tier", tier),
                 # A bucket tier's own name is its level, except medium, which is sent as no
-                # level at all (TASK_REASONING_DEFAULTS); vision has no bucket.
-                default=tier if tier in sent_defaults else None,
+                # level at all (TASK_REASONING_DEFAULTS); vision has no bucket but a default.
+                default=(
+                    REASONING_DEFAULT
+                    if tier == "vision"
+                    else tier
+                    if tier in sent_defaults
+                    else None
+                ),
             )
             for tier in EFFORT_TIERS
         ]

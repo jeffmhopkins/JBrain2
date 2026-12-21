@@ -33,7 +33,9 @@ from jbrain.llm.promptfile import load_prompt
 _PROMPT = load_prompt(
     Path(__file__).parent.parent / "agent" / "prompts" / "intake_materialize.prompt"
 )
-_MATERIALIZE_MAX_TOKENS = 2000
+# A medium task runs at the model's own default thinking (Qwen4's high), which can spend
+# a few thousand tokens before the answer; 2000 left it none.
+_MATERIALIZE_MAX_TOKENS = 8000
 
 
 def _transcript_text(transcript: Sequence[dict]) -> str:

@@ -25,7 +25,9 @@ log = structlog.get_logger()
 TASK: Final = "agent.tool_review"
 PROMPT = load_prompt(Path(__file__).parent / "prompts" / "tool_review_judge.prompt")
 # A reasoning model's trace plus a findings list for a bad window; a clean one needs little.
-MAX_TOKENS: Final = 8_000
+# Qwen4's default (high) thinking averages ~7.7k tokens on hard judgments, so 8k could leave
+# the findings no room.
+MAX_TOKENS: Final = 16_000
 # About 180k tokens of one conversation is read; the rest of a stretch that long (a Coder
 # session of a thousand calls) is skipped and said so, so one conversation cannot hold the
 # scheduled slot all night.

@@ -152,6 +152,22 @@ async def test_a_vision_task_remapped_onto_flash_next_takes_the_vision_tier() ->
 
 
 @pytest.mark.asyncio
+async def test_a_vision_task_with_no_row_is_sent_the_low_level_the_screen_shows() -> None:
+    # Once nothing was sent, and a thinking vision model ran OCR at its template's own level.
+    router, local, _ = _router({"engine": FLASH}, None, _ALL_LOCAL)
+    await router.complete("vision.ocr", system="s", user_text="u")
+    assert local.calls[-1]["model"] == FN and local.calls[-1]["reasoning_effort"] == "low"
+
+
+@pytest.mark.asyncio
+async def test_a_per_call_effort_on_complete_wins_over_every_row() -> None:
+    rows = {(FLASH, "task", "agent.turn"): "medium"}
+    router, local, _ = _router({"engine": FLASH}, rows, _ALL_LOCAL)
+    await router.complete("agent.turn", system="s", user_text="u", effort_override="none")
+    assert local.calls[-1]["reasoning_effort"] == "none"
+
+
+@pytest.mark.asyncio
 async def test_standard_never_reads_the_levels_and_routes_exactly_as_before() -> None:
     rows = {(FLASH, "tier", "medium"): "low", (FLASH, "task", "agent.turn"): "none"}
     reads: list[int] = []
@@ -406,7 +422,7 @@ def test_the_snapshot_reports_levels_tiers_and_tasks(
         "high": (None, "high"),
         "medium": (None, None),  # medium is sent as no level: the model's own default
         "low": (None, "low"),
-        "vision": (None, None),
+        "vision": (None, "low"),  # sent the level the screen shows, not nothing
         "code": (None, None),  # the coder CLI's own level, or the model's, absent a row
     }
     assert flash["tiers"][-1]["label"] == "Code mode"
