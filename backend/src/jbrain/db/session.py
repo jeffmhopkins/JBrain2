@@ -216,6 +216,23 @@ def chat_share_context(link_id: str = "") -> SessionContext:
     )
 
 
+def chat_search_context(ask_id: str) -> SessionContext:
+    """The session a search of the owner's past chats runs under (migration 0337).
+
+    The same non-owner, scope-less shape as the share contexts, so every owner-only table
+    denies it: jerv's own loop runs as the owner, and a bug in its search tool must not be able
+    to read more than the owner approved. It is pinned to one `chat_search_asks` row. While that
+    ask is live, its policies admit the chats the owner left searchable and their user and
+    assistant turns; an unanswered, declined, ended or stale ask admits nothing. Read-only: no
+    write policy anywhere.
+    """
+    return SessionContext(
+        principal_id=ask_id,
+        principal_kind="chat_search",
+        auth_context="chat_search",
+    )
+
+
 def mc_share_context(link_id: str = "") -> SessionContext:
     """The session a Minecraft map-share visitor (an unauthenticated stranger) runs under.
 

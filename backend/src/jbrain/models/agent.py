@@ -64,6 +64,9 @@ class AgentSession(Base):
     # (the PWA's New chat), NULL for every other maker (a task, the game door, a sub-agent, a
     # note conversation). The panel's Recent list is the panel's and the PWA's chats only.
     origin: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Whether later chats may find this one (migration 0337): the owner's switch. False for every
+    # maker but the two that start a jerv chat for him, so a new kind of session stays out.
+    searchable: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # The last completed turn's context fill (its fullest step's prompt + output) and
     # the window it ran against — persisted so reopening the chat restores the
     # context-usage meter at once (token counts aren't in the stored transcript). Null
