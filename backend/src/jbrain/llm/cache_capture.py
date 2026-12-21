@@ -13,6 +13,9 @@ one every `RECAPTURE_S` after it, which keeps the prefix in the cache while the 
 drops the rest (the same ten minutes the keeper reprimes jerv's prefix on, `warm_keeper`).
 That capture keeps its own tail too, one call's worth per prefix per window.
 
+Such a call still takes a session while it runs, so under pressure it can still push an
+idle conversation out; what it no longer does is stay behind afterwards.
+
 A context variable and not a keyword, for `live`'s reason: every scripted test client
 implements `complete` and `converse` without it. Streamed calls are chats and agent loops,
 whose next turn continues them, so they are never scoped.
@@ -48,15 +51,18 @@ def prefix_key(
     system: str,
     tools: Sequence[LlmTool] = (),
     json_schema: dict[str, Any] | None = None,
+    reasoning_effort: str | None = None,
 ) -> str:
     """What a checkpoint of the call's start depends on (Gufo's "what breaks reuse"): the
-    model, the system prompt, the tools and the response schema."""
+    model, the system prompt, the tools, the response schema and the reasoning effort, which
+    the template renders into the prompt."""
     h = hashlib.sha256()
     for part in (
         model,
         system,
         json.dumps([[t.name, t.description, t.input_schema] for t in tools], sort_keys=True),
         json.dumps(json_schema, sort_keys=True),
+        reasoning_effort or "",
     ):
         h.update(part.encode())
         h.update(b"\0")
@@ -80,7 +86,11 @@ class CaptureGate:
         self._captured[key] = now
         return True
 
-    def decide(
+    def forget(self, key: str) -> None:
+        self._captured.pop(key, None)
+
+    @contextlib.contextmanager
+    def scoped(
         self,
         role: SlotRole,
         provider: str,
@@ -89,27 +99,29 @@ class CaptureGate:
         system: str,
         tools: Sequence[LlmTool] = (),
         json_schema: dict[str, Any] | None = None,
-    ) -> bool | None:
-        """Once per call, before its first send: False for a one-off on Gufo past its prefix's
-        capture, None (leave the request as it was) for every other call. A re-ask of the same
-        call reuses the answer rather than asking again, so it is never counted as a capture."""
+        reasoning_effort: str | None = None,
+    ) -> Iterator[None]:
+        """Around one send: a one-off on Gufo past its prefix's capture goes without capture;
+        every other call is left as it was. A capturing send that fails gives its window back,
+        or the prefix would go uncached for a whole window behind a call that never landed."""
         if (
             role not in THROWAWAY_ROLES
             or provider != local_catalog.LOCAL_PROVIDER
             or local_catalog.pins_slots(model)
         ):
-            return None
-        return None if self.capture(prefix_key(model, system, tools, json_schema)) else False
-
-
-@contextlib.contextmanager
-def scoped(capture: bool | None) -> Iterator[None]:
-    """Around each send of one call, with the call's `decide`."""
-    token = _capture.set(capture)
-    try:
-        yield
-    finally:
-        _capture.reset(token)
+            yield
+            return
+        key = prefix_key(model, system, tools, json_schema, reasoning_effort)
+        keep = self.capture(key)
+        token = _capture.set(None if keep else False)
+        try:
+            yield
+        except BaseException:
+            if keep:
+                self.forget(key)
+            raise
+        finally:
+            _capture.reset(token)
 
 
 def apply(payload: dict[str, Any]) -> None:

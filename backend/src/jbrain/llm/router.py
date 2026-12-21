@@ -1705,13 +1705,17 @@ class LlmRouter:
         chars: int,
     ) -> LlmResult:
         """`complete` once its route and slot are chosen."""
-        capture = self._capture.decide(
-            slot_roles.role_for(task, slot_role),
-            provider,
-            model,
-            system=system,
-            json_schema=json_schema,
-        )
+
+        def capture() -> contextlib.AbstractContextManager[None]:
+            return self._capture.scoped(
+                slot_roles.role_for(task, slot_role),
+                provider,
+                model,
+                system=system,
+                json_schema=json_schema,
+                reasoning_effort=reasoning_effort,
+            )
+
         async with (
             self._slot_pin(
                 task,
@@ -1734,7 +1738,7 @@ class LlmRouter:
             # Only when sent, for the same reason: no existing fake takes `videos`.
             if videos:
                 slot_kw["videos"] = videos
-            with live_parts.listening(live.part), cache_capture.scoped(capture):
+            with live_parts.listening(live.part), capture():
                 result = await client.complete(
                     model=model,
                     system=system,
@@ -1764,7 +1768,7 @@ class LlmRouter:
                     provider=provider,
                     model=model,
                 )
-                with live_parts.listening(live.part), cache_capture.scoped(capture):
+                with live_parts.listening(live.part), capture():
                     result = await client.complete(
                         model=model,
                         system=system,
@@ -1898,13 +1902,6 @@ class LlmRouter:
             video_tokens=video_tokens,
             owner_on=await self._replay_on(provider, model),
         )
-        capture = self._capture.decide(
-            slot_roles.role_for(task, slot_role),
-            provider,
-            model,
-            system=system,
-            tools=tools,
-        )
         start = time.perf_counter()
         async with (
             self._slot_pin(
@@ -1928,7 +1925,17 @@ class LlmRouter:
                 detail=None,
             ) as live,
         ):
-            with live_parts.listening(live.part), cache_capture.scoped(capture):
+            with (
+                live_parts.listening(live.part),
+                self._capture.scoped(
+                    slot_roles.role_for(task, slot_role),
+                    provider,
+                    model,
+                    system=system,
+                    tools=tools,
+                    reasoning_effort=reasoning_effort,
+                ),
+            ):
                 turn = await client.converse(
                     model=model,
                     system=system,
