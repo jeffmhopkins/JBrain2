@@ -35,6 +35,7 @@ from jbrain.agent.artifact_labels import (
     ArtifactLabelRepo,
     artifact_finder,
     build_artifact_label_handlers,
+    crew_artifact_finder,
 )
 from jbrain.agent.asktools import build_ask_owner_handlers
 from jbrain.agent.attachments import TurnAttachmentRepo
@@ -1448,6 +1449,7 @@ def build_registry(
                 artifact_finder(maker),
                 TurnAttachmentRepo(maker, AgentSessionRepo(maker)),
                 AgentSessionRepo(maker),
+                crew_artifact_finder(maker),
             ),
             # `write_document`: a Markdown document the owner keeps, as a chat artifact.
             **build_document_handlers(),

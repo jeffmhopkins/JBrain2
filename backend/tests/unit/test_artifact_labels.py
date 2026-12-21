@@ -209,6 +209,7 @@ class FakeLabels:
         self.rows: dict[str, Label] = {}
         self.visible = visible
         self.sets: list[dict[str, Any]] = []
+        self.chats: list[str] = []
 
     async def session_context(self, ctx: SessionContext, session_id: str):  # type: ignore[no-untyped-def]
         return (ctx, "general") if self.visible else None
@@ -220,6 +221,7 @@ class FakeLabels:
         self, ctx, session_id, key, *, domain_code, name=None, note=None, role=None, source_for=None
     ):
         self.sets.append({"key": key, "domain": domain_code})
+        self.chats.append(session_id)
         cur = self.rows.get(key, Label(key, "", ""))
         cur = replace(
             cur,
@@ -673,11 +675,14 @@ async def test_load_crew_reads_only_this_chats_children_newest_first() -> None:
     ]
 
 
+ROOT = "12121212-3434-4565-8787-909090909090"
+
+
 class _CrewSessions:
-    """One builder child of `s1` that made a page; jerv's own turns are `_turns()`."""
+    """One builder child of the chat that made a page; jerv's own turns are `_turns()`."""
 
     async def children(self, _ctx: object, chat: str) -> set[str]:
-        return {"kid"} if chat == "s1" else set()
+        return {"kid"} if chat in ("s1", ROOT) else set()
 
     async def get(self, _ctx: object, sid: str):  # type: ignore[no-untyped-def]
         from datetime import UTC, datetime
@@ -697,20 +702,41 @@ class _ByIdTranscript:
 
 
 CREW_PAGE = "dddddddd-6666-4666-8666-666666666666"
+FRESH = "ffffffff-7777-4777-8777-777777777777"
 
 
-def _crew_handlers(labels: FakeLabels):  # type: ignore[no-untyped-def]
-    async def no_image(ctx: SessionContext, ref: str) -> ChatArtifact | None:
-        return None
+def _crew_handlers(labels: FakeLabels, crew_finds: list[tuple[str, object]] | None = None):  # type: ignore[no-untyped-def]
+    async def owner_wide(ctx: SessionContext, ref: str) -> ChatArtifact | None:
+        # Anything by id, as jerv's own lookup reaches: a child must never get here.
+        return ChatArtifact(f"img:{IMG_B}", "image", "owner library", "made")
+
+    async def in_crew(ctx: SessionContext, ref: str, reach: Any) -> ChatArtifact | None:
+        if crew_finds is not None:
+            crew_finds.append((ref, reach))
+        return (
+            ChatArtifact(f"img:{FRESH}", "image", "fresh render", "made") if "ffff" in ref else None
+        )
 
     kid = _crew_turn(_view("generated_image", image_id=CREW_PAGE, provenance="html"))
     return build_artifact_label_handlers(
         labels,  # type: ignore[arg-type]
-        _ByIdTranscript({"s1": _turns(), "kid": kid}),  # type: ignore[arg-type]
-        no_image,
+        _ByIdTranscript({"s1": _turns(), ROOT: _turns(), "kid": kid}),  # type: ignore[arg-type]
+        owner_wide,
         None,
         _CrewSessions(),  # type: ignore[arg-type]
+        in_crew,
     )
+
+
+def _builder_ctx(handover: set[str] | None = None, chat: str | None = ROOT) -> ToolContext:
+    from types import SimpleNamespace
+
+    from jbrain.agent.tree import TreeState
+
+    tree = TreeState()
+    tree.handover |= handover or set()
+    link = SimpleNamespace(chat=chat) if chat else None
+    return replace(_ctx("kid"), depth=1, helper=link, tree=tree)  # type: ignore[arg-type]
 
 
 async def test_jerv_finds_and_names_what_its_crew_made() -> None:
@@ -724,11 +750,42 @@ async def test_jerv_finds_and_names_what_its_crew_made() -> None:
     assert labels.sets[-1]["key"] == f"img:{CREW_PAGE}"
 
 
-async def test_a_child_does_not_see_the_crews_work_through_the_catalog() -> None:
+async def test_a_builder_sees_its_crews_work_and_only_what_jerv_handed_it() -> None:
+    labels = FakeLabels()
+    labels.rows["img:" + IMG_A] = Label(f"img:{IMG_A}", "the owner's fox", "private note")
+    labels.rows["doc:Trip plan"] = Label("doc:Trip plan", "holiday", "")
+    h = _crew_handlers(labels)
+    found = await h["find_artifacts"]({}, _builder_ctx({f"img:{IMG_A}"}))
+    assert f"img:{CREW_PAGE}" in found and f"img:{IMG_A}" in found
+    # The rest of jerv's shelf, and the labels on it, stay out of a child's reach.
+    assert "Trip plan" not in found and "holiday" not in found
+    assert f"img:{IMG_B}" not in found and "music:m1" not in found
+    assert "the owner's fox" in found
+
+
+async def test_a_builder_names_and_notes_but_never_marks_final_or_source() -> None:
+    labels = FakeLabels()
+    finds: list[tuple[str, object]] = []
+    h = _crew_handlers(labels, finds)
+    ctx = _builder_ctx()
+    out = await h["name_artifact"]({"artifact": f"img:{CREW_PAGE}", "note": "v2 layout"}, ctx)
+    assert out.startswith("Saved.")
+    # Stored under jerv's chat, where the shelf and its Final / Source live.
+    assert labels.chats[-1] == ROOT
+    for extra in ({"role": "final"}, {"source_for": f"img:{CREW_PAGE}"}):
+        refused = await h["name_artifact"]({"artifact": f"img:{CREW_PAGE}", **extra}, ctx)
+        assert refused.startswith("Nothing was saved")
+    # A render made this turn is found through the crew's reach, never the owner's library.
+    fresh = await h["name_artifact"]({"artifact": "img:ffffffff", "name": "hero"}, ctx)
+    assert "fresh render" in fresh and finds and finds[-1][0] == "img:ffffffff"
+    miss = await h["name_artifact"]({"artifact": f"img:{IMG_B}", "name": "x"}, ctx)
+    assert miss.startswith("No artifact")
+
+
+async def test_a_child_with_no_crew_link_reads_no_shelf() -> None:
     h = _crew_handlers(FakeLabels())
-    child = replace(_ctx(), depth=1)
-    found = await h["find_artifacts"]({}, child)
-    assert CREW_PAGE not in found and "crew" not in found
+    found = await h["find_artifacts"]({}, _builder_ctx(chat=None))
+    assert found == "Artifacts belong to a chat, and this run has none."
 
 
 async def test_load_crew_skips_an_unreadable_child_and_keeps_the_newest_24() -> None:

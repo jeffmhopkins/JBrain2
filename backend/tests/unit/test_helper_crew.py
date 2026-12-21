@@ -790,6 +790,43 @@ async def test_message_helper_queues_direction_and_shows_it_in_the_lane(
     await crew.aclose()
 
 
+async def test_message_helper_hands_a_builder_a_picture_and_no_helper_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A builder already running gets a picture by `handover`, turn-wide like a task's; a
+    helper, which holds no picture tools, is refused one (BUILDER_AGENTS_PLAN.md §4.3)."""
+    gate = asyncio.Event()
+
+    class _Gated(_FakeLoop):
+        async def run(self, **kw: Any) -> AgentResult:
+            await gate.wait()
+            return await super().run(**kw)
+
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _Gated)
+    svc = SpawnService(
+        router=_FakeRouter("local", "gufo"),  # type: ignore[arg-type]
+        registry=object(),  # type: ignore[arg-type]
+        sessions=_FakeSessions(),  # type: ignore[arg-type]
+        runlog=_FakeRunLog(),  # type: ignore[arg-type]
+    )
+    crew = HelperCrew(call_id="spawn-1")
+    ctx = _crew_ctx(crew, [])
+    await svc.spawn_fan(ctx, _TWO)
+    crew.roles["sess-2"] = "builder"
+    img = "img:0f0e0d0c-0b0a-4909-8807-060504030201"
+    out = await svc.message_helper(ctx, {"id": "Beta", "text": "use this", "handover": [img]})
+    assert "Sent to Beta" in str(out)
+    assert ctx.tree is not None and img in ctx.tree.handover
+    assert crew.take_inbox("sess-2") == [f"From jerv: use this (Handed to you by jerv: {img}.)"]
+    alpha = await svc.message_helper(ctx, {"id": "Alpha", "text": "x", "handover": [img]})
+    assert str(alpha) == "Not sent: only a builder takes a `handover`."
+    bad = await svc.message_helper(ctx, {"id": "Beta", "text": "x", "handover": ["img:0f0e"]})
+    assert "is no handover key" in str(bad)
+    assert crew.take_inbox("sess-2") == []
+    gate.set()
+    await crew.aclose()
+
+
 async def test_a_helpers_own_tools_reach_jerv_and_the_crew(
     service: SpawnService,
 ) -> None:

@@ -77,11 +77,11 @@ MAX_INPUT_BYTES = 64_000_000
 MUSIC_TOOLS = frozenset({"generate_music", "track_levels", "edit_music", "make_loop"})
 # Each kind is gated again by the tools for that kind (sandbox_inputs.KIND_TOOLS).
 ARTIFACT_TOOLS = ALL_KIND_TOOLS
-# These resolve ids across the owner's whole library, so a web-steered child loads none until
-# they are held to its crew's reach (BUILDER_AGENTS_PLAN.md §4.3, B2b-2); the desk is its way
-# to hand files to the sandbox.
-_CHILD_NO_INPUTS = (
-    "{arg}: a crew member loads no artifacts by id into run_python; put what the code needs"
+# A track id resolves across the owner's whole library, so a web-steered child loads none until
+# the render tools make tracks a crew's (BUILDER_AGENTS_PLAN.md §4.3, B4); `artifacts` is held
+# to the crew's reach in `sandbox_inputs`, and the desk hands the sandbox anything else.
+_CHILD_NO_AUDIO = (
+    "audio: a crew member loads no tracks by id into run_python; put what the code needs"
     " on the desk (`pad: true`), so nothing ran."
 )
 # Plenty for loudness, beats and the band under 11 kHz, at 44 KB a second: a 6 minute song is
@@ -400,7 +400,7 @@ def build_python_handlers(
         if not isinstance(ids, list) or not all(isinstance(i, str) and i.strip() for i in ids):
             return "audio: give a list of music_ids, so nothing ran."
         if ctx.depth > 0:
-            return _CHILD_NO_INPUTS.format(arg="audio")
+            return _CHILD_NO_AUDIO
         if tracks is None:
             return "audio: this box renders no music, so there is no track to load; nothing ran."
         if not ctx.agent_tools & MUSIC_TOOLS:
@@ -428,8 +428,6 @@ def build_python_handlers(
         refs = [raw] if isinstance(raw, str) else raw
         if not isinstance(refs, list) or not all(isinstance(r, str) and r.strip() for r in refs):
             return "artifacts: give a list of artifact keys or ids, so nothing ran."
-        if ctx.depth > 0:
-            return _CHILD_NO_INPUTS.format(arg="artifacts")
         if artifacts is None:
             return "artifacts: this box can't load artifacts into the sandbox; nothing ran."
         if not ctx.agent_tools & ARTIFACT_TOOLS:

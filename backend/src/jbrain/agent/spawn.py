@@ -95,6 +95,23 @@ _BATCHING_ENGINES = frozenset({engines.GUFO})
 _STAMP_BRIEF_MAX = 400
 # Pictures and uploads one task may be handed.
 _MAX_HANDOVER = 8
+
+
+def _handover_for(given: object, role: str) -> list[str] | str:
+    """A `handover` argument as grant keys, or why it is refused. Only a builder takes one: it
+    holds the picture tools a grant opens, and a helper told of pictures could never read
+    them."""
+    if not isinstance(given, list) or len(given) > _MAX_HANDOVER:
+        return f"`handover` is a list of at most {_MAX_HANDOVER} keys."
+    if given and role != "builder":
+        return "only a builder takes a `handover`."
+    keys = [handover_key(k) for k in given]
+    if None in keys:
+        bad = next(k for k, ok in zip(given, keys, strict=True) if ok is None)
+        return f"{bad!r} is no handover key; give `img:<id>` or `att:<id>` with the full id."
+    return [k for k in keys if k is not None]
+
+
 # The working word each persona shows while running (the live status word; a neutral
 # tag carries the persona itself — see DESIGN.md "Sub-agent spawning surfaces").
 _PHASE = {
@@ -381,23 +398,11 @@ class SpawnService:
                     f"choose one of {sorted(REASONING_EFFORTS)}."
                 )
             # What jerv hands this child by key, never read out of the brief's text (§4.3).
-            given = task.get("handover", [])
-            if not isinstance(given, list) or len(given) > _MAX_HANDOVER:
-                return _refuse(
-                    f"task {i} ({label}): `handover` is a list of at most {_MAX_HANDOVER} keys."
-                )
-            if given and persona != "builder":
-                # Only a builder holds the picture tools a grant opens; a helper's brief
-                # would promise it pictures it could never read.
-                return _refuse(f"task {i} ({label}): only a builder takes a `handover`.")
-            keys = [handover_key(k) for k in given]
-            if None in keys:
-                bad = next(k for k, ok in zip(given, keys, strict=True) if ok is None)
-                return _refuse(
-                    f"task {i} ({label}): {bad!r} is no handover key; give `img:<id>` or "
-                    "`att:<id>` with the full id."
-                )
-            granted = [k for k in keys if k is not None]
+            granted = _handover_for(
+                task.get("handover", []), "builder" if persona == "builder" else "helper"
+            )
+            if isinstance(granted, str):
+                return _refuse(f"task {i} ({label}): {granted}")
             handover.update(granted)
             if granted:
                 brief_text += f"\n\n(Handed to you by jerv: {', '.join(granted)}.)"
@@ -664,10 +669,18 @@ class SpawnService:
             return f"No helper {ref!r} in this turn; the helpers are: {_roster(crew)}."
         if not isinstance(text, str) or not text.strip():
             return "Give the message as non-empty `text`."
+        granted = _handover_for(args.get("handover", []), crew.roles.get(cid, "helper"))
+        if isinstance(granted, str):
+            return f"Not sent: {granted}"
+        if granted:
+            text += f"\n\n(Handed to you by jerv: {', '.join(granted)}.)"
         refused = crew.send(cid, text, sender="jerv")
         if refused:
             return f"Not sent: {refused}."
         # On the spawn's own stream: jerv's sink would stamp it with this call's id instead.
+        # Granted only once the message is on its way: a refused send hands nothing over.
+        if granted and ctx.tree is not None:
+            ctx.tree.handover |= set(granted)
         crew.emit_for(cid, SubagentNoteEvent(child_id=cid, kind="message", text=clip(text)))
         return ToolOutput(
             f"Sent to {crew.label(cid)}; it reads it after its current step, unless it is "

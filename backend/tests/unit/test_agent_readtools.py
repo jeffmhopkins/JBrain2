@@ -1867,8 +1867,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "message_helper.tool": (
             "message_helper",
-            1,
-            "528ae89a550922f3f5b827573504fac68499251d5ab1e89f44da74012ec12fec",
+            2,
+            "db479d77c25b24c1a46f5eff3360bb99e3a76d98fbb6cf7aa9384e92c67c3efc",
         ),
         "ask_jerv.tool": (
             "ask_jerv",
