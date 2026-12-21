@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Search past chats: three mockups</title>
+<style>
+/* Tokens lifted from frontend/src/styles/tokens.css. Everything under "mock chrome" is the page around the phone. */
+:root{color-scheme:dark;--bg:#0e0f11;--surface:#17181b;--surface-2:#1e2024;--border:#26282c;--text:#e6e7e9;--text-2:#9a9da3;--text-3:#7d8087;--composer:#141518;--scrim:rgba(14,15,17,.6);--steel:#7fa7c9;--steel-tint:rgba(127,167,201,.13);--green:#8fbc9a;--green-tint:rgba(143,188,154,.13);--amber:#c9a36a;--rose:#cf8a8f;--rose-tint:rgba(207,138,143,.13);--steel-t:#7fa7c9;--green-t:#8fbc9a;--rose-t:#cf8a8f;--amber-t:#c9a36a}
+[data-theme=light]{color-scheme:light;--bg:#f7f7f5;--surface:#fff;--surface-2:#f0f0ee;--border:#e2e2df;--text:#1a1b1e;--text-2:#5c5f66;--text-3:#73767c;--composer:#fff;--scrim:rgba(60,60,58,.35);--steel-t:#46627a;--green-t:#4a6350;--rose-t:#7c5256;--amber-t:#715b3e}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0;text-align:left}
+button:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+p{margin:0}
+/* mock chrome */
+.page{max-width:920px;margin:0 auto;padding:16px 0 40px;display:grid;grid-template-columns:minmax(0,1fr) 392px;gap:32px;align-items:start}
+.notes{padding:8px 16px}.notes h1{font-size:22px;font-weight:600;margin:0 0 6px;text-wrap:balance}
+.notes h2{font-size:15px;font-weight:600;margin:20px 0 4px}.notes p,.notes li{color:var(--text-2)}.notes ul{padding-left:18px;margin:6px 0}
+.pick{display:flex;gap:6px;margin:14px 0 4px}
+.pick button{flex:1;min-height:44px;border:1px solid var(--border);border-radius:12px;padding:6px 10px;background:var(--surface);text-align:center;font-weight:500}
+.pick button.on{border-color:var(--steel);background:var(--steel-tint)}
+.tools{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}.tools button{min-height:40px;padding:0 12px;border:1px solid var(--border);border-radius:10px;color:var(--text-2)}
+.phone{width:390px;height:780px;background:var(--bg);border:1px solid var(--border);border-radius:26px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+@media(max-width:860px){.page{display:block;padding:0}.phone{width:100%;height:calc(100dvh - 12px);min-height:600px;border-radius:0;border-width:1px 0}.notes{padding:16px}}
+/* app */
+.top{flex:0 0 52px;display:flex;align-items:center;gap:8px;padding:0 8px;background:var(--surface);border-bottom:1px solid var(--border)}
+.top .t{flex:1;font-weight:500;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;color:var(--text-2);flex:none}.ib.on{color:var(--steel-t)}
+svg{display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.body{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+.me{align-self:flex-end;max-width:84%;background:var(--steel-tint);border-radius:16px 16px 0 16px;padding:9px 12px}
+.ai{display:flex;flex-direction:column;gap:8px}
+.step{display:flex;gap:8px;align-items:center;color:var(--text-2);font-size:12px;background:var(--surface-2);border-radius:10px;padding:8px 10px}
+.step b{font-weight:500;color:var(--text)}.step .r{margin-left:auto;white-space:nowrap}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:12px}
+.card .h{font-weight:500}.sub{color:var(--text-2);font-size:12px}
+.q{border-left:2px solid var(--steel);padding:2px 0 2px 10px;margin:8px 0;color:var(--text)}
+.btn{min-height:44px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2);padding:0 12px;font-weight:500;text-align:center;width:100%;display:block}
+.btn.pri{background:var(--steel-tint);border-color:var(--steel);color:var(--steel-t)}
+.btn.no{background:none;border-color:transparent;color:var(--text-2)}
+.stack{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.hit{display:flex;gap:10px;align-items:center;width:100%;min-height:52px;padding:8px 0;border-top:1px solid var(--border)}
+.hit .m{flex:1;min-width:0}.hit .m div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hit .h{color:var(--steel-t)}
+.line{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-2)}
+.chip{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--green-t);background:var(--green-tint);border-radius:12px;padding:0 4px 0 12px;min-height:44px}
+.chip .x{margin-left:auto;min-height:44px;padding:0 10px;color:var(--text);font-weight:500}
+.comp{flex:none;margin:0 10px 12px;background:var(--composer);border:1px solid var(--border);border-radius:20px;padding:10px 8px 6px 14px}
+.comp .in{min-height:40px}.comp .in.ph{color:var(--text-3)}.comp .f{display:flex;justify-content:flex-end}
+.send{min-height:40px;padding:0 14px;border-radius:12px;border:1px solid var(--steel);background:var(--steel-tint);color:var(--steel-t);font-weight:500}
+.send:disabled{opacity:.4;cursor:default}
+.pin{flex:none;margin:0 10px 8px}
+.scrim{position:absolute;inset:0;background:var(--scrim);display:flex;align-items:flex-end;z-index:5}
+.sheet{width:100%;background:var(--surface);border-radius:16px 16px 0 0;border-top:1px solid var(--border);padding:0 16px 20px;max-height:92%;overflow:auto}
+.grab{display:grid;place-items:center;height:32px;width:100%}.grab i{width:32px;height:4px;border-radius:9px;background:var(--border)}
+.sheet h3{font-size:16px;font-weight:500;margin:0 0 6px}
+.sw{display:flex;gap:12px;align-items:center;width:100%;min-height:56px;padding:8px 0}.sw .m{flex:1}
+.sw i{width:44px;height:26px;border-radius:99px;background:var(--surface-2);border:1px solid var(--border);position:relative;flex:none}
+.sw i:after{content:"";position:absolute;width:18px;height:18px;border-radius:50%;background:var(--text-3);top:3px;left:3px;transition:left .15s}
+.sw[aria-checked=true] i{background:var(--steel-tint);border-color:var(--steel)}.sw[aria-checked=true] i:after{left:21px;background:var(--steel)}
+.row{position:relative;overflow:hidden;border-bottom:1px solid var(--border)}
+.slide{display:flex;align-items:center;min-height:56px;background:var(--bg);position:relative;transition:transform .15s}
+.slide .o{flex:1;min-width:0;padding:8px 6px 8px 14px}.slide .o div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rail{position:absolute;right:0;top:0;bottom:0;display:flex}.rail button{width:56px;font-size:11px;color:var(--text-2);display:grid;place-items:center;align-content:center;gap:3px;background:var(--surface-2)}
+.rail .hot{color:var(--steel-t);background:var(--steel-tint)}
+.meta{display:flex;align-items:center;gap:5px;color:var(--text-3);font-size:12px}
+.toast{position:absolute;left:16px;right:16px;bottom:84px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:10px 12px;z-index:9;font-size:13px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<main class="page">
+<section class="notes"><h1>Search past chats: three ways to ask</h1>
+<p>Everything on the phone works. Press Send to ask, answer the pop-up, open a chat it found, then change which chats can be searched.</p>
+<div class="pick" role="group" aria-label="Option" id="pick"></div>
+<div id="about"></div>
+<div class="tools"><button id="again">Start over</button><button id="theme">Light or dark</button></div>
+</section>
+<div class="phone" id="phone"></div>
+</main>
+<script>
+const ic=(p,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+const MAG='<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',OFF=MAG+'<path d="M4 20 20 4"/>',BACK='<path d="m15 5-7 7 7 7"/>',DOTS='<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',CHEV='<path d="m9 6 6 6-6 6"/>',PEN='<path d="M4 20h4L19 9l-4-4L4 16z"/>',BIN='<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>',BOX='<path d="M4 5h16v4H4zM6 9v10h12V9M10 13h4"/>',SHARE='<path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/>';
+const ABOUT={
+A:["A · Card in the chat","Where it asks","A card in the conversation, like the one for casting to a TV. It scrolls with the chat and never covers it.","Barring a chat","Swipe the chat's row. Search replaces Scope there, because a jerv chat has no scope to set. In this mock, press ⋯ instead of swiping."],
+B:["B · Pop-up sheet (recommended)","Where it asks","A sheet rises over the chat, so you can't miss it. Closing it is not an answer: a line stays in the chat to bring it back. It waits as that line if you are typing.","Barring a chat","One magnifier at the top of every chat opens both switches: who can search this chat, and whether this chat can search others."],
+C:["C · Pinned above the message box","Where it asks","A card sits on the message box until you answer. The chat above stays readable, and the card stays in reach however far you scroll.","Barring a chat","Tap the magnifier on the chat's row in Chats. No swipe and no menu."]};
+let v=(location.hash.slice(1)||"B").toUpperCase();if(!ABOUT[v])v="B";
+let S;const fresh=()=>({scr:"chat",ask:null,grant:null,sheet:null,rail:null,n:0,log:[],toast:"",cur:"now",newOn:true,chats:[{id:"now",t:"Porch repaint",m:"Today",on:true},{id:"p1",t:"Porch paint and primer",m:"Sep 14",on:true},{id:"p2",t:"Weekend hardware list",m:"Sep 20",on:true},{id:"p3",t:"Birthday present ideas",m:"Dec 2",on:false},{id:"p4",t:"Sourdough timing",m:"Dec 11",on:true}]});
+const ASKS=["What color did we pick for the porch? Search my past chats.","Search my past chats for which primer, too."];
+const esc=s=>s;const chat=id=>S.chats.find(c=>c.id===id);
+const askBody=()=>`<div class="h">Let jerv search your past chats?</div><div class="q">Looking for: ${S.n===1?"porch, paint, color":"porch, primer"}</div><p class="sub">Chats you've barred are never searched. What jerv finds stays in this chat.</p><div class="stack"><button class="btn pri" data-a="once">Allow</button><button class="btn" data-a="rest">Allow for rest of conversation</button><button class="btn no" data-a="no">Don't allow</button></div>`;
+const chip=()=>`<div class="chip">${ic(MAG,16)}<span>Past chats allowed in this conversation</span><button class="x" data-a="stop">Stop</button></div>`;
+function answer(n){
+ const open=n===1?["p1","p2"]:["p1"];const hits=open.map(chat).filter(c=>c.on);
+ const has=chat("p1").on;
+ const txt=n===1?(has?"You picked <b>Sage Gray</b> in a satin finish, and wanted the trim left white.":"I found a hardware list with two porch brushes on it, but no color."):(has?"An <b>oil-based stain-blocking primer</b>, because the old boards were bleeding through.":"I didn't find a primer in the chats I can search.");
+ return `<div class="ai"><div class="step">${ic(MAG,15)}<b>Searched past chats</b><span class="r">${hits.length} found</span></div><p>${txt}</p>${hits.length?`<div class="card" style="padding-bottom:2px"><div class="sub" style="padding-bottom:6px">From your past chats</div>${hits.map(c=>`<button class="hit" data-open="${c.id}"><span class="m"><div class="h">${c.t}</div><div class="sub">${c.m} · ${c.id==="p1"?"“…Sage Gray, satin, and leave the trim…”":"“…two 3-inch brushes for the porch…”"}</div></span>${ic(CHEV,16)}</button>`).join("")}</div>`:""}</div>`}
+function log(){return S.log.map(e=>e.k==="me"?`<div class="me">${e.t}</div>`:e.k==="ans"?answer(e.n):e.k==="no"?`<div class="ai"><p>Okay, I won't look. If you remember the brand or the store, I can work from that.</p></div>`:`<div class="line">${ic(e.ok?MAG:OFF,15)}<span>${e.t}</span></div>`).join("")}
+function chatScr(){
+ const past=S.cur!=="now",c=chat(S.cur);
+ const head=`<div class="top"><button class="ib" data-a="list" aria-label="Chats">${ic(BACK)}</button><span class="t">${c.t}</span>${v==="B"?`<button class="ib ${S.grant?"on":""}" data-a="both" aria-label="Chat search settings">${ic(c.on?MAG:OFF)}</button>`:!c.on?`<span class="ib" role="img" aria-label="Barred from search">${ic(OFF,18)}</span>`:""}</div>`;
+ if(past){const t={p1:[["me","The satin Sage Gray for the porch, and leave the trim white."],["ai","Good pick. The old boards are bleeding through, so prime with an oil-based stain blocker first."]],p2:[["me","Add two 3-inch brushes for the porch and a tarp."],["ai","Added both to your weekend list."]],p3:[["me","Ideas for a birthday present, and keep this one quiet."],["ai","Three ideas, all under $60."]],p4:[["me","When do I shape the loaf if I mix at 8?"],["ai","Around 1 PM in a cool kitchen."]]}[c.id];
+  return head+`<div class="body"><div class="sub">${c.m}</div>${t.map(([k,x])=>k==="me"?`<div class="me">${x}</div>`:`<p>${x}</p>`).join("")}</div><div class="comp"><div class="in ph">Message jerv…</div></div>`}
+ let wait="";if(S.ask){if(v==="A")wait=`<div class="card">${askBody()}</div>`;else if(v==="B"&&!S.ask.open)wait=`<button class="card" data-a="reopen" style="min-height:52px;display:flex;align-items:center;gap:10px;width:100%">${ic(MAG,18)}<span style="flex:1">Jerv is waiting to search your past chats</span><b class="h" style="color:var(--steel-t)">Answer</b></button>`;else wait=`<div class="line">${ic(MAG,15)}<span>Waiting for your answer</span></div>`}
+ if(S.busy)wait=`<div class="step">${ic(MAG,15)}<b>Searching past chats…</b></div>`;
+ const next=!S.ask&&!S.busy&&S.n<2?ASKS[S.n]:"";
+ return head+`<div class="body" id="scroll">${log()}${wait}</div>${v==="C"&&S.ask?`<div class="pin card" style="border-color:var(--steel)">${askBody()}</div>`:""}${S.grant&&v!=="B"?`<div class="pin">${chip()}</div>`:""}<div class="comp"><div class="in ${next?"":"ph"}">${next||"Message jerv…"}</div><div class="f"><button class="send" data-a="send" ${next?"":"disabled"}>Send</button></div></div>${v==="B"&&S.ask&&S.ask.open?`<div class="scrim" data-a="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="Search past chats"><button class="grab" data-a="close" aria-label="Close without answering"><i></i></button>${askBody()}</div></div>`:""}`}
+function listScr(){return `<div class="top"><span class="t" style="padding-left:8px">Chats</span><button class="btn pri" style="width:auto;min-height:40px" data-a="new">+ New chat</button></div><div class="body" style="padding:0;gap:0">${S.chats.map(c=>{const o=v==="A"&&S.rail===c.id;return `<div class="row">${o?`<div class="rail"><button>${ic(PEN,18)}rename</button><button>${ic(SHARE,18)}share</button><button class="hot" data-flag="${c.id}">${ic(c.on?OFF:MAG,18)}${c.on?"bar":"unbar"}</button><button>${ic(BOX,18)}archive</button><button>${ic(BIN,18)}delete</button></div>`:""}<div class="slide" style="${o?"transform:translateX(-280px)":""}"><button class="o" data-open="${c.id}"><div>${c.t}</div><span class="meta">${c.m}${!c.on&&v!=="C"?` · ${ic(OFF,13)} not searchable`:""}</span></button>${v==="A"?`<button class="ib" data-rail="${c.id}" aria-label="Actions for ${c.t}">${ic(o?CHEV:DOTS,18)}</button>`:v==="C"?`<button class="ib ${c.on?"on":""}" data-flag="${c.id}" aria-pressed="${c.on}" aria-label="Future chats can search ${c.t}">${ic(c.on?MAG:OFF,18)}</button>`:""}</div></div>`}).join("")}</div>`}
+const sw=(a,on,t,d)=>`<button class="sw" role="switch" aria-checked="${on}" data-a="${a}"><span class="m"><div class="h">${t}</div><div class="sub">${d}</div></span><i></i></button>`;
+function sheet(){if(S.sheet==="new")return `<div class="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="New chat"><button class="grab" data-a="shut" aria-label="Close"><i></i></button><h3>New chat with jerv</h3>${sw("newflag",S.newOn,"Future chats can search this one","You can change this later.")}<button class="btn pri" data-a="start">Start</button></div></div>`;
+ if(S.sheet==="both"){const c=chat(S.cur);return `<div class="scrim"><div class="sheet" role="dialog" aria-modal="true" aria-label="Past chats"><button class="grab" data-a="shut" aria-label="Close"><i></i></button><h3>Past chats</h3>${sw("curflag",c.on,"Future chats can search this one",c.on?"Only when you ask and allow it.":"Barred. No other chat can find it.")}<div class="sw"><span class="m"><div class="h">This chat searching past chats</div><div class="sub">${S.grant&&S.cur==="now"?"Allowed for the rest of this conversation.":"Asks you each time."}</div></span>${S.grant&&S.cur==="now"?`<button class="btn" style="width:auto" data-a="stop">Stop</button>`:""}</div></div></div>`}return ""}
+function draw(){document.getElementById("phone").innerHTML=(S.scr==="list"?listScr():chatScr())+sheet()+(S.toast?`<div class="toast" role="status">${S.toast}</div>`:"");
+ document.getElementById("pick").innerHTML=["A","B","C"].map(k=>`<button data-v="${k}" class="${k===v?"on":""}" aria-pressed="${k===v}">${k}</button>`).join("");
+ const a=ABOUT[v];document.getElementById("about").innerHTML=`<h2>${a[0]}</h2><p><b>${a[1]}.</b> ${a[2]}</p><p style="margin-top:8px"><b>${a[3]}.</b> ${a[4]}</p>`;
+ const s=document.getElementById("scroll");if(s)s.scrollTop=1e6}
+let tm;const toast=t=>{S.toast=t;clearTimeout(tm);tm=setTimeout(()=>{S.toast="";draw()},2200)};
+const search=()=>{S.busy=true;draw();const s=S,n=S.n;setTimeout(()=>{s.busy=false;s.log.push({k:"ans",n});if(s===S)draw()},900)};
+const reset=()=>{clearTimeout(tm);S=fresh();draw()};
+const flag=c=>{c.on=!c.on;S.rail=null;toast(c.on?"Future chats can search it":"Barred from search")};
+document.addEventListener("click",e=>{const b=e.target.closest("[data-a],[data-open],[data-rail],[data-flag],[data-v],#again,#theme");if(!b)return;
+ if(b.id==="again")return reset();if(b.id==="theme"){const r=document.documentElement;r.dataset.theme=r.dataset.theme==="light"?"dark":"light";return}
+ const d=b.dataset;if(d.v){v=d.v;history.replaceState(null,"","#"+v);return reset()}
+ if(d.open){S.cur=d.open;S.scr="chat";S.rail=null}else if(d.rail)S.rail=S.rail===d.rail?null:d.rail;else if(d.flag)flag(chat(d.flag));
+ else switch(d.a){
+ case"send":S.log.push({k:"me",t:ASKS[S.n]});S.n++;if(S.grant)return search();S.ask={open:true};break;
+ case"once":S.ask=null;S.log.push({k:"l",ok:1,t:"You allowed this once"});return search();
+ case"rest":S.ask=null;S.grant=true;S.log.push({k:"l",ok:1,t:"You allowed the rest of this conversation"});return search();
+ case"no":S.ask=null;S.log.push({k:"l",t:"You didn't allow it"},{k:"no"});break;
+ case"close":if(b.classList.contains("scrim")&&e.target!==b)return;S.ask.open=false;break;
+ case"reopen":S.ask.open=true;break;
+ case"stop":S.grant=null;S.sheet=null;toast("Jerv will ask next time");break;
+ case"list":S.scr="list";break;case"new":S.sheet="new";S.newOn=true;break;case"shut":S.sheet=null;break;
+ case"newflag":S.newOn=!S.newOn;break;case"curflag":flag(chat(S.cur));break;case"both":S.sheet="both";break;
+ case"start":{const on=S.newOn,k=S.chats;S=fresh();S.chats=k;chat("now").on=on;break}}
+ draw()});
+reset();
+</script></body></html>
