@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from collections.abc import AsyncGenerator, AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -865,3 +866,28 @@ def test_a_loop_cut_mid_line_never_glues_the_stop_onto_half_an_event() -> None:
     half = _delta(content="the next one")[:17]
     sent, _, _ = _relayed([looped + half] + [_delta(content="never sent")] * 5)
     assert _ends_cleanly(sent)
+
+
+def test_the_tap_keeps_gufos_cache_verdict() -> None:
+    """A proxied Gufo stream's `usage.gufo` says why the prompt missed the cache; the row keeps
+    the allowlisted fields of it."""
+    body = (
+        b'data: {"choices":[],"usage":{"prompt_tokens":182000,"completion_tokens":5,'
+        b'"prompt_tokens_details":{"cached_tokens":30000},"gufo":{"cache_hit":false,'
+        b'"cache_miss_reason":"no_compatible_boundary","cache_common_prefix_tokens":180000,'
+        b'"cache_checkpoint_tokens":30000,"execution_plan":"x"}}}\n\n'
+    )
+    seen = _tapped([body])
+    assert json.loads(seen["cache_trace"]) == {
+        "cache_hit": False,
+        "cache_miss_reason": "no_compatible_boundary",
+        "cache_common_prefix_tokens": 180000,
+        "cache_checkpoint_tokens": 30000,
+    }
+
+
+async def test_the_router_hands_the_engines_cache_verdict_to_the_row(writes: Writes) -> None:
+    async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
+        call.usage(input_tokens=10, output_tokens=1, cache={"cache_hit": True})
+    await _drain()
+    assert json.loads(writes[-1][1]["cache_trace"]) == {"cache_hit": True}

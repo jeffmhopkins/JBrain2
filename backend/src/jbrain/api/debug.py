@@ -39,7 +39,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain import box_events, media
+from jbrain import box_events, cache_verdict, media, model_calls
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.attachments import is_allowed_media_type, is_video_media_type
 from jbrain.agent.browse import BrowseAgent, render_for_caller
@@ -2426,6 +2426,51 @@ async def upstream_logs(
             status_code=502, detail=f"upstream logs unavailable: {exc}{_engine_hint(engine)}"
         ) from exc
     return PlainTextResponse("\n".join(full.splitlines()[-tail:]), headers={_ENGINE_HEADER: engine})
+
+
+@router.get("/llm/cache-trace")
+async def cache_trace(
+    request: Request,
+    _p: DebugDep,
+    hours: Annotated[float, Query(gt=0, le=168)] = 6,
+    model: Annotated[str | None, Query(max_length=200)] = None,
+    ref: Annotated[str | None, Query(max_length=200)] = None,
+) -> dict[str, object]:
+    """Turn by turn, what each on-box conversation read fresh and why: every settled call in
+    the window grouped by stream, with the engine's cache verdict (Gufo's miss reason, how far
+    the prompt matched, the deepest checkpoint it could use, what it restored), and the fresh
+    tokens totalled by reason. `ref` narrows it to one chat or sub-agent, `model` to one served
+    model. On an engine that sends no verdict, each call reads `cache: null`."""
+    request.state.debug_detail = f"cache trace {hours}h model={model} ref={ref}"
+    return await model_calls.cache_trace(
+        _maker(request), _OWNER_CTX, seconds=hours * 3600, model=model, ref=ref
+    )
+
+
+@router.get("/llm/gufo-cache-log")
+async def gufo_cache_log(
+    request: Request,
+    _p: DebugDep,
+    events: Annotated[bool, Query()] = True,
+) -> dict[str, object]:
+    """Gufo's own cache log lines in the gateway's log buffer, parsed: each request's reuse
+    (`acquire`: live, ram, disk or none), every RAM checkpoint admitted, removed or refused and
+    why (`retention`), and refused or skipped captures, with counts. The buffer is llama-swap's
+    last 100 KB of engine output, so this covers minutes to hours, never past a restart; the
+    per-call verdicts in `/llm/cache-trace` are the lasting record. Gufo's debug log level
+    (the `--log-level` launch flag) adds the reason each checkpoint was skipped. `events=false`
+    returns the counts alone. 409 when Gufo is not the engine running."""
+    engine = await _active_engine(request)
+    if engine != llm_engine.GUFO:
+        raise HTTPException(status_code=409, detail=f"the {engine} engine is running, not Gufo")
+    try:
+        full = await _gateway(request).tail_upstream_logs("upstream")
+    except LocalGatewayError as exc:
+        raise HTTPException(status_code=502, detail=f"upstream logs unavailable: {exc}") from exc
+    summary = cache_verdict.summarize_log(full.splitlines())
+    if not events:
+        summary.pop("events")
+    return summary
 
 
 @router.post("/llm/drop-page-cache")

@@ -15,6 +15,7 @@ from typing import Any, cast
 import httpx
 import structlog
 
+from jbrain import cache_verdict
 from jbrain.llm import (
     cache_capture,
     live,
@@ -604,6 +605,7 @@ class OpenAiCompatClient:
         cached_tokens = 0
         prompt_ms: float | None = None
         decode_ms: float | None = None
+        cache: dict[str, object] | None = None
         stop: StopReason = "end_turn"
         # Whether the provider ever told us the turn was over. A stream that ends without
         # it was cut mid-generation, and the difference is invisible in the deltas — see
@@ -618,6 +620,7 @@ class OpenAiCompatClient:
                     input_tokens = int(usage_body.get("prompt_tokens", input_tokens))
                     output_tokens = int(usage_body.get("completion_tokens", output_tokens))
                     cached_tokens = _cached_tokens(usage_body) or cached_tokens
+                    cache = cache_verdict.from_usage(usage_body) or cache
                 cached_tokens = cached_tokens or _timings_cached(event)
                 prompt_ms = _timing_ms(event, "prompt_ms") or prompt_ms
                 decode_ms = _timing_ms(event, "predicted_ms") or decode_ms
@@ -673,6 +676,7 @@ class OpenAiCompatClient:
                 cached_tokens=cached_tokens,
                 prompt_ms=prompt_ms,
                 decode_ms=decode_ms,
+                cache=cache,
             ),
             reasoning="".join(reasoning_parts),
         )

@@ -682,3 +682,46 @@ async def test_streams_skip_a_chats_naming_and_keep_its_title_and_place(
     assert (chat["ref"], chat["subject"], chat["calls"]) == ("chat:sess-1", "Sky", 2)
     assert (chat["input_tokens"], chat["cached_tokens"]) == (61_000, 60_000)
     assert job["label"] == "job 2" and not job["running"]
+
+
+async def test_a_calls_cache_verdict_is_kept_and_traced_turn_by_turn(
+    wired: async_sessionmaker,
+) -> None:
+    """Migration 0335: Gufo's verdict rides the call's row, and the cache trace reads each
+    stream's turns oldest first with its fresh tokens totalled by miss reason."""
+    evicted = {
+        "cache_hit": False,
+        "cache_miss_reason": "no_compatible_boundary",
+        "cache_common_prefix_tokens": 180000,
+        "cache_checkpoint_tokens": 30000,
+    }
+    turns = [
+        (40000, 0, {"cache_hit": False, "cache_miss_reason": "no_checkpoint"}),
+        (41000, 40000, {"cache_hit": True, "cache_restore_ms": 12.5}),
+        (182000, 30000, evicted),
+    ]
+    for prompt, cached, verdict in turns:
+        with model_calls.about(activity=model_calls.CHAT, kind="Chat", subject="t", ref="chat:1"):
+            async with model_calls.track(model_calls.ASSISTANT, "turn", model="gufo") as call:
+                call.usage(
+                    input_tokens=prompt, output_tokens=10, cached_tokens=cached, cache=verdict
+                )
+        await _settled()
+    async with model_calls.track(model_calls.BACKGROUND, "title", model="other") as other:
+        other.usage(input_tokens=500, output_tokens=5)
+    await _settled()
+
+    found = await model_calls.cache_trace(wired, OWNER, seconds=3600, model="gufo")
+    assert found["calls"] == 3
+    (chat,) = found["streams"]
+    assert chat["ref"] == "chat:1"
+    assert [c["fresh_tokens"] for c in chat["calls"]] == [40000, 1000, 152000]
+    assert chat["calls"][2]["cache"] == evicted
+    assert found["by_reason"] == {
+        "no_checkpoint": {"calls": 1, "fresh_tokens": 40000},
+        "hit": {"calls": 1, "fresh_tokens": 1000},
+        "no_compatible_boundary": {"calls": 1, "fresh_tokens": 152000},
+    }
+    everything = await model_calls.cache_trace(wired, OWNER, seconds=3600)
+    assert everything["by_reason"]["unreported"] == {"calls": 1, "fresh_tokens": 500}
+    assert (await model_calls.cache_trace(wired, NON_OWNER, seconds=3600))["calls"] == 0

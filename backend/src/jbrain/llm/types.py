@@ -45,6 +45,10 @@ class LlmUsage:
     # from a provider that sends no timings.
     prompt_ms: float | None = None
     decode_ms: float | None = None
+    # The engine's own verdict on its prompt cache for this call (Gufo's `usage.gufo`, read by
+    # `cache_verdict.from_usage`): why it missed, how far the prompt matched, what it restored.
+    # None from an engine that sends none.
+    cache: Mapping[str, object] | None = None
 
 
 # Decode-time sampling controls, one immutable bundle threaded from the router to

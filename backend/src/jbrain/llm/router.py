@@ -539,6 +539,7 @@ def _report(call: model_calls.Call, usage: LlmUsage) -> None:
         cached_tokens=usage.cached_tokens if usage.input_tokens else None,
         prompt_ms=usage.prompt_ms,
         decode_ms=usage.decode_ms,
+        cache=usage.cache,
     )
 
 
