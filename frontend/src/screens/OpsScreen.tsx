@@ -266,6 +266,8 @@ const UPDATE_READ_TIMEOUT_MS = 10_000;
 const UPDATE_RESULT_FRESH_MS = 60 * 60 * 1000;
 const UPDATE_SEEN_KEY = "jbrain.ops.update-seen";
 const LOG_FOLLOW_SLACK_PX = 40;
+// Failed reads an idle card retries before waiting for the next open or resume.
+const IDLE_RETRY_READS = 20;
 
 function updateResultIsFresh(finishedAt: string | null | undefined): boolean {
   if (!finishedAt) return false;
@@ -422,6 +424,9 @@ function UpdateControl() {
   // Bumped by a new Update tap, so a read that began before it cannot end the new run.
   const generation = useRef(0);
   const alive = useRef(true);
+  // Whether a run is being watched, and how many reads in a row failed while idle.
+  const watching = useRef(false);
+  const failedReads = useRef(0);
   const finishedAt = useRef<string | null>(null);
   // Kept beside localStorage so a dismiss holds for this session even where storage throws.
   const dismissedAt = useRef<string | null>(null);
@@ -447,24 +452,33 @@ function UpdateControl() {
     try {
       status = await withTimeout(api.opsUpdateStatus(), UPDATE_READ_TIMEOUT_MS);
     } catch {
-      if (!alive.current) return;
+      if (!alive.current || gen !== generation.current) return;
       // The stack restarts mid-update — the api going away briefly is expected, not a
       // failure. Keep polling, even from idle: an app opened inside that window has to
-      // keep asking until it learns whether an update is running.
+      // keep asking until it learns whether an update is running (for a minute or so
+      // from idle, so a box that is simply down is not asked forever).
+      failedReads.current += 1;
       setPhase((p) => (p.step === "running" ? { ...p, unreachable: true } : p));
-      arm();
+      if (watching.current || failedReads.current <= IDLE_RETRY_READS) arm();
       return;
     } finally {
       inFlight.current = false;
     }
     if (!alive.current || gen !== generation.current) return;
+    failedReads.current = 0;
     if (status.state === "running") {
+      watching.current = true;
       setPhase({ step: "running", log: status.log_tail, unreachable: false });
       arm();
       return;
     }
     stopPolling();
-    if (status.state !== "exited") return;
+    watching.current = false;
+    if (status.state !== "exited") {
+      // No updater at all (one reaped as hung): nothing left to watch.
+      setPhase((p) => (p.step === "running" ? { step: "idle" } : p));
+      return;
+    }
     const ended = status.finished_at ?? null;
     finishedAt.current = ended;
     const fresh = updateResultIsFresh(ended) && ended !== dismissedAt.current;
@@ -533,6 +547,9 @@ function UpdateControl() {
       }
       // 409: an update is already running — just attach to it.
     }
+    // Again after the POST: a read that began during it may still describe the last run.
+    generation.current += 1;
+    watching.current = true;
     follow.current = true;
     setPhase({ step: "running", log: "[update] starting", unreachable: false });
     stopPolling();
