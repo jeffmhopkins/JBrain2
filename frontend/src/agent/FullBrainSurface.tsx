@@ -23,7 +23,7 @@ import {
 import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/client";
 import { TakeControlButton } from "../coder/JervDesktopSheet";
 import { FadeIn } from "../components/FadeIn";
-import { BellIcon, FileIcon, ImageIcon } from "../components/icons";
+import { ClockIcon, FileIcon, ImageIcon } from "../components/icons";
 import { OverlayRootContext } from "../components/overlayRoot";
 import {
   FootFollower,
@@ -753,7 +753,7 @@ export function ReminderDivider({ marker }: { marker: ReminderWentOff }): ReactN
     <div className="fb-plan-continue fb-reminder-off">
       <span className="fb-plan-continue-lab">
         <span className="fb-reminder-off-mark" aria-hidden="true">
-          <BellIcon size={11} />
+          <ClockIcon size={11} />
         </span>
         Reminder went off · {clock(marker.fire_at, Date.now())}
         {marker.reminder ? <span className="fb-reminder-off-msg"> · {marker.reminder}</span> : null}

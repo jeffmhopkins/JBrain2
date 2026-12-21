@@ -4,7 +4,7 @@
 // 2026-12-21). The chip ticks on its own so a countdown never re-renders the list around it.
 
 import { type ReactNode, useEffect, useState } from "react";
-import { BellIcon } from "../components/icons";
+import { ClockIcon } from "../components/icons";
 import { countdown } from "./ReminderStrip";
 
 /** Inside ten minutes the countdown reads m:ss and needs a tick a second; above that it
@@ -47,7 +47,7 @@ export function TimerChip({ at, count, className }: Props): ReactNode {
       role="img"
       aria-label={timerLabel(at, count, now)}
     >
-      <BellIcon size={11} />
+      <ClockIcon size={11} />
       <span className="timer-chip-t">{countdown(at, now)}</span>
       {count > 1 ? <span className="timer-chip-n">·{count}</span> : null}
     </span>

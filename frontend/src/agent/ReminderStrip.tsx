@@ -2,7 +2,8 @@
 // `docs/mocks/reminder-strip/`). Reminders belong to the chat, not to the message that set
 // them, so they stay in view while the transcript scrolls: the soonest one with a live
 // countdown and every one listed with a pencil to change it and cancel. A tap or a swipe right
-// on the head folds it into a bell.
+// on the head folds it into a clock (the bell until the owner's pick of
+// `docs/mocks/timer-icon/`, 2026-12-21).
 
 import {
   type ReactNode,
@@ -14,7 +15,7 @@ import {
   useState,
 } from "react";
 import { type ChatReminder, api } from "../api/client";
-import { BellIcon, ChevronRightIcon, PencilIcon, XIcon } from "../components/icons";
+import { ChevronRightIcon, ClockIcon, PencilIcon, RepeatIcon, XIcon } from "../components/icons";
 import { ReminderEditSheet } from "./ReminderEditSheet";
 
 interface Props {
@@ -113,6 +114,22 @@ export function countdown(iso: string, now: number): string {
   }
   const days = Math.round(min / (24 * 60));
   return days === 1 ? "1 day" : `${days} days`;
+}
+
+/** "every 1 h · 3 of 8" for an occurrence of a repeating reminder; null for a one-off. */
+export function repeatLine(r: ChatReminder): string | null {
+  if (!r.every_minutes || !r.repeat_count || r.repeat_index == null) return null;
+  const m = r.every_minutes;
+  const h = Math.floor(m / 60);
+  const every =
+    m === 24 * 60
+      ? "every day"
+      : h
+        ? m % 60
+          ? `every ${h} h ${m % 60} min`
+          : `every ${h} h`
+        : `every ${m} min`;
+  return `${every} · ${r.repeat_index + 1} of ${r.repeat_count}`;
 }
 
 /** How far along a reminder is, 0 to 1, from when it was set to when it goes off. */
@@ -283,7 +300,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
       >
         <Ring frac={progress(soonest, now)} />
         <span className={`rem-bell${due(soonest) ? " ringing" : ""}`}>
-          <BellIcon size={18} />
+          <ClockIcon size={18} />
         </span>
         <span className="rem-badge" aria-hidden="true">
           {items.length}
@@ -365,7 +382,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
         }}
       >
         <span className={`rem-bell${due(soonest) ? " ringing" : ""}`}>
-          <BellIcon size={16} />
+          <ClockIcon size={16} />
         </span>
         <span className="rem-main">
           <span className="rem-line">
@@ -385,13 +402,18 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
         {items.map((r) => (
           <li key={r.id} className="rem-row">
             <span className={`rem-bell${due(r) ? " ringing" : ""}`}>
-              <BellIcon size={15} />
+              <ClockIcon size={15} />
             </span>
             <span className="rem-main">
               <span className="rem-msg">{r.message}</span>
               <span className="rem-sub">
                 {clock(r.fire_at, now)} · {due(r) ? "going off" : `in ${countdown(r.fire_at, now)}`}
               </span>
+              {repeatLine(r) ? (
+                <span className="rem-sub rem-repeat">
+                  <RepeatIcon size={11} /> {repeatLine(r)}
+                </span>
+              ) : null}
               <WaitBar r={r} now={now} />
             </span>
             <button
@@ -408,7 +430,8 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
               className="rem-cancel"
               disabled={busy.has(r.id)}
               onClick={() => void cancel(r)}
-              aria-label={`Cancel ${r.message}`}
+              // The open occurrence is the whole rest of a series: canceling it stops the repeat.
+              aria-label={repeatLine(r) ? `Stop repeating ${r.message}` : `Cancel ${r.message}`}
             >
               <XIcon size={16} />
             </button>

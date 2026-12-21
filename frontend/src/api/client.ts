@@ -98,6 +98,10 @@ export interface ChatReminder {
   fire_at: string;
   created_at: string | null;
   notified: boolean;
+  /** A repeating one: minutes apart, and this is `repeat_index` + 1 of `repeat_count`. */
+  every_minutes?: number | null;
+  repeat_index?: number | null;
+  repeat_count?: number | null;
 }
 
 /** One of a chat's pad files (agent/padtools.py): text the agent keeps and edits in place.

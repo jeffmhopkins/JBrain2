@@ -423,6 +423,11 @@ class ReminderOut(BaseModel):
     created_at: datetime | None
     # The phone has pinged and jerv's turn waits for the chat to be free.
     notified: bool
+    # A repeating one's cadence and place in its series (this is `repeat_index` + 1 of
+    # `repeat_count`); null for a one-off.
+    every_minutes: int | None = None
+    repeat_index: int | None = None
+    repeat_count: int | None = None
 
     @classmethod
     def of(cls, r: Reminder) -> "ReminderOut":
@@ -432,6 +437,9 @@ class ReminderOut(BaseModel):
             fire_at=r.fire_at,
             created_at=r.created_at,
             notified=r.notified_at is not None,
+            every_minutes=r.every_minutes if r.repeats else None,
+            repeat_index=r.repeat_index if r.repeats else None,
+            repeat_count=r.repeat_count if r.repeats else None,
         )
 
 

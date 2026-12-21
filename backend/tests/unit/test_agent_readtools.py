@@ -1945,10 +1945,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "e55e3b2efe309ad14e149e64c245ca2be645efae6de0936bdf1c2a44768731d8",
         ),
+        # v3: `every_minutes` and `times` set one repeating reminder (migration 0336).
         "reminder.tool": (
             "reminder",
-            2,
-            "e8dca10146df41d79de5281612cddabc1db430c56f31bdacfe900d69ad2f79e3",
+            3,
+            "e1e27f99307a082e235f58148159fc68891d439fbcc506516dcf8f9444829348",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

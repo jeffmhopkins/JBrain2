@@ -334,3 +334,35 @@ async def test_a_turn_that_could_not_start_is_handed_back() -> None:
     assert await runner.tick(now=NOW) == 1
     await asyncio.gather(*runner._turns)
     assert len(executor.calls) == 1
+
+
+def _occurrence(index: int, count: int = 3) -> Reminder:
+    from dataclasses import replace
+    from datetime import timedelta
+
+    return replace(
+        _reminder(),
+        fire_at=NOW + timedelta(hours=index),
+        series_id="s",
+        every_minutes=60,
+        repeat_count=count,
+        repeat_index=index,
+        repeat_anchor=NOW,
+    )
+
+
+def test_a_repeating_reminder_says_where_it_is_in_its_series() -> None:
+    from datetime import timedelta
+
+    assert notification(_occurrence(1)).title == "Reminder · 2 of 3"
+    middle = reminder_conversation(
+        _occurrence(1), "", "America/New_York", now=NOW + timedelta(hours=1)
+    )
+    text = middle[-1].text
+    assert "repeats every 1 h: this is 2 of 3" in text
+    # 13:00 New York is the third slot, already opened by the claim.
+    assert "already set for 13:00, so don't set another" in text
+    last = reminder_conversation(
+        _occurrence(2), "", "America/New_York", now=NOW + timedelta(hours=2)
+    )
+    assert "This is the last one." in last[-1].text
