@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-21 — ComfyUI runs with `--disable-pinned-memory`, after a GPU fault in pinned memory killed a music render ("Image generation"). Prior: The installer no longer asks for cloud keys, and offers on-box models by default. Prior: A render that is short of room frees what ComfyUI and YuE2 hold before it is refused ("Memory"). Prior: Renders run beside Gufo full time on a kernel with the queue-eviction fixes, and pause again on an older one ("Image generation"). Prior: The box runs mainline 7.3.9 (the GPU queue-eviction fixes) with `ttm.pages_limit` at 105 GiB, and a watched render beside Gufo is opened from the debug API ("Image generation"). Prior: Gufo serves four models, each with its own pool, picked in the engine sheet ("Gufo"). Prior: The kernel, MES firmware and BIOS carve-out are checked on Ops, and `GET /api/debug/gpu` reads GPU queue evictions ("Image generation"). Prior: the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
+> **Status:** Living · **Last verified:** 2026-12-21 — The NSFW LoRA pair is retired: the next update's image sync deletes its file, and the 9B stays ("Image generation"). Prior: ComfyUI runs with `--disable-pinned-memory`, after a GPU fault in pinned memory killed a music render ("Image generation"). Prior: The installer no longer asks for cloud keys, and offers on-box models by default. Prior: A render that is short of room frees what ComfyUI and YuE2 hold before it is refused ("Memory"). Prior: Renders run beside Gufo full time on a kernel with the queue-eviction fixes, and pause again on an older one ("Image generation"). Prior: The box runs mainline 7.3.9 (the GPU queue-eviction fixes) with `ttm.pages_limit` at 105 GiB, and a watched render beside Gufo is opened from the debug API ("Image generation"). Prior: Gufo serves four models, each with its own pool, picked in the engine sheet ("Gufo"). Prior: The kernel, MES firmware and BIOS carve-out are checked on Ops, and `GET /api/debug/gpu` reads GPU queue evictions ("Image generation"). Prior: the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -1679,18 +1679,11 @@ is refused like any other, and the Image screen then offers **unload the languag
 render** (the Music screen's confirm, `image_gen/llm_lend.py`); the language model reloads on its
 own when that render ends. Switching between 4B and 9B frees the other warm model first.
 
-**The NSFW LoRA.** `flux2-klein-9b-nsfw` is the 9B graph with a `LoraLoaderModelOnly` (node 20)
-loading `Flux Klein - NSFW v2.safetensors` (~160 MB, `loras`, from the ungated Hugging Face mirror
-`diroverflo/FLux_Klein_9B_NSFW` of Civitai's "0x7 - NSFW - FLux Klein"; trained on klein base 9B,
-no faces in its data). It is recommended, so Ops → Update fetches it, and it is the same warm
-base as HD, so switching it on reloads nothing. It is **launcher-only** (`ImageModel.launcher_only`):
-the Image screen's generate card is the one way to render it. jerv's tools have no argument for
-it, `generation_models` never names it, and the debug probes refuse it. Its edit twin,
-`flux2-klein-9b-nsfw-edit` (the 9B edit graph with the same node 20), starts only from a render
-the box generated: `POST /api/images/edit` refuses it an uploaded source or any reference, and
-refuses a source that is a plain edit (whose own source may have been an upload) or a
-provenanced row, since a photo is often a real person. An NSFW render is edited only by it. There is no 4B twin: a LoRA is tied to its base's layer
-shapes, and nothing well made for the 4B is on Hugging Face.
+**The retired NSFW LoRA.** `flux2-klein-9b-nsfw` and its edit twin (the 9B graphs plus
+`Flux Klein - NSFW v2.safetensors` in `loras`) were retired on 2026-12-21. The next
+**Ops → Update** runs the image sync, which prunes the LoRA's ~160 MB file because no catalog
+model lists it; the 9B weights it rode stay for HD. Renders it made stay in the owner's gallery,
+and stay hidden from jerv (`catalog.RETIRED_HIDDEN_IDS`); no edit takes one as its source.
 
 ✅ **Checkpoint:** `GET /api/debug/image` reports `enabled`, `reachable` and both klein ids
 `installed`; a probe returns a PNG in seconds; the Images launcher renders with the language

@@ -69,8 +69,9 @@ class GeneratedImageRepo:
     """Persists/reads generated-image rows on a caller-supplied RLS-scoped session.
 
     `hidden_models` makes a reader that cannot see rows those models made: the agents' copy
-    (main.py) hides the owner's launcher-only renders (the NSFW klein), so no tool can show,
-    edit, analyze or compose one, whatever id it is handed. Such a row reads as missing."""
+    (main.py) hides the retired NSFW klein's renders (catalog `RETIRED_HIDDEN_IDS`), so no tool
+    can show, edit, analyze or compose one, whatever id it is handed. Such a row reads as
+    missing."""
 
     def __init__(self, *, hidden_models: frozenset[str] = frozenset()) -> None:
         self._hidden = hidden_models

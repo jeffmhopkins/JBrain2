@@ -113,14 +113,10 @@ _EDIT_BINDING = _Binding(
 _GEN_GRAPHS: dict[str, tuple[str, _Binding]] = {
     "flux2-klein-4b": (_GEN_TEMPLATE, _GEN_BINDING),
     "flux2-klein-9b": ("flux2_klein_9b.json", _GEN_BINDING),
-    # The 9B graph with a LoraLoaderModelOnly (node 20) between the model and the guider.
-    "flux2-klein-9b-nsfw": ("flux2_klein_9b_nsfw.json", _GEN_BINDING),
 }
 _EDIT_GRAPHS: dict[str, tuple[str, _Binding]] = {
     "flux2-klein-4b-edit": (_EDIT_TEMPLATE, _EDIT_BINDING),
     "flux2-klein-9b-edit": ("flux2_klein_9b_edit.json", _EDIT_BINDING),
-    # The 9B edit graph with the same LoRA node 20 before its guider.
-    "flux2-klein-9b-nsfw-edit": ("flux2_klein_9b_nsfw_edit.json", _EDIT_BINDING),
 }
 
 # ACE-Step's graph is one KSampler, with the music's own knobs on its text encoder: the tags,

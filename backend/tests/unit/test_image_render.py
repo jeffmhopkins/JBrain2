@@ -1358,30 +1358,20 @@ async def test_switching_between_4b_and_9b_frees_the_other_warm_model_first(
     assert len(gateway.frees) == 1
 
 
-async def test_the_nsfw_models_keep_a_warm_hd_klein_and_stay_in_their_graph(
-    tmp_path: Path, drops: list[str]
-) -> None:
-    """The LoRA is a patch on the same 9B base, so switching it on frees nothing; and each
-    graph takes only its own NSFW id."""
-    _provision(tmp_path, "flux2-klein-9b-nsfw")
-    svc, _, _, gateway = _service(
-        FakeImageGen(), str(tmp_path), idle_unload_s=300.0, sleep=_never_wakes
-    )
-    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny", model=GEN_HD_MODEL)
-    row = await svc.generate(
-        _OWNER, prompt="x", aspect="square", resolution="tiny", model="flux2-klein-9b-nsfw"
-    )
-    assert row.model == "flux2-klein-9b-nsfw" and gateway.frees == []
-    with pytest.raises(RenderValidationError, match="edit model"):
+async def test_the_retired_nsfw_ids_are_refused_by_both_graphs(tmp_path: Path) -> None:
+    """Retired, the NSFW ids reach neither graph, even with the 9B they rode installed."""
+    _provision(tmp_path, GEN_HD_MODEL)
+    svc, _, _, _ = _service(FakeImageGen(), str(tmp_path), sleep=_never_wakes)
+    with pytest.raises(RenderValidationError):
+        await svc.generate(
+            _OWNER, prompt="x", aspect="square", resolution="tiny", model="flux2-klein-9b-nsfw"
+        )
+    with pytest.raises(RenderValidationError):
         await svc.edit(
             _OWNER,
             prompt="x",
             source_bytes=b"s",
             source_sha="s",
             resolution="tiny",
-            model="flux2-klein-9b-nsfw",
-        )
-    with pytest.raises(RenderValidationError):
-        await svc.generate(
-            _OWNER, prompt="x", aspect="square", resolution="tiny", model="flux2-klein-9b-nsfw-edit"
+            model="flux2-klein-9b-nsfw-edit",
         )

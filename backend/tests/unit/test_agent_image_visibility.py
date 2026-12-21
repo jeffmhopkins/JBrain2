@@ -1,6 +1,6 @@
-"""The agents' image reader is blind to the owner's launcher-only renders (the NSFW klein):
-no tool can show, edit, analyze or compose one, whatever id it is handed. The owner's own
-reader still sees every row, and the owner's NSFW edit takes only what the box generated."""
+"""The agents' image reader is blind to the retired NSFW klein's renders: no tool can show,
+edit, analyze or compose one, whatever id it is handed. The owner's own reader still sees every
+row, and no edit takes one as its source, so its content can't reach a row an agent sees."""
 
 from __future__ import annotations
 
@@ -13,10 +13,12 @@ from fastapi import HTTPException
 
 from jbrain.api import images_render
 from jbrain.image_gen import catalog
+from jbrain.image_gen.render import EDIT_MODELS, GEN_MODELS
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
 
 _NSFW = "flux2-klein-9b-nsfw"
 _NSFW_EDIT = "flux2-klein-9b-nsfw-edit"
+RETIRED = frozenset({_NSFW, _NSFW_EDIT})
 
 
 class _Result:
@@ -44,17 +46,18 @@ def _row(model: str, kind: str = "generate", provenance: str | None = None) -> G
     )
 
 
-def test_the_nsfw_models_are_the_only_launcher_only_ones() -> None:
-    assert catalog.launcher_only_ids() == frozenset({_NSFW, _NSFW_EDIT})
+def test_the_nsfw_models_are_retired_but_still_hidden() -> None:
+    assert catalog.RETIRED_HIDDEN_IDS == RETIRED
+    assert all(catalog.get(m) is None for m in catalog.RETIRED_HIDDEN_IDS)
 
 
-@pytest.mark.parametrize("model", [_NSFW, "flux2-klein-9b"])
-async def test_the_agent_reader_hides_launcher_only_rows_by_id_and_prefix(model: str) -> None:
+@pytest.mark.parametrize("model", [_NSFW, _NSFW_EDIT, "flux2-klein-9b"])
+async def test_the_agent_reader_hides_retired_rows_by_id_and_prefix(model: str) -> None:
     row = _row(model)
-    agent = GeneratedImageRepo(hidden_models=catalog.launcher_only_ids())
+    agent = GeneratedImageRepo(hidden_models=catalog.RETIRED_HIDDEN_IDS)
     owner = GeneratedImageRepo()
     session: Any = _Session([row])
-    hidden = model == _NSFW
+    hidden = model != "flux2-klein-9b"
     assert (await agent.get(session, str(row.id)) is None) is hidden
     assert (await agent.get_by_prefix(session, str(row.id)[:8]) is None) is hidden
     assert await owner.get(session, str(row.id)) is row
@@ -75,7 +78,7 @@ class _Blobs:
         return b"png"
 
     async def put(self, _data: bytes) -> str:
-        raise AssertionError("an NSFW edit never stores an upload")
+        raise AssertionError("a by-id source never stores an upload")
 
 
 def _owner_route(monkeypatch: pytest.MonkeyPatch, row: GeneratedImage | None = None) -> None:
@@ -90,70 +93,44 @@ def _owner_route(monkeypatch: pytest.MonkeyPatch, row: GeneratedImage | None = N
     monkeypatch.setattr(images_render, "scoped_session", _Scoped)
 
 
-# (the source row, whether the edit is NSFW, whether it may be the source)
+# (the source row, whether it may be the source)
 _SOURCES = [
-    (_row("flux2-klein-9b"), True, True),
-    (_row("flux2-klein-4b"), True, True),
-    (_row(_NSFW), True, True),
-    (_row(_NSFW_EDIT, "edit"), True, True),
-    # A plain edit may have started from an uploaded photo.
-    (_row("flux2-klein-9b-edit", "edit"), True, False),
-    # A row that names no text-to-image model is not trusted on a missing provenance alone.
-    (_row("some-future-writer"), True, False),
-    # A video frame or a fetched web image.
-    (_row("flux2-klein-4b", provenance="video_frame"), True, False),
-    (_row(_NSFW), False, False),
-    (_row(_NSFW_EDIT, "edit"), False, False),
-    (_row("flux2-klein-9b-edit", "edit"), False, True),
+    (_row("flux2-klein-9b"), True),
+    (_row("flux2-klein-4b"), True),
+    (_row("flux2-klein-9b-edit", "edit"), True),
+    (_row("flux2-klein-4b", provenance="video_frame"), True),
+    (_row(_NSFW), False),
+    (_row(_NSFW_EDIT, "edit"), False),
 ]
 
 
-@pytest.mark.parametrize(("row", "nsfw", "allowed"), _SOURCES)
-async def test_an_nsfw_edit_starts_only_from_what_the_box_generated(
-    monkeypatch: pytest.MonkeyPatch, row: GeneratedImage, nsfw: bool, allowed: bool
+@pytest.mark.parametrize(("row", "allowed"), _SOURCES)
+async def test_a_retired_nsfw_render_is_never_an_edit_source(
+    monkeypatch: pytest.MonkeyPatch, row: GeneratedImage, allowed: bool
 ) -> None:
-    """A photo of a real person never reaches the LoRA, by upload or by an edit's chain; and
-    an NSFW render is edited only with NSFW on."""
+    """The owner still sees the old renders, but an edit of one would store its content under a
+    plain model id the agents' reader shows."""
     _owner_route(monkeypatch, row)
-    call = images_render._source_by_id(object(), object(), str(row.id), nsfw=nsfw)  # type: ignore[arg-type]
+    call = images_render._source_by_id(object(), object(), str(row.id))  # type: ignore[arg-type]
     if allowed:
         assert await call == (b"png", "s")
         return
     with pytest.raises(HTTPException) as exc:
         await call
-    assert exc.value.status_code == 400 and "NSFW" in str(exc.value.detail)
+    assert exc.value.status_code == 400 and "retired" in str(exc.value.detail)
 
 
-class _Upload:
-    filename = "photo.png"
-
-    async def read(self) -> bytes:
-        raise AssertionError("an NSFW edit never reads an upload")
-
-
-@pytest.mark.parametrize("shape", ["source", "reference"])
-async def test_an_nsfw_edit_refuses_an_upload_before_reading_it(
-    monkeypatch: pytest.MonkeyPatch, shape: str
-) -> None:
-    _owner_route(monkeypatch, _row("flux2-klein-9b"))
-    spec: dict[str, Any] = {"prompt": "x", "model": _NSFW_EDIT}
-    if shape == "reference":
-        spec["source_image_id"] = str(uuid.uuid4())
-    kwargs: dict[str, Any] = {
-        "source": _Upload() if shape == "source" else None,
-        "references": [_Upload()] if shape == "reference" else None,
-    }
-    import json
-
-    with pytest.raises(HTTPException) as exc:
-        await images_render.edit_image(object(), object(), json.dumps(spec), **kwargs)  # type: ignore[arg-type]
-    assert exc.value.status_code == 400 and "no uploads" in str(exc.value.detail)
+def test_a_retired_model_id_names_no_graph() -> None:
+    """With its catalog entry gone, a retired id is an unknown model to every route (the render
+    service's allow-lists refuse it before any lookup), never the plain 9B."""
+    assert not RETIRED & (GEN_MODELS | EDIT_MODELS)
+    assert not RETIRED & {m.id for m in catalog.CATALOG}
 
 
 def test_main_hands_the_agents_only_the_hidden_reader() -> None:
     """The owner's unfiltered repo reaches the render service alone; every agent tool builder
     takes `agent_image_repo`. A builder wired back to the owner's repo would show agents the
-    NSFW renders, so this pins the wiring."""
+    retired NSFW renders, so this pins the wiring."""
     import inspect
 
     from jbrain import main

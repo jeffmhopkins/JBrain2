@@ -799,16 +799,16 @@ def test_image_models_sync_sizes_a_missing_lora_by_itself_not_its_base(
         "dest_subdir": "loras",
     }
     huge = 10.0**9  # GB: no disk has it, so a whole-entry estimate must refuse
-    nsfw = {"id": "x-nsfw", "size_gb": huge, "files": [*_KLEIN["files"], lora]}
+    lora_entry = {"id": "x-lora", "size_gb": huge, "files": [*_KLEIN["files"], lora]}
     # Offline, so a download after a passed check fails at once, never reaching out.
     monkeypatch.setenv("PIP_NO_INDEX", "1")
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
 
-    lora_only = _run_sync(tmp_path, [_KLEIN, nsfw], [nsfw])
+    lora_only = _run_sync(tmp_path, [_KLEIN, lora_entry], [lora_entry])
     assert "NOT ENOUGH DISK" not in lora_only.stdout, lora_only.stdout
 
     (tmp_path / "vae" / "flux2-vae.safetensors").unlink()
-    whole = _run_sync(tmp_path, [_KLEIN, nsfw], [nsfw])
+    whole = _run_sync(tmp_path, [_KLEIN, lora_entry], [lora_entry])
     assert whole.returncode == 1 and "NOT ENOUGH DISK" in whole.stdout
 
 

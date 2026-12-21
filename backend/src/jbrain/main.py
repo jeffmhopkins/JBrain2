@@ -783,10 +783,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.appointments_repo = SqlAppointmentsRepo(maker)
         app.state.blob_store = FsBlobStore(settings.blob_dir)
         app.state.generated_image_repo = GeneratedImageRepo()
-        # The agents' reader: blind to the owner's launcher-only renders (the NSFW klein), so
-        # no tool can show, edit or compose one, whatever id it is handed.
+        # The agents' reader: blind to the retired NSFW klein's renders, so no tool can show,
+        # edit or compose one, whatever id it is handed.
         app.state.agent_image_repo = GeneratedImageRepo(
-            hidden_models=image_catalog.launcher_only_ids()
+            hidden_models=image_catalog.RETIRED_HIDDEN_IDS
         )
         app.state.generated_music_repo = GeneratedMusicRepo()
         app.state.backup_shelf = FsBackupShelf(settings.backups_dir)
