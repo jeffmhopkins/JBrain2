@@ -1,6 +1,6 @@
 # jpanel Cast — notices on the house's Chromecast TVs
 
-> **Status:** In progress · **Last verified:** 2026-12-20 · **Waves:** K0✅ K1◻️ K2◻️ K3✅
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** K0✅ K1◻️ K2◻️ K3✅
 
 The owner's ask (2026-10-14): *"I don't want an app. I want the ability to just cast. We'd check
 to make sure the TV wasn't in use … I'd be okay to also cast to a TV that is off if it turns it
@@ -87,6 +87,17 @@ TV, that it will wake and stay on. The card's foot is **Just once** or **This ch
 (`POST /api/cast/grant`) lets that chat cast to that one TV without a card for a week,
 per chat and per TV (`cast_tv_grants` in the settings store). Approving casts the kept frame,
 and a TV that turned busy since holds the card instead of reporting it cast.
+
+Then the owner asked for *"a TV cast status and ability to take it down"* and *"a way to just
+update it"* (2026-12-20). `cast_to_tv` v4 takes an `action`. `status` lists the TVs and the box's
+notices still up, the newest on each TV, with their time left and ids. `stop` takes one down by
+notice id or off the one TV named, with no card, through `CastService.stop`, which only quits a cast still ours.
+`update` casts in place of the box's notice on that TV: the card reads *Update what's on X* (a
+grant still skips it), and the sidecar's `replace` (a field on `/cast`, `replace=1` on `/play`)
+lets it past the busy gate only while the screen still shows the box's own cast, the outcome
+reading *shown, updated in place*. With nothing of the box's up it is an ordinary cast. And since
+the cast is mostly an artifact the chat already shows, its frame no longer appears in the chat
+unless the call sets `show`.
 
 ## K2 ◻️ — the PWA
 
