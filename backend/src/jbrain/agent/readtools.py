@@ -154,7 +154,7 @@ OPTIONAL_VIDEO_TOOL = frozenset({"analyze_video"})
 # jerv's HTML video tools (docs/plans/HTML_VIDEO_PLAN.md §5): gathering the assets, then
 # rendering, checking and reading a page on the `videorender` sidecar. Dropped with no sidecar.
 OPTIONAL_VIDEO_MAKE_TOOLS = frozenset(
-    {"video_assets", "make_video", "video_status", "check_video", "read_video"}
+    {"video_assets", "make_video", "video_status", "stop_video", "check_video", "read_video"}
 )
 # jerv's own watch of a chat video (agent/videowatchtools.py), dropped without ffmpeg and hidden
 # on a loop whose model watches no video (`toolregistry.VIDEO_ONLY`).

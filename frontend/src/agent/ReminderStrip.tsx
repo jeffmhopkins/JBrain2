@@ -140,6 +140,25 @@ export function progress(r: ChatReminder, now: number): number {
   return Math.min(1, Math.max(0, (now - start) / (end - start)));
 }
 
+/** The countdown cut down for a row's chip: *21m*, *1h 51m*, *3d*, and m:ss inside ten minutes. */
+export function shortLeft(iso: string, now: number): string {
+  return countdown(iso, now)
+    .replace(/ days?$/, "d")
+    .replace(/ h/, "h")
+    .replace(/ min$/, "m");
+}
+
+/** The shared track the head's timeline draws: from now to when the last reminder goes off,
+ *  as in the owner's mock, so one reminder set long ago can't squeeze the near ones together. */
+export function timelineSpan(
+  items: readonly ChatReminder[],
+  now: number,
+): { start: number; end: number } | null {
+  if (items.length === 0) return null;
+  const end = Math.max(...items.map((r) => Date.parse(r.fire_at)));
+  return end > now ? { start: now, end } : null;
+}
+
 export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): ReactNode {
   const [items, setItems] = useState<ChatReminder[]>([]);
   const [now, setNow] = useState(() => Date.now());
@@ -389,7 +408,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
             <span className="rem-msg">{soonest.message}</span>
             <span className="rem-at"> · {clock(soonest.fire_at, now)}</span>
           </span>
-          <WaitBar r={soonest} now={now} />
+          <Timeline items={items} now={now} />
         </span>
         <span className="rem-count">
           {due(soonest) ? "Going off" : countdown(soonest.fire_at, now)}
@@ -407,14 +426,23 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
             <span className="rem-main">
               <span className="rem-msg">{r.message}</span>
               <span className="rem-sub">
-                {clock(r.fire_at, now)} · {due(r) ? "going off" : `in ${countdown(r.fire_at, now)}`}
+                {clock(r.fire_at, now)}
+                {due(r) ? " · going off" : null}
               </span>
               {repeatLine(r) ? (
                 <span className="rem-sub rem-repeat">
                   <RepeatIcon size={11} /> {repeatLine(r)}
                 </span>
               ) : null}
-              <WaitBar r={r} now={now} />
+            </span>
+            <span
+              className={`rem-left${r.id === soonest.id ? " next" : ""}`}
+              // A named span needs a role to be read; a due row already says "going off".
+              role={due(r) ? undefined : "img"}
+              aria-hidden={due(r) ? true : undefined}
+              aria-label={due(r) ? undefined : `in ${countdown(r.fire_at, now)}`}
+            >
+              {due(r) ? "now" : shortLeft(r.fire_at, now)}
             </span>
             <button
               type="button"
@@ -457,12 +485,39 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   );
 }
 
-/** How far along a reminder's wait is: a bar that fills from the left and is full when it
- *  goes off (owner 2026-12-21: "a bar filling up when time is up"), on the head and every row. */
-function WaitBar({ r, now }: { r: ChatReminder; now: number }): ReactNode {
+/** Only the next and the last reminder are labelled, and the last only this far along from
+ *  the next, so two clock times never print over each other on a narrow strip. */
+const LABEL_GAP = 1 / 3;
+
+/** Every reminder on one track (owner's pick B of `docs/mocks/timer-bars/`, 2026-12-21: per-row
+ *  bars each counted from their own start, so a 51 min and a 1 h 51 min wait read alike). Its
+ *  left end is now, a dot marks each reminder, the next one amber, with its clock time under it. */
+function Timeline({ items, now }: { items: readonly ChatReminder[]; now: number }): ReactNode {
+  const span = timelineSpan(items, now);
+  if (!span) return null;
+  const at = (ms: number) => Math.min(1, Math.max(0, (ms - span.start) / (span.end - span.start)));
+  const xs = items.map((r) => at(Date.parse(r.fire_at)));
+  const last = items.length - 1;
+  const labelled = (n: number) =>
+    n === 0 || (n === last && (xs[last] ?? 0) - (xs[0] ?? 0) >= LABEL_GAP);
   return (
-    <span className="rem-bar" aria-hidden="true">
-      <i style={{ width: `${progress(r, now) * 100}%` }} />
+    <span className="rem-tl" aria-hidden="true">
+      <span className="rem-tl-track" />
+      {items.map((r, n) => {
+        const x = xs[n] ?? 0;
+        const edge = x < 0.12 ? " start" : x > 0.88 ? " end" : "";
+        const next = n === 0 ? " next" : "";
+        return (
+          <span key={r.id}>
+            <span className={`rem-tl-dot${next}`} style={{ left: `${x * 100}%` }} />
+            {labelled(n) ? (
+              <span className={`rem-tl-tick${edge}${next}`} style={{ left: `${x * 100}%` }}>
+                {clock(r.fire_at, now)}
+              </span>
+            ) : null}
+          </span>
+        );
+      })}
     </span>
   );
 }

@@ -10864,20 +10864,6 @@ button.small {
   align-items: center;
   gap: calc(3px * var(--font-scale));
 }
-.fb-shell .rem-bar {
-  display: block;
-  height: calc(3px * var(--font-scale));
-  margin-top: calc(5px * var(--font-scale));
-  border-radius: 3px;
-  background: var(--border);
-  overflow: hidden;
-}
-.fb-shell .rem-bar i {
-  display: block;
-  height: 100%;
-  background: var(--warn);
-  transition: width 1s linear;
-}
 .fb-shell .rem-count {
   flex: none;
   color: var(--warn-text);
@@ -10939,12 +10925,83 @@ button.small {
   font-size: var(--fs-micro);
   text-align: center;
 }
-/* Each listed reminder fills its own bar like the head's, so every wait reads at a glance. */
-.fb-shell .rem-row .rem-bar {
-  margin: calc(4px * var(--font-scale)) 0 calc(6px * var(--font-scale));
-}
 .fb-shell .rem-row .rem-main {
-  padding-top: calc(6px * var(--font-scale));
+  padding: calc(6px * var(--font-scale)) 0;
+}
+/* A row's time left, on the same clock as the head's timeline; the next one is amber. */
+.fb-shell .rem-left {
+  flex: none;
+  padding: calc(2px * var(--font-scale)) calc(6px * var(--font-scale));
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+.fb-shell .rem-left.next {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+/* Every reminder on one track from now (owner's pick B, docs/mocks/timer-bars/): a dot marks
+   each, and the next one's is amber and drawn over any reminder due at the same time. */
+.fb-shell .rem-tl {
+  position: relative;
+  display: block;
+  height: calc(24px * var(--font-scale));
+  margin: calc(6px * var(--font-scale)) calc(5px * var(--font-scale)) 0;
+}
+.fb-shell .rem-tl-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(4px * var(--font-scale));
+  height: calc(3px * var(--font-scale));
+  border-radius: 3px;
+  background: var(--border);
+}
+/* Now, at the track's left end. */
+.fb-shell .rem-tl::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(2px * var(--font-scale));
+  height: calc(11px * var(--font-scale));
+  border-radius: 1px;
+  background: var(--text-2);
+}
+.fb-shell .rem-tl-dot {
+  position: absolute;
+  top: 0;
+  width: calc(11px * var(--font-scale));
+  height: calc(11px * var(--font-scale));
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--text-3);
+  transform: translateX(-50%);
+  box-sizing: border-box;
+}
+.fb-shell .rem-tl-dot.next {
+  z-index: 1;
+  background: var(--warn);
+}
+.fb-shell .rem-tl-tick.next {
+  color: var(--warn-text);
+}
+.fb-shell .rem-tl-tick {
+  position: absolute;
+  top: calc(12px * var(--font-scale));
+  color: var(--text-3);
+  font-size: calc(10px * var(--font-scale));
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.fb-shell .rem-tl-tick.start {
+  transform: translateX(-4px);
+}
+.fb-shell .rem-tl-tick.end {
+  transform: translateX(calc(-100% + 4px));
 }
 .fb-shell .rem-tuck-link {
   margin-left: calc(10px * var(--font-scale));

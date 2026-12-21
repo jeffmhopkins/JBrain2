@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-20 (a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 (`stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -303,7 +303,13 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    renders (owner, 2026-12-20: a 4-minute wait had handed over mid-render, the live view
    swapped for the plain card, and the turn ended on a promise to watch the video later).
    `video_status` says where a render stands, as text with no second card; to have the
-   finished video before going on, Jerv waits with `wait` and checks again. The card's live
+   finished video before going on, Jerv waits with `wait` and checks again. `stop_video`
+   ends a render Jerv no longer wants (owner, 2026-12-21: Jerv rendered a stale page, saw it,
+   and could only start the right one beside it): the render leaves the queue or its sidecar
+   job is deleted, the row is kept as failed with "the render was stopped before it
+   finished" (written only while it still reads `rendering`, so a render that finished in
+   the same moment keeps its video), no one is notified, and the card shows the stop as it
+   polls. A builder stops only its own; jerv stops its builders' too. The card's live
    view (`VideoRenderStatus`, drawn inside `generated_video` while it renders, fed by the
    status route and `GET /api/videos/{id}/strip`) is a one-line pill: the frame the
    render has reached, where that is in the video (`0:14 of 0:53`), a bar and a time left.

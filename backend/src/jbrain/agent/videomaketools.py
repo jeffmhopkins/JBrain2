@@ -664,7 +664,7 @@ def build_video_make_handlers(
             tree.crew_videos.append(row.id)
         return _rendered(row, crew=ctx.depth > 0)
 
-    async def video_status_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
+    async def chat_video(arguments: dict, ctx: ToolContext) -> GeneratedVideo | str:
         chat = _chat(ctx)
         if chat is None:
             return _NO_CHAT
@@ -672,7 +672,10 @@ def build_video_make_handlers(
         if len(wanted) < _PREFIX_MIN or not _HEX_PREFIX.match(wanted):
             return "video_id must be a video id from this chat, or its first 8+ characters."
         async with scoped_session(maker, ctx.session) as session:
-            row = await find_chat_video(session, videos, wanted, chat, crew=ctx.depth == 0)
+            return await find_chat_video(session, videos, wanted, chat, crew=ctx.depth == 0)
+
+    async def video_status_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
+        row = await chat_video(arguments, ctx)
         if isinstance(row, str):
             return row
         return _rendered(
@@ -680,8 +683,31 @@ def build_video_make_handlers(
             can_watch="watch_video" in ctx.agent_tools,
             card=False,
             # A builder's video, whether the builder or jerv asks after it.
-            crew=ctx.depth > 0 or row.agent_session_id != chat,
+            crew=ctx.depth > 0 or row.agent_session_id != _chat(ctx),
         )
+
+    async def stop_video_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
+        row = await chat_video(arguments, ctx)
+        if isinstance(row, str):
+            return row
+        if row.status == "rendering":
+            if await service.stop(ctx.session, row.id):
+                return ToolOutput(
+                    f"Stopped the render of video {row.id}; nothing of it was kept. Its card"
+                    " in the chat now says it was stopped. Start the one you want with"
+                    " make_video; the renderer is free for it now.",
+                    result_brief="stopped",
+                )
+            # It ended on its own while the stop went in: say how.
+            async with scoped_session(maker, ctx.session) as session:
+                row = await videos.get(session, row.id) or row
+        if row.status == "ready":
+            return (
+                f"Video {row.id} had already finished, so there was nothing to stop; it is"
+                " kept. Say so if it is not the one to keep: the owner can delete it from its"
+                " card."
+            )
+        return f"Video {row.id} is not rendering ({row.error or 'it failed'}): nothing to stop."
 
     async def check_video_tool(arguments: dict, ctx: ToolContext) -> str:
         chat = _chat(ctx)
@@ -902,6 +928,7 @@ def build_video_make_handlers(
     return {
         "make_video": make_video_tool,
         "video_status": video_status_tool,
+        "stop_video": stop_video_tool,
         "check_video": check_video_tool,
         "read_video": read_video_tool,
     }
