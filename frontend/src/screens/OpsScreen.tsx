@@ -41,7 +41,7 @@ import {
   tileOf,
 } from "../minecraft";
 import { agoLabel, panelConcerns, panelFacts, panelHealth } from "../panelStatus";
-import { useForeground, useForegroundRef } from "../visibility";
+import { isForeground, onForegroundSignals, useForeground, useForegroundRef } from "../visibility";
 import { PanelLook } from "./PanelLook";
 import { RunsScreen } from "./RunsScreen";
 import "./growbot.css";
@@ -260,6 +260,39 @@ type UpdatePhase =
   | { step: "done"; ok: boolean; log: string };
 
 const UPDATE_POLL_MS = 3000;
+// A status read that has not answered by now is dropped so the next tick can try again.
+const UPDATE_READ_TIMEOUT_MS = 10_000;
+// How long a finished update's result greets the owner when they reopen the app.
+const UPDATE_RESULT_FRESH_MS = 60 * 60 * 1000;
+const UPDATE_SEEN_KEY = "jbrain.ops.update-seen";
+const LOG_FOLLOW_SLACK_PX = 40;
+
+function updateResultIsFresh(finishedAt: string | null | undefined): boolean {
+  if (!finishedAt) return false;
+  const ended = Date.parse(finishedAt);
+  if (Number.isNaN(ended) || Date.now() - ended > UPDATE_RESULT_FRESH_MS) return false;
+  try {
+    return localStorage.getItem(UPDATE_SEEN_KEY) !== finishedAt;
+  } catch {
+    return true;
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error("timed out")), ms);
+    promise.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(t);
+        reject(e instanceof Error ? e : new Error(String(e)));
+      },
+    );
+  });
+}
 
 // Disk allowances the owner picks from; a stored value outside the list is shown as-is.
 const PROMPT_CACHE_BUDGETS_GB = [10, 25, 40, 60, 80, 120, 200];
@@ -383,6 +416,11 @@ function PromptCacheControls() {
 function UpdateControl() {
   const [phase, setPhase] = useState<UpdatePhase>({ step: "idle" });
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  // One status read at a time: a read that hangs while the stack restarts must not let
+  // a pile of later ones land out of order and rewind the log.
+  const inFlight = useRef(false);
+  const finishedAt = useRef<string | null>(null);
+  const logRef = useRef<HTMLPreElement | null>(null);
   // While the app is backgrounded the status poll goes silent; the server-side
   // update runs on regardless, and the next foreground tick picks it back up.
   const foregroundRef = useForegroundRef();
@@ -391,26 +429,71 @@ function UpdateControl() {
     if (timer.current !== null) clearInterval(timer.current);
     timer.current = null;
   }, []);
-  useEffect(() => stopPolling, [stopPolling]);
 
   const poll = useCallback(async () => {
-    if (!foregroundRef.current) return;
+    if (!foregroundRef.current || inFlight.current) return;
+    inFlight.current = true;
     let status: UpdateStatus;
     try {
-      status = await api.opsUpdateStatus();
+      status = await withTimeout(api.opsUpdateStatus(), UPDATE_READ_TIMEOUT_MS);
     } catch {
       // The stack restarts mid-update — the api going away briefly is
       // expected, not a failure. Keep polling.
       setPhase((p) => (p.step === "running" ? { ...p, unreachable: true } : p));
       return;
+    } finally {
+      inFlight.current = false;
     }
     if (status.state === "running") {
       setPhase({ step: "running", log: status.log_tail, unreachable: false });
+      if (timer.current === null) timer.current = setInterval(() => void poll(), UPDATE_POLL_MS);
     } else if (status.state === "exited") {
       stopPolling();
-      setPhase({ step: "done", ok: status.exit_code === 0, log: status.log_tail });
+      finishedAt.current = status.finished_at ?? null;
+      setPhase((p) =>
+        // An update this screen watched always shows its result; one found on opening
+        // the app shows it only if it ended recently and was not dismissed already.
+        p.step === "running" || p.step === "done" || updateResultIsFresh(status.finished_at)
+          ? { step: "done", ok: status.exit_code === 0, log: status.log_tail }
+          : p,
+      );
     }
   }, [stopPolling, foregroundRef]);
+
+  // Closing the app throws this component away, so on every open (and every return to
+  // the foreground) ask the box whether an update is running and pick it back up.
+  useEffect(() => {
+    void poll();
+    const off = onForegroundSignals(() => {
+      if (isForeground()) void poll();
+    });
+    return () => {
+      off();
+      stopPolling();
+    };
+  }, [poll, stopPolling]);
+
+  // Follow the log's end while the owner has not scrolled up to read something.
+  const log = phase.step === "running" || phase.step === "done" ? phase.log : "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each new log text re-follows its end
+  useEffect(() => {
+    const el = logRef.current;
+    if (el === null) return;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < LOG_FOLLOW_SLACK_PX) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [log]);
+
+  function dismiss() {
+    if (finishedAt.current !== null) {
+      try {
+        localStorage.setItem(UPDATE_SEEN_KEY, finishedAt.current);
+      } catch {
+        // Private mode: the result just shows again on the next open.
+      }
+    }
+    setPhase({ step: "idle" });
+  }
 
   async function start() {
     try {
@@ -423,6 +506,7 @@ function UpdateControl() {
       // 409: an update is already running — just attach to it.
     }
     setPhase({ step: "running", log: "[update] starting", unreachable: false });
+    stopPolling();
     timer.current = setInterval(() => void poll(), UPDATE_POLL_MS);
   }
 
@@ -460,7 +544,9 @@ function UpdateControl() {
       {phase.step === "running" && (
         <>
           <p className="muted">{phase.unreachable ? "Stack restarting — hold on…" : "Updating…"}</p>
-          <pre className="ops-update-log">{phase.log}</pre>
+          <pre className="ops-update-log" ref={logRef}>
+            {phase.log}
+          </pre>
         </>
       )}
       {phase.step === "done" && (
@@ -468,12 +554,17 @@ function UpdateControl() {
           <p className={phase.ok ? "muted" : "ops-error"}>
             {phase.ok ? "Update complete." : "Update failed — see log."}
           </p>
-          <pre className="ops-update-log">{phase.log}</pre>
+          <pre className="ops-update-log" ref={logRef}>
+            {phase.log}
+          </pre>
           {phase.ok && (
             <button type="button" onClick={() => window.location.reload()}>
               Reload app
             </button>
           )}
+          <button type="button" onClick={dismiss}>
+            Dismiss
+          </button>
         </>
       )}
     </div>

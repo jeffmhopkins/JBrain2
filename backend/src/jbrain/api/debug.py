@@ -33,6 +33,7 @@ from typing import Annotated, Any, Literal, cast
 import httpx
 import structlog
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import Path as PathParam
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, text
@@ -4450,6 +4451,47 @@ async def update_status(
         params={"tail": tail},
         headers={"Authorization": f"Bearer {settings.supervisor_token}"},
     )
+    resp.raise_for_status()
+    return cast(dict[str, object], resp.json())
+
+
+@router.get("/update/runs")
+async def update_runs(
+    request: Request,
+    settings: SettingsDep,
+    _p: DebugDep,
+    limit: Annotated[int, Query(ge=1, le=200)] = 20,
+) -> dict[str, object]:
+    """Every past update, newest first, with its start, finish and duration: the
+    updater containers are never removed, so the history is already on the box."""
+    request.state.debug_detail = f"update runs (limit {limit})"
+    resp = await _supervisor(request).get(
+        "/update/runs",
+        params={"limit": limit},
+        headers={"Authorization": f"Bearer {settings.supervisor_token}"},
+    )
+    resp.raise_for_status()
+    return cast(dict[str, object], resp.json())
+
+
+@router.get("/update/runs/{name}/log")
+async def update_run_log(
+    request: Request,
+    settings: SettingsDep,
+    _p: DebugDep,
+    name: Annotated[str, PathParam(pattern=r"^jbrain-updater-\d+$")],
+    tail: Annotated[int, Query(ge=1, le=2000)] = 200,
+) -> dict[str, object]:
+    """One update's timestamped log tail and its per-step durations (each `[update]`
+    line to the next), the measurement any speed-up of the update starts from."""
+    request.state.debug_detail = f"update run {name} (tail {tail})"
+    resp = await _supervisor(request).get(
+        f"/update/runs/{name}/log",
+        params={"tail": tail},
+        headers={"Authorization": f"Bearer {settings.supervisor_token}"},
+    )
+    if resp.status_code == 404:
+        raise HTTPException(status_code=404, detail="no such update run")
     resp.raise_for_status()
     return cast(dict[str, object], resp.json())
 

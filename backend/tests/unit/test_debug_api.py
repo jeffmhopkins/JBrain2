@@ -194,6 +194,24 @@ class _FakeSupervisor:
                     "log_tail": "[update] syncing local models",
                 },
             )
+        if url == "/update/runs":
+            return _FakeResp(
+                200,
+                "",
+                json_body={"runs": [{"name": "jbrain-updater-2", "duration_s": 552.0}]},
+            )
+        if url == "/update/runs/jbrain-updater-9/log":
+            return _FakeResp(404, "")
+        if url == "/update/runs/jbrain-updater-2/log":
+            return _FakeResp(
+                200,
+                "",
+                json_body={
+                    "run": {"name": "jbrain-updater-2"},
+                    "log_tail": "",
+                    "steps": [{"line": "building images", "duration_s": 484.5}],
+                },
+            )
         if url == "/export/status":
             return _FakeResp(
                 200,
@@ -1345,6 +1363,32 @@ def test_update_status_proxies_to_supervisor(debug_client: tuple[TestClient, str
 def test_update_status_requires_the_debug_token(debug_client: tuple[TestClient, str]) -> None:
     client, _ = debug_client
     assert client.get("/api/debug/update/status").status_code == 401
+
+
+def test_update_runs_and_a_runs_steps_proxy_to_supervisor(
+    debug_client: tuple[TestClient, str],
+) -> None:
+    client, key = debug_client
+    runs = client.get("/api/debug/update/runs", headers=_auth(key), params={"limit": 5})
+    assert runs.status_code == 200
+    assert runs.json()["runs"][0]["duration_s"] == 552.0
+    assert ("/update/runs", {"limit": 5}) in _state(client).supervisor_client.calls
+    log = client.get("/api/debug/update/runs/jbrain-updater-2/log", headers=_auth(key))
+    assert log.status_code == 200
+    assert log.json()["steps"][0]["duration_s"] == 484.5
+    calls = _state(client).supervisor_client.calls
+    assert ("/update/runs/jbrain-updater-2/log", {"tail": 200}) in calls
+
+
+def test_update_run_log_refuses_other_names_unknown_runs_and_no_token(
+    debug_client: tuple[TestClient, str],
+) -> None:
+    client, key = debug_client
+    assert client.get("/api/debug/update/runs/db/log", headers=_auth(key)).status_code == 422
+    missing = client.get("/api/debug/update/runs/jbrain-updater-9/log", headers=_auth(key))
+    assert missing.status_code == 404
+    assert client.get("/api/debug/update/runs").status_code == 401
+    assert client.get("/api/debug/update/runs/jbrain-updater-2/log").status_code == 401
 
 
 def test_provision_status_proxies_the_download_log(debug_client: tuple[TestClient, str]) -> None:
