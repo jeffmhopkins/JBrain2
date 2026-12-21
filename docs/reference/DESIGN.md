@@ -2459,7 +2459,7 @@ feel like maybe they should be scaled"). The head's track (`.rem-tl`) runs from 
 listed reminder goes off, so every reminder is on one scale and dots slide left as their time
 nears: each reminder is a dot where it goes off (the next one amber and drawn on top, the rest
 muted). The next one's local time sits under its dot, and the last one's too when the two are
-over a third of the track apart, so labels never print over each other. The track starts at now,
+at least a third of the track apart, so labels never print over each other. The track starts at now,
 not at the earliest set time, so one reminder set days ago can't squeeze the near ones together.
 The rows' own bars, each counted from
 its own set time, are gone: two waits of different lengths read alike on them (they had

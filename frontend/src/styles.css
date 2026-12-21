@@ -10959,7 +10959,6 @@ button.small {
   height: calc(3px * var(--font-scale));
   border-radius: 3px;
   background: var(--border);
-  overflow: hidden;
 }
 /* Now, at the track's left end. */
 .fb-shell .rem-tl::before {

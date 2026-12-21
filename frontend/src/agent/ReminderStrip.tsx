@@ -437,7 +437,10 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
             </span>
             <span
               className={`rem-left${r.id === soonest.id ? " next" : ""}`}
-              aria-label={due(r) ? "going off" : `in ${countdown(r.fire_at, now)}`}
+              // A named span needs a role to be read; a due row already says "going off".
+              role={due(r) ? undefined : "img"}
+              aria-hidden={due(r) ? true : undefined}
+              aria-label={due(r) ? undefined : `in ${countdown(r.fire_at, now)}`}
             >
               {due(r) ? "now" : shortLeft(r.fire_at, now)}
             </span>
@@ -484,7 +487,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
 
 /** Only the next and the last reminder are labelled, and the last only this far along from
  *  the next, so two clock times never print over each other on a narrow strip. */
-const LABEL_GAP = 0.35;
+const LABEL_GAP = 1 / 3;
 
 /** Every reminder on one track (owner's pick B of `docs/mocks/timer-bars/`, 2026-12-21: per-row
  *  bars each counted from their own start, so a 51 min and a 1 h 51 min wait read alike). Its

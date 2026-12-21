@@ -209,7 +209,7 @@ describe("the reminder strip", () => {
     expect(chips[1]).toBe("39m");
     expect(container.querySelector(".rem-left")).toHaveClass("next");
     // The chip reads its time left in words, since the timeline is hidden from screen readers.
-    expect(container.querySelectorAll(".rem-left")[1]).toHaveAttribute("aria-label", "in 39 min");
+    expect(screen.getByRole("img", { name: "in 39 min" })).toHaveClass("rem-left");
     // Only the next and the last are labelled under the track.
     expect(container.querySelectorAll(".rem-tl-tick")).toHaveLength(2);
   });
