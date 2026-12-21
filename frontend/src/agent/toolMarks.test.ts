@@ -118,3 +118,10 @@ describe("toolMarks for a Coder turn", () => {
     expect(mixed.map((m) => m.label)).toEqual(["2 tools used"]);
   });
 });
+
+describe("a mark over a call still running", () => {
+  it("reads in the present tense", () => {
+    const marks = toolMarks([{ id: "a", name: "web_fetch", textOffset: 12 }], 50, undefined, true);
+    expect(marks[0]?.label).toBe("Reading a web page");
+  });
+});

@@ -109,3 +109,23 @@ describe("the desktop's calls", () => {
     expect(items[0]?.kind === "group" ? items[0].arg : "x").toBe("");
   });
 });
+
+describe("a run still going", () => {
+  const run = (last: Partial<ToolStep>, running: boolean) =>
+    groupSteps(
+      [step("a", "web_search"), step("b", "web_search"), step("c", "web_search", last)],
+      running,
+    )[0];
+
+  it("reads its group label in the present while a call is out in a live turn", () => {
+    const live = run({ ok: undefined }, true);
+    expect(live?.kind === "group" && live.label).toBe("Searching the web");
+    const done = run({}, true);
+    expect(done?.kind === "group" && done.label).toBe("Searched the web");
+  });
+
+  it("keeps the past tense once the turn has settled with a call unanswered", () => {
+    const settled = run({ ok: undefined }, false);
+    expect(settled?.kind === "group" && settled.label).toBe("Searched the web");
+  });
+});
