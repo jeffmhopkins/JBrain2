@@ -10,6 +10,7 @@ test_images_render_pg.py, because asyncpg connections are bound to the loop that
 import asyncio
 import hashlib
 import io
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Iterator
 from pathlib import Path
 from typing import TypeVar
@@ -843,11 +844,11 @@ async def test_a_track_keeps_the_session_that_stored_it_and_only_the_owner_reads
             (
                 await session.execute(
                     text(
-                        "INSERT INTO app.agent_sessions (principal_id, agent, domain_scopes,"
-                        " subject_ids) VALUES (cast(:p AS uuid), 'jerv', ARRAY['general'],"
-                        " ARRAY[]::uuid[]) RETURNING id"
+                        "INSERT INTO app.agent_sessions (id, principal_id, agent, domain_scopes,"
+                        " subject_ids) VALUES (cast(:id AS uuid), cast(:p AS uuid), 'jerv',"
+                        " ARRAY['general'], ARRAY[]::uuid[]) RETURNING id"
                     ),
-                    {"p": owner.principal_id},
+                    {"id": str(uuid.uuid4()), "p": owner.principal_id},
                 )
             ).scalar()
         )

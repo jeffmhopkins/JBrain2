@@ -386,6 +386,10 @@ class SpawnService:
                 return _refuse(
                     f"task {i} ({label}): `handover` is a list of at most {_MAX_HANDOVER} keys."
                 )
+            if given and persona != "builder":
+                # Only a builder holds the picture tools a grant opens; a helper's brief
+                # would promise it pictures it could never read.
+                return _refuse(f"task {i} ({label}): only a builder takes a `handover`.")
             keys = [handover_key(k) for k in given]
             if None in keys:
                 bad = next(k for k, ok in zip(given, keys, strict=True) if ok is None)

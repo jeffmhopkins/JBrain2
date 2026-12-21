@@ -268,9 +268,10 @@ def _is_uuid(value: str) -> bool:
     return True
 
 
-_CREW_MISS = (
+CREW_MISS = (
     "No picture with that id is yours to use: a crew member reads only what the crew made or"
-    " jerv handed over (`img:<id>` or `att:<id>` in your task's handover)."
+    " jerv handed over (`img:<id>` or `att:<id>` in your task's handover; an upload by its"
+    " full id)."
 )
 
 
@@ -317,7 +318,7 @@ async def resolve_source(
                 row = await repo.get_by_prefix(session, prefix)
         if row is None:
             if reach is not None:
-                return _CREW_MISS
+                return CREW_MISS
             return "No generated image with that id is in this chat."
         try:
             return await blobs.get(row.blob_sha256), row.blob_sha256
@@ -328,9 +329,9 @@ async def resolve_source(
         # A child sees an owner's upload only once jerv hands it over, read in jerv's chat
         # where it was attached; the child's own session holds none.
         if reach.chat is None or not _is_uuid(attachment_id):
-            return _CREW_MISS
+            return CREW_MISS
         if uuid.UUID(attachment_id) not in reach.attachments:
-            return _CREW_MISS
+            return CREW_MISS
         agent_session_id = str(reach.chat)
     if agent_session_id is None or prefix is None:
         return "No attached image with that id is in this chat."

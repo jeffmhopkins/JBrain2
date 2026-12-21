@@ -1244,6 +1244,14 @@ async def test_handover_grants_the_turn_its_keys_and_tells_the_child(service: Sp
     )
 
 
+async def test_only_a_builder_takes_a_handover(service: SpawnService) -> None:
+    svc, tree = _beside(), TreeState()
+    task = {"brief": "find it", "label": "H", "handover": [f"img:{_IMG}"]}
+    out = await svc.spawn_fan(_crew_ctx(tree), {"tasks": [task]})
+    assert "only a builder takes a `handover`" in out
+    assert not tree.handover and tree.agents_spawned == 0
+
+
 @pytest.mark.parametrize(
     "handover", [f"img:{_IMG}", [f"img:{_IMG[:8]}"], ["the photo"], [f"img:{_IMG}"] * 9]
 )

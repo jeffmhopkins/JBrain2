@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.chat_images import (
-    _CREW_MISS,
+    CREW_MISS,
     CrewReach,
     resolve_source,
 )
@@ -144,7 +144,7 @@ async def inline_image_refs(
                 else None
             )
             if not isinstance(attached, tuple) and reach is not None:
-                return InlinedHtml(html, f"{image_id}: {_CREW_MISS}")
+                return InlinedHtml(html, f"{image_id}: {CREW_MISS}")
             if not isinstance(attached, tuple):
                 return InlinedHtml(
                     html,

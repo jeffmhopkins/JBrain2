@@ -372,7 +372,8 @@ the role moves to B2, with the role-first semaphores that need it.
   `TreeState.handover`, listed at the end of the child's brief), and an owner's upload only by
   hand-over. Migration 0334 adds `agent_session_id` to `generated_images` and
   `generated_music`; canvas shows, `fetch_image` and `save_file` stamp it. The builder gains
-  `view_images` and `analyze_image`. `spawn_subagent` v11, `agent-jerv-v111`,
+  `view_images` and `analyze_image`; a child's `run_python` loads no `artifacts` or `audio` by
+  id until B2b-2 scopes them. `spawn_subagent` v11, `agent-jerv-v111`,
   `agent-builder-v2`.
 - **B2b-2** — the shelf fold of children, `find_artifacts` / `read_artifact` / a draft-only
   `name_artifact` for a builder, `handover` on `message_helper`, and `run_python`'s

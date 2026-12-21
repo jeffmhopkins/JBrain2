@@ -6,6 +6,7 @@ principal sees ZERO rows and cannot insert (the owner WITH CHECK blocks the writ
 table is immutable to the app role (no UPDATE grant), asserted directly.
 """
 
+import uuid
 from collections.abc import AsyncIterator
 
 import pytest
@@ -240,12 +241,14 @@ async def _session(maker: async_sessionmaker, owner: SessionContext, **kw: objec
             (
                 await session.execute(
                     text(
-                        "INSERT INTO app.agent_sessions (principal_id, agent, parent_session_id,"
-                        " depth, domain_scopes, subject_ids) VALUES (cast(:p AS uuid), :agent,"
+                        "INSERT INTO app.agent_sessions (id, principal_id, agent,"
+                        " parent_session_id, depth, domain_scopes, subject_ids) VALUES"
+                        " (cast(:id AS uuid), cast(:p AS uuid), :agent,"
                         " cast(:parent AS uuid), :depth, ARRAY['general'], ARRAY[]::uuid[])"
                         " RETURNING id"
                     ),
                     {
+                        "id": str(uuid.uuid4()),
                         "p": owner.principal_id,
                         "agent": "builder" if parent else "jerv",
                         "parent": parent,
@@ -262,8 +265,6 @@ async def test_a_child_reaches_only_its_crews_pictures_and_what_was_handed_over(
     """Migration 0334 (BUILDER_AGENTS_PLAN.md §4.3): `get_in_crew` resolves only a row a child
     session of the chat stored, or one jerv granted; jerv's own, another chat's crew's and an
     unstamped row read as missing. Deleting the chat keeps the row and forgets its session."""
-    import uuid
-
     owner = await _owner(maker)
     repo = GeneratedImageRepo()
     chat = await _session(maker, owner)
