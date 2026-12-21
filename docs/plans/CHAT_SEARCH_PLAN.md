@@ -13,17 +13,18 @@ a past chat reaches a new one on its own.
 ## What the owner sees
 
 1. **New chat** has a switch, *Future chats can search this one*, on by default. It can be changed
-   at any time, in the chat (option B) or on its row in Chats (A and C), and a barred chat shows a
-   crossed-out magnifier in Chats.
+   at any time, in the chat's *Past chats* sheet or in the sheet its row's *scope* button opens in
+   Chats, and a barred chat shows a crossed-out magnifier in Chats.
 2. He asks in his own words: "search my past chats for the porch paint".
-3. The pop-up says what jerv wants to look for and offers **Allow**, **Allow for rest of
-   conversation** and **Don't allow**. Jerv's turn ends there until he answers. Closing it is not
-   an answer: it waits in the chat.
+3. The pop-up is the app's pull-up sheet, the same one Context and Plan use, and it opens by
+   itself. It says what jerv wants to look for and offers **Allow**, **Allow for rest of
+   conversation** and **Don't allow**. Jerv's turn ends there until he answers. Swiping it away is
+   not an answer: a pill by the context meter keeps it waiting and opens it again.
 4. Jerv answers and names the chats it used, each a link that opens that chat.
-5. While the rest-of-conversation grant is on, the chat shows that it is and has a **Stop** (a
-   chip over the message box; option B also has it in the top bar's sheet).
+5. While the rest-of-conversation grant is on, that pill is green, and its sheet has **Stop**.
 
-Mocks: `docs/mocks/chat-search/` (three options; the owner's pick becomes the spec, S0).
+Mocks: `docs/mocks/chat-search/` (the owner picked the pull-up sheet, 2026-12-21; its
+screenshots become the spec once he approves them, S0).
 
 ## Which chats can be searched
 
@@ -179,7 +180,7 @@ doors closed.
   made for the claiming run; the policy also refuses it an hour after its answer.
 - `chat` lives until Stop (`DELETE /api/sessions/{id}/chat-search-grant`) or the chat's deletion,
   and needs no claim. Stop ends every live grant in the chat. `SessionOut.past_chats_allowed`
-  tells the app, so the chip survives a reload and shows on every device.
+  tells the app, so the pill survives a reload and shows on every device.
 
 **A chat with a live public link can't search.** The link shows every later turn, tool steps
 included, so results would be published. Jerv says to turn the link off or start a new chat.
@@ -275,7 +276,8 @@ in a chat can still be read out if the panel is switched to it, like the rest of
 Each wave is its own PR with its tests, reviewed by fresh agents (a second, security-only one on
 S1 and S2) before merge.
 
-**S0, the pick.** The owner chooses a mock. No feature code.
+**S0, the pick.** The owner picked the pull-up sheet (2026-12-21) and approves its redrawn mock,
+made from the real app's screens. No feature code.
 
 **S1, the lock and the search.** Migration (flag, backfill, vector, trigger, asks table, the three
 policies), `chat_search_context`, the search and read functions, `searchable` on create, on
@@ -305,10 +307,11 @@ confirmed by any answer to the pop-up; Full Brain is never offered it; a link re
 search reply runs, and a search refused once a link exists; a chat that never asks is offered the
 same tools as today.
 
-**S3, the screens.** The chosen mock: the switch (only where `search_eligible`), the row mark, the
-pop-up, Continue, the result links, the chip and Stop. The switch from S2 is removed. *Exit:*
-component tests, light and dark screenshots against the mock, DESIGN.md and ASSISTANT.md updated,
-and this plan archived.
+**S3, the screens.** The chosen mock: the switch (in New chat, the *Past chats* sheet and the scope
+sheet, only where `search_eligible`), the row mark, the *Past chats* sheet and its pill (on every
+jerv chat that can ask), Continue, the result links and Stop. The switch from S2 is removed.
+*Exit:* component tests, light and dark screenshots against the mock, DESIGN.md and ASSISTANT.md
+updated, and this plan archived.
 
 ## Decisions taken, easy to change
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -581,6 +582,7 @@ class _MusicRows:
     async def insert(self, session: object, **kw: Any) -> GeneratedMusic:
         self.inserted = dict(kw)
         window = kw.pop("window", None)
+        kw["id"] = kw.pop("row_id", None) or uuid.uuid4()
         return GeneratedMusic(
             **kw,
             window_start_s=window[0] if window else None,
@@ -618,6 +620,9 @@ def _offered(monkeypatch: pytest.MonkeyPatch) -> None:
 _OWNER_CTX = SessionContext(principal_id="owner", principal_kind="owner")
 
 
+SONG_ROW = uuid.UUID("0a1b2c3d-0000-4000-8000-0000000000aa")
+
+
 async def test_a_stored_song_keeps_what_its_score_says_and_its_own_prompt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -636,9 +641,12 @@ async def test_a_stored_song_keeps_what_its_score_says_and_its_own_prompt(
         seed=9,
         in_library=False,
         title="Tea",
+        row_id=SONG_ROW,
     )
     row = rows.inserted
     assert row is not None and blobs.puts == [FAKE_MP3]
+    # A chat render's song lands under the id its card already names.
+    assert row["row_id"] == SONG_ROW
     assert gufo.last is not None and gufo.last.max_duration_s is None
     # The score's header wins over the request: it is what the song was written in.
     assert (row["bpm"], row["keyscale"], row["timesignature"]) == (88, "D minor", "4")

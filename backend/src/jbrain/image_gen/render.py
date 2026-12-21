@@ -787,6 +787,7 @@ class ImageRenderService:
         window: tuple[float, float] | None = None,
         extend_from: float | None = None,
         agent_session_id: str | None = None,
+        row_id: uuid.UUID | None = None,
     ) -> GeneratedMusic:
         """Render a track and store it as one row under the caller's RLS scope. `in_library`
         False keeps a chat track out of the Music library until the owner adds it; `title` is
@@ -854,6 +855,7 @@ class ImageRenderService:
                 window=window,
                 extend_from=extend_from,
                 agent_session_id=agent_session_id,
+                row_id=row_id,
             )
         audio, spec, stats = await self.render_music(
             prompt=prompt,
@@ -890,6 +892,7 @@ class ImageRenderService:
                 # as much as YuE2 (YUE2_MUSIC_PLAN Y6).
                 source_id=source_id,
                 agent_session_id=agent_session_id,
+                row_id=row_id,
             )
 
     async def _spliced(
@@ -961,6 +964,7 @@ class ImageRenderService:
         window: tuple[float, float] | None = None,
         extend_from: float | None = None,
         agent_session_id: str | None = None,
+        row_id: uuid.UUID | None = None,
     ) -> GeneratedMusic:
         """A YuE2 song stored as a row. The stored tempo, key and metre are what its score's
         header says the song was written in (plan §2); with no header, the caller's tempo and
@@ -1013,6 +1017,7 @@ class ImageRenderService:
                 source_id=source_id,
                 window=cut,
                 agent_session_id=agent_session_id,
+                row_id=row_id,
             )
 
     def image_model(self, kind: str, model: str | None) -> ImageModel:

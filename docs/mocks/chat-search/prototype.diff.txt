@@ -1,0 +1,533 @@
+diff --git a/src/agent/PastChatsSheet.tsx b/src/agent/PastChatsSheet.tsx
+new file mode 100644
+index 0000000..49a0726
+--- /dev/null
++++ b/src/agent/PastChatsSheet.tsx
+@@ -0,0 +1,184 @@
++import type { ReactNode } from "react";
++import { getProto, isSearchable, setProto, setSearchable, useProto } from "../chatSearchProto";
++import { Sheet } from "../components/Sheet";
++import { SearchIcon } from "../components/icons";
++
++export function SearchOffIcon({ size = 12 }: { size?: number }): ReactNode {
++  return (
++    <svg
++      width={size}
++      height={size}
++      viewBox="0 0 24 24"
++      fill="none"
++      stroke="currentColor"
++      strokeWidth="1.8"
++      strokeLinecap="round"
++      strokeLinejoin="round"
++      aria-hidden="true"
++    >
++      <circle cx="11" cy="11" r="6.5" />
++      <path d="m16 16 4.5 4.5M4 20 20 4" />
++    </svg>
++  );
++}
++
++export function pastChatsState(id: string): "ask" | "on" | "barred" | "idle" {
++  const p = getProto();
++  if (p.ask?.chat === id) return "ask";
++  if (p.grant[id]) return "on";
++  return isSearchable(id) ? "idle" : "barred";
++}
++
++export function PastChatsPill({
++  chatId,
++  onOpen,
++}: { chatId: string; onOpen: () => void }): ReactNode {
++  useProto();
++  const st = pastChatsState(chatId);
++  const flag = st === "ask" ? " flag-not_approved" : st === "on" ? " flag-approved" : "";
++  const label = { ask: "search?", on: "past chats", barred: "", idle: "" }[st];
++  return (
++    <button
++      type="button"
++      className={`plan-pill pc-pill${flag}`}
++      aria-label={`Past chats${label ? `: ${label}` : ""}`}
++      onClick={onOpen}
++    >
++      {st === "barred" ? <SearchOffIcon size={14} /> : <SearchIcon size={14} />}
++      {label}
++    </button>
++  );
++}
++
++export function PastChatsSheet({
++  chatId,
++  onClose,
++  onAnswer,
++}: {
++  chatId: string;
++  onClose: () => void;
++  onAnswer: (a: "once" | "chat" | "no") => void;
++}): ReactNode {
++  const p = useProto();
++  const st = pastChatsState(chatId);
++  const on = isSearchable(chatId);
++  return (
++    <Sheet title="Past chats" onClose={onClose}>
++      <div className="plan-sheet pc-sheet">
++        <div className="plan-card">
++          <div className="plan-head">
++            <span className="plan-kb" aria-hidden="true">
++              <SearchIcon size={14} />
++            </span>
++            <span className="plan-title">
++              {st === "ask" ? "Let jerv search your past chats?" : "Searching past chats"}
++            </span>
++            <span
++              className={`plan-chip ${st === "ask" ? "flag-not_approved" : st === "on" ? "flag-approved" : ""}`}
++            >
++              {st === "ask" ? "Needs your OK" : st === "on" ? "Allowed" : "Asks first"}
++            </span>
++          </div>
++          {st === "ask" ? (
++            <>
++              <div className="plan-body">
++                <p>
++                  Looking for <b>{p.ask?.words}</b>.
++                </p>
++                <p className="pc-note">
++                  Barred chats are never searched. Jerv can keep using what it finds in this chat.
++                </p>
++              </div>
++              <div className="pc-acts">
++                <button type="button" className="plan-approve" onClick={() => onAnswer("once")}>
++                  Allow
++                  <small>This reply only</small>
++                </button>
++                <button type="button" className="plan-mini" onClick={() => onAnswer("chat")}>
++                  Allow for rest of conversation
++                  <small>Until you press Stop</small>
++                </button>
++                <button type="button" className="plan-mini pc-no" onClick={() => onAnswer("no")}>
++                  Don't allow
++                </button>
++              </div>
++            </>
++          ) : st === "on" ? (
++            <div className="plan-resume pc-on">
++              <span className="plan-resume-body">
++                <span className="plan-resume-txt">Allowed for the rest of this conversation</span>
++              </span>
++              <button
++                type="button"
++                className="plan-mini"
++                onClick={() => setProto({ grant: { ...p.grant, [chatId]: false } })}
++              >
++                Stop
++              </button>
++            </div>
++          ) : (
++            <div className="plan-body">
++              <p>Say "search my past chats" and jerv will ask you here first.</p>
++            </div>
++          )}
++          <div className="settings-switch-row pc-row">
++            <span className="settings-meta" style={{ margin: 0 }}>
++              <b>Future chats can search this one</b>
++              <br />
++              {on
++                ? "Only when you ask, and only after you allow it."
++                : "Barred. No other chat can find it."}
++            </span>
++            <button
++              type="button"
++              role="switch"
++              aria-label="Future chats can search this one"
++              aria-checked={on}
++              className={`settings-switch${on ? " on" : ""}`}
++              onClick={() => setSearchable(chatId, !on)}
++            >
++              <span className="knob" />
++            </button>
++          </div>
++        </div>
++      </div>
++    </Sheet>
++  );
++}
++
++export function PastChatHits({ data }: { data: Record<string, unknown> }): ReactNode {
++  const hits = data.hits as { id: string; title: string; when: string; text: string }[];
++  return (
++    <div className="pc-hits">
++      <p className="pc-hits-h">From your past chats</p>
++      {hits.map((h) => (
++        <button
++          key={h.id}
++          type="button"
++          className="pc-hit"
++          onClick={() => window.dispatchEvent(new CustomEvent("proto-open", { detail: h.id }))}
++        >
++          <span className="pc-hit-m">
++            <span className="pc-hit-t">{h.title}</span>
++            <span className="pc-hit-s">
++              {h.when} · {h.text}
++            </span>
++          </span>
++          <svg
++            width="15"
++            height="15"
++            viewBox="0 0 24 24"
++            fill="none"
++            stroke="currentColor"
++            strokeWidth="1.6"
++            strokeLinecap="round"
++            strokeLinejoin="round"
++            aria-hidden="true"
++          >
++            <path d="M9 6l6 6-6 6" />
++          </svg>
++        </button>
++      ))}
++    </div>
++  );
++}
+diff --git a/src/agent/SessionsPanel.tsx b/src/agent/SessionsPanel.tsx
+index d484334..aa9aa12 100644
+--- a/src/agent/SessionsPanel.tsx
++++ b/src/agent/SessionsPanel.tsx
+@@ -7,6 +7,8 @@
+ // RLS domain-scope GUC the session's tools read under.
+ 
+ import { type ReactNode, type TouchEvent, useEffect, useRef, useState } from "react";
++import { isSearchable, setProto, setSearchable, useProto } from "../chatSearchProto";
++import { SearchOffIcon } from "./PastChatsSheet";
+ import { Sheet } from "../components/Sheet";
+ import { LinkIcon, PencilIcon, SearchIcon, TrashIcon } from "../components/icons";
+ import { getFontScale } from "../fontScale";
+@@ -448,6 +450,7 @@ export function SessionsPanel({
+           sheetTitle="Change scope"
+           lead="Adjust what this chat can read — scope is a rail you nudge, not frozen at the start."
+           seed={rescoping.domain_scopes}
++          searchId={rescoping.agent === "jerv" ? rescoping.id : undefined}
+           actionLabel="Save scope"
+           onClose={() => setRescoping(null)}
+           onSubmit={(scope) => {
+@@ -491,6 +494,9 @@ function SessionRow({
+   onRailChange: (open: boolean) => void;
+ }): ReactNode {
+   const isArchived = session.status === "archived";
++  useProto();
++  const canSearch = session.agent === "jerv";
++  const searchable = isSearchable(session.id);
+   const [drag, setDrag] = useState<Drag | null>(null);
+   const dragged = useRef(false);
+   const renameRef = useRef<HTMLInputElement>(null);
+@@ -700,6 +706,11 @@ function SessionRow({
+                   {session.staged_count ? (
+                     <span className="stat staged">{session.staged_count} staged</span>
+                   ) : null}
++                  {canSearch && !searchable ? (
++                    <span className="r-shared pc-off" title="Future chats can't search this one">
++                      <SearchOffIcon size={12} />
++                    </span>
++                  ) : null}
+                   {session.shared ? (
+                     <span className="r-shared" title="Shared by link">
+                       <LinkIcon size={12} />
+@@ -948,6 +959,7 @@ function ScopeSheet({
+   actionLabel,
+   withTitle = false,
+   agents = [],
++  searchId,
+   onClose,
+   onSubmit,
+ }: {
+@@ -963,6 +975,8 @@ function ScopeSheet({
+    * no agent choice (re-scoping). A single agent rides the payload without a
+    * picker; two or more show the picker — and a no-data agent hides the scope dial. */
+   agents?: AgentChoice[];
++  /** Re-scoping a chat past-chats search covers: its switch saves at once. */
++  searchId?: string | undefined;
+   onClose: () => void;
+   onSubmit: (scope: string[], title: string, agent?: string) => void | Promise<void>;
+ }): ReactNode {
+@@ -970,6 +984,10 @@ function ScopeSheet({
+   const [custom, setCustom] = useState<Set<string>>(() => new Set(seed));
+   const [title, setTitle] = useState("");
+   const [agent, setAgent] = useState(agents[0]?.id ?? "curator");
++  const [newOn, setNewOn] = useState(true);
++  useProto();
++  const findable = searchId ? isSearchable(searchId) : newOn;
++  const setFindable = (on: boolean) => (searchId ? setSearchable(searchId, on) : setNewOn(on));
+ 
+   // One agent rides the payload silently; two or more earn the picker.
+   const includeAgent = agents.length > 0;
+@@ -986,6 +1004,26 @@ function ScopeSheet({
+     ? currentAgent.hint
+     : `reads ${scope.length === 0 ? "nothing yet" : summary.label}`;
+ 
++  const searchSwitch = (
++    <div className="settings-switch-row pc-row pc-new">
++      <span className="settings-meta" style={{ margin: 0 }}>
++        <b>Future chats can search this one</b>
++        <br />
++        {searchId ? "Saves right away." : "You can change this later."}
++      </span>
++      <button
++        type="button"
++        role="switch"
++        aria-label="Future chats can search this one"
++        aria-checked={findable}
++        className={`settings-switch${findable ? " on" : ""}`}
++        onClick={() => setFindable(!findable)}
++      >
++        <span className="knob" />
++      </button>
++    </div>
++  );
++
+   function pick(id: string): void {
+     // Entering Custom continues from whatever the pills currently read, so the
+     // grid mirrors the active preset rather than jumping to a stale selection.
+@@ -1010,6 +1048,7 @@ function ScopeSheet({
+   function submit(): void {
+     const effScope = showScope ? scope : [];
+     if (showScope && effScope.length === 0) return;
++    if (withTitle) setProto({ newOn: findable } as never);
+     if (effScope.length) writeLastScope(effScope); // the chosen scope seeds the next chat
+     void onSubmit(effScope, title.trim(), includeAgent ? agent : undefined);
+   }
+@@ -1018,6 +1057,8 @@ function ScopeSheet({
+     <Sheet title={sheetTitle} onClose={onClose}>
+       <p className="lead">{lead}</p>
+ 
++      {searchId && searchSwitch}
++
+       {showAgentPicker && (
+         <div className="agent-opts">
+           {agents.map((a) => (
+@@ -1043,6 +1084,8 @@ function ScopeSheet({
+         </div>
+       )}
+ 
++      {includeAgent && agent === "jerv" && searchSwitch}
++
+       <button type="button" className="start-big" disabled={!canStart} onClick={submit}>
+         <span className="start-main">{actionLabel}</span>
+         <span className="start-hint">{startHint}</span>
+diff --git a/src/agent/toolSummary.ts b/src/agent/toolSummary.ts
+index c56eeb3..7c563c6 100644
+--- a/src/agent/toolSummary.ts
++++ b/src/agent/toolSummary.ts
+@@ -101,6 +101,7 @@ const STEP_LABELS: Record<string, string> = {
+   time_left: "Checked time remaining",
+   // Web + research
+   web_search: "Searched the web",
++  search_chats: "Searched your past chats",
+   web_fetch: "Read a web page",
+   browse: "Browsed a site",
+   jstream: "Worked in JStream",
+@@ -582,6 +583,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
+   search: ["query"],
+   recall: ["query"],
+   web_search: ["query"],
++  search_chats: ["query"],
+   web_fetch: ["url"],
+   name_artifact: ["name", "note"],
+   find_artifacts: ["query", "kind"],
+diff --git a/src/agent/views/registry.tsx b/src/agent/views/registry.tsx
+index de7efbc..e4eb70d 100644
+--- a/src/agent/views/registry.tsx
++++ b/src/agent/views/registry.tsx
+@@ -5,6 +5,7 @@
+ // selects a registered component and fills its data-only slots. Adding a
+ // component is a deliberate change here, like adding a tool.
+ 
++import { PastChatHits } from "../PastChatsSheet";
+ import {
+   Fragment,
+   type ReactNode,
+@@ -4605,6 +4606,7 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
+   lab_chart: ChartCard,
+   bar_chart: BarChartCard,
+   plan_card: PlanCard,
++  past_chat_hits: PastChatHits,
+   image_set: ImageSet,
+   code_run: CodeRun,
+   browse_trace: BrowseTrace,
+diff --git a/src/chatSearchProto.ts b/src/chatSearchProto.ts
+new file mode 100644
+index 0000000..6eff988
+--- /dev/null
++++ b/src/chatSearchProto.ts
+@@ -0,0 +1,34 @@
++import { useSyncExternalStore } from "react";
++type S = {
++  searchable: Record<string, boolean>;
++  ask: { chat: string; words: string } | null;
++  answered: "once" | "chat" | "no" | null;
++  grant: Record<string, boolean>;
++  draft: string;
++  step: number;
++};
++let s: S = {
++  searchable: { "past-gift": false },
++  ask: null,
++  answered: null,
++  grant: {},
++  draft: "What color did we pick for the porch? Search my past chats.",
++  step: 0,
++};
++const subs = new Set<() => void>();
++export const getProto = (): S => s;
++export const setProto = (p: Partial<S>): void => {
++  s = { ...s, ...p };
++  for (const f of subs) f();
++};
++export const isSearchable = (id: string): boolean => s.searchable[id] !== false;
++export const setSearchable = (id: string, on: boolean): void =>
++  setProto({ searchable: { ...s.searchable, [id]: on } });
++export const useProto = (): S =>
++  useSyncExternalStore(
++    (f) => {
++      subs.add(f);
++      return () => subs.delete(f);
++    },
++    () => s,
++  );
+diff --git a/src/components/Omnibox.tsx b/src/components/Omnibox.tsx
+index 8e94543..636fab1 100644
+--- a/src/components/Omnibox.tsx
++++ b/src/components/Omnibox.tsx
+@@ -159,6 +159,7 @@ interface OmniboxProps {
+   header?: ReactNode;
+   /** A pill of the surface's own in the composer foot, beside the plan pill's place: the
+    * Coder's plan, which lives in the box the way jerv's does. */
++  pastChatsPill?: ReactNode;
+   footPill?: ReactNode;
+ }
+ 
+@@ -192,6 +193,7 @@ export function Omnibox({
+   modeRow = true,
+   header,
+   footPill,
++  pastChatsPill,
+ }: OmniboxProps) {
+   const [text, setText] = useState("");
+   const [files, setFiles] = useState<File[]>([]);
+@@ -717,6 +719,7 @@ export function Omnibox({
+                   {PLAN_PILL_LABELS[planStatus]}
+                 </span>
+               ))}
++            {pastChatsPill}
+             {footPill}
+             <div className="foot-icons">
+               {/* The radio icon moved to the top bar, beside the vitals: this row is
+diff --git a/src/screens/HomeScreen.tsx b/src/screens/HomeScreen.tsx
+index ad79705..89d522e 100644
+--- a/src/screens/HomeScreen.tsx
++++ b/src/screens/HomeScreen.tsx
+@@ -1,6 +1,8 @@
+ import { useCallback, useEffect, useRef, useState } from "react";
+ import { FullBrainSurface, latestPlanWrite } from "../agent/FullBrainSurface";
+ import { NoteConversation } from "../agent/NoteConversation";
++import { PastChatsPill, PastChatsSheet } from "../agent/PastChatsSheet";
++import { getProto, setProto, useProto } from "../chatSearchProto";
+ import { PlanSheet } from "../agent/PlanSheet";
+ import { answeredCount } from "../agent/asked";
+ import type { AppointmentRef } from "../agent/types";
+@@ -150,6 +152,14 @@ export function HomeScreen({
+   // The plan popover (omnibox plan-pill tap): the in-work plan's live status, kept out of
+   // the chat transcript so it doesn't crowd other tool views.
+   const [planSheet, setPlanSheet] = useState(false);
++  const [pastSheet, setPastSheet] = useState(false);
++  const proto = useProto();
++  useEffect(() => {
++    if (proto.draft) {
++      setPendingDraft(proto.draft);
++      setProto({ draft: "" });
++    }
++  }, [proto.draft]);
+ 
+   // A compose handoff (the calendar's reschedule/cancel/ask) flips to Full Brain
+   // and hands the prompt to the omnibox; the owner reviews and sends it. The
+@@ -418,6 +428,22 @@ export function HomeScreen({
+   // The pill shows the plan's LIVE derived state, a draft awaiting approval included: the
+   // plan never shows inline in the chat (owner, 2026-12-15).
+   const pillStatus = planSessionId ? planSt.state : null;
++  const pickRef = useRef(fb.requestOpen);
++  pickRef.current = fb.requestOpen;
++  useEffect(() => {
++    const go = (e: Event) => pickRef.current((e as CustomEvent<string>).detail);
++    window.addEventListener("proto-open", go);
++    return () => window.removeEventListener("proto-open", go);
++  }, []);
++  const pastChat = fb.active?.agent === "jerv" && conversational ? fb.active.id : null;
++  const asking = pastChat !== null && proto.ask?.chat === pastChat && !fb.busy;
++  useEffect(() => {
++    if (asking) setPastSheet(true);
++  }, [asking]);
++  // biome-ignore lint/correctness/useExhaustiveDependencies: reset only on session switch
++  useEffect(() => {
++    setPastSheet(false);
++  }, [pastChat]);
+   // Close the plan popover when the conversation changes — it belongs to the session it opened on.
+   // biome-ignore lint/correctness/useExhaustiveDependencies: reset only on session switch
+   useEffect(() => {
+@@ -740,6 +766,7 @@ export function HomeScreen({
+         }
+         // The plan pill shows the LIVE derived plan state (incl. "complete"); tapping it
+         // opens the plan popover. A draft shows inline in the chat, so the pill is null then.
++        pastChatsPill={pastChat ? <PastChatsPill chatId={pastChat} onOpen={() => setPastSheet(true)} /> : undefined}
+         planStatus={pillStatus}
+         onPlanPillTap={pillStatus ? () => setPlanSheet(true) : undefined}
+         // A note thread's open question block, counted for the carry strip. The strip is
+@@ -775,6 +802,21 @@ export function HomeScreen({
+           onClose={() => setModelSheet(false)}
+         />
+       )}
++      {pastSheet && pastChat && (
++        <PastChatsSheet
++          chatId={pastChat}
++          onClose={() => setPastSheet(false)}
++          onAnswer={(a) => {
++            setPastSheet(false);
++            setProto({
++              ask: null,
++              answered: a,
++              ...(a === "chat" ? { grant: { ...getProto().grant, [pastChat]: true } } : {}),
++            });
++            void fb.send(`past-chats:${a}`, { deferredOutcome: true });
++          }}
++        />
++      )}
+       {planSheet && pillStatus && <PlanSheet st={planSt} onClose={() => setPlanSheet(false)} />}
+       {toast && (
+         <output className="toast">
+diff --git a/src/styles.css b/src/styles.css
+index 6aaee0b..1d84fe4 100644
+--- a/src/styles.css
++++ b/src/styles.css
+@@ -43015,3 +43015,25 @@ button.lyc-pill {
+ .bubble.me.midturn.waiting .midturn-state {
+   color: var(--text-3);
+ }
++
++/* past chats (mockup) */
++.pc-pill { min-height: 26px; }
++.pc-sheet .plan-body p { margin: 0 0 8px; }
++.pc-sheet .plan-body b { color: var(--text); font-weight: 600; }
++.pc-note { font-size: var(--fs-secondary); }
++.pc-acts { display: flex; flex-direction: column; gap: 8px; padding: 6px 13px 14px; }
++.pc-acts button { min-height: 44px; font-size: var(--fs-note); border-radius: var(--r-input); }
++.pc-acts .plan-mini { color: var(--text); }
++.pc-acts .pc-no { background: none; border-color: transparent; color: var(--text-2); }
++.pc-acts small { display: block; margin-top: 1px; font-size: var(--fs-secondary); font-weight: 400; opacity: 0.8; }
++.pc-acts button { padding-block: 6px; }
++.pc-on .plan-mini { min-height: 44px; min-width: 56px; }
++.pc-row { border-top: 1px solid var(--border); margin: 6px 0 0; padding: 14px 13px 4px; }
++.pc-row b { color: var(--text); font-weight: 500; }
++.pc-new { border-top: 0; padding: 4px 2px 10px; }
++.pc-off { color: var(--text-3); }
++.pc-hits-h { margin: 0; padding: 10px 12px 6px; font-size: var(--fs-secondary); color: var(--text-2); }
++.pc-hit { display: flex; width: 100%; align-items: center; gap: 10px; min-height: 52px; padding: 8px 12px; background: none; border: 0; border-top: 1px solid var(--border); border-radius: 0; text-align: left; color: var(--text-3); }
++.pc-hit-m { flex: 1; min-width: 0; }
++.pc-hit-t { display: block; color: var(--text); font-weight: 500; font-size: var(--fs-note); }
++.pc-hit-s { display: block; color: var(--text-2); font-size: var(--fs-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

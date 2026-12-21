@@ -151,6 +151,10 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # Compose a track (instrumental, or sung) with ACE-Step 1.5 on the box (musicmaketools): the
         # Music launcher's render core, on the same memory rules and the same gate.
         "generate_music",
+        # A chat's track renders beside the turn (agent/musicrenders.py): where it stands, and
+        # an end to one no longer wanted.
+        "music_status",
+        "stop_music",
         # Cut a seamless loop of whole bars from a track (or a new one): the loop toolkit.
         "make_loop",
         # Which lyric lines a sung track sang, and when (music/lyric_check.py).
@@ -572,6 +576,8 @@ BUILD_TOOLS: frozenset[str] = frozenset(
         "edit_image",
         "generate_music",
         "edit_music",
+        "music_status",
+        "stop_music",
         "make_loop",
         "video_assets",
         "check_video",

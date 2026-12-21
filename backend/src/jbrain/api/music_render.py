@@ -34,6 +34,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.agent.musicmaketools import music_view
+from jbrain.agent.musicrenders import ChatMusicRenders
 from jbrain.api import jshare as jshare_api
 from jbrain.api.deps import OwnerDep, SettingsDep
 from jbrain.api.notes import ctx_for
@@ -1027,6 +1029,58 @@ async def get_music_job(job_id: str, owner: OwnerDep, request: Request) -> Music
     if job is None:
         raise HTTPException(status_code=404, detail="no such render (the box may have restarted)")
     return _job_out(request, job)
+
+
+def _chat_renders(request: Request) -> ChatMusicRenders | None:
+    return cast("ChatMusicRenders | None", getattr(request.app.state, "music_renders", None))
+
+
+@router.get("/renders/{music_id}")
+async def get_chat_render(music_id: str, owner: OwnerDep, request: Request) -> dict[str, Any]:
+    """Where a chat track's render stands, for its card (agent/musicrenders.py): its step while
+    it runs, the track's card data once stored. A render this process forgot answers from its
+    row; one with no row never finished (the box restarted under it)."""
+    try:
+        key = uuid.UUID(music_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="no such render") from exc
+    renders = _chat_renders(request)
+    found = renders.get(key) if renders is not None else None
+    if found is not None and found.state != "done":
+        return {
+            "state": found.state,
+            "done": found.done,
+            "total": found.total,
+            "label": found.label,
+            "error": found.error,
+            "track": None,
+        }
+    async with scoped_session(_maker(request), ctx_for(owner)) as session:
+        row = await _repo(request).get(session, str(key))
+    if row is None:
+        raise HTTPException(status_code=404, detail="no such render (the box may have restarted)")
+    return {
+        "state": "done",
+        "done": 0,
+        "total": 0,
+        "label": "",
+        "error": "",
+        "track": music_view(row).data,
+    }
+
+
+@router.post("/renders/{music_id}/stop")
+async def stop_chat_render(music_id: str, owner: OwnerDep, request: Request) -> dict[str, Any]:
+    """The card's Stop: end a chat track's render. A render that finished first keeps its
+    track, and the answer says so."""
+    try:
+        key = uuid.UUID(music_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="no such render") from exc
+    renders = _chat_renders(request)
+    if renders is None or renders.get(key) is None:
+        raise HTTPException(status_code=404, detail="no such render")
+    return {"stopped": await renders.stop(key)}
 
 
 class SketchRequest(_CamelModel):

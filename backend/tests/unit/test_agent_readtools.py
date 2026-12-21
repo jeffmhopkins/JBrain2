@@ -1612,11 +1612,23 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v2: key, tempo and longer (YuE2 Y6), done to the score in code. v3: `remove` and
         # `keep` (Y5), a stems mix of the exact take on any song. v4 (and track_score v2): a
         # song is also found by its name, for one made on the Music screen (owner, 2026-12-19).
-        # v5: `levels`, a stem turned down or up rather than off ("drums at 50%").
+        # v5: `levels`, a stem turned down or up rather than off ("drums at 50%"). v6: a score
+        # edit in a chat returns as it starts (agent/musicrenders.py).
         "edit_music.tool": (
             "edit_music",
-            5,
-            "d477889fa93581b7e5d54932a3aeb8eb7828e6c7b0845ea2987e8d817371e1e4",
+            6,
+            "887954e34fa661894d69515eef05703ec76a06404fc95e763d9aa2a173f088cd",
+        ),
+        # A chat track's render followed, and one no longer wanted stopped (musicrenders).
+        "music_status.tool": (
+            "music_status",
+            1,
+            "b2c5ed0a3ef898bb517086161940f09629fca0af5bd5162c9b81dc04adc0fbe1",
+        ),
+        "stop_music.tool": (
+            "stop_music",
+            1,
+            "3d417c36aaa7a3ee66590438441dc1a486051068decd200232b47b63ed6f4742",
         ),
         # The song page's Versions tab from chat: list, play one on a card, keep the pick.
         "song_versions.tool": (
@@ -1639,10 +1651,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v6: YuE2 is offered (YUE2_MUSIC_PLAN Y1): `model: yue2` and how it differs.
         # v7: no `model` sends a song with lyrics to YuE2 and the rest to ACE-Step; YuE2 never
         # takes an instrumental; an ACE song that missed goes to YuE2, an instrumental to xl.
+        # v8: in a chat it returns as the render starts; music_status and stop_music follow it.
         "generate_music.tool": (
             "generate_music",
-            7,
-            "b10828631b55a8a75ac3cae2de821a1a6e2f8450cc7f1f4f7f11110ce715fa16",
+            8,
+            "3f609b6def8d8be03ceec05dd17a3d753198d564ca44e7c4c7a748c7f47554eb",
         ),
         # v2: a caption on an attached photo goes through render_html by its id now.
         # v3: ...on a canvas page, since render_html folded into canvas (FIGURE_TOOL_PLAN F2).

@@ -100,6 +100,19 @@ async def test_owner_round_trips_a_track(maker: async_sessionmaker) -> None:
     assert music_id in {str(r.id) for r in listed}
 
 
+async def test_a_chat_render_stores_its_row_under_the_id_its_card_named(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    named = uuid.uuid4()
+    async with scoped_session(maker, owner) as session:
+        row = await repo.insert(session, **_row(), row_id=named)
+    assert row.id == named
+    async with scoped_session(maker, owner) as session:
+        assert await repo.get(session, str(named)) is not None
+
+
 async def test_a_loop_keeps_its_bars_and_its_source(maker: async_sessionmaker) -> None:
     owner = await _owner_ctx(maker)
     repo = GeneratedMusicRepo()

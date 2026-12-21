@@ -1,6 +1,7 @@
 import asyncio
 import datetime as dt
 import functools
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -64,6 +65,8 @@ from jbrain.agent.minecraftwormhole import build_minecraft_wormhole_handlers
 from jbrain.agent.moltbooktools import build_moltbook_handlers
 from jbrain.agent.moltbookwritetools import build_moltbook_write_handlers
 from jbrain.agent.musicmaketools import build_music_make_handlers
+from jbrain.agent.musicmaketools import render_failure as music_failure
+from jbrain.agent.musicrenders import ChatMusicRenders
 from jbrain.agent.ocrtools import build_ocr_handlers
 from jbrain.agent.paneltools import build_panel_handlers
 from jbrain.agent.portaltools import build_portal_handlers
@@ -326,7 +329,7 @@ from jbrain.minecraft.door import DaveDoor, run_dave_door
 from jbrain.minecraft.sessions import SessionDrain, run_session_drain
 from jbrain.minecraft.travel import TrackDrain, run_track_drain
 from jbrain.models.images import GeneratedImageRepo
-from jbrain.models.music import GeneratedMusicRepo
+from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
 from jbrain.models.telemetry import DeployHistoryRepo
 from jbrain.models.video import GeneratedVideoRepo, VideoAssetsRepo, VideoDraftRepo
 from jbrain.music.lyric_checker import LyricChecker
@@ -1502,8 +1505,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 if settings.whisper_url
                 else None
             )
+
             # jerv's generate_music and make_loop: the Music launcher's render core, on the
             # same gate, and the loop toolkit over the tracks it stores.
+            # A chat's tracks render beside the turn; the card and the owner's Stop reach them
+            # through `app.state.music_renders` (api/music_render.py).
+            async def stored_track(ctx: SessionContext, row_id: uuid.UUID) -> GeneratedMusic | None:
+                async with scoped_session(maker, ctx) as session:
+                    return await app.state.generated_music_repo.get(session, str(row_id))
+
+            app.state.music_renders = ChatMusicRenders(
+                failure=music_failure, find_row=stored_track, notify=app.state.notify_bus
+            )
             image_handlers |= build_music_make_handlers(
                 app.state.image_render,
                 app.state.blob_store,
@@ -1511,6 +1524,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 maker,
                 lyric_checker=app.state.lyric_checker,
                 stems_client=app.state.stems,
+                renders=app.state.music_renders,
             )
             # Which models those four run on, so jerv's prompt research names the real ones.
             image_handlers |= build_generation_model_handlers(app.state.image_render)
@@ -2479,6 +2493,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await app.state.drill_runner.shutdown()
         await app.state.rpg_runner.shutdown()
         await app.state.video_render.close()
+        if (music_renders := getattr(app.state, "music_renders", None)) is not None:
+            await music_renders.close()
         jmolt_night_loop_task.cancel()
         jmolt_sweep_loop_task.cancel()
         aprs_log_loop_task.cancel()
