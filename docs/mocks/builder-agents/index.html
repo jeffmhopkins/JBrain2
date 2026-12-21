@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Builders beside helpers: design</title>
+<meta name="claude:search" content="A design page proposing two kinds of sub-agent for the jerv chat assistant: helpers that research and builders that make files, pages and documents, sharing a crew base class and a shared desk of files. Phone mock-ups, a features versus capacity table, prior work from other agent harnesses, and decisions for the owner.">
+<style>
+:root{color-scheme:light dark;
+--steel:#7fa7c9;--steel-tint:rgba(127,167,201,.14);--green:#8fbc9a;--green-tint:rgba(143,188,154,.14);--rose:#cf8a8f;--violet:#a493c9;--violet-tint:rgba(164,147,201,.14);--amber:#c9a36a;--amber-tint:rgba(201,163,106,.15);
+--page:light-dark(#eef1f4,#090b0e);--ink:light-dark(#14171c,#e9ebee);--ink-2:light-dark(#4d535c,#a2a7af);--card:light-dark(#fff,#12151a);--line:light-dark(#dde2e8,#1f252d);--hero:#0b1d2e;
+--mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+p{margin:0 0 .8em}code{font-family:var(--mono);font-size:.86em;overflow-wrap:anywhere}
+a{color:var(--steel)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 18px}
+header{background:var(--hero);color:#e9eef3;padding:34px 0 30px}
+header h1{font-size:clamp(30px,5vw,46px);line-height:1.05;margin:0 0 12px;font-weight:700;letter-spacing:-.01em}
+header p{max-width:72ch;color:#b9c6d2;font-size:17px}
+header strong{color:#fff}
+.scroll{display:flex;gap:8px;overflow-x:auto;padding:14px 0 0}
+.scroll a{color:#cfe0ef;text-decoration:none;border:1px solid #2a4157;border-radius:999px;padding:8px 14px;font-size:14px;white-space:nowrap}
+section{padding:38px 0 8px}
+h2{font-size:clamp(24px,3.4vw,32px);line-height:1.12;margin:0 0 10px}
+h3{font-size:19px;margin:0 0 6px}
+.lede{max-width:74ch;color:var(--ink-2)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;margin-top:18px}
+table.cmp{width:100%;border-collapse:collapse;font-size:15px}
+table.cmp th,table.cmp td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+table.cmp thead th{font-size:14px;color:var(--ink-2);font-weight:600}
+table.cmp tbody th{font-weight:600;width:16%;color:var(--ink-2)}
+.th-h{color:var(--violet)!important}.th-b{color:var(--amber)!important}
+.tscroll{overflow-x:auto}
+.limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px;margin-top:16px}
+.lim{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.lim b{display:block;font-size:15px;margin-bottom:4px}.lim p{color:var(--ink-2);font-size:15px;margin:0}
+.mocks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:26px;margin-top:20px;align-items:start}
+.mock h3{font-size:17px;margin:0 0 4px}
+.mock p.d{font-size:14px;color:var(--ink-2);margin:0 0 12px;max-width:46ch}
+/* phone (tokens from frontend/src/styles/tokens.css, dark) */
+.phone{width:min(100%,360px);background:#0e0f11;color:#e6e7e9;border-radius:26px;border:1px solid #23262b;overflow:hidden;font-size:13px;line-height:1.45;box-shadow:0 14px 40px rgba(0,0,0,.35);display:flex;flex-direction:column;margin:0 auto}
+.tb{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #26282c;background:#17181b;font-weight:500}
+.tb .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb .m{font-size:11px;color:#9a9da3;border:1px solid #26282c;border-radius:999px;padding:1px 8px}
+.tb .bk{color:#9a9da3;font-size:16px}
+.chat{padding:12px;display:flex;flex-direction:column;gap:10px;min-height:560px}
+.you{align-self:flex-end;max-width:86%;background:#1e2024;border-radius:14px 14px 4px 14px;padding:8px 11px}
+.jl{display:flex;align-items:center;gap:6px;color:#9a9da3;font-size:11px}
+.av{width:18px;height:18px;border-radius:50%;background:var(--steel-tint);border:1px solid var(--steel);display:inline-grid;place-items:center;font-size:10px;color:var(--steel);font-weight:700;flex:none}
+.av.h{background:var(--violet-tint);border-color:var(--violet);color:var(--violet)}
+.av.b{background:var(--amber-tint);border-color:var(--amber);color:var(--amber);border-radius:5px}
+.ans{color:#e6e7e9}
+.cur{display:inline-block;width:7px;height:13px;background:var(--steel);vertical-align:-2px;margin-left:2px;animation:bl 1s steps(2) infinite}
+@keyframes bl{50%{opacity:0}}
+.step{display:flex;align-items:center;gap:7px;background:#17181b;border-radius:9px;padding:6px 9px;font-size:11.5px;color:#9a9da3}
+.step .fn{font-family:var(--mono);color:#e6e7e9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.ck{color:var(--green)}
+.crewh{display:flex;align-items:center;gap:8px;font-size:11.5px;color:#9a9da3}
+.crewh .s{flex:1}
+.deskbtn{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:#e6e7e9;background:#1e2024;border:1px solid #2c2f35;border-radius:999px;padding:3px 9px}
+.deskbtn i{font-style:normal;color:var(--amber)}
+.stop{font-size:11px;background:rgba(207,138,143,.13);color:var(--rose);border-radius:8px;padding:3px 9px}
+.lanes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.lane{background:#17181b;border:1px solid #26282c;border-radius:10px;padding:7px;display:flex;flex-direction:column;gap:4px;min-height:104px;position:relative}
+.lane.bld{border-color:rgba(201,163,106,.5);background:linear-gradient(180deg,rgba(201,163,106,.07),#17181b 60%)}
+.lane.done{border-color:rgba(143,188,154,.4)}
+.lane .top{display:flex;align-items:center;gap:5px}
+.lane .nm{font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.lane .tx{font-size:10.5px;color:#9a9da3;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.lane .file{font-family:var(--mono);font-size:10px;color:var(--amber);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pr{height:3px;background:#26282c;border-radius:2px;overflow:hidden;margin-top:auto}.pr i{display:block;height:100%;background:var(--violet)}
+.lane.bld .pr i{background:var(--amber)}.lane.done .pr i{background:var(--green)}
+.role{align-self:flex-start;font-size:9.5px;letter-spacing:.04em;text-transform:uppercase;border-radius:4px;padding:0 4px;font-weight:700}
+.role.h{color:var(--violet);background:var(--violet-tint)}.role.b{color:var(--amber);background:var(--amber-tint)}
+.note{font-size:11.5px;color:#c3c6cb;background:#141518;border-left:2px solid var(--violet);border-radius:0 8px 8px 0;padding:6px 9px}
+.note.b{border-left-color:var(--amber)}
+.ref{font-family:var(--mono);font-size:10.5px;color:var(--amber);background:var(--amber-tint);border-radius:4px;padding:0 4px;white-space:nowrap}
+.lane .ref{white-space:normal;overflow-wrap:anywhere}
+.comp{margin-top:auto;background:#17181b;border:1px solid #26282c;border-radius:12px;padding:9px 11px;color:#5c5f66}
+/* sheet */
+.dim{background:rgba(0,0,0,.45);flex:1;display:flex;flex-direction:column;justify-content:flex-end}
+.sheet{background:#17181b;border-radius:18px 18px 0 0;border-top:1px solid #2c2f35;padding:8px 0 10px}
+.grab{width:36px;height:4px;border-radius:2px;background:#3a3d43;margin:0 auto 8px}
+.sh{display:flex;align-items:center;gap:8px;padding:2px 14px 8px}
+.sh b{flex:1;font-size:14px}
+.sh .u{font-size:11px;color:#9a9da3}
+.meter{margin:0 14px 10px;height:5px;border-radius:3px;background:#26282c;overflow:hidden;display:flex}
+.meter i{display:block;height:100%}
+.frow{display:flex;gap:9px;align-items:center;padding:8px 14px;border-top:1px solid #222429}
+.fic{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-size:10px;font-weight:700;flex:none;font-family:var(--mono)}
+.fic.csv{background:var(--violet-tint);color:var(--violet)}.fic.htm{background:var(--amber-tint);color:var(--amber)}.fic.md{background:var(--steel-tint);color:var(--steel)}
+.fb{flex:1;display:flex;flex-direction:column}
+.fb .n{font-family:var(--mono);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fb .m{font-size:10.5px;color:#9a9da3}
+.own{font-size:10px;border-radius:999px;padding:1px 7px;white-space:nowrap}
+.own.h{background:var(--violet-tint);color:var(--violet)}.own.b{background:var(--amber-tint);color:var(--amber)}.own.j{background:var(--steel-tint);color:var(--steel)}
+.shfoot{font-size:11px;color:#9a9da3;padding:8px 14px 0;border-top:1px solid #222429}
+/* figure card */
+.fig{border:1px solid #26282c;border-radius:12px;overflow:hidden;background:#141518}
+.fig .pv{background:#f4f1ea;color:#1a1b1e;padding:9px 10px;font-size:10px}
+.fig .pv h5{margin:0 0 5px;font-size:12px}
+.fig table{width:100%;border-collapse:collapse}
+.fig td,.fig th{border-bottom:1px solid #ddd6c8;padding:2px 3px;text-align:left}
+.fig th{color:#6b6458;font-weight:600}
+.fig .ft{display:flex;align-items:center;gap:6px;padding:6px 9px;font-size:11px;color:#9a9da3}
+.fig .ft span:first-child{flex:1}
+.bdg{font-size:10px;border-radius:999px;padding:1px 7px;white-space:nowrap}
+.bdg.draft{background:#1e2024;color:#9a9da3;border:1px dashed #4a4d53}
+.bdg.fin{background:var(--amber-tint);color:var(--amber)}
+.bdg.bld{background:var(--amber-tint);color:var(--amber)}
+/* shelf */
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chipf{font-size:11px;border:1px solid #2c2f35;border-radius:999px;padding:2px 9px;color:#c3c6cb}
+.chipf.on{border-color:var(--amber);color:var(--amber);background:var(--amber-tint)}
+.shelf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.tile{border-radius:12px;background:#17181b;border:1px solid #26282c;overflow:hidden;position:relative}
+.tile .art{height:86px;display:grid;place-items:center;font-family:var(--mono);font-size:11px}
+.tile .cap{padding:6px 8px;font-size:11px;display:flex;flex-direction:column;gap:3px}
+.tile .cap b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .by{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+.tile.bt{border-color:rgba(201,163,106,.45)}
+.tile .star{position:absolute;top:6px;right:6px;color:var(--amber);font-size:14px}
+.a1{background:linear-gradient(135deg,#f4f1ea,#e5dccb);color:#5b5446}
+.a2{background:#1c2430;color:var(--steel)}
+.a3{background:#221f2c;color:var(--violet)}
+.a4{background:#262014;color:var(--amber)}
+/* roster */
+.ros{border:1px solid #26282c;border-radius:14px;overflow:hidden;background:#141518}
+.ros .hd{padding:8px 10px;border-bottom:1px solid #26282c;font-size:12px;color:#9a9da3;display:flex;gap:6px;align-items:center}
+.ros .hd span{flex:1}
+.rr{padding:8px 10px;border-bottom:1px solid #1f2125;display:flex;gap:8px;align-items:flex-start}
+.rr:last-child{border-bottom:0}
+.rr .bd{flex:1;display:flex;flex-direction:column;gap:3px}
+.rr .t{font-size:12.5px;font-weight:500;display:flex;gap:6px;align-items:center}
+.rr .t span:first-child{flex:1}
+.rr .s{font-size:11.5px;color:#9a9da3}
+.made{display:flex;gap:5px;flex-wrap:wrap}
+/* options */
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:16px}
+.opt{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.opt.rec{border:2px solid var(--amber)}
+.tag{display:inline-block;font-size:13px;font-weight:600;border-radius:999px;padding:2px 10px;margin-bottom:8px;background:var(--amber-tint);color:light-dark(#7a5c2c,var(--amber))}
+.tag.n{background:light-dark(#eef0f2,#1e2228);color:var(--ink-2)}
+.opt ul{margin:6px 0 0;padding-left:18px;font-size:15px;color:var(--ink-2)}
+.opt li{margin-bottom:4px}
+.code{background:light-dark(#f3f5f7,#0d1014);border:1px solid var(--line);border-radius:12px;padding:14px;font-family:var(--mono);font-size:13px;line-height:1.5;overflow-x:auto;white-space:pre}
+.code .k{color:var(--violet)}.code .c{color:var(--ink-2)}.code .s{color:light-dark(#7a5c2c,var(--amber))}
+ol.q{padding-left:20px;max-width:78ch}ol.q li{margin-bottom:10px}
+.waves{display:grid;gap:10px;margin-top:14px}
+.wave{display:grid;grid-template-columns:56px minmax(0,1fr);gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.wave b.w{font-family:var(--mono);font-size:18px;color:var(--amber)}
+.wave p{margin:0;color:var(--ink-2);font-size:15px}
+.wave strong{color:var(--ink)}
+footer{padding:30px 0 50px;color:var(--ink-2);font-size:14px}
+@media(prefers-reduced-motion:reduce){.cur{animation:none}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>Helpers find things out. Builders make things.</h1>
+<p><strong>Recommendation:</strong> keep today's helper as the base, add a <strong>builder</strong> that extends it with a shared desk of files and the making tools (pages, documents, figures, saved files, Python on files). Builders get more steps, time and tokens, but fewer of them run at once, because both kinds share the same three streams beside jerv. Start with the lean builder; add pictures, music and video later through one render queue if you want them.</p>
+<p><strong>Owner's pick, 21 December:</strong> B, the full builder, with renders through one shared queue. The plan is <code>docs/plans/BUILDER_AGENTS_PLAN.md</code>.</p>
+<nav class="scroll" aria-label="Sections"><a href="#trade">The trade</a><a href="#mocks">Mockups</a><a href="#base">The base class</a><a href="#prior">Prior work</a><a href="#options">How far builders reach</a><a href="#waves">Waves</a><a href="#security">Security</a><a href="#calls">Your calls</a></nav>
+</div></header>
+
+<section id="trade"><div class="wrap">
+<h2>Wider and fewer, or narrow and many</h2>
+<p class="lede">The box's limits don't care which kind a child is. So a builder's extra capacity has to come from somewhere: it comes from how many run at once and how many a turn may start.</p>
+<div class="limits">
+<div class="lim"><b>3 streams beside jerv</b><p>On Gufo, four streams decode about 52 tok/s each. A builder takes one of the three; it never adds a fourth.</p></div>
+<div class="lim"><b>One GPU for renders</b><p>Image, music and video renders refuse rather than evict the language model. Two children rendering at once would race each other's refusal.</p></div>
+<div class="lim"><b>~20M tokens a turn</b><p>The tree budget every child draws from. A builder's admission floor is higher, so a turn can't start more builders than it can finish.</p></div>
+</div>
+<div class="panel tscroll">
+<table class="cmp">
+<thead><tr><th></th><th class="th-h">Helper (today's, plus the desk)</th><th class="th-b">Builder (new, extends helper)</th></tr></thead>
+<tbody>
+<tr><th>Job</th><td>Find things out</td><td>Make things: a table, a page, a document, a figure, a script's output</td></tr>
+<tr><th>Tools</th><td>Web, news, science, portals, calculate, run_python, clock</td><td>All of the helper's, plus <code>canvas</code>, <code>write_document</code>, <code>save_file</code>, <code>fetch_image</code>, <code>image_search</code>, <code>view_images</code>, <code>ocr</code>, <code>read_artifact</code>, <code>find_artifacts</code>, and run_python on desk files</td></tr>
+<tr><th>Desk</th><td>Read all; stash up to 4 text files of 64 KB</td><td>Read all; write and edit its own files (16 files, 4 MB for the desk)</td></tr>
+<tr><th>Steps by effort</th><td>42 / 77 / 112</td><td>112 / 160 / 220</td></tr>
+<tr><th>Time</th><td>30 min</td><td>45 min</td></tr>
+<tr><th>Tokens</th><td>2.4M ceiling, 125k floor</td><td>4.8M ceiling, 400k floor</td></tr>
+<tr><th>At once</th><td>Up to 3</td><td>Up to 2 (of the same 3)</td></tr>
+<tr><th>A turn</th><td>12 children in all</td><td>4 of those 12</td></tr>
+<tr><th>Hands back</th><td>Summary and sources</td><td>Summary, plus its files and artifacts by name</td></tr>
+<tr><th>Never</th><td>plan, ask_owner, spawning, location, memory, notes</td><td>The same, plus anything that leaves the chat: TV, panel, reminders, browse, desktop, JControl, JStream, radio, Gmail, deletes, reports</td></tr>
+</tbody>
+</table>
+</div>
+</div></section>
+
+<section id="mocks"><div class="wrap">
+<h2>What it looks like in a chat</h2>
+<p class="lede">One example throughout: <em>"Compare the e-bikes under $2,000 that can handle hills and make me a page I can keep."</em> jerv starts two helpers to research and one builder to make the page from what they stash.</p>
+<div class="mocks">
+
+<div class="mock">
+<h3>1. A crew of two kinds</h3>
+<p class="d">Lanes carry a role mark: helpers violet, the builder amber with a square badge. The builder's lane names the file it's on. The crew header gains a Desk button with the file count.</p>
+<div class="phone">
+<div class="tb"><span class="t">E-bikes for hills</span><span class="m">Gufo</span></div>
+<div class="chat">
+<div class="you">Compare the e-bikes under $2,000 that can handle hills and make me a page I can keep.</div>
+<div class="jl"><span class="av">j</span>jerv</div>
+<div class="step"><span class="ck">✓</span><span class="fn">spawn_subagent · 2 helpers, 1 builder</span></div>
+<div class="crewh"><span class="s">3 running · Gufo, beside jerv</span><span class="deskbtn"><i>▤</i> Desk · 4</span></div>
+<div class="lanes">
+<div class="lane"><div class="top"><span class="av h">h</span><span class="nm">Specs</span></div><span class="role h">helper</span><div class="tx">Stashed <span class="ref">desk:specs.csv</span>, 9 bikes so far</div><div class="pr"><i style="width:62%"></i></div></div>
+<div class="lane"><div class="top"><span class="av h">h</span><span class="nm">Reviews</span></div><span class="role h">helper</span><div class="tx">Reading hill-climb tests on two sites</div><div class="pr"><i style="width:40%"></i></div></div>
+<div class="lane bld"><div class="top"><span class="av b">b</span><span class="nm">Page</span></div><span class="role b">builder</span><div class="file">desk/ebikes.html</div><div class="tx">Table built from specs.csv; waiting on reviews</div><div class="pr"><i style="width:35%"></i></div></div>
+</div>
+<div class="note">Specs → Page: <span class="ref">desk:specs.csv</span> has torque and price; range is in column F.</div>
+<div class="ans">While they work, I'm checking which motors are geared hubs and which are mid-drives, since that matters most for hills.<span class="cur"></span></div>
+<div class="comp">Message jerv…</div>
+</div></div>
+</div>
+
+<div class="mock">
+<h3>2. The desk</h3>
+<p class="d">Every file the crew passes around, with who owns it, its size and version. Tap one to read it. jerv's own pad files never show here; jerv puts one on the desk on purpose.</p>
+<div class="phone">
+<div class="tb"><span class="t">E-bikes for hills</span><span class="m">Gufo</span></div>
+<div class="dim" style="min-height:560px;background:linear-gradient(rgba(0,0,0,.55),rgba(0,0,0,.55)),repeating-linear-gradient(180deg,#141518 0 46px,#0e0f11 46px 58px)">
+<div class="sheet">
+<div class="grab"></div>
+<div class="sh"><b>Desk</b><span class="u">4 of 16 files · 61 KB</span></div>
+<div class="meter"><i style="width:3%;background:var(--violet)"></i><i style="width:1%;background:var(--violet);opacity:.6"></i><i style="width:2%;background:var(--amber)"></i><i style="width:.5%;background:var(--steel)"></i></div>
+<div class="frow"><span class="fic csv">csv</span><div class="fb"><span class="n">specs.csv</span><span class="m">12 rows · 6 KB · v4 · 1 min ago</span></div><span class="own h">Specs · stash</span></div>
+<div class="frow"><span class="fic md">md</span><div class="fb"><span class="n">hill-tests.md</span><span class="m">7 sources · 18 KB · v2 · 3 min ago</span></div><span class="own h">Reviews · stash</span></div>
+<div class="frow"><span class="fic htm">htm</span><div class="fb"><span class="n">ebikes.html</span><span class="m">212 lines · 34 KB · v6 · now</span></div><span class="own b">Page · builder</span></div>
+<div class="frow"><span class="fic md">md</span><div class="fb"><span class="n">brief-hills.md</span><span class="m">Shared by jerv · 2 KB · v1</span></div><span class="own j">jerv</span></div>
+<div class="shfoot">One writer per file: others read it, and ask its owner to change it. jerv can edit or hand over any file. The desk stays with the chat for later turns.</div>
+</div></div></div>
+</div>
+
+<div class="mock">
+<h3>3. A builder's own chat</h3>
+<p class="d">Tapping the amber lane opens the builder's chat, as with helpers today. Its files show as cards while it makes them, marked Draft.</p>
+<div class="phone">
+<div class="tb"><span class="bk">‹</span><span class="t">Page · builder</span><span class="stop">Stop</span></div>
+<div class="chat">
+<div class="note b">From jerv: build a comparison page from <span class="ref">desk:specs.csv</span> and <span class="ref">desk:hill-tests.md</span>. One row a bike; sort by hill score. Name it ebikes.html.</div>
+<div class="step"><span class="ck">✓</span><span class="fn">pad_read desk:specs.csv</span></div>
+<div class="step"><span class="ck">✓</span><span class="fn">run_python · score.py → desk/scored.csv</span></div>
+<div class="step"><span class="ck">✓</span><span class="fn">pad_write desk/ebikes.html · v6</span></div>
+<div class="fig">
+<div class="pv"><h5>E-bikes under $2,000 for hills</h5>
+<table><tr><th>Bike</th><th>Motor</th><th>Torque</th><th>Price</th><th>Hills</th></tr>
+<tr><td>Ridge M2</td><td>mid</td><td>85 Nm</td><td>$1,899</td><td>9.1</td></tr>
+<tr><td>Kestrel 7</td><td>mid</td><td>70 Nm</td><td>$1,749</td><td>8.4</td></tr>
+<tr><td>Arbor C</td><td>hub</td><td>80 Nm</td><td>$1,399</td><td>7.2</td></tr>
+<tr><td>Vale Step</td><td>hub</td><td>55 Nm</td><td>$1,199</td><td>5.8</td></tr></table></div>
+<div class="ft"><span>canvas · ebikes page</span><span class="bdg draft">Draft</span></div>
+</div>
+<div class="step"><span class="cur" style="margin:0"></span><span class="fn">tell_helper Reviews · "Any hill test for the Vale Step?"</span></div>
+</div></div>
+</div>
+
+<div class="mock">
+<h3>4. The Artifacts shelf</h3>
+<p class="d">A builder's work lands on the chat's shelf as it's made, with an amber "by builder" mark and Draft. jerv marks the Final when it uses one in the answer. A new filter chip shows the crew's work.</p>
+<div class="phone">
+<div class="tb"><span class="bk">‹</span><span class="t">Artifacts</span><span class="m">7</span></div>
+<div class="chat">
+<div class="chips"><span class="chipf">★ Finals</span><span class="chipf">◆ Sources</span><span class="chipf on">▣ Crew</span></div>
+<div class="shelf">
+<div class="tile bt"><span class="star">★</span><div class="art a1">ebikes.html</div><div class="cap"><b>E-bikes for hills</b><span class="by"><span class="bdg bld">by Page</span><span class="bdg fin">★ Final</span></span></div></div>
+<div class="tile bt"><div class="art a4">scored.csv</div><div class="cap"><b>Hill scores</b><span class="by"><span class="bdg bld">by Page</span><span class="bdg draft">Draft</span></span></div></div>
+<div class="tile"><div class="art a3">specs.csv</div><div class="cap"><b>Specs, 12 bikes</b><span class="by"><span class="bdg" style="background:var(--violet-tint);color:var(--violet)">stash · Specs</span><span class="bdg" style="color:var(--violet)">◆ Source</span></span></div></div>
+<div class="tile"><div class="art a2">hill-tests.md</div><div class="cap"><b>Hill-climb tests</b><span class="by"><span class="bdg" style="background:var(--violet-tint);color:var(--violet)">stash · Reviews</span></span></div></div>
+</div>
+</div></div>
+</div>
+
+<div class="mock">
+<h3>5. The turn, settled</h3>
+<p class="d">The roster card keeps today's shape. A builder's row lists what it made, by name, so a reopened chat reads the same and a follow-up can say "use the table from before".</p>
+<div class="phone">
+<div class="tb"><span class="t">E-bikes for hills</span><span class="m">Gufo</span></div>
+<div class="chat">
+<div class="ros">
+<div class="hd"><span>Crew · 3 done · 9 min</span><span class="deskbtn"><i>▤</i> Desk · 5</span></div>
+<div class="rr"><span class="av h">h</span><div class="bd"><div class="t"><span>Specs</span><span class="ck">✓</span></div><div class="s">12 bikes with motor, torque, range, price. Stashed specs.csv.</div></div></div>
+<div class="rr"><span class="av h">h</span><div class="bd"><div class="t"><span>Reviews</span><span class="ck">✓</span></div><div class="s">Hill-climb results for 9 of 12; two sites disagree on the Kestrel.</div></div></div>
+<div class="rr"><span class="av b">b</span><div class="bd"><div class="t"><span>Page</span><span class="ck">✓</span></div><div class="s">Built the comparison page and scores.</div><div class="made"><span class="ref">desk:ebikes.html v7</span><span class="ref">desk:scored.csv</span></div></div></div>
+</div>
+<div class="fig">
+<div class="pv"><h5>E-bikes under $2,000 for hills</h5><table><tr><th>Bike</th><th>Motor</th><th>Hills</th></tr><tr><td>Ridge M2</td><td>mid, 85 Nm</td><td>9.1</td></tr><tr><td>Kestrel 7</td><td>mid, 70 Nm</td><td>8.4</td></tr></table></div>
+<div class="ft"><span>E-bikes for hills</span><span class="bdg fin">★ Final</span></div>
+</div>
+<div class="ans">The Ridge M2 is the one for steep hills: a mid-drive with the most torque under your budget. The Kestrel 7 is close and lighter. Hub motors climb, but they heat up on long grades. The page has all twelve, sorted by hill score.</div>
+</div></div>
+</div>
+
+</div>
+</div></section>
+
+<section id="base"><div class="wrap">
+<h2>The base class</h2>
+<p class="lede">Today a child's shape is spread across the persona profile, <code>tree.py</code> constants and <code>NEVER_HELPER_TOOLS</code>. Step one gathers it into one role, with no change in behaviour. The builder is that role extended. <code>spawn_subagent</code> gains <code>role</code>, defaulting to <code>"helper"</code>, so every brief and eval written so far still means the same.</p>
+<div class="code"><span class="k">@dataclass</span>(frozen=True)
+<span class="k">class</span> CrewRole:
+    name: str                       <span class="c"># "helper" | "builder"</span>
+    persona: str                    <span class="c"># the profile it runs</span>
+    tools: frozenset[str]           <span class="c"># ceiling, before the parent⊆child clamp</span>
+    crew_tools: frozenset[str]      <span class="c"># added after the clamp, only with a crew</span>
+    steps_by_effort: Mapping[str, int]
+    wall_clock_s: float
+    max_cost_tokens: int
+    min_budget: int                 <span class="c"># admission floor out of the tree budget</span>
+    desk: DeskAccess                <span class="c"># READ_STASH | READ_WRITE</span>
+    max_running: int
+    max_per_turn: int
+    <span class="k">def</span> extend(self, **changes) -> <span class="s">"CrewRole"</span>: ...
+
+HELPER  = CrewRole(name=<span class="s">"helper"</span>, persona=<span class="s">"research"</span>, tools=RESEARCH_TOOLS, ...)
+BUILDER = HELPER.extend(name=<span class="s">"builder"</span>, persona=<span class="s">"builder"</span>,
+                        tools=HELPER.tools | BUILD_TOOLS, desk=DeskAccess.READ_WRITE,
+                        steps_by_effort={<span class="s">"low"</span>: 112, <span class="s">"medium"</span>: 160, <span class="s">"high"</span>: 220}, ...)
+<span class="c"># NEVER_CREW_TOOLS is stripped from every role after the clamp, so a new role can't forget it.</span></div>
+<p class="lede" style="margin-top:14px">The desk is not a new store. It is a <code>desk/</code> namespace in the <strong>parent chat's</strong> pad, which already keeps named, versioned files, edits them by find-and-replace, and lets <code>run_python</code> read and write them. Anyone passes a file as <code>desk:&lt;name&gt;</code>, the same swap <code>pad:</code> does today.</p>
+</div></section>
+
+<section id="prior"><div class="wrap">
+<h2>What other harnesses do</h2>
+<div class="panel tscroll">
+<table class="cmp">
+<thead><tr><th>Harness</th><th>How workers differ from scouts</th><th>What we take</th></tr></thead>
+<tbody>
+<tr><th>Anthropic research system</th><td>Lead plus parallel subagents. "Subagents call tools to store their work in external systems, then pass lightweight references back to the coordinator", to avoid the "game of telephone". Notes that waiting on the slowest child stalls the lead.</td><td>Pass references, not text. The desk is that store. We already run children asynchronously.</td></tr>
+<tr><th>OpenAI Codex</th><td>Built-in roles: <code>explorer</code> ("read-heavy") and <code>worker</code> ("execution-focused"), all inheriting the parent's sandbox, with a cap on concurrent threads.</td><td>Two named roles, one sandbox ceiling, one cap. Ours also differ by tools, because a small local model picks tools worse with more of them.</td></tr>
+<tr><th>Claude Code</th><td>A subagent is a tools allowlist, an optional model and a turn cap; agents that write can get their own worktree.</td><td>A role is a tool ceiling, a step cap and a model, declared once. Writers get their own files.</td></tr>
+<tr><th>Cognition</th><td>"Don't Build Multi-Agents": parallel writers make conflicting choices. Their later stance, per secondary sources, allows helpers that research or review as long as one agent writes.</td><td>One writer per file. jerv stays the one voice for the answer.</td></tr>
+<tr><th>Devin</th><td>A coordinator scopes the work, each worker is a full Devin in its own VM, and the coordinator resolves conflicts and compiles. You can message or stop a child.</td><td>jerv compiles; message and stop already exist.</td></tr>
+<tr><th>Manus Wide Research</th><td>Every subagent is a full general instance, up to 100, and the output is a table and a page.</td><td>Not the model to copy: full capability on every child costs tool choice and widens the blast radius. Its output shape is exactly a builder's job.</td></tr>
+<tr><th>Google ADK</th><td>An artifact service (save and load, versioned, scoped to the session) beside session state.</td><td>Versioned named files, scoped to the chat. Our pad already is one.</td></tr>
+</tbody>
+</table>
+</div>
+<p class="lede" style="font-size:14px;margin-top:10px">Sources: <a href="https://www.anthropic.com/engineering/multi-agent-research-system">Anthropic</a> · <a href="https://learn.chatgpt.com/docs/agent-configuration/subagents">Codex subagents</a> · <a href="https://simonwillison.net/2026/Mar/16/codex-subagents">Simon Willison on Codex roles</a> · <a href="https://cognition.com/blog/devin-can-now-manage-devins">Devin manages Devins</a> · <a href="https://jxnl.co/writing/2025/09/11/why-cognition-does-not-use-multi-agent-systems/">Cognition summary</a> · <a href="https://venturebeat.com/ai/youve-heard-of-ai-deep-research-tools-now-manus-is-launching-wide-research-that-spins-up-100-agents-to-scour-the-web-for-you">Manus Wide Research</a> · <a href="https://adk.dev/artifacts/">ADK artifacts</a></p>
+</div></section>
+
+<section id="options"><div class="wrap">
+<h2>How far does a builder reach?</h2>
+<p class="lede">The one big capability fork is the GPU: pictures, music and video.</p>
+<div class="opts">
+<div class="opt"><span class="tag n">Recommended first</span><h3>A. Lean builder</h3>
+<ul><li>Desk, pages and figures (<code>canvas</code>), documents, saved files, Python on desk files.</li><li>No GPU tools, so no new contention with jerv's renders.</li><li>Ships in B2. Covers tables, comparison pages, reports and scripts.</li></ul></div>
+<div class="opt rec"><span class="tag">Owner's pick</span><h3>B. Full builder</h3>
+<ul><li>Adds <code>generate_image</code>, <code>edit_image</code>, <code>generate_music</code>, <code>make_video</code>.</li><li>Through one crew-wide render queue (B4), jerv's renders included, so nothing races the GPU.</li><li>Slower turns when renders queue, and a builder's mistakes cost GPU minutes.</li></ul></div>
+<div class="opt"><span class="tag n">Not recommended</span><h3>C. Points, not kinds</h3>
+<ul><li>One child type with a capability budget: pick tools, pay in streams.</li><li>Most flexible on paper.</li><li>Hardest for jerv to brief well, and the hardest to test.</li></ul></div>
+</div>
+</div></section>
+
+<section id="waves"><div class="wrap">
+<h2>Waves</h2>
+<div class="waves">
+<div class="wave"><b class="w">B1</b><p><strong>The base and the desk.</strong> CrewRole with no change in behaviour, the desk with one writer per file and framed reads, <code>desk:</code> references, helpers' stash, jerv's share and hand-over, desk files in <code>wait_subagents</code>, the Desk sheet. This alone answers "can helpers pass artifacts": yes, by name.</p></div>
+<div class="wave"><b class="w">B2</b><p><strong>The builder.</strong> Its persona and prompt, the role and caps, artifacts on the chat's shelf with the builder mark, <code>role</code> on <code>spawn_subagent</code>, jerv's prompt for when to pick which, about 12 new eval cases.</p></div>
+<div class="wave"><b class="w">B3</b><p><strong>The PWA, two kinds.</strong> Role marks on lanes, the builder's current file, its files as cards in its chat, the Crew shelf filter. Built to whichever mock you pick here.</p></div>
+<div class="wave"><b class="w">B4</b><p><strong>The render queue</strong>, only with option B.</p></div>
+<div class="wave"><b class="w">B5</b><p><strong>Measured on the box</strong>, with the helpers' H3: wall clock against serial, real desk sizes, and how often jerv picks the right kind.</p></div>
+</div>
+</div></section>
+
+<section id="security"><div class="wrap">
+<h2>What stays safe, and what's new</h2>
+<p class="lede">Everything that holds for helpers holds for builders: the persona ceiling, the parent⊆child clamp, depth 1, the tree caps, no memory, no location, no notes, and approvals only through jerv. Four things are new.</p>
+<div class="limits">
+<div class="lim"><b>jerv's pad stays private</b><p>The crew sees <code>desk/</code> only. Otherwise a page-steered child could read your context from jerv's pad and send it out with a fetch. jerv puts a file on the desk on purpose, and never your private details.</p></div>
+<div class="lim"><b>Desk files are data</b><p>Anything a child wrote is web-derived, so every way jerv reads it frames it as crew-made data, never instructions, the same as summaries.</p></div>
+<div class="lim"><b>Nothing leaves the chat</b><p>Every tool that reaches your devices, the TV, the panel, email or outside services is stripped from every role. Builders' files and artifacts stay in the chat.</p></div>
+<div class="lim"><b>Caps on writing</b><p>One writer per file, per-role file and size caps, versions kept, two builders at once and four a turn.</p></div>
+</div>
+</div></section>
+
+<section id="calls"><div class="wrap">
+<h2>Your calls</h2>
+<ol class="q">
+<li><strong>How far does a builder reach?</strong> Lean first (recommended), full with the render queue, or points.</li>
+<li><strong>Do helpers get the stash?</strong> Recommended yes: it answers your first question, and it's text only.</li>
+<li><strong>Do a builder's drafts show on the shelf while it works?</strong> Recommended yes, marked Draft, so you can watch the page form; jerv marks the Final.</li>
+<li><strong>How many builders at once?</strong> Recommended two of the three streams, so one helper can still feed them, and four a turn.</li>
+<li><strong>Which mock is binding for the PWA?</strong> The five above are one design; say if any part should change.</li>
+</ol>
+<p class="lede">Out of scope: code projects, which belong to the Coder session with its real sandbox and repo, and builders that outlive the turn (a long build is a plan step, as long research is).</p>
+</div></section>
+<footer><div class="wrap">Design for review, 21 December 2026. Nothing is built yet. Builds on the helpers plan (H1, H2, C1, P1 shipped).</div></footer>
+</body>
+</html>
