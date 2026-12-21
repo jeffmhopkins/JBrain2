@@ -746,9 +746,14 @@ services:
     # the live-generation pipeline relays to the chat as a progressive preview
     # (docs/archive/IMAGE_GEN_LIVE_PLAN.md). Cheap/low-fidelity; taesd is sharper but loads
     # a small decoder.
+    # --disable-pinned-memory: this build pins host RAM for offloaded weights (it reported
+    # 111 GB) even on an integrated GPU, where the GPU's memory IS host RAM, so pinning buys
+    # nothing. A track's audio decoder load partially unloaded ACE-Step into pinned memory and
+    # the GPU faulted on a page there ("Page not present"), killing ComfyUI mid-render
+    # (2026-12-21). Newer ComfyUI turns pinning off on integrated GPUs on its own.
     command:
       ["python", "/opt/ComfyUI/main.py", "--listen", "0.0.0.0", "--port", "8188",
-       "--preview-method", "auto"]
+       "--preview-method", "auto", "--disable-pinned-memory"]
     devices:
       - /dev/kfd:/dev/kfd
       - /dev/dri:/dev/dri
