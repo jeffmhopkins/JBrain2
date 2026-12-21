@@ -817,7 +817,15 @@ async def test_message_helper_hands_a_builder_a_picture_and_no_helper_one(
     out = await svc.message_helper(ctx, {"id": "Beta", "text": "use this", "handover": [img]})
     assert "Sent to Beta" in str(out)
     assert ctx.tree is not None and img in ctx.tree.handover
-    assert crew.take_inbox("sess-2") == [f"From jerv: use this (Handed to you by jerv: {img}.)"]
+    assert crew.take_inbox("sess-2") == [f"From jerv: (Handed to you by jerv: {img}.) use this"]
+    # A long message still carries every key: the note leads, and the crew clips the tail.
+    keys = [f"img:0f0e0d0c-0b0a-4909-8807-0605040302{i:02d}" for i in range(8)]
+    long = await svc.message_helper(
+        ctx, {"id": "Beta", "text": "word " * 200, "handover": [*keys, keys[0].upper()]}
+    )
+    assert "Sent to Beta" in str(long)
+    (note,) = crew.take_inbox("sess-2")
+    assert all(k in note for k in keys) and note.count(keys[0]) == 1
     alpha = await svc.message_helper(ctx, {"id": "Alpha", "text": "x", "handover": [img]})
     assert str(alpha) == "Not sent: only a builder takes a `handover`."
     bad = await svc.message_helper(ctx, {"id": "Beta", "text": "x", "handover": ["img:0f0e"]})

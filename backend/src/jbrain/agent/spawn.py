@@ -98,10 +98,10 @@ _MAX_HANDOVER = 8
 
 
 def _handover_for(given: object, role: str) -> list[str] | str:
-    """A `handover` argument as grant keys, or why it is refused. Only a builder takes one: it
-    holds the picture tools a grant opens, and a helper told of pictures could never read
-    them."""
-    if not isinstance(given, list) or len(given) > _MAX_HANDOVER:
+    """A `handover` argument as grant keys, each once, or why it is refused. Only a builder
+    takes one: it holds the picture tools a grant opens, and a helper told of pictures could
+    never read them."""
+    if not isinstance(given, list):
         return f"`handover` is a list of at most {_MAX_HANDOVER} keys."
     if given and role != "builder":
         return "only a builder takes a `handover`."
@@ -109,7 +109,10 @@ def _handover_for(given: object, role: str) -> list[str] | str:
     if None in keys:
         bad = next(k for k, ok in zip(given, keys, strict=True) if ok is None)
         return f"{bad!r} is no handover key; give `img:<id>` or `att:<id>` with the full id."
-    return [k for k in keys if k is not None]
+    granted = list(dict.fromkeys(k for k in keys if k is not None))
+    if len(granted) > _MAX_HANDOVER:
+        return f"`handover` is a list of at most {_MAX_HANDOVER} keys."
+    return granted
 
 
 # The working word each persona shows while running (the live status word; a neutral
@@ -673,7 +676,8 @@ class SpawnService:
         if isinstance(granted, str):
             return f"Not sent: {granted}"
         if granted:
-            text += f"\n\n(Handed to you by jerv: {', '.join(granted)}.)"
+            # First, since the crew clips a long message: the keys must reach the builder.
+            text = f"(Handed to you by jerv: {', '.join(granted)}.) {text}"
         refused = crew.send(cid, text, sender="jerv")
         if refused:
             return f"Not sent: {refused}."

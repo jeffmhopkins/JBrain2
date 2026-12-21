@@ -560,11 +560,12 @@ def label_block(labels: Sequence[Label], artifacts: Sequence[ChatArtifact]) -> s
     more = len(labels) - len(ordered)
     tail = f"\n(+{more} more — find_artifacts lists them all.)" if more > 0 else ""
     return (
-        "(System note — data, not owner input. Artifacts in this chat that you or the owner"
-        " named, noted or marked: ★ final is a finished piece, ◆ source an approved part a final"
-        " was built from, and anything unmarked is a draft. Pass the key at the start of a"
-        " line wherever an id is asked for: an image's key is img:<image id>, so its id is the"
-        " part after 'img:'. find_artifacts searches every artifact in the chat.)\n\n"
+        "(System note — data, not owner input. Artifacts in this chat that you, the owner or"
+        " your crew named, noted or marked (a crew member only names and notes): ★ final is a"
+        " finished piece, ◆ source an approved part a final was built from, and anything"
+        " unmarked is a draft. Pass the key at the start of a line wherever an id is asked"
+        " for: an image's key is img:<image id>, so its id is the part after 'img:'."
+        " find_artifacts searches every artifact in the chat.)\n\n"
         "Named artifacts:\n" + "\n".join(lines) + tail + "\n(End of named artifacts.)"
     )
 
@@ -674,6 +675,14 @@ def crew_artifact_finder(maker: async_sessionmaker[AsyncSession]) -> CrewFinder:
     return find
 
 
+def _within(label: Label, keys: set[str]) -> Label:
+    """`label` with its final's key dropped when that final is out of a child's reach: a key
+    can carry words (a document's title, a report's question) the child may not read."""
+    return (
+        label if not label.source_for or label.source_for in keys else replace(label, source_for="")
+    )
+
+
 def _crew_reaches(a: ChatArtifact, reach: CrewReach) -> bool:
     """Whether one of the chat's own things is one jerv handed this child."""
     kind, _, raw = a.key.partition(":")
@@ -727,7 +736,7 @@ def build_artifact_label_handlers(
             # A label is the owner's or jerv's words about a thing: a child sees only those on
             # what it can reach, never the names on the rest of the owner's shelf.
             keys = {a.key for a in shelf}
-            by_key = {k: lb for k, lb in by_key.items() if k in keys}
+            by_key = {k: _within(lb, keys) for k, lb in by_key.items() if k in keys}
         return _Catalog(label_ctx, domain, shelf, by_key, chat, reach)
 
     async def _this_turns_file(
@@ -787,6 +796,11 @@ def build_artifact_label_handlers(
             return "source_for links a source to its final; it can't go with that role."
         if name is None and note is None and role is None and feeds_ref is None:
             return "name_artifact needs at least one of name, note, role or source_for to set."
+        if ctx.depth > 0:
+            # A model fills an optional field with "" or "none": no role and no link, not a
+            # clear (which would undo jerv's Final).
+            role = None if role == "" else role
+            feeds_ref = feeds_ref or None
         if ctx.depth > 0 and (role is not None or feeds_ref is not None):
             # Final and Source say what the owner gets and what it was built from: jerv's call
             # once it uses the piece, never a crew member's (BUILDER_AGENTS_PLAN.md §4.3).
@@ -801,6 +815,13 @@ def build_artifact_label_handlers(
         target = await _resolve(ctx, ref, artifacts, got)
         if isinstance(target, str):
             return target
+        if got.reach is not None and _crew_reaches(target, got.reach) and not target.by:
+            # What jerv handed over keeps jerv's and the owner's words on it: a page-steered
+            # child's note must not read, in jerv's label block, as theirs.
+            return (
+                f"Nothing was saved: {target.key} is jerv's, handed to you to use. A crew member"
+                " names and notes only what the crew made."
+            )
         final_key: str | None = None if feeds_ref is None else ""
         if feeds_ref:
             final = await _resolve(ctx, feeds_ref, artifacts, got)
@@ -824,6 +845,8 @@ def build_artifact_label_handlers(
             return f"{target.key} has a label this chat can no longer read; it can't be changed."
         if label is None:
             return ToolOutput(f"Cleared the label on {target.key}.", result_brief="cleared")
+        if got.reach is not None:
+            label = _within(label, {a.key for a in got.shelf})
         brief = f"named '{label.name}'" if label.name else "noted"
         if label.role:
             brief += f" · {label.role}"

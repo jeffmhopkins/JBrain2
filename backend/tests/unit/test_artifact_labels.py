@@ -782,6 +782,26 @@ async def test_a_builder_names_and_notes_but_never_marks_final_or_source() -> No
     assert miss.startswith("No artifact")
 
 
+async def test_a_builder_leaves_jervs_handed_over_things_and_their_links_alone() -> None:
+    labels = FakeLabels()
+    # The owner's fox is a source for a document the builder was never handed.
+    labels.rows[f"img:{IMG_A}"] = Label(f"img:{IMG_A}", "fox", "", "source", "doc:Trip plan")
+    labels.rows[f"img:{CREW_PAGE}"] = Label(
+        f"img:{CREW_PAGE}", "page", "", "source", "doc:Trip plan"
+    )
+    h = _crew_handlers(labels)
+    ctx = _builder_ctx({f"img:{IMG_A}"})
+    found = await h["find_artifacts"]({}, ctx)
+    assert "Trip plan" not in found and "source for" not in found
+    refused = await h["name_artifact"]({"artifact": f"img:{IMG_A}", "note": "owner says"}, ctx)
+    assert refused.startswith("Nothing was saved") and labels.sets == []
+    # A crew page's label, saved, names no final out of reach either.
+    saved = await h["name_artifact"](
+        {"artifact": f"img:{CREW_PAGE}", "note": "v3", "role": "", "source_for": ""}, ctx
+    )
+    assert saved.startswith("Saved.") and "Trip plan" not in saved
+
+
 async def test_a_child_with_no_crew_link_reads_no_shelf() -> None:
     h = _crew_handlers(FakeLabels())
     found = await h["find_artifacts"]({}, _builder_ctx(chat=None))

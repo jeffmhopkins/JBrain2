@@ -385,8 +385,9 @@ the role moves to B2, with the role-first semaphores that need it.
   "by <member>".
 - **B2b-3 ✅** — a builder holds `find_artifacts` and `name_artifact`: its catalog is the root
   chat's shelf held to its crew's reach (what the crew made, and of the chat's own only what jerv
-  handed it, with only the labels on those), its labels are stored under the root chat, it names
-  and notes but never marks Final or Source, and a render of this turn is looked up only within
+  handed it, with only the labels on those and no link to a final out of reach), its labels are
+  stored under the root chat, it names and notes only what the crew made and never marks Final or
+  Source, and a render of this turn is looked up only within
   the crew (`artifact_labels.crew_artifact_finder`). `message_helper` v2 takes a `handover` for a
   running builder (turn-wide on `TreeState.handover`, granted once the message is sent). A child's
   `run_python` `artifacts` loads a crew or handed-over picture and a handed-over upload by its

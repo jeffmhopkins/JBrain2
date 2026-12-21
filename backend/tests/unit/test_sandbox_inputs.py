@@ -316,6 +316,8 @@ async def test_a_crew_member_loads_an_upload_only_by_hand_over_from_jervs_chat()
     assert "crew made or jerv handed over" in str(
         await fetch(_child({f"att:{ATT}"}), "att:88888888", BIG)
     )
+    # A bare whole id falls back to a handed-over upload.
+    assert await fetch(_child({f"att:{ATT}"}), ATT, BIG) == got
     other = "99999999-0000-4000-8000-000000000009"
     # Granted, but not an upload of jerv's chat: still a miss.
     assert "crew made or jerv handed over" in str(
@@ -323,7 +325,9 @@ async def test_a_crew_member_loads_an_upload_only_by_hand_over_from_jervs_chat()
     )
 
 
-@pytest.mark.parametrize("ref", ["music:22222222", "genvideo:33333333", f"narr:{MANIFEST}"])
+@pytest.mark.parametrize(
+    "ref", ["music:22222222", "genvideo:33333333", "video:33333333", f"narr:{MANIFEST}"]
+)
 async def test_a_crew_member_loads_no_track_video_or_narration(ref: str) -> None:
     out = str(await _crew_fetch(_CrewImages())(_child(), ref, BIG))
     assert "loads only pictures (img:) and handed-over files (att:)" in out
