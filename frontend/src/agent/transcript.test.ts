@@ -1090,7 +1090,9 @@ describe("mid-turn messages", () => {
     ms = addWaitingNote(ms, { id: "n1", text: "said n1", sentAt: 1000 });
     expect(ms.at(-1)?.notes).toEqual([{ id: "n1", text: "said n1", sentAt: 1000 }]);
     ms = applyEvent(ms, read("n1"));
-    expect(ms.at(-1)?.notes).toEqual([{ id: "n1", text: "said n1", sentAt: 1000, readAt: 2000 }]);
+    expect(ms.at(-1)?.notes).toEqual([
+      { id: "n1", text: "said n1", sentAt: 1000, readAt: 2000, readOn: "c1" },
+    ]);
     // The POST's answer landing after the read event does not add it twice.
     expect(addWaitingNote(ms, { id: "n1", text: "said n1", sentAt: 1000 })).toBe(ms);
   });

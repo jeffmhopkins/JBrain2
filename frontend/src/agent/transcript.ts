@@ -266,9 +266,108 @@ export interface MidTurnNote {
   sentAt: number;
   /** When jerv's turn took it in; absent while it waits. */
   readAt?: number;
+  /** The tool call whose result carried it to jerv: the turn is drawn split there
+   * (`splitAtNotes`). Absent while it waits, and on a note read before this was kept. */
+  readOn?: string;
   /** Sent from this device, so this device sends it on if jerv never reads it (another
    * device watching the same turn only shows it). */
   local?: boolean;
+}
+
+/** One piece of an assistant turn drawn around the owner's mid-turn messages: what jerv did
+ * up to the step that read them, then those messages, and so on, so the chat reads in the
+ * order it happened (owner 2026-12-21). */
+export interface TurnPart {
+  message: TranscriptMessage;
+  /** The notes read on this part's last step, drawn after it. */
+  notes: MidTurnNote[];
+}
+
+/** An assistant turn cut at each step that read a mid-turn message. A part's tools keep
+ * their offsets into its own text and thinking. The last part keeps what belongs to the
+ * whole turn (its stop, verdict, timing, unread notes); the earlier ones are settled. One
+ * part, holding the turn as it is, when no note was read on a step of it. */
+export function splitAtNotes(m: TranscriptMessage): TurnPart[] {
+  const notes = m.notes ?? [];
+  const index = new Map(m.tools.map((t, i) => [t.id, i]));
+  const cuts = [
+    ...new Set(
+      notes.flatMap((n) => {
+        const at = n.readOn === undefined ? undefined : index.get(n.readOn);
+        // A cut at the newest step leaves a tail with no step yet: it is what jerv writes
+        // next, which belongs under the note.
+        return at === undefined ? [] : [at];
+      }),
+    ),
+  ].sort((a, b) => a - b);
+  if (m.role !== "assistant" || cuts.length === 0) return [{ message: m, notes }];
+  const parts: TurnPart[] = [];
+  let from = 0;
+  let textFrom = 0;
+  let reasoningFrom = 0;
+  const bounds = [...cuts, m.tools.length - 1];
+  bounds.forEach((last, k) => {
+    const final = k === bounds.length - 1;
+    const tools = m.tools.slice(from, last + 1);
+    // The text and thinking up to the call of the step that read the note: it was the
+    // round's last call, so all the round wrote came before it, and what follows was
+    // written after the note.
+    const at = m.tools[last];
+    const textTo = final ? m.text.length : clampTo(at?.textOffset, textFrom, m.text.length);
+    const reasoningTo = final
+      ? m.reasoning.length
+      : clampTo(at?.reasoningOffset, reasoningFrom, m.reasoning.length);
+    const ids = new Set(tools.map((t) => t.id));
+    const shifted = tools.map((t) => ({
+      ...t,
+      ...(t.textOffset !== undefined ? { textOffset: Math.max(0, t.textOffset - textFrom) } : {}),
+      ...(t.reasoningOffset !== undefined
+        ? { reasoningOffset: Math.max(0, t.reasoningOffset - reasoningFrom) }
+        : {}),
+    }));
+    const base: TranscriptMessage = {
+      ...m,
+      text: m.text.slice(textFrom, textTo),
+      reasoning: m.reasoning.slice(reasoningFrom, reasoningTo),
+      tools: shifted,
+      // A view with no call of its own (or one this turn does not list) goes at its end.
+      views: m.views.filter((v) =>
+        v.tool_call_id && index.has(v.tool_call_id) ? ids.has(v.tool_call_id) : final,
+      ),
+    };
+    const lastId = m.tools[last]?.id;
+    const here = notes.filter((n) =>
+      final ? !cuts.some((c) => m.tools[c]?.id === n.readOn) : n.readOn === lastId,
+    );
+    parts.push({ message: final ? base : settledPart(base), notes: here });
+    from = last + 1;
+    textFrom = textTo;
+    reasoningFrom = reasoningTo;
+  });
+  return parts;
+}
+
+function clampTo(at: number | undefined, lo: number, hi: number): number {
+  return at === undefined ? lo : Math.min(hi, Math.max(lo, at));
+}
+
+// An earlier part is over: it streams nothing more and carries none of the turn's ending.
+function settledPart(m: TranscriptMessage): TranscriptMessage {
+  const {
+    stopReason: _s,
+    verdict: _v,
+    generalKnowledge: _g,
+    elapsedMs: _e,
+    loops: _l,
+    loopCause: _c,
+    loopGaveUp: _gu,
+    draftCall: _d,
+    notes: _n,
+    // A Coder plan heads the turn once, on its last piece.
+    plan: _p,
+    ...rest
+  } = m;
+  return { ...rest, streaming: false, thinking: false };
 }
 
 /** Add a just-sent mid-turn message to the live turn, waiting to be read. */
@@ -735,7 +834,13 @@ export function applyEvent(
     case "owner_note_read": {
       const notes = [...(next.notes ?? [])];
       for (const n of event.notes) {
-        const read = { id: n.id, text: n.text, sentAt: n.sent_at * 1000, readAt: n.read_at * 1000 };
+        const read = {
+          id: n.id,
+          text: n.text,
+          sentAt: n.sent_at * 1000,
+          readAt: n.read_at * 1000,
+          readOn: event.tool_call_id,
+        };
         const at = notes.findIndex((m) => m.id === n.id);
         if (at >= 0) notes[at] = read;
         else notes.push(read);
