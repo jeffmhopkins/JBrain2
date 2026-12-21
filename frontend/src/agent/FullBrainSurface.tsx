@@ -1024,9 +1024,11 @@ export function AgentStatusLine({
     timedPhase.current = phaseKey;
     phaseStartedAt.current = Date.now();
   }
+  // The turn's own start wins over the line's anchor: the anchor is only when this mount
+  // first saw the turn, which is a fresh 0s every time the owner comes back to it.
+  const turnAnchor = shown.turnStartedAt ?? turnStartedAt.current;
   const phaseElapsed = live ? Math.max(0, now - phaseStartedAt.current) : null;
-  const turnElapsed =
-    live && turnKey !== undefined ? Math.max(0, now - turnStartedAt.current) : null;
+  const turnElapsed = live && turnKey !== undefined ? Math.max(0, now - turnAnchor) : null;
   // The parenthesized phase time is only meaningful for a tool call — how long *this*
   // step has run against the turn total. Thinking (and answering) is the turn itself,
   // so it shows a single number: the total. Show the tool's own time next to the total
