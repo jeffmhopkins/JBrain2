@@ -372,7 +372,7 @@ quiesce_stack() {
   # stop, so an update would silently switch it back on. `docker ps` without -a is
   # running-only in every version, and the label says exactly which service it is.
   for _svc in $(docker ps --filter "label=com.docker.compose.project=$COMPOSE_PROJECT" \
-      --format '{{.Label "com.docker.compose.service"}}' 2>/dev/null); do
+      --format '{{.Label "com.docker.compose.service"}}' 2>/dev/null | sort -u); do
     case " $QUIESCE_KEEP " in
       *" $_svc "*) continue ;;
     esac
@@ -405,6 +405,9 @@ quiesce_stack() {
 # running service is a no-op — and clearing QUIESCED makes the EXIT trap a no-op once the
 # normal path has already run.
 unquiesce_stack() {
+  # A signal can land while the quiesce's background stops are in flight: let them finish
+  # first, or a start would race a stop the daemon completes after the state file is gone.
+  wait
   [ -n "$QUIESCED" ] || return 0
   echo "[update] restoring quiesced services:$QUIESCED"
   for _svc in $QUIESCED; do

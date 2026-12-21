@@ -311,11 +311,13 @@ restarted every minute.
 
 Deployments build from source: `jbrain update` (SSH) and the **Ops screen's
 one-tap "Update"** both run backup → git pull → image rebuild →
-Alembic migrations → restart. The update's backup is the database alone: an update never
-touches the attachments, which the nightly backup archives, and its dump is paired with no
-blob archive so a restore leaves the live attachments as they are. The quiesce stops its
-services side by side, and the build cache keeps two weeks of layers (up to 80 GB) so an
-unchanged engine image is never recompiled. The PWA path works by the supervisor spawning
+Alembic migrations → restart. The update's backup is the database alone (sidecar `db-only`): an
+update never touches the attachments, which the nightly backup archives, so a restore of it
+leaves the live attachments as they are. It archives them itself when the newest blob archive
+is over 36 hours old, and retention never lets a `db-only` dump stand in for its day's
+nightly. The quiesce stops its services side by side, and the update prunes only build cache
+unused for two weeks (then trims to about 80 GB), so an unchanged engine image is not
+recompiled. The PWA path works by the supervisor spawning
 a **detached one-shot updater container** (docker:cli, project dir mounted
 at its host path) that survives the stack — supervisor included —
 restarting beneath it; the Ops screen polls its status and log tail,

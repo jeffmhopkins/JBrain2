@@ -455,14 +455,58 @@ def test_restore_and_backup_agree_on_the_tarball(tmp_path: Path) -> None:
     assert _lib("blob_for_stamp backups 20261002-140000", tmp_path).stdout == ""
 
 
-def test_a_database_only_backup_archives_no_blobs_and_pairs_none(
+def test_a_database_only_backup_archives_no_blobs_while_the_nightly_is_fresh(
     tmp_path: Path,
 ) -> None:
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    nightly = _stamp(datetime.now(UTC) - timedelta(hours=10))
+    (backups / f"blobs-{nightly}.tar.gz").write_text("tar")
     run = _backup(tmp_path, FAKE_FP="fp1", BACKUP_DB_ONLY="1")
     assert run.returncode == 0, run.stderr
-    backups = tmp_path / "backups"
     (dump,) = _names(backups, "jbrain-", ".dump")
-    assert _names(backups, "blobs-", ".tar.gz") == set()
-    # "none" is what makes restore leave the live attachments as they are.
-    assert (backups / f"jbrain-{dump}.blobs").read_text().strip() == "none"
+    assert _names(backups, "blobs-", ".tar.gz") == {nightly}
+    # Not a stamp, so restore leaves the live attachments as they are.
+    assert (backups / f"jbrain-{dump}.blobs").read_text().strip() == "db-only"
     assert "blobs not archived" in run.stdout
+
+
+def test_a_database_only_backup_archives_blobs_when_the_nightly_is_stale(
+    tmp_path: Path,
+) -> None:
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    old = _stamp(datetime.now(UTC) - timedelta(hours=40))
+    (backups / f"blobs-{old}.tar.gz").write_text("tar")
+    run = _backup(tmp_path, FAKE_FP="fp1", BACKUP_DB_ONLY="1")
+    assert run.returncode == 0, run.stderr
+    (dump,) = _names(backups, "jbrain-", ".dump")
+    assert (backups / f"jbrain-{dump}.blobs").read_text().strip() == dump
+    assert len(_names(backups, "blobs-", ".tar.gz")) == 2
+
+
+def test_a_database_only_dump_never_displaces_its_days_nightly(tmp_path: Path) -> None:
+    day = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    day -= timedelta(days=4)
+    nightly = _stamp(day + timedelta(hours=3, minutes=30))
+    update = _stamp(day + timedelta(hours=14))
+    for s in (nightly, update):
+        (tmp_path / f"jbrain-{s}.dump").touch()
+    (tmp_path / f"jbrain-{nightly}.blobs").write_text(f"{nightly}\n")
+    (tmp_path / f"jbrain-{update}.blobs").write_text("db-only\n")
+    (tmp_path / f"blobs-{nightly}.tar.gz").touch()
+
+    run = _lib("prune_backups . $(date +%s) 14", tmp_path)
+
+    assert run.returncode == 0, run.stderr
+    assert _names(tmp_path, "jbrain-", ".dump") == {nightly}
+    assert _names(tmp_path, "blobs-", ".tar.gz") == {nightly}
+
+
+def test_a_recent_database_only_dump_is_kept(tmp_path: Path) -> None:
+    recent = _stamp(datetime.now(UTC) - timedelta(hours=2))
+    (tmp_path / f"jbrain-{recent}.dump").touch()
+    (tmp_path / f"jbrain-{recent}.blobs").write_text("db-only\n")
+    run = _lib("prune_backups . $(date +%s) 14", tmp_path)
+    assert run.returncode == 0, run.stderr
+    assert _names(tmp_path, "jbrain-", ".dump") == {recent}
