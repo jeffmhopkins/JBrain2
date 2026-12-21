@@ -461,18 +461,25 @@ class WarmKeeper:
 
     async def _prime_self_cached_prefixes(self, served: str, effort: str | None) -> None:
         """On an engine with its own disk tier (Gufo), send each prefix the pooled engine would
-        save as a file (every chat persona, then each prefix turns kept reading cold) once per
-        api start, inside `gufo_cache.priming()`, so its checkpoint lands on Gufo's disk and a
-        new chat of that persona restores it instead of re-reading it. Gufo's disk survives
-        restarts, so after the first start each send is a restore. At most one per tick, only
-        while no request runs there; a failed prime is retried `PERSONA_PRIME_TRIES` times."""
+        save as a file once per api start, inside `gufo_cache.priming()`, so its checkpoint
+        lands on Gufo's disk and a new chat of that persona restores it instead of re-reading
+        it. On Gufo that is every chat persona: learned prefixes come from slot claims, which a
+        self-caching engine never makes. Gufo's disk survives restarts, so after the first
+        start each send is a restore. At most one per tick, once the owner has asked the model
+        nothing for `PERSONA_PRIME_QUIET_S` (a chat's tool rounds leave `/slots` idle between
+        them) and no request runs; a failed prime is retried `PERSONA_PRIME_TRIES` times."""
+        entry = local_catalog.get_by_served(served)
+        if entry is None or entry.cache_disk_gb <= 0:
+            return  # no disk tier: a prime would only hold an idle session
         async for label, system, tools, want_effort, override in self._prefixes_to_save(
             served, effort
         ):
             key = (served, cache_capture.prefix_key(served, system, tools, None, want_effort))
             if key in self._persona_tried:
                 continue
-            if await self._engine_busy(served):
+            if gufo_cache.owner_quiet_s(served) < PERSONA_PRIME_QUIET_S or await self._engine_busy(
+                served
+            ):
                 return
             turn = await self._prime(served, system, tools, WARM_ROLE, None, override)
             if turn is None:

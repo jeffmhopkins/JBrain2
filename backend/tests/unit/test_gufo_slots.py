@@ -106,6 +106,7 @@ def test_a_relayed_gufo_request_loses_speculation_and_the_duplicate_effort() -> 
         "model": _served(GUFO),
         "chat_template_kwargs": {"reasoning_effort": "xhigh"},
         "temperature": 0.6,
+        "cache_persist": False,  # a relay's conversation stays off Gufo's disk tier
     }
 
 

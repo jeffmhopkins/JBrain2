@@ -1186,6 +1186,8 @@ _GUFO_FLASH_NEXT = dataclasses.replace(
     _GUFO_QWEN4,
     id=GUFO_FLASH_NEXT_ID,
     label="Qwen3.8 Flash-Next · vision + reasoning (Gufo engine)",
+    # Its disk tier waits on the owner: the Qwen4 entry's prefix store is what he asked for.
+    cache_disk_gb=0.0,
     served_model=GUFO_FLASH_NEXT_ID,
     sampling=_FLASH_NEXT.sampling,
     sampling_thinking=_FLASH_NEXT.sampling_thinking,

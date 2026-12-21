@@ -434,7 +434,7 @@ def test_the_launch_line_turns_the_ram_cache_off_and_the_disk_tier_on(tmp_path: 
 def test_an_entry_with_a_ram_cache_books_it() -> None:
     flash = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
     # Flash-Next on Gufo keeps its small RAM cache beside the shared disk tier.
-    assert flash is not None and flash.cache_ram_gb > 0 and flash.cache_disk_gb > 0
+    assert flash is not None and flash.cache_ram_gb > 0 and flash.cache_disk_gb == 0
     assert local_catalog.engine_cache_host_gb(flash) == flash.cache_ram_gb
 
 

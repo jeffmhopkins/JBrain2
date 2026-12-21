@@ -56,7 +56,7 @@ async def test_a_chat_turn_stays_off_disk_and_keeps_its_session() -> None:
 async def test_automated_work_gives_up_its_session_first() -> None:
     for about in (
         {"activity": model_calls.JOBS, "kind": "Scheduled task"},
-        {"activity": model_calls.CHAT, "kind": "Sub-agent"},
+        {"activity": model_calls.JOBS, "kind": "Sub-agent"},
         {},
     ):
         sent: list[dict[str, Any]] = []
@@ -64,6 +64,25 @@ async def test_automated_work_gives_up_its_session_first() -> None:
             await _turn(_router(sent, GUFO))
         assert sent[0]["cache_sacrificial"] is True, about
         assert sent[0]["cache_persist"] is False
+
+
+async def test_a_chats_sub_agent_keeps_its_session_and_marks_the_owner_busy() -> None:
+    sent: list[dict[str, Any]] = []
+    gufo_cache._owner_at.clear()
+    assert gufo_cache.owner_quiet_s(GUFO) == float("inf")
+    with model_calls.about(activity=model_calls.CHAT, kind="Sub-agent"):
+        await _turn(_router(sent, GUFO))
+    assert "cache_sacrificial" not in sent[0]
+    assert gufo_cache.owner_quiet_s(GUFO) < 5.0
+
+
+async def test_automated_work_leaves_the_owner_quiet() -> None:
+    gufo_cache._owner_at.clear()
+    with model_calls.about(activity=model_calls.JOBS, kind="Scheduled task"):
+        await _turn(_router([], GUFO))
+    with gufo_cache.priming():
+        await _turn(_router([], GUFO))
+    assert gufo_cache.owner_quiet_s(GUFO) == float("inf")
 
 
 async def test_a_keeper_prime_persists_its_prefix_and_yields_its_session() -> None:

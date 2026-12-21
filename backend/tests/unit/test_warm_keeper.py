@@ -7,6 +7,7 @@ pair) or the model is evicted.
 
 import asyncio
 import contextlib
+import time
 from collections.abc import Collection, Sequence
 from typing import Any, cast
 
@@ -1264,6 +1265,7 @@ async def test_gufo_primes_every_personas_prefix_once_to_its_disk_tier() -> None
     """Owner, 2026-12-21: a prefix store on disk as the pooled engine had. Each persona's
     prefix is sent once per api start, one per tick and only while Gufo is idle, inside
     `gufo_cache.priming()`, so its checkpoint is the one kind written to Gufo's disk."""
+    gufo_cache._owner_at.clear()  # noqa: SLF001
     keeper, _gateway, router = _gufo_keeper()
     seen_priming: list[bool] = []
     real = router.converse
@@ -1282,6 +1284,18 @@ async def test_gufo_primes_every_personas_prefix_once_to_its_disk_tier() -> None
     before = len(router.converses)
     assert await keeper.reconcile_once() is True
     assert len(router.converses) == before
+
+
+async def test_gufo_holds_its_persona_primes_while_the_owner_is_chatting() -> None:
+    keeper, _gateway, router = _gufo_keeper()
+    gufo_cache._owner_at.clear()  # noqa: SLF001
+    assert await keeper.reconcile_once() is True
+    first = len(router.converses)
+    for model in local_catalog.CATALOG:
+        gufo_cache._owner_at[model.served_model] = time.monotonic()  # noqa: SLF001
+    for _ in range(3):
+        assert await keeper.reconcile_once() is True
+    assert len(router.converses) == first
 
 
 async def test_a_slot_pinning_engine_never_takes_the_gufo_resend() -> None:

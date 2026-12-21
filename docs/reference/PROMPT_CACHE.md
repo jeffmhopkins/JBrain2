@@ -38,20 +38,23 @@ set up the way the owner asked on 2026-12-21 (`llm/gufo_cache.py`):
 - **No RAM cache** (Qwen4: `--cache-ram-bytes off`). Its 16 GiB held copies of checkpoints, several
   per conversation, about 1.2M tokens in all; the same memory as K/V pool keeps whole
   conversations live, and buys the 2.5M and 3M pool choices. A chat lives in its session between
-  turns. (Flash-Next on Gufo keeps its small RAM cache.)
+  turns. (Flash-Next on Gufo keeps its small RAM cache and has no disk tier.)
 - **A disk tier for prefixes only** (`--cache-disk`, 32 GiB, on the `gufo_cache` volume). Every
   request says `cache_persist: false` except the keeper's primes (`gufo_cache.priming()`), so only
   prefixes are written: jerv's, resent every ten minutes while Gufo is idle
-  (`warm_keeper.SELF_CACHED_REPRIME_S`), and each other persona's and each learned prefix once per
-  api start (`warm_keeper._prime_self_cached_prefixes`, `warm_keeper.self_cache_prefix_primed`).
+  (`warm_keeper.SELF_CACHED_REPRIME_S`), and each other chat persona's once per api start, after
+  ten minutes with nothing from the owner (`warm_keeper._prime_self_cached_prefixes`,
+  `gufo_cache.owner_quiet_s`, `warm_keeper.self_cache_prefix_primed`). Learned prefixes don't
+  apply: they come from slot claims, which Gufo never takes.
   A new chat restores its persona's prefix from disk instead of re-reading it. The relays
-  (external, jcode, GrowBot) are forced off disk too.
+  (external, jcode, GrowBot) are forced off disk too (`cache_persist: false`).
 - **The owner's chats keep their sessions longest.** When a request needs room Gufo reclaims idle
   sessions' state; our patch 0010 adds `cache_sacrificial`, and every call made outside the
-  owner's chats, games and Coder sessions (scheduled tasks, background jobs, sub-agents, the
-  keeper's primes; `gufo_cache.sacrificial`, read from `model_calls.about`) sends it, so those
-  sessions, and empty ones, are taken before any session holding a chat, least recently used
-  first within each group.
+  owner's chats, games and Coder sessions (scheduled tasks, background jobs and their
+  sub-agents, the keeper's primes; `gufo_cache.sacrificial`, read from `model_calls.about`) sends
+  it, so those sessions, and empty ones, are taken before any session holding a chat. A chat's
+  own sub-agents keep theirs. Within each group Gufo's existing order applies (covered work and
+  shallow frontiers first, then least recently used).
 
 The api log's `warm_keeper.self_cache_refreshed` says whether each jerv resend found it cached
 (`missed`). `GET
