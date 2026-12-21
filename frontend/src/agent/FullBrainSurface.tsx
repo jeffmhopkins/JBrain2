@@ -44,6 +44,7 @@ import { DeepResearchProgress, DeepestRunCard } from "./DeepResearchProgress";
 import { EntityWrites } from "./EntityWrites";
 import { HelperLanes, isCrewFan } from "./HelperLanes";
 import { INLINE_KINDS, InlineProposal } from "./InlineProposal";
+import { LateNoteLine, MidTurnNotes } from "./MidTurnNotes";
 import { MUSIC_TOOL_NAMES, MusicComposeStatus } from "./MusicComposeStatus";
 import { ProposalTree } from "./ProposalTree";
 import { QuestionBlock } from "./QuestionBlock";
@@ -595,6 +596,7 @@ export function AgentTranscript({
                     }
                   />
                 )}
+                {m.notes && m.notes.length > 0 && <MidTurnNotes notes={m.notes} />}
               </CoderAskContext.Provider>
             ))}
             {fb.messages.length === 0 && <p className="fb-empty">{emptyText}</p>}
@@ -1227,6 +1229,7 @@ function Bubble({
         {/* `typed` is the aside from an answered set (the block renders the pairs); null
             means this turn carried no pairs at all, so the text is his whole message. */}
         {typed === null ? message.text : typed}
+        {message.lateNote && <LateNoteLine />}
       </div>
     );
   }

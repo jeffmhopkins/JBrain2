@@ -72,6 +72,8 @@ function readOnlyChat(chat: SharedChat): FullBrain {
     requestOpen: noop,
     openChild: noop,
     helperRunning: false,
+    canMessageMidTurn: false,
+    sendMidTurn: async () => false,
   } as unknown as FullBrain;
 }
 

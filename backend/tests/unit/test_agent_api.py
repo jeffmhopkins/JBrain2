@@ -22,6 +22,7 @@ from jbrain.agent.compact_override import CompactOverride
 from jbrain.agent.contracts import EntityRef, NoteSource, ProposalRef, ToolSpec, ViewPayload
 from jbrain.agent.identity import _ME_FRAME
 from jbrain.agent.loop import ToolOutput
+from jbrain.agent.owner_notes import OwnerInbox
 from jbrain.agent.run_bus import RunBus, RunEvent
 from jbrain.agent.session import AgentSessionInfo, is_unnamed
 from jbrain.agent.toolfile import ToolFile
@@ -2400,6 +2401,37 @@ def test_stop_one_helper_reaches_only_that_helper(client: TestClient, repo: Fake
     client.app.state.live_turns.clear()  # type: ignore[attr-defined]
 
 
+def test_send_owner_note_requires_owner(client: TestClient) -> None:
+    assert client.post("/api/chat/runs/run-1/notes", json={"text": "hi"}).status_code == 401
+
+
+def test_send_owner_note_queues_on_the_live_turn(client: TestClient, repo: FakeAuthRepo) -> None:
+    login(client, repo)
+    live = _LiveTurn("sess-1")
+    live.owner_notes = OwnerInbox()
+    client.app.state.live_turns["run-9"] = live  # type: ignore[attr-defined]
+    try:
+        resp = client.post("/api/chat/runs/run-9/notes", json={"text": "skip Estero"})
+        assert resp.status_code == 200
+        assert [n.id for n in live.owner_notes.waiting()] == [resp.json()["id"]]
+        # Empty, a run that is gone, and a run that has ended are all refused.
+        assert client.post("/api/chat/runs/run-9/notes", json={"text": " "}).status_code == 409
+        assert client.post("/api/chat/runs/ghost/notes", json={"text": "x"}).status_code == 409
+        live.finish()
+        assert client.post("/api/chat/runs/run-9/notes", json={"text": "x"}).status_code == 409
+    finally:
+        client.app.state.live_turns.clear()  # type: ignore[attr-defined]
+
+
+def test_a_turn_that_takes_no_notes_refuses_one(client: TestClient, repo: FakeAuthRepo) -> None:
+    login(client, repo)
+    client.app.state.live_turns["run-9"] = _LiveTurn("sess-1")  # type: ignore[attr-defined]
+    try:
+        assert client.post("/api/chat/runs/run-9/notes", json={"text": "x"}).status_code == 409
+    finally:
+        client.app.state.live_turns.clear()  # type: ignore[attr-defined]
+
+
 def test_chat_cancel_is_idempotent_for_unknown_run(client: TestClient, repo: FakeAuthRepo) -> None:
     login(client, repo)
     # An unknown/finished run is a no-op, not an error — the Stop can race the turn's
@@ -2943,7 +2975,7 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v106") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v107") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
 
 
 def test_a_jerv_turn_says_how_helpers_run_and_no_other_persona_is_told(
@@ -4321,6 +4353,21 @@ def test_session_live_run_reports_elapsed_since_the_turn_began(
     client.app.state.live_turns["run-xyz"] = live  # type: ignore[attr-defined]
     elapsed = client.get("/api/chat/sessions/sess-1/live-run").json()["elapsed_ms"]
     assert 90_000 <= elapsed < 100_000
+
+
+def test_session_live_run_lists_the_notes_jerv_has_not_read(
+    client: TestClient, repo: FakeAuthRepo
+) -> None:
+    # A reload mid-turn still shows what the owner sent as waiting, not lost.
+    login(client, repo)
+    live = _LiveTurn("sess-1")
+    live.owner_notes = OwnerInbox()
+    live.owner_notes.put("skip Estero")
+    client.app.state.live_turns["run-xyz"] = live  # type: ignore[attr-defined]
+    waiting = client.get("/api/chat/sessions/sess-1/live-run").json()["waiting_notes"]
+    assert [n["text"] for n in waiting] == ["skip Estero"]
+    live.owner_notes.take()
+    assert client.get("/api/chat/sessions/sess-1/live-run").json()["waiting_notes"] == []
 
 
 def test_session_live_run_404_when_no_live_turn(client: TestClient, repo: FakeAuthRepo) -> None:

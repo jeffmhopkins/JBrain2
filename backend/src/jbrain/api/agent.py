@@ -73,6 +73,7 @@ from jbrain.agent.loop import AgentLoop, guardrails_for_effort
 from jbrain.agent.media_results import MediaResults
 from jbrain.agent.memory import MemoryService
 from jbrain.agent.minecrafttools import chat_intro as minecraft_chat_intro
+from jbrain.agent.owner_notes import NOTE_MAX, OwnerInbox
 from jbrain.agent.plantools import PLAN_RECORD_MAX_CHARS, plan_feed_text, plan_sanction
 from jbrain.agent.prefstools import with_standing_instructions
 from jbrain.agent.readtools import (
@@ -2001,6 +2002,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             # Each round as the model was sent it, for the exact replay on later turns.
             on_round=acc.record_round,
             on_crew=lambda crew: setattr(live, "crew", crew),
+            owner_notes=live.owner_notes,
             # Earlier turns' stored results, so the URL provenance gate still knows the sites
             # a compacted turn found (its replay carries only a stub).
             seen_seed=[t for e in replayed or () for t in e.provenance],
@@ -2323,6 +2325,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # run id we expose on the response header.
     live = _LiveTurn(session.id, started=turn_started)
     live.question = body.message if body.owner_authored else ""
+    if not buffer_retry:
+        live.owner_notes = OwnerInbox()
     # The task copies the scope at creation, so every call the turn makes (its rounds, a
     # tool's vision call, a sub-agent's) is listed under this chat on Box vitals.
     with model_calls.about(
@@ -2372,6 +2376,31 @@ async def cancel_chat_run(request: Request, run_id: str) -> None:
     live = request.app.state.live_turns.get(run_id)
     if live is not None:
         live.cancel()
+
+
+class OwnerNoteIn(BaseModel):
+    text: str = Field(max_length=NOTE_MAX)
+
+
+class OwnerNoteOut(BaseModel):
+    id: str
+    sent_at: float
+
+
+@router.post("/chat/runs/{run_id}/notes", response_model=OwnerNoteOut)
+async def send_owner_note(request: Request, run_id: str, body: OwnerNoteIn) -> Any:
+    """The owner's message to jerv while it is mid-turn: it waits for jerv's next tool step
+    and rides in on that result (`agent/owner_notes.py`). 409 when the turn has ended or takes
+    none, which the PWA answers by sending the message as a new turn. Keyed like the turn's
+    own cancel (a server-minted run id, owner-only)."""
+    live = request.app.state.live_turns.get(run_id)
+    inbox = getattr(live, "owner_notes", None) if live is not None else None
+    if inbox is None or getattr(live, "done", True):
+        raise HTTPException(status_code=409, detail="the turn has ended")
+    note = inbox.put(body.text)
+    if isinstance(note, str):
+        raise HTTPException(status_code=409, detail=note)
+    return OwnerNoteOut(id=note.id, sent_at=note.sent_at)
 
 
 @router.post("/chat/runs/{run_id}/helpers/{child_id}/stop", status_code=204)
@@ -2474,6 +2503,16 @@ class LiveRunOut(BaseModel):
     # `{"reminder", "fire_at"}`, so the attaching client draws its divider as it streams; null
     # for any other turn.
     continuation: dict[str, Any] | None = None
+    # What the owner sent mid-turn that jerv has not read yet, so an attaching client shows
+    # those bubbles as waiting (`{id, text, sent_at}`).
+    waiting_notes: list[dict[str, Any]] = Field(default_factory=list)
+
+
+def _waiting_notes(live: object) -> list[dict[str, Any]]:
+    inbox = getattr(live, "owner_notes", None)
+    if not isinstance(inbox, OwnerInbox):
+        return []
+    return [{"id": n.id, "text": n.text, "sent_at": n.sent_at} for n in inbox.waiting()]
 
 
 @router.get("/chat/sessions/{session_id}/live-run", response_model=LiveRunOut)
@@ -2513,6 +2552,7 @@ async def session_live_run(request: Request, session_id: str) -> LiveRunOut:
                 elapsed_ms=elapsed_ms,
                 question=getattr(live, "question", ""),
                 continuation=getattr(live, "continuation", None),
+                waiting_notes=_waiting_notes(live),
             )
     raise HTTPException(status_code=404, detail="no live run for session")
 

@@ -647,6 +647,8 @@ export function HomeScreen({
         // Conversation surfaces only: the Stop button aborts the live turn, and the
         // context meter shows how full the model's window is getting.
         onStop={conversational ? fb.stop : undefined}
+        // While jerv works, typed words go to the running turn instead of waiting for it.
+        onMidTurn={conversational && fb.canMessageMidTurn ? fb.sendMidTurn : undefined}
         // ...and the meter only once there is a window to fill: on Entry a note whose
         // thread has not opened would otherwise read "0/262k · 0%" about nothing.
         contextUsage={conversational && fb.active ? fb.usage : null}

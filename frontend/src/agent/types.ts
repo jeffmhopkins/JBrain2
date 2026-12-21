@@ -393,6 +393,21 @@ export interface SubagentNoteEvent {
   to: string;
 }
 
+/** One message the owner sent jerv mid-turn, as the turn recorded it. Times are unix seconds. */
+export interface OwnerNote {
+  id: string;
+  text: string;
+  sent_at: number;
+  read_at: number;
+}
+
+/** jerv read what the owner sent mid-turn: it rode in on the result of `tool_call_id`. */
+export interface OwnerNoteReadEvent {
+  type: "owner_note_read";
+  tool_call_id: string;
+  notes: OwnerNote[];
+}
+
 export type ChatEvent =
   | TextDelta
   | ReasoningDelta
@@ -419,7 +434,8 @@ export type ChatEvent =
   | SubagentDeltaEvent
   | SubagentToolEvent
   | SubagentDoneEvent
-  | SubagentNoteEvent;
+  | SubagentNoteEvent
+  | OwnerNoteReadEvent;
 
 /** A persisted conversation turn (GET /api/sessions/{id}/transcript) — replays a
  * session on reopen. Assistant turns carry their tool steps + note sources. */
@@ -483,6 +499,8 @@ export interface TranscriptTurn {
     /** The reasoning-trace length when the tool was called — where it interleaves into
      * the "Thinking" disclosure on reopen (like a sub-agent's trace). */
     reasoning_offset?: number;
+    /** What the owner sent mid-turn that jerv read on this step's result. */
+    owner_notes?: OwnerNote[];
   }[];
   /** The assistant turn's reasoning trace (gpt-oss/GLM), for the "thinking"
    * disclosure; "" for user turns and non-reasoning models. */
@@ -543,6 +561,8 @@ export interface LiveRun {
   question?: string;
   /** Set when the live turn is a plan step or a reminder's turn: the divider above its bubble. */
   continuation?: TurnMarker;
+  /** What the owner sent mid-turn that jerv has not read yet, shown as waiting bubbles. */
+  waitingNotes?: { id: string; text: string; sentAt: number }[];
 }
 
 /** A turn starting or ending anywhere on the box (GET /api/chat/events): how an open chat

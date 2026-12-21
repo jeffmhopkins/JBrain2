@@ -3,11 +3,13 @@ import {
   DRAFT_TAIL_CHARS,
   type FootSection,
   type TranscriptMessage,
+  addWaitingNote,
   applyEvent,
   endStream,
   nextAutoSection,
   reconcileFoot,
   streamingAssistant,
+  takeUnreadNotes,
 } from "./transcript";
 import type { ChatEvent } from "./types";
 
@@ -1029,5 +1031,41 @@ describe("foot-strip auto-expand state machine", () => {
     // Closed by hand: never auto-opened again; an auto-opened other section still folds.
     expect(reconcileFoot("none", "work", new Set(["work"]))).toBe("none");
     expect(reconcileFoot("work", "think", new Set(["think"]))).toBe("none");
+  });
+});
+
+describe("mid-turn messages", () => {
+  const read = (id: string): ChatEvent => ({
+    type: "owner_note_read",
+    tool_call_id: "c1",
+    notes: [{ id, text: `said ${id}`, sent_at: 1, read_at: 2 }],
+  });
+
+  it("waits, then turns read when jerv's step takes it", () => {
+    let ms: TranscriptMessage[] = [streamingAssistant()];
+    ms = addWaitingNote(ms, { id: "n1", text: "said n1", sentAt: 1000 });
+    expect(ms.at(-1)?.notes).toEqual([{ id: "n1", text: "said n1", sentAt: 1000 }]);
+    ms = applyEvent(ms, read("n1"));
+    expect(ms.at(-1)?.notes).toEqual([{ id: "n1", text: "said n1", sentAt: 1000, readAt: 2000 }]);
+    // The POST's answer landing after the read event does not add it twice.
+    expect(addWaitingNote(ms, { id: "n1", text: "said n1", sentAt: 1000 })).toBe(ms);
+  });
+
+  it("takes a read event for a note this client never sent (another device's)", () => {
+    const ms = applyEvent([streamingAssistant()], read("n9"));
+    expect(ms.at(-1)?.notes?.map((n) => n.id)).toEqual(["n9"]);
+  });
+
+  it("takes only the unread notes off a settled turn", () => {
+    let ms: TranscriptMessage[] = [streamingAssistant()];
+    ms = addWaitingNote(ms, { id: "n1", text: "a", sentAt: 1 });
+    ms = addWaitingNote(ms, { id: "n2", text: "b", sentAt: 2 });
+    ms = applyEvent(ms, read("n1"));
+    const [rest, unread] = takeUnreadNotes(ms);
+    expect(unread.map((n) => n.id)).toEqual(["n2"]);
+    expect(rest.at(-1)?.notes?.map((n) => n.id)).toEqual(["n1"]);
+    const [again, none] = takeUnreadNotes(rest);
+    expect(none).toEqual([]);
+    expect(again).toBe(rest);
   });
 });
