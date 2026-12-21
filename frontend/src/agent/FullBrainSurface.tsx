@@ -123,7 +123,7 @@ import type {
   WebSource,
 } from "./types";
 import { type FullBrain, MAX_LIVE_TURNS } from "./useFullBrain";
-import { PREVIEW_BLUR_FLOOR, STEP_VIEWS, ToolView } from "./views/registry";
+import { PREVIEW_BLUR_FLOOR, STEP_VIEWS, ToolView, isShelfOnly } from "./views/registry";
 
 // A tool call can finish in a blink; pin its label for at least this long so the
 // "what it's doing" status is actually readable. A new tool inside the window
@@ -1455,6 +1455,7 @@ function Bubble({
     // plan lives behind the composer pill (owner, 2026-12-15: "the component that is inline
     // with the chat should probably just go away").
     .filter((v) => v.view !== "plan_card")
+    .filter((v) => !isShelfOnly(v))
     .map((v) => {
       if (v.view !== "generated_image") return v;
       const preview = imagePreviews[nextImagePreview++];
@@ -1706,6 +1707,8 @@ function Bubble({
     runs.length === 0 &&
     !(message.continuation && "step" in message.continuation) &&
     message.views.some((v) => v.view === "plan_card" && planWrites.has(v.tool_call_id ?? ""));
+  // A turn that only kept things on the shelf would otherwise settle to an empty bubble.
+  const savedQuietly = !message.streaming && runs.length === 0 && message.views.some(isShelfOnly);
   const activityLine =
     message.reasoning || draft || message.tools.length > 0 || settledAnswer || streamingAudio ? (
       <ActivityLine
@@ -1887,7 +1890,13 @@ function Bubble({
                 Wrote a plan
               </p>,
             ]
-          : [],
+          : savedQuietly
+            ? [
+                <p className="fb-answer-pending" key="saved-quietly">
+                  Saved to Artifacts
+                </p>,
+              ]
+            : [],
     });
   } else if (last.media && hasFoot) groups.push({ media: false, nodes: [] });
   return (

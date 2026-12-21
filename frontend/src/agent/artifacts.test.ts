@@ -322,6 +322,23 @@ describe("files jerv saved from the web", () => {
   });
 });
 
+describe("things kept on the shelf only", () => {
+  it("shelves a save_file kept without a chat card like any other", () => {
+    const got = collectArtifacts([
+      assistant(
+        view("saved_file", {
+          attachment_id: "q1",
+          filename: "source.pdf",
+          media_type: "application/pdf",
+          shelf_only: true,
+        }),
+        view("generated_image", { image_id: "q2", provenance: "web_fetch", shelf_only: true }),
+      ),
+    ]);
+    expect(got.map((a) => a.key)).toEqual(["img:q2", "att:q1"]);
+  });
+});
+
 describe("withCrew", () => {
   it("adds a member's own work after the chat's, marked by it, and drops its plan tie", () => {
     const own = collectArtifacts([
