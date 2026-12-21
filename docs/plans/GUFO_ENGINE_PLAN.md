@@ -517,6 +517,18 @@ once a session passes `indexer_top_k`. P2 maps pooled-key rows from the token fr
 snapshot payload version, so the first start on the new image discards the disk cache once. The
 G1 probe is owed again on the box before this image is trusted like the last one.
 
+**Pin bump to v0.44.0 (2026-12-21).** `PIN` moved from `50f23c7` to `6162ae2b`, the v0.44.0
+release, 77 commits later, and the ten patches were rebased onto it and regenerated. Two needed
+hands: 0004 and 0005 change the attention launchers beside block selection, which `gufo` #2250
+moved to `kernels_select.hip.cpp` (our patches never edited selection, so they now simply do not
+carry it), and 0009's parser tests sit beside #2185's. What meets our box: #2250 selects prompt
+rows without the score matrix from 64k tokens of context, so every long chat takes it (upstream
+measured +1.8% prefill at 256k, +13% at 512k and +32% at 1M on the Q8 build, with the same greedy
+output); it reads the pooled keys patch 0002 maps, only as far as the live blocks; #2238 writes a shared prompt target to disk as a
+branch point, which the keeper's primed prefixes are; #2203 adds each running request's draft
+acceptance to `/slots`. Owed on the box: the G1 probe with its GPU tests, and one
+prompt past 64k read on q8_0 K/V.
+
 ### G2 — The engine, with slot work off ✅
 *Landed so far (2026-12-17):* the engine identity (`gufo` in `llm/engine.py`, kept out of
 `engines.SELECTABLE`, so a switch onto it was a 409 until the rest of this wave landed), the
@@ -635,8 +647,9 @@ measurements below, which `GET /api/debug/llm/cache-trace` now reads per turn.
 request can opt out of it, so a chat `kv_conversation.cache_allowed` keeps in RAM is never
 written; G2 ships with the disk tier off; the disk one reuses the F4
 conversation budget setting and its default), the pool size picker, and the shared-state and cache gauges
-on the vitals and the pool sheet. **Exit:** a 200k-token chat reopened after an engine restart
-reports `cache_n` close to its prompt, and the second turn of a long chat starts writing within
+on the vitals and the pool sheet. **Exit:** after an engine restart
+the owner's first turn reports `cache_n` close to its persona's primed prefix (a chat itself is
+read again: the owner chose on 2026-12-21 not to write chats to disk), and the second turn of a long chat starts writing within
 a few seconds; the startup log carries no `ram_budget_below_context` warning at the chosen size,
 or the owner has accepted it.
 
