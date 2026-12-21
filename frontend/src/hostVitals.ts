@@ -442,6 +442,18 @@ function fromFrame(value: unknown): GpuBusy {
     : { percent: null, state: "absent" };
 }
 
+/** A prefill's token counts off the wire: all three or none, since each is read against the
+ *  others. */
+function counts(
+  row: Record<string, unknown>,
+): Pick<ModelLoad, "prompt_tokens" | "cached_tokens" | "read_tokens"> {
+  const { prompt_tokens, cached_tokens, read_tokens } = row;
+  const real = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0;
+  return real(prompt_tokens) && real(cached_tokens) && real(read_tokens)
+    ? { prompt_tokens, cached_tokens, read_tokens }
+    : {};
+}
+
 /** A frame's in-flight load, or null. Validated field by field rather than trusted: an
  *  older box sends no `loading` key at all, and a half-populated one must read as "nothing
  *  loading" rather than put an empty name on the status line. `percent` is optional in a
@@ -451,9 +463,9 @@ function fromFrame(value: unknown): GpuBusy {
 function loadFromFrame(value: unknown): ModelLoad | null {
   if (typeof value !== "object" || value === null) return null;
   const { model, at_ms: at, percent, kind, reading, tps, ref } = value as Record<string, unknown>;
-  const v = value as Record<string, unknown>;
   if (typeof model !== "string" || model === "") return null;
   if (typeof at !== "number" || !Number.isFinite(at)) return null;
+  const { others } = value as Record<string, unknown>;
   return {
     model,
     at_ms: at,
@@ -466,15 +478,11 @@ function loadFromFrame(value: unknown): ModelLoad | null {
     ...("ref" in (value as object)
       ? { ref: typeof ref === "string" && ref !== "" ? ref : null }
       : {}),
-    ...("prompt_tokens" in v ? { prompt_tokens: count(v.prompt_tokens) } : {}),
-    ...("cached_tokens" in v ? { cached_tokens: count(v.cached_tokens) } : {}),
-    ...("read_tokens" in v ? { read_tokens: count(v.read_tokens) } : {}),
+    ...counts(value as Record<string, unknown>),
+    ...(Array.isArray(others)
+      ? { others: others.map(loadFromFrame).filter((l): l is ModelLoad => l !== null) }
+      : {}),
   };
-}
-
-/** A token count off the wire: a whole, non-negative number, or null. */
-function count(value: unknown): number | null {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
 /** A model → speed map off the wire, keeping only real speeds; null when none is left. */

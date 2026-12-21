@@ -11,10 +11,10 @@ line is enough"). Built in `components/Omnibox.tsx` (`ContextMeter`, `prefillPro
 - While the open chat's own prompt is being read, the bar is a dotted lane (the new part of
   the prompt) with a fill for how much of it is read, eased over each one-second report.
 - The label is the counts and percent only, *59k/168k · 35%*, from `prompt_tokens`,
-  `cached_tokens` and `read_tokens` on the vitals `load`, which Gufo is to send (a separate
-  backend change; until it lands every engine shows the percent alone). The cached prefix is left out: it is
+  `cached_tokens` and `read_tokens` on the vitals `loading` row Gufo sends (PR 2516); the chat's
+  own row is picked with `loadForChat`, which also searches `others`. The cached prefix is left out: it is
   most of the prompt on most turns, so a bar over the whole prompt would sit nearly full.
-- The Pooled engine sends no counts, so the label is the box's own percent alone.
+- The Pooled engine sends no counts, so its label is the box's own percent alone.
 - At the first token the meter goes back to used/window.
 
 Not built from the mock: C's hidden status line. The *Reading your prompt…* line above the

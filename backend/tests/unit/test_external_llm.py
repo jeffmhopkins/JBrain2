@@ -210,9 +210,12 @@ def test_openai_chat_completions_forwards_pins_and_meters(
 
     class _FakeClient:
         def __init__(self, *a: object, base_url: str = "", **k: object) -> None:
-            sent["base_url"] = base_url
+            self.base_url = base_url
 
         def stream(self, _method: str, path: str, *, json: object):  # noqa: ANN202
+            # Recorded by the client that streams: the patch is on httpx itself, so the app's
+            # background pollers build this fake too, and the last one built won.
+            sent["base_url"] = self.base_url
             return _FakeStream(path, json)
 
         async def aclose(self) -> None:

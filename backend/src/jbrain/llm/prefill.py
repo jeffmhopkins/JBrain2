@@ -1,4 +1,6 @@
-"""How far a local turn has got through eating its prompt, read from llama-server's `/slots`.
+"""How far a local turn has got through eating its prompt, read from llama-server's `/slots`,
+or, on an engine that hands out its own sessions (Gufo), from the call's own stream
+(`StreamedPrefill`). What follows is the `/slots` reading.
 
 Prefill is the longest silence this box produces. A cold 12k-token prompt on gpt-oss-120b
 spends tens of seconds in prompt evaluation before the model says a word, and the priming
@@ -52,6 +54,9 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 
 import structlog
+
+from jbrain.box_events import ProgressPublish, PromptTokens
+from jbrain.llm.types import PromptProgress
 
 log = structlog.get_logger()
 
@@ -291,6 +296,56 @@ class PrefillRate:
                     self.rate = (last_tokens - first_tokens) / (last_at - first_at)
         self._last = processed
         return self.rate
+
+
+class StreamedPrefill:
+    """One call's prefill as its own stream reports it (`PromptProgress`), for an engine whose
+    `/slots` cannot say which session is this call's. Exact at both ends, so nothing is
+    estimated and nothing is polled.
+
+    Held back for the same reason the poll is, by less: progress that is exact from its first
+    chunk needs only long enough to know there is a wait worth a row. Spaced, because each
+    publish is a database write and the surfaces read it once a second. Written from a task of
+    its own, one at a time: the caller is the loop that reads the answer, and a database that
+    hangs may cost the line, never the first word."""
+
+    _AFTER_S = 1.0
+    _EVERY_S = 0.5
+
+    def __init__(self, publish: ProgressPublish, now: Callable[[], float]) -> None:
+        self._publish = publish
+        self._now = now
+        self._started = now()
+        self._speed = PrefillRate(self._started)
+        self._published: float | None = None
+        self._writing: asyncio.Task[None] | None = None
+
+    def observe(self, progress: PromptProgress) -> None:
+        at = self._now()
+        fresh = progress.total - progress.cached
+        done = progress.processed - progress.cached
+        rate = self._speed.observe(done, at)
+        if fresh <= 0 or at - self._started < self._AFTER_S:
+            return
+        if self._published is not None and at - self._published < self._EVERY_S:
+            return
+        if self._writing is not None and not self._writing.done():
+            return
+        self._published = at
+        prompt = PromptTokens(progress.total, progress.cached, progress.processed)
+        self._writing = asyncio.create_task(self._write(done / fresh, rate, prompt))
+
+    async def _write(self, fraction: float, rate: float | None, prompt: PromptTokens) -> None:
+        with contextlib.suppress(Exception):
+            await self._publish(fraction, rate, prompt)
+
+    async def stop(self) -> None:
+        """No write outlives this. Called before the row is settled, or a late one would open
+        it again for a wait that is over."""
+        if self._writing is not None and not self._writing.done():
+            self._writing.cancel()
+            # `wait`, not a suppressed await: that would swallow the caller's own cancellation.
+            await asyncio.wait({self._writing})
 
 
 async def _answered_within(arrived: asyncio.Event, seconds: float) -> bool:

@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-21 (G4 started: Qwen4's RAM cache is off, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007 makes the MTP ceiling and gates serve options, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4🟡 G5◻️ G6◻️ G7🟡
+> **Status:** In progress · **Last verified:** 2026-12-21 (G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache is off, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007 makes the MTP ceiling and gates serve options, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -300,7 +300,9 @@ only 4 sessions load at 1M; and the client cut `/metrics` short.
 
 Second run (same day, 19 minutes): **the needle was found at 993,828 tokens** in 478 s (prefill
 1,928 tok/s at that depth, decode 94 tok/s after it); 297,629 tokens again at 2,631 tok/s. With
-our sampling and thinking on, 2 users together decode 153 tok/s and 4 users 208 (about 52
+"our" sampling and thinking on (temperature 0.6, which the probe sent and no call of ours does;
+chats run at 1.0, so these and the 117 tok/s single-user figure probably overstate ours; not yet
+measured), 2 users together decode 153 tok/s and 4 users 208 (about 52
 each). `gufo_shared_state_bytes` reads 26.1 GiB with no waits, pauses or preemptions. GTT rose
 from 41.7 GiB loaded to 64.7 GiB after the long requests, Gufo's RAM prompt cache filling its
 32 GiB budget (it refused one capture for capacity), which G2's pricing has to carry.
@@ -585,7 +587,13 @@ requests stays at zero.
 
 **Exit met on the box (2026-12-18, at `748c44f`), from the debug console (the PWA's Ops → Engine sheet sends the same switch route; it was not tapped that night):** the switch to Gufo loaded `qwen4-35b-a3b-q8e-gufo` (q8_0 K/V, 2M pool) in 19 s and passed the text, tool-call and image smoke; two real Jerv turns answered and every request to Gufo returned 200; `GET /llm/slot-pin-leaks` stayed at zero; a `fail_smoke` switch from Gufo to the Pooled engine rolled back to Gufo; and the switch back to the Pooled engine passed its smoke.
 
-### G3 — Requests, errors and meters ◻️
+### G3 — Requests, errors and meters 🟡
+**Landed (2026-12-21):** per-call prefill progress. Every adapter call to a Gufo model sends
+`return_progress: true`, and its `prompt_progress` chunks feed the chat's prefill line and the
+call's vitals row, instead of the first busy slot (`llm/prefill.py` `StreamedPrefill`). A relayed
+client cannot ask for it (`openai_slot_fit`), since it says how much of a prompt was cached. The
+rest of the wave is open.
+
 The request-field shaping, the error mapping, per-call prefill progress from the stream, the
 `max_prompt_tokens` check, and render admission from the ledger. Unit tests for each, plus an
 owner-token debug probe that sends every request shape we build to the live engine and checks

@@ -9,7 +9,7 @@ import asyncio
 import contextlib
 import json
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
@@ -675,6 +675,13 @@ async def _read_load_in_flight(request: Request) -> dict[str, object] | None:
         return None
     if row is None:
         return None
+    # A chat shows only its own prefill, and the newest row is often a helper's.
+    others = cast("list[dict[str, object]]", row.get("others") or [])
+    return {**_flying(row), "others": [_flying(r) for r in others]}
+
+
+def _flying(row: Mapping[str, object]) -> dict[str, object]:
+    """One open `box_events` row as the vitals frame carries it."""
     return {
         "model": row["subject"],
         "at_ms": row["at_ms"],
@@ -692,6 +699,11 @@ async def _read_load_in_flight(request: Request) -> dict[str, object] | None:
         # Whose prefill it is ("chat:<uuid>", "task:<uuid>", or empty): the newest open row is
         # the box's, not the chat's, and a chat filters out another run's reading by this.
         "ref": row.get("ref") or None,
+        # The prompt in the engine's own counts, which only Gufo reports: all of it, the part
+        # the cache answered, and how far it has read (the cached part included).
+        "prompt_tokens": row.get("prompt_tokens"),
+        "cached_tokens": row.get("cached_tokens"),
+        "read_tokens": row.get("read_tokens"),
     }
 
 

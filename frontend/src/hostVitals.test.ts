@@ -392,41 +392,6 @@ describe("useModelLoad", () => {
     expect(line.result.current && "ref" in line.result.current).toBe(false);
   });
 
-  it("carries a prefill's token counts, keeping only whole counts", async () => {
-    // Gufo sends the prompt, its cached part and what is read; the Pooled engine sends null.
-    const { useModelLoad } = await load();
-    opsVitals.mockResolvedValue({ gpu_busy_percent: null, loading: null });
-
-    const line = renderHook(() => useModelLoad());
-    await waitFor(() => expect(FakeSource.open).toHaveLength(1));
-
-    const prefill = { model: "qwen4", at_ms: 5, percent: 0.3, kind: "prefill" };
-    FakeSource.open[0]?.send(90, {
-      ...prefill,
-      prompt_tokens: 1000,
-      cached_tokens: 900,
-      read_tokens: 930,
-    });
-    expect(line.result.current).toMatchObject({
-      prompt_tokens: 1000,
-      cached_tokens: 900,
-      read_tokens: 930,
-    });
-    FakeSource.open[0]?.send(90, {
-      ...prefill,
-      prompt_tokens: null,
-      cached_tokens: -1,
-      read_tokens: 1.5,
-    });
-    expect(line.result.current).toMatchObject({
-      prompt_tokens: null,
-      cached_tokens: null,
-      read_tokens: null,
-    });
-    FakeSource.open[0]?.send(90, prefill);
-    expect(line.result.current && "prompt_tokens" in line.result.current).toBe(false);
-  });
-
   it("holds the stream open for a reader that only wants the load", async () => {
     // The chat status line may be the only thing watching — the top bar's chart is a
     // separate reader, and a screen can be showing one without the other.
@@ -477,6 +442,47 @@ describe("useModelLoad", () => {
         tps: null,
       }),
     );
+  });
+
+  it("carries a prefill's token counts, and the prefills running beside it", async () => {
+    const { useModelLoad } = await load();
+    opsVitals.mockResolvedValue({
+      gpu_busy_percent: 94,
+      loading: {
+        model: "qwen4",
+        at_ms: 9,
+        percent: 0.1,
+        kind: "prefill",
+        ref: "chat:helper",
+        prompt_tokens: null,
+        cached_tokens: null,
+        read_tokens: null,
+        others: [
+          {
+            model: "qwen4",
+            at_ms: 5,
+            percent: 0.5,
+            kind: "prefill",
+            ref: "chat:one",
+            prompt_tokens: 100,
+            cached_tokens: 60,
+            read_tokens: 80,
+          },
+          { at_ms: 5 },
+        ],
+      },
+    });
+
+    const line = renderHook(() => useModelLoad());
+
+    await waitFor(() => expect(line.result.current?.others).toHaveLength(1));
+    expect(line.result.current).not.toHaveProperty("prompt_tokens");
+    expect(line.result.current?.others?.[0]).toMatchObject({
+      ref: "chat:one",
+      prompt_tokens: 100,
+      cached_tokens: 60,
+      read_tokens: 80,
+    });
   });
 
   it("reads a load with no parseable fraction as a load, not as 0%", async () => {
