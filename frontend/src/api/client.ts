@@ -177,6 +177,12 @@ export interface ModelLoad {
   /** `prefill` only: whose wait it is — "chat:<uuid>", "task:<uuid>" — or null when its run
    *  named none. A chat shows only its own (`loadForChat`). Absent on an older box. */
   ref?: string | null;
+  /** `prefill` only, Gufo only: the whole prompt, the part of it served from cache, and how
+   *  much has been read so far (cached part included), in tokens. Null on the Pooled engine,
+   *  which reports only `percent`; absent on an older box. */
+  prompt_tokens?: number | null;
+  cached_tokens?: number | null;
+  read_tokens?: number | null;
 }
 
 /** What a turn was asked to do, resolved at its start (backend migration 0166). Every

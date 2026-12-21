@@ -451,6 +451,7 @@ function fromFrame(value: unknown): GpuBusy {
 function loadFromFrame(value: unknown): ModelLoad | null {
   if (typeof value !== "object" || value === null) return null;
   const { model, at_ms: at, percent, kind, reading, tps, ref } = value as Record<string, unknown>;
+  const v = value as Record<string, unknown>;
   if (typeof model !== "string" || model === "") return null;
   if (typeof at !== "number" || !Number.isFinite(at)) return null;
   return {
@@ -465,7 +466,15 @@ function loadFromFrame(value: unknown): ModelLoad | null {
     ...("ref" in (value as object)
       ? { ref: typeof ref === "string" && ref !== "" ? ref : null }
       : {}),
+    ...("prompt_tokens" in v ? { prompt_tokens: count(v.prompt_tokens) } : {}),
+    ...("cached_tokens" in v ? { cached_tokens: count(v.cached_tokens) } : {}),
+    ...("read_tokens" in v ? { read_tokens: count(v.read_tokens) } : {}),
   };
+}
+
+/** A token count off the wire: a whole, non-negative number, or null. */
+function count(value: unknown): number | null {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
 /** A model → speed map off the wire, keeping only real speeds; null when none is left. */

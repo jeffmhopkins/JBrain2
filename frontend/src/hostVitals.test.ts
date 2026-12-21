@@ -392,6 +392,41 @@ describe("useModelLoad", () => {
     expect(line.result.current && "ref" in line.result.current).toBe(false);
   });
 
+  it("carries a prefill's token counts, keeping only whole counts", async () => {
+    // Gufo sends the prompt, its cached part and what is read; the Pooled engine sends null.
+    const { useModelLoad } = await load();
+    opsVitals.mockResolvedValue({ gpu_busy_percent: null, loading: null });
+
+    const line = renderHook(() => useModelLoad());
+    await waitFor(() => expect(FakeSource.open).toHaveLength(1));
+
+    const prefill = { model: "qwen4", at_ms: 5, percent: 0.3, kind: "prefill" };
+    FakeSource.open[0]?.send(90, {
+      ...prefill,
+      prompt_tokens: 1000,
+      cached_tokens: 900,
+      read_tokens: 930,
+    });
+    expect(line.result.current).toMatchObject({
+      prompt_tokens: 1000,
+      cached_tokens: 900,
+      read_tokens: 930,
+    });
+    FakeSource.open[0]?.send(90, {
+      ...prefill,
+      prompt_tokens: null,
+      cached_tokens: -1,
+      read_tokens: 1.5,
+    });
+    expect(line.result.current).toMatchObject({
+      prompt_tokens: null,
+      cached_tokens: null,
+      read_tokens: null,
+    });
+    FakeSource.open[0]?.send(90, prefill);
+    expect(line.result.current && "prompt_tokens" in line.result.current).toBe(false);
+  });
+
   it("holds the stream open for a reader that only wants the load", async () => {
     // The chat status line may be the only thing watching — the top bar's chart is a
     // separate reader, and a screen can be showing one without the other.

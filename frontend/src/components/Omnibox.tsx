@@ -17,7 +17,7 @@ import { attachmentKind } from "../agent/attachmentKind";
 import { type CompactOverride, compactLevels } from "../agent/compaction";
 import type { AppointmentRef } from "../agent/types";
 import type { ContextUsage } from "../agent/useFullBrain";
-import { api } from "../api/client";
+import { type ModelLoad, api } from "../api/client";
 import { placePhrase } from "../dictation";
 import { MODES, type Mode, ROWS, type SegState, tapSegment } from "../notes/modes";
 import type { SendInput } from "../notes/useNotes";
@@ -99,6 +99,9 @@ interface OmniboxProps {
   /** Live context-window fill for the open chat — rendered as a compact meter in the
    * composer foot. Null/absent hides it (capture modes, or before the first turn). */
   contextUsage?: ContextUsage | null;
+  /** The open chat's own prompt read, while the box is reading it: the meter turns into that
+   * read's progress bar until the first token (owner's pick C of `docs/mocks/prefill-meter/`). */
+  prefill?: ModelLoad | null | undefined;
   /** The open chat, whose Context sheet a tap on the meter opens. Absent: the meter is a
    * readout only. */
   contextSessionId?: string | null;
@@ -173,6 +176,7 @@ export function Omnibox({
   onStop,
   onMidTurn,
   contextUsage,
+  prefill,
   contextSessionId,
   compactRequested = false,
   onCompactRequest,
@@ -686,6 +690,7 @@ export function Omnibox({
             {contextUsage && (
               <ContextMeter
                 usage={contextUsage}
+                prefill={prefill}
                 open={slotsOpen}
                 onToggle={contextSessionId ? () => setSlotsOpen(true) : undefined}
               />
@@ -830,13 +835,33 @@ const readLevels = async (): Promise<CompactOverride> => {
   };
 };
 
+/** Where a prompt read stands, from the box's exact counts when it sends them and its
+ * fraction otherwise. The counts cover the new part only: the cached prefix was never read,
+ * and on most turns it is ~96% of the prompt, so a bar over the whole prompt would sit full. */
+export function prefillProgress(load: ModelLoad): {
+  frac: number | null;
+  read: number | null;
+  total: number | null;
+} {
+  const { prompt_tokens: prompt, cached_tokens: cached, read_tokens: read } = load;
+  if (prompt != null && cached != null && read != null && prompt > cached) {
+    const total = prompt - cached;
+    const done = Math.min(Math.max(read - cached, 0), total);
+    return { frac: done / total, read: done, total };
+  }
+  const pct = load.percent;
+  return { frac: pct == null ? null : Math.min(Math.max(pct, 0), 1), read: null, total: null };
+}
+
 function ContextMeter({
   usage,
+  prefill,
   open,
   onToggle,
   loadLevels = readLevels,
 }: {
   usage: ContextUsage;
+  prefill?: ModelLoad | null | undefined;
   open: boolean;
   /** Injected in tests; the settings read otherwise. */
   loadLevels?: () => Promise<CompactOverride>;
@@ -872,6 +897,33 @@ function ContextMeter({
   // window (128,000, a multiple of 1024 too) keeps decimal.
   const w = usage.window;
   const fmt = w >= 1024 && (w & (w - 1)) === 0 ? fmtCells : fmtTokens;
+  const reading = prefill?.kind === "prefill" ? prefillProgress(prefill) : null;
+  if (reading) {
+    // The owner's pick C, minus the word: the dotted lane is the new prompt and the fill is how
+    // much of it is read, so the label needs only the counts.
+    const readPct = reading.frac == null ? null : Math.round(reading.frac * 100);
+    const counts =
+      reading.read != null && reading.total != null
+        ? `${fmt(reading.read)}/${fmt(reading.total)}`
+        : null;
+    const label = [counts, readPct == null ? null : `${readPct}%`].filter(Boolean).join(" · ");
+    return (
+      <button
+        type="button"
+        className={`ctx-meter ctx-prefill${level ? ` ctx-${level}` : ""}`}
+        aria-haspopup={onToggle ? "dialog" : undefined}
+        aria-expanded={onToggle ? open : undefined}
+        aria-label={`Reading the prompt${label ? `: ${label}` : ""}.${onToggle ? " Opens the context sheet" : ""}`}
+        onClick={onToggle}
+      >
+        <span className="ctx-bar" aria-hidden="true">
+          <span className="ctx-fill ctx-fill-lane" style={{ width: "100%" }} />
+          <span className="ctx-fill ctx-fill-read" style={{ width: `${readPct ?? 0}%` }} />
+        </span>
+        {label && <span className="ctx-text">{label}</span>}
+      </button>
+    );
+  }
   return (
     <button
       type="button"

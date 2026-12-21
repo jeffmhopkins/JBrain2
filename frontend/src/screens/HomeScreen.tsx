@@ -3,6 +3,7 @@ import { FullBrainSurface, latestPlanWrite } from "../agent/FullBrainSurface";
 import { NoteConversation } from "../agent/NoteConversation";
 import { PlanSheet } from "../agent/PlanSheet";
 import { answeredCount } from "../agent/asked";
+import { loadForChat } from "../agent/status";
 import type { AppointmentRef } from "../agent/types";
 import {
   type ConvMode,
@@ -652,6 +653,7 @@ export function HomeScreen({
         // ...and the meter only once there is a window to fill: on Entry a note whose
         // thread has not opened would otherwise read "0/262k · 0%" about nothing.
         contextUsage={conversational && fb.active ? fb.usage : null}
+        prefill={conversational && fb.active ? loadForChat(modelLoad, fb.active.id) : null}
         contextSessionId={conversational ? (fb.active?.id ?? null) : null}
         // The sheet reads the default route's levels, so a chat on a picked model gets no
         // compaction card: its levels, or the cloud path's own budget, would differ.
