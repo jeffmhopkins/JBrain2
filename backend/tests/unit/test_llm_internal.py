@@ -58,7 +58,10 @@ def _client(**kw: Any) -> Iterator[TestClient]:
 
 
 @pytest.fixture
-def client() -> Iterator[TestClient]:
+def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    # A lock that ever made a caller wait belongs to that caller's loop for good, and an earlier
+    # test's app may have waited on this process-wide one.
+    monkeypatch.setattr(llm_settings, "_REGEN_LOCK", asyncio.Lock())
     yield from _client()
 
 
