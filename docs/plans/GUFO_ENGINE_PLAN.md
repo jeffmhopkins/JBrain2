@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-20 (one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007 makes the MTP ceiling and gates serve options, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4◻️ G5◻️ G6◻️ G7🟡
+> **Status:** In progress · **Last verified:** 2026-12-21 (G4 started: Qwen4's RAM cache is off, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007 makes the MTP ceiling and gates serve options, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4🟡 G5◻️ G6◻️ G7🟡
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -608,7 +608,21 @@ only llama-server's `timings` is dropped there today. G3 checks whether Gufo has
 to set on Coder calls; if it has none, the owner decides whether Coder runs on Gufo before the
 engine becomes selectable.
 
-### G4 — Cache and Ops ◻️
+### G4 — Cache and Ops 🟡
+**Landed ahead of the rest (owner, 2026-12-21).** After the switch to Gufo raised prefill, the
+owner chose: the RAM cache off for Qwen4 (`--cache-ram-bytes off`; its 16 GiB held about 1.2M
+tokens of checkpoint copies), its memory given to the pool (choices now up to 2.5M and 3M), a
+disk tier holding only prefixes (`--cache-disk` on the `gufo_cache` volume, 32 GiB; every request
+but the keeper's primes sends `cache_persist: false`, so the "opt out" this wave waited for is
+the default, and the firewall question goes away with conversations never written), and the
+owner's chats keeping their live sessions ahead of automated work: patch 0010 adds a per-request
+`cache_sacrificial`, which the box sends for scheduled tasks, background jobs and their
+sub-agents and primes, and Gufo's cold pick and reclaim take empty and sacrificial sessions
+before any holding a chat (`docs/reference/PROMPT_CACHE.md`, `llm/gufo_cache.py`). The keeper
+primes every persona's prefix to the disk tier once per api start, once the owner has been
+quiet ten minutes. Still owed here: the cache sizes as owner settings and the exit
+measurements below, which `GET /api/debug/llm/cache-trace` now reads per turn.
+
 `--cache-ram-bytes` and `--cache-disk-bytes` as owner settings (the disk tier only once a
 request can opt out of it, so a chat `kv_conversation.cache_allowed` keeps in RAM is never
 written; G2 ships with the disk tier off; the disk one reuses the F4

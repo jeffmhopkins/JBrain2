@@ -263,8 +263,11 @@ QWEN4_POOL: Final = dataclasses.replace(
 # allocated cells, so its size is an owner choice among three (§3: with the weights it is one of
 # the two largest costs on the box). Its per-request context (1M) is kept apart from the pool
 # size: an unsaved pool is priced at `n_ctx`, never at the context window
-# (`LocalModel.default_window`).
-GUFO_QWEN4_POOL_CELLS: Final = (1_048_576, 1_572_864, 2_097_152)
+# (`LocalModel.default_window`). 2.5M and 3M came with the RAM cache's removal (owner,
+# 2026-12-21): its 16 GiB is about 1.3M tokens of q8_0 pool, so 3M costs about what 1.5M and
+# the cache did. The ceiling is memory alone: patch 0001 sizes the pool, and Vulkan's
+# cells-times-slots limit (the Pooled engine's 2M) does not apply to Gufo.
+GUFO_QWEN4_POOL_CELLS: Final = (1_048_576, 1_572_864, 2_097_152, 2_621_440, 3_145_728)
 GUFO_QWEN4_POOL: Final = dataclasses.replace(
     QWEN4_POOL,
     cell_choices=GUFO_QWEN4_POOL_CELLS,

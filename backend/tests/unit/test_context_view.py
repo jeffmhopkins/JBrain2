@@ -441,7 +441,9 @@ async def test_add_floating_fills_what_it_can_read() -> None:
     assert fresh.streams == []
     entry = local_catalog.get(local_catalog.id_for_served(gufo) or "")
     assert entry is not None and fresh.engine_cache is not None
-    assert fresh.engine_cache.ram_bytes == int(entry.cache_ram_gb * 1024**3)
+    # Qwen4 on Gufo runs with its RAM cache off and its disk tier on (owner, 2026-12-21).
+    assert entry.cache_ram_gb == 0 and fresh.engine_cache.ram_bytes is None
+    assert fresh.engine_cache.disk_tier is True
 
 
 def test_disk_view_says_when_this_chats_engine_saves_nothing_to_the_ssd() -> None:

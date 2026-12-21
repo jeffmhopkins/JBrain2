@@ -64,9 +64,9 @@ from jbrain.agent.priming import (
     prime_inputs,
 )
 from jbrain.agent.toolregistry import ToolRegistry
+from jbrain.llm import cache_capture, gufo_cache, local_catalog
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_prefix as kv_prefix_mod
-from jbrain.llm import local_catalog
 from jbrain.llm.kv_prefix import ChatSlotTakenError, KvPrefixStore
 from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.llm.router import LlmRouter
@@ -290,6 +290,7 @@ class WarmKeeper:
                     await self._tend_pooled_roles(served, system, tools, effort)
             if not local_catalog.pins_slots(served):
                 await self._refresh_self_cached(served, system, tools)
+                await self._prime_self_cached_prefixes(served, effort)
             return True  # already primed with the current tool set — leave any live conversation be
         # Bring the WEIGHTS up before priming, when the model is cold.
         #
@@ -458,6 +459,43 @@ class WarmKeeper:
             missed=usage.cached_tokens < usage.input_tokens // 2,
         )
 
+    async def _prime_self_cached_prefixes(self, served: str, effort: str | None) -> None:
+        """On an engine with its own disk tier (Gufo), send each prefix the pooled engine would
+        save as a file once per api start, inside `gufo_cache.priming()`, so its checkpoint
+        lands on Gufo's disk and a new chat of that persona restores it instead of re-reading
+        it. On Gufo that is every chat persona: learned prefixes come from slot claims, which a
+        self-caching engine never makes. Gufo's disk survives restarts, so after the first
+        start each send is a restore. At most one per tick, once the owner has asked the model
+        nothing for `PERSONA_PRIME_QUIET_S` (a chat's tool rounds leave `/slots` idle between
+        them) and no request runs; a failed prime is retried `PERSONA_PRIME_TRIES` times."""
+        entry = local_catalog.get_by_served(served)
+        if entry is None or entry.cache_disk_gb <= 0:
+            return  # no disk tier: a prime would only hold an idle session
+        async for label, system, tools, want_effort, override in self._prefixes_to_save(
+            served, effort
+        ):
+            key = (served, cache_capture.prefix_key(served, system, tools, None, want_effort))
+            if key in self._persona_tried:
+                continue
+            if gufo_cache.owner_quiet_s(served) < PERSONA_PRIME_QUIET_S or await self._engine_busy(
+                served
+            ):
+                return
+            turn = await self._prime(served, system, tools, WARM_ROLE, None, override)
+            if turn is None:
+                self._persona_failures[key] = self._persona_failures.get(key, 0) + 1
+                if self._persona_failures[key] < PERSONA_PRIME_TRIES:
+                    return
+            self._persona_tried.add(key)
+            log.info(
+                "warm_keeper.self_cache_prefix_primed",
+                model=served,
+                agent=label,
+                input_tokens=turn.usage.input_tokens if turn else None,
+                cached_tokens=turn.usage.cached_tokens if turn else None,
+            )
+            return
+
     async def _engine_busy(self, served: str) -> bool:
         """Whether any request is running on `served`, or `/slots` cannot say."""
         try:
@@ -493,16 +531,18 @@ class WarmKeeper:
         jerv's chat stopped being quiet (`ChatSlotTakenError`, re-raised). None on any other
         failure."""
         try:
-            return await self._router.converse(
-                AGENT_TURN_TASK,
-                system=system,
-                messages=[UserMessage(text="warmup")],
-                tools=tools,
-                max_tokens=1,
-                # Only a learned prefix names one: the effort its turns sent is in its prompt.
-                effort_override=effort,
-                **exact_pin(role, slot),
-            )
+            with gufo_cache.priming():
+                return await self._router.converse(
+                    AGENT_TURN_TASK,
+                    system=system,
+                    messages=[UserMessage(text="warmup")],
+                    tools=tools,
+                    max_tokens=1,
+                    # Only a learned prefix names one: the effort its turns sent is in its
+                    # prompt.
+                    effort_override=effort,
+                    **exact_pin(role, slot),
+                )
         except ChatSlotTakenError:
             log.info("warm_keeper.prime_skipped_slot_taken", model=served, slot=slot)
             raise
