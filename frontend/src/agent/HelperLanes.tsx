@@ -186,8 +186,61 @@ function DeskButton({
   );
 }
 
+/** The id the lanes of one spawn call carry, so its start marker can scroll to them. */
+export function lanesAnchor(callId: string): string {
+  return `fb-hl-${callId}`;
+}
+
+/** Where jerv started its helpers, while they run (owner's pick A of
+ * `docs/mocks/helper-start-marker/`): a one-line bar with a segment per helper, steel while
+ * it works and green or rose once it ends, and *Live below ↓* to the lanes, which sit
+ * under the turn. On settle the roster card takes this same spot. */
+export function HelperStartMarker({
+  fan,
+  callId,
+}: {
+  fan: Fan;
+  callId: string;
+}): ReactNode {
+  const children = fan.children;
+  if (children.length === 0) return null;
+  const ended = children.filter((c) => c.status !== "running").length;
+  const n = children.length;
+  const head =
+    ended === n
+      ? `${n} helper${n === 1 ? "" : "s"} finished`
+      : `${n} helper${n === 1 ? "" : "s"} working`;
+  return (
+    <button
+      type="button"
+      className="fb-hsm"
+      onClick={() =>
+        document
+          .getElementById(lanesAnchor(callId))
+          ?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+      }
+      aria-label={`${head}, ${ended} of ${n} done. Show their live work below`}
+    >
+      <span className={`fb-hsm-dot${ended === n ? " done" : ""}`} aria-hidden="true" />
+      <span className="fb-hsm-tx">
+        {head}
+        {ended > 0 && ended < n && <span className="fb-hsm-sub"> · {ended} done</span>}
+      </span>
+      <span className="fb-hsm-segs" aria-hidden="true">
+        {children.map((c) => (
+          <i key={c.childId} className={c.status} />
+        ))}
+      </span>
+      <span className="fb-hsm-jump" aria-hidden="true">
+        Live below ↓
+      </span>
+    </button>
+  );
+}
+
 export function HelperLanes({
   fan,
+  anchor,
   running,
   onStop,
   onOpen,
@@ -195,6 +248,8 @@ export function HelperLanes({
   deskMoved = 0,
 }: {
   fan: Fan;
+  /** The element id its start marker scrolls to (`lanesAnchor`). */
+  anchor?: string | undefined;
   running: boolean;
   onStop?: (() => void) | undefined;
   onOpen?: ((sessionId: string) => void) | undefined;
@@ -218,7 +273,7 @@ export function HelperLanes({
     );
   const live = children.filter((c) => c.status === "running").length;
   return (
-    <section className="fb-hl" aria-label="Helpers">
+    <section className="fb-hl" id={anchor} aria-label="Helpers">
       {chatId && <DeskButton chatId={chatId} crew={children} moved={deskMoved} />}
       <output className="fb-hl-sr">
         {live > 0
