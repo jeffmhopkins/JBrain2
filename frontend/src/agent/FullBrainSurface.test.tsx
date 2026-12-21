@@ -622,6 +622,43 @@ describe("FullBrainSurface", () => {
     expect(screen.queryByText("quiet.pdf")).toBeNull();
   });
 
+  it("names a turn whose only output was a save kept off the chat", async () => {
+    render(
+      <Harness
+        d={deps({
+          getTranscript: vi.fn(
+            async (): Promise<TranscriptTurn[]> => [
+              { role: "user", content: "keep that", tools: [] },
+              {
+                role: "assistant",
+                content: "",
+                tools: [
+                  {
+                    id: "s1",
+                    name: "save_file",
+                    ok: true,
+                    sources: [],
+                    view: {
+                      view: "saved_file",
+                      surface: "inline",
+                      data: { attachment_id: "s1", filename: "q.pdf", shelf_only: true },
+                      refs: [],
+                    },
+                  },
+                ],
+              },
+            ],
+          ),
+        })}
+      />,
+    );
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    const line = await screen.findByText("Saved to Artifacts", {
+      selector: ".fb-answer-pending",
+    });
+    expect(line.closest(".bubble.ai")).not.toBeNull();
+  });
+
   it("keeps the active session's history when it is re-opened from the list", async () => {
     const getTranscript = vi.fn(
       async (): Promise<TranscriptTurn[]> => [{ role: "user", content: "kept", tools: [] }],

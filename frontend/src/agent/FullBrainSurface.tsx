@@ -1685,6 +1685,8 @@ function Bubble({
     runs.length === 0 &&
     !(message.continuation && "step" in message.continuation) &&
     message.views.some((v) => v.view === "plan_card" && planWrites.has(v.tool_call_id ?? ""));
+  // A turn that only kept things on the shelf would otherwise settle to an empty bubble.
+  const savedQuietly = !message.streaming && runs.length === 0 && message.views.some(isShelfOnly);
   const activityLine =
     message.reasoning || draft || message.tools.length > 0 || settledAnswer || streamingAudio ? (
       <ActivityLine
@@ -1866,7 +1868,13 @@ function Bubble({
                 Wrote a plan
               </p>,
             ]
-          : [],
+          : savedQuietly
+            ? [
+                <p className="fb-answer-pending" key="saved-quietly">
+                  Saved to Artifacts
+                </p>,
+              ]
+            : [],
     });
   } else if (last.media && hasFoot) groups.push({ media: false, nodes: [] });
   return (
