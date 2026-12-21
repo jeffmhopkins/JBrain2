@@ -11206,6 +11206,15 @@ button.small {
    thread squeezed it to its 2px border and the owner saw a line where his question was. */
 .fb-shell .fb-chat > * {
   flex-shrink: 0;
+  contain-intrinsic-size: auto 500px;
+}
+/* While a reply streams, the browser skips layout and paint for older turns that are off
+   screen, so a frame costs the same however long the chat is. Only while it streams, and only
+   once every turn has been laid out (`useLaidOut`), so `auto` above remembers each real height
+   and nothing moves; a settled chat keeps ordinary scrolling, find-in-page and selection. The
+   last few children are left alone because the follow (footFollow.ts) measures them each frame. */
+.fb-shell .fb-chat.fb-streaming > *:not(:nth-last-child(-n + 4)) {
+  content-visibility: auto;
 }
 .fb-shell .bubble {
   max-width: 80%;
