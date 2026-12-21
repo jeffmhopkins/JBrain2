@@ -124,7 +124,6 @@ export function progress(r: ChatReminder, now: number): number {
 
 export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): ReactNode {
   const [items, setItems] = useState<ChatReminder[]>([]);
-  const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
@@ -153,7 +152,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
     tuckedByHand.current = false;
     (tucked ? bellRef : headRef).current?.focus();
   }, [tucked]);
-  // A drag that moved ends in a click on the head; that click must not open the list.
+  // A drag that moved ends in a click on the head; that click must not tuck it a second time.
   const dragged = useRef(false);
   const stripRef = useRef<HTMLElement | null>(null);
   // The host keys the strip on its chat, so a reply landing after it unmounts is dropped.
@@ -199,7 +198,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
 
   const soonest = items[0];
   const soonestAt = soonest ? Date.parse(soonest.fire_at) : null;
-  // Flips when the soonest comes due while the strip is open, so the poll below starts then too.
+  // Flips when the soonest comes due while the strip is up, so the poll below starts then too.
   const soonestDue = soonestAt !== null && now >= soonestAt;
   useEffect(() => {
     if (soonestAt === null) return;
@@ -254,7 +253,6 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   // takes its sheet with it, rather than leaving it to reopen on the next one.
   const editTarget = editing ? (items.find((r) => r.id === editing.id) ?? null) : null;
   const due = (r: ChatReminder) => Date.parse(r.fire_at) <= now;
-  const more = items.length - 1;
 
   const tuck = (next: boolean) => {
     const chat = (stripRef.current ?? bellRef.current)
@@ -269,7 +267,6 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
     tuckedByHand.current =
       el !== null && (stripRef.current?.contains(el) === true || bellRef.current === el);
     setTucked(next);
-    setOpen(false);
     writeTucked(sessionId, next);
   };
 
@@ -343,7 +340,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   return (
     <section
       ref={stripRef}
-      className={`rem-strip${open ? " open" : ""}`}
+      className="rem-strip open"
       aria-label="Reminders in this chat"
       style={dragStyle}
       onTouchStart={onTouchStart}
@@ -355,13 +352,16 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
         ref={headRef}
         type="button"
         className="rem-head"
-        aria-expanded={open}
+        // Two states only (owner 2026-12-21): the bell, or the strip with every reminder
+        // listed. The head folds it back into the bell, by tap or by a swipe right.
+        aria-expanded={true}
+        aria-label={`Tuck reminders away: ${soonest.message}, ${due(soonest) ? "going off" : `in ${countdown(soonest.fire_at, now)}`}`}
         onClick={() => {
           if (dragged.current) {
             dragged.current = false;
             return;
           }
-          setOpen((o) => !o);
+          tuck(true);
         }}
       >
         <span className={`rem-bell${due(soonest) ? " ringing" : ""}`}>
@@ -374,7 +374,6 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
           </span>
           <TimeLeftBar r={soonest} now={now} />
         </span>
-        {more > 0 && !open ? <span className="rem-more">+{more}</span> : null}
         <span className="rem-count">
           {due(soonest) ? "Going off" : countdown(soonest.fire_at, now)}
         </span>
@@ -382,51 +381,48 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
           <ChevronRightIcon size={14} />
         </span>
       </button>
-      {open ? (
-        <ul className="rem-list">
-          {items.map((r) => (
-            <li key={r.id} className="rem-row">
-              <span className={`rem-bell${due(r) ? " ringing" : ""}`}>
-                <BellIcon size={15} />
+      <ul className="rem-list">
+        {items.map((r) => (
+          <li key={r.id} className="rem-row">
+            <span className={`rem-bell${due(r) ? " ringing" : ""}`}>
+              <BellIcon size={15} />
+            </span>
+            <span className="rem-main">
+              <span className="rem-msg">{r.message}</span>
+              <span className="rem-sub">
+                {clock(r.fire_at, now)} · {due(r) ? "going off" : `in ${countdown(r.fire_at, now)}`}
               </span>
-              <span className="rem-main">
-                <span className="rem-msg">{r.message}</span>
-                <span className="rem-sub">
-                  {clock(r.fire_at, now)} ·{" "}
-                  {due(r) ? "going off" : `in ${countdown(r.fire_at, now)}`}
-                </span>
-                <TimeLeftBar r={r} now={now} />
-              </span>
-              <button
-                type="button"
-                className="rem-edit-btn"
-                disabled={busy.has(r.id)}
-                onClick={() => setEditing(r)}
-                aria-label={`Change the time of ${r.message}`}
-              >
-                <PencilIcon size={16} />
-              </button>
-              <button
-                type="button"
-                className="rem-cancel"
-                disabled={busy.has(r.id)}
-                onClick={() => void cancel(r)}
-                aria-label={`Cancel ${r.message}`}
-              >
-                <XIcon size={16} />
-              </button>
-            </li>
-          ))}
-          <li className="rem-foot">
-            <span>{error ?? `${items.length} set in this chat`}</span>
-            {error ? null : (
-              <button type="button" className="rem-tuck-link" onClick={() => tuck(true)}>
-                Tuck away
-              </button>
-            )}
+              <TimeLeftBar r={r} now={now} />
+            </span>
+            <button
+              type="button"
+              className="rem-edit-btn"
+              disabled={busy.has(r.id)}
+              onClick={() => setEditing(r)}
+              aria-label={`Change the time of ${r.message}`}
+            >
+              <PencilIcon size={16} />
+            </button>
+            <button
+              type="button"
+              className="rem-cancel"
+              disabled={busy.has(r.id)}
+              onClick={() => void cancel(r)}
+              aria-label={`Cancel ${r.message}`}
+            >
+              <XIcon size={16} />
+            </button>
           </li>
-        </ul>
-      ) : null}
+        ))}
+        <li className="rem-foot">
+          <span>{error ?? `${items.length} set in this chat`}</span>
+          {error ? null : (
+            <button type="button" className="rem-tuck-link" onClick={() => tuck(true)}>
+              Tuck away
+            </button>
+          )}
+        </li>
+      </ul>
       {editTarget ? (
         <ReminderEditSheet
           reminder={editTarget}

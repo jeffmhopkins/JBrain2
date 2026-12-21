@@ -10853,8 +10853,7 @@ button.small {
   text-overflow: ellipsis;
 }
 .fb-shell .rem-at,
-.fb-shell .rem-sub,
-.fb-shell .rem-more {
+.fb-shell .rem-sub {
   color: var(--text-2);
   font-size: var(--fs-micro);
 }
