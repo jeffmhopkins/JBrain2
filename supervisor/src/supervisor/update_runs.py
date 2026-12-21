@@ -1,10 +1,11 @@
 """Where an update's minutes went, read back from the updater container's own log.
 
-Every update is a detached `jbrain-updater-<epoch>` container that is never removed, and
-Docker keeps a timestamp on every line it logged. So the timing of every past update is
-already on the box; this turns it into per-step durations without the updater having to
-measure itself. A step is one `[update]` line and everything logged after it until the
-next one (a build's output belongs to the "building images" line that started it).
+Every update is a detached `jbrain-updater-<epoch>` container that is kept (only a hung
+one is reaped), and Docker keeps a timestamp on every line it logged. So the timing of
+every past update is already on the box; this turns it into per-step durations without
+the updater having to measure itself. A step is one `[update]` line and everything logged
+after it until the next one (a build's output belongs to the "building images" line that
+started it).
 """
 
 from __future__ import annotations

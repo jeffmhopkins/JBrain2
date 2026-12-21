@@ -201,7 +201,9 @@ class _FakeSupervisor:
                 json_body={"runs": [{"name": "jbrain-updater-2", "duration_s": 552.0}]},
             )
         if url == "/update/runs/jbrain-updater-9/log":
-            return _FakeResp(404, "")
+            return _FakeResp(404, '{"detail":"no such update run"}')
+        if url == "/update/runs/jbrain-updater-8/log":
+            return _FakeResp(404, '{"detail":"Not Found"}')
         if url == "/update/runs/jbrain-updater-2/log":
             return _FakeResp(
                 200,
@@ -1387,6 +1389,8 @@ def test_update_run_log_refuses_other_names_unknown_runs_and_no_token(
     assert client.get("/api/debug/update/runs/db/log", headers=_auth(key)).status_code == 422
     missing = client.get("/api/debug/update/runs/jbrain-updater-9/log", headers=_auth(key))
     assert missing.status_code == 404
+    old = client.get("/api/debug/update/runs/jbrain-updater-8/log", headers=_auth(key))
+    assert old.status_code == 409
     assert client.get("/api/debug/update/runs").status_code == 401
     assert client.get("/api/debug/update/runs/jbrain-updater-2/log").status_code == 401
 

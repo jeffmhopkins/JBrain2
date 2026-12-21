@@ -470,7 +470,7 @@ def _update_run(container: Container) -> UpdateRun:
         name=container.name or "",
         state="running" if running else "exited",
         exit_code=None if running else state.get("ExitCode"),
-        started_at=state.get("StartedAt"),
+        started_at=_docker_time(state.get("StartedAt")),
         finished_at=None if running else _docker_time(state.get("FinishedAt")),
     )
 
@@ -1062,7 +1062,7 @@ class ComposeDockerGateway:
             exit_code=None if running else state.get("ExitCode"),
             log_tail=raw.decode("utf-8", errors="replace"),
             target=labels.get(TARGET_LABEL),
-            started_at=state.get("StartedAt"),
+            started_at=_docker_time(state.get("StartedAt")),
             finished_at=None if running else _docker_time(state.get("FinishedAt")),
         )
 

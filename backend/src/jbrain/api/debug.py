@@ -4455,6 +4455,9 @@ async def update_status(
     return cast(dict[str, object], resp.json())
 
 
+_SUPERVISOR_PREDATES_RUNS = "the box's supervisor predates update runs (Ops → Update first)"
+
+
 @router.get("/update/runs")
 async def update_runs(
     request: Request,
@@ -4462,14 +4465,16 @@ async def update_runs(
     _p: DebugDep,
     limit: Annotated[int, Query(ge=1, le=200)] = 20,
 ) -> dict[str, object]:
-    """Every past update, newest first, with its start, finish and duration: the
-    updater containers are never removed, so the history is already on the box."""
+    """Every past update, newest first, with its start, finish and duration: the updater
+    containers are kept (only a hung one is reaped), so the history is already on the box."""
     request.state.debug_detail = f"update runs (limit {limit})"
     resp = await _supervisor(request).get(
         "/update/runs",
         params={"limit": limit},
         headers={"Authorization": f"Bearer {settings.supervisor_token}"},
     )
+    if resp.status_code == 404:
+        raise HTTPException(status_code=409, detail=_SUPERVISOR_PREDATES_RUNS)
     resp.raise_for_status()
     return cast(dict[str, object], resp.json())
 
@@ -4491,6 +4496,9 @@ async def update_run_log(
         headers={"Authorization": f"Bearer {settings.supervisor_token}"},
     )
     if resp.status_code == 404:
+        # The supervisor's own 404 names the run; any other is a route it does not have.
+        if "no such update run" not in resp.text:
+            raise HTTPException(status_code=409, detail=_SUPERVISOR_PREDATES_RUNS)
         raise HTTPException(status_code=404, detail="no such update run")
     resp.raise_for_status()
     return cast(dict[str, object], resp.json())

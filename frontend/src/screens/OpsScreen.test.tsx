@@ -810,6 +810,26 @@ describe("OpsScreen", () => {
     expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
   });
 
+  it("opening the app while the stack restarts keeps asking until it attaches", async () => {
+    let reads = 0;
+    serve((path) => {
+      if (path !== "/api/ops/update/status") return null;
+      reads += 1;
+      return reads === 1
+        ? new Response(null, { status: 502 })
+        : json({ state: "running", exit_code: null, log_tail: "[update] restarting stack" });
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<OpsScreen />);
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(await screen.findByText("Updating…")).toBeInTheDocument();
+      expect(screen.getByText("[update] restarting stack")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reopening shows a recent update's result once, until it is dismissed", async () => {
     localStorage.removeItem("jbrain.ops.update-seen");
     const finished = new Date(Date.now() - 5 * 60 * 1000).toISOString();
