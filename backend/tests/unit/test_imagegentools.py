@@ -220,6 +220,7 @@ async def test_a_seeing_model_reads_the_image_itself(monkeypatch) -> None:
         agent_session_id: str | None = "sess-1"
         model_override: str | None = None
         can_see_images: bool = True
+        depth: int = 0
 
     router = _Router()
     handlers = build_image_handlers(*cast(Any, (None, None, None, None, router)), rapidocr=None)

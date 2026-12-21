@@ -1,5 +1,6 @@
 """jerv's `reminder` tool: when a reminder is for, what it refuses, and what fires."""
 
+from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -11,13 +12,19 @@ from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.remindertools import (
     MAX_DEPTH,
     MAX_PENDING_PER_CHAT,
+    MAX_SERIES_PER_CHAT,
     MAX_TURNS_PER_DAY,
     Reminder,
     _parse_at,
+    _repeat_from,
     _until,
     _when_from,
     build_reminder_handlers,
+    every_words,
+    next_occurrence,
+    owner_turn,
     reminder_depth,
+    repeat_words,
 )
 from jbrain.db.session import SessionContext
 
@@ -36,21 +43,48 @@ class FakeRepo:
         return (ctx, "general") if self.visible else None
 
     async def create(
-        self, ctx, session_id, *, domain_code, message, fire_at, prompt="", depth=0
+        self,
+        ctx,
+        session_id,
+        *,
+        domain_code,
+        message,
+        fire_at,
+        prompt="",
+        depth=0,
+        every_minutes=None,
+        times=None,
     ) -> Reminder:
+        rid = f"{len(self.rows):08d}-uuid"
+        series = every_minutes is not None and times is not None
         row = Reminder(
-            id=f"{len(self.rows):08d}-uuid",
+            id=rid,
             session_id=session_id,
             message=message,
             fire_at=fire_at,
             prompt=prompt,
             depth=depth,
+            series_id=rid if series else None,
+            every_minutes=every_minutes,
+            repeat_count=times,
+            repeat_anchor=fire_at if series else None,
         )
         self.rows.append(row)
         return row
 
     async def turns_since(self, ctx, session_id, since) -> int:
         return self.turns_today
+
+    async def open_series(self, ctx, session_id) -> int:
+        return sum(1 for r in await self.pending(ctx, session_id) if r.repeats)
+
+    async def cancel_series(self, ctx, session_id, series_id) -> bool:
+        hit = False
+        for i, r in enumerate(self.rows):
+            if r.series_id == series_id and r.canceled_at is None and r.fired_at is None:
+                self.rows[i] = replace(r, canceled_at=NOW)
+                hit = True
+        return hit
 
     async def pending(self, ctx, session_id) -> list[Reminder]:
         return [r for r in self.rows if r.fired_at is None and r.canceled_at is None]
@@ -211,3 +245,151 @@ async def test_a_chat_that_ran_a_day_of_reminder_turns_sets_no_more() -> None:
     tool = build_reminder_handlers(repo)["reminder"]  # type: ignore[arg-type]
     assert "last day" in await tool({"message": "x", "in_minutes": 5}, _ctx())
     assert repo.rows == []
+
+
+def test_a_repeat_needs_both_halves_within_bounds() -> None:
+    assert _repeat_from({}) is None
+    assert _repeat_from({"every_minutes": 60, "times": 8}) == (60, 8)
+    assert _repeat_from({"every_minutes": 60.0, "times": "3"}) == (60, 3)
+    assert "both" in str(_repeat_from({"every_minutes": 60}))
+    assert "both" in str(_repeat_from({"times": 3}))
+    assert "15 to 1440" in str(_repeat_from({"every_minutes": 5, "times": 3}))
+    assert "15 to 1440" in str(_repeat_from({"every_minutes": 2000, "times": 3}))
+    assert "2 to 24" in str(_repeat_from({"every_minutes": 60, "times": 1}))
+    too_many = str(_repeat_from({"every_minutes": 60, "times": 25}))
+    assert "2 to 24" in too_many and "don't promise" in too_many
+    assert "whole numbers" in str(_repeat_from({"every_minutes": 7.5, "times": 3}))
+    assert "whole numbers" in str(_repeat_from({"every_minutes": True, "times": 3}))
+    assert "whole numbers" in str(_repeat_from({"every_minutes": "hourly", "times": 3}))
+
+
+def test_every_reads_like_a_person() -> None:
+    assert every_words(15) == "every 15 min"
+    assert every_words(60) == "every 1 h"
+    assert every_words(90) == "every 1 h 30 min"
+    assert every_words(1440) == "every day"
+
+
+def _series(index: int = 0, count: int = 4) -> Reminder:
+    return Reminder(
+        id="r",
+        session_id="chat-1",
+        message="m",
+        fire_at=NOW + timedelta(hours=index),
+        series_id="s",
+        every_minutes=60,
+        repeat_count=count,
+        repeat_index=index,
+        repeat_anchor=NOW,
+    )
+
+
+def test_the_next_occurrence_keeps_the_cadence_and_skips_what_passed() -> None:
+    hour = timedelta(hours=1)
+    # On time: the next slot.
+    assert next_occurrence(_series(0), NOW) == (1, NOW + hour)
+    # A turn that ran ten minutes late still goes on the hour.
+    assert next_occurrence(_series(0), NOW + timedelta(minutes=10)) == (1, NOW + hour)
+    # One that ran two and a half hours late skips the two slots it missed.
+    assert next_occurrence(_series(0), NOW + timedelta(hours=2, minutes=30)) == (3, NOW + 3 * hour)
+    # The last one has no next, nor does a run so late the series is over.
+    assert next_occurrence(_series(3), NOW + 3 * hour) is None
+    assert next_occurrence(_series(0), NOW + 5 * hour) is None
+    # A one-off has none.
+    assert next_occurrence(Reminder(id="r", session_id="c", message="m", fire_at=NOW), NOW) is None
+    assert repeat_words(_series(2)) == "every 1 h, 3 of 4"
+    assert repeat_words(Reminder(id="r", session_id="c", message="m", fire_at=NOW)) == ""
+
+
+@pytest.fixture
+def owners_turn() -> Iterator[None]:
+    token = owner_turn.set(True)
+    yield
+    owner_turn.reset(token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen")
+async def test_an_unattended_turn_cannot_start_a_series() -> None:
+    """A scheduled task or plan step leaves the flag unset, so it reads as unattended."""
+    repo = FakeRepo()
+    tool = build_reminder_handlers(repo)["reminder"]  # type: ignore[arg-type]
+    refused = await tool({"message": "x", "every_minutes": 60, "times": 3}, _ctx())
+    assert "Only the owner's own turn" in refused
+    assert repo.rows == []
+    # A one-off still sets there.
+    assert "set for" in await tool({"message": "x", "in_minutes": 5}, _ctx())
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen", "owners_turn")
+async def test_set_list_and_cancel_a_repeating_reminder() -> None:
+    repo = FakeRepo()
+    tool = build_reminder_handlers(repo)["reminder"]  # type: ignore[arg-type]
+
+    made = await tool(
+        {"message": "Launch update", "at": "12:00", "every_minutes": 60, "times": 5}, _ctx()
+    )
+    assert isinstance(made, ToolOutput)
+    assert "first at 12:00" in made and "every 1 h, 5 in all" in made and "last at 16:00" in made
+    assert "don't set another" in made
+    assert made.result_brief == "every 1 h ×5, from 12:00"
+    row = repo.rows[0]
+    assert (row.every_minutes, row.repeat_count, row.repeat_anchor) == (60, 5, row.fire_at)
+
+    assert "(repeats every 1 h, 1 of 5)" in await tool({"action": "list"}, _ctx())
+    stopped = await tool({"action": "cancel", "id": "0000"}, _ctx())
+    assert "Stopped the repeating reminder (every 1 h)" in stopped
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen", "owners_turn")
+async def test_a_series_is_canceled_by_its_first_id_after_that_one_ran() -> None:
+    repo = FakeRepo()
+    tool = build_reminder_handlers(repo)["reminder"]  # type: ignore[arg-type]
+    await tool({"message": "Launch update", "every_minutes": 60, "times": 3}, _ctx())
+    first = repo.rows[0]
+    # The first has run and the second, a new row of the same series, is open.
+    repo.rows[0] = replace(first, fired_at=NOW)
+    repo.rows.append(replace(first, id="ffffffff-uuid", repeat_index=1))
+    assert "00000000" in await tool({"action": "list"}, _ctx())
+    stopped = await tool({"action": "cancel", "id": "00000000"}, _ctx())
+    assert "Stopped the repeating reminder" in stopped
+    assert repo.rows[1].canceled_at is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen", "owners_turn")
+async def test_a_repeat_with_no_start_begins_one_gap_from_now() -> None:
+    repo = FakeRepo()
+    tool = build_reminder_handlers(repo)["reminder"]  # type: ignore[arg-type]
+    await tool({"message": "Stretch", "every_minutes": 30, "times": 3}, _ctx())
+    assert repo.rows[0].fire_at == NOW + timedelta(minutes=30)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen", "owners_turn")
+async def test_a_repeat_is_held_to_its_limits() -> None:
+    repo = FakeRepo()
+    tool = build_reminder_handlers(repo)["reminder"]  # type: ignore[arg-type]
+    # Bad numbers are refused before anything is stored.
+    assert "15 to 1440" in await tool({"message": "x", "every_minutes": 1, "times": 3}, _ctx())
+    # A daily one 24 times would end past 30 days when it starts 8 days out.
+    far = {"message": "x", "in_minutes": 8 * 24 * 60, "every_minutes": 1440, "times": 24}
+    too_far = await tool(far, _ctx())
+    assert "past 30 days" in too_far and "don't promise" in too_far
+    assert repo.rows == []
+    # A reminder's own turn can't start one, however shallow.
+    token = reminder_depth.set(0)
+    try:
+        refused = await tool({"message": "x", "every_minutes": 60, "times": 3}, _ctx())
+        assert "Only the owner's own turn" in refused and "don't promise" in refused
+    finally:
+        reminder_depth.reset(token)
+    for _ in range(MAX_SERIES_PER_CHAT):
+        await tool({"message": "x", "every_minutes": 60, "times": 3}, _ctx())
+    assert "repeating reminders" in await tool(
+        {"message": "x", "every_minutes": 60, "times": 3}, _ctx()
+    )
+    # A one-off still sets beside them.
+    assert "set for" in await tool({"message": "x", "in_minutes": 5}, _ctx())

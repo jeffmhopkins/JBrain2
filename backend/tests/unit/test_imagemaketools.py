@@ -70,6 +70,9 @@ class _Ctx:
     agent_session_id: str | None = "sess-1"
     emit_progress: Any = None
     can_see_images: bool = False
+    depth: int = 0
+    tree: Any = None
+    helper: Any = None
 
 
 def _ctx(**kw: Any) -> ToolContext:
@@ -447,3 +450,54 @@ async def test_the_model_argument_picks_the_klein_for_each_graph(
         _ctx(),
     )
     assert [kw["model"] for _, kw in render.calls] == [gen, edit]
+
+
+# --- a builder's renders (BUILDER_AGENTS_PLAN B4a) ----------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_render_is_stamped_with_the_asking_session(monkeypatch) -> None:
+    render = _Render()
+    generate, edit, _ = _build(monkeypatch, render, images={SRC: PNG})
+    await generate({"prompt": "a flower", "resolution": "small"}, _ctx(agent_session_id="child-1"))
+    await edit(
+        {"prompt": "a hat", "resolution": "small", "source_image_id": SRC},
+        _ctx(agent_session_id="child-1"),
+    )
+    assert [kw["agent_session_id"] for _, kw in render.calls] == ["child-1", "child-1"]
+
+
+@pytest.mark.asyncio
+async def test_a_builder_at_its_cap_is_refused_before_any_render(monkeypatch) -> None:
+    from jbrain.agent.renderqueue import BUILDER_RENDERS
+    from jbrain.agent.tree import TreeState
+
+    render = _Render()
+    generate, edit, _ = _build(monkeypatch, render, images={SRC: PNG})
+    tree = TreeState()
+    ctx = _ctx(depth=1, tree=tree, agent_session_id="child-1")
+    for _ in range(BUILDER_RENDERS):
+        await generate({"prompt": "a flower", "resolution": "small"}, ctx)
+    out = await edit({"prompt": "a hat", "resolution": "small", "source_image_id": SRC}, ctx)
+    assert isinstance(out, str) and out.startswith("Nothing was rendered")
+    assert len(render.calls) == BUILDER_RENDERS
+    assert not tree.render_lock.locked()
+
+
+@pytest.mark.asyncio
+async def test_a_builders_edit_source_resolves_within_its_crew(monkeypatch) -> None:
+    """The reach rides into resolve_source, which refuses anything outside it (its own
+    suite pins that against Postgres)."""
+    seen: list[Any] = []
+
+    async def _resolve(image_id, attachment_id, **kw):
+        seen.append(kw["reach"])
+        return (PNG, "sha")
+
+    render = _Render()
+    _, edit, _ = _build(monkeypatch, render)
+    monkeypatch.setattr("jbrain.agent.imagemaketools.resolve_source", _resolve)
+    await edit({"prompt": "a hat", "resolution": "small", "source_image_id": SRC}, _ctx())
+    await edit({"prompt": "a hat", "resolution": "small", "source_image_id": SRC}, _ctx(depth=1))
+    assert seen[0] is None
+    assert seen[1] is not None and seen[1].chat is None  # no crew link: reaches nothing

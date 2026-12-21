@@ -392,6 +392,32 @@ async def test_speed_thins_a_busy_models_points_across_the_whole_window(
     assert set(p["at_ms"] for p in later["models"][0]["points"]) <= set(starts)
 
 
+async def test_speed_keeps_calls_that_ran_at_once_when_it_thins(
+    wired: async_sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Three helpers spawned together share a bin: thinning them to one drew one helper's
+    speed on a line that adds up calls running at once (owner, 2026-12-20)."""
+    monkeypatch.setattr(model_calls, "_SPEED_POINTS", 4)
+    now = datetime.now(tz=UTC)
+    async with scoped_session(wired, OWNER) as session:
+        await session.execute(
+            text(
+                "INSERT INTO app.model_calls (started_at, ended_at, first_token_at, caller, model,"
+                " status, input_tokens, cached_tokens, output_tokens, prompt_ms, decode_ms,"
+                " kind) SELECT cast(:now AS timestamptz) - make_interval(secs => 100 - g),"
+                " :now - make_interval(secs => 40),"
+                " :now - make_interval(secs => 99 - g),"
+                " 'assistant', 'helpers', 'ok', 5000, 1000, 1000, 1000, 50000,"
+                " 'Helper ' || g FROM generate_series(1, 3) g"
+            ),
+            {"now": now},
+        )
+    found = await model_calls.speed(wired, OWNER, seconds=600, buckets=6, now=now)
+    (helpers,) = found["models"]
+    starts = sorted(p["at_ms"] for p in helpers["points"])
+    assert starts == [model_calls._ms(now - timedelta(seconds=100 - g)) for g in (1, 2, 3)]
+
+
 async def test_speed_reads_decode_per_column_from_each_calls_output_over_time(
     wired: async_sessionmaker,
 ) -> None:
@@ -656,3 +682,64 @@ async def test_streams_skip_a_chats_naming_and_keep_its_title_and_place(
     assert (chat["ref"], chat["subject"], chat["calls"]) == ("chat:sess-1", "Sky", 2)
     assert (chat["input_tokens"], chat["cached_tokens"]) == (61_000, 60_000)
     assert job["label"] == "job 2" and not job["running"]
+
+
+async def test_a_calls_cache_verdict_is_kept_and_traced_turn_by_turn(
+    wired: async_sessionmaker,
+) -> None:
+    """Migration 0335: Gufo's verdict rides the call's row, and the cache trace reads each
+    stream's turns oldest first with its fresh tokens totalled by miss reason."""
+    evicted = {
+        "cache_hit": False,
+        "cache_miss_reason": "no_compatible_boundary",
+        "cache_common_prefix_tokens": 180000,
+        "cache_checkpoint_tokens": 30000,
+    }
+    turns = [
+        (40000, 0, {"cache_hit": False, "cache_miss_reason": "no_checkpoint"}),
+        (41000, 40000, {"cache_hit": True, "cache_restore_ms": 12.5}),
+        (182000, 30000, evicted),
+    ]
+    for prompt, cached, verdict in turns:
+        with model_calls.about(activity=model_calls.CHAT, kind="Chat", subject="t", ref="chat:1"):
+            async with model_calls.track(model_calls.ASSISTANT, "turn", model="gufo") as call:
+                call.usage(
+                    input_tokens=prompt, output_tokens=10, cached_tokens=cached, cache=verdict
+                )
+        await _settled()
+    async with model_calls.track(model_calls.BACKGROUND, "title", model="other") as other:
+        other.usage(input_tokens=500, output_tokens=5)
+    await _settled()
+
+    found = await model_calls.cache_trace(wired, OWNER, seconds=3600, model="gufo")
+    assert found["calls"] == 3
+    (chat,) = found["streams"]
+    assert chat["ref"] == "chat:1"
+    assert [c["fresh_tokens"] for c in chat["calls"]] == [40000, 1000, 152000]
+    assert chat["calls"][2]["cache"] == evicted
+    assert found["by_reason"] == {
+        "no_checkpoint": {"calls": 1, "fresh_tokens": 40000},
+        "hit": {"calls": 1, "fresh_tokens": 1000},
+        "no_compatible_boundary": {"calls": 1, "fresh_tokens": 152000},
+    }
+    everything = await model_calls.cache_trace(wired, OWNER, seconds=3600)
+    assert everything["by_reason"]["unreported"] == {"calls": 1, "fresh_tokens": 500}
+    assert (await model_calls.cache_trace(wired, NON_OWNER, seconds=3600))["calls"] == 0
+
+
+async def test_the_cache_trace_narrows_to_one_chat_and_buckets_an_unexplained_miss(
+    wired: async_sessionmaker,
+) -> None:
+    for ref in ("chat:a", "chat:b"):
+        with model_calls.about(activity=model_calls.CHAT, kind="Chat", subject="t", ref=ref):
+            async with model_calls.track(model_calls.ASSISTANT, "turn", model="gufo") as call:
+                call.usage(
+                    input_tokens=100, output_tokens=1, cached_tokens=0, cache={"cache_hit": False}
+                )
+        await _settled()
+    found = await model_calls.cache_trace(wired, OWNER, seconds=3600, ref="chat:b")
+    assert [s["ref"] for s in found["streams"]] == ["chat:b"]
+    assert found["by_reason"] == {"miss": {"calls": 1, "fresh_tokens": 100}}
+    assert not found["truncated"]
+    capped = await model_calls.cache_trace(wired, OWNER, seconds=3600, limit=1)
+    assert capped["calls"] == 1 and capped["truncated"]

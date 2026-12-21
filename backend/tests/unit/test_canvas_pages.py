@@ -103,6 +103,9 @@ class _Ctx:
     canvas_show_budget: ToolCallBudget | None = None
     figure_gate: FigureGate = field(default_factory=FigureGate)
     can_see_images: bool = False
+    depth: int = 0
+    helper: Any = None
+    tree: Any = None
 
 
 def _ctx(**kw: Any) -> ToolContext:
@@ -113,7 +116,7 @@ def _build(monkeypatch: pytest.MonkeyPatch, *, html: _Html | None = None, router
     renderer = html or _Html()
     persisted: list[dict] = []
 
-    async def _persist(maker, ctx, blobs, repo, *, data, provenance, model, prompt):
+    async def _persist(maker, ctx, blobs, repo, *, data, provenance, model, prompt, **_kw):
         persisted.append({"data": data, "provenance": provenance, "model": model})
         return _Row(id="img1", provenance=provenance, width=1800, height=824)
 
@@ -131,6 +134,25 @@ def _build(monkeypatch: pytest.MonkeyPatch, *, html: _Html | None = None, router
 
 def _card(markup: str = "<p>hello</p>") -> dict:
     return {"op": "html", "html": markup}
+
+
+@pytest.mark.asyncio
+async def test_a_child_with_no_crew_places_no_picture_by_id_but_renders_plain_markup(
+    monkeypatch,
+) -> None:
+    """A picture id reaches the owner's whole library, so a child outside a crew reaches none
+    (BUILDER_AGENTS_PLAN.md §4.3), and markup without one renders as ever."""
+    canvas, renderer, _p = _build(monkeypatch)
+    out = await canvas(
+        {
+            "ops": [_card('<img src="jbrain-image:0f0e0d0c-0b0a-4909-8807-060504030201">')],
+            "show": True,
+        },
+        _ctx(depth=1),
+    )
+    assert "yours to use" in out and not renderer.calls
+    out = await canvas({"ops": [_card()], "show": True}, _ctx(depth=1))
+    assert "image_id img1" in out and len(renderer.calls) == 1
 
 
 # --- a page renders as the old render_html page did ---------------------------
@@ -634,7 +656,7 @@ async def test_a_caption_is_capped(monkeypatch) -> None:
     canvas, _r, _p = _build(monkeypatch)
     seen: list[str] = []
 
-    async def _persist(maker, ctx, blobs, repo, *, data, provenance, model, prompt):
+    async def _persist(maker, ctx, blobs, repo, *, data, provenance, model, prompt, **_kw):
         seen.append(prompt)
         return _Row(id="img1", width=1800, height=824)
 

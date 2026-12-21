@@ -124,6 +124,7 @@ describe("api.chat run id", () => {
       snapshot,
       frameIndex: 42,
       elapsedMs: 90_000,
+      takesNotes: false,
     });
     expect(hit).toHaveBeenCalledWith("/api/chat/sessions/s1/live-run", expect.anything());
 
@@ -143,6 +144,7 @@ describe("api.chat run id", () => {
       frameIndex: 0,
       // An older server that sends no elapsed figure reads as "just started".
       elapsedMs: 0,
+      takesNotes: false,
     });
 
     vi.stubGlobal(
@@ -150,6 +152,41 @@ describe("api.chat run id", () => {
       vi.fn(async () => new Response(null, { status: 404 })),
     );
     expect(await api.sessionLiveRun("s1")).toBeNull();
+  });
+
+  it("sessionLiveRun carries the turn's waiting mid-turn messages, in ms", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              run_id: "r",
+              snapshot: null,
+              frame_index: 0,
+              takes_notes: true,
+              waiting_notes: [{ id: "n1", text: "hi", sent_at: 2 }],
+            }),
+            { status: 200 },
+          ),
+      ),
+    );
+    const live = await api.sessionLiveRun("s1");
+    expect(live?.takesNotes).toBe(true);
+    expect(live?.waitingNotes).toEqual([{ id: "n1", text: "hi", sentAt: 2000 }]);
+  });
+
+  it("sendOwnerNote reads a 409 as the turn having ended", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ id: "n1", sent_at: 3 }), { status: 200 })),
+    );
+    expect(await api.sendOwnerNote("r1", "hi")).toEqual({ id: "n1", sentAt: 3000 });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ detail: "ended" }), { status: 409 })),
+    );
+    expect(await api.sendOwnerNote("r1", "hi")).toBeNull();
   });
 
   it("sessionLiveRun carries the owner's words that began the turn", async () => {

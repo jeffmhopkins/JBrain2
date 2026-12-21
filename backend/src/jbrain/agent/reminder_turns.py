@@ -38,6 +38,8 @@ from jbrain.agent.remindertools import (
     NOTIFY_KIND,
     Reminder,
     ReminderRepo,
+    every_words,
+    next_occurrence,
     reminder_depth,
     zone_for,
 )
@@ -62,9 +64,19 @@ TICK_SECONDS: Final = 10.0
 
 
 def notification(reminder: Reminder) -> Notification:
+    title = "Reminder"
+    if reminder.repeats:
+        title = f"Reminder · {reminder.repeat_index + 1} of {reminder.repeat_count}"
     return Notification(
-        kind=NOTIFY_KIND, title="Reminder", body=reminder.message, ref=reminder.session_id
+        kind=NOTIFY_KIND, title=title, body=reminder.message, ref=reminder.session_id
     )
+
+
+def reminder_marker(reminder: Reminder) -> dict[str, str]:
+    """The turn's divider: which reminder went off and when it was due. It rides the turn's
+    `continuation` slot, which a plan step fills with `{"step", "of"}`; the keys tell them
+    apart."""
+    return {"reminder": reminder.message, "fire_at": reminder.fire_at.isoformat()}
 
 
 def reminder_conversation(
@@ -103,9 +115,27 @@ def reminder_conversation(
         else "No phone of the owner's was connected to get the notification, so your reply is"
         " the reminder: lead with it."
     )
+    series = ""
+    if reminder.repeats:
+        # The next one is already open (claiming this turn opened it); a turn that set another
+        # would double the series.
+        nxt = next_occurrence(reminder, now or datetime.now(UTC))
+        after = (
+            f" The next one is already set for {nxt[1].astimezone(zone):%H:%M}, so don't set"
+            " another for it."
+            if nxt
+            else " This is the last one. A reminder's turn can't start another repeat, so if"
+            " the owner wanted it to go on, say it has ended and that they can ask for more."
+        )
+        series = (
+            f" It repeats {every_words(reminder.every_minutes or 0)}: this is"
+            f" {reminder.repeat_index + 1} of {reminder.repeat_count}.{after} If the owner"
+            f" asked to stop it, cancel id {(reminder.series_id or reminder.id)[:8]}."
+        )
     seed = (
         "(System event — not owner input. A reminder you set in this chat"
-        f"{set_at} came due at {due:%H:%M}{lateness}: {reminder.message!r}. {heard}\n\n{task})"
+        f"{set_at} came due at {due:%H:%M}{lateness}: {reminder.message!r}.{series} {heard}"
+        f"\n\n{task})"
     )
     messages = [UserMessage(text=now_block(tz))]
     if recent:
@@ -205,6 +235,9 @@ class ReminderRunner:
             raise
         if not claimed:
             self._release(key, live)
+            # A series occurrence taken back never runs, so its unheard mark would linger.
+            if reminder.repeats:
+                self._unheard.discard(reminder.id)
             return False
         task = asyncio.create_task(self._run(reminder, pid, owner_ctx, live, key))
         self._turns.add(task)
@@ -244,6 +277,10 @@ class ReminderRunner:
             announce(self.runs, pid, sid, run_id, "started")
             acc = TranscriptAccumulator()
             live.acc = acc
+            # The chat draws "Reminder went off" above this turn, as it draws a plan step's
+            # divider (owner 2026-12-20: "so it's obvious of when that timer went off").
+            marker = reminder_marker(reminder)
+            live.continuation = marker
             status, stop_reason, steps, cost = "error", "error", 0, 0
             # Set before the task is made, so the turn's tools read this reminder's depth.
             depth_token = reminder_depth.set(reminder.depth)
@@ -286,6 +323,7 @@ class ReminderRunner:
                         assistant_text=executed.result.text,
                         tools=executed.tools,
                         reasoning=executed.reasoning,
+                        continuation=marker,
                     )
             except asyncio.CancelledError:
                 current = asyncio.current_task()
@@ -305,6 +343,7 @@ class ReminderRunner:
                             assistant_text=acc.answer_text,
                             tools=acc.tool_steps(),
                             reasoning=acc.reasoning_text,
+                            continuation=marker,
                         )
                 live.finish()
             with contextlib.suppress(Exception):

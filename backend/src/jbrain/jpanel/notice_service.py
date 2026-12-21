@@ -353,6 +353,25 @@ class NoticeService:
                 exc.extra["hint"] = "say less: the clip is capped at eight seconds"
             raise
 
+    async def voice_wav(self, words: str) -> bytes:
+        """`words` in the read-aloud voice as the TTS's own WAV, whole: a TV announcement
+        (agent/casttools.py) is not held to the panel's eight-second clip."""
+        from jbrain.api import panel_agent  # noqa: PLC0415 - the API imports this module
+
+        if not self._can_speak:
+            raise N.NoticeRefused("tts_unavailable", 503)
+        voice = None
+        if self._voice is not None:
+            try:
+                voice = await self._voice()
+            except Exception as exc:  # noqa: BLE001 — the default voice is still a voice
+                log.warning("panel.notice_voice_unavailable", error=repr(exc))
+        try:
+            return await self._tts_fetch(panel_agent.tts_params(voice, words.strip()))
+        except httpx.HTTPError as exc:
+            log.warning("cast.tts_error", error=repr(exc))
+            raise N.NoticeRefused("tts_unavailable", 503) from None
+
     async def _fetch_tts(self, params: dict[str, str]) -> bytes:
         async with httpx.AsyncClient(timeout=30.0) as http:
             resp = await http.get(f"{self._tts_url}/tts", params=params)

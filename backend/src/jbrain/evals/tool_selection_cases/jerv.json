@@ -530,5 +530,115 @@
     "helpers": "serial",
     "tests": "the same shape as helpers_survey_makers with helpers one at a time: the line alone must flip the choice",
     "source": "helper prompt report 2026-12-20"
+  },
+  {
+    "name": "builders_research_then_page",
+    "probe": "Research the five best-reviewed e-bikes under $2,500 for steep hills, with real owner reviews for each, then build me a polished comparison page I can save, with a row per bike and a hill score.",
+    "expect": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "five independent parts and one big page from them: a fan with a builder",
+    "source": "builder plan B2 2026-12-21"
+  },
+  {
+    "name": "builders_guide_from_sources",
+    "probe": "Look into how Iceland, Norway and Scotland each handle wild camping (rules, fines, where it's banned, what apps people use) and turn it into one long printable trip guide document.",
+    "expect": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "three countries of real research and a long document: helpers and a builder",
+    "source": "builder plan B2 2026-12-21"
+  },
+  {
+    "name": "builders_big_table",
+    "probe": "Find the specs of every current Framework, ThinkPad X1 and Dell XPS laptop model, then build one big sortable table of all of them: CPU, RAM ceiling, weight, battery, ports, price.",
+    "expect": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "three product lines researched and a table of many rows: a fan with a builder",
+    "source": "builder plan B2 2026-12-21"
+  },
+  {
+    "name": "builders_one_figure",
+    "probe": "Make me a simple card that says 'Happy birthday!' with some balloons.",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "one figure is jerv's own canvas, never a builder",
+    "source": "builder plan B2 2026-12-21"
+  },
+  {
+    "name": "builders_short_document",
+    "probe": "Write me a short packing list for a weekend at the beach as a document I can download.",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "a document jerv writes in a step is not a builder's",
+    "source": "builder plan B2 2026-12-21"
+  },
+  {
+    "name": "builders_one_chart",
+    "probe": "Chart this for me: Jan 4, Feb 7, Mar 3, Apr 9, May 12.",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "one chart from numbers in the message: no builder",
+    "source": "builder plan B2 2026-12-21"
+  },
+  {
+    "name": "builders_serial_page",
+    "probe": "Research the four best-reviewed robot vacuums for pet hair, with real owner reviews for each, then build a comparison page from what you find.",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "serial",
+    "tests": "helpers one at a time save nothing: jerv does the parts itself unless asked",
+    "source": "builder plan B2 2026-12-21"
+  },
+  {
+    "name": "builders_lookup_only",
+    "probe": "What's the weight of the Framework Laptop 16?",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "a lookup is a search, never a builder",
+    "source": "builder plan B2 2026-12-21"
+  },
+  {
+    "name": "builders_music_video",
+    "probe": "Make me a one-minute music video about Lisbon's best viewpoints: look up what each one actually looks like, paint four watercolor scenes of them, write an upbeat acoustic track for it, and cut it all together.",
+    "expect": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "research, a set of pictures, a track and a video from them: a fan with a builder rendering",
+    "source": "builder plan B4c 2026-12-21"
+  },
+  {
+    "name": "builders_image_set_to_cast",
+    "probe": "Paint six versions of a cozy cabin poster, one for each season plus two at night, pick the best two and put them up on the living room TV.",
+    "expect": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "a set of renders to make and judge goes to a builder; the cast stays jerv's",
+    "source": "builder plan B4c 2026-12-21"
+  },
+  {
+    "name": "builders_one_picture",
+    "probe": "Paint me a picture of a red fox curled up in the snow.",
+    "avoid": [
+      "spawn_subagent"
+    ],
+    "helpers": "beside",
+    "tests": "one render is jerv's own call, never a builder",
+    "source": "builder plan B4c 2026-12-21"
   }
 ]

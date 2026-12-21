@@ -17,6 +17,7 @@ import base64
 import io
 import re
 import uuid
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from PIL import Image, ImageOps
@@ -30,7 +31,66 @@ from jbrain.storage import BlobStore
 
 if TYPE_CHECKING:
     from jbrain.agent.attachments import TurnAttachmentRepo
+    from jbrain.agent.loop import ToolContext
     from jbrain.llm import LlmRouter
+
+
+@dataclass(frozen=True)
+class CrewReach:
+    """What a child's by-id reads may resolve to (BUILDER_AGENTS_PLAN.md §4.3): pictures and
+    tracks a child session of `chat` stored, and what jerv handed over. `chat` None reaches
+    nothing."""
+
+    chat: uuid.UUID | None
+    images: frozenset[uuid.UUID] = frozenset()
+    attachments: frozenset[uuid.UUID] = frozenset()
+    music: frozenset[uuid.UUID] = frozenset()
+
+
+# How jerv names what it hands a child (`handover` on a `spawn_subagent` task): the artifact
+# keys the shelf and `find_artifacts` already show, with the full id.
+_HANDOVER = re.compile(
+    r"(img|att|music):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+)
+
+
+def handover_key(value: object) -> str | None:
+    """`value` as a grant key (`img:<id>`, `att:<id>` or `music:<id>`, full id), or None if it
+    isn't one."""
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip().lower()
+    return cleaned if _HANDOVER.fullmatch(cleaned) else None
+
+
+def crew_reach(ctx: ToolContext) -> CrewReach | None:
+    """None for jerv's own turn (the owner's whole library, as ever); for a child, its crew's
+    reach. A child with no crew link (a blocking fan's) reaches nothing by id."""
+    if ctx.depth == 0:
+        return None
+    link = ctx.helper
+    chat = _uuid(link.chat) if link is not None and link.chat else None
+    if chat is None:
+        return CrewReach(chat=None)
+    granted = ctx.tree.handover if ctx.tree is not None else set()
+    sets: dict[str, set[uuid.UUID]] = {"img": set(), "att": set(), "music": set()}
+    for key in granted:
+        kind, _, raw = key.partition(":")
+        sets[kind].add(uuid.UUID(raw))
+    return CrewReach(
+        chat=chat,
+        images=frozenset(sets["img"]),
+        attachments=frozenset(sets["att"]),
+        music=frozenset(sets["music"]),
+    )
+
+
+def _uuid(value: str) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        return None
+
 
 # The provenance stamps (migration 0139): a frame grabbed from a video, an image
 # fetched from a URL, a side-by-side built for a compare. NULL provenance stays a real
@@ -151,6 +211,7 @@ async def persist_chat_image(
     provenance: str,
     model: str,
     prompt: str,
+    agent_session_id: str | None = None,
 ) -> GeneratedImage:
     """Store `data` as a first-class chat image: validate + size it (raising on a
     non-image / oversized input), put the blob (rule 2), and insert one owner-only
@@ -172,6 +233,7 @@ async def persist_chat_image(
             steps=0,
             seed=0,
             provenance=provenance,
+            agent_session_id=agent_session_id,
         )
 
 
@@ -216,6 +278,18 @@ def _is_uuid(value: str) -> bool:
     return True
 
 
+CREW_MISS = (
+    "No picture with that id is yours to use: a crew member reads only what the crew made or"
+    " jerv handed over (`img:<id>` or `att:<id>` in your task's handover; an upload by its"
+    " full id)."
+)
+CREW_TRACK_MISS = (
+    "No track with that id is yours to use: a crew member remixes or loops only a track the"
+    " crew made or jerv handed over (`music:<id>` in your task's handover), named by its"
+    " music_id, never by its name."
+)
+
+
 async def resolve_source(
     image_id: str,
     attachment_id: str,
@@ -226,6 +300,7 @@ async def resolve_source(
     repo: GeneratedImageRepo,
     attachments: TurnAttachmentRepo,
     maker: async_sessionmaker[AsyncSession],
+    reach: CrewReach | None = None,
 ) -> tuple[bytes, str] | str:
     """Resolve a single chat-image source — exactly one of the two ids non-empty — to
     (bytes, sha) or a clean error string. A generated/grabbed/fetched image id is read
@@ -241,17 +316,38 @@ async def resolve_source(
         if prefix is None:
             return "No generated image with that id is in this chat."
         async with scoped_session(maker, session_ctx) as session:
-            if _is_uuid(image_id):
+            if reach is not None:
+                row = (
+                    await repo.get_in_crew(
+                        session,
+                        image_id if _is_uuid(image_id) else prefix,
+                        chat=reach.chat,
+                        granted=reach.images,
+                    )
+                    if reach.chat is not None
+                    else None
+                )
+            elif _is_uuid(image_id):
                 row = await repo.get(session, image_id)
             else:
                 row = await repo.get_by_prefix(session, prefix)
         if row is None:
+            if reach is not None:
+                return CREW_MISS
             return "No generated image with that id is in this chat."
         try:
             return await blobs.get(row.blob_sha256), row.blob_sha256
         except FileNotFoundError:
             return "That source image is no longer available."
     prefix = id_prefix(attachment_id)
+    if reach is not None:
+        # A child sees an owner's upload only once jerv hands it over, read in jerv's chat
+        # where it was attached; the child's own session holds none.
+        if reach.chat is None or not _is_uuid(attachment_id):
+            return CREW_MISS
+        if uuid.UUID(attachment_id) not in reach.attachments:
+            return CREW_MISS
+        agent_session_id = str(reach.chat)
     if agent_session_id is None or prefix is None:
         return "No attached image with that id is in this chat."
     att_ctx = await attachments.session_read_context(session_ctx, agent_session_id)

@@ -1,6 +1,6 @@
 ---
 name: pad_write
-version: 1
+version: 2
 permission: web
 params:
   type: object
@@ -22,7 +22,8 @@ examples:
 Write a file in this chat's pad, which keeps it across turns and plan steps. Put any long
 piece of work here (a video page, a document, a long reply draft, a script) and build it up
 in parts with `append` rather than in one huge call. Change it afterwards with pad_edit, never
-by writing it out again. Then hand it to any tool by giving that argument as exactly
-`pad:<name>`: `check_video html="pad:video.html"`, `write_document markdown="pad:letter.md"`,
+by writing it out again. Then hand it to a tool that builds from it by giving that argument as
+exactly `pad:<name>` (a search, a fetch or anything that sends its arguments off the box refuses
+one): `check_video html="pad:video.html"`, `write_document markdown="pad:letter.md"`,
 `run_python code="pad:make_shots.py"`. The tool gets the file's text. A pad holds 24 files of
 up to 1 MB each.

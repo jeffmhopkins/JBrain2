@@ -15,7 +15,17 @@ from typing import Any, cast
 import httpx
 import structlog
 
-from jbrain.llm import live, local_catalog, mkv_frames, pin_audit, repetition, slot_roles
+from jbrain import cache_verdict
+from jbrain.llm import (
+    cache_capture,
+    gufo_cache,
+    live,
+    local_catalog,
+    mkv_frames,
+    pin_audit,
+    repetition,
+    slot_roles,
+)
 from jbrain.llm.errors import (
     LlmBadResponseError,
     LlmStreamInterruptedError,
@@ -334,6 +344,7 @@ class OpenAiCompatClient:
         self._apply_reasoning(payload, reasoning_effort)
         self._apply_sampling(payload, sampling)
         self._apply_slot(payload, id_slot)
+        self._apply_cache_capture(payload)
         # A reasoning model served with `--reasoning-format deepseek` splits its `<think>`
         # trace onto its own channel, which the turn carries apart from `text`, so a
         # one-shot's thinking never reads as its answer.
@@ -422,7 +433,14 @@ class OpenAiCompatClient:
             kwargs["preserve_thinking"] = True
         self._apply_sampling(payload, sampling)
         self._apply_slot(payload, id_slot)
+        self._apply_cache_capture(payload)
         return payload
+
+    def _apply_cache_capture(self, payload: dict[str, Any]) -> None:
+        # Gufo's own fields; the router scopes them to Gufo, and a cloud API never sees them.
+        if self.provider == "local":
+            cache_capture.apply(payload)
+            gufo_cache.apply(payload)
 
     def _apply_slot(self, payload: dict[str, Any], id_slot: int | None) -> None:
         # llama-server's own field; a cloud OpenAI-compatible API would reject or misread it.
@@ -589,6 +607,7 @@ class OpenAiCompatClient:
         cached_tokens = 0
         prompt_ms: float | None = None
         decode_ms: float | None = None
+        cache: dict[str, object] | None = None
         stop: StopReason = "end_turn"
         # Whether the provider ever told us the turn was over. A stream that ends without
         # it was cut mid-generation, and the difference is invisible in the deltas — see
@@ -603,6 +622,7 @@ class OpenAiCompatClient:
                     input_tokens = int(usage_body.get("prompt_tokens", input_tokens))
                     output_tokens = int(usage_body.get("completion_tokens", output_tokens))
                     cached_tokens = _cached_tokens(usage_body) or cached_tokens
+                    cache = cache_verdict.from_usage(usage_body) or cache
                 cached_tokens = cached_tokens or _timings_cached(event)
                 prompt_ms = _timing_ms(event, "prompt_ms") or prompt_ms
                 decode_ms = _timing_ms(event, "predicted_ms") or decode_ms
@@ -658,6 +678,7 @@ class OpenAiCompatClient:
                 cached_tokens=cached_tokens,
                 prompt_ms=prompt_ms,
                 decode_ms=decode_ms,
+                cache=cache,
             ),
             reasoning="".join(reasoning_parts),
         )

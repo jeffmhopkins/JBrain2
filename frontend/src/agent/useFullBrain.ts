@@ -8,13 +8,16 @@ import { ApiError, type ReasoningEffort, api } from "../api/client";
 import { freshCoords } from "../location";
 import { isForeground } from "../visibility";
 import { type AskedQuestion, answerList, openAsk, openQuestions, ownerTurnText } from "./asked";
-import { findHelper, helperTranscript } from "./helperChat";
+import { findHelper, helperBrief, helperTranscript } from "./helperChat";
 import { endTurnRate, recordStreamedText } from "./tokenMeter";
 import {
   type TranscriptMessage,
+  addWaitingNote,
   applyEvent,
+  carryUnreadNotes,
   endStream,
   streamingAssistant,
+  takeUnreadNotes,
   unsent,
   userMessage,
 } from "./transcript";
@@ -70,6 +73,10 @@ export const MAX_LIVE_TURNS = 4;
 interface LiveTurn {
   controller: AbortController;
   runId: string | null;
+  /** The owner pressed Stop: a mid-turn message still on its way goes back to the box. */
+  stopped?: boolean;
+  /** A reattached turn that takes no mid-turn messages (a plan step, a reminder's turn). */
+  noNotes?: boolean;
 }
 const IMAGE_TOOLS = new Set(["generate_image", "edit_image"]);
 function turnKind(buffer: TranscriptMessage[] | undefined): TurnKind {
@@ -288,6 +295,9 @@ export interface FullBrainDeps {
   sessionLiveRun: (sessionId: string) => Promise<LiveRun | null>;
   cancelChatRun: (runId: string) => Promise<void>;
   stopChatHelper: (runId: string, childId: string) => Promise<void>;
+  /** Send jerv a message mid-turn (`POST /chat/runs/{id}/notes`); null when the turn has
+   * ended. Optional: a view without it queues the message for after the turn instead. */
+  sendOwnerNote?: (runId: string, text: string) => Promise<{ id: string; sentAt: number } | null>;
   /** Every turn of the owner's that starts or ends, wherever it was started — how an open chat
    * attaches to a run it did not start (the desk panel's spoken turn). Optional: a view
    * without it keeps the poll and visibility refresh alone. */
@@ -314,6 +324,7 @@ const LIVE: FullBrainDeps = {
   sessionLiveRun: api.sessionLiveRun,
   cancelChatRun: api.cancelChatRun,
   stopChatHelper: api.stopChatHelper,
+  sendOwnerNote: api.sendOwnerNote,
   chatEvents: api.chatEvents,
   getTranscript: api.getTranscript,
   renameSession: api.renameSession,
@@ -335,6 +346,20 @@ export const LEGACY_VOICE_PREFIX =
 /** A user turn's text as the owner said it: an old desk-panel row loses the prefix above. */
 export function ownerWords(text: string): string {
   return text.startsWith(LEGACY_VOICE_PREFIX) ? text.slice(LEGACY_VOICE_PREFIX.length) : text;
+}
+
+// The mid-turn messages a stored turn's steps carry, in the order jerv read them.
+function ownerNotes(t: TranscriptTurn): Pick<TranscriptMessage, "notes"> {
+  const notes = t.tools.flatMap((tool) =>
+    (tool.owner_notes ?? []).map((n) => ({
+      id: n.id,
+      text: n.text,
+      sentAt: n.sent_at * 1000,
+      readAt: n.read_at * 1000,
+      ...(tool.id ? { readOn: tool.id } : {}),
+    })),
+  );
+  return notes.length ? { notes } : {};
 }
 
 /** Map a persisted turn back into a transcript message — assistant turns rebuild
@@ -418,6 +443,7 @@ export function fromTurn(t: TranscriptTurn): TranscriptMessage {
     // Only a loop stop replays: it is the one failure the bubble itself reports (`LoopNote`).
     ...(t.stop_reason === "repetition" ? { stopReason: t.stop_reason } : {}),
     ...(t.continuation ? { continuation: t.continuation } : {}),
+    ...ownerNotes(t),
   };
 }
 
@@ -497,6 +523,11 @@ export interface FullBrain {
   /** The open chat is a helper still working beside its parent's turn: it can't take a
    * message, and `stop` ends that helper alone. */
   helperRunning: boolean;
+  /** The open chat's turn can take a message while it runs (`sendMidTurn`). */
+  canMessageMidTurn: boolean;
+  /** Send jerv a message while the open chat's turn runs: it rides in on jerv's next tool
+   * step. False when it could not go (the turn just ended), so the composer queues it. */
+  sendMidTurn: (text: string) => Promise<boolean>;
   /** `appointmentId` rides a calendar handoff so the agent resolves that exact
    * appointment; the user bubble still shows only `text`. `files` are uploaded
    * first (in order) and ride the turn as attachments. */
@@ -508,6 +539,8 @@ export interface FullBrain {
       proposalOutcome?: boolean;
       deferredOutcome?: boolean;
       coderMode?: CoderMode;
+      /** Sent mid-turn but read too late: it starts this turn instead (the bubble says so). */
+      lateNote?: boolean;
     },
   ) => Promise<boolean>;
   /** A note thread's OPEN question set — the questions its last turn ended on (§3b I6),
@@ -603,6 +636,7 @@ export function useFullBrain(
   coderMode?: CoderMode,
 ): FullBrain {
   const { listSessions, createSession, chat, chatResume, cancelChatRun, stopChatHelper } = deps;
+  const { sendOwnerNote } = deps;
   const { sessionLiveRun, chatEvents } = deps;
   const { getTranscript } = deps;
   const { renameSession, deleteSession, archiveSession, unarchiveSession } = deps;
@@ -721,15 +755,21 @@ export function useFullBrain(
   const liveHelper = fanChild?.status === "running" && !busy ? fanChild : null;
   const helperRunning = liveHelper !== null;
   const helperMessages = useMemo(
-    () => (liveHelper ? helperTranscript(liveHelper) : null),
-    [liveHelper],
+    () =>
+      liveHelper && parentChat !== null && activeId !== null
+        ? helperTranscript(liveHelper, helperBrief(messagesBySession[parentChat], activeId))
+        : null,
+    [liveHelper, parentChat, activeId, messagesBySession],
   );
   const stored = activeId !== null ? messagesBySession[activeId] : undefined;
   // A settled helper whose turn isn't readable yet (it is written just after it reports
   // done) or was never stored (a parent stopped mid-run) keeps its fan child's view.
   const settledHelper = useMemo(
-    () => (fanChild && !helperRunning && !stored?.length ? helperTranscript(fanChild) : null),
-    [fanChild, helperRunning, stored],
+    () =>
+      fanChild && !helperRunning && !stored?.length && parentChat !== null && activeId !== null
+        ? helperTranscript(fanChild, helperBrief(messagesBySession[parentChat], activeId))
+        : null,
+    [fanChild, helperRunning, stored, parentChat, activeId, messagesBySession],
   );
   const messages = helperMessages ?? settledHelper ?? stored ?? EMPTY_MESSAGES;
   const usage = (activeId !== null ? usageBySession[activeId] : undefined) ?? null;
@@ -776,6 +816,14 @@ export function useFullBrain(
   const [refused, setRefused] = useState<{ session: string; text: string } | null>(null);
   // Stable: the omnibox's seeding effect keys on this identity (`HomeScreen`).
   const consumeRestoredText = useCallback(() => setHandedBack(null), []);
+  // Words handed back to the box join any already waiting there for the same chat.
+  const handBackText = useCallback((session: string, text: string) => {
+    setHandedBack((cur) =>
+      cur && cur.session === session
+        ? { session, text: `${cur.text}\n\n${text}` }
+        : { session, text },
+    );
+  }, []);
   // Guards a single auto-create per mode entry against a fast double-fire.
   const creatingFor = useRef<ConvMode | null>(null);
 
@@ -932,8 +980,9 @@ export function useFullBrain(
     const seq = ++transcriptReadSeq.current;
     getTranscript(activeId)
       .then((turns) => {
-        if (!stale && seq === transcriptReadSeq.current)
-          setSessionMessages(activeId, () => turns.map(fromTurn));
+        // A send that started meanwhile (a late mid-turn message) owns the buffer now.
+        if (!stale && seq === transcriptReadSeq.current && !turnsRef.current.has(activeId))
+          setSessionMessages(activeId, (ms) => carryUnreadNotes(turns.map(fromTurn), ms));
       })
       .catch(() => {});
     return () => {
@@ -958,8 +1007,8 @@ export function useFullBrain(
     const seq = ++transcriptReadSeq.current;
     getTranscript(activeId)
       .then((turns) => {
-        if (seq === transcriptReadSeq.current)
-          setSessionMessages(activeId, () => turns.map(fromTurn));
+        if (seq === transcriptReadSeq.current && !turnsRef.current.has(activeId))
+          setSessionMessages(activeId, (ms) => carryUnreadNotes(turns.map(fromTurn), ms));
       })
       .catch(() => {});
   }, [enabled, activeId, getTranscript, setSessionMessages]);
@@ -1087,6 +1136,29 @@ export function useFullBrain(
     });
   }
 
+  // What the owner sent mid-turn from this device that jerv never read (the turn was already
+  // answering) is sent as the next message the moment the turn settles, so none of it is
+  // lost; after a Stop it goes back to the box instead.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a settle or a new note is the trigger
+  useEffect(() => {
+    if (busy || activeId === null) return;
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== "assistant" || last.streaming) return;
+    const [, unread] = takeUnreadNotes(messages, { local: true });
+    if (unread.length === 0) return;
+    const session = activeId;
+    const text = unread.map((n) => n.text).join("\n\n");
+    setSessionMessages(session, (ms) => takeUnreadNotes(ms, { local: true })[0]);
+    if (last.stopReason === "stopped" || last.stopReason === "cancelled") {
+      handBackText(session, text);
+      return;
+    }
+    // Refused (a queued send took the chat first, or the box is at its cap): the words go
+    // back to the box rather than nowhere.
+    const handBack = () => handBackText(session, text);
+    void send(text, { lateNote: true }).then((started) => started || handBack(), handBack);
+  }, [busy, activeId, messages]);
+
   async function send(
     textRaw: string,
     opts?: {
@@ -1095,6 +1167,7 @@ export function useFullBrain(
       proposalOutcome?: boolean;
       deferredOutcome?: boolean;
       coderMode?: CoderMode;
+      lateNote?: boolean;
     },
   ): Promise<boolean> {
     setRefused(null);
@@ -1182,7 +1255,14 @@ export function useFullBrain(
     setSessionMessages(turnSessionId, (ms) =>
       opts?.deferredOutcome
         ? [...ms, streamingAssistant(sentAt)]
-        : [...ms, userMessage(shownText, attachments), streamingAssistant(sentAt)],
+        : [
+            ...ms,
+            {
+              ...userMessage(shownText, attachments),
+              ...(opts?.lateNote ? { lateNote: true } : {}),
+            },
+            streamingAssistant(sentAt),
+          ],
     );
     // Reuse the note-capture warm fix (only when capture is on and fresh) so the
     // location tool can answer from the phone's current spot.
@@ -1420,7 +1500,7 @@ export function useFullBrain(
           try {
             const turns = await getTranscript(turnSessionId);
             if (turns.length > baseline) {
-              setSessionMessages(turnSessionId, () => turns.map(fromTurn));
+              setSessionMessages(turnSessionId, (ms) => carryUnreadNotes(turns.map(fromTurn), ms));
               recovered = true;
             }
           } catch {}
@@ -1583,11 +1663,16 @@ export function useFullBrain(
     // A real send started in this chat while we were fetching the id — don't stomp its
     // live turn. A reattach never counts against the cap: the turn already runs server-side.
     if (turnsRef.current.has(turnSessionId)) return;
-    const { runId, snapshot, frameIndex, elapsedMs, question, continuation } = live;
+    const { runId, snapshot, frameIndex, elapsedMs, question, continuation, waitingNotes } = live;
+    const { takesNotes } = live;
     // The owner's words lead the in-flight turn: the stored transcript has them only once it
     // ends, and a turn started elsewhere (the desk panel) has no local bubble for them.
     const asked = question ? [userMessage(question)] : [];
-    const turn: LiveTurn = { controller: new AbortController(), runId };
+    const turn: LiveTurn = {
+      controller: new AbortController(),
+      runId,
+      ...(takesNotes ? {} : { noNotes: true }),
+    };
     claimTurn(turnSessionId, turn);
     // The streaming bubble the reattached stream folds into — seeded from the snapshot (the
     // render accumulated so far) so the card/answer show at once, not a blank bubble waiting
@@ -1598,14 +1683,16 @@ export function useFullBrain(
     const startedAt = Date.now() - elapsedMs;
     const seed = (): TranscriptMessage => {
       const step = continuation ? { continuation } : {};
-      if (!snapshot) return { ...streamingAssistant(startedAt), ...step };
-      const m = fromTurn(snapshot);
+      const base = snapshot ? fromTurn(snapshot) : streamingAssistant(startedAt);
+      // What the owner sent that jerv has not read yet still shows as waiting.
+      const notes = [...(base.notes ?? []), ...(waitingNotes ?? [])];
       return {
-        ...m,
+        ...base,
         streaming: true,
-        thinking: m.text === "" && m.reasoning.length > 0,
+        thinking: base.text === "" && base.reasoning.length > 0,
         startedAt,
         ...step,
+        ...(notes.length ? { notes } : {}),
       };
     };
     // Load the settled transcript first (the in-flight turn isn't in it yet). `baseline` is
@@ -1642,9 +1729,43 @@ export function useFullBrain(
       return;
     }
     const turn = activeId !== null ? turnsRef.current.get(activeId) : undefined;
-    if (!turn) return;
+    if (!turn || activeId === null) return;
     if (turn.runId) void cancelChatRun(turn.runId).catch(() => {});
     turn.controller.abort();
+    // What jerv never read goes back to the box once the turn settles (the settle effect),
+    // and one still on its way does too (`sendMidTurn`): a Stop is not a send.
+    turn.stopped = true;
+  }
+
+  async function sendMidTurn(textRaw: string): Promise<boolean> {
+    const text = textRaw.trim();
+    const sessionId = activeId;
+    const turn = sessionId !== null ? turnsRef.current.get(sessionId) : undefined;
+    if (!text || sessionId === null || !turn?.runId || !sendOwnerNote) return false;
+    let sent: { id: string; sentAt: number } | null = null;
+    try {
+      sent = await sendOwnerNote(turn.runId, text);
+    } catch {
+      sent = null;
+    }
+    if (turn.stopped) {
+      // Stop landed while it was on its way: it goes back to the box, like every unread word.
+      handBackText(sessionId, text);
+      return true;
+    }
+    if (sent === null) return false;
+    if (turnsRef.current.get(sessionId) !== turn) {
+      // The turn settled before the answer came back, and another may have started: this
+      // note was never read, so it goes on as its own message.
+      void send(text, { lateNote: true }).then(
+        (started) => started || handBackText(sessionId, text),
+        () => handBackText(sessionId, text),
+      );
+      return true;
+    }
+    const note = { id: sent.id, text, sentAt: sent.sentAt, local: true };
+    setSessionMessages(sessionId, (ms) => addWaitingNote(ms, note));
+    return true;
   }
 
   async function create(body: SessionCreate): Promise<AgentSession> {
@@ -1887,6 +2008,15 @@ export function useFullBrain(
     usage: displayUsage,
     stop,
     helperRunning,
+    canMessageMidTurn:
+      busy &&
+      !helperRunning &&
+      sendOwnerNote !== undefined &&
+      mode !== "coder" &&
+      activeId !== null &&
+      (turnsRef.current.get(activeId)?.runId ?? null) !== null &&
+      turnsRef.current.get(activeId)?.noNotes !== true,
+    sendMidTurn,
     supportsVision,
     canAnalyzeImages,
     // Resolves true once the turn is under way (files uploaded, stream started),

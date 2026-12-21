@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type PadFile, api } from "../api/client";
 import { ArtifactsPanel } from "./ArtifactsPanel";
-import { PadFileView, padLang } from "./PadFiles";
+import { PadFileView, padLang, savedBy } from "./PadFiles";
 
 const file = (version: number, lines = 2): PadFile => ({
   name: "video.html",
@@ -14,6 +14,27 @@ const file = (version: number, lines = 2): PadFile => ({
 
 describe("the pad in the Artifacts panel", () => {
   afterEach(() => vi.restoreAllMocks());
+
+  it("lists desk files under their own heading with who saved each", async () => {
+    vi.spyOn(api, "listPad").mockResolvedValue([
+      file(2),
+      { ...file(1), name: "desk/specs.csv", author: "helper:abc" },
+    ]);
+    render(<ArtifactsPanel messages={[]} sessionId="s1" onClose={vi.fn()} />);
+    expect(await screen.findByText("Pad · 1")).toBeInTheDocument();
+    expect(screen.getByText("Desk · 1")).toBeInTheDocument();
+    expect(screen.getByText("specs.csv")).toBeInTheDocument();
+    expect(screen.getByText(/by a helper/)).toBeInTheDocument();
+  });
+
+  it("names who saved a desk file, a builder as a helper is", () => {
+    const labels = new Map([["c1", "Page"]]);
+    expect(savedBy("builder:c1", labels)).toBe("by Page");
+    expect(savedBy("builder:gone", labels)).toBe("by a builder");
+    expect(savedBy("helper:gone", labels)).toBe("by a helper");
+    expect(savedBy("jerv")).toBe("shared by jerv");
+    expect(savedBy("owner")).toBe("by you");
+  });
 
   it("colors a file by its extension, and leaves an unknown one plain", () => {
     expect(padLang("video.html")).toBe("xml");

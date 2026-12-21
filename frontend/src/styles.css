@@ -3713,6 +3713,13 @@ a.devices-primary {
   align-items: center;
   gap: 7px;
 }
+/* A music model's on/off switch, at the end of its row. */
+.llm-img-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: center;
+}
 .llm-img-keepwarm {
   display: flex;
   align-items: center;
@@ -10775,8 +10782,8 @@ button.small {
   min-height: 0;
 }
 /* A chat's pending reminders, pinned under its title (owner's pick C of
-   docs/mocks/reminder-strip/): the soonest one's countdown and how far along it is, a tap away
-   from every one with +5 min and cancel. Amber is the reminder's own colour across the chat. */
+   docs/mocks/reminder-strip/): the soonest one's countdown and how far along it is, then every
+   one with its pencil and cancel. Amber is the reminder's own colour across the chat. */
 .fb-shell .rem-strip {
   flex: none;
   margin: calc(6px * var(--font-scale)) calc(12px * var(--font-scale)) 0;
@@ -10846,10 +10853,14 @@ button.small {
   text-overflow: ellipsis;
 }
 .fb-shell .rem-at,
-.fb-shell .rem-sub,
-.fb-shell .rem-more {
+.fb-shell .rem-sub {
   color: var(--text-2);
   font-size: var(--fs-micro);
+}
+.fb-shell .rem-repeat {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(3px * var(--font-scale));
 }
 .fb-shell .rem-bar {
   display: block;
@@ -10875,11 +10886,6 @@ button.small {
   display: inline-flex;
   flex: none;
   color: var(--text-3);
-  transform: rotate(90deg);
-  transition: transform 0.15s ease;
-}
-.fb-shell .rem-strip.open .rem-chev {
-  transform: rotate(-90deg);
 }
 .fb-shell .rem-list {
   margin: 0;
@@ -10903,7 +10909,7 @@ button.small {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.fb-shell .rem-snooze,
+.fb-shell .rem-edit-btn,
 .fb-shell .rem-cancel {
   flex: none;
   display: inline-flex;
@@ -10918,10 +10924,10 @@ button.small {
   font-size: var(--fs-micro);
   cursor: pointer;
 }
-.fb-shell .rem-snooze {
+.fb-shell .rem-edit-btn {
   color: var(--text);
 }
-.fb-shell .rem-snooze:disabled,
+.fb-shell .rem-edit-btn:disabled,
 .fb-shell .rem-cancel:disabled {
   opacity: 0.5;
 }
@@ -10930,6 +10936,114 @@ button.small {
   color: var(--text-3);
   font-size: var(--fs-micro);
   text-align: center;
+}
+/* Each listed reminder fills its own bar like the head's, so every wait reads at a glance. */
+.fb-shell .rem-row .rem-bar {
+  margin: calc(4px * var(--font-scale)) 0 calc(6px * var(--font-scale));
+}
+.fb-shell .rem-row .rem-main {
+  padding-top: calc(6px * var(--font-scale));
+}
+.fb-shell .rem-tuck-link {
+  margin-left: calc(10px * var(--font-scale));
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+/* The strip swiped away (owner's pick, docs/mocks/timer-indicator/strip-collapse.html): one
+   bell floating at the chat's top right, its ring filling as the soonest reminder nears and a
+   badge for how many are set. It floats so the strip's row goes back to the transcript. */
+.fb-shell .rem-strip {
+  transition: transform 0.18s ease, opacity 0.18s ease;
+  touch-action: pan-y;
+}
+.fb-shell .rem-tuck {
+  position: absolute;
+  top: calc(6px * var(--font-scale));
+  right: calc(14px * var(--font-scale));
+  z-index: 3;
+  width: calc(46px * var(--font-scale));
+  height: calc(46px * var(--font-scale));
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  animation: rem-tuck-in 0.18s ease;
+}
+@keyframes rem-tuck-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-shell .rem-tuck {
+    animation: none;
+  }
+}
+.fb-shell .rem-tuck .rem-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.fb-shell .rem-ring-track {
+  stroke: var(--border);
+}
+.fb-shell .rem-ring-fill {
+  stroke: var(--warn);
+  transition: stroke-dasharray 1s linear;
+}
+.fb-shell .rem-tuck .rem-bell {
+  color: var(--warn-text);
+}
+.fb-shell .rem-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: calc(15px * var(--font-scale));
+  padding: 0 calc(4px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--warn);
+  /* Dark ink on amber in both themes: the light theme's --bg would sit too pale on it. */
+  color: #1a1408;
+  font-size: calc(10px * var(--font-scale));
+  font-weight: 700;
+  line-height: calc(15px * var(--font-scale));
+  text-align: center;
+}
+.fb-shell .rem-tuck.ringing {
+  border-color: color-mix(in srgb, var(--amber) 60%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 18%, transparent), 0 6px 18px
+    rgba(0, 0, 0, 0.45);
+}
+.fb-shell .rem-tip {
+  position: absolute;
+  right: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: 60vw;
+  padding: calc(4px * var(--font-scale)) calc(9px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .fb-shell .fb-empty,
 .fb-shell .panel-empty {
@@ -12440,6 +12554,70 @@ button.small {
   color: var(--text-2);
   white-space: pre-wrap;
 }
+/* A helper's own chat as its talk with jerv (owner's pick A, docs/mocks/helper-chat/):
+   jerv's brief and words sit right like the person's own, the helper's left. */
+.fb-shell .fb-hs {
+  max-width: 86%;
+  display: flex;
+  flex-direction: column;
+  gap: calc(2px * var(--font-scale));
+}
+.fb-shell .fb-hs-jerv {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+.fb-shell .fb-hs-helper {
+  align-self: flex-start;
+}
+.fb-shell .fb-hs-who {
+  margin: 0;
+  font-size: calc(11px * var(--font-scale));
+  color: var(--text-3);
+}
+.fb-shell .fb-hs-text {
+  margin: 0;
+  padding: calc(7px * var(--font-scale)) calc(10px * var(--font-scale));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: calc(14px * var(--font-scale));
+}
+.fb-shell .fb-hs-jerv .fb-hs-text {
+  background: var(--surface-2);
+  border-radius: 14px 14px 4px 14px;
+}
+.fb-shell .fb-hs-helper .fb-hs-text {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px 14px 14px 4px;
+}
+.fb-shell .fb-hw-think {
+  display: flex;
+  flex-direction: column;
+  gap: calc(3px * var(--font-scale));
+}
+.fb-shell .fb-hw-label {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--font-scale));
+  font-size: calc(11px * var(--font-scale));
+  color: var(--violet);
+}
+.fb-shell .fb-hw-trace {
+  padding: calc(9px * var(--font-scale)) calc(11px * var(--font-scale));
+  background: var(--violet-tint);
+  border-radius: 10px;
+  font: calc(12.5px * var(--font-scale)) / 1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.fb-shell .fb-hw-step {
+  margin: 0;
+  padding: 0 calc(2px * var(--font-scale));
+  font-size: calc(12.5px * var(--font-scale));
+  color: var(--text-2);
+}
 /* Streaming text keeps one line of runway under it, so a box following it by the pixel
    (footFollow.ts) always has its newest line in view. */
 [data-stream-live]::after,
@@ -12936,6 +13114,32 @@ button.small {
 .fb-shell .fb-hl {
   margin-top: calc(8px * var(--font-scale));
 }
+/* The crew's Desk button (BUILDER_AGENTS_PLAN B1, mock builder-agents 1): above the lanes,
+   once anything is on the desk. */
+.fb-shell .fb-hl-head {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: calc(6px * var(--font-scale));
+}
+.fb-shell .fb-hl-desk {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5px * var(--font-scale));
+  /* The 44px tap floor never scales (DESIGN.md "Principles"). */
+  min-height: 44px;
+  padding: calc(3px * var(--font-scale)) calc(12px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+.fb-shell .fb-hl-desk-ic {
+  font-style: normal;
+  color: var(--text-3);
+}
 .fb-shell .fb-hl-sr {
   position: absolute;
   width: 1px;
@@ -12982,6 +13186,29 @@ button.small {
 .fb-shell .fb-hl-nm {
   font-size: var(--fs-secondary);
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fb-shell .fb-hl-role {
+  align-self: flex-start;
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-radius: 4px;
+  padding: 0 calc(4px * var(--font-scale));
+  color: var(--violet-text);
+  background: var(--violet-tint);
+}
+.fb-shell .fb-hl-role.b {
+  color: var(--warn-text);
+  background: var(--amber-tint);
+}
+.fb-shell .fb-hl-file {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  color: var(--warn-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -13043,6 +13270,73 @@ button.small {
 .fb-shell .fb-hl-g.live i:nth-child(3) {
   animation-delay: 0.3s;
 }
+/* Where jerv started its helpers, while they run (owner's pick A of
+   docs/mocks/helper-start-marker/): one line pointing to the lanes under the turn. */
+.fb-shell .fb-hsm {
+  display: flex;
+  align-items: center;
+  gap: calc(9px * var(--font-scale));
+  width: 100%;
+  min-height: 44px;
+  margin: calc(4px * var(--font-scale)) 0;
+  padding: calc(6px * var(--font-scale)) calc(11px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: calc(10px * var(--font-scale));
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.fb-shell .fb-hsm:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: 2px;
+}
+.fb-shell .fb-hsm-dot {
+  flex: none;
+  width: calc(7px * var(--font-scale));
+  height: calc(7px * var(--font-scale));
+  border-radius: 50%;
+  background: var(--steel);
+}
+.fb-shell .fb-hsm-dot.done {
+  background: var(--green);
+}
+.fb-shell .fb-hsm-tx {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fb-shell .fb-hsm-sub {
+  color: var(--text-2);
+}
+.fb-shell .fb-hsm-segs {
+  display: flex;
+  flex: none;
+  gap: calc(3px * var(--font-scale));
+}
+.fb-shell .fb-hsm-segs i {
+  width: calc(12px * var(--font-scale));
+  height: calc(5px * var(--font-scale));
+  border-radius: 2px;
+  background: var(--steel);
+  transition: background-color 0.4s ease;
+}
+.fb-shell .fb-hsm-segs i.done {
+  background: var(--green);
+}
+.fb-shell .fb-hsm-segs i.failed {
+  background: var(--rose);
+}
+.fb-shell .fb-hsm-jump {
+  flex: none;
+  color: var(--steel-text);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+}
 /* A working helper's chat: its one control, ending that helper alone. */
 .fb-shell .fb-helper-stop {
   display: block;
@@ -13072,7 +13366,8 @@ button.small {
     animation: none;
     opacity: 0.85;
   }
-  .fb-shell .fb-hl-pr i {
+  .fb-shell .fb-hl-pr i,
+  .fb-shell .fb-hsm-segs i {
     transition: none;
   }
 }
@@ -14380,6 +14675,30 @@ button.small {
   margin-right: calc(5px * var(--font-scale));
   font-size: 0.8em;
 }
+/* A reminder's turn: the plan divider's hairline, in the reminder's amber. The words may be
+   long, so the label ellipsizes rather than pushing the rules off. */
+.fb-shell .fb-reminder-off {
+  color: var(--warn-text);
+}
+.fb-shell .fb-reminder-off .fb-plan-continue-lab {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fb-shell .fb-reminder-off::before,
+.fb-shell .fb-reminder-off::after {
+  min-width: calc(16px * var(--font-scale));
+}
+.fb-shell .fb-reminder-off-mark {
+  display: inline-flex;
+  vertical-align: -1px;
+  margin-right: calc(5px * var(--font-scale));
+}
+.fb-shell .fb-reminder-off-msg {
+  color: var(--text-2);
+}
 
 /* The between-steps plan countdown (JERV_PLANNING_TOOL_PLAN.md): a calm amber line whose
    emphasized tail is the ticking remaining time, with an inline Stop to hold the armed
@@ -15431,6 +15750,25 @@ button.small {
   background: var(--surface);
   color: var(--text-2);
   border: 1px solid var(--border);
+}
+.fb-shell .tv-syn-ptag.bld {
+  color: var(--warn-text);
+  background: var(--amber-tint);
+  border-color: color-mix(in srgb, var(--amber) 40%, var(--border));
+  border-radius: 4px;
+}
+.fb-shell .tv-syn-desk {
+  margin: calc(2px * var(--font-scale)) 0 0 calc(19px * var(--font-scale));
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.fb-shell .tv-syn-desk li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .fb-shell .tv-syn-sum {
   margin: calc(4px * var(--font-scale)) 0 0 calc(19px * var(--font-scale));
@@ -18922,6 +19260,29 @@ button.small {
   border-radius: 50%;
   box-shadow: 0 0 0 2px rgb(0 0 0 / 0.6);
   pointer-events: none;
+}
+/* A cast card's frame, 16:9 as the TV gets it (InlineProposal CastFrame). */
+.fb-shell .ip-cast {
+  margin-top: calc(6px * var(--font-scale));
+  display: grid;
+  gap: calc(4px * var(--font-scale));
+}
+.fb-shell .ip-cast img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  display: block;
+  background: #000;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.fb-shell .ip-cast-plays {
+  color: var(--text-2);
+  font-size: calc(12px * var(--font-scale));
+}
+.fb-shell .ip-cast-note {
+  color: var(--warn);
+  font-size: calc(12px * var(--font-scale));
 }
 .fb-shell .ip-leaf.corrected .ip-value-text {
   border-color: var(--warn);
@@ -32196,6 +32557,28 @@ button.task-band:active {
   color: var(--steel);
 }
 
+/* A chat's timers going (owner's pick A, docs/mocks/timer-indicator/): the soonest one's
+   countdown in amber, the reminder strip's register, on its Chats row. */
+.timer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4px * var(--font-scale));
+  padding: calc(2px * var(--font-scale)) calc(8px * var(--font-scale)) calc(2px * var(--font-scale))
+    calc(6px * var(--font-scale));
+  border: 1px solid color-mix(in srgb, var(--amber) 32%, transparent);
+  border-radius: var(--r-pill);
+  background: var(--amber-tint);
+  color: var(--warn-text);
+  font-size: calc(11px * var(--font-scale));
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.timer-chip-t,
+.timer-chip-n {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
 /* The note button in the top bar's right cluster: the door from a note's conversation to
    the note itself. Quiet (`--text-2`, the readout register beside it) — the conversation
    is where the owner is, and this is the reference, not the destination. */
@@ -41907,6 +42290,22 @@ button.lyc-pill {
 .fb-shell .art-pad-code {
   max-width: 100%;
 }
+/* The desk sheet (BUILDER_AGENTS_PLAN B1, mock builder-agents 2): the crew's files, who saved
+   each, and the one-writer rule. Its overlay root (.fullbrain) sits inside .fb-shell. */
+.fb-shell .desk-sum {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  margin-bottom: calc(8px * var(--font-scale));
+}
+.fb-shell .desk-foot {
+  margin: calc(12px * var(--font-scale)) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.fb-shell .desk-back {
+  min-height: 44px;
+  margin-bottom: calc(8px * var(--font-scale));
+}
 .fb-shell .art-pad-code code {
   font-family: var(--font-mono);
   font-size: var(--fs-micro);
@@ -42331,4 +42730,96 @@ button.lyc-pill {
   font-size: 11px;
   font-weight: 400;
   opacity: 0.8;
+}
+
+/* The reminder edit sheet (owner 2026-12-20): nudges, a date-time field, Save. Scoped by its
+   own class rather than .fb-shell, so it reads the same wherever the sheet renders. */
+.rem-edit {
+  display: flex;
+  flex-direction: column;
+  gap: calc(14px * var(--font-scale));
+  padding-bottom: calc(16px * var(--font-scale));
+}
+.rem-edit-msg {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-note);
+}
+.rem-edit-nudges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(8px * var(--font-scale));
+}
+.rem-edit-nudge,
+.rem-edit-cancel,
+.rem-edit-save {
+  min-height: 44px;
+  padding: 0 calc(16px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+}
+.rem-edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--font-scale));
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+.rem-edit-field input {
+  min-height: 44px;
+  padding: 0 calc(12px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-body);
+  color-scheme: inherit;
+}
+.rem-edit-error {
+  margin: 0;
+  color: var(--danger-text);
+  font-size: var(--fs-micro);
+}
+.rem-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: calc(8px * var(--font-scale));
+}
+.rem-edit-cancel {
+  background: none;
+}
+.rem-edit-save {
+  border-color: color-mix(in srgb, var(--amber) 35%, transparent);
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.rem-edit-nudge:disabled,
+.rem-edit-save:disabled {
+  opacity: 0.5;
+}
+
+/* ===== Mid-turn messages (docs/mocks/midturn-message/) =====
+   The owner's words sent while jerv works sit under the live turn: dashed with a clock while
+   they wait for jerv's next step, solid with a check once it read them. */
+.fb-shell .bubble.me.midturn.waiting {
+  background: transparent;
+  border: 1px dashed var(--steel);
+}
+.midturn-state {
+  display: flex;
+  align-items: center;
+  gap: calc(5px * var(--font-scale));
+  margin-top: calc(6px * var(--font-scale));
+  font-size: var(--fs-micro);
+  color: var(--steel-text);
+  white-space: normal;
+}
+.bubble.me.midturn.waiting .midturn-state {
+  color: var(--text-3);
 }

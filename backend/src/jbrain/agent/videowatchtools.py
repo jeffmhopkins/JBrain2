@@ -255,7 +255,7 @@ def build_video_watch_handlers(
         if maker is None or videos is None:
             return "This box makes no videos, so only an attached video can be watched."
         async with scoped_session(maker, ctx.session) as session:
-            row = await find_chat_video(session, videos, wanted, chat)
+            row = await find_chat_video(session, videos, wanted, chat, crew=ctx.depth == 0)
         if isinstance(row, str):
             return row
         if row.status != "ready" or not row.blob_sha256:

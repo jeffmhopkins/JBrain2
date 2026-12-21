@@ -18,6 +18,7 @@ import time
 from collections.abc import AsyncIterator
 from typing import Any, cast
 
+from jbrain.agent.owner_notes import OwnerInbox
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 
 # Emit an SSE keepalive when the turn streams nothing for this long, so an idle proxy
@@ -85,6 +86,10 @@ class _LiveTurn:
         # helper through it (`POST /chat/runs/{id}/helpers/{child}/stop`). Untyped here, as
         # the accumulator is, to keep this module free of the agent loop's imports.
         self.crew: Any = None
+        # What the owner sends while the turn runs (`POST /chat/runs/{id}/notes`), for the
+        # loop to hand jerv on its next tool step. None for a turn that takes none (a Coder
+        # turn, a buffer-retry turn, a headless one).
+        self.owner_notes: OwnerInbox | None = None
 
     @property
     def frame_index(self) -> int:
@@ -116,6 +121,9 @@ class _LiveTurn:
     def finish(self) -> None:
         """Mark the turn complete and terminate every live subscriber. Idempotent."""
         self.done = True
+        if self.owner_notes is not None:
+            # A note that arrives from here on is refused, so the PWA sends it as a new turn.
+            self.owner_notes.close()
         for q in self._subs:
             q.put_nowait(_TURN_DONE)
         self._subs.clear()

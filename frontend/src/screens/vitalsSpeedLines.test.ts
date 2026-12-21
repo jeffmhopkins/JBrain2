@@ -46,6 +46,27 @@ describe("buildSpeedLines", () => {
     expect(decode.d).toMatch(/^M0,([\d.]+)L0,\1L1,\1M1,\1L1,\1L2,\1$/);
   });
 
+  it("adds up calls writing at once, as the top bar does", () => {
+    // Three helpers on one model drew one helper's speed (owner, 2026-12-20).
+    const together = buildSpeedLines(
+      [pt(0, 10_000, null, 40), pt(0, 10_000, null, 45), pt(0, 10_000, null, 42)],
+      [],
+      grid,
+      100_000,
+    );
+    const alone = buildSpeedLines([pt(0, 10_000, null, 127)], [], grid, 100_000);
+    expect(together.decode.d).toBe(alone.decode.d);
+    // Once they finish the chip still says their sum, level with the line.
+    expect(together.decode.last).toBeCloseTo(127);
+  });
+
+  it("adds two running calls' speeds into the chip", () => {
+    const run = (at: number, v: number) =>
+      ({ started_ms: at, first_token_ms: at + 1000, prefill_tps: 500, decode_tps: v }) as ModelCall;
+    const { decode } = buildSpeedLines([], [run(80_000, 40), run(82_000, 45)], grid, 95_000);
+    expect(decode.last).toBe(85);
+  });
+
   it("breaks at any column with no call, never sloping across idle time", () => {
     const { decode } = buildSpeedLines(
       [pt(0, 9000, null, 40), pt(20_000, 29_000, null, 30)],
@@ -190,13 +211,23 @@ describe("buildSpeedLines", () => {
 });
 
 describe("speedDuring", () => {
-  it("finds the newest call reading and the newest writing in a column", () => {
+  it("finds the calls reading and writing in a column", () => {
     const points = [pt(0, 25_000, 400, 40), pt(15_000, 18_000, 500, 30)];
-    expect(speedDuring(points, 10_000, 20_000)?.decode_tps).toBe(30);
+    // Both ran at once there, so the tip adds them, as the line does.
+    expect(speedDuring(points, 10_000, 20_000)?.decode_tps).toBe(70);
     expect(speedDuring(points, 20_000, 30_000)?.decode_tps).toBe(40);
     expect(speedDuring(points, 40_000, 50_000)).toBeNull();
     // A call that ended on the column's left edge did not run in it.
     expect(speedDuring([pt(0, 10_000, 400, 40)], 10_000, 20_000)).toBeNull();
+  });
+
+  it("adds the calls running beside the newest, but not one that ran before it", () => {
+    const tip = speedDuring(
+      [pt(0, 2000, null, 90), pt(3000, 9000, null, 40), pt(4000, 9000, null, 45)],
+      0,
+      10_000,
+    );
+    expect(tip?.decode_tps).toBe(85);
   });
 
   it("reads each speed only over its own phase", () => {

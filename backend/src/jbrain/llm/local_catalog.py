@@ -570,8 +570,13 @@ class LocalModel:
     default_kv_type: str = ""
     # HOST GiB for an engine-side prompt cache the entry serves with (Gufo's
     # `--cache-ram-bytes`), booked like `CACHE_RAM_GB` but per entry. Rendered from this same
-    # field, so the flag and the booking move together.
+    # field, so the flag and the booking move together. 0 on a Gufo entry is `off`, never
+    # Gufo's own `0` (an automatic budget of up to 32 GiB the box never booked).
     cache_ram_gb: float = 0.0
+    # DISK GiB for Gufo's restart-safe prompt cache (`--cache-disk-bytes`), which holds only the
+    # prefixes the warm keeper primes: every other request is sent `cache_persist: false`
+    # (`llm/gufo_cache.py`). 0 = no disk tier.
+    cache_disk_gb: float = 0.0
     # The GGUF's own trained-context key, where the engine (Gufo) refuses a longer context
     # without YaRN. 0 = the engine needs no such flag.
     gguf_context_length: int = 0
@@ -1035,9 +1040,19 @@ _GUFO_QWEN4_KV_GB_PER_128K: dict[str, float] = {
 # DERIVED (§3 "What it costs after G1"): fourteen sessions' fixed state at ~0.2 GiB once P2
 # stops reserving vision rows and pooled keys per session, plus Gufo's deferred scratch.
 _GUFO_QWEN4_RUNTIME_OVERHEAD_GB = 4.0
-# Gufo's RAM prefix cache. Checkpoints are copies on this box (its GTT leaves Gufo's page
-# lending off), so the cache is booked at its full size. G4 makes it an owner setting.
-_GUFO_QWEN4_CACHE_RAM_GB = 16.0
+# Gufo's RAM prefix cache, OFF (owner, 2026-12-21). Checkpoints are copies on this box (its
+# GTT leaves Gufo's page lending off), and the 16 GiB it held covered about 1.2M tokens of
+# copies that several checkpoints per conversation shared, while the same memory as K/V pool
+# keeps every conversation's live state whole. A chat now lives in its session (whose
+# reclaim order patch 0010's `cache_sacrificial` steers) and a new chat starts from its
+# persona's prefix on the disk tier.
+_GUFO_QWEN4_CACHE_RAM_GB = 0.0
+# The disk tier holds primed prefixes only (a persona's ~30-60k tokens is under a GiB at q8_0),
+# so this is room for every persona and learned prefix several times over.
+_GUFO_QWEN4_CACHE_DISK_GB = 32.0
+# With the RAM cache off and the disk tier on, Gufo keeps up to 512 MiB of pinned backing for
+# disk captures (gufo:docs/internal/server.md, `--cache-ram-bytes off`).
+GUFO_DISK_CAPTURE_BACKING_GB = 0.5
 # The Unsloth GGUF's `qwen4exp.context_length`. Gufo's source calls 262,144 the shipped native
 # context, but the box's first Gufo load (2026-12-18) refused `--enable-yarn` with "context
 # 1048576 is within the native 1048576 tokens": the GGUF we pin carries 1M, so no YaRN.
@@ -1105,6 +1120,7 @@ CATALOG = CATALOG + (
         default_kv_type=GUFO_KV_Q8_0,
         runtime_overhead_gb=_GUFO_QWEN4_RUNTIME_OVERHEAD_GB,
         cache_ram_gb=_GUFO_QWEN4_CACHE_RAM_GB,
+        cache_disk_gb=_GUFO_QWEN4_CACHE_DISK_GB,
         file_backed_gb=_GUFO_QWEN4_FILE_BACKED_GB,
         gguf_context_length=_QWEN4_GGUF_CONTEXT_LENGTH,
         # Gufo's own flags, bounded by `launch_flags.GUFO_EXTRA_ARG_FLAGS` when an operator adds
@@ -1170,6 +1186,8 @@ _GUFO_FLASH_NEXT = dataclasses.replace(
     _GUFO_QWEN4,
     id=GUFO_FLASH_NEXT_ID,
     label="Qwen3.8 Flash-Next · vision + reasoning (Gufo engine)",
+    # Its disk tier waits on the owner: the Qwen4 entry's prefix store is what he asked for.
+    cache_disk_gb=0.0,
     served_model=GUFO_FLASH_NEXT_ID,
     sampling=_FLASH_NEXT.sampling,
     sampling_thinking=_FLASH_NEXT.sampling_thinking,
@@ -1760,11 +1778,19 @@ def footprint_gb(
         + kv
         + checkpoints
         + CACHE_RAM_GB
-        + model.cache_ram_gb
+        + engine_cache_host_gb(model)
         + _runtime_overhead_gb(model)
         + _vision_resident_gb(model),
         2,
     )
+
+
+def engine_cache_host_gb(model: LocalModel) -> float:
+    """Host GiB the engine's own prompt cache pins: its RAM budget, or with that off and a
+    disk tier on, the capture backing Gufo keeps for disk writes."""
+    if model.cache_ram_gb:
+        return model.cache_ram_gb
+    return GUFO_DISK_CAPTURE_BACKING_GB if model.cache_disk_gb else 0.0
 
 
 def _runtime_overhead_gb(model: LocalModel) -> float:
@@ -1884,7 +1910,7 @@ def declared_gb(
         + _vision_resident_gb(model)
     )
     checkpoints = 0.0 if _lazy_checkpoints(model) else _checkpoints_gb(model, slots)
-    host_only = checkpoints + CACHE_RAM_GB + model.cache_ram_gb
+    host_only = checkpoints + CACHE_RAM_GB + engine_cache_host_gb(model)
     return round(device + host_only, 2), round(device, 2)
 
 

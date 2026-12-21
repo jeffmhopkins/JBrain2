@@ -1,6 +1,6 @@
 ---
 name: generate_music
-version: 6
+version: 7
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -35,10 +35,10 @@ params:
       description: "The lyrics' language as a code: en (default), es, fr, de, it, pt, ja, ko, zh, and most others ACE-Step knows."
     model:
       type: string
-      description: "standard (default, fast), xl (bigger, richer and slower; only when the owner asks for it or for best quality), or yue2 (YuE2: songs with the best singing, in English or Chinese, written from an editable score; only when the owner asks for YuE2 or for a song sung its best)."
+      description: "Usually leave it out: a song with lyrics goes to yue2 (YuE2, the best singing) and anything else to standard (ACE-Step, fast). Name yue2 when the owner isn't happy with an ACE-Step song (a voice, words or structure that miss what they asked for) or asks for YuE2, but never for an instrumental: YuE2 sings even with no lyrics, so it is refused without them. Name xl (ACE-Step's bigger, richer, slower model) when they ask for it, and for the next take of an instrumental that missed; standard to keep a song on ACE-Step. A model the owner switched off in Settings is refused; generation_models says which are on."
     seed:
       type: integer
-      description: Reuse a seed from an earlier track to keep its take while changing the prompt (optional; omitted = random).
+      description: Reuse a seed from an earlier track to keep its take while changing the prompt; pass that track's model too, since a seed is a take only on the same model (optional; omitted = random).
   required: [prompt]
 examples:
   - {prompt: "ambient, sci-fi, starport, calm, warm analog pads, distant PA chimes, soft sub pulse, spacious reverb, cinematic", title: "Last Shuttle Out", seconds: 90, bpm: 84, key: "D minor"}
@@ -46,17 +46,29 @@ examples:
   - {prompt: "chiptune, upbeat, adventurous, square-wave lead, arpeggiated bass, 8-bit drums, retro video game"}
   - {prompt: "indie folk, warm, nostalgic, acoustic guitar, soft piano, male gentle vocal, intimate recording", lyrics: "[Verse]\nThe kettle sings, the morning's slow\n[Chorus]\nStay a while, don't go", title: "Stay a While", seconds: 75}
 ---
-Compose a track on the owner's own box with ACE-Step 1.5 (instrumental, or a song when you
-pass `lyrics`) and show it in the chat as a player card (play, seek, loop, download). It renders beside the language model at
-about twice real time once warm; the first one loads the model (~15-30 s more). The card
-offers Add to library: a chat track joins the Music library only when the owner adds it.
+Compose a track on the owner's own box (instrumental, or a song when you pass `lyrics`) and
+show it in the chat as a player card (play, seek, loop, download). The card offers Add to
+library: a chat track joins the Music library only when the owner adds it.
 
-**YuE2** (`model: yue2`) is a second engine for songs. It writes a score (melody, chords and
-words in ABC) and sings it, at about real time. It chooses its own length up to 360 s, so leave
-`seconds` out unless the owner set a maximum. It sings only English (`en`) or Chinese (`zh`),
-its score sets the metre (no `time_signature`), and `bpm` and `key` are hints. A YuE2 song can
-be changed afterwards with `edit_music` (style, words or score) and read with `track_score`.
-`make_loop` doesn't take it.
+**Which engine.** Leave `model` out and the box picks: ACE-Step 1.5 for instrumentals, beds and
+loops, and YuE2 for a dedicated song with lyrics (when YuE2 is installed and switched on, and
+the song is in English or Chinese, at most 360 s and in 4/4; otherwise ACE-Step). If the owner
+says an ACE-Step track misses what they asked for (the singing, the words, the structure, the
+feel), make the next take of a song with `model: yue2` rather than another ACE-Step seed.
+
+**Instrumentals are ACE-Step's.** YuE2 always plans a sung melody and sings it, even with no
+lyrics, so it cannot be trusted for a bed, a loop or background music: an instrumental that
+missed goes to `xl` next, never YuE2. If the owner asks for an
+instrumental on YuE2, tell them it would come out sung.
+
+**ACE-Step 1.5** (`standard`, or `xl`) renders beside the language model at about twice real
+time once warm; the first one loads the model (~15-30 s more).
+
+**YuE2** writes a score (melody, chords and words in ABC) and sings it, at about real time. It
+chooses its own length up to 360 s, so leave `seconds` out unless the owner set a maximum. It
+sings only English (`en`) or Chinese (`zh`), its score sets the metre, and `bpm` and `key` are
+hints. A YuE2 song can be changed afterwards with `edit_music` (style, words or score) and read
+with `track_score`. `make_loop` doesn't take it.
 
 **Good at:** video-game and film-style background music, ambient beds and drones, moods for a
 scene (calm, tension, combat, exploration), and most genres (orchestral, synthwave, lo-fi,

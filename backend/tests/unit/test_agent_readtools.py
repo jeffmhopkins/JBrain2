@@ -918,6 +918,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "ask_jerv",
         "report_progress",
         "tell_helper",
+        "desk_share",
+        "desk_handoff",
         # external_video is the `web`-classed (jerv-only) umbrella (search/list/read/show/
         # channel) over the external-source video corpus, via a purpose-built scope, never the
         # curator wildcard.
@@ -1378,22 +1380,26 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v2: checks are asserts, and a failed check means the numbers are not reported.
         # v3: `pad` and `versions`, the chat's pad files in the working folder.
         # v4: `audio`, music tracks as WAVs under audio/ (owner, 2026-12-20).
+        # v5: `artifacts`, any of the chat's artifacts under artifacts/, and the analysis
+        # libraries (numpy, scipy, pandas, Pillow, soundfile, OpenCV) in the sandbox.
         "run_python.tool": (
             "run_python",
-            4,
-            "86134061d99b8ed20e20f0a1a9e2f9e670684e895bacd8edb446067c8afb63c4",
+            5,
+            "631fe5edf648ab29dfedb9ade40ffdab3b86f34422b7c259da6772be058dcd15",
         ),
         # The chat's pad (agent/padtools.py): text files kept, read by line, edited in
         # place and versioned, so long work is never retyped from memory.
+        # v2: a version reference goes to a tool that builds from your work, not any tool.
         "pad_read.tool": (
             "pad_read",
-            1,
-            "65a120ec5f00a06d15135685cafff2b40facae6643b36876dbbd3bf1eefd14f2",
+            2,
+            "bed6b8f27b80ee17c3d00a8345caaa9e9f7186bca314de69b7471032c7fe26cd",
         ),
+        # v2: only a tool that builds on the box takes a pad: reference.
         "pad_write.tool": (
             "pad_write",
-            1,
-            "5ce88836f23be08c8787c1c9b8d7b6e1431950b4136dbcf971c32a4f8b2da57f",
+            2,
+            "d826a67e0275c322f5736d81610fd1e48df495e092be116348a1af2bba96d108",
         ),
         "pad_edit.tool": (
             "pad_edit",
@@ -1631,10 +1637,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v2: up to 480 s (owner, 2026-12-14: "5 to 8 minutes").
         # v4: a song with no length is sized to its lyrics; one too short for them is refused.
         # v6: YuE2 is offered (YUE2_MUSIC_PLAN Y1): `model: yue2` and how it differs.
+        # v7: no `model` sends a song with lyrics to YuE2 and the rest to ACE-Step; YuE2 never
+        # takes an instrumental; an ACE song that missed goes to YuE2, an instrumental to xl.
         "generate_music.tool": (
             "generate_music",
-            6,
-            "a329354c0c059e9b59c8c8b884605b078b3df1dea5a1d8b008bd8f412853c4f4",
+            7,
+            "b10828631b55a8a75ac3cae2de821a1a6e2f8450cc7f1f4f7f11110ce715fa16",
         ),
         # v2: a caption on an attached photo goes through render_html by its id now.
         # v3: ...on a canvas page, since render_html folded into canvas (FIGURE_TOOL_PLAN F2).
@@ -1820,17 +1828,33 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v8: in a chat the helpers run beside jerv and the call returns at once
         # (JERV_HELPERS_PLAN.md H1).
+        # v10: `role` starts a builder beside the helpers (BUILDER_AGENTS_PLAN.md B2).
+        # v11: `handover` grants a child pictures by key (§4.3).
+        # v12: and tracks (`music:<id>`), which a builder remixes and loops (B4b).
         "spawn_subagent.tool": (
             "spawn_subagent",
-            9,
-            "f54a04ed8773c436f9249788384646139e4e2ea997acc50b3fada986878ed678",
+            12,
+            "47a6069934ad8a0475989e3c60afb9a9cb6f691caa9fedd425a2257c7d76e4f9",
         ),
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.
+        # v3 lists the desk files each finished helper stashed (BUILDER_AGENTS_PLAN.md B1).
+        # v4: the wait ends early when a helper asks, or the owner sends a note.
         "wait_subagents.tool": (
             "wait_subagents",
-            2,
-            "f246bccebbf273f8e2cb36a89d88f0daede75e8fcafec490dfcbae96a9e6b4f7",
+            4,
+            "14e1dd5349b51d0f36790856365e54ec83a2d9524d904b82139f1afaf4772834",
+        ),
+        # jerv's desk tools: share a pad file with the crew, hand a desk file to one helper.
+        "desk_share.tool": (
+            "desk_share",
+            1,
+            "dbc56e12c6707ce0aca9df7f00d3eab4d2df04f20b932f31d8c3e237cc1a19a0",
+        ),
+        "desk_handoff.tool": (
+            "desk_handoff",
+            1,
+            "d3a36b820ceff8edf1f0761a0bf072303f42b5ee8e01b03dcb7eeedcbf272b8e",
         ),
         # The crew's talk: jerv looks in, stops and directs; a helper asks, reports, tells.
         "check_helpers.tool": (
@@ -1845,8 +1869,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "message_helper.tool": (
             "message_helper",
-            1,
-            "528ae89a550922f3f5b827573504fac68499251d5ab1e89f44da74012ec12fec",
+            3,
+            "b444d8eb007503b2839b80dc72873089dbb5c8534a720a8b439270a599a5602e",
         ),
         "ask_jerv.tool": (
             "ask_jerv",
@@ -1922,10 +1946,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "e55e3b2efe309ad14e149e64c245ca2be645efae6de0936bdf1c2a44768731d8",
         ),
+        # v3: `every_minutes` and `times` set one repeating reminder (migration 0336).
+        # v4: never a promise to set a repeat again from an unattended turn.
         "reminder.tool": (
             "reminder",
-            2,
-            "e8dca10146df41d79de5281612cddabc1db430c56f31bdacfe900d69ad2f79e3",
+            4,
+            "747c5a0d85970d2a3f49ed40f0dcca4bb7276a3a3b198f953391c277a9797049",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
@@ -2233,6 +2259,14 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "panel_notify",
             2,
             "72299688bd493e0ce43920d9c8722a06ed6c70c3dfc8bc0ef481e977b5eb5c40",
+        ),
+        # A picture on one of the house's TVs, on the owner's card (agent/casttools.py).
+        # v2: a track, an announcement or a video too (K3). v3: status and stop. v4: update,
+        # and `show` (the frame stays out of the chat unless asked).
+        "cast_to_tv.tool": (
+            "cast_to_tv",
+            4,
+            "210078d77c2e3e11cd971392ca6c3ab9907fb5fc139875ea07e3a111027dfc42",
         ),
         "mc_server_status.tool": (
             "mc_server_status",

@@ -9,13 +9,15 @@ from __future__ import annotations
 
 import io
 import json
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, cast
 
 import pytest
 from PIL import Image
 
-from jbrain.agent.chat_images import VISION_READ_MAX_TOKENS
+from jbrain.agent.chat_images import VISION_READ_MAX_TOKENS, CrewReach
+from jbrain.agent.crew import HelperCrew, HelperLink
 from jbrain.agent.drawtools import (
     ARTIFACT_KIND,
     CALL_BUDGET,
@@ -31,6 +33,7 @@ from jbrain.agent.loop import (
     ToolContext,
     ToolOutput,
 )
+from jbrain.agent.tree import TreeState
 from jbrain.db.session import SessionContext
 
 # --- fakes ------------------------------------------------------------------
@@ -156,6 +159,9 @@ class _Ctx:
     canvas_show_budget: ToolCallBudget | None = None
     figure_gate: FigureGate = field(default_factory=FigureGate)
     can_see_images: bool = False
+    depth: int = 0
+    helper: Any = None
+    tree: Any = None
 
 
 def _photo(width: int = 400, height: int = 300) -> bytes:
@@ -181,7 +187,7 @@ def _build(
             return source
         return (source, "sha-src")
 
-    async def _fake_persist(maker, ctx, blobs_, repo, *, data, provenance, model, prompt):
+    async def _fake_persist(maker, ctx, blobs_, repo, *, data, provenance, model, prompt, **_kw):
         persisted.append({"data": data, "provenance": provenance, "prompt": prompt})
         return _Row(id="img1", provenance=provenance)
 
@@ -289,6 +295,28 @@ async def test_no_chat_session_is_a_clean_refusal(monkeypatch) -> None:
         {"on_attachment_id": "att-1", "ops": []}, _ctx(agent_session_id=None)
     )
     assert "only exists inside a chat" in out
+
+
+@pytest.mark.asyncio
+async def test_a_childs_canvas_resolves_its_picture_within_its_crews_reach(monkeypatch) -> None:
+    """A picture id reaches the owner's whole library, so a crew child's canvas resolves one
+    only within its crew's reach (BUILDER_AGENTS_PLAN.md §4.3), and jerv's turn as ever."""
+    reaches: list[object] = []
+
+    async def _resolve(image_id, attachment_id, **kw):
+        reaches.append(kw["reach"])
+        return (_photo(1024, 768), "sha")
+
+    handlers, _b, _a, _p = _build(monkeypatch)
+    monkeypatch.setattr("jbrain.agent.drawtools.resolve_source", _resolve)
+    tree = TreeState()
+    tree.handover.add(f"img:{_PIC}")
+    link = HelperLink(HelperCrew(), "c0", None, chat=_CHAT, role="builder")
+    await handlers["canvas"](
+        {"on_image_id": _PIC, "ops": []}, _ctx(depth=1, helper=link, tree=tree)
+    )
+    await handlers["canvas"]({"on_image_id": _PIC, "ops": []}, _ctx())
+    assert reaches == [CrewReach(chat=uuid.UUID(_CHAT), images=frozenset({uuid.UUID(_PIC)})), None]
 
 
 # --- the result the model reads --------------------------------------------
@@ -522,6 +550,7 @@ async def test_an_unqualified_vision_model_says_so_instead_of_passing_raw_number
 # --- chat pictures inside html blocks -----------------------------------------
 
 _PIC = "0f0e0d0c-0b0a-4909-8807-060504030201"
+_CHAT = "11111111-2222-4333-8444-555555555555"
 
 
 class _RecordingHtml:

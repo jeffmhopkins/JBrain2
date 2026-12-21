@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-import { HelperLanes, isCrewFan, laneLine } from "./HelperLanes";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api/client";
+import { HelperLanes, HelperStartMarker, isCrewFan, laneFile, laneLine } from "./HelperLanes";
 import type { SubagentFan as Fan, SubagentChild, ToolActivity } from "./transcript";
 
 function child(over: Partial<SubagentChild> & { childId: string }): SubagentChild {
@@ -32,6 +33,16 @@ describe("laneLine", () => {
       ],
     } as Partial<SubagentChild> & { childId: string });
     expect(laneLine(c)).toBe("Searching · gufo pricing");
+  });
+
+  it("shows a builder's render waiting its turn or rendering, over its last step", () => {
+    const c = child({
+      childId: "a",
+      persona: "builder",
+      activity: "Queued 2nd for a render",
+      liveTrace: [{ kind: "tool", name: "web_search", arg: "fox photos", ok: true }],
+    } as Partial<SubagentChild> & { childId: string });
+    expect(laneLine(c)).toBe("Queued 2nd for a render");
   });
 
   it("shows what the crew said: a question, a finding, jerv's direction", () => {
@@ -99,7 +110,7 @@ describe("HelperLanes", () => {
     expect(container.querySelectorAll(".fb-hl-lane.failed")).toHaveLength(1);
     const bar = container.querySelector(".fb-hl-lane.running .fb-hl-pr i") as HTMLElement;
     expect(bar.style.width).toBe("50%");
-    expect(screen.getByRole("button", { name: /Security, done/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Security, helper, done/ })).toBeInTheDocument();
   });
 
   it("opens the full accordion on a tap and goes back to lanes", () => {
@@ -113,7 +124,7 @@ describe("HelperLanes", () => {
   it("opens the helper's own chat on a tap when there is one", () => {
     const onOpen = vi.fn();
     render(<HelperLanes fan={fan(kids)} running onOpen={onOpen} />);
-    fireEvent.click(screen.getByRole("button", { name: /Security, done\. Open its chat/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Security, helper, done\. Open its chat/ }));
     expect(onOpen).toHaveBeenCalledWith("b");
     expect(screen.queryByText("Show as lanes")).not.toBeInTheDocument();
   });
@@ -121,5 +132,138 @@ describe("HelperLanes", () => {
   it("renders nothing for an empty crew", () => {
     const { container } = render(<HelperLanes fan={fan([])} running />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("the crew's desk", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const desk = (name: string, author: string) => ({
+    name,
+    size: 1200,
+    lines: 3,
+    version: 1,
+    updated_at: "2026-12-21T05:00:00Z",
+    author,
+  });
+
+  it("shows no Desk button until something is on the desk", async () => {
+    const list = vi.spyOn(api, "listPad").mockResolvedValue([desk("notes.md", "jerv")]);
+    render(<HelperLanes fan={fan([child({ childId: "a" })])} running chatId="chat1" />);
+    await waitFor(() => expect(list).toHaveBeenCalledWith("chat1"));
+    expect(screen.queryByRole("button", { name: /Desk/ })).not.toBeInTheDocument();
+  });
+
+  it("reads the desk again when jerv's own desk calls settle", async () => {
+    const list = vi.spyOn(api, "listPad").mockResolvedValue([desk("desk/brief.md", "jerv")]);
+    const kids = fan([child({ childId: "a" })]);
+    const { rerender } = render(<HelperLanes fan={kids} running chatId="chat1" deskMoved={0} />);
+    await screen.findByRole("button", { name: "Desk, 1 file" });
+    rerender(<HelperLanes fan={kids} running chatId="chat1" deskMoved={1} />);
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  });
+
+  it("opens the desk with who saved each file, by the helper's label", async () => {
+    vi.spyOn(api, "listPad").mockResolvedValue([
+      desk("notes.md", "jerv"),
+      desk("desk/specs.csv", "helper:a"),
+      desk("desk/brief.md", "jerv"),
+    ]);
+    vi.spyOn(api, "padVersions").mockResolvedValue([desk("desk/specs.csv", "helper:a")]);
+    const read = vi
+      .spyOn(api, "readPad")
+      .mockResolvedValue({ name: "desk/specs.csv", version: 1, content: "bike,torque\n" });
+    render(
+      <HelperLanes fan={fan([child({ childId: "a", label: "Specs" })])} running chatId="chat1" />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Desk, 2 files" }));
+    expect(screen.getByText("2 of 16 files · 2.4 KB")).toBeInTheDocument();
+    expect(screen.getByText(/by Specs/)).toBeInTheDocument();
+    expect(screen.getByText(/shared by jerv/)).toBeInTheDocument();
+    // jerv's own pad files never show on the desk.
+    expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("specs.csv"));
+    await waitFor(() =>
+      expect(read).toHaveBeenCalledWith("chat1", "desk/specs.csv", undefined, undefined),
+    );
+  });
+});
+
+describe("builder lanes", () => {
+  it("marks each lane's role and names the desk file a builder is on", () => {
+    const builder = child({
+      childId: "b",
+      persona: "builder",
+      label: "Page",
+      step: 56,
+      liveTrace: [
+        { kind: "tool", name: "pad_write", arg: "desk/ebikes.html", ok: true },
+        { kind: "tool", name: "pad_edit", arg: "desk/broken.html", ok: false },
+        { kind: "tool", name: "canvas", arg: "", ok: true },
+      ],
+    });
+    const helper = child({ childId: "h", label: "Specs" });
+    render(<HelperLanes fan={fan([helper, builder])} running onOpen={vi.fn()} />);
+    const lane = screen.getByRole("button", {
+      name: "Page, builder, researching, on desk/ebikes.html. Open its chat",
+    });
+    expect(lane.className).toContain("bld");
+    expect(lane.textContent).toContain("desk/ebikes.html");
+    expect(lane.textContent).not.toContain("broken");
+    // Halfway through a builder's 112 steps, not past a helper's 42.
+    const bar = lane.querySelector(".fb-hl-pr i") as HTMLElement;
+    expect(bar.style.width).toBe("50%");
+    expect(screen.getByRole("button", { name: /^Specs, helper, / }).className).not.toContain("bld");
+  });
+
+  it("names no file once the builder deleted it", () => {
+    const c = child({
+      childId: "b",
+      persona: "builder",
+      liveTrace: [
+        { kind: "tool", name: "pad_write", arg: "desk/a.html", ok: true },
+        { kind: "tool", name: "pad_delete", arg: "desk/a.html", ok: true },
+      ],
+    });
+    expect(laneFile(c)).toBe("");
+  });
+});
+
+describe("HelperStartMarker", () => {
+  it("counts the crew, colors a segment per helper, and scrolls to the lanes", () => {
+    const f = fan([
+      child({ childId: "a", status: "done" }),
+      child({ childId: "b" }),
+      child({ childId: "c", status: "failed" }),
+    ]);
+    const lanes = document.createElement("div");
+    lanes.id = "fb-hl-c1";
+    const scroll = vi.fn();
+    lanes.scrollIntoView = scroll;
+    document.body.appendChild(lanes);
+    const { container } = render(<HelperStartMarker fan={f} callId="c1" />);
+    const btn = screen.getByRole("button", {
+      name: "3 helpers working, 2 of 3 done. Show their live work below",
+    });
+    expect(btn.textContent).toContain("· 2 done");
+    expect([...container.querySelectorAll(".fb-hsm-segs i")].map((i) => i.className)).toEqual([
+      "done",
+      "running",
+      "failed",
+    ]);
+    fireEvent.click(btn);
+    expect(scroll).toHaveBeenCalledWith({ behavior: "smooth", block: "nearest" });
+    lanes.remove();
+  });
+
+  it("reads finished once every helper ended, and shows nothing for an empty crew", () => {
+    const { container, rerender } = render(
+      <HelperStartMarker fan={fan([child({ childId: "a", status: "done" })])} callId="c1" />,
+    );
+    expect(container.textContent).toContain("1 helper finished");
+    expect(container.textContent).toContain("Below ↓");
+    expect(container.textContent).not.toContain("Live below");
+    expect(container.querySelector(".fb-hsm-dot.done")).not.toBeNull();
+    rerender(<HelperStartMarker fan={fan([])} callId="c1" />);
+    expect(container.querySelector(".fb-hsm")).toBeNull();
   });
 });

@@ -220,12 +220,22 @@ class Fleet:
         return {"id": key, **out}
 
     def cast(
-        self, key: str, url: str, seconds: int, title: str, mime: str = "image/png"
+        self,
+        key: str,
+        url: str,
+        seconds: int,
+        title: str,
+        mime: str = "image/png",
+        long: bool = False,
+        replace: bool = False,
     ) -> dict[str, Any]:
         """A notice: the same gate, cast and quit as a test, under the notice's title.
-        `cast_id` names it for `stop`."""
-        seconds = gate.clamp_notice_seconds(seconds)
-        out = self._play(self._get(key), url, seconds, title, "notice", mime)
+        `long` is a clip, which may run as long as it plays (K3). `replace` lets it take the
+        place of the box's own cast still on the screen, and nothing else. `cast_id` names
+        it for `stop`."""
+        clamp = gate.clamp_media_seconds if long else gate.clamp_notice_seconds
+        seconds = clamp(seconds)
+        out = self._play(self._get(key), url, seconds, title, "notice", mime, replace)
         return {"id": key, **out}
 
     def stop(self, key: str, cast_id: str) -> bool:
@@ -240,10 +250,18 @@ class Fleet:
         title: str,
         kind: str,
         mime: str = "image/png",
+        replace: bool = False,
     ) -> dict[str, Any]:
         before = reading(tv)
         state, why = gate.verdict(before)
-        if not gate.castable(state):
+        casting = tv.casting
+        ours = replace and casting is not None and self._ours_on_screen(tv)
+        replaced = casting[0] if ours and casting is not None else None
+        if replaced is not None:
+            # Our own cast reads as busy (finding 6); an update may take its place, and the
+            # old cast's timer then finds it is no longer ours and leaves the new one alone.
+            state, why = "ours", "replaced what the box had up"
+        elif not gate.castable(state):
             tv.history.note(f"{kind}_refused", state=state, why=why)
             raise gate.Refused(state, why)
         cast_id = uuidlib.uuid4().hex
@@ -263,6 +281,7 @@ class Fleet:
             name=f"cast-{kind}",
         ).start()
         return {
+            **({"replaced": replaced} if replaced is not None else {}),
             "state_before": state,
             "why_before": why,
             "seconds": seconds,
@@ -280,6 +299,13 @@ class Fleet:
             tv.history.note(
                 f"{kind}_left", app_id=r.app_id, display_name=r.display_name
             )
+
+    def _ours_on_screen(self, tv: Tv) -> bool:
+        # The app id alone is not enough: a photo cast from a phone uses the same
+        # Default Media Receiver. Only our own URL, still playing, is ours.
+        if tv.casting is None or reading(tv).app_id != APP_MEDIA_RECEIVER:
+            return False
+        return tv.cc.media_controller.status.content_id == tv.casting[1]
 
     def _quit_if_ours(self, tv: Tv, cast_id: str, kind: str, **extra: Any) -> bool:
         # The app id alone is not enough: a photo cast from a phone uses the same

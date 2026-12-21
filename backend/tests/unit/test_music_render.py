@@ -113,6 +113,7 @@ def _service(
     gateway: FakeComfyUiGateway | None = None,
     idle_unload_s: float = 0.0,
     sleep: Any = None,
+    off: frozenset[str] | None = None,
 ) -> tuple[ImageRenderService, FakeImageGen, _MusicRepo, _Blobs]:
     fake = imagegen or FakeImageGen()
     repo, blobs = _MusicRepo(), _Blobs()
@@ -128,8 +129,16 @@ def _service(
         floor_gb=6.0,
         idle_unload_s=idle_unload_s,
         sleep=sleep or _no_sleep,
+        models_off_loader=None if off is None else _off(off),
     )
     return svc, fake, repo, blobs  # type: ignore[return-value]
+
+
+def _off(ids: frozenset[str]) -> Any:
+    async def load() -> frozenset[str]:
+        return ids
+
+    return load
 
 
 async def test_a_track_renders_with_defaults_and_is_stored(tmp_path: Path) -> None:
@@ -150,6 +159,13 @@ async def test_a_track_renders_with_defaults_and_is_stored(tmp_path: Path) -> No
     assert row.bpm == MUSIC_DEFAULT_BPM and row.render_seconds >= 0
     assert (spec.lyrics, spec.language) == ("", "en")
     assert (repo.inserted["lyrics"], repo.inserted["language"]) == ("", "en")
+
+
+async def test_a_track_is_stamped_with_the_agent_session_that_asked(tmp_path: Path) -> None:
+    """A builder's track is its crew's (BUILDER_AGENTS_PLAN B4a)."""
+    svc, _, repo, _ = _service(_provision(tmp_path))
+    await svc.music(_OWNER, prompt="drones", duration_s=30, agent_session_id="child-1")
+    assert repo.inserted is not None and repo.inserted["agent_session_id"] == "child-1"
 
 
 async def test_an_ace_track_with_no_length_renders_the_default(tmp_path: Path) -> None:
@@ -657,3 +673,67 @@ async def test_free_now_frees_a_warm_model_at_once(tmp_path: Path) -> None:
     assert len(gateway.frees) == 1 and svc._warm is None
     await svc.free_now()
     assert len(gateway.frees) == 1, "nothing warm, nothing to free"
+
+
+_XL = "ace-step-1.5-xl-turbo"
+
+
+async def test_a_model_switched_off_is_refused_before_any_spend(tmp_path: Path) -> None:
+    """The owner's Settings switch (2026-12-20): weights on disk, but no render uses it."""
+    svc, fake, repo, _ = _service(_provision(tmp_path, MUSIC_MODEL, _XL), off=frozenset({_XL}))
+    with pytest.raises(RenderValidationError, match="switched off in Settings"):
+        await svc.music(_OWNER, prompt="ambient", duration_s=30, model=_XL)
+    assert fake.last_music is None and repo.inserted is None
+
+
+async def test_a_blank_model_takes_the_first_ace_step_model_switched_on(tmp_path: Path) -> None:
+    svc, fake, _, _ = _service(_provision(tmp_path, MUSIC_MODEL, _XL), off=frozenset({MUSIC_MODEL}))
+    await svc.music(_OWNER, prompt="ambient", duration_s=30)
+    assert fake.last_music is not None and fake.last_music.model == _XL
+
+
+async def test_both_ace_step_models_off_refuse_a_blank_model(tmp_path: Path) -> None:
+    svc, fake, _, _ = _service(
+        _provision(tmp_path, MUSIC_MODEL, _XL), off=frozenset({MUSIC_MODEL, _XL})
+    )
+    with pytest.raises(RenderValidationError, match="Both ACE-Step music models"):
+        await svc.music(_OWNER, prompt="ambient", duration_s=30)
+    assert fake.last_music is None
+
+
+async def test_the_switches_are_read_per_request(tmp_path: Path) -> None:
+    """Switched back on in Settings, the very next render uses it: no restart."""
+    current: set[str] = {_XL}
+
+    async def load() -> frozenset[str]:
+        return frozenset(current)
+
+    svc, fake, _, _ = _service(_provision(tmp_path, MUSIC_MODEL, _XL))
+    svc._models_off_loader = load
+    with pytest.raises(RenderValidationError):
+        await svc.music(_OWNER, prompt="ambient", duration_s=30, model=_XL)
+    current.clear()
+    await svc.music(_OWNER, prompt="ambient", duration_s=30, model=_XL)
+    assert fake.last_music is not None and fake.last_music.model == _XL
+
+
+async def test_an_unreadable_switch_setting_leaves_every_model_on(tmp_path: Path) -> None:
+    async def broken() -> frozenset[str]:
+        raise RuntimeError("db down")
+
+    svc, fake, _, _ = _service(_provision(tmp_path, MUSIC_MODEL, _XL))
+    svc._models_off_loader = broken
+    assert await svc.models_off() == frozenset()
+    await svc.music(_OWNER, prompt="ambient", duration_s=30, model=_XL)
+    assert fake.last_music is not None
+
+
+async def test_usable_music_models_are_installed_switched_on_and_wired(tmp_path: Path) -> None:
+    """ACE-Step first; YuE2 only with its weights and its Gufo service wired, which this
+    service has not got."""
+    svc, _, _, _ = _service(
+        _provision(tmp_path, MUSIC_MODEL, _XL, "yue2-3b"), off=frozenset({MUSIC_MODEL})
+    )
+    assert await svc.usable_music_models() == [_XL]
+    svc2, _, _, _ = _service(_provision(tmp_path / "b", MUSIC_MODEL))
+    assert await svc2.usable_music_models() == [MUSIC_MODEL]

@@ -294,6 +294,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # (JPANEL_C6_PLAN.md §2). `web`-gated for the gate, not for egress: it reaches only the
         # owner's own panel, and the panel's own switches and night hours can refuse it.
         "panel_notify",
+        # A picture on one of the house's TVs (agent/casttools.py). `web`-gated for the gate:
+        # each cast waits on the owner's card unless he allowed that TV for the chat.
+        "cast_to_tv",
         # Per-conversation plans as tasks (JERV_PLANS_AND_TASKS_PLAN.md P1): `plan` writes the
         # whole task list (sub-tasks, statuses, one-line results), `update_task` moves one task
         # (status, a progress line, new sub-tasks) and with a `note` appends its findings, and
@@ -534,7 +537,7 @@ MINECRAFT_DAVE_INGAME_TOOLS = frozenset(
 # refused, never resolved to a knowledge agent.
 # The review and summarize personas went with the feeding waves (JERV_PLANS_AND_TASKS_PLAN
 # P4): a check or a condensation is the parent's own job now, not a second child.
-SUBAGENT_PERSONAS = frozenset({"research"})
+SUBAGENT_PERSONAS = frozenset({"research", "builder"})
 
 # research children: the internet tools and the dataless clock — and NO
 # `spawn_subagent`. A child is always a leaf: child-initiated nesting was removed
@@ -549,6 +552,43 @@ SUBAGENT_PERSONAS = frozenset({"research"})
 RESEARCH_TOOLS = WEB_TOOLS | frozenset(
     {*MATH_TOOLS, "news", "science_search", "current_time", "portal_search"}
 )
+
+# What a builder adds to a helper's tools (docs/plans/BUILDER_AGENTS_PLAN.md §4.4): it makes
+# things (a page or figure, a document, a saved file) rather than only finding them out, and
+# looks at pictures by id. Every by-id read a child makes resolves only to what its crew made or
+# jerv handed over (`chat_images.crew_reach`, §4.3). `ocr` reads only an upload in the caller's
+# own session, which a child has none of. A builder finds and names the shelf's things within
+# that reach, names and notes only (Final and Source stay jerv's, B2b-3). The desk's pad
+# tools are a crew tool, not here (crewroles.BUILDER_DESK_TOOLS). It renders pictures and
+# music through the turn's one render queue, within the crew's caps (agent/renderqueue.py,
+# B4a), and remixes and loops a track by id within the crew's reach, never by name (B4b). Its
+# videos are its own session's (assets, pages, renders), gathered only from what its crew made
+# or jerv handed it, a render counting as three against the caps (B4c).
+BUILD_TOOLS: frozenset[str] = frozenset(
+    {
+        "canvas",
+        "generate_image",
+        "edit_image",
+        "generate_music",
+        "edit_music",
+        "make_loop",
+        "video_assets",
+        "check_video",
+        "make_video",
+        "video_status",
+        # A bounded pause, to let a video it started finish before it hands back.
+        "wait",
+        "write_document",
+        "save_file",
+        "fetch_image",
+        "image_search",
+        "view_images",
+        "analyze_image",
+        "find_artifacts",
+        "name_artifact",
+    }
+)
+BUILDER_TOOLS = RESEARCH_TOOLS | BUILD_TOOLS
 
 # The guided-intake interviewer's allowlist: EMPTY. A non-owner stranger drives this
 # persona, so it reads no knowledge base and may call no tool at all — capture is the
@@ -927,6 +967,16 @@ AGENTS: dict[str, AgentProfile] = {
         reads_knowledge_base=False,
         budget_multiplier=2,
     ),
+    # The builder sub-agent jerv spawns for a big, separable making part
+    # (docs/plans/BUILDER_AGENTS_PLAN.md): a helper's web sandbox plus the making tools, and
+    # like it no KB, no location, no memory. Its longer loops come from its crew role.
+    "builder": _profile(
+        "builder",
+        "builder.prompt",
+        tools=BUILDER_TOOLS,
+        reads_knowledge_base=False,
+        budget_multiplier=2,
+    ),
     # The guided-intake interviewer (docs/archive/GUIDED_INTAKE_PLAN.md). A closed, capture-only
     # persona a non-owner stranger runs: empty tool allowlist, no knowledge base, and a 1x
     # budget — a short bounded interview, NOT the 4x many-tool chain jerv/archivist run
@@ -1034,7 +1084,15 @@ CITES_COMPUTATIONS = frozenset({"curator", "jerv", "archivist"})
 # `coder` is one because a Coder chat is only itself with a sandbox behind it: the Coder
 # create route opens it in the same transaction as its `coder_sandboxes` row, with no domain
 # scopes, and refuses any. Engine-only also keeps it out of the re-scope route.
-ENGINE_ONLY_PERSONAS = frozenset({"note_ingest", CODER_AGENT})
+#
+# `builder` is one because it only makes sense as jerv's child: its prompt works on jerv's desk
+# and hands its files back to jerv, so a chat an owner opened as it would have neither.
+ENGINE_ONLY_PERSONAS = frozenset({"note_ingest", CODER_AGENT, "builder"})
+
+# Personas only jerv's crew runs: a session of one is a child's record, never a chat the owner
+# talks in. A builder's canvas refuses owner pictures by id only as a child (depth > 0), so a
+# root turn in its session would hold that reach with a web-steered context.
+CREW_ONLY_PERSONAS = frozenset({"builder"})
 
 # Personas whose turns never run in the AgentLoop: the `/chat` route refuses them (the Coder
 # runner, C3, owns their turns), and only jerv's history is ever replayed, so none of them

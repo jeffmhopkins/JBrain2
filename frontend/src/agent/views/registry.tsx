@@ -1006,7 +1006,9 @@ function GeneratedImage({ data }: ViewProps): ReactNode {
                   ? "from JControl"
                   : provenance === "desktop"
                     ? "from Jerv's desktop"
-                    : "";
+                    : provenance === "cast"
+                      ? "cast to a TV"
+                      : "";
   const meta = originLabel
     ? `${width} × ${height} · ${originLabel}`
     : `${width} × ${height}${seed !== null ? ` · seed ${seed}` : ""}${model ? ` · ${model}` : ""}`;
@@ -1731,6 +1733,8 @@ function SubagentSynthesis({ data, onOpenSession }: ViewProps): ReactNode {
       persona: String(c.persona ?? ""),
       summary: typeof c.summary === "string" ? c.summary : "",
       sessionId: typeof c.session_id === "string" ? c.session_id : "",
+      // A builder's (or helper's) desk files, "desk/x.html (version 6, 34 KB)" each.
+      desk: Array.isArray(c.desk) ? c.desk.filter((x): x is string => typeof x === "string") : [],
       // The skip and wave fields come only from chats that ran the staged fan removed in
       // JERV_PLANS_AND_TASKS_PLAN P4; kept so those transcripts still render as they ran.
       skipped: c.skipped === true,
@@ -1767,7 +1771,9 @@ function SubagentSynthesis({ data, onOpenSession }: ViewProps): ReactNode {
               {mark}
             </span>
             <span className="tv-syn-clbl">{r.label}</span>
-            <span className="tv-syn-ptag">{personaTag(r.persona)}</span>
+            <span className={`tv-syn-ptag${r.persona === "builder" ? " bld" : ""}`}>
+              {personaTag(r.persona)}
+            </span>
             {r.summary && !r.skipped && (
               <span className="tv-syn-car" aria-hidden="true">
                 {isOpen ? "▾" : "▸"}
@@ -1790,6 +1796,13 @@ function SubagentSynthesis({ data, onOpenSession }: ViewProps): ReactNode {
         </div>
         {/* The feed edge, as text (never a drawn cross-group connector) — Direction 1. */}
         {r.fedFrom.length > 0 && <div className="tv-syn-fed">← fed by {r.fedFrom.join(", ")}</div>}
+        {r.desk.length > 0 && (
+          <ul className="tv-syn-desk" aria-label={`${r.label || "Sub-agent"}'s desk files`}>
+            {r.desk.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
+        )}
         {r.skipped ? (
           <div className="tv-syn-skip">skipped — {r.skipReason}</div>
         ) : (

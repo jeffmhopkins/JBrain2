@@ -35,10 +35,12 @@ from jbrain.agent.artifact_labels import (
     ArtifactLabelRepo,
     artifact_finder,
     build_artifact_label_handlers,
+    crew_artifact_finder,
 )
 from jbrain.agent.asktools import build_ask_owner_handlers
 from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
+from jbrain.agent.casttools import OPTIONAL_CAST_TOOL
 from jbrain.agent.clock import build_clock_handlers
 from jbrain.agent.connectortools import build_connector_handlers
 from jbrain.agent.contracts import EntityRef, NoteSource
@@ -1252,6 +1254,7 @@ def build_registry(
     canvas_handlers: dict[str, ToolHandler] | None = None,
     crop_handlers: dict[str, ToolHandler] | None = None,
     panel_handlers: dict[str, ToolHandler] | None = None,
+    cast_handlers: dict[str, ToolHandler] | None = None,
     gmail_handlers: dict[str, ToolHandler] | None = None,
     minecraft_handlers: dict[str, ToolHandler] | None = None,
     external_handlers: dict[str, ToolHandler] | None = None,
@@ -1364,6 +1367,9 @@ def build_registry(
             # panel and his tap back. Built in main.py over the notice service; dropped
             # where that is not wired.
             **(panel_handlers or {}),
+            # jerv's `cast_to_tv` (agent/casttools.py): a picture on one of the house's TVs,
+            # on the owner's approval card. Dropped where the cast service is not wired.
+            **(cast_handlers or {}),
             # jerv's search over the external-source video corpus (`web`-gated). Reads the
             # general-domain corpus via a purpose-built scope (EXTERNAL_VIDEO_INGESTION_PLAN.md).
             **(external_handlers or {}),
@@ -1442,6 +1448,8 @@ def build_registry(
                 AgentTranscript(maker, TurnAttachmentRepo(maker, AgentSessionRepo(maker))),
                 artifact_finder(maker),
                 TurnAttachmentRepo(maker, AgentSessionRepo(maker)),
+                AgentSessionRepo(maker),
+                crew_artifact_finder(maker),
             ),
             # `write_document`: a Markdown document the owner keeps, as a chat artifact.
             **build_document_handlers(),
@@ -1472,7 +1480,8 @@ def build_registry(
             # owner-only `chat_pad_files` table; always wired (the table always exists).
             **build_pad_handlers(maker),
         },
-        # Every tool takes `pad:<name>` for a pad file's text, so long work passes by name.
+        # A tool that builds from the agent's work takes `pad:<name>` for a pad file's text, so
+        # long work passes by name; every other tool refuses one (padtools.TAKES_REFS).
         wrap=lambda name, handler: with_pad_refs(name, handler, maker),
         optional=(
             OPTIONAL_IMAGE_TOOLS
@@ -1496,6 +1505,7 @@ def build_registry(
             | OPTIONAL_CANVAS_TOOLS
             | OPTIONAL_CROP_TOOLS
             | OPTIONAL_PANEL_TOOL
+            | OPTIONAL_CAST_TOOL
             | OPTIONAL_READ_ARTIFACT_TOOL
             | OPTIONAL_GMAIL_TOOLS
             | OPTIONAL_MINECRAFT_TOOLS

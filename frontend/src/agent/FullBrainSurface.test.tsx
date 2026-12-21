@@ -159,6 +159,87 @@ describe("FullBrainSurface", () => {
     expect(getTranscript).toHaveBeenCalledWith("s1");
   });
 
+  it("splits jerv's turn where it read a mid-turn message, the message between", async () => {
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [
+        { role: "user", content: "launch news?", tools: [] },
+        {
+          role: "assistant",
+          content: "Four helpers are on it. Stopping them now.",
+          tools: [
+            { id: "c1", name: "web_search", ok: true, sources: [], text_offset: 23 },
+            {
+              id: "c2",
+              name: "wait_subagents",
+              ok: true,
+              sources: [],
+              text_offset: 23,
+              owner_notes: [{ id: "n1", text: "stop all the helpers", sent_at: 10, read_at: 12 }],
+            },
+            { id: "c3", name: "stop_helper", ok: true, sources: [], text_offset: 42 },
+          ],
+        },
+      ],
+    );
+    render(<Harness d={deps({ getTranscript })} />);
+    await waitFor(() => expect(screen.getByText("stop all the helpers")).toBeInTheDocument());
+    const order = Array.from(document.querySelectorAll(".fb-chat .bubble"), (b) =>
+      b.classList.contains("midturn") ? "note" : (b.textContent ?? ""),
+    );
+    const head = order.findIndex((t) => t.includes("Four helpers are on it."));
+    const note = order.indexOf("note");
+    const tail = order.findIndex((t) => t.includes("Stopping them now."));
+    expect(head).toBeGreaterThanOrEqual(0);
+    expect(note).toBeGreaterThan(head);
+    expect(tail).toBeGreaterThan(note);
+    expect(order[head]).not.toContain("Stopping them now.");
+  });
+
+  it("draws a stored helper's chat as its talk with jerv, and a later ask as a plain turn", async () => {
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [
+        { role: "user", content: "Find the 100m record.", tools: [] },
+        {
+          role: "assistant",
+          content: "Bolt, 9.58.",
+          reasoning: "Plan the search.",
+          tools: [
+            {
+              id: "c1",
+              name: "ask_jerv",
+              ok: true,
+              args: { question: "Indoor too?" },
+              sources: [],
+              reasoning_offset: 16,
+            },
+          ],
+        },
+        { role: "user", content: "And the women's?", tools: [] },
+        { role: "assistant", content: "Flo-Jo, 10.49.", tools: [] },
+      ],
+    );
+    render(
+      <Harness
+        d={deps({
+          getTranscript,
+          listSessions: vi.fn(async () => [
+            session({ id: "k1", title: "100m", parent_session_id: "s1" }),
+            session(),
+          ]),
+        })}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText("Flo-Jo, 10.49.")).toBeInTheDocument());
+    expect(screen.getByText("jerv's brief").closest(".fb-hs")).toHaveTextContent(
+      "Find the 100m record.",
+    );
+    expect(screen.getByText("asked jerv").closest(".fb-hs")).toHaveTextContent("Indoor too?");
+    expect(screen.getByText("Plan the search.")).toHaveClass("fb-hw-trace");
+    // The owner's own later question is his, not jerv's.
+    expect(screen.getByText("And the women's?").closest(".fb-hs")).toBeNull();
+    expect(screen.getAllByText("jerv's brief")).toHaveLength(1);
+  });
+
   it("draws the continuing-plan divider above an auto-continued step only", async () => {
     const getTranscript = vi.fn(
       async (): Promise<TranscriptTurn[]> => [
@@ -179,6 +260,28 @@ describe("FullBrainSurface", () => {
     expect(dividers[0]?.textContent).toContain("Continuing plan · step 5 of 9");
     // It sits directly above the step's bubble, not the owner's turn or the first answer.
     expect(dividers[0]?.nextElementSibling?.textContent).toContain("Song rendered.");
+  });
+
+  it("draws a reminder divider above the turn a reminder started", async () => {
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [
+        { role: "user", content: "check in hourly", tools: [] },
+        { role: "assistant", content: "Set five.", tools: [] },
+        {
+          role: "assistant",
+          content: "Weather is GO.",
+          tools: [],
+          continuation: { reminder: "Hourly update", fire_at: new Date().toISOString() },
+        },
+      ],
+    );
+    render(<Harness d={deps({ getTranscript })} />);
+    await waitFor(() => expect(screen.getByText("Weather is GO.")).toBeInTheDocument());
+    const [divider, ...rest] = [...document.querySelectorAll(".fb-reminder-off")];
+    expect(rest).toHaveLength(0);
+    expect(divider?.textContent).toMatch(/^Reminder went off · .+ · Hourly update$/);
+    expect(divider?.textContent).not.toContain("Continuing plan");
+    expect(divider?.nextElementSibling?.textContent).toContain("Weather is GO.");
   });
 
   it("shows a code_run step's view INSTEAD of repeating it as prose", async () => {
@@ -808,10 +911,16 @@ describe("FullBrainSurface", () => {
     await waitFor(() => expect(container.querySelectorAll(".fb-hl-lane")).toHaveLength(3));
     expect(container.querySelector(".fb-sa")).toBeNull();
     expect(screen.getByText("1 helper running")).toBeInTheDocument();
+    // Where jerv started them, a marker inside the answer points down to the lanes.
+    const marker = container.querySelector(".bubble .fb-hsm");
+    expect(marker).not.toBeNull();
+    expect(marker?.textContent).toContain("3 helpers working");
+    expect(container.querySelector(".fb-hl")?.id).toBe("fb-hl-sp1");
 
     await act(async () => release());
     await waitFor(() => expect(container.querySelector(".tv-syn")).not.toBeNull());
     expect(container.querySelector(".fb-hl")).toBeNull();
+    expect(container.querySelector(".fb-hsm")).toBeNull();
   });
 
   it("shows jerv's direction in a working helper's chat, and its Stop ends that helper alone", async () => {
@@ -882,8 +991,18 @@ describe("FullBrainSurface", () => {
     // Its lane shows the newest word: what jerv told it.
     const lane = await screen.findByRole("button", { name: /100m world record.*Open its chat/ });
     expect(lane).toHaveTextContent("jerv says · Outdoor only.");
+    // The parent's thinking stays in its capped box; the helper's runs full height.
+    expect(screen.getByLabelText("Conversation")).not.toHaveClass("fb-helper-chat");
     fireEvent.click(lane);
     expect((await screen.findAllByText("Indoor too?")).length).toBeGreaterThan(0);
+    expect(screen.getByLabelText("Conversation")).toHaveClass("fb-helper-chat");
+    // Its talk with jerv reads as messages in the chat, not lines inside the thinking.
+    const asked = screen.getByText("asked jerv").closest(".fb-hs");
+    expect(asked).toHaveClass("fb-hs-helper");
+    expect(asked).toHaveTextContent("Indoor too?");
+    const said = screen.getByText("jerv says").closest(".fb-hs");
+    expect(said).toHaveClass("fb-hs-jerv");
+    expect(said).toHaveTextContent("Outdoor only.");
     expect(screen.getAllByText("Outdoor only.").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Stop this helper" }));
     await waitFor(() => expect(stopChatHelper).toHaveBeenCalledWith("run-7", "k1"));
@@ -1233,6 +1352,46 @@ describe("FullBrainSurface", () => {
     fireEvent.scroll(chat);
     chat.appendChild(document.createElement("pre"));
     await waitFor(() => expect(chat.scrollTop).toBe(900));
+  });
+
+  it("drops the live answer's runway once the model moves on to tools or reasoning", async () => {
+    let next: () => void = () => {};
+    const step = () =>
+      new Promise<void>((r) => {
+        next = r;
+      });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "text_delta", text: "I'll find the launch details." };
+      await step();
+      yield { type: "tool_call", id: "a1", name: "web_search", arguments: { query: "x" } };
+      yield { type: "tool_result", tool_call_id: "a1", ok: true, summary: "found" };
+      await step();
+      yield { type: "reasoning_delta", text: "hmm thinking more" };
+      await step();
+      yield { type: "text_delta", text: " Found it." };
+      await new Promise(() => {});
+    }
+    const { container } = render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "go" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    const live = () => container.querySelector(".bubble.ai .md[data-stream-live]");
+
+    // Writing: the answer keeps its line of runway.
+    await screen.findByText(/find the launch details/);
+    expect(live()).not.toBeNull();
+    // A call made after its last words: the model has moved on, so no reserved line.
+    act(() => next());
+    await screen.findByRole("button", { name: /Worked/ });
+    await waitFor(() => expect(live()).toBeNull());
+    // Reasoning after the answer: still not writing it.
+    act(() => next());
+    await screen.findByText(/hmm thinking more/);
+    expect(live()).toBeNull();
+    // Words again: the runway comes back for them.
+    act(() => next());
+    await screen.findByText(/Found it/);
+    await waitFor(() => expect(live()).not.toBeNull());
   });
 
   it("splits an image turn into preamble, image, and reply bubbles", async () => {
@@ -2231,7 +2390,7 @@ describe("FullBrainSurface", () => {
     expect(document.querySelector(".fb-thinking-trace")?.textContent).toContain("Writing search");
 
     act(() => s.push({ type: "tool_call", id: "c1", name: "search", arguments: { q: "x" } }));
-    const worked = await screen.findByRole("button", { name: /Worked/ });
+    const worked = await screen.findByRole("button", { name: /Work(ed|ing)/ });
     await waitFor(() => expect(worked).toHaveAttribute("aria-expanded", "true"));
     expect(document.querySelector(".fb-draft-tail")).toBeNull();
     act(() => s.push({ type: "done", stop_reason: "end_turn" }));
@@ -2263,7 +2422,7 @@ describe("FullBrainSurface", () => {
 
     // text → tool: Worked opens on the new, still-running step.
     act(() => s.push({ type: "tool_call", id: "c1", name: "search", arguments: {} }));
-    const worked = await screen.findByRole("button", { name: /Worked/ });
+    const worked = await screen.findByRole("button", { name: /Work(ed|ing)/ });
     await waitFor(() => expect(worked).toHaveAttribute("aria-expanded", "true"));
     expect(document.querySelectorAll(".fb-act-view.show .fb-step")).toHaveLength(1);
 
@@ -2310,7 +2469,7 @@ describe("FullBrainSurface", () => {
 
     act(() => s.push({ type: "text_delta", text: "Looking." }));
     act(() => s.push({ type: "tool_call", id: "c1", name: "search", arguments: {} }));
-    const worked = await screen.findByRole("button", { name: /Worked/ });
+    const worked = await screen.findByRole("button", { name: /Work(ed|ing)/ });
     await waitFor(() => expect(worked).toHaveAttribute("aria-expanded", "true"));
     const pane = document.querySelector<HTMLDivElement>(".fb-steps");
     if (!pane) throw new Error("no Worked pane");
@@ -2414,7 +2573,7 @@ describe("FullBrainSurface", () => {
         { type: "tool_call", id: "c1", name: "search", arguments: {} },
       ),
     );
-    const worked = await screen.findByRole("button", { name: /Worked/ });
+    const worked = await screen.findByRole("button", { name: /Work(ed|ing)/ });
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /Thinking…/ })).toHaveAttribute(
         "aria-expanded",
@@ -2422,8 +2581,14 @@ describe("FullBrainSurface", () => {
       ),
     );
     expect(worked).toHaveAttribute("aria-expanded", "false");
+    // The call is still out, so the chip and its trace row say what is happening now.
+    expect(worked).toHaveTextContent("Working");
+    expect(screen.getAllByText("Searching your notes").length).toBeGreaterThan(0);
     act(() => s.push({ type: "done", stop_reason: "end_turn" }));
     await screen.findByRole("button", { name: "Copy response" });
+    // The turn ended with the call never answered: it is not happening now, so past tense.
+    expect(screen.getByRole("button", { name: /Worked/ })).toBeInTheDocument();
+    expect(screen.queryByText("Searching your notes")).toBeNull();
   });
 
   it("stops auto-toggling a section the owner toggled by hand for the rest of the turn", async () => {
@@ -2439,7 +2604,7 @@ describe("FullBrainSurface", () => {
         { type: "tool_call", id: "c1", name: "search", arguments: {} },
       ),
     );
-    const worked = await screen.findByRole("button", { name: /Worked/ });
+    const worked = await screen.findByRole("button", { name: /Work(ed|ing)/ });
     await waitFor(() => expect(worked).toHaveAttribute("aria-expanded", "true"));
 
     // The owner closes the auto-opened Worked: a later tool no longer re-opens it.

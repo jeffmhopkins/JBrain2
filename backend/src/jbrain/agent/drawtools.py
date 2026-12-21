@@ -47,6 +47,7 @@ from jbrain.agent.chat_images import (
     ImageTooLarge,
     UndecodableImage,
     chat_image_view,
+    crew_reach,
     image_dimensions,
     model_view,
     persist_chat_image,
@@ -111,7 +112,6 @@ PROVENANCE_CANVAS = "canvas"
 
 ARTIFACT_KIND = CANVAS_KIND
 _SOURCE_PREFIX = "canvas://"
-
 
 # Owner-ratified ceilings (§10.4), enforced in the engine because a /chat turn is
 # supervised with SUPERVISED_MAX_STEPS = 500 and nothing else would stop a fiddle loop.
@@ -258,6 +258,7 @@ def build_canvas_handlers(
             repo=images,
             attachments=attachments,
             maker=maker,
+            reach=crew_reach(ctx),
         )
         if isinstance(resolved, str):
             return resolved
@@ -300,6 +301,7 @@ def build_canvas_handlers(
             blobs=blobs,
             attachments=attachments,
             agent_session_id=ctx.agent_session_id,
+            reach=crew_reach(ctx),
         )
 
     async def _render(ctx: ToolContext, scene: Scene) -> _Shot | str:
@@ -549,6 +551,7 @@ def build_canvas_handlers(
             repo=images,
             attachments=attachments,
             maker=maker,
+            reach=crew_reach(ctx),
         )
         if isinstance(resolved, str):
             return resolved
@@ -598,6 +601,7 @@ def build_canvas_handlers(
                 provenance=PROVENANCE_HTML if page else PROVENANCE_CANVAS,
                 model="htmlrender" if page else "canvas",
                 prompt=caption or ("rendered page" if page else f"canvas {scene.canvas_id}"),
+                agent_session_id=ctx.agent_session_id,
             )
         except (UndecodableImage, ImageTooLarge) as exc:
             return str(exc)

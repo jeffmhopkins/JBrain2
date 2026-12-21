@@ -24,7 +24,9 @@ from sqlalchemy import (
     Integer,
     Text,
     delete,
+    false,
     func,
+    or_,
     select,
     text,
     update,
@@ -34,6 +36,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
+from jbrain.models.agent import AgentSession
 from jbrain.models.core import Base
 
 # How many links a version family walks each way: far past any real chain of edits.
@@ -58,6 +61,10 @@ class GeneratedMusic(Base):
     steps: Mapped[int] = mapped_column(Integer)
     seed: Mapped[int] = mapped_column(BigInteger)
     render_seconds: Mapped[float] = mapped_column(Float)
+    # The chat session whose turn stored it (migration 0334): a child's by-id reads reach only
+    # what jerv's crew made (BUILDER_AGENTS_PLAN.md §4.3). Stamped by the render tools in B4;
+    # NULL is never crew-made.
+    agent_session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     lyrics: Mapped[str] = mapped_column(Text, server_default="")
     language: Mapped[str] = mapped_column(Text, server_default="en")
     # A loop cut by make_loop (migration 0305): its whole bars, and the track it came from.
@@ -114,8 +121,10 @@ class GeneratedMusicRepo:
         finish: str | None = None,
         score_abc: str | None = None,
         window: tuple[float, float] | None = None,
+        agent_session_id: str | None = None,
     ) -> GeneratedMusic:
         row = GeneratedMusic(
+            agent_session_id=uuid.UUID(agent_session_id) if agent_session_id else None,
             blob_sha256=blob_sha256,
             media_type=media_type,
             model=model,
@@ -161,6 +170,30 @@ class GeneratedMusicRepo:
             .where(sa_cast(GeneratedMusic.id, Text).like(f"{prefix}%"))
             .limit(2)
         )
+        found = list(rows.scalars().all())
+        return found[0] if len(found) == 1 else None
+
+    async def get_in_crew(
+        self,
+        session: AsyncSession,
+        music_id: str,
+        *,
+        chat: uuid.UUID,
+        granted: frozenset[uuid.UUID],
+    ) -> GeneratedMusic | None:
+        """The track `music_id` (a full id or a unique prefix) names, only if a child session
+        of `chat` stored it or jerv handed it over (`granted`): what a web-steered builder may
+        remix or loop (BUILDER_AGENTS_PLAN.md §4.3). Anything else reads as missing."""
+        children = select(AgentSession.id).where(AgentSession.parent_session_id == chat)
+        reach = or_(
+            GeneratedMusic.agent_session_id.in_(children),
+            GeneratedMusic.id.in_(granted) if granted else false(),
+        )
+        try:
+            match = GeneratedMusic.id == uuid.UUID(music_id)
+        except (ValueError, AttributeError):
+            match = sa_cast(GeneratedMusic.id, Text).like(f"{music_id}%")
+        rows = await session.execute(select(GeneratedMusic).where(match, reach).limit(2))
         found = list(rows.scalars().all())
         return found[0] if len(found) == 1 else None
 

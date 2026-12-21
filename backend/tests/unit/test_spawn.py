@@ -4,6 +4,7 @@ return before any DB/model touch; the success path uses fakes + a loop seam so t
 service's wiring (clamp, depth, no-location, tree threading, lineage) is asserted
 without a database or an LLM."""
 
+import asyncio
 from dataclasses import replace
 
 import pytest
@@ -11,6 +12,9 @@ import pytest
 from jbrain import model_calls
 from jbrain.agent import spawn as spawn_mod
 from jbrain.agent.agents import AGENTS, JERV_TOOLS
+from jbrain.agent.contracts import ViewPayload
+from jbrain.agent.crew import HelperCrew
+from jbrain.agent.crewroles import BUILDER, HELPER, NEVER_CREW_TOOLS
 from jbrain.agent.loop import AgentResult, ToolContext
 from jbrain.agent.spawn import SpawnService, effective_child_tools
 from jbrain.agent.tree import (
@@ -761,6 +765,8 @@ async def test_child_tool_steps_forwarded_to_the_fan(monkeypatch: pytest.MonkeyP
         async def run(self, **kw):  # noqa: ANN003
             _FakeLoop.calls.append(kw)
             kw["on_tool"]("web_search", {"query": "port saint john news"}, True)
+            kw["on_view"](ViewPayload(view="generated_image", data={"image_id": "i1"}))
+            kw["on_tool"]("canvas", {}, True)
             kw["on_tool"]("web_fetch", {"url": "https://floridatoday.test/x"}, False)
             return AgentResult(text="ok", stop_reason="end_turn", steps=2, cost_tokens=5)
 
@@ -789,6 +795,8 @@ async def test_child_tool_steps_forwarded_to_the_fan(monkeypatch: pytest.MonkeyP
     assert any(
         t.name == "web_fetch" and t.arg == "https://floridatoday.test/x" and not t.ok for t in tools
     )
+    # A helper's chat draws no cards live, so none rides its steps.
+    assert all(t.view is None for t in tools)
 
 
 async def test_fan_without_a_sink_does_not_emit(service: SpawnService) -> None:
@@ -850,7 +858,13 @@ async def test_child_wall_clock_degrades_a_slow_child(monkeypatch: pytest.Monkey
             return AgentResult(text="late", stop_reason="end_turn", steps=1, cost_tokens=1)
 
     _FakeLoop.calls = []
-    monkeypatch.setattr(spawn_mod, "CHILD_WALL_CLOCK_S", 0.05)
+    from jbrain.agent import crewroles
+
+    monkeypatch.setitem(
+        crewroles._BY_PERSONA,  # type: ignore[arg-type]
+        "research",
+        crewroles.HELPER.extend(wall_clock_s=0.05),
+    )
     monkeypatch.setattr(spawn_mod, "AgentLoop", _SlowLoop)
     svc = SpawnService(
         router=_FakeRouter(),  # type: ignore[arg-type]
@@ -996,6 +1010,11 @@ def test_synthesis_view_counts_ran_and_failed() -> None:
     assert view.data["ran"] == 2
     assert view.data["failed"] == 1
     assert [c["session_id"] for c in view.data["children"]] == ["s1", "s2"]
+    # What a builder left on the desk rides on its row, for the settled roster.
+    built = _ChildResult(
+        "p", "builder", "ok", ok=True, session_id="s3", desk=("desk/a.html (version 2, 1 KB)",)
+    )
+    assert _synthesis_view([built]).data["children"][0]["desk"] == ["desk/a.html (version 2, 1 KB)"]
 
 
 def test_tool_arg_previews_the_human_readable_target_not_opaque_ids():
@@ -1008,6 +1027,10 @@ def test_tool_arg_previews_the_human_readable_target_not_opaque_ids():
     assert _tool_arg("gmail_search", {"query": "from:wellsfargo", "limit": 20}) == "from:wellsfargo"
     assert _tool_arg("find_entity", {"name": "Celine"}) == "Celine"
     assert _tool_arg("where_is", {"subject": "Jeff"}) == "Jeff"
+    # A builder's lane names the desk file it is writing.
+    assert _tool_arg("pad_write", {"name": "desk/ebikes.html", "content": "x"}) == (
+        "desk/ebikes.html"
+    )
     # Opaque-id tools (message_id, note_id, …) carry no legible preview.
     assert _tool_arg("gmail_read", {"message_id": "abc123"}) == ""
     assert _tool_arg("read_note", {"note_id": "n1"}) == ""
@@ -1082,3 +1105,279 @@ async def test_a_childs_model_calls_list_as_a_sub_agent_of_the_parents_work(
             purpose="Find flights",
         )
     ]
+
+
+# --- the builder role (docs/plans/BUILDER_AGENTS_PLAN.md B2) -----------------
+
+
+def _beside() -> SpawnService:
+    """A Gufo route, so a turn with a crew runs its children beside jerv."""
+    return SpawnService(
+        router=_FakeRouter("local", "gufo"),  # type: ignore[arg-type]
+        registry=object(),  # type: ignore[arg-type]
+        sessions=_FakeSessions(),  # type: ignore[arg-type]
+        runlog=_FakeRunLog(),  # type: ignore[arg-type]
+        transcript=_FakeTranscript(),  # type: ignore[arg-type]
+    )
+
+
+def _crew_ctx(tree: TreeState | None = None) -> ToolContext:
+    return replace(_ctx(tree=tree), crew=HelperCrew())
+
+
+async def _fan(svc: SpawnService, ctx: ToolContext, tasks: list[dict]) -> str:
+    out = str(await svc.spawn_fan(ctx, {"tasks": tasks}))
+    if ctx.crew is not None:
+        await ctx.crew.collect()
+    return out
+
+
+async def test_a_builder_runs_its_own_persona_with_its_own_caps(service: SpawnService) -> None:
+    svc = _beside()
+    await _fan(svc, _crew_ctx(), [{"role": "builder", "brief": "make a page", "label": "Page"}])
+    sessions: _FakeSessions = svc._sessions  # type: ignore[assignment]
+    assert sessions.created[-1]["agent"] == "builder"
+    assert _FakeLoop.last_guardrails.max_steps == BUILDER.default_steps  # type: ignore[attr-defined]
+    assert _FakeLoop.calls[-1]["system"] == AGENTS["builder"].prompt
+    held = _FakeLoop.calls[-1]["tools_allow"]
+    assert {"canvas", "write_document"} <= held
+    assert not held & NEVER_CREW_TOOLS
+
+
+async def test_a_builders_card_rides_live_on_the_step_that_made_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A working builder's chat shows its cards as they land (BUILDER_AGENTS_PLAN B3b); a card
+    too big to replay to every reconnect waits for its transcript."""
+    from jbrain.agent.contracts import SubagentToolEvent
+
+    class _Making(_FakeLoop):
+        async def run(self, **kw):  # noqa: ANN003
+            _FakeLoop.calls.append(kw)
+            kw["on_tool"]("pad_write", {"name": "desk/a.html"}, True)
+            kw["on_view"](ViewPayload(view="generated_image", data={"image_id": "i1"}))
+            kw["on_tool"]("canvas", {}, True)
+            kw["on_view"](ViewPayload(view="markdown_document", data={"markdown": "x" * 40_000}))
+            kw["on_tool"]("write_document", {"title": "Long"}, True)
+            return AgentResult(text="ok", stop_reason="end_turn", steps=3, cost_tokens=5)
+
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _Making)
+    captured: list = []
+    ctx = replace(_crew_ctx(), emit_event=captured.append)
+    await _fan(_beside(), ctx, [{"role": "builder", "brief": "make a page", "label": "Page"}])
+    tools = [e for e in captured if isinstance(e, SubagentToolEvent)]
+    assert [(t.name, t.view.view if t.view else None) for t in tools] == [
+        ("pad_write", None),
+        ("canvas", "generated_image"),
+        ("write_document", None),
+    ]
+
+
+async def test_a_builders_lane_says_where_its_render_stands(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A builder's running render reports its place in the queue and its progress to the
+    lane, once per change and cleared by the step's end (B4c); a helper's tools report none."""
+    from jbrain.agent.contracts import SubagentProgressEvent
+
+    seen_hooks: list[object] = []
+
+    class _Rendering(_FakeLoop):
+        async def run(self, **kw):  # noqa: ANN003
+            _FakeLoop.calls.append(kw)
+            hook = kw.get("on_activity")
+            seen_hooks.append(hook)
+            if hook is not None:
+                hook(0, 0, "Queued 2nd for a render")
+                hook(0, 0, "Queued 2nd for a render")
+                hook(1, 8, None)
+                hook(2, 8, None)
+                hook(4, 8, None)
+                kw["on_tool"]("generate_image", {"prompt": "a fox"}, True)
+                hook(4, 8, None)
+            return AgentResult(text="ok", stop_reason="end_turn", steps=2, cost_tokens=5)
+
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _Rendering)
+    # Each report lands a second after the last, so a line that only counts on is not held.
+    clock = iter(float(t) for t in range(100))
+    monkeypatch.setattr(spawn_mod.time, "monotonic", lambda: next(clock))
+    captured: list = []
+    ctx = replace(_crew_ctx(), emit_event=captured.append)
+    await _fan(_beside(), ctx, [{"role": "builder", "brief": "paint it", "label": "Art"}])
+    said = [e.activity for e in captured if isinstance(e, SubagentProgressEvent) and e.activity]
+    assert said == [
+        "Queued 2nd for a render",
+        "Rendering 10%",
+        "Rendering 20%",
+        "Rendering 50%",
+        "Rendering 50%",
+    ]
+    await _fan(_beside(), _crew_ctx(), [{"brief": "find it", "label": "H"}])
+    assert seen_hooks[-1] is None
+
+
+async def test_a_lane_line_that_only_counts_on_is_sent_once_a_second(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sampler reports every step, and every frame is replayed to a reconnect (B4c)."""
+    from jbrain.agent.contracts import SubagentProgressEvent
+
+    class _Counting(_FakeLoop):
+        async def run(self, **kw):  # noqa: ANN003
+            _FakeLoop.calls.append(kw)
+            for step in range(1, 9):
+                kw["on_activity"](0, 0, f"Composing the track, step {step} of 8")
+            kw["on_activity"](0, 0, "Checking the lyrics")
+            return AgentResult(text="ok", stop_reason="end_turn", steps=1, cost_tokens=5)
+
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _Counting)
+    ticks = iter([0.0, 0.2, 0.4, 0.6, 1.1, 1.3, 1.5, 1.7, 1.9])
+    monkeypatch.setattr(spawn_mod.time, "monotonic", lambda: next(ticks, 2.0))
+    captured: list = []
+    ctx = replace(_crew_ctx(), emit_event=captured.append)
+    await _fan(_beside(), ctx, [{"role": "builder", "brief": "score it", "label": "Song"}])
+    said = [e.activity for e in captured if isinstance(e, SubagentProgressEvent) and e.activity]
+    assert said == [
+        "Composing the track, step 1 of 8",
+        "Composing the track, step 5 of 8",
+        "Checking the lyrics",
+    ]
+
+
+async def test_role_alone_and_persona_alone_both_name_a_builder(service: SpawnService) -> None:
+    svc = _beside()
+    await _fan(svc, _crew_ctx(), [{"persona": "builder", "brief": "make it", "label": "B"}])
+    sessions: _FakeSessions = svc._sessions  # type: ignore[assignment]
+    assert sessions.created[-1]["agent"] == "builder"
+    # A brief written before builders (persona research, no role) still means a helper.
+    await _fan(svc, _crew_ctx(), [{"persona": "research", "brief": "find it", "label": "H"}])
+    assert sessions.created[-1]["agent"] == "research"
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        {"role": "builder", "persona": "research"},
+        {"role": "helper", "persona": "builder"},
+        {"role": "coder"},
+        {"role": 3},
+    ],
+)
+async def test_a_role_and_persona_that_disagree_are_refused(
+    service: SpawnService, task: dict
+) -> None:
+    out = await service.spawn_fan(_ctx(), {"tasks": [{**task, "brief": "x", "label": "L"}]})
+    assert "refused" in out.lower()
+    assert not _FakeLoop.calls
+
+
+async def test_a_fifth_builder_in_one_turn_is_refused(service: SpawnService) -> None:
+    svc, tree = _beside(), TreeState()
+    ctx = _crew_ctx(tree)
+    four = [{"role": "builder", "brief": f"b{i}", "label": f"B{i}"} for i in range(4)]
+    started = await _fan(svc, ctx, four)
+    assert "refused" not in started.lower() and "4 of them builders" in started
+    assert tree.role_admitted == {"builder": 4}
+    out = await _fan(
+        svc,
+        ctx,
+        [{"role": "builder", "brief": "b5", "label": "B5"}, {"brief": "h", "label": "H"}],
+    )
+    assert "refused" in out.lower() and "builder" in out
+    assert tree.agents_spawned == 4 and tree.role_admitted == {"builder": 4}
+
+
+async def test_the_budget_floor_counts_a_builder_at_its_own_minimum(
+    service: SpawnService,
+) -> None:
+    """A pool that seats two helpers cannot seat one builder (BUILDER.min_budget)."""
+    pool = 2 * HELPER.min_budget
+    assert pool < BUILDER.min_budget
+    tree = TreeState(tree_budget=pool + 50_000, root_reserve=50_000)
+    svc = _beside()
+    out = await _fan(svc, _crew_ctx(tree), [{"role": "builder", "brief": "x", "label": "B"}])
+    assert "refused" in out.lower() and "budget" in out.lower()
+    helpers = [{"brief": f"h{i}", "label": f"H{i}"} for i in range(2)]
+    assert "refused" not in (await _fan(svc, _crew_ctx(tree), helpers)).lower()
+
+
+async def test_a_builder_is_refused_where_the_fan_blocks(service: SpawnService) -> None:
+    """A blocking child holds no desk, so a builder there could only fail its brief: on an
+    engine that runs one stream, and on a turn with no crew, the fan is refused unstarted."""
+    builder = [{"role": "builder", "brief": "make a page", "label": "Page"}]
+    tree = TreeState()
+    for svc, ctx in ((service, _crew_ctx(tree)), (_beside(), _ctx(tree=tree))):
+        out = await svc.spawn_fan(ctx, {"tasks": builder})
+        assert "refused" in out.lower() and "beside you" in out
+    assert not _FakeLoop.calls and tree.agents_spawned == 0 and not tree.role_admitted
+
+
+async def test_at_most_two_builders_run_and_a_helper_never_waits_behind_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Three builders and a helper on three streams: the third builder waits on its role's
+    semaphore without holding a stream, so the helper starts while two builders run."""
+    running: dict[str, int] = {"builder": 0, "research": 0}
+    peak: dict[str, int] = {"builder": 0, "research": 0}
+    helper_started = asyncio.Event()
+    release = asyncio.Event()
+
+    class _HoldingLoop(_FakeLoop):
+        async def run(self, **kw):  # noqa: ANN003
+            name = "builder" if kw["system"] == AGENTS["builder"].prompt else "research"
+            running[name] += 1
+            peak[name] = max(peak[name], running[name])
+            if name == "research":
+                helper_started.set()
+            await release.wait()
+            running[name] -= 1
+            return await super().run(**kw)
+
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _HoldingLoop)
+    tasks = [{"role": "builder", "brief": f"b{i}", "label": f"B{i}"} for i in range(3)]
+    fan = asyncio.create_task(_fan(_beside(), _crew_ctx(), [*tasks, {"brief": "h", "label": "H"}]))
+    await asyncio.wait_for(helper_started.wait(), timeout=5)
+    assert running == {"builder": 2, "research": 1}
+    release.set()
+    await asyncio.wait_for(fan, timeout=5)
+    assert peak == {"builder": 2, "research": 1}
+
+
+_IMG = "0f0e0d0c-0b0a-4909-8807-060504030201"
+
+
+async def test_handover_grants_the_turn_its_keys_and_tells_the_child(service: SpawnService) -> None:
+    svc, tree = _beside(), TreeState()
+    _FakeLoop.calls = []
+    task = {"role": "builder", "brief": "make a page", "label": "P", "handover": [f"IMG:{_IMG}"]}
+    out = await _fan(svc, _crew_ctx(tree), [task])
+    assert "refused" not in out.lower()
+    assert tree.handover == {f"img:{_IMG}"}
+    assert _FakeLoop.calls[-1]["conversation"][-1].text.startswith(
+        f"make a page\n\n(Handed to you by jerv: img:{_IMG}.)"
+    )
+
+
+async def test_only_a_builder_takes_a_handover(service: SpawnService) -> None:
+    svc, tree = _beside(), TreeState()
+    task = {"brief": "find it", "label": "H", "handover": [f"img:{_IMG}"]}
+    out = await svc.spawn_fan(_crew_ctx(tree), {"tasks": [task]})
+    assert "only a builder takes a `handover`" in out
+    assert not tree.handover and tree.agents_spawned == 0
+
+
+@pytest.mark.parametrize(
+    "handover",
+    [
+        f"img:{_IMG}",
+        [f"img:{_IMG[:8]}"],
+        ["the photo"],
+        [f"img:{_IMG[:-2]}{i:02d}" for i in range(9)],
+    ],
+)
+async def test_a_handover_that_names_no_picture_is_refused_unstarted(handover: object) -> None:
+    svc, tree = _beside(), TreeState()
+    task = {"role": "builder", "brief": "b", "label": "P", "handover": handover}
+    out = await svc.spawn_fan(_crew_ctx(tree), {"tasks": [task]})
+    assert "refused" in out.lower() and "handover" in out
+    assert not tree.handover and tree.agents_spawned == 0

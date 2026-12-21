@@ -1,0 +1,713 @@
+"""Jerv's `cast_to_tv`: a picture (or a few words) on one of the house's TVs, once the owner says
+so (JPANEL_CAST_PLAN.md "Jerv's tool"; owner, 2026-12-20: "cast this image to my parents TV
+should be all I have to say, and the approval … one-time or for the length of the conversation
+… for that specific television").
+
+A thin handler over `cast.service.CastService`, the same send the owner's Cast screen and the
+debug console use, so the TV gate (idle or off, never over a show), the record and the week's
+keep are one implementation. The frame is drawn when the tool is called and kept as a chat
+image, so the card shows the owner exactly what the TV will get.
+
+Each cast waits on an approval card in the chat unless the owner already answered one for that
+TV with "This chat" (`SqlSettingsStore.cast_granted`, per chat AND per TV, so a grant for one
+set never reaches another). `web`-classed like `panel_notify`: opt-in and jerv-only; the card is
+the gate, not the policy, because what it guards is a screen in a room others share.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import uuid
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from typing import Any
+
+import structlog
+from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from jbrain.agent.attachments import TurnAttachmentRepo
+from jbrain.agent.chat_images import (
+    ImageTooLarge,
+    UndecodableImage,
+    chat_image_view,
+    persist_chat_image,
+    resolve_source,
+)
+from jbrain.agent.contracts import ProposalRef
+from jbrain.agent.jcontroltools import card_scope
+from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.proposals import (
+    LeafExecutor,
+    LeafRefused,
+    NodeRow,
+    NodeSpec,
+    ProposalRepo,
+    ProposalRow,
+    ProposalSpec,
+)
+from jbrain.agent.sandbox_inputs import ALL_KIND_TOOLS, ArtifactFetch, artifact_inputs
+from jbrain.cast import clip as K
+from jbrain.cast import frame as F
+from jbrain.cast.service import (
+    BODY_MAX,
+    SECONDS_MAX,
+    SECONDS_MIN,
+    SENDER_LABELS,
+    TITLE_MAX,
+    CastRefused,
+    CastService,
+    CastView,
+)
+from jbrain.db.session import SessionContext, scoped_session
+from jbrain.jpanel.notice import NoticeRefused
+from jbrain.models.images import GeneratedImageRepo
+from jbrain.models.video import VideoAssetsRepo
+from jbrain.storage import BlobStore
+
+log = structlog.get_logger()
+
+#: Dropped from the registry when the service is not wired (a test registry, a worker).
+OPTIONAL_CAST_TOOL = frozenset({"cast_to_tv"})
+CAST_PROPOSAL_KIND = "cast"
+CAST_OP = "cast_frame"
+#: The chat image the frame is kept as, so the card and the chat can show it.
+PROVENANCE_CAST = "cast"
+SECONDS_DEFAULT = 60
+#: How far back `status` and `stop` look: more notices than are ever up at once.
+LIVE_LOOKBACK = 20
+_UP = frozenset({"shown", "woke"})
+#: Said by the owner, never part of a TV's name: "my parents' TV" names the set "Parents".
+_FILLER = frozenset({"the", "my", "our", "tv", "television", "screen", "s"})
+
+Granted = Callable[[SessionContext, str | None, str], Awaitable[bool]]
+Meta = Callable[[], Awaitable[str]]
+Speak = Callable[[str], Awaitable[bytes]]
+#: An announcement is a few sentences, not a reading.
+SAY_MAX_CHARS = 1000
+#: The most a track or video may be to cast (deploy/cast/media.py MAX_BYTES).
+MEDIA_MAX_BYTES = 512 * 1024 * 1024
+_PICTURE_EXT = frozenset({"png", "jpg", "jpeg", "webp", "gif", "bmp"})
+_SOUND_EXT = frozenset({"mp3", "wav", "m4a", "aac", "ogg", "oga", "flac", "opus"})
+_VIDEO_EXT = frozenset({"mp4", "mov", "webm", "mkv", "m4v"})
+
+
+def media_kind(name: str) -> str | None:
+    """What a fetched artifact file is, by the name `sandbox_inputs` gave it."""
+    for prefix, kind in (("img-", "picture"), ("music-", "sound"), ("video-", "video")):
+        if name.startswith(prefix):
+            return kind
+    ext = name.rpartition(".")[2].lower()
+    if ext in _PICTURE_EXT:
+        return "picture"
+    if ext in _SOUND_EXT:
+        return "sound"
+    if ext in _VIDEO_EXT:
+        return "video"
+    return None
+
+
+async def fetch_media(fetch: ArtifactFetch, ctx: ToolContext, ref: str) -> tuple[str, bytes] | str:
+    """One chat artifact as `(picture | sound | video, bytes)`, or why not."""
+    got = await fetch(ctx, ref, MEDIA_MAX_BYTES)
+    if isinstance(got, str):
+        return got.removeprefix("artifacts: ")
+    if len(got) != 1:
+        return f"{ref} is several files; give one picture, track or video."
+    name, data = got[0]
+    kind = media_kind(name)
+    if kind is None:
+        return f"{ref} is not a picture, a track or a video."
+    return kind, data
+
+
+def cast_artifacts(state: Any) -> ArtifactFetch:
+    """The chat-artifact reader over the app's repos, the one `run_python` is given."""
+    return artifact_inputs(
+        maker=state.session_maker,
+        blobs=state.blob_store,
+        images=state.agent_image_repo,
+        music=state.generated_music_repo,
+        videos=state.generated_video_repo,
+        assets=VideoAssetsRepo(),
+        attachments=state.turn_attachments,
+    )
+
+
+def _clip_words(exc: K.ClipError) -> str:
+    return f"Not cast: the clip couldn't be made ({exc})."
+
+
+def _words(name: str) -> tuple[str, ...]:
+    """A TV name as the words that tell it apart, each without a plural or possessive s."""
+    words = re.findall(r"[a-z0-9]+", name.lower())
+    return tuple(w.removesuffix("s") or w for w in words if w not in _FILLER)
+
+
+def match_tv(tvs: list[dict[str, Any]], wanted: str) -> dict[str, Any] | str:
+    """The one TV `wanted` names (its id, its name, or the owner's words for it), or why not."""
+    by_id = [t for t in tvs if str(t.get("id")) == wanted]
+    if by_id:
+        return by_id[0]
+    exact = [t for t in tvs if str(t.get("name") or "").casefold() == wanted.casefold()]
+    if len(exact) == 1:
+        return exact[0]
+    want = set(_words(wanted))
+    if want:
+        same = [t for t in tvs if set(_words(str(t.get("name") or ""))) == want]
+        if len(same) == 1:
+            return same[0]
+        near = [t for t in tvs if want <= set(_words(str(t.get("name") or "")))]
+        if len(near) == 1:
+            return near[0]
+    names = ", ".join(repr(str(t.get("name") or t.get("id"))) for t in tvs) or "none"
+    return f"No one TV is called {wanted!r}. The TVs the box can see: {names}."
+
+
+def listing(tvs: list[dict[str, Any]]) -> str:
+    if not tvs:
+        return "The box can't see any TVs right now."
+    lines = [f"- {t.get('name') or t.get('id')}: {_state_words(t)}" for t in tvs]
+    return "The house's TVs, and whether each would take a cast now:\n" + "\n".join(lines)
+
+
+def _state_words(tv: dict[str, Any]) -> str:
+    state, why = str(tv.get("state") or "unknown"), str(tv.get("why") or "")
+    if state == "idle":
+        return "on and idle (would take it)"
+    if state == "standby":
+        return "off (a cast would wake it, and it stays on afterwards)"
+    if state == "busy":
+        return f"in use ({why}), won't take it"
+    return f"not reachable ({why or 'unknown'})"
+
+
+def outcome_words(view: CastView) -> tuple[str, bool]:
+    """How the one TV took it, as the model should relay it, and whether it showed."""
+    if not view.tvs:
+        return "Nothing was cast.", False
+    tv = view.tvs[0]
+    if tv.outcome == "shown":
+        return f"It's showing on {tv.name} for {view.seconds} s.", True
+    if tv.outcome == "woke":
+        return (
+            f"{tv.name} was off; the cast woke it and it's showing for {view.seconds} s. The TV"
+            " stays on afterwards until its remote or its sleep timer turns it off.",
+            True,
+        )
+    if tv.outcome == "skipped":
+        return f"{tv.name} didn't take it: {tv.why}. Nothing was cast.", False
+    return f"Casting to {tv.name} failed: {tv.why}.", False
+
+
+def refusal_words(exc: CastRefused) -> str:
+    x = exc.extra
+    if exc.reason == "too_long":
+        return f"Not cast: `{x.get('field')}` is over {x.get('max_bytes')} bytes. Shorten it."
+    if exc.reason == "bad_picture":
+        return "Not cast: that picture can't be read."
+    detail = ", ".join(f"{k}={v}" for k, v in x.items())
+    return f"Not cast: {exc.reason}" + (f" ({detail})" if detail else "") + "."
+
+
+def _seconds(raw: Any) -> int | str:
+    if raw is None:
+        return SECONDS_DEFAULT
+    try:
+        return max(SECONDS_MIN, min(SECONDS_MAX, int(raw)))
+    except (TypeError, ValueError):
+        return f"`seconds` must be a whole number ({SECONDS_MIN}-{SECONDS_MAX})."
+
+
+async def _send(
+    casts: CastService,
+    tv_id: str,
+    title: str,
+    body: str,
+    frame: bytes,
+    seconds: int,
+    meta: str,
+    replace: bool = False,
+) -> CastView:
+    # The frame was drawn whole when the tool ran, so the send only holds it to the screen.
+    return await casts.send(
+        sender="jerv",
+        title=title or "A picture from Jerv",
+        body=body,
+        picture=None,
+        tv_ids=[tv_id],
+        seconds=seconds,
+        meta=meta,
+        frame=frame,
+        replace=replace,
+    )
+
+
+Up = list[tuple[CastView, int, frozenset[str]]]
+
+
+def live(views: list[CastView], now: datetime, busy: set[str] | None = None) -> Up:
+    """The notices still up, newest first, each with the seconds it has left and the TVs it is
+    still on: not taken down, inside its time, and on at least one TV. A TV counts for a notice
+    only if no newer one went to it since (an update takes an older one's place, and a later
+    cast means the screen had moved on), and, given `busy` (the TVs the sidecar reads as
+    showing something now), only if it is still showing something."""
+    out: Up = []
+    taken: set[str] = set()
+    for v in sorted(views, key=lambda v: v.created_at, reverse=True):
+        left = round(v.seconds - (now - v.created_at).total_seconds())
+        went = {t.tv_id for t in v.tvs if t.outcome in _UP}
+        on = went - taken
+        if busy is not None:
+            on &= busy
+        taken |= went
+        if v.stopped_at is None and left > 0 and on:
+            out.append((v, left, frozenset(on)))
+    return out
+
+
+def busy_tvs(tvs: list[dict[str, Any]]) -> set[str]:
+    return {str(t["id"]) for t in tvs if t.get("state") == "busy"}
+
+
+async def live_now(casts: CastService, tvs: list[dict[str, Any]]) -> Up | str:
+    try:
+        views = await casts.history(LIVE_LOOKBACK)
+    except Exception as exc:  # noqa: BLE001 - the record is a DB read; say so, not a trace
+        log.warning("cast.history_failed", error=repr(exc))
+        return "What the box has up can't be read right now. Tell the owner."
+    return live(views, datetime.now(UTC), busy_tvs(tvs))
+
+
+def up_words(up: Up) -> str:
+    if not up:
+        return "Nothing the box cast is up on any TV now."
+    lines = []
+    for v, left, tvs_on in up:
+        on = ", ".join(t.name or t.tv_id for t in v.tvs if t.tv_id in tvs_on)
+        who = SENDER_LABELS.get(v.sender, v.sender)
+        lines.append(f"- “{v.title}” on {on}, from {who}, {left} s left (notice {v.id[:8]})")
+    return "Up now (stop takes one down):\n" + "\n".join(lines)
+
+
+async def take_down(
+    casts: CastService, tvs: list[dict[str, Any]], wanted: str, notice: str
+) -> str | ToolOutput:
+    """Take a notice down: the one named, or the newest up on the TV named. No card: it only
+    ever quits the box's own cast, and only while it is still on the screen (the sidecar
+    checks), so it can't touch what anyone else is watching."""
+    up = await live_now(casts, tvs)
+    if isinstance(up, str):
+        return up
+    notice = notice.strip().lower()
+    only: list[str] | None = None
+    if notice:
+        pick = [v for v, _, _ in up if v.id.startswith(notice)]
+        if len(pick) != 1:
+            return f"No one notice {notice!r} is up now.\n\n{up_words(up)}"
+        view = pick[0]
+    elif wanted:
+        tv = match_tv(tvs, wanted)
+        if isinstance(tv, str):
+            return tv
+        tv_id = str(tv["id"])
+        on = [(v, tvs_on) for v, _, tvs_on in up if tv_id in tvs_on]
+        if not on:
+            return f"Nothing the box cast is up on {tv.get('name') or 'that TV'} now."
+        view, tvs_on = on[0]
+        # The TV named, not every TV the notice went to.
+        only = None if tvs_on == {tv_id} else [tv_id]
+    else:
+        return f"Name the `tv` or the `notice` to take down.\n\n{up_words(up)}"
+    try:
+        stopped = await casts.stop(view.id, tv_ids=only) or {}
+    except Exception as exc:  # noqa: BLE001 - a DB write; say so, not a trace
+        log.warning("cast.stop_failed", notice=view.id, error=repr(exc))
+        return "It couldn't be taken down right now. Tell the owner."
+    names = {t.tv_id: t.name for t in view.tvs}
+    gone = [names.get(k, k) for k, ok in stopped.items() if ok]
+    moved = [names.get(k, k) for k, ok in stopped.items() if not ok]
+    said = f"Took “{view.title}” down from {', '.join(gone)}." if gone else ""
+    if moved:
+        said += f" {', '.join(moved)} had already moved on to something else, so it was left alone."
+    return ToolOutput(said.strip() or "Nothing was left up to take down.", result_brief="stopped")
+
+
+async def _play(
+    casts: CastService,
+    tv_id: str,
+    title: str,
+    frame: bytes,
+    sound: bytes | None,
+    film: bytes | None,
+    replace: bool = False,
+) -> CastView:
+    made = await (K.video(film) if film is not None else K.still_with_sound(frame, sound or b""))
+    if len(made.data) > MEDIA_MAX_BYTES:
+        raise K.ClipError(f"it comes to {len(made.data) // 2**20} MB, over the TVs' 512 MB")
+    return await casts.play(
+        sender="jerv",
+        title=title or "A video from Jerv",
+        poster=frame,
+        clip=made.data,
+        clip_seconds=made.seconds,
+        tv_ids=[tv_id],
+        replace=replace,
+    )
+
+
+def build_cast_handlers(
+    casts: CastService,
+    *,
+    maker: async_sessionmaker[AsyncSession],
+    blobs: BlobStore,
+    images: GeneratedImageRepo,
+    attachments: TurnAttachmentRepo,
+    granted: Granted,
+    meta: Meta,
+    proposals: ProposalRepo | None,
+    fetch: ArtifactFetch | None = None,
+    speak: Speak | None = None,
+) -> dict[str, ToolHandler]:
+    """`granted` is the owner's "This chat" on an earlier card for that TV, read per call;
+    `meta` is the frame's top line ("Jerv · via jbrain · 13:05"); `proposals` stages the card;
+    `fetch` reads a chat artifact (a track or video to play), and `speak` says `say` aloud."""
+
+    async def cast_to_tv(arguments: dict[str, Any], ctx: ToolContext) -> str | ToolOutput:
+        try:
+            tvs = list((await casts.tvs()).get("tvs") or [])
+        except HTTPException as exc:
+            return f"The TVs can't be reached right now ({exc.detail}). Tell the owner."
+        action = str(arguments.get("action") or "cast").strip().lower()
+        wanted = str(arguments.get("tv") or "").strip()
+        if action == "status":
+            up = await live_now(casts, tvs)
+            if isinstance(up, str):
+                return up
+            return ToolOutput(
+                listing(tvs) + "\n\n" + up_words(up), result_brief=f"{len(up)} up now"
+            )
+        if action == "stop":
+            return await take_down(casts, tvs, wanted, str(arguments.get("notice") or ""))
+        if action not in ("cast", "update"):
+            return "`action` is cast (the default), update, status or stop."
+        if action == "update" and not wanted:
+            return "Name the `tv` to update."
+        if not wanted:
+            return ToolOutput(listing(tvs), result_brief=f"{len(tvs)} TVs")
+        tv = match_tv(tvs, wanted)
+        if isinstance(tv, str):
+            return tv
+        tv_id, tv_name = str(tv["id"]), str(tv.get("name") or "TV")
+        state = str(tv.get("state") or "unknown")
+        replace = False
+        if action == "update":
+            up = await live_now(casts, tvs)
+            if isinstance(up, str):
+                return up
+            # In its place, if the box has something up there; else an ordinary cast.
+            replace = any(tv_id in tvs_on for _, _, tvs_on in up)
+        if not replace and state not in ("idle", "standby"):
+            # The sidecar's gate would skip it anyway; saying so now spares the owner a card.
+            return (
+                f"Not cast: {tv_name} is {_state_words(tv)}. A cast never goes over something"
+                " on screen. Tell the owner rather than retrying."
+            )
+        title = str(arguments.get("title") or "").strip()
+        body = str(arguments.get("body") or "").strip()
+        if len(title.encode()) > TITLE_MAX or len(body.encode()) > BODY_MAX:
+            return f"`title` is at most {TITLE_MAX} bytes and `body` {BODY_MAX}."
+        if body and not title:
+            return "`body` goes under a `title`: give one."
+        image_id = str(arguments.get("image_id") or "")
+        attachment_id = str(arguments.get("attachment_id") or "")
+        picture: bytes | None = None
+        if image_id and attachment_id:
+            return "Give image_id or attachment_id, not both."
+        if image_id or attachment_id:
+            found = await resolve_source(
+                image_id,
+                attachment_id,
+                session_ctx=ctx.session,
+                agent_session_id=ctx.agent_session_id,
+                blobs=blobs,
+                repo=images,
+                attachments=attachments,
+                maker=maker,
+            )
+            if isinstance(found, str):
+                return found
+            picture = found[0]
+        artifact = str(arguments.get("artifact") or "").strip()
+        say = str(arguments.get("say") or "").strip()
+        sound: bytes | None = None
+        film: bytes | None = None
+        if artifact:
+            if picture is not None:
+                return "Give the picture as `artifact` or as image_id/attachment_id, not both."
+            if fetch is None:
+                return "Not cast: chat artifacts can't be read here."
+            got = await fetch_media(fetch, ctx, artifact)
+            if isinstance(got, str):
+                return got
+            kind, data = got
+            if kind == "picture":
+                picture = data
+            elif kind == "sound":
+                sound = data
+            else:
+                film = data
+        if say:
+            if len(say) > SAY_MAX_CHARS:
+                return f"`say` is at most {SAY_MAX_CHARS} characters."
+            if sound is not None or film is not None:
+                return "`say` is its own sound: give it or a track or video, not both."
+        if film is not None and (picture is not None or title or say):
+            return "A video plays as it is: give it alone, without a picture, words or `say`."
+        if picture is None and not title and sound is None and film is None and not say:
+            return "Give a picture, a track or a video to cast (artifact or image_id), or a title."
+        if film is None and picture is None and not title:
+            # Something to look at while it plays: the words, or a plain card.
+            title, body = ("From Jerv", say) if say else ("Now playing", body)
+            body = body.encode()[:BODY_MAX].decode(errors="ignore")
+        seconds = _seconds(arguments.get("seconds"))
+        if isinstance(seconds, str):
+            return seconds
+        if say:
+            if speak is None:
+                return "Not cast: the box can't speak right now. Cast it without `say`."
+            try:
+                sound = await speak(say)
+            except NoticeRefused:
+                return "Not cast: the box can't speak right now. Cast it without `say`."
+        top = await meta()
+        try:
+            if film is not None:
+                frame = await asyncio.to_thread(F.take, await K.first_frame(film))
+            elif title:
+                # With words, the box's notice layouts; a picture alone fills the screen.
+                frame = await asyncio.to_thread(F.render, title, body, picture, meta=top)
+            else:
+                frame = await asyncio.to_thread(F.take, picture or b"")
+        except F.FrameError:
+            return "Not cast: that picture can't be read."
+        except K.ClipError:
+            return "Not cast: that video can't be read."
+        runs: float | None = None
+        if sound is not None or film is not None:
+            runs = await K.duration(film if film is not None else sound or b"")
+            if runs is None:
+                return "Not cast: that sound or video can't be read."
+        try:
+            row = await persist_chat_image(
+                maker,
+                ctx.session,
+                blobs,
+                images,
+                data=frame,
+                provenance=PROVENANCE_CAST,
+                model="cast",
+                prompt=title or f"Cast to {tv_name}",
+            )
+        except (UndecodableImage, ImageTooLarge):
+            return "Not cast: the frame couldn't be kept."
+
+        if await granted(ctx.session, ctx.agent_session_id, tv_id):
+            try:
+                if runs is None:
+                    view = await _send(casts, tv_id, title, body, frame, seconds, top, replace)
+                else:
+                    view = await _play(casts, tv_id, title, frame, sound, film, replace)
+            except K.ClipError as exc:
+                return _clip_words(exc)
+            except CastRefused as exc:
+                return ToolOutput(refusal_words(exc), result_brief=f"refused: {exc.reason}")
+            except HTTPException as exc:
+                return f"The TVs can't be reached right now ({exc.detail}). Nothing was cast."
+            said, shown = outcome_words(view)
+            # The frame stays out of the chat unless asked: it is mostly an artifact the chat
+            # already shows, and a copy per cast is noise (owner, 2026-12-20).
+            return ToolOutput(
+                said,
+                view=chat_image_view(row) if arguments.get("show") is True else None,
+                result_brief="shown" if shown else "not shown",
+            )
+
+        pid = ctx.session.principal_id
+        if proposals is None or not pid:
+            return (
+                f"Not cast: casting to {tv_name} needs the owner's approval, and it can't be put"
+                " to them here."
+            )
+        if replace:
+            label = f"Update what's on {tv_name}"
+        elif film is not None:
+            label = f"Play a video on {tv_name}"
+        elif say:
+            label = f"Say this on {tv_name}"
+        elif sound is not None:
+            label = f"Cast to {tv_name}, with sound"
+        else:
+            label = f"Cast to {tv_name}"
+        node = NodeSpec(
+            id=str(uuid.uuid4()),
+            type="leaf",
+            op=CAST_OP,
+            label=label,
+            preview={
+                "tv_id": tv_id,
+                "tv_name": tv_name,
+                "woke": state == "standby",
+                "image": str(row.id),
+                "title": title,
+                "body": say or (title if not body else f"{title} · {body}"),
+                "text": body,
+                "seconds": seconds,
+                "meta": top,
+                # Sound or motion, read again when the owner approves (`cast_executor`).
+                "sound": artifact if sound is not None and not say else "",
+                "video": artifact if film is not None else "",
+                "say": say,
+                "runs_s": round(runs) if runs is not None else None,
+                # In place of what the box has up there; the sidecar checks it is still ours.
+                "replace": replace,
+            },
+        )
+        domain, stager = card_scope(ctx)
+        spec = ProposalSpec(
+            kind="cast",  # = CAST_PROPOSAL_KIND; a literal so the CHECK test sees it
+            domain=domain,
+            title=label,
+            nodes=[node],
+            provenance={"source": "chat"},
+            session_id=ctx.agent_session_id,
+        )
+        try:
+            prop_id = await proposals.stage(stager, principal_id=pid, spec=spec)
+        except Exception as exc:  # noqa: BLE001 - "internal error" tells the model nothing
+            log.warning("cast.stage_failed", tv=tv_id, error=repr(exc))
+            return (
+                f"Not cast: casting to {tv_name} needs the owner's approval and the card couldn't"
+                " be made. Don't retry; tell the owner."
+            )
+        return ToolOutput(
+            f"Not cast yet: it is on an approval card in the chat ({label}). It goes to"
+            f" {tv_name} when the owner approves, and you hear the outcome then. Don't stage it"
+            " again; stop here and tell the owner it is waiting on their approval.",
+            proposal=ProposalRef(proposal_id=prop_id, kind=CAST_PROPOSAL_KIND),
+            result_brief="waiting on approval",
+        )
+
+    return {"cast_to_tv": cast_to_tv}
+
+
+def cast_executor(
+    casts: CastService,
+    *,
+    maker: async_sessionmaker[AsyncSession],
+    blobs: BlobStore,
+    images: GeneratedImageRepo,
+    fetch: ArtifactFetch | None = None,
+    speak: Speak | None = None,
+) -> LeafExecutor:
+    """Cast an approved card's frame. The card is stored data, so its frame is read back from
+    the chat image it names (owner-only, under the enacting owner's session) and drawn through
+    `frame.take` again on the way out. A TV that has since become busy is skipped by the
+    sidecar's own gate, and the leaf is held with its words rather than reported cast."""
+
+    async def execute(ctx: SessionContext, proposal: ProposalRow, node: NodeRow) -> None:
+        if node.op != CAST_OP:
+            return
+        if proposal.kind != CAST_PROPOSAL_KIND:
+            raise LeafRefused("not a cast card")
+        p = node.preview
+        tv_id, image_id = str(p.get("tv_id") or ""), str(p.get("image") or "")
+        if not tv_id or not image_id:
+            raise LeafRefused("no TV or no picture on the card")
+        async with scoped_session(maker, ctx) as s:
+            row = await images.get(s, image_id)
+        if row is None:
+            raise LeafRefused("the picture on the card is gone")
+        frame = await blobs.get(row.blob_sha256)
+        seconds = _seconds(p.get("seconds"))
+        title = str(p.get("title") or "")
+        sound_ref, video_ref = str(p.get("sound") or ""), str(p.get("video") or "")
+        say = str(p.get("say") or "")
+        replace = p.get("replace") is True
+        if sound_ref or video_ref or say:
+            await _enact_clip(
+                ctx, proposal, tv_id, title, frame, sound_ref, video_ref, say, replace
+            )
+            return
+        try:
+            view = await _send(
+                casts,
+                tv_id,
+                str(p.get("title") or ""),
+                str(p.get("text") or ""),
+                frame,
+                seconds if isinstance(seconds, int) else SECONDS_DEFAULT,
+                str(p.get("meta") or ""),
+                replace,
+            )
+        except CastRefused as exc:
+            raise LeafRefused(refusal_words(exc)) from None
+        except HTTPException as exc:
+            raise LeafRefused(f"the TVs can't be reached ({exc.detail})") from None
+        said, shown = outcome_words(view)
+        if not shown:
+            raise LeafRefused(said)
+
+    async def _enact_clip(
+        ctx: SessionContext,
+        proposal: ProposalRow,
+        tv_id: str,
+        title: str,
+        frame: bytes,
+        sound_ref: str,
+        video_ref: str,
+        say: str,
+        replace: bool,
+    ) -> None:
+        sound: bytes | None = None
+        film: bytes | None = None
+        if say:
+            if speak is None:
+                raise LeafRefused("the box can't speak right now")
+            try:
+                sound = await speak(say[:SAY_MAX_CHARS])
+            except NoticeRefused:
+                raise LeafRefused("the box can't speak right now") from None
+        else:
+            if fetch is None:
+                raise LeafRefused("chat artifacts can't be read here")
+            # As the chat it came from would read it: the card is stored data, so the ref is
+            # resolved again, under the enacting owner, never trusted as bytes.
+            chat = ToolContext(
+                session=ctx,
+                scopes=(),
+                agent_session_id=proposal.session_id,
+                agent_tools=ALL_KIND_TOOLS,
+            )
+            ref = video_ref or sound_ref
+            got = await fetch_media(fetch, chat, ref)
+            if isinstance(got, str):
+                raise LeafRefused(got)
+            kind, data = got
+            if kind != ("video" if video_ref else "sound"):
+                raise LeafRefused(f"{ref} is not the {kind} the card named")
+            film, sound = (data, None) if video_ref else (None, data)
+        try:
+            view = await _play(casts, tv_id, title, frame, sound, film, replace)
+        except K.ClipError as exc:
+            raise LeafRefused(f"the clip couldn't be made ({exc})") from None
+        except CastRefused as exc:
+            raise LeafRefused(refusal_words(exc)) from None
+        except HTTPException as exc:
+            raise LeafRefused(f"the TVs can't be reached ({exc.detail})") from None
+        said, shown = outcome_words(view)
+        if not shown:
+            raise LeafRefused(said)
+
+    return execute

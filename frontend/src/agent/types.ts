@@ -334,6 +334,9 @@ export interface SubagentProgressEvent {
   step: number;
   tree_spent: number;
   tree_budget: number;
+  /** What a builder's running tool reports of itself ("Queued 2nd for a render"); empty
+   * between tools. Absent from an older box. */
+  activity?: string;
 }
 /** A running child's live context fill (its loop's per-call usage, forwarded by
  * child_id) so the fan row shows a context meter — the non-streaming twin of the
@@ -365,6 +368,9 @@ export interface SubagentToolEvent {
   name: string;
   arg: string;
   ok: boolean;
+  /** The card the step made (a builder's page or document), shown in its chat as it is
+   * made. Live only: the stored turn keeps the step without it. */
+  view?: ViewPayload | null;
 }
 /** A child finished: `ok` (clean substantive answer) → green ✓, else → rose ✕.
  * `summary` is its answer or error/truncation note (shown on expand); the budget
@@ -393,6 +399,21 @@ export interface SubagentNoteEvent {
   to: string;
 }
 
+/** One message the owner sent jerv mid-turn, as the turn recorded it. Times are unix seconds. */
+export interface OwnerNote {
+  id: string;
+  text: string;
+  sent_at: number;
+  read_at: number;
+}
+
+/** jerv read what the owner sent mid-turn: it rode in on the result of `tool_call_id`. */
+export interface OwnerNoteReadEvent {
+  type: "owner_note_read";
+  tool_call_id: string;
+  notes: OwnerNote[];
+}
+
 export type ChatEvent =
   | TextDelta
   | ReasoningDelta
@@ -419,7 +440,8 @@ export type ChatEvent =
   | SubagentDeltaEvent
   | SubagentToolEvent
   | SubagentDoneEvent
-  | SubagentNoteEvent;
+  | SubagentNoteEvent
+  | OwnerNoteReadEvent;
 
 /** A persisted conversation turn (GET /api/sessions/{id}/transcript) — replays a
  * session on reopen. Assistant turns carry their tool steps + note sources. */
@@ -483,6 +505,8 @@ export interface TranscriptTurn {
     /** The reasoning-trace length when the tool was called — where it interleaves into
      * the "Thinking" disclosure on reopen (like a sub-agent's trace). */
     reasoning_offset?: number;
+    /** What the owner sent mid-turn that jerv read on this step's result. */
+    owner_notes?: OwnerNote[];
   }[];
   /** The assistant turn's reasoning trace (gpt-oss/GLM), for the "thinking"
    * disclosure; "" for user turns and non-reasoning models. */
@@ -500,9 +524,9 @@ export interface TranscriptTurn {
   /** Why an assistant turn's run ended ("end_turn", "repetition", "budget", …), so a reopened
    * failed turn still shows its failure. Null/absent for user turns and run-less turns. */
   stop_reason?: string | null;
-  /** A plan auto-continuation turn's place in its plan, drawn as the "Continuing plan" divider
-   * above it. Null/absent for every turn the owner started. */
-  continuation?: PlanContinuation | null;
+  /** A plan auto-continuation turn's place in its plan, or the reminder that started a reminder
+   * turn, drawn as the divider above it. Null/absent for every turn the owner started. */
+  continuation?: TurnMarker | null;
 }
 
 /** Which step an auto-continued plan turn set out to do, of how many the plan has. */
@@ -510,6 +534,16 @@ export interface PlanContinuation {
   step: number;
   of: number;
 }
+
+/** The reminder whose going off started this turn, and when it was due. */
+export interface ReminderWentOff {
+  reminder: string;
+  fire_at: string;
+}
+
+/** What started a turn the owner did not: a plan step or a reminder. Drawn as the divider
+ *  above it. */
+export type TurnMarker = PlanContinuation | ReminderWentOff;
 
 /** A session's still-running detached turn, looked up after a full PWA reload
  * (GET /api/chat/sessions/{id}/live-run) so the controller can reattach to it. */
@@ -531,8 +565,12 @@ export interface LiveRun {
    * ends, so an attach mid-turn shows his bubble from this; absent or "" for a turn he did
    * not type (a plan step). */
   question?: string;
-  /** Set when the live turn is a plan auto-continuation step: the divider above its bubble. */
-  continuation?: PlanContinuation;
+  /** Set when the live turn is a plan step or a reminder's turn: the divider above its bubble. */
+  continuation?: TurnMarker;
+  /** What the owner sent mid-turn that jerv has not read yet, shown as waiting bubbles. */
+  waitingNotes?: { id: string; text: string; sentAt: number }[];
+  /** The turn takes mid-turn messages (a plan step or a reminder's turn does not). */
+  takesNotes?: boolean;
 }
 
 /** A turn starting or ending anywhere on the box (GET /api/chat/events): how an open chat
@@ -573,6 +611,10 @@ export interface AgentSession {
   plan_status?: string | null;
   /** A live public share link points at this chat — the Chats row shows a link glyph. */
   shared?: boolean;
+  /** Reminders still to run in this chat and the soonest one's time (list view only): the
+   *  Chats row's and the top bar's timer chip. */
+  reminder_count?: number;
+  next_reminder_at?: string | null;
   /** The last completed turn's context fill + the window it ran against, so the
    * composer's context-usage meter restores when this chat is reopened (null/absent
    * until a turn reports usage). */
@@ -682,6 +724,8 @@ export type ProposalKind =
   | "intake-submission"
   // Something Jerv wants to type or press on the owner's PC (JControl).
   | "jcontrol"
+  // A picture Jerv wants to cast to one of the house's TVs.
+  | "cast"
   // One-leaf removals jerv stages, a Minecraft server change, and a change to the
   // owner's standing instructions (prefs_write).
   | "remove-library-video"

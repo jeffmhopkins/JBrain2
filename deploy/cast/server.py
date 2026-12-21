@@ -10,7 +10,7 @@ mints into the `internal_secrets` volume this container mounts read-only (no `.e
 no host step). Read per request, so it works whichever of the two starts first; no token
 yet fails closed. The one unauthenticated route is `/frame/<nonce>.png` (or `.jpg`):
 a TV cannot send a header, so the frame is served under a random name that lives only as
-long as its cast.
+long as its cast. A clip is the same, at `/media/<nonce>.mp4`, with byte ranges.
 
     GET  /healthz
     GET  /tvs                         every TV found, its live verdict and reading,
@@ -18,10 +18,14 @@ long as its cast.
     GET  /tvs/<id>/history?since=<t>  that TV's timeline of readings and events
     POST /tvs/<id>/test {"seconds": n}
                                       gate, cast the card, quit after n s if ours
-    POST /tvs/<id>/cast {"image_b64", "seconds", "title"}
+    POST /tvs/<id>/cast {"image_b64", "seconds", "title"[, "replace": true]}
                                       the same for a notice's frame (a PNG, or a
                                       JPEG for a photo the phone drew on); 202
                                       carries the `cast_id` that names it
+    POST /tvs/<id>/play?seconds=n&title=t[&replace=1]
+                                      a clip with sound or motion, the MP4 itself as
+                                      the body (media.py), on disk until its cast is
+                                      over; 202 carries the `cast_id`
     POST /tvs/<id>/stop {"cast_id"}   take that cast down now, if still ours
     GET  /mdns/jstream                every JStream announcing itself on the LAN
                                       (mdns.py): name, address, port
@@ -46,6 +50,7 @@ from urllib.parse import parse_qs, urlparse
 import frame
 import gate
 import mdns
+import media
 
 PORT = int(os.environ.get("CAST_PORT", "19190"))
 TOKEN_PATH = os.environ.get("CAST_TOKEN_PATH", "/run/jbrain-internal/cast.token")
@@ -56,6 +61,8 @@ CAST_MAX_BODY = 8 * 1024 * 1024
 FRAME_GRACE_S = 60
 
 _TV = re.compile(r"^/tvs/([0-9a-f-]{36})(/history|/test|/cast|/stop)?$")
+_PLAY = re.compile(r"^/tvs/([0-9a-f-]{36})/play$")
+_MEDIA = re.compile(r"^/media/([0-9a-f]{32})\.mp4$")
 _FRAME = re.compile(r"^/frame/([0-9a-f]{32})\.(?:png|jpg)$")
 
 
@@ -66,7 +73,14 @@ class FleetLike(Protocol):
     def host_of(self, key: str) -> str: ...
     def test(self, key: str, url: str, seconds: int) -> dict[str, Any]: ...
     def cast(
-        self, key: str, url: str, seconds: int, title: str, mime: str = "image/png"
+        self,
+        key: str,
+        url: str,
+        seconds: int,
+        title: str,
+        mime: str = "image/png",
+        long: bool = False,
+        replace: bool = False,
     ) -> dict[str, Any]: ...
     def stop(self, key: str, cast_id: str) -> bool: ...
 
@@ -186,6 +200,7 @@ def route(
                 image = base64.b64decode(str(raw), validate=True)
                 seconds = gate.clamp_notice_seconds(int(req.get("seconds", 30)))
                 title = str(req.get("title") or "jbrain")[:80]
+                replace = req.get("replace") is True
             except (ValueError, TypeError, KeyError, binascii.Error):
                 return _json(
                     400, {"error": 'body must be {"image_b64", "seconds", "title"}'}
@@ -195,7 +210,10 @@ def route(
                 return _json(400, {"error": "image_b64 is not a PNG or a JPEG"})
             url_out = _frame_url(frames, fleet, key, seconds, image, address_for, port)
             try:
-                return _json(202, fleet.cast(key, url_out, seconds, title, mime))
+                return _json(
+                    202,
+                    fleet.cast(key, url_out, seconds, title, mime, replace=replace),
+                )
             except gate.Refused as exc:
                 return _refused(exc)
         if method == "POST" and leaf == "/stop":
@@ -207,6 +225,95 @@ def route(
     except KeyError:
         return _json(404, {"error": f"no TV {key}"})
     return _json(405, {"error": "method not allowed"})
+
+
+def play(
+    target: str,
+    auth_header: str,
+    length: int,
+    body: Any,
+    fleet: FleetLike,
+    clips: media.Media,
+    token: Callable[[], bytes | None] = read_token,
+    address_for: Callable[[str], str] | None = None,
+    port: int = PORT,
+) -> Reply:
+    """`POST /tvs/<id>/play`: the body is the clip. Authorised and sized before a byte of
+    it is read, then written to disk, then cast under the gate like a notice."""
+    url = urlparse(target)
+    m = _PLAY.match(url.path)
+    if not m:
+        return _json(404, {"error": "no such route"})
+    if not authorised(auth_header, token()):
+        return _json(401, {"error": "unauthorized"})
+    if length <= 0 or length > media.MAX_BYTES:
+        return _json(413, {"error": f"a clip is 1 byte to {media.MAX_BYTES} bytes"})
+    key = m.group(1)
+    q = parse_qs(url.query)
+    try:
+        seconds = gate.clamp_media_seconds(int((q.get("seconds") or ["60"])[0]))
+    except ValueError:
+        return _json(400, {"error": "seconds must be a whole number"})
+    title = str((q.get("title") or ["jbrain"])[0])[:80]
+    replace = (q.get("replace") or ["0"])[0] == "1"
+    try:
+        host = fleet.host_of(key)
+    except KeyError:
+        return _json(404, {"error": f"no TV {key}"})
+    try:
+        nonce = clips.receive(body, length, ttl_s=seconds + FRAME_GRACE_S)
+    except media.BadClip as exc:
+        return _json(400, {"error": str(exc)})
+    except media.Full:
+        return _json(
+            507, {"error": "too many clips on offer at once; try again shortly"}
+        )
+    box = (address_for or _address_for)(host)
+    url_out = f"http://{box}:{port}/media/{nonce}.mp4"
+    try:
+        return _json(
+            202,
+            fleet.cast(
+                key, url_out, seconds, title, "video/mp4", long=True, replace=replace
+            ),
+        )
+    except gate.Refused as exc:
+        clips.drop(nonce)
+        return _refused(exc)
+    except KeyError:
+        clips.drop(nonce)
+        return _json(404, {"error": f"no TV {key}"})
+
+
+def media_reply(
+    path: str, range_header: str, clips: media.Media
+) -> tuple[int, dict[str, str], Any, int, int]:
+    """`GET /media/<nonce>.mp4`: `(code, headers, file or None, start, length)`. The TV's
+    player reads it in ranges, and must be told the clip's whole size to seek."""
+    m = _MEDIA.match(path)
+    clip = clips.path(m.group(1)) if m else None
+    try:
+        size = clip.stat().st_size if clip is not None else -1
+    except OSError:
+        # Swept between the lookup and the read: it is over either way.
+        size = -1
+    if clip is None or size < 0:
+        return 404, {"Content-Type": "application/json"}, None, 0, 0
+    head = {"Content-Type": "video/mp4", "Accept-Ranges": "bytes"}
+    try:
+        span = media.byte_range(range_header, size)
+    except ValueError:
+        return 416, {**head, "Content-Range": f"bytes */{size}"}, None, 0, 0
+    if span is None:
+        return 200, head, clip, 0, size
+    start, end = span
+    return (
+        206,
+        {**head, "Content-Range": f"bytes {start}-{end}/{size}"},
+        clip,
+        start,
+        end - start + 1,
+    )
 
 
 def body_cap(
@@ -259,6 +366,7 @@ def _address_for(host: str) -> str:
 
 def serve(fleet: FleetLike, port: int = PORT) -> None:
     frames = Frames()
+    clips = media.Media()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
@@ -295,10 +403,61 @@ def serve(fleet: FleetLike, port: int = PORT) -> None:
             self.end_headers()
             self.wfile.write(raw)
 
+        def _send(self, code: int, ctype: str, raw: bytes) -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw)
+
         def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler's interface
+            if self.path.startswith("/media/"):
+                code, headers, clip, start, length = media_reply(
+                    urlparse(self.path).path, self.headers.get("Range", ""), clips
+                )
+                if clip is None:
+                    self._send(code, "application/json", b'{"error": "no such clip"}')
+                    return
+                self.send_response(code)
+                for name, value in headers.items():
+                    self.send_header(name, value)
+                self.send_header("Content-Length", str(length))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                try:
+                    media.copy_range(clip, self.wfile, start, length)
+                except (BrokenPipeError, ConnectionResetError):
+                    # The player hung up mid-range to seek: it asks again.
+                    return
+                return
             self._reply("GET")
 
         def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler's interface
+            if _PLAY.match(urlparse(self.path).path):
+                try:
+                    length = int(self.headers.get("Content-Length") or 0)
+                except ValueError:
+                    length = -1
+                try:
+                    code, ctype, raw = play(
+                        self.path,
+                        self.headers.get("Authorization", ""),
+                        length,
+                        self.rfile,
+                        fleet,
+                        clips,
+                        port=port,
+                    )
+                except Exception as exc:  # noqa: BLE001 - the caller gets the reason
+                    code, ctype, raw = _json(
+                        500, {"error": f"{type(exc).__name__}: {exc}"}
+                    )
+                if code in (401, 413):
+                    # The body was never read: close rather than leave it in the pipe.
+                    self.close_connection = True
+                self._send(code, ctype, raw)
+                return
             self._reply("POST")
 
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()

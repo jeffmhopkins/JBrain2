@@ -1,6 +1,6 @@
 # jpanel Cast — notices on the house's Chromecast TVs
 
-> **Status:** In progress · **Last verified:** 2026-10-15 · **Waves:** K0✅ K1◻️ K2◻️ K3◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** K0✅ K1◻️ K2◻️ K3✅
 
 The owner's ask (2026-10-14): *"I don't want an app. I want the ability to just cast. We'd check
 to make sure the TV wasn't in use … I'd be okay to also cast to a TV that is off if it turns it
@@ -74,8 +74,30 @@ What that settles, and what it corrects:
 
 **Still to do in K1:** an `unknown` TV holds the notice and retries until it expires instead of
 being skipped; quiet hours (a house default of 21:00–07:00, per-TV override, "held for quiet
-hours"); per-TV settings (notices on/off, allow waking) and their routes. Jerv's tool comes
-later, if wanted.
+hours"); per-TV settings (notices on/off, allow waking) and their routes.
+**Jerv's tool (shipped 2026-12-20).** The owner asked for it after Jerv said it couldn't reach
+a TV: *"'cast this image to my parents TV' should be all I have to say, and the approval
+process should be a one-time or for the length of the conversation approval for casting to
+that specific television."* `cast_to_tv` (`agent/casttools.py`) is a thin handler over the same
+`CastService.send`. It names the TV from the owner's words, refuses a TV that is in use or not
+reachable before it asks anything, draws the frame at once (a picture alone fills the screen,
+held by `frame.take`; with a title it uses the box's layouts above) and keeps it as a chat image.
+Each cast waits on a `cast` approval card (migration 0330) showing that frame and, for an off
+TV, that it will wake and stay on. The card's foot is **Just once** or **This chat**. This chat
+(`POST /api/cast/grant`) lets that chat cast to that one TV without a card for a week,
+per chat and per TV (`cast_tv_grants` in the settings store). Approving casts the kept frame,
+and a TV that turned busy since holds the card instead of reporting it cast.
+
+Then the owner asked for *"a TV cast status and ability to take it down"* and *"a way to just
+update it"* (2026-12-20). `cast_to_tv` v4 takes an `action`. `status` lists the TVs and the box's
+notices still up, the newest on each TV, with their time left and ids. `stop` takes one down by
+notice id or off the one TV named, with no card, through `CastService.stop`, which only quits a cast still ours.
+`update` casts in place of the box's notice on that TV: the card reads *Update what's on X* (a
+grant still skips it), and the sidecar's `replace` (a field on `/cast`, `replace=1` on `/play`)
+lets it past the busy gate only while the screen still shows the box's own cast, the outcome
+reading *shown, updated in place*. With nothing of the box's up it is an ordinary cast. And since
+the cast is mostly an artifact the chat already shows, its frame no longer appears in the chat
+unless the call sets `show`.
 
 ## K2 ◻️ — the PWA
 
@@ -98,11 +120,36 @@ the canvas, each placed with drag, pinch and twist, with no tabs or sliders.
 **Still to do in K2:** one TV's settings (on/off for notices, quiet hours, allow waking), once
 K1's per-TV settings land.
 
-## K3 ◻️ — sound
+## K3 ✅ — sound and video
 
-A notice with sound is cast as a short clip (the frame plus its audio) rather than a still
-image. That needs one muxing step on the box and a check that the Default Media Receiver plays it
-on each TV.
+The owner asked for it with Jerv's tool (2026-12-20): *"a audio component so that the agent can
+announce information or music"*, then *"Is full video too hard? … if it had an artifact it
+could cast that to a TV"* (no interaction needed). Shipped for Jerv's `cast_to_tv` (v2):
+
+- **One clip shape.** Every notice with sound or motion is an MP4 with H.264 at 1920×1080 and
+  one AAC track (`jbrain.cast.clip`), since that is what the Default Media Receiver plays from a
+  link. A still frame is held under a track or a spoken announcement for as long as it runs; a
+  video is re-encoded to fit, given a silent track if it has none. `+faststart` lets the TV start
+  before it has the whole file.
+- **What plays.** `artifact` is a chat artifact key (`music:` a track, `genvideo:` or an uploaded
+  video, `img:` a picture), read as `run_python`'s artifacts are (`sandbox_inputs`); `say` is
+  spoken in the read-aloud voice (`NoticeService.voice_wav`, the whole WAV, not the panel's
+  eight-second clip). A web page or canvas is not cast live; Jerv renders it to a picture or a
+  video first and casts that. Interactive pages would need a registered receiver app, which the
+  owner said is not wanted.
+- **The sidecar.** `POST /tvs/<id>/play` takes the MP4 as its body (up to 512 MB), writes it to
+  disk in chunks, and serves it under a one-time `/media/<nonce>.mp4` with byte ranges, so the
+  container's 128 MB is never the limit. The gate is the same; a clip may run up to 30 minutes
+  (`gate.MAX_MEDIA_S`), and the box quits it a moment after its end, only while it is ours.
+- **The record.** `CastService.play` keeps the poster (the still, or a video's first frame) as
+  the notice's frame, and `seconds` is the clip's length (migration 0331 widens the bound to
+  1800).
+- **The card.** It shows the poster and says what plays and for how long. The clip is made when
+  the owner approves, from the artifact read again under the owner's session, never from bytes
+  kept on the card.
+
+Not yet checked on the house's TVs: that each one plays the clip with sound (the spike only
+cast stills).
 
 ## Open
 

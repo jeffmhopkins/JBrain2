@@ -164,10 +164,13 @@ def sidecar(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     async def call(_cfg: Any, method: str, path: str, **kw: Any) -> dict[str, Any]:
         # `mc.call` is patched process-wide, so an app another test on this worker still has
-        # running polls /events here through its Minecraft drains. The tool never reads
-        # /events, so those calls are not this test's to count (seen in CI's shard 2).
+        # running polls /events and /track here through its Minecraft drains (the event drain
+        # and the travel drain, `minecraft/travel.py`). The tool reads neither, so those calls
+        # are not this test's to count (seen in CI's shards 0 and 2).
         if path == "/events":
             return {"events": []}
+        if path == "/track":
+            return {"samples": []}
         state["sent"].append(path)
         if state["down"]:
             raise HTTPException(status_code=503, detail="the server is stopped")

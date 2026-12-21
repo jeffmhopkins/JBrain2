@@ -1,0 +1,932 @@
+"""Jerv's `cast_to_tv` (agent/casttools.py), its card's executor, and the "This chat" grant.
+
+What is pinned: the owner's words name a TV ("my parents' TV" is "Parents"); a TV in use is
+refused before any card; without a grant each cast waits on a card that names one TV and
+carries the frame drawn now, and nothing reaches the TVs; a grant from that card lets the chat
+cast to that TV, and only that TV, without asking; an approved card casts its own frame and a
+TV that turned busy since holds the card rather than reporting it cast. The cast service and
+the stores are faked; the record and the CHECK are test_cast_notice_pg's and
+test_proposal_kinds_pg's.
+"""
+
+from __future__ import annotations
+
+import io
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi import HTTPException
+from PIL import Image
+
+from jbrain.agent import casttools as C
+from jbrain.agent.loop import ToolContext, ToolOutput
+from jbrain.agent.proposals import LeafRefused, NodeRow, ProposalRow
+from jbrain.api import cast_notices as cast_api
+from jbrain.cast.service import CastRefused, CastView, TvOutcome
+from jbrain.db.session import SessionContext
+from jbrain.settings_store import SqlSettingsStore
+
+PARENTS, BIG, TWINS, DEN = "tv-parents", "tv-big", "tv-twins", "tv-den"
+TVS = [
+    {"id": BIG, "name": "Big TV", "state": "idle", "why": "nothing open"},
+    {"id": PARENTS, "name": "Parents", "state": "standby", "why": "off"},
+    {"id": TWINS, "name": "Twins Room", "state": "busy", "why": "Netflix open"},
+    {"id": DEN, "name": "Den", "state": "unknown", "why": "not connected"},
+]
+CHAT = "chat-1"
+OWNER_CTX = SessionContext(principal_id="owner-1", principal_kind="owner")
+
+
+def _png(w: int = 640, h: int = 480) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), (40, 90, 200)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+class FakeCasts:
+    def __init__(self, outcome: str = "shown", why: str = "") -> None:
+        self.sent: list[dict[str, Any]] = []
+        self.outcome, self.why = outcome, why
+        self.down = False
+
+    async def tvs(self) -> dict[str, Any]:
+        if self.down:
+            raise HTTPException(503, detail="cast sidecar unreachable")
+        return {"tvs": TVS}
+
+    async def send(self, **kw: Any) -> CastView:
+        self.sent.append(kw)
+        tv = kw["tv_ids"][0]
+        name = next(t["name"] for t in TVS if t["id"] == tv)
+        return CastView(
+            "n1",
+            kw["sender"],
+            kw["title"],
+            kw["body"],
+            kw["seconds"],
+            datetime.now(UTC),
+            None,
+            [TvOutcome(tv, name, self.outcome, self.why, "c1")],
+        )
+
+    async def play(self, **kw: Any) -> CastView:
+        self.sent.append({"play": True, **kw})
+        tv = kw["tv_ids"][0]
+        name = next(t["name"] for t in TVS if t["id"] == tv)
+        return CastView(
+            "n2",
+            kw["sender"],
+            kw["title"],
+            "",
+            round(kw["clip_seconds"]),
+            datetime.now(UTC),
+            None,
+            [TvOutcome(tv, name, self.outcome, self.why, "c2")],
+        )
+
+
+class FakeProposals:
+    def __init__(self, fail: bool = False) -> None:
+        self.staged: list[tuple[SessionContext, Any]] = []
+        self.fail = fail
+
+    async def stage(self, ctx: SessionContext, *, principal_id: str, spec: Any) -> str:
+        if self.fail:
+            raise RuntimeError("db down")
+        self.staged.append((ctx, spec))
+        return "prop-1"
+
+
+class Grants:
+    def __init__(self, *allowed: tuple[str, str]) -> None:
+        self.allowed = set(allowed)
+
+    async def __call__(self, _ctx: SessionContext, chat: str | None, tv: str) -> bool:
+        return (chat or "", tv) in self.allowed
+
+
+@pytest.fixture
+def kept(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
+    """The frames kept as chat images; the picture any id resolves to is one blue PNG."""
+    frames: list[bytes] = []
+
+    async def persist(*_a: Any, data: bytes, **_kw: Any) -> Any:
+        frames.append(data)
+        return SimpleNamespace(id=uuid.UUID(int=len(frames)))
+
+    async def resolve(image_id: str, attachment_id: str, **_kw: Any) -> Any:
+        if image_id == "missing":
+            return "No generated image with that id is in this chat."
+        return _png(), "sha"
+
+    monkeypatch.setattr(C, "persist_chat_image", persist)
+    monkeypatch.setattr(C, "resolve_source", resolve)
+    monkeypatch.setattr(C, "chat_image_view", lambda row: f"view:{row.id}")
+    return frames
+
+
+def _tool(
+    casts: FakeCasts | None = None,
+    grants: Grants | None = None,
+    proposals: FakeProposals | None = None,
+    fetch: Any = None,
+    speak: Any = None,
+) -> Any:
+    async def meta() -> str:
+        return "Jerv · via jbrain · 13:05"
+
+    handlers = C.build_cast_handlers(
+        casts or FakeCasts(),  # type: ignore[arg-type]
+        maker=None,  # type: ignore[arg-type]
+        blobs=None,  # type: ignore[arg-type]
+        images=None,  # type: ignore[arg-type]
+        attachments=None,  # type: ignore[arg-type]
+        granted=grants or Grants(),
+        meta=meta,
+        proposals=FakeProposals() if proposals is None else proposals,  # type: ignore[arg-type]
+        fetch=fetch,
+        speak=speak,
+    )
+    return handlers["cast_to_tv"]
+
+
+def _ctx(chat: str | None = CHAT) -> ToolContext:
+    return ToolContext(session=OWNER_CTX, scopes=(), agent_session_id=chat)
+
+
+def _text(out: str | ToolOutput) -> str:
+    return str(out)
+
+
+@pytest.mark.parametrize(
+    ("said", "tv"),
+    [
+        ("Parents", PARENTS),
+        ("parents TV", PARENTS),
+        ("my parents' TV", PARENTS),
+        ("the parent's television", PARENTS),
+        ("big tv", BIG),
+        ("twins", TWINS),
+        (BIG, BIG),
+    ],
+)
+def test_the_owners_words_name_one_tv(said: str, tv: str) -> None:
+    got = C.match_tv(TVS, said)
+    assert isinstance(got, dict) and got["id"] == tv
+
+
+@pytest.mark.parametrize("said", ["kitchen", "tv", ""])
+def test_a_name_that_is_no_one_tv_lists_them(said: str) -> None:
+    got = C.match_tv(TVS, said)
+    assert isinstance(got, str) and "'Parents'" in got and "'Big TV'" in got
+
+
+def test_two_tvs_that_fit_are_not_guessed_between() -> None:
+    two = [{"id": "a", "name": "Kids Room"}, {"id": "b", "name": "Kids Den"}]
+    assert isinstance(C.match_tv(two, "kids"), str)
+
+
+async def test_no_tv_lists_them_with_what_each_would_do(kept: list[bytes]) -> None:
+    out = _text(await _tool()({}, _ctx()))
+    assert "Big TV: on and idle" in out
+    assert "Parents: off (a cast would wake it" in out
+    assert "Twins Room: in use (Netflix open)" in out
+    assert "Den: not reachable" in out
+    assert kept == []
+
+
+async def test_a_cast_waits_on_a_card_for_that_one_tv(kept: list[bytes]) -> None:
+    casts, cards = FakeCasts(), FakeProposals()
+    out = await _tool(casts, proposals=cards)({"tv": "parents TV", "image_id": "img-1"}, _ctx())
+    assert isinstance(out, ToolOutput) and out.proposal is not None
+    assert out.proposal.kind == "cast" and "waiting on their approval" in str(out)
+    assert casts.sent == []  # nothing reaches a TV before the owner says so
+    ((stager, spec),) = cards.staged
+    assert spec.kind == "cast" and spec.session_id == CHAT and spec.title == "Cast to Parents"
+    # Jerv's chat reads no knowledge base, so the card files under `general` alone.
+    assert spec.domain == "general" and stager.domain_scopes == ("general",)
+    (node,) = spec.nodes
+    assert node.op == C.CAST_OP
+    assert node.preview["tv_id"] == PARENTS and node.preview["woke"] is True
+    assert node.preview["image"] == str(uuid.UUID(int=1))
+    # A picture alone is held to the screen whole: a 1920x1080 frame, kept for the card.
+    (frame,) = kept
+    assert Image.open(io.BytesIO(frame)).size == (1920, 1080)
+
+
+async def test_words_with_the_picture_are_drawn_onto_the_frame(kept: list[bytes]) -> None:
+    cards = FakeProposals()
+    await _tool(proposals=cards)(
+        {"tv": "Big TV", "image_id": "img-1", "title": "Dinner", "body": "Come down"}, _ctx()
+    )
+    preview = cards.staged[0][1].nodes[0].preview
+    assert preview["title"] == "Dinner" and preview["text"] == "Come down"
+    assert preview["woke"] is False
+    assert Image.open(io.BytesIO(kept[0])).size == (1920, 1080)
+
+
+async def test_a_granted_tv_casts_at_once_and_says_how_it_went(kept: list[bytes]) -> None:
+    casts, cards = FakeCasts(outcome="woke"), FakeProposals()
+    tool = _tool(casts, Grants((CHAT, PARENTS)), cards)
+    out = await tool({"tv": "Parents", "image_id": "img-1", "seconds": 999}, _ctx())
+    assert isinstance(out, ToolOutput) and out.proposal is None
+    assert "woke it" in str(out) and "stays on" in str(out)
+    assert out.view is None  # the frame stays out of the chat unless asked
+    shown = await tool({"tv": "Parents", "image_id": "img-1", "show": True}, _ctx())
+    assert isinstance(shown, ToolOutput) and shown.view == f"view:{uuid.UUID(int=2)}"
+    sent = casts.sent[0]
+    assert sent["tv_ids"] == [PARENTS] and sent["sender"] == "jerv"
+    assert sent["frame"] == kept[0] and sent["seconds"] == 300
+    assert cards.staged == []
+
+
+async def test_a_grant_is_for_that_tv_in_that_chat_only(kept: list[bytes]) -> None:
+    casts, cards = FakeCasts(), FakeProposals()
+    tool = _tool(casts, Grants((CHAT, PARENTS)), cards)
+    await tool({"tv": "Big TV", "image_id": "img-1"}, _ctx())
+    await tool({"tv": "Parents", "image_id": "img-1"}, _ctx("chat-2"))
+    await tool({"tv": "Parents", "image_id": "img-1"}, _ctx(None))
+    assert casts.sent == [] and len(cards.staged) == 3
+
+
+@pytest.mark.parametrize(("outcome", "said"), [("skipped", "didn't take it"), ("failed", "failed")])
+async def test_a_granted_cast_the_tv_turned_down_says_so(
+    kept: list[bytes], outcome: str, said: str
+) -> None:
+    casts = FakeCasts(outcome=outcome, why="Netflix open")
+    out = await _tool(casts, Grants((CHAT, BIG)))({"tv": "Big TV", "title": "Hi"}, _ctx())
+    assert isinstance(out, ToolOutput) and said in str(out) and out.result_brief == "not shown"
+
+
+@pytest.mark.parametrize("tv", ["Twins Room", "Den"])
+async def test_a_tv_that_would_not_take_it_is_refused_before_any_card(
+    kept: list[bytes], tv: str
+) -> None:
+    cards = FakeProposals()
+    out = await _tool(proposals=cards)({"tv": tv, "image_id": "img-1"}, _ctx())
+    assert isinstance(out, str) and out.startswith("Not cast")
+    assert cards.staged == [] and kept == []
+
+
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        ({"tv": "Big TV"}, "Give a picture"),
+        ({"tv": "Big TV", "body": "x"}, "under a `title`"),
+        ({"tv": "Big TV", "image_id": "a", "attachment_id": "b"}, "not both"),
+        ({"tv": "Big TV", "image_id": "missing"}, "No generated image"),
+        ({"tv": "Big TV", "title": "x" * 121}, "at most 120 bytes"),
+        ({"tv": "Big TV", "title": "Hi", "seconds": "soon"}, "whole number"),
+        ({"tv": "Kitchen", "title": "Hi"}, "No one TV"),
+    ],
+)
+async def test_a_bad_call_is_told_what_to_fix(
+    kept: list[bytes], args: dict[str, Any], said: str
+) -> None:
+    out = await _tool()(args, _ctx())
+    assert isinstance(out, str) and said in out and kept == []
+
+
+async def test_the_tvs_down_is_said_plainly(kept: list[bytes]) -> None:
+    casts = FakeCasts()
+    casts.down = True
+    out = await _tool(casts)({"tv": "Parents", "title": "Hi"}, _ctx())
+    assert isinstance(out, str) and "can't be reached" in out
+
+
+async def test_a_card_that_cannot_be_put_casts_nothing(kept: list[bytes]) -> None:
+    casts = FakeCasts()
+    out = await _tool(casts, proposals=FakeProposals(fail=True))(
+        {"tv": "Big TV", "title": "Hi"}, _ctx()
+    )
+    assert isinstance(out, str) and "couldn't be made" in out and casts.sent == []
+    no_owner = ToolContext(session=SessionContext(principal_kind="owner"), scopes=())
+    out = await _tool(casts)({"tv": "Big TV", "title": "Hi"}, no_owner)
+    assert isinstance(out, str) and "needs the owner's approval" in out and casts.sent == []
+
+
+# ---- the approved card ------------------------------------------------------------------------
+
+
+class FakeImages:
+    async def get(self, _session: Any, image_id: str) -> Any:
+        return SimpleNamespace(blob_sha256="sha-frame") if image_id == "img-1" else None
+
+
+class FakeBlobs:
+    async def get(self, sha: str) -> bytes:
+        assert sha == "sha-frame"
+        return b"the frame"
+
+
+@pytest.fixture
+def no_db(monkeypatch: pytest.MonkeyPatch) -> None:
+    @asynccontextmanager
+    async def session(*_a: Any) -> AsyncIterator[None]:
+        yield None
+
+    monkeypatch.setattr(C, "scoped_session", session)
+
+
+def _card(kind: str = "cast", **preview: Any) -> tuple[ProposalRow, NodeRow]:
+    p = {"tv_id": PARENTS, "image": "img-1", "title": "", "text": "", "seconds": 45, **preview}
+    return (
+        ProposalRow("p1", kind, "staged", "general", "Cast to Parents", None, CHAT),
+        NodeRow("n1", None, "leaf", C.CAST_OP, "Cast to Parents", p, (), "approved"),
+    )
+
+
+def _executor(casts: FakeCasts) -> Any:
+    return C.cast_executor(
+        casts,  # type: ignore[arg-type]
+        maker=None,  # type: ignore[arg-type]
+        blobs=FakeBlobs(),  # type: ignore[arg-type]
+        images=FakeImages(),  # type: ignore[arg-type]
+    )
+
+
+async def test_an_approved_card_casts_its_own_frame(no_db: None) -> None:
+    casts = FakeCasts()
+    await _executor(casts)(OWNER_CTX, *_card())
+    (sent,) = casts.sent
+    assert sent["frame"] == b"the frame" and sent["tv_ids"] == [PARENTS]
+    assert sent["seconds"] == 45 and sent["title"] == "A picture from Jerv"
+
+
+async def test_a_tv_busy_since_the_card_holds_it(no_db: None) -> None:
+    with pytest.raises(LeafRefused, match="Netflix open"):
+        await _executor(FakeCasts("skipped", "Netflix open"))(OWNER_CTX, *_card())
+
+
+@pytest.mark.parametrize(
+    ("card", "said"),
+    [
+        (_card(kind="jcontrol"), "not a cast card"),
+        (_card(tv_id=""), "no TV"),
+        (_card(image="img-2"), "gone"),
+    ],
+)
+async def test_a_card_that_is_not_a_whole_cast_casts_nothing(
+    no_db: None, card: tuple[ProposalRow, NodeRow], said: str
+) -> None:
+    casts = FakeCasts()
+    with pytest.raises(LeafRefused, match=said):
+        await _executor(casts)(OWNER_CTX, *card)
+    assert casts.sent == []
+
+
+async def test_a_refused_send_holds_the_card(no_db: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    casts = FakeCasts()
+
+    async def refuse(**_kw: Any) -> CastView:
+        raise CastRefused("bad_picture", status=415)
+
+    monkeypatch.setattr(casts, "send", refuse)
+    with pytest.raises(LeafRefused, match="can't be read"):
+        await _executor(casts)(OWNER_CTX, *_card())
+
+
+async def test_other_leaves_are_not_its_business(no_db: None) -> None:
+    casts = FakeCasts()
+    prop, node = _card()
+    await _executor(casts)(
+        OWNER_CTX, prop, NodeRow("n2", None, "leaf", "add_note", "x", {}, (), "approved")
+    )
+    assert casts.sent == []
+
+
+# ---- "This chat" ------------------------------------------------------------------------------
+
+
+class FakeStore:
+    def __init__(self) -> None:
+        self.values: dict[str, Any] = {}
+
+    async def get(self, _ctx: Any, key: str, default: Any = None) -> Any:
+        return self.values.get(key, default)
+
+    async def upsert(self, _ctx: Any, key: str, value: Any) -> None:
+        self.values[key] = value
+
+    async def cast_granted(self, ctx: Any, chat_id: str | None, tv_id: str) -> bool:
+        return await SqlSettingsStore.cast_granted(self, ctx, chat_id, tv_id)  # type: ignore[arg-type]
+
+    async def grant_cast(self, ctx: Any, chat_id: str, tv_id: str) -> None:
+        await SqlSettingsStore.grant_cast(self, ctx, chat_id, tv_id)  # type: ignore[arg-type]
+
+
+CARD_P = str(uuid.UUID(int=11))
+CARD_B = str(uuid.UUID(int=12))
+CARD_MC = str(uuid.UUID(int=13))
+CARD_LOOSE = str(uuid.UUID(int=14))
+CARD_DONE = str(uuid.UUID(int=15))
+CARD_TWO = str(uuid.UUID(int=16))
+CARD_NONE = str(uuid.UUID(int=17))
+
+
+class FakeCards:
+    rows: dict[str, tuple[str, str | None, str, list[str]]] = {  # noqa: RUF012
+        CARD_P: ("cast", CHAT, "staged", [PARENTS]),
+        CARD_B: ("cast", "chat-2", "staged", [BIG]),
+        CARD_MC: ("minecraft", CHAT, "staged", [PARENTS]),
+        CARD_LOOSE: ("cast", None, "staged", [PARENTS]),
+        CARD_DONE: ("cast", CHAT, "enacted", [PARENTS]),
+        CARD_TWO: ("cast", CHAT, "staged", [PARENTS, BIG]),
+    }
+
+    async def load(self, _ctx: Any, proposal_id: str) -> tuple[Any, list[Any]]:
+        if proposal_id not in self.rows:
+            raise ValueError("no such proposal")
+        kind, chat, status, tvs = self.rows[proposal_id]
+        nodes = [
+            NodeRow(f"n{i}", None, "leaf", C.CAST_OP, "Cast", {"tv_id": tv}, (), "pending")
+            for i, tv in enumerate(tvs)
+        ]
+        return ProposalRow(proposal_id, kind, status, "general", "Cast", None, chat), nodes
+
+
+OWNER: Any = SimpleNamespace(id="o", label="owner", kind="owner")
+
+
+def _req(store: FakeStore) -> Any:
+    state = SimpleNamespace(settings_store=store, agent_proposals=FakeCards())
+    return SimpleNamespace(app=SimpleNamespace(state=state))
+
+
+async def test_this_chat_lets_that_chat_cast_to_that_tv_for_a_week(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain import settings_store as store_mod
+
+    now = [1000.0]
+    monkeypatch.setattr(store_mod.time, "time", lambda: now[0])
+    store = FakeStore()
+    assert not await store.cast_granted(None, CHAT, PARENTS)
+    await cast_api.owner_grant(cast_api.GrantIn(proposal_id=CARD_P), _req(store), OWNER)
+    assert await store.cast_granted(None, CHAT, PARENTS)
+    assert not await store.cast_granted(None, CHAT, BIG)  # another TV asks again
+    assert not await store.cast_granted(None, "chat-2", PARENTS)  # another chat asks again
+    assert not await store.cast_granted(None, None, PARENTS)
+    now[0] += 6 * 24 * 3600
+    await cast_api.owner_grant(cast_api.GrantIn(proposal_id=CARD_B), _req(store), OWNER)
+    assert await store.cast_granted(None, CHAT, PARENTS)
+    now[0] += 2 * 24 * 3600
+    assert not await store.cast_granted(None, CHAT, PARENTS)
+    await cast_api.owner_grant(cast_api.GrantIn(proposal_id=CARD_B), _req(store), OWNER)
+    assert store.values["cast_tv_grants"].keys() == {"chat-2"}  # expired, dropped
+
+
+@pytest.mark.parametrize(
+    ("card", "status"),
+    [
+        (CARD_MC, 404),
+        (CARD_LOOSE, 404),
+        (CARD_TWO, 404),
+        (CARD_NONE, 404),
+        ("not-a-uuid", 404),
+        (CARD_DONE, 409),
+    ],
+)
+async def test_a_grant_needs_a_waiting_one_tv_cast_card_from_a_chat(card: str, status: int) -> None:
+    store = FakeStore()
+    with pytest.raises(HTTPException) as err:
+        await cast_api.owner_grant(cast_api.GrantIn(proposal_id=card), _req(store), OWNER)
+    assert err.value.status_code == status and store.values == {}
+
+
+@pytest.mark.parametrize(
+    "stored", [None, "x", [1], {CHAT: True}, {CHAT: {PARENTS: "9e99"}}, {CHAT: {PARENTS: True}}]
+)
+async def test_junk_grants_allow_nothing(stored: Any) -> None:
+    store = FakeStore()
+    if stored is not None:
+        store.values["cast_tv_grants"] = stored
+    assert not await store.cast_granted(None, CHAT, PARENTS)
+    await cast_api.owner_grant(cast_api.GrantIn(proposal_id=CARD_B), _req(store), OWNER)
+    assert store.values["cast_tv_grants"].keys() == {"chat-2"}
+
+
+# ---- sound and motion (K3) --------------------------------------------------------------------
+
+FILES = {
+    "music:abcd1234": [("music-abcd1234.mp3", b"the track")],
+    "genvideo:feed1234": [("video-feed1234.mp4", b"the film")],
+    "img:cafe1234": [("img-cafe1234.png", None)],
+    "att:0123abcd": [("clip.mov", b"a phone video")],
+    "narr:x": [("a.wav", b"1"), ("b.wav", b"2")],
+    "att:doc": [("notes.pdf", b"%PDF")],
+}
+
+
+async def fake_fetch(ctx: ToolContext, ref: str, limit: int) -> Any:
+    assert limit == C.MEDIA_MAX_BYTES
+    got = FILES.get(ref)
+    if got is None:
+        return f"artifacts: no artifact {ref} found; find_artifacts lists this chat's."
+    return [(n, _png() if d is None else d) for n, d in got]
+
+
+@pytest.fixture
+def clips(monkeypatch: pytest.MonkeyPatch, kept: list[bytes]) -> list[tuple[str, Any]]:
+    """ffmpeg faked: what each clip was made from."""
+    made: list[tuple[str, Any]] = []
+
+    async def duration(data: bytes) -> float | None:
+        return None if data == b"broken" else 42.4
+
+    async def first_frame(data: bytes) -> bytes:
+        made.append(("poster", data))
+        return _png(1920, 1080)
+
+    async def still(frame: bytes, sound: bytes) -> Any:
+        made.append(("still", sound))
+        return C.K.Clip(b"MP4 still", 42.4)
+
+    async def video(data: bytes) -> Any:
+        made.append(("video", data))
+        return C.K.Clip(b"MP4 film", 42.4)
+
+    monkeypatch.setattr(C.K, "duration", duration)
+    monkeypatch.setattr(C.K, "first_frame", first_frame)
+    monkeypatch.setattr(C.K, "still_with_sound", still)
+    monkeypatch.setattr(C.K, "video", video)
+    return made
+
+
+async def say_aloud(words: str) -> bytes:
+    return b"WAV:" + words.encode()
+
+
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        ("img-1.png", "picture"),
+        ("music-1.flac", "sound"),
+        ("video-1.mp4", "video"),
+        ("song.M4A", "sound"),
+        ("clip.mov", "video"),
+        ("photo.jpeg", "picture"),
+        ("notes.pdf", None),
+    ],
+)
+def test_an_artifact_is_known_by_its_name(name: str, kind: str | None) -> None:
+    assert C.media_kind(name) == kind
+
+
+async def test_a_track_waits_on_a_card_that_says_it_plays(clips: list[Any]) -> None:
+    casts, cards = FakeCasts(), FakeProposals()
+    tool = _tool(casts, proposals=cards, fetch=fake_fetch)
+    out = await tool({"tv": "Parents", "artifact": "music:abcd1234"}, _ctx())
+    assert isinstance(out, ToolOutput) and out.proposal is not None and casts.sent == []
+    node = cards.staged[0][1].nodes[0]
+    assert node.label == "Cast to Parents, with sound"
+    assert node.preview["sound"] == "music:abcd1234" and node.preview["video"] == ""
+    assert node.preview["runs_s"] == 42
+    # Nothing to look at was given, so the TV shows a plain card while it plays.
+    assert node.preview["title"] == "Now playing"
+    assert clips == []  # the clip is made when the owner approves, not before
+
+
+async def test_a_video_shows_its_first_frame_on_the_card(clips: list[Any]) -> None:
+    cards = FakeProposals()
+    await _tool(proposals=cards, fetch=fake_fetch)(
+        {"tv": "Big TV", "artifact": "genvideo:feed1234"}, _ctx()
+    )
+    node = cards.staged[0][1].nodes[0]
+    assert node.label == "Play a video on Big TV" and node.preview["video"] == "genvideo:feed1234"
+    assert clips == [("poster", b"the film")]
+
+
+async def test_a_granted_video_plays_at_once(clips: list[Any]) -> None:
+    casts = FakeCasts()
+    out = await _tool(casts, Grants((CHAT, BIG)), fetch=fake_fetch)(
+        {"tv": "Big TV", "artifact": "att:0123abcd"}, _ctx()
+    )
+    assert "showing on Big TV" in str(out)
+    (sent,) = casts.sent
+    assert sent["play"] and sent["clip"] == b"MP4 film" and sent["tv_ids"] == [BIG]
+    assert sent["title"] == "A video from Jerv" and sent["clip_seconds"] == 42.4
+    assert ("video", b"a phone video") in clips
+
+
+async def test_an_announcement_is_spoken_over_its_own_words(clips: list[Any]) -> None:
+    casts = FakeCasts()
+    tool = _tool(casts, Grants((CHAT, BIG)), fetch=fake_fetch, speak=say_aloud)
+    await tool({"tv": "Big TV", "say": "Dinner is ready"}, _ctx())
+    (sent,) = casts.sent
+    assert sent["play"] and sent["title"] == "From Jerv"
+    assert clips == [("still", b"WAV:Dinner is ready")]
+
+
+async def test_an_announcement_card_shows_the_words(clips: list[Any]) -> None:
+    cards = FakeProposals()
+    tool = _tool(proposals=cards, fetch=fake_fetch, speak=say_aloud)
+    await tool({"tv": "Parents", "image_id": "img-1", "say": "Bedtime"}, _ctx())
+    node = cards.staged[0][1].nodes[0]
+    assert node.label == "Say this on Parents"
+    assert node.preview["say"] == "Bedtime" and node.preview["body"] == "Bedtime"
+
+
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        ({"artifact": "genvideo:feed1234", "title": "x"}, "plays as it is"),
+        ({"artifact": "genvideo:feed1234", "say": "hi"}, "not both"),
+        ({"artifact": "music:abcd1234", "say": "hi"}, "not both"),
+        ({"artifact": "img:cafe1234", "image_id": "img-1"}, "not both"),
+        ({"artifact": "narr:x"}, "several files"),
+        ({"artifact": "att:doc"}, "not a picture"),
+        ({"artifact": "music:nope"}, "no artifact music:nope"),
+        ({"say": "x" * 1001}, "at most 1000"),
+    ],
+)
+async def test_a_bad_sound_or_video_is_told_what_to_fix(
+    clips: list[Any], args: dict[str, Any], said: str
+) -> None:
+    cards = FakeProposals()
+    out = await _tool(proposals=cards, fetch=fake_fetch, speak=say_aloud)(
+        {"tv": "Big TV", **args}, _ctx()
+    )
+    assert isinstance(out, str) and said in out and cards.staged == []
+
+
+async def test_an_artifact_picture_casts_like_image_id(clips: list[Any]) -> None:
+    cards = FakeProposals()
+    await _tool(proposals=cards, fetch=fake_fetch)(
+        {"tv": "Big TV", "artifact": "img:cafe1234"}, _ctx()
+    )
+    node = cards.staged[0][1].nodes[0]
+    assert node.label == "Cast to Big TV" and node.preview["runs_s"] is None
+
+
+async def test_no_voice_or_no_reader_refuses_plainly(clips: list[Any]) -> None:
+    async def mute(_w: str) -> bytes:
+        from jbrain.jpanel.notice import NoticeRefused
+
+        raise NoticeRefused("tts_unavailable", 503)
+
+    out = await _tool(fetch=fake_fetch, speak=mute)({"tv": "Big TV", "say": "hi"}, _ctx())
+    assert "can't speak" in str(out)
+    out = await _tool()({"tv": "Big TV", "say": "hi"}, _ctx())
+    assert "can't speak" in str(out)
+    out = await _tool()({"tv": "Big TV", "artifact": "music:abcd1234"}, _ctx())
+    assert "can't be read here" in str(out)
+
+
+def _media_executor(casts: FakeCasts, speak: Any = say_aloud) -> Any:
+    return C.cast_executor(
+        casts,  # type: ignore[arg-type]
+        maker=None,  # type: ignore[arg-type]
+        blobs=FakeBlobs(),  # type: ignore[arg-type]
+        images=FakeImages(),  # type: ignore[arg-type]
+        fetch=fake_fetch,
+        speak=speak,
+    )
+
+
+async def test_an_approved_track_is_read_again_and_played(no_db: None, clips: list[Any]) -> None:
+    casts = FakeCasts()
+    await _media_executor(casts)(OWNER_CTX, *_card(sound="music:abcd1234"))
+    assert clips == [("still", b"the track")]
+    assert casts.sent[0]["play"] and casts.sent[0]["poster"] == b"the frame"
+
+
+async def test_an_approved_video_and_announcement_play(no_db: None, clips: list[Any]) -> None:
+    casts = FakeCasts()
+    await _media_executor(casts)(OWNER_CTX, *_card(video="genvideo:feed1234"))
+    await _media_executor(casts)(OWNER_CTX, *_card(say="Lights out"))
+    assert clips == [("video", b"the film"), ("still", b"WAV:Lights out")]
+
+
+@pytest.mark.parametrize(
+    ("preview", "said"),
+    [
+        ({"video": "music:abcd1234"}, "not the sound the card named"),
+        ({"sound": "music:nope"}, "no artifact"),
+    ],
+)
+async def test_an_approved_clip_that_no_longer_reads_is_held(
+    no_db: None, clips: list[Any], preview: dict[str, Any], said: str
+) -> None:
+    casts = FakeCasts()
+    with pytest.raises(LeafRefused, match=said):
+        await _media_executor(casts)(OWNER_CTX, *_card(**preview))
+    assert casts.sent == []
+
+
+async def test_a_clip_the_tv_turned_down_is_held(no_db: None, clips: list[Any]) -> None:
+    with pytest.raises(LeafRefused, match="didn't take it"):
+        await _media_executor(FakeCasts("skipped", "Netflix open"))(OWNER_CTX, *_card(say="hi"))
+    with pytest.raises(LeafRefused, match="can't speak"):
+        await _media_executor(FakeCasts(), speak=None)(OWNER_CTX, *_card(say="hi"))
+
+
+# ---- what is up now, and taking it down ---------------------------------------------------------
+
+
+def _view(
+    nid: str, title: str, on: list[tuple[str, str]], seconds: int, ago: int, stopped: bool = False
+) -> CastView:
+    now = datetime.now(UTC)
+    names = {t["id"]: t["name"] for t in TVS}
+    return CastView(
+        nid,
+        "jerv",
+        title,
+        "",
+        seconds,
+        now - timedelta(seconds=ago),
+        now if stopped else None,
+        [TvOutcome(tv, names[tv], outcome, "", "c") for tv, outcome in on],
+    )
+
+
+class LiveCasts(FakeCasts):
+    """A TV any notice went to reads busy (the sidecar's word for our own card too), unless
+    `idle` says the screen has since gone back to idle."""
+
+    def __init__(
+        self,
+        views: list[CastView],
+        stopped: dict[str, bool] | None = None,
+        idle: tuple[str, ...] = (),
+        broken: bool = False,
+    ) -> None:
+        super().__init__()
+        self.views = views
+        self.stopped = {} if stopped is None else stopped
+        self.stops: list[tuple[str, list[str] | None]] = []
+        went = {t.tv_id for v in views for t in v.tvs if t.outcome in ("shown", "woke")}
+        self.busy = (went | {TWINS}) - set(idle)
+        self.broken = broken
+
+    async def tvs(self) -> dict[str, Any]:
+        return {
+            "tvs": [{**t, "state": "busy" if t["id"] in self.busy else t["state"]} for t in TVS]
+        }
+
+    async def history(self, limit: int) -> list[CastView]:
+        assert limit == C.LIVE_LOOKBACK
+        if self.broken:
+            raise RuntimeError("db down")
+        return self.views
+
+    async def stop(self, notice_id: str, tv_ids: list[str] | None = None) -> dict[str, bool] | None:
+        self.stops.append((notice_id, tv_ids))
+        return self.stopped
+
+
+VIEWS = [
+    _view("aaaa1111-0000", "Dinner", [(PARENTS, "woke"), (TWINS, "skipped")], 60, 10),
+    _view("bbbb2222-0000", "Song", [(BIG, "shown")], 300, 30),
+    _view("cccc3333-0000", "Old", [(BIG, "shown")], 30, 600),  # its time is over
+    _view("dddd4444-0000", "Gone", [(DEN, "shown")], 300, 5, stopped=True),
+    _view("eeee5555-0000", "Never", [(TWINS, "skipped")], 300, 5),  # no TV took it
+]
+
+
+async def test_status_says_what_is_up_and_for_how_long() -> None:
+    out = str(await _tool(LiveCasts(VIEWS))({"action": "status"}, _ctx()))
+    assert "Big TV: in use" in out
+    assert "“Dinner” on Parents, from Jerv, " in out and "(notice aaaa1111)" in out
+    assert "“Song” on Big TV" in out and "bbbb2222" in out
+    for gone in ("Old", "Gone", "Never"):
+        assert f"“{gone}”" not in out
+    empty = str(await _tool(LiveCasts([]))({"action": "status"}, _ctx()))
+    assert "Nothing the box cast is up" in empty
+
+
+async def test_stop_takes_down_the_newest_up_on_that_tv() -> None:
+    casts = LiveCasts(VIEWS, stopped={PARENTS: True})
+    out = await _tool(casts)({"action": "stop", "tv": "parents TV"}, _ctx())
+    assert casts.stops == [("aaaa1111-0000", None)] and casts.sent == []
+    assert str(out) == "Took “Dinner” down from Parents."
+
+
+async def test_stop_by_notice_and_a_tv_that_moved_on() -> None:
+    casts = LiveCasts(VIEWS, stopped={BIG: False})
+    out = str(await _tool(casts)({"action": "stop", "notice": "BBBB2222"}, _ctx()))
+    assert casts.stops == [("bbbb2222-0000", None)]
+    assert "Big TV had already moved on" in out and "Took" not in out
+
+
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        ({"action": "stop", "tv": "Twins Room"}, "Nothing the box cast is up on Twins Room"),
+        ({"action": "stop", "notice": "cccc3333"}, "No one notice"),
+        ({"action": "stop"}, "Name the `tv` or the `notice`"),
+        ({"action": "stop", "tv": "Kitchen"}, "No one TV"),
+        ({"action": "dance"}, "`action` is cast"),
+    ],
+)
+async def test_stop_that_finds_nothing_takes_nothing_down(args: dict[str, Any], said: str) -> None:
+    casts = LiveCasts(VIEWS)
+    out = str(await _tool(casts)(args, _ctx()))
+    assert said in out and casts.stops == []
+
+
+# ---- changing what is up, in place -----------------------------------------------------------
+
+# Song (on Big TV) is the box's; Twins Room is busy with a notice of the box's on it too.
+UPDATABLE = [
+    *VIEWS,
+    _view("ffff6666-0000", "Score", [(TWINS, "shown")], 300, 20),
+]
+
+
+async def test_an_update_waits_on_a_card_that_says_it_replaces(kept: list[bytes]) -> None:
+    casts, cards = LiveCasts(UPDATABLE), FakeProposals()
+    out = await _tool(casts, proposals=cards)(
+        {"action": "update", "tv": "Twins Room", "title": "Score 2-1"}, _ctx()
+    )
+    assert isinstance(out, ToolOutput) and out.proposal is not None and casts.sent == []
+    (node,) = cards.staged[0][1].nodes
+    assert node.label == "Update what's on Twins Room" and node.preview["replace"] is True
+
+
+async def test_a_granted_update_replaces_in_place(kept: list[bytes]) -> None:
+    casts = LiveCasts(UPDATABLE)
+    await _tool(casts, Grants((CHAT, BIG)))(
+        {"action": "update", "tv": "Big TV", "title": "Next"}, _ctx()
+    )
+    (sent,) = casts.sent
+    assert sent["replace"] is True and sent["tv_ids"] == [BIG]
+
+
+async def test_an_update_with_nothing_up_is_an_ordinary_cast(kept: list[bytes]) -> None:
+    casts = LiveCasts([])
+    tool = _tool(casts, Grants((CHAT, BIG), (CHAT, TWINS)))
+    await tool({"action": "update", "tv": "Big TV", "title": "Hi"}, _ctx())
+    assert casts.sent[0]["replace"] is False
+    # A TV busy with something not the box's is still never interrupted.
+    out = str(await tool({"action": "update", "tv": "Twins Room", "title": "Hi"}, _ctx()))
+    assert "Netflix open" in out and len(casts.sent) == 1
+    assert "Name the `tv`" in str(await tool({"action": "update"}, _ctx()))
+
+
+async def test_only_the_newest_notice_on_a_tv_is_up() -> None:
+    newer = _view("abab7777-0000", "Next", [(BIG, "shown")], 300, 3)
+    out = str(await _tool(LiveCasts([*VIEWS, newer]))({"action": "status"}, _ctx()))
+    assert "“Next” on Big TV" in out and "“Song”" not in out
+    casts = LiveCasts([*VIEWS, newer], stopped={BIG: True})
+    await _tool(casts)({"action": "stop", "tv": "Big TV"}, _ctx())
+    assert casts.stops == [("abab7777-0000", None)]
+
+
+async def test_a_newer_notice_since_gone_still_says_the_older_one_left() -> None:
+    # Both went to Parents and Big TV; a later short one went to Big TV and is over now.
+    both = _view("acac8888-0000", "Both", [(PARENTS, "shown"), (BIG, "shown")], 300, 60)
+    short = _view("adad9999-0000", "Short", [(BIG, "shown")], 10, 30)
+    casts = LiveCasts([both, short], stopped={PARENTS: True})
+    out = str(await _tool(casts)({"action": "status"}, _ctx()))
+    assert "“Both” on Parents, from" in out
+    assert "Nothing the box cast is up on Big TV" in str(
+        await _tool(casts)({"action": "stop", "tv": "Big TV"}, _ctx())
+    )
+    assert casts.stops == []
+
+
+async def test_stop_by_tv_leaves_the_notices_other_tvs_up() -> None:
+    both = _view("acac8888-0000", "Both", [(PARENTS, "shown"), (BIG, "shown")], 300, 60)
+    casts = LiveCasts([both], stopped={PARENTS: True})
+    out = str(await _tool(casts)({"action": "stop", "tv": "Parents"}, _ctx()))
+    assert casts.stops == [("acac8888-0000", [PARENTS])] and "from Parents" in out
+
+
+async def test_a_tv_back_to_idle_has_nothing_up_and_no_update_replaces(kept: list[bytes]) -> None:
+    casts = LiveCasts(VIEWS, idle=(BIG,))
+    out = str(await _tool(casts)({"action": "status"}, _ctx()))
+    assert "“Song”" not in out
+    await _tool(casts, Grants((CHAT, BIG)))(
+        {"action": "update", "tv": "Big TV", "title": "Hi"}, _ctx()
+    )
+    assert casts.sent[0]["replace"] is False
+
+
+@pytest.mark.parametrize("action", ["status", "stop", "update"])
+async def test_an_unreadable_record_is_said_plainly(action: str) -> None:
+    out = str(
+        await _tool(LiveCasts(VIEWS, broken=True))({"action": action, "tv": "Big TV"}, _ctx())
+    )
+    assert "can't be read right now" in out
+
+
+async def test_a_blank_notice_names_nothing() -> None:
+    casts = LiveCasts([VIEWS[1]])
+    out = str(await _tool(casts)({"action": "stop", "notice": "   "}, _ctx()))
+    assert "Name the `tv` or the `notice`" in out and casts.stops == []
+
+
+async def test_an_approved_update_replaces(no_db: None) -> None:
+    casts = FakeCasts()
+    await _executor(casts)(OWNER_CTX, *_card(replace=True))
+    assert casts.sent[0]["replace"] is True
+    casts = FakeCasts()
+    await _executor(casts)(OWNER_CTX, *_card())
+    assert casts.sent[0]["replace"] is False

@@ -9,6 +9,7 @@ import {
   coderRunKey,
   coderTodos,
   isCoderTool,
+  presentTense,
   stepLabel,
 } from "./toolSummary";
 import type { ToolActivity } from "./transcript";
@@ -39,6 +40,7 @@ export function toolMarks(
   tools: readonly ToolActivity[],
   textLength: number,
   spot: (offset: number) => number = (offset) => offset,
+  running = false,
 ): ToolMarkGroup[] {
   const groups: { offset: number; at: number; tools: ToolActivity[] }[] = [];
   for (const tool of tools) {
@@ -67,13 +69,14 @@ export function toolMarks(
           : same
             ? `${stepLabel(first.name)} ×${group.length}`
             : `${group.length} tools used`;
+    const live = running && group.some((t) => t.ok === undefined);
     const brief = group.length === 1 ? browseBrief(first) : undefined;
     return {
       key: first.id,
       offset,
       ids: group.map((t) => t.id),
       name: same ? first.name : undefined,
-      label,
+      label: live ? presentTense(label) : label,
       ...(brief ? { brief } : {}),
     };
   });

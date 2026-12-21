@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.chat_images import (
     PICTURE_LIFETIME,
+    crew_reach,
     model_view,
     resolve_source,
     vision_read_spec,
@@ -171,6 +172,7 @@ def build_image_handlers(
             repo=repo,
             attachments=attachments,
             maker=maker,
+            reach=crew_reach(ctx),
         )
 
     async def _detect_text(source_bytes: bytes, media_type: str) -> bool:

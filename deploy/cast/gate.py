@@ -33,6 +33,8 @@ HISTORY_LEN = 400
 MIN_TEST_S, MAX_TEST_S = 5, 120
 #: A notice may stay up longer than a test card: the mock's default is 30 s.
 MAX_NOTICE_S = 300
+#: A clip plays as long as it runs, up to half an hour (K3).
+MAX_MEDIA_S = 1800
 
 #: pychromecast's cast_type for a device with a screen. "audio" is a speaker, and
 #: "group" a speaker group, which can look idle while a member is busy: neither is ever
@@ -50,6 +52,10 @@ def clamp_seconds(seconds: int) -> int:
 
 def clamp_notice_seconds(seconds: int) -> int:
     return max(MIN_TEST_S, min(MAX_NOTICE_S, seconds))
+
+
+def clamp_media_seconds(seconds: int) -> int:
+    return max(MIN_TEST_S, min(MAX_MEDIA_S, seconds))
 
 
 @dataclass(frozen=True)

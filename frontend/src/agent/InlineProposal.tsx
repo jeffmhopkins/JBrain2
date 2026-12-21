@@ -34,6 +34,9 @@ export const INLINE_KINDS = new Set([
   // Something Jerv wants to type or press on the owner's PC through JControl: one leaf, and
   // the foot offers "just once / 5 min / 30 min / this chat" in place of Enact.
   "jcontrol",
+  // A picture Jerv wants to cast to one TV: one leaf showing the frame, and the foot offers
+  // "Just once / This chat" (that TV only) in place of Enact.
+  "cast",
 ]);
 
 // How long a JControl approval also frees its chat from asking (null: the rest of it).
@@ -65,6 +68,7 @@ interface Props {
   editNode?: (id: string, nodeId: string, body: string) => Promise<void>;
   enactProposal?: (id: string) => Promise<EnactResult>;
   grantJControl?: (id: string, minutes: 5 | 30 | null) => Promise<void>;
+  grantCast?: (id: string) => Promise<void>;
 }
 
 type LeafState = "in" | "out";
@@ -85,6 +89,7 @@ export function InlineProposal({
   editNode = api.editNode,
   enactProposal = api.enactProposal,
   grantJControl = api.grantJControl,
+  grantCast = api.grantCast,
 }: Props): ReactNode {
   const [detail, setDetail] = useState<ProposalDetail | null>(null);
   const [state, setState] = useState<Record<string, LeafState>>({});
@@ -201,6 +206,24 @@ export function InlineProposal({
         await grantJControl(proposalId, minutes);
       } catch {
         // The grant didn't land: nothing runs, and the card stays for another tap.
+        enacting.current = false;
+        setBusy(false);
+        return;
+      }
+    }
+    await run();
+  }
+
+  // The same one tap on a cast card; "This chat" lets Jerv cast to that TV again in this
+  // chat without a card (owner, 2026-12-20), landing first like a JControl grant.
+  async function approveCast(forChat: boolean): Promise<void> {
+    if (busy || chatBusy || enacting.current) return;
+    enacting.current = true;
+    if (forChat && readyCount > 0) {
+      setBusy(true);
+      try {
+        await grantCast(proposalId);
+      } catch {
         enacting.current = false;
         setBusy(false);
         return;
@@ -346,7 +369,44 @@ export function InlineProposal({
             Win+R in this chat without asking, including when a screen tells it to.
           </span>
         )}
-        {detail.kind === "jcontrol" ? (
+        {detail.kind === "cast" ? (
+          <span className="ip-grants">
+            {readyCount === 0 ? (
+              <button
+                type="button"
+                className="ip-enact"
+                disabled={busy || chatBusy}
+                title={chatBusy ? "Wait for a running reply to finish" : undefined}
+                onClick={() => void approveCast(false)}
+              >
+                Decline
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="ip-enact"
+                  disabled={busy || chatBusy}
+                  title={chatBusy ? "Wait for a running reply to finish" : undefined}
+                  aria-label="Cast just once"
+                  onClick={() => void approveCast(false)}
+                >
+                  Just once
+                </button>
+                <button
+                  type="button"
+                  className="ip-enact"
+                  disabled={busy || chatBusy}
+                  title={chatBusy ? "Wait for a running reply to finish" : undefined}
+                  aria-label="Cast, and don't ask again for this TV in this chat"
+                  onClick={() => void approveCast(true)}
+                >
+                  This chat
+                </button>
+              </>
+            )}
+          </span>
+        ) : detail.kind === "jcontrol" ? (
           <span className="ip-grants">
             {readyCount === 0 ? (
               <button
@@ -521,6 +581,7 @@ function Leaf({
           </div>
         )}
         {node.op === "jcontrol_act" && <ClickSpot preview={node.preview} label={node.label} />}
+        {node.op === "cast_frame" && <CastFrame preview={node.preview} label={node.label} />}
         {held && <span className="ip-held-badge">held — a prerequisite is declined</span>}
       </div>
       <div className="ip-ctl">
@@ -560,6 +621,38 @@ function Leaf({
       )}
     </div>
   );
+}
+
+// What the TV would show: the frame Jerv drew, as cast. An off TV says it will wake and stay on,
+// since Cast has no way to turn it back off (JPANEL_CAST_PLAN.md finding 4).
+function CastFrame({
+  preview,
+  label,
+}: {
+  preview: ProposalNode["preview"];
+  label: string;
+}): ReactNode {
+  if (typeof preview.image !== "string" || !preview.image) return null;
+  const plays = castPlays(preview);
+  return (
+    <div className="ip-cast">
+      <img src={generatedImageUrl(preview.image)} alt={`What goes on the TV: ${label}`} />
+      {plays && <span className="ip-cast-plays">{plays}</span>}
+      {preview.woke === true && (
+        <span className="ip-cast-note">The TV is off: this turns it on, and it stays on.</span>
+      )}
+    </div>
+  );
+}
+
+// What a cast with sound or motion plays, and for how long (JPANEL_CAST_PLAN.md K3).
+export function castPlays(preview: ProposalNode["preview"]): string {
+  const runs = typeof preview.runs_s === "number" ? preview.runs_s : null;
+  const long = runs === null ? "" : runs >= 90 ? ` · ${Math.round(runs / 60)} min` : ` · ${runs} s`;
+  if (preview.video) return `Plays the video, with its sound${long}`;
+  if (preview.say) return `Says it aloud${long}`;
+  if (preview.sound) return `Plays the track over this picture${long}`;
+  return "";
 }
 
 // Where a JControl click card would land: the screenshot Jerv acted on, a ring on the point

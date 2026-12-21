@@ -311,9 +311,11 @@ async def store_mix(
     repo: GeneratedMusicRepo,
     maker: async_sessionmaker[AsyncSession],
     in_library: bool = True,
+    agent_session_id: str | None = None,
 ) -> GeneratedMusic:
     """A new row holding the mix, linked to the take by `source_id` as a loop is, with the
-    take's model, seed, frame and score, so a version list reads it like any other version."""
+    take's model, seed, frame and score, so a version list reads it like any other version.
+    `agent_session_id` is the chat session that asked, so a builder's mix is its crew's."""
     if not source.stems:
         raise StemsError("Split the song into stems first.")
     levels = check_gains(gains)
@@ -353,4 +355,5 @@ async def store_mix(
             title=title,
             finish=source.finish,
             score_abc=source.score_abc,
+            agent_session_id=agent_session_id,
         )

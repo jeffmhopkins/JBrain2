@@ -1,6 +1,6 @@
 # cast — the house's Chromecast TVs
 
-> **Status:** Living · **Last verified:** 2026-10-15
+> **Status:** Living · **Last verified:** 2026-12-21
 
 The `cast` sidecar is the first build of jpanel Cast (`docs/mocks/jpanel-cast/README.md`): a
 spike that answers what each real TV reports before any notice is cast to one. It finds every
@@ -8,15 +8,20 @@ Cast device on the LAN by mDNS, holds a connection to each, and logs every statu
 the owner can switch TVs between states and the timeline is read back afterwards. It casts two
 things, and only to a TV that is idle or off: the spike's test card, and a notice's own frame,
 which the api posts here as a PNG or a JPEG (`POST /tvs/<id>/cast`, plan K1,
-`docs/plans/JPANEL_CAST_PLAN.md`). Either is quit when its time is up, or on `POST
-/tvs/<id>/stop`, but only while it is still ours on the screen.
+`docs/plans/JPANEL_CAST_PLAN.md`). A notice with sound or motion comes as an MP4 instead
+(`POST /tvs/<id>/play`, the clip itself as the body, K3): it is written to disk as it arrives
+and served under a one-time `/media/<nonce>.mp4` with byte ranges, for as long as it plays.
+Each is quit when its time is up, or on `POST /tvs/<id>/stop`, but only while it is still ours
+on the screen. An update (`"replace": true` on `/cast`, `replace=1` on `/play`) is
+let past the busy gate only while the screen still shows our own cast, and takes its place.
 
 | File | What it is |
 | --- | --- |
 | `gate.py` | The owner's rule as a pure function (`idle` / `standby` cast; `busy` / `unknown` never), and the per-TV timeline. |
 | `frame.py` | The 1920×1080 test card, drawn with the stdlib. |
 | `tvs.py` | The only module that imports PyChromecast: discovery, connections, readings, the test cast, a notice's cast and its stop. |
-| `server.py` | The HTTP surface, bearer-gated except `/healthz` and the card's one-time `/frame/<nonce>.png`. |
+| `media.py` | A clip on disk by nonce, its upload written in chunks (the container has 128 MB), and the byte ranges the TV's player asks for. |
+| `server.py` | The HTTP surface, bearer-gated except `/healthz` and the one-time `/frame/<nonce>.png` and `/media/<nonce>.mp4`. |
 
 **Host network**, like `minecraft`: mDNS never reaches a bridge network, and a TV fetches the
 card from the box's own LAN address. The control port (`CAST_PORT`, default 19190) is therefore

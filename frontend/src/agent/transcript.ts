@@ -9,9 +9,9 @@ import type {
   ChatEvent,
   EntityRef,
   FactWrite,
-  PlanContinuation,
   PlanEntry,
   ProposalRef,
+  TurnMarker,
   ViewPayload,
   WebSource,
 } from "./types";
@@ -38,6 +38,9 @@ export interface SubagentChild {
   status: "running" | "done" | "failed";
   /** The child's ReAct step so far — shown as live movement ("· N steps") while running. */
   step?: number;
+  /** What a builder's running tool reports of itself ("Queued 2nd for a render",
+   * "Rendering 40%"); cleared when the tool returns. */
+  activity?: string | undefined;
   /** The child's answer (or its error / truncation note), shown on expand. */
   summary?: string;
   stopReason?: string;
@@ -65,6 +68,8 @@ export interface SubagentToolStep {
   name: string;
   arg: string;
   ok: boolean;
+  /** The card it made, live only (a working builder's chat shows it as it lands). */
+  view?: ViewPayload;
 }
 
 /** One item in a child's interleaved live trace: a run of reasoning text, or a tool
@@ -174,6 +179,16 @@ export interface DraftCall {
   /** Characters appended to `tail` over the draft's life, trimmed front included: the PWA
    * paces its reveal on this count, since the trimmed tail's front is not stable. */
   typed: number;
+  /** The round's calls written before this one, which wait to run until the round ends: each
+   * keeps its own line above the live one, since a header that only named the newest call
+   * read as each call wiping the last (owner, 2026-12-20). Omitted for the round's first. */
+  written?: readonly WrittenCall[];
+}
+
+/** A call of the round whose arguments are whole, waiting with the others to run. */
+export interface WrittenCall {
+  name: string;
+  chars: number;
 }
 
 /** How much of a draft call's arguments the transcript keeps for its live preview. Past it,
@@ -224,9 +239,9 @@ export interface TranscriptMessage {
   compacted?: boolean;
   /** A Coder turn's plan as it stands now: each `plan` event replaces the last whole. */
   plan?: PlanEntry[];
-  /** Set on a turn the approved plan started by itself after its pause between steps: the
-   * chat draws "Continuing plan · step n of m" above it. */
-  continuation?: PlanContinuation;
+  /** Set on a turn the approved plan started by itself after its pause between steps, or a
+   * reminder started when it went off: the chat draws a divider above it. */
+  continuation?: TurnMarker;
   /** Files the owner attached to this (user) turn — rendered as compact chips
    * inside the bubble, above the text. Empty/absent on assistant turns. */
   attachments?: ChatAttachment[];
@@ -236,6 +251,164 @@ export interface TranscriptMessage {
   /** The turn's total wall time in ms (send → settle): stamped at `done` from `startedAt`,
    * or replayed from the transcript's `elapsed_ms`. Drives the settled "Thought for …". */
   elapsedMs?: number;
+  /** An assistant turn's mid-turn messages from the owner, in the order sent: each waits until
+   * jerv's next tool step reads it (`owner_note_read`). */
+  notes?: MidTurnNote[];
+  /** A user turn that was sent mid-turn but reached jerv only after that turn had ended,
+   * so it started this one instead. Live-only. */
+  lateNote?: boolean;
+}
+
+/** One message the owner sent while jerv was working. Times are ms since the epoch. */
+export interface MidTurnNote {
+  id: string;
+  text: string;
+  sentAt: number;
+  /** When jerv's turn took it in; absent while it waits. */
+  readAt?: number;
+  /** The tool call whose result carried it to jerv: the turn is drawn split there
+   * (`splitAtNotes`). Absent while it waits, and on a note read before this was kept. */
+  readOn?: string;
+  /** Sent from this device, so this device sends it on if jerv never reads it (another
+   * device watching the same turn only shows it). */
+  local?: boolean;
+}
+
+/** One piece of an assistant turn drawn around the owner's mid-turn messages: what jerv did
+ * up to the step that read them, then those messages, and so on, so the chat reads in the
+ * order it happened (owner 2026-12-21). */
+export interface TurnPart {
+  message: TranscriptMessage;
+  /** The notes read on this part's last step, drawn after it. */
+  notes: MidTurnNote[];
+}
+
+/** An assistant turn cut at each step that read a mid-turn message. A part's tools keep
+ * their offsets into its own text and thinking. The last part keeps what belongs to the
+ * whole turn (its stop, verdict, timing, unread notes); the earlier ones are settled. One
+ * part, holding the turn as it is, when no note was read on a step of it. */
+export function splitAtNotes(m: TranscriptMessage): TurnPart[] {
+  const notes = m.notes ?? [];
+  const index = new Map(m.tools.map((t, i) => [t.id, i]));
+  const cuts = [
+    ...new Set(
+      notes.flatMap((n) => {
+        const at = n.readOn === undefined ? undefined : index.get(n.readOn);
+        // A cut at the newest step leaves a tail with no step yet: it is what jerv writes
+        // next, which belongs under the note.
+        return at === undefined ? [] : [at];
+      }),
+    ),
+  ].sort((a, b) => a - b);
+  if (m.role !== "assistant" || cuts.length === 0) return [{ message: m, notes }];
+  const parts: TurnPart[] = [];
+  let from = 0;
+  let textFrom = 0;
+  let reasoningFrom = 0;
+  const bounds = [...cuts, m.tools.length - 1];
+  bounds.forEach((last, k) => {
+    const final = k === bounds.length - 1;
+    const tools = m.tools.slice(from, last + 1);
+    // The text and thinking up to the call of the step that read the note: it was the
+    // round's last call, so all the round wrote came before it, and what follows was
+    // written after the note.
+    const at = m.tools[last];
+    const textTo = final ? m.text.length : clampTo(at?.textOffset, textFrom, m.text.length);
+    const reasoningTo = final
+      ? m.reasoning.length
+      : clampTo(at?.reasoningOffset, reasoningFrom, m.reasoning.length);
+    const ids = new Set(tools.map((t) => t.id));
+    const shifted = tools.map((t) => ({
+      ...t,
+      ...(t.textOffset !== undefined ? { textOffset: Math.max(0, t.textOffset - textFrom) } : {}),
+      ...(t.reasoningOffset !== undefined
+        ? { reasoningOffset: Math.max(0, t.reasoningOffset - reasoningFrom) }
+        : {}),
+    }));
+    const base: TranscriptMessage = {
+      ...m,
+      text: m.text.slice(textFrom, textTo),
+      reasoning: m.reasoning.slice(reasoningFrom, reasoningTo),
+      tools: shifted,
+      // A view with no call of its own (or one this turn does not list) goes at its end.
+      views: m.views.filter((v) =>
+        v.tool_call_id && index.has(v.tool_call_id) ? ids.has(v.tool_call_id) : final,
+      ),
+    };
+    const lastId = m.tools[last]?.id;
+    const here = notes.filter((n) =>
+      final ? !cuts.some((c) => m.tools[c]?.id === n.readOn) : n.readOn === lastId,
+    );
+    parts.push({ message: final ? base : settledPart(base), notes: here });
+    from = last + 1;
+    textFrom = textTo;
+    reasoningFrom = reasoningTo;
+  });
+  return parts;
+}
+
+function clampTo(at: number | undefined, lo: number, hi: number): number {
+  return at === undefined ? lo : Math.min(hi, Math.max(lo, at));
+}
+
+// An earlier part is over: it streams nothing more and carries none of the turn's ending.
+function settledPart(m: TranscriptMessage): TranscriptMessage {
+  const {
+    stopReason: _s,
+    verdict: _v,
+    generalKnowledge: _g,
+    elapsedMs: _e,
+    loops: _l,
+    loopCause: _c,
+    loopGaveUp: _gu,
+    draftCall: _d,
+    notes: _n,
+    // A Coder plan heads the turn once, on its last piece.
+    plan: _p,
+    ...rest
+  } = m;
+  return { ...rest, streaming: false, thinking: false };
+}
+
+/** Add a just-sent mid-turn message to the live turn, waiting to be read. */
+export function addWaitingNote(
+  messages: TranscriptMessage[],
+  note: { id: string; text: string; sentAt: number; local?: boolean },
+): TranscriptMessage[] {
+  const last = messages[messages.length - 1];
+  if (!last || last.role !== "assistant") return messages;
+  // A read event can beat the POST's answer back: then the note is already here.
+  if (last.notes?.some((n) => n.id === note.id)) return messages;
+  return [...messages.slice(0, -1), { ...last, notes: [...(last.notes ?? []), note] }];
+}
+
+/** A buffer replaced from the stored transcript keeps the unread notes the old one held:
+ * the server never stores them, and they are still to be sent. */
+export function carryUnreadNotes(
+  next: TranscriptMessage[],
+  prev: TranscriptMessage[] | undefined,
+): TranscriptMessage[] {
+  const [, unread] = takeUnreadNotes(prev ?? []);
+  const last = next[next.length - 1];
+  if (unread.length === 0 || !last || last.role !== "assistant") return next;
+  const kept = (last.notes ?? []).filter((n) => !unread.some((u) => u.id === n.id));
+  return [...next.slice(0, -1), { ...last, notes: [...kept, ...unread] }];
+}
+
+/** The settled last turn's notes that jerv never read (only this device's, with `local`),
+ * and the buffer without them. */
+export function takeUnreadNotes(
+  messages: TranscriptMessage[],
+  { local = false }: { local?: boolean } = {},
+): [TranscriptMessage[], MidTurnNote[]] {
+  const last = messages[messages.length - 1];
+  const taken = (n: MidTurnNote) => n.readAt === undefined && (!local || n.local === true);
+  const unread = last?.notes?.filter(taken) ?? [];
+  if (!last || unread.length === 0) return [messages, []];
+  const read = last.notes?.filter((n) => !taken(n)) ?? [];
+  const { notes: _all, ...rest } = last;
+  const kept: TranscriptMessage = read.length ? { ...rest, notes: read } : rest;
+  return [[...messages.slice(0, -1), kept], unread];
 }
 
 export function userMessage(text: string, attachments?: ChatAttachment[]): TranscriptMessage {
@@ -368,12 +541,17 @@ export function applyEvent(
           ? prev.tail
           : `${prev.tail}\n\n· ${event.name || "next call"}\n`;
       const tail = lead + event.text;
+      const written =
+        prev && !same
+          ? [...(prev.written ?? []), { name: prev.name, chars: prev.chars }]
+          : prev?.written;
       next.draftCall = {
         index: event.index,
         name: event.name || (same ? (next.draftCall?.name ?? "") : ""),
         chars: event.chars,
         tail: trimDraft(tail),
         typed: (prev?.typed ?? 0) + tail.length - (prev?.tail.length ?? 0),
+        ...(written ? { written } : {}),
       };
       // `thinking` is left as it is: the trace shows the draft and opens for it on its own
       // (ActivityLine), so a call landing after answer text still opens Worked.
@@ -584,7 +762,13 @@ export function applyEvent(
         next.tools,
         event.tool_call_id,
         event.child_id,
-        (c) => ({ ...c, phase: event.phase, status: "running", step: event.step }),
+        (c) => ({
+          ...c,
+          phase: event.phase,
+          status: "running",
+          step: event.step,
+          activity: event.activity || undefined,
+        }),
         { treeSpent: event.tree_spent, treeBudget: event.tree_budget },
       );
       break;
@@ -622,9 +806,16 @@ export function applyEvent(
       // the reasoning, not a separate flat list (a 20-search child stays readable).
       next.tools = withFanChild(next.tools, event.tool_call_id, event.child_id, (c) => ({
         ...c,
+        activity: undefined,
         liveTrace: [
           ...(c.liveTrace ?? []),
-          { kind: "tool", name: event.name, arg: event.arg, ok: event.ok },
+          {
+            kind: "tool",
+            name: event.name,
+            arg: event.arg,
+            ok: event.ok,
+            ...(event.view ? { view: event.view } : {}),
+          },
         ],
       }));
       break;
@@ -640,6 +831,23 @@ export function applyEvent(
         ],
       }));
       break;
+    case "owner_note_read": {
+      const notes = [...(next.notes ?? [])];
+      for (const n of event.notes) {
+        const read = {
+          id: n.id,
+          text: n.text,
+          sentAt: n.sent_at * 1000,
+          readAt: n.read_at * 1000,
+          readOn: event.tool_call_id,
+        };
+        const at = notes.findIndex((m) => m.id === n.id);
+        if (at >= 0) notes[at] = read;
+        else notes.push(read);
+      }
+      next.notes = notes;
+      break;
+    }
     case "subagent_done":
       next.tools = withFanChild(
         next.tools,

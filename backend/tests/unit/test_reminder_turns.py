@@ -174,6 +174,11 @@ async def test_a_due_reminder_notifies_then_runs_its_turn() -> None:
     assert call["depth"] == 1  # the turn's tools see which link of a chain they are
     assert "Retry the urls" in call["conversation"][-1].text
     assert transcript.answers[0]["assistant_text"] == "Retried them."
+    # The chat draws a divider naming the reminder above its turn.
+    assert transcript.answers[0]["continuation"] == {
+        "reminder": "Retrying images",
+        "fire_at": NOW.isoformat(),
+    }
     assert runlog.finished[0]["status"] == "done"
     assert runner.live_turns == {}
     assert reminder_depth.get() is None
@@ -235,6 +240,8 @@ async def test_the_turn_is_live_while_it_runs_and_stoppable() -> None:
     assert list(runner.live_turns) == ["run-1"]
     live = runner.live_turns["run-1"]
     assert isinstance(live, _LiveTurn) and live.session_id == "chat-1"
+    # An attaching client gets the divider too, before anything is recorded.
+    assert live.continuation is not None and live.continuation["reminder"] == "Retrying images"
     assert live.task is not None
     live.task.cancel()
     await asyncio.gather(*runner._turns)
@@ -327,3 +334,37 @@ async def test_a_turn_that_could_not_start_is_handed_back() -> None:
     assert await runner.tick(now=NOW) == 1
     await asyncio.gather(*runner._turns)
     assert len(executor.calls) == 1
+
+
+def _occurrence(index: int, count: int = 3) -> Reminder:
+    from dataclasses import replace
+    from datetime import timedelta
+
+    return replace(
+        _reminder(),
+        fire_at=NOW + timedelta(hours=index),
+        series_id="s",
+        every_minutes=60,
+        repeat_count=count,
+        repeat_index=index,
+        repeat_anchor=NOW,
+    )
+
+
+def test_a_repeating_reminder_says_where_it_is_in_its_series() -> None:
+    from datetime import timedelta
+
+    assert notification(_occurrence(1)).title == "Reminder · 2 of 3"
+    middle = reminder_conversation(
+        _occurrence(1), "", "America/New_York", now=NOW + timedelta(hours=1)
+    )
+    text = middle[-1].text
+    assert "repeats every 1 h: this is 2 of 3" in text
+    # 13:00 New York is the third slot, already opened by the claim.
+    assert "already set for 13:00, so don't set another" in text
+    assert "cancel id s." in text
+    last = reminder_conversation(
+        _occurrence(2), "", "America/New_York", now=NOW + timedelta(hours=2)
+    )
+    assert "This is the last one." in last[-1].text
+    assert "can't start another repeat" in last[-1].text

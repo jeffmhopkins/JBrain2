@@ -11,6 +11,7 @@
 
 import {
   type CSSProperties,
+  Fragment,
   type ReactNode,
   useCallback,
   useContext,
@@ -23,7 +24,7 @@ import {
 import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/client";
 import { TakeControlButton } from "../coder/JervDesktopSheet";
 import { FadeIn } from "../components/FadeIn";
-import { FileIcon, ImageIcon } from "../components/icons";
+import { ClockIcon, FileIcon, ImageIcon } from "../components/icons";
 import { OverlayRootContext } from "../components/overlayRoot";
 import {
   FootFollower,
@@ -42,12 +43,13 @@ import { CoderPlanCard } from "./CoderPlanCard";
 import { ComputationPopover } from "./ComputationPopover";
 import { DeepResearchProgress, DeepestRunCard } from "./DeepResearchProgress";
 import { EntityWrites } from "./EntityWrites";
-import { HelperLanes, isCrewFan } from "./HelperLanes";
+import { HelperLanes, HelperStartMarker, isCrewFan, lanesAnchor } from "./HelperLanes";
 import { INLINE_KINDS, InlineProposal } from "./InlineProposal";
+import { LateNoteLine, MidTurnNotes } from "./MidTurnNotes";
 import { MUSIC_TOOL_NAMES, MusicComposeStatus } from "./MusicComposeStatus";
 import { ProposalTree } from "./ProposalTree";
 import { QuestionBlock } from "./QuestionBlock";
-import { ReminderStrip } from "./ReminderStrip";
+import { ReminderStrip, clock } from "./ReminderStrip";
 import type { ReportReadAloud } from "./ReportPlayer";
 import { SessionsPanel } from "./SessionsPanel";
 import { SubagentFan } from "./SubagentFan";
@@ -70,6 +72,7 @@ import {
   turnWriteSummary,
 } from "./entityWrites";
 import { BrainGlyph } from "./glyphs";
+import { helperAnswer, helperTimeline } from "./helperChat";
 import {
   type CalcTarget,
   type CiteTarget,
@@ -100,12 +103,15 @@ import {
   type TranscriptMessage,
   nextAutoSection,
   reconcileFoot,
+  splitAtNotes,
 } from "./transcript";
 import type {
   ChatAttachment,
   EntityRef,
   PlanContinuation,
   ProposalRef,
+  ReminderWentOff,
+  TurnMarker,
   ViewPayload,
   WebSource,
 } from "./types";
@@ -327,6 +333,7 @@ export function AgentTranscript({
     else follower.current.request();
   }, []);
   const followedSession = useRef<string | undefined>(undefined);
+  const ghostHeight = useRef(0);
   function onChatScroll(): void {
     const el = chatRef.current;
     if (!el) return;
@@ -362,8 +369,11 @@ export function AgentTranscript({
     // so the text this delta added comes out of the runway and the frame moves nothing. A
     // reader scrolled up has no follow running, and gets the runway landed.
     if (el) {
-      if (stickRef.current) runway.current?.hold(liveAnswer(el));
+      if (stickRef.current) runway.current?.hold(liveAnswer(el), ghostHeight.current);
       else runway.current?.jump(liveAnswer(el));
+      // Kept for the commit that puts the answer's first words where the ghost lines were.
+      ghostHeight.current =
+        el.lastElementChild?.querySelector(".fb-ghost")?.getBoundingClientRect().height ?? 0;
     }
     if (!el || !stickRef.current) return;
     // A chat just opened lands on its newest turn at once; a growing one is followed.
@@ -511,73 +521,113 @@ export function AgentTranscript({
       )
     : null;
 
+  const isHelperChat = Boolean(fb.active?.parent_session_id) || fb.parentChat != null;
+  // The helper's own turn is its first: a turn the owner asks it after it settles is an
+  // ordinary exchange, drawn as one.
+  const helperTurn = isHelperChat ? fb.messages.findIndex((m) => m.role === "assistant") : -1;
+
   return (
     <div className="fullbrain" ref={setOverlayRoot}>
       <OverlayRootContext.Provider value={overlayRoot}>
         {fb.active ? (
           <main
-            className="fb-chat"
+            // A helper's chat is read for its working, not its answer: its thinking trace runs
+            // the chat's full height rather than in the capped box a parent turn's foot keeps
+            // (owner, 2026-12-21).
+            className={`fb-chat${isHelperChat ? " fb-helper-chat" : ""}`}
             aria-label="Conversation"
             ref={attachChat}
             onScroll={onChatScroll}
           >
-            {fb.messages.map((m, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
-              <CoderAskContext.Provider key={i} value={askState(fb, i)}>
-                {m.continuation ? <PlanContinueDivider continuation={m.continuation} /> : null}
-                <Bubble
-                  // Transcript is append-only; the positional key is stable.
-                  // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
-                  key={i}
-                  message={m}
-                  // A turn that ended on `ask_owner` carries its question block. It is LIVE
-                  // only while it is the last turn — a reply after it is what settles the
-                  // set, live and on reopen alike (§3b I8/I9) — and a settled block reads
-                  // its answers back out of that reply's own Q/A rendering, so nothing the
-                  // owner answered lives only in a component.
-                  ask={ask(fb.messages, i, fb.answers, fb.setAnswer)}
-                  noteDomainCode={threadDomain}
-                  onOpenNote={onOpenNote}
-                  onOpenEntity={onOpenEntity}
-                  onOpenProposal={fb.setOpenProposal}
-                  onProposalEnacted={onProposalEnacted}
-                  onProposalOutcome={(outcome) => fb.send(outcome, { proposalOutcome: true })}
-                  onDeferredComplete={(msg) => {
-                    void fb.send(msg, { deferredOutcome: true });
-                  }}
-                  onPlanChanged={fb.reloadSessions}
-                  chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
-                  onStop={fb.stop}
-                  // Every session a turn links to (a helper's lane, the roster card's rows) is
-                  // a child of this chat, so it opens with this chat to return to.
-                  onOpenSession={fb.openChild}
-                  // The positional key doubles as the read-aloud turn key (append-only,
-                  // so it stays put for the turn's lifetime).
-                  audio={
-                    readAloud
-                      ? {
-                          playing: readAloud.playing === String(i),
-                          autoPlay: readAloud.autoPlay,
-                          onToggle: () => readAloud.onToggle(String(i), m.text),
-                          onToggleAuto: readAloud.onToggleAuto,
-                        }
-                      : undefined
-                  }
-                  // The raw keyed capability (not the turn-bound `audio`) so a card inside the
-                  // turn — the deep-research report — can play its own text under its own key.
-                  readAloud={
-                    readAloud
-                      ? {
-                          playing: readAloud.playing,
-                          onToggle: readAloud.onToggle,
-                          playSections: readAloud.playSections,
-                          progress: readAloud.progress,
-                        }
-                      : undefined
-                  }
-                />
-              </CoderAskContext.Provider>
-            ))}
+            {fb.messages.map((m, i) => {
+              // jerv's turn drawn in pieces around the mid-turn messages it read, each where
+              // it read it; the last piece is the turn as the rest of this code knows it.
+              const parts =
+                helperTurn === i ? [{ message: m, notes: m.notes ?? [] }] : splitAtNotes(m);
+              return (
+                // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
+                <CoderAskContext.Provider key={i} value={askState(fb, i)}>
+                  {m.continuation ? <TurnDivider marker={m.continuation} /> : null}
+                  {/* A helper's chat is its talk with jerv: the brief and jerv's words on
+                    jerv's side, its thinking, steps and questions on its own, then its
+                    answer as the turn's bubble (owner's pick A, docs/mocks/helper-chat/). */}
+                  {helperTurn === i && <HelperWork message={m} />}
+                  {parts.map((p, k) => {
+                    const last = k === parts.length - 1;
+                    const bubble =
+                      last && isHelperChat && i === 0 && m.role === "user" ? (
+                        <HelperSaid from="jerv" verb="jerv's brief" text={m.text} />
+                      ) : last && helperTurn === i && m.streaming && m.text === "" ? null : (
+                        <Bubble
+                          message={helperTurn === i ? helperAnswer(m) : p.message}
+                          // Every piece numbers its citations across the whole turn.
+                          whole={helperTurn === i ? undefined : m}
+                          // A turn that ended on `ask_owner` carries its question block. It is
+                          // LIVE only while it is the last turn — a reply after it is what
+                          // settles the set, live and on reopen alike (§3b I8/I9) — and a
+                          // settled block reads its answers back out of that reply's own Q/A
+                          // rendering, so nothing the owner answered lives only in a component.
+                          ask={last ? ask(fb.messages, i, fb.answers, fb.setAnswer) : undefined}
+                          noteDomainCode={threadDomain}
+                          onOpenNote={onOpenNote}
+                          onOpenEntity={onOpenEntity}
+                          onOpenProposal={fb.setOpenProposal}
+                          onProposalEnacted={onProposalEnacted}
+                          onProposalOutcome={(outcome) =>
+                            fb.send(outcome, { proposalOutcome: true })
+                          }
+                          onDeferredComplete={(msg) => {
+                            void fb.send(msg, { deferredOutcome: true });
+                          }}
+                          onPlanChanged={fb.reloadSessions}
+                          chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
+                          onStop={fb.stop}
+                          // Every session a turn links to (a helper's lane, the roster card's
+                          // rows) is a child of this chat, so it opens with this chat to
+                          // return to.
+                          onOpenSession={fb.openChild}
+                          chatId={fb.active?.id}
+                          // The message index doubles as the read-aloud turn key (append-only,
+                          // so it stays put for the turn's lifetime); the whole turn is read.
+                          audio={
+                            readAloud && last
+                              ? {
+                                  playing: readAloud.playing === String(i),
+                                  autoPlay: readAloud.autoPlay,
+                                  onToggle: () => readAloud.onToggle(String(i), m.text),
+                                  onToggleAuto: readAloud.onToggleAuto,
+                                }
+                              : undefined
+                          }
+                          // The raw keyed capability (not the turn-bound `audio`) so a card
+                          // inside the turn — the deep-research report — can play its own text
+                          // under its own key.
+                          readAloud={
+                            readAloud
+                              ? {
+                                  playing: readAloud.playing,
+                                  onToggle: readAloud.onToggle,
+                                  playSections: readAloud.playSections,
+                                  progress: readAloud.progress,
+                                }
+                              : undefined
+                          }
+                        />
+                      );
+                    return (
+                      // Keyed by piece: when a split appears mid-turn, what was the whole
+                      // bubble stays mounted as the first piece (its open disclosures, a
+                      // playing card, the helpers' lanes), and the piece after mounts new.
+                      // biome-ignore lint/suspicious/noArrayIndexKey: a turn's pieces only grow
+                      <Fragment key={k}>
+                        {bubble}
+                        {p.notes.length > 0 && <MidTurnNotes notes={p.notes} />}
+                      </Fragment>
+                    );
+                  })}
+                </CoderAskContext.Provider>
+              );
+            })}
             {fb.messages.length === 0 && <p className="fb-empty">{emptyText}</p>}
             {/* A working helper's chat takes no message; this is its one control. */}
             {fb.helperRunning && (
@@ -629,6 +679,7 @@ export function FullBrainSurface({
           key={fb.active.id}
           sessionId={fb.active.id}
           refreshKey={`${fb.messages.length}:${fb.busy ? 1 : 0}`}
+          onChanged={fb.reloadSessions}
         />
       ) : null}
       <AgentTranscript
@@ -711,6 +762,31 @@ export function ProposalSheet({
         />
       )}
     </aside>
+  );
+}
+
+/** The divider above a turn the owner did not start: a plan step or a reminder going off. */
+export function TurnDivider({ marker }: { marker: TurnMarker }): ReactNode {
+  return "reminder" in marker ? (
+    <ReminderDivider marker={marker} />
+  ) : (
+    <PlanContinueDivider continuation={marker} />
+  );
+}
+
+/** The hairline above the turn a reminder started when it went off, so the owner sees when the
+ * timer fired and why jerv spoke unasked (owner 2026-12-20). Amber, the reminder's colour. */
+export function ReminderDivider({ marker }: { marker: ReminderWentOff }): ReactNode {
+  return (
+    <div className="fb-plan-continue fb-reminder-off">
+      <span className="fb-plan-continue-lab">
+        <span className="fb-reminder-off-mark" aria-hidden="true">
+          <ClockIcon size={11} />
+        </span>
+        Reminder went off · {clock(marker.fire_at, Date.now())}
+        {marker.reminder ? <span className="fb-reminder-off-msg"> · {marker.reminder}</span> : null}
+      </span>
+    </div>
   );
 }
 
@@ -1045,14 +1121,19 @@ function Bubble({
   onOpenEntity,
   onStop,
   onOpenSession,
+  chatId,
   onDeferredComplete,
   onPlanChanged,
   audio,
   readAloud,
   ask,
   noteDomainCode,
+  whole,
 }: {
   message: TranscriptMessage;
+  /** The whole turn, when `message` is one piece of it (`splitAtNotes`): `[^n]` and `[=n]`
+   * count across the turn, so a later piece's citations resolve against every step. */
+  whole?: TranscriptMessage | undefined;
   onOpenNote?: ((noteId: string) => void) | undefined;
   onOpenProposal?: ((proposalId: string) => void) | undefined;
   /** Refresh the home stream after an inline enact wrote a note. */
@@ -1067,6 +1148,8 @@ function Bubble({
   onStop?: (() => void) | undefined;
   /** Open a sub-agent child's own session by id (from the fan's row). */
   onOpenSession?: ((sessionId: string) => void) | undefined;
+  /** This chat's id: its helpers' Desk button reads the desk from its pad. */
+  chatId?: string | undefined;
   /** A deferred tool call's task_status card finished — send the auto-resume turn. */
   onDeferredComplete?: ((resumeMessage: string) => void) | undefined;
   /** An in-card plan action fired — refresh the session list so the composer plan pill
@@ -1182,6 +1265,7 @@ function Bubble({
         {/* `typed` is the aside from an answered set (the block renders the pairs); null
             means this turn carried no pairs at all, so the text is his whole message. */}
         {typed === null ? message.text : typed}
+        {message.lateNote && <LateNoteLine />}
       </div>
     );
   }
@@ -1208,10 +1292,13 @@ function Bubble({
   // A live sub-agent fan attaches to its spawn_subagent call; the bubble must stay up
   // to host it (computed here so the streaming guard below can honor it too).
   const hasLiveFan = message.tools.some((t) => t.fan);
+  // An earlier piece of a turn split at the owner's notes is settled, but its helpers run
+  // as long as the turn does.
+  const turn = whole ?? message;
   // The rich live accordion shows only WHILE the turn streams. On settle it gives way
   // to the persisted `subagent_synthesis` roster card (the same surface a reopen shows),
   // so live-finished and reloaded look identical — one consistent research surface.
-  const liveFanActive = hasLiveFan && message.streaming;
+  const liveFanActive = hasLiveFan && turn.streaming;
   // While the turn is still streaming, hold the whole bubble until the answer
   // text begins — tool calls alone shouldn't pop an empty Worked block ahead of
   // any prose. EXCEPT a reasoning model (show the live "Thinking…" disclosure), a
@@ -1227,7 +1314,10 @@ function Bubble({
     liveStatuses.length === 0 &&
     !hasLiveFan &&
     // A loop stop is told on the turn even before any answer.
-    !message.loops
+    !message.loops &&
+    // The piece after an owner's note shows its steps at once: the turn's words are above
+    // the note, so these steps are what jerv is doing about it.
+    !(whole !== undefined && whole !== message && message.tools.length > 0)
   ) {
     return null;
   }
@@ -1249,17 +1339,17 @@ function Bubble({
   // just notes); a web source (jerv) renders as a favicon that opens the page (handled
   // in Markdown). Within a tool, notes precede web precede entities, so a note-only
   // turn keeps its original numbering.
-  const citeTargets: CiteTarget[] = message.tools.flatMap((t) => [
+  const citeTargets: CiteTarget[] = turn.tools.flatMap((t) => [
     ...(t.sources ?? []).map((s): CiteTarget => ({ kind: "note", noteId: s.noteId })),
     ...(t.webSources ?? []).map((w): CiteTarget => ({ kind: "web", url: w.url, title: w.title })),
     ...(t.entities ?? []).map((e): CiteTarget => ({ kind: "entity", entityId: e.entity_id })),
   ]);
-  const calcTargets = computations(message);
+  const calcTargets = computations(turn);
   // Where the model stopped to use a tool, the answer says so (inline-tool-marks.html). Only
   // offsets inside the text revealed so far: a mark never runs ahead of the paced prose.
   // One parse of the text for every tool's spot (`markSpots`), not one per tool.
   const spot = markSpots(shownText);
-  const markGroups = toolMarks(message.tools, shownText.length, spot);
+  const markGroups = toolMarks(message.tools, shownText.length, spot, message.streaming);
   const markNodes = (base: number, length: number) =>
     markGroups
       .filter((g) => g.offset > base && g.offset <= base + length)
@@ -1288,9 +1378,7 @@ function Bubble({
   // they stay reachable as tappable links inside the Worked step that surfaced
   // them, so an oblique reference ("your wife") never spawns a loose pill.
   const entities = [
-    ...new Map(
-      message.tools.flatMap((t) => t.entities ?? []).map((e) => [e.entity_id, e]),
-    ).values(),
+    ...new Map(turn.tools.flatMap((t) => t.entities ?? []).map((e) => [e.entity_id, e])).values(),
   ];
 
   // A proposal the turn staged — surfaced in the answer itself (not buried in the
@@ -1356,6 +1444,9 @@ function Bubble({
   // image+research turn used to drop the fan when it took the image-split early return).
   // A Coder task call's fan stays after the turn and on reopen: its subagents are OpenCode
   // sessions in the sandbox, so no roster card or session of their own replaces it.
+  // Over the whole turn: the lanes sit in the piece that started them, and a desk write
+  // after the owner's note must still refresh their Desk.
+  const deskMoved = turn.tools.filter((t) => DESK_TOOLS.has(t.name) && t.ok !== undefined).length;
   const fanBlocks = message.tools
     .filter((t) => t.fan && (liveFanActive || t.name.startsWith("coder.")))
     .map(
@@ -1367,15 +1458,18 @@ function Bubble({
           <HelperLanes
             key={t.id}
             fan={t.fan}
-            running={message.streaming}
+            anchor={lanesAnchor(t.id)}
+            running={turn.streaming}
             onStop={onStop}
             onOpen={onOpenSession}
+            chatId={chatId}
+            deskMoved={deskMoved}
           />
         ) : (
           <SubagentFan
             key={t.id}
             fan={t.fan}
-            running={message.streaming}
+            running={turn.streaming}
             onStop={onStop}
             // A Coder task call's children are OpenCode sessions inside the sandbox, not
             // jerv sessions: there is nothing here to open.
@@ -1422,6 +1516,13 @@ function Bubble({
       order: callOrder(t.id),
       item: { kind: "status" as const, key: `s-${t.id}`, tool: t },
     })),
+    // While helpers run, where jerv started them holds a marker pointing to their lanes
+    // below; on settle the roster view takes the same spot.
+    ...(liveFanActive && !nestFanInDr ? message.tools.filter(isCrewFan) : []).map((t) => ({
+      at: t.textOffset,
+      order: callOrder(t.id),
+      item: { kind: "crew" as const, key: `c-${t.id}`, tool: t },
+    })),
     ...viewsToRender.map((v, i) => ({
       at: callOffset(v.tool_call_id),
       order: callOrder(v.tool_call_id),
@@ -1429,6 +1530,14 @@ function Bubble({
     })),
   ];
   const runs = answerRuns(shownText, anchored, spot);
+  // The answer is being written only while nothing has started after its last words: a call
+  // being written or made, or reasoning, means the model has moved on, and the line of runway
+  // the live text keeps under it read as a blank band over the foot until the next words.
+  const answerGrowing =
+    message.streaming &&
+    !message.thinking &&
+    !message.draftCall &&
+    !message.tools.some((t) => t.textOffset === message.text.length);
   const calcMarkers = (shownText.match(/\[=\d+\]/g) ?? []).length;
   const renderRun = (r: AnswerRun<AnswerItem>, i: number) => {
     if (r.kind === "text") {
@@ -1458,6 +1567,7 @@ function Bubble({
           // past the card, so prose above a card is done, and a live runway there was a blank
           // line over the card.
           streaming={message.streaming && i === runs.length - 1}
+          growing={answerGrowing && i === runs.length - 1}
           calcMarkers={calcMarkers}
           marks={markNodes(r.base, r.text.length)}
         />
@@ -1465,6 +1575,10 @@ function Bubble({
     }
     const it = r.item;
     if (it.kind === "preview") return <GeneratingPreview key={it.key} tool={it.tool} />;
+    if (it.kind === "crew")
+      return it.tool.fan ? (
+        <HelperStartMarker key={it.key} fan={it.tool.fan} callId={it.tool.id} />
+      ) : null;
     if (it.kind === "status") {
       return isDeepResearchProgress(it.tool.name) ? (
         <DeepResearchProgress
@@ -1568,7 +1682,7 @@ function Bubble({
   const wrotePlan =
     !message.streaming &&
     runs.length === 0 &&
-    !message.continuation &&
+    !(message.continuation && "step" in message.continuation) &&
     message.views.some((v) => v.view === "plan_card" && planWrites.has(v.tool_call_id ?? ""));
   const activityLine =
     message.reasoning || draft || message.tools.length > 0 || settledAnswer || streamingAudio ? (
@@ -1619,6 +1733,7 @@ function Bubble({
               entities={entities}
               onEntity={onOpenEntity}
               streaming={message.streaming}
+              growing={answerGrowing}
               marks={markNodes(0, shownText.length)}
             />
           </div>
@@ -1789,7 +1904,8 @@ function unescapeJsonText(raw: string): string {
 }
 
 // The tool call the model is writing, live, at the end of the thinking trace: which tool, how
-// long its arguments have grown, and their last few lines. Gone once the call is whole (its
+// long its arguments have grown, and their last few lines, under a line for each call of the
+// round already written. Gone once the call is whole (its
 // step joins the trace where it was called) or the turn settles.
 function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
   // The server sends the argument in quarter-second slices, which landed as four jumps a
@@ -1815,6 +1931,16 @@ function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
   useFootFollow(tail, noText, true, preview);
   return (
     <>
+      {draft.written?.map((call, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a round's calls append in order
+        <span className="fb-think-tool" key={i}>
+          <span className="fb-think-mark" aria-hidden="true">
+            ·
+          </span>
+          <span className="fb-think-name">Wrote {call.name || "a tool call"}</span>
+          <span className="fb-think-arg">{charCount(call.chars)}</span>
+        </span>
+      ))}
       <span className="fb-think-tool live">
         <span className="fb-think-mark" aria-hidden="true">
           ·
@@ -1855,6 +1981,7 @@ export function latestPlanWrite(
 type AnswerItem =
   | { kind: "preview"; key: string; tool: ToolActivity }
   | { kind: "status"; key: string; tool: ToolActivity }
+  | { kind: "crew"; key: string; tool: ToolActivity }
   | { kind: "view"; key: string; payload: ViewPayload };
 
 // One item in the interleaved "Thinking" trace: a run of reasoning text, or a tool
@@ -1866,7 +1993,7 @@ type ThinkItem = { kind: "text"; text: string } | { kind: "tool"; step: ToolStep
 // only grow, so call order already IS trace order; a tool with no offset (an older
 // persisted turn) lands at the end rather than being dropped. Pure, so it's testable
 // and the render stays declarative.
-function thinkingTrace(reasoning: string, tools: ToolActivity[]): ThinkItem[] {
+function thinkingTrace(reasoning: string, tools: ToolActivity[], running: boolean): ThinkItem[] {
   const placed = tools
     .map((t) => ({ t, off: Math.min(t.reasoningOffset ?? reasoning.length, reasoning.length) }))
     .sort((a, b) => a.off - b.off);
@@ -1875,11 +2002,69 @@ function thinkingTrace(reasoning: string, tools: ToolActivity[]): ThinkItem[] {
   for (const { t, off } of placed) {
     const at = Math.max(cursor, off);
     if (at > cursor) items.push({ kind: "text", text: reasoning.slice(cursor, at) });
-    items.push({ kind: "tool", step: toolStep(t) });
+    items.push({ kind: "tool", step: toolStep(t, running) });
     cursor = at;
   }
   if (cursor < reasoning.length) items.push({ kind: "text", text: reasoning.slice(cursor) });
   return items;
+}
+
+// One message between a helper and jerv in the helper's own chat: jerv's on the right, where
+// the person's own words sit in a chat, the helper's on the left.
+function HelperSaid({
+  from,
+  verb,
+  text,
+}: {
+  from: "helper" | "jerv";
+  verb: string;
+  text: string;
+}): ReactNode {
+  return (
+    <div className={`fb-hs fb-hs-${from}`}>
+      <p className="fb-hs-who">{verb}</p>
+      <p className="fb-hs-text">{text}</p>
+    </div>
+  );
+}
+
+// A helper turn's work above its answer, in the order it happened: each run of its thinking
+// whole (no capped box: in its own chat the work is what is read), its tool steps as one-line
+// rows, and its talk with jerv as messages.
+function HelperWork({ message }: { message: TranscriptMessage }): ReactNode {
+  const items = helperTimeline(message);
+  let thought = false;
+  return (
+    <>
+      {items.map((it) => {
+        if (it.kind === "said")
+          return <HelperSaid key={it.key} from={it.from} verb={it.verb} text={it.text} />;
+        if (it.kind === "step")
+          return (
+            <p key={it.key} className="fb-hw-step">
+              <ThinkTool step={toolStep(it.tool, message.streaming)} />
+            </p>
+          );
+        const first = !thought;
+        thought = true;
+        return (
+          <div key={it.key} className="fb-hw-think">
+            {(first || it.live) && (
+              <p className="fb-hw-label">
+                {it.live && <span className="fb-act-pulse" aria-hidden="true" />}
+                {it.live ? "Thinking…" : "Thought"}
+              </p>
+            )}
+            <div className="fb-hw-trace">{it.text.trim()}</div>
+          </div>
+        );
+      })}
+      {/* Between a step landing and its next words nothing above moves, so say it works. */}
+      {message.streaming && message.text === "" && items.at(-1)?.kind !== "think" && (
+        <p className="fb-answer-pending">Working…</p>
+      )}
+    </>
+  );
 }
 
 // A tool call shown inline inside the "Thinking" trace: a ✓/✕/· mark, the friendly
@@ -1972,6 +2157,8 @@ function ActivityLine({
   const [ms, setMs] = useState<number | null>(null);
   const traceRef = useRef<HTMLDivElement | null>(null);
   const flowRef = useRef<HTMLDivElement | null>(null);
+  // What the trace's follow moves by the part of a pixel its scroll cannot show.
+  const shiftRef = useRef<HTMLDivElement | null>(null);
   useStreamFade(flowRef, streaming, reasoning);
   const stepsRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
@@ -2088,6 +2275,8 @@ function ActivityLine({
     traceLive,
     followTrace,
     `${reasoning.length}:${tools.length}:${draft?.chars}`,
+    undefined,
+    shiftRef,
   );
 
   // The Worked list is capped and scrolls like the trace, so a long run of calls never
@@ -2101,7 +2290,7 @@ function ActivityLine({
   useFootFollow(stepsRef, noText, followSteps, stepsKey);
 
   const hasReasoning = reasoning !== "" || draft !== undefined;
-  const steps = tools.map(toolStep);
+  const steps = tools.map((t) => toolStep(t, streaming));
   const sourceCount = steps.reduce((n, s) => n + s.sources.length, 0);
   // A JStream call the studio refused is a failure too, so the header agrees with a group's count.
   const failCount = steps.filter(stepFailed).length;
@@ -2112,7 +2301,7 @@ function ActivityLine({
   // group's count, a parallel call's result) sits mid-list, where an end-of-list fade lands on
   // the wrong words. Decided once per row key, by whether its first step was ever on screen:
   // calls folding into a group remount it under a new key, but its words are already shown.
-  const stepItems = groupSteps(steps);
+  const stepItems = groupSteps(steps, streaming);
   const shownSteps = useRef(new Set<string>());
   const rowFade = useRef(new Map<string, boolean>());
   if (!followSteps) for (const k of rowFade.current.keys()) rowFade.current.set(k, false);
@@ -2196,7 +2385,9 @@ function ActivityLine({
             onClick={() => openByHand("work")}
           >
             <GearGlyph />
-            <span className="fb-act-lab">Worked</span>
+            <span className="fb-act-lab">
+              {streaming && tools.some((t) => t.ok === undefined) ? "Working" : "Worked"}
+            </span>
             <span className="fb-act-count">
               {" · "}
               {/* What landed leads; the step count follows it. A turn that wrote to the
@@ -2231,19 +2422,21 @@ function ActivityLine({
                   // trace a line under the follow.
                   data-stream-runway={followTrace ? "" : undefined}
                 >
-                  {/* Its own fade, apart from the draft's: the draft's text is trimmed. */}
-                  <div className="fb-trace-flow" ref={flowRef}>
-                    {thinkingTrace(reasoning, tools).map((it, i) =>
-                      it.kind === "text" ? (
-                        // biome-ignore lint/suspicious/noArrayIndexKey: trace items append in order
-                        <span key={i}>{it.text}</span>
-                      ) : (
-                        // biome-ignore lint/suspicious/noArrayIndexKey: trace items append in order
-                        <ThinkTool key={i} step={it.step} />
-                      ),
-                    )}
+                  <div ref={shiftRef}>
+                    {/* Its own fade, apart from the draft's: the draft's text is trimmed. */}
+                    <div className="fb-trace-flow" ref={flowRef}>
+                      {thinkingTrace(reasoning, tools, streaming).map((it, i) =>
+                        it.kind === "text" ? (
+                          // biome-ignore lint/suspicious/noArrayIndexKey: trace items append in order
+                          <span key={i}>{it.text}</span>
+                        ) : (
+                          // biome-ignore lint/suspicious/noArrayIndexKey: trace items append in order
+                          <ThinkTool key={i} step={it.step} />
+                        ),
+                      )}
+                    </div>
+                    {draft && <DraftTrace draft={draft} />}
                   </div>
-                  {draft && <DraftTrace draft={draft} />}
                 </div>
               </div>
             )}
@@ -2803,6 +2996,10 @@ function ProposalChip({
 // toggle. A read_entity/neighborhood step surfaces every related entity as a chip
 // (one per relationship edge), so a richly-connected entity turns the result into a
 // wall; the cap keeps the step calm on a phone with every entity still one tap away.
+// jerv's calls that change what is on the desk (BUILDER_AGENTS_PLAN B1): each settled one
+// re-reads the helpers' Desk pill.
+const DESK_TOOLS = new Set(["pad_write", "pad_edit", "pad_delete", "desk_share", "desk_handoff"]);
+
 const ENTITY_CHIP_CAP = 6;
 
 // How many ledger lines show on the face of a turn before the rest defer to the steps

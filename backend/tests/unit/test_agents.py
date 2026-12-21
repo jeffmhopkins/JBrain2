@@ -10,6 +10,8 @@ from jbrain.agent.agents import (
     AGENT_NAMES,
     AGENTS,
     ARCHIVIST_TOOLS,
+    BUILD_TOOLS,
+    BUILDER_TOOLS,
     CITES_COMPUTATIONS,
     DEFAULT_AGENT,
     ENGINE_ONLY_PERSONAS,
@@ -42,7 +44,7 @@ from jbrain.agent.toolfile import load_tool
 from jbrain.agent.toolregistry import NEVER_DEFAULT, RegisteredTool, ToolRegistry
 
 
-def test_twelve_agents_are_defined() -> None:
+def test_thirteen_agents_are_defined() -> None:
     assert (
         frozenset(
             {
@@ -51,6 +53,7 @@ def test_twelve_agents_are_defined() -> None:
                 "jerv",
                 "archivist",
                 "research",
+                "builder",
                 "intake",
                 "jmolt",
                 "jmolt_observer",
@@ -161,6 +164,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "query_server_metrics",
             # A notice on the owner's desk panel (JPANEL_C6_PLAN.md §2), jerv-only.
             "panel_notify",
+            # A picture on one of the house's TVs, on the owner's card (agent/casttools.py).
+            "cast_to_tv",
             "plan",
             "update_task",
             "save_report",
@@ -173,6 +178,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "check_helpers",
             "stop_helper",
             "message_helper",
+            "desk_share",
+            "desk_handoff",
             "research_report",
             "remove_research_report",
             # The owner's JStream studio; ON_REQUEST too, so offered only when asked for.
@@ -309,13 +316,35 @@ def test_subagent_persona_is_web_sandboxed_and_kb_less() -> None:
     assert SPAWN_TOOL not in (research.tools or frozenset())
 
 
-def test_spawn_set_is_the_research_persona() -> None:
-    """The closed spawn set is the one child persona — `spawn_subagent` validates against
+def test_spawn_set_is_the_research_and_builder_personas() -> None:
+    """The closed spawn set is the two child personas — `spawn_subagent` validates against
     it BEFORE agent_for (which would otherwise resolve an unknown name to the KB-capable
     curator). review and summarize went with the feeding waves."""
-    assert frozenset({"research"}) == SUBAGENT_PERSONAS
+    assert frozenset({"research", "builder"}) == SUBAGENT_PERSONAS
     assert SUBAGENT_PERSONAS <= AGENT_NAMES
     assert all(AGENTS[p].reads_knowledge_base is False for p in SUBAGENT_PERSONAS)
+
+
+def test_builder_persona_is_research_plus_the_making_tools() -> None:
+    """A builder reads the web like a helper and adds only the making tools; it never
+    reads the knowledge base, never holds the location, and cannot spawn."""
+    builder = AGENTS["builder"]
+    assert builder.tools == BUILDER_TOOLS == RESEARCH_TOOLS | BUILD_TOOLS
+    making = {"canvas", "write_document", "save_file", "fetch_image", "image_search"}
+    # The by-id readers and the shelf tools resolve within the crew's reach
+    # (chat_images.crew_reach).
+    shelf = {"view_images", "analyze_image", "find_artifacts", "name_artifact"}
+    # The renders go through the turn's render queue (agent/renderqueue.py).
+    renders = {"generate_image", "edit_image", "generate_music", "edit_music", "make_loop"}
+    video = {"video_assets", "check_video", "make_video", "video_status", "wait"}
+    assert frozenset({*making, *shelf, *renders, *video}) == BUILD_TOOLS
+    assert builder.reads_knowledge_base is False
+    assert "current_location" not in BUILDER_TOOLS
+    assert SPAWN_TOOL not in BUILDER_TOOLS
+    assert builder.budget_multiplier == 2
+    # Only jerv starts one: no owner opens a builder chat, yet its sessions are storable.
+    assert "builder" in ENGINE_ONLY_PERSONAS and not is_owner_agent("builder")
+    assert "builder" in STORABLE_OWNER_AGENTS
 
 
 def test_intake_is_a_capture_only_non_owner_persona() -> None:
@@ -802,16 +831,21 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v106",
-            "eca8ea57f66aaef7e27c65352a8a6d6b7b8bc130f4bcf094d2d200a577da69ee",
+            "agent-jerv-v115",
+            "3a16f7f48f375b5062f6d7915f2155391a2728a7689c0910308ac676ffacb3bc",
         ),
         "archivist": (
             "agent-archivist-v16",
             "34858bbdbff9aae808d0c5d3b425b5678e4774db7df73a5f156486d41820949c",
         ),
         "research": (
-            "agent-research-v22",
-            "d5621284e59701c79d09d2a65ca07705dfbaf877b3c1b2c8578f22822d9e7640",
+            "agent-research-v23",
+            "cbde2e871b52e90810eaf365763be3739a9d722bb13133a424324ce1e7a9bdf0",
+        ),
+        # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
+        "builder": (
+            "agent-builder-v6",
+            "f23e4081bd121a4c7181c5fd1eb33a2140299e1154ef9d4c44cbbcc8090ed649",
         ),
         "intake": (
             "agent-intake-v2",

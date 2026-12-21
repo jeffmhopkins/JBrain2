@@ -16,6 +16,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from jbrain import model_calls
 from jbrain.api import debug
 from jbrain.api import engine as engine_api
 from jbrain.auth import service as auth_service
@@ -1611,3 +1612,62 @@ def test_slot_probe_refuses_an_engine_that_pins_no_slots(
     resp = _probe(client, key)
     assert resp.status_code == 409 and "no slots" in resp.json()["detail"]
     assert upstream.calls == []
+
+
+def test_gufo_cache_log_parses_the_engines_cache_lines(
+    box: tuple[TestClient, str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, key, state = box
+    resp = client.get("/api/debug/llm/gufo-cache-log", headers=_auth(key))
+    assert resp.status_code == 409
+
+    state.settings_store.values["llm_local_engine_effective"] = "gufo"
+
+    async def tail(stream: str = "upstream") -> str:
+        return (
+            "t0 [INFO] [http] request=1 event=completed\n"
+            "t1 [INFO] [cache] schema=component-cache-v1 event=acquire reuse=none\n"
+            "t2 [INFO] [cache] schema=component-cache-v1 event=retention action=2 reason=1"
+        )
+
+    monkeypatch.setattr(state.local_gateway, "tail_upstream_logs", tail, raising=False)
+    resp = client.get("/api/debug/llm/gufo-cache-log", headers=_auth(key))
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["acquire"] == {"none": 1}
+    assert body["retention"] == {"removed:byte_capacity": 1}
+    assert len(body["events"]) == 2
+    counts = client.get(
+        "/api/debug/llm/gufo-cache-log", params={"events": "false"}, headers=_auth(key)
+    ).json()
+    assert "events" not in counts
+
+    async def broken(stream: str = "upstream") -> str:
+        raise LocalGatewayError("refused")
+
+    monkeypatch.setattr(state.local_gateway, "tail_upstream_logs", broken, raising=False)
+    assert client.get("/api/debug/llm/gufo-cache-log", headers=_auth(key)).status_code == 502
+
+
+def test_cache_trace_reads_the_window_it_was_asked_for(
+    box: tuple[TestClient, str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, key, _state = box
+    asked: dict[str, Any] = {}
+
+    async def trace(maker: object, ctx: object, **kw: Any) -> dict[str, Any]:
+        asked.update(kw)
+        return {"calls": 0, "streams": []}
+
+    monkeypatch.setattr(model_calls, "cache_trace", trace)
+    resp = client.get(
+        "/api/debug/llm/cache-trace", params={"hours": 2, "ref": "chat:1"}, headers=_auth(key)
+    )
+    assert resp.status_code == 200 and resp.json() == {"calls": 0, "streams": []}
+    assert asked == {"seconds": 7200.0, "model": None, "ref": "chat:1"}
+    assert (
+        client.get(
+            "/api/debug/llm/cache-trace", params={"hours": 999}, headers=_auth(key)
+        ).status_code
+        == 422
+    )

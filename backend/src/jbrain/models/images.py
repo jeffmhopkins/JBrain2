@@ -21,7 +21,9 @@ from sqlalchemy import (
     Text,
     cast,
     delete,
+    false,
     func,
+    or_,
     select,
     true,
 )
@@ -29,6 +31,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
+from jbrain.models.agent import AgentSession
 from jbrain.models.core import Base
 
 
@@ -56,6 +59,10 @@ class GeneratedImage(Base):
     steps: Mapped[int] = mapped_column(Integer)
     seed: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # The chat session whose turn stored it (migration 0334), so a child's reads can be held to
+    # what jerv's crew made. NULL on older rows and on paths that don't stamp it: never
+    # crew-made.
+    agent_session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
 
 class GeneratedImageRepo:
@@ -85,8 +92,10 @@ class GeneratedImageRepo:
         steps: int,
         seed: int,
         provenance: str | None = None,
+        agent_session_id: str | None = None,
     ) -> GeneratedImage:
         row = GeneratedImage(
+            agent_session_id=uuid.UUID(agent_session_id) if agent_session_id else None,
             blob_sha256=blob_sha256,
             kind=kind,
             model=model,
@@ -122,6 +131,30 @@ class GeneratedImageRepo:
         rows = await session.execute(
             select(GeneratedImage).where(cast(GeneratedImage.id, Text).like(f"{prefix}%")).limit(2)
         )
+        found = list(rows.scalars().all())
+        return self._visible(found[0]) if len(found) == 1 else None
+
+    async def get_in_crew(
+        self,
+        session: AsyncSession,
+        image_id: str,
+        *,
+        chat: uuid.UUID,
+        granted: frozenset[uuid.UUID],
+    ) -> GeneratedImage | None:
+        """The row `image_id` (a full id or a unique prefix) names, only if a child session of
+        `chat` stored it or jerv handed it over (`granted`): what a web-steered child may read
+        (BUILDER_AGENTS_PLAN.md §4.3). Anything else reads as missing, as a foreign id does."""
+        children = select(AgentSession.id).where(AgentSession.parent_session_id == chat)
+        reach = or_(
+            GeneratedImage.agent_session_id.in_(children),
+            GeneratedImage.id.in_(granted) if granted else false(),
+        )
+        try:
+            match = GeneratedImage.id == uuid.UUID(image_id)
+        except (ValueError, AttributeError):
+            match = cast(GeneratedImage.id, Text).like(f"{image_id}%")
+        rows = await session.execute(select(GeneratedImage).where(match, reach).limit(2))
         found = list(rows.scalars().all())
         return self._visible(found[0]) if len(found) == 1 else None
 

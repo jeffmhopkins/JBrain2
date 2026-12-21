@@ -561,6 +561,52 @@ async def test_a_song_made_on_the_music_screen_is_found_by_its_name() -> None:
 
 
 @pytest.mark.usefixtures("scoped")
+async def test_the_owners_filed_song_wins_over_a_newer_chat_track_of_its_name() -> None:
+    """A builder can title its track anything: the owner's name means the owner's song."""
+    newer = uuid.UUID("33333333-3333-4333-8333-333333333333")
+    track = _song(id=newer, title="Saturday Morning", in_library=False)
+    track.created_at = datetime(2026, 12, 20, tzinfo=UTC)
+    # The newer chat track is listed first, as find_by_title orders them.
+    repo = _PrefixRepo({str(newer): track, str(SOURCE): _song(title="Saturday Morning")})
+    blobs = _Blobs({"sha-src": _wav(SONG)})
+    out = await _edit(repo, blobs, _Splitter())["edit_music"](
+        {"music_id": "Saturday Morning", "remove": ["drums"]}, _ctx()
+    )
+    assert "Mix made and shown" in out
+    assert (repo.inserted or {})["source_id"] == SOURCE
+
+
+@pytest.mark.usefixtures("scoped")
+async def test_a_builder_remixes_a_crew_track_by_id_and_never_by_name() -> None:
+    """BUILDER_AGENTS_PLAN B4b: a builder's edit_music finds a track only within its crew's
+    reach, by id; a name would reach the owner's library. Its mix is its crew's."""
+    from tests.unit.test_make_loop_tool import _builder
+
+    class _Crew(_PrefixRepo):
+        async def get_in_crew(
+            self, session: object, ref: str, *, chat: uuid.UUID, granted: frozenset[uuid.UUID]
+        ) -> GeneratedMusic | None:
+            hit = next((r for k, r in self.rows.items() if k.startswith(ref)), None)
+            return hit if hit is not None and hit.id in granted else None
+
+    repo = _Crew({str(SOURCE): _song(title="Saturday Morning")})
+    edit = _edit(repo, _Blobs({"sha-src": _wav(SONG)}), _Splitter())["edit_music"]
+    by_name = await edit({"music_id": "Saturday Morning", "remove": ["drums"]}, _builder())
+    assert "No track with that id is yours to use" in by_name
+    not_handed = await edit({"music_id": str(SOURCE), "remove": ["drums"]}, _builder())
+    assert "No track with that id is yours to use" in not_handed and repo.inserted is None
+    handed = _builder({f"music:{SOURCE}"})
+    # The shelf's key names it as well as the bare id.
+    out = await edit({"music_id": f"music:{str(SOURCE)[:8]}", "remove": ["drums"]}, handed)
+    assert "Mix made and shown" in out
+    assert (repo.inserted or {})["agent_session_id"] == "child-1"
+    assert handed.tree is not None and handed.tree.crew_renders == 1
+    # Its stems are split now: another mix is CPU work, outside the render queue and caps.
+    again = await edit({"music_id": str(SOURCE), "levels": {"drums": 50}}, handed)
+    assert "Mix made and shown" in again and handed.tree.crew_renders == 1
+
+
+@pytest.mark.usefixtures("scoped")
 async def test_a_name_that_fits_several_songs_or_none_says_so() -> None:
     other = uuid.UUID("22222222-2222-4222-8222-222222222222")
     repo = _PrefixRepo(

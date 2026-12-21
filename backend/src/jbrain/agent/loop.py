@@ -29,6 +29,8 @@ from jbrain.agent.contracts import (
     JobEnqueuedEvent,
     LoopStoppedEvent,
     NoteSource,
+    OwnerNoteRead,
+    OwnerNoteReadEvent,
     ProposalRef,
     ReasoningDelta,
     ReasoningReclassify,
@@ -44,6 +46,7 @@ from jbrain.agent.contracts import (
     WebSource,
 )
 from jbrain.agent.crew import WAIT_TOOL, HelperCrew, HelperLink
+from jbrain.agent.owner_notes import OwnerInbox, defang_owner_marker, note_block
 from jbrain.agent.prompt_capture import record_prompt
 from jbrain.agent.reflexion import (
     MAX_RETRIES,
@@ -1350,6 +1353,12 @@ class AgentLoop:
         on_text: Callable[[str], None] | None = None,
         on_reasoning: Callable[[str], None] | None = None,
         on_tool: Callable[[str, dict, bool], None] | None = None,
+        # The card a tool step made, reported just before that step's `on_tool`.
+        on_view: Callable[[ViewPayload], None] | None = None,
+        # What a running tool reports of itself (`ToolContext.emit_progress`: a render's step
+        # of its total, and the words a tool gives, such as its place in the render queue),
+        # so a caller can show a long step's state; with none, a tool reports nothing.
+        on_activity: Callable[[int, int, str | None], None] | None = None,
         # Per-model-call usage (input_tokens, output_tokens) — the fullest the context
         # has been this call. The spawn service forwards it as a child context-fill meter,
         # the non-streaming twin of run_stream's UsageEvent.
@@ -1391,6 +1400,11 @@ class AgentLoop:
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
             riding_video_tokens=message_video_tokens(messages),
             helper=helper,
+            emit_progress=(
+                (lambda step, total, _preview, label: on_activity(step, total, label))
+                if on_activity is not None
+                else None
+            ),
         )
         # A caller can swap the system prompt (the wiki Editor uses its own persona); existing
         # callers pass nothing and keep the Full Brain prompt — fully backward-compatible.
@@ -1559,6 +1573,8 @@ class AgentLoop:
                 )
                 # Surface the tool step to a caller streaming the run (the sub-agent fan's
                 # live "Worked" list); the args go too so it can show what was searched.
+                if on_view is not None and dispatched.view is not None:
+                    on_view(dispatched.view)
                 if on_tool is not None:
                     on_tool(call.name, call.arguments, dispatched.shown_ok)
                 idx += 1
@@ -1615,6 +1631,7 @@ class AgentLoop:
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
         on_crew: Callable[[HelperCrew], None] | None = None,
+        owner_notes: OwnerInbox | None = None,
     ) -> AsyncGenerator[ChatEvent, None]:
         """The streaming twin of `run`: the same turn loop and guardrails, but it
         yields ChatEvents as they happen — `text_delta` per streamed chunk,
@@ -1654,6 +1671,11 @@ class AgentLoop:
         if crew is not None and on_crew is not None:
             # The caller's handle on this turn's helpers: the PWA stops one by it.
             on_crew(crew)
+        if crew is not None and owner_notes is not None:
+            # A note ends a wait on the helpers, so jerv reads it now, not at the timeout.
+            owner_notes.on_put = crew.stir.set
+            if owner_notes.waiting():
+                crew.stir.set()
         turn = self._run_stream_turn(
             session=session,
             scopes=scopes,
@@ -1677,6 +1699,7 @@ class AgentLoop:
             seen_seed=seen_seed,
             seen_sites=seen_sites,
             crew=crew,
+            owner_notes=None if buffer_retry else owner_notes,
         )
         try:
             # Closed explicitly, so a consumer that stops early still runs the body's own
@@ -1718,6 +1741,7 @@ class AgentLoop:
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
         crew: HelperCrew | None = None,
+        owner_notes: OwnerInbox | None = None,
     ) -> AsyncGenerator[ChatEvent, None]:
         """The body of `run_stream`, with the turn's helper crew (None off the root turn)."""
         if buffer_retry:
@@ -2082,7 +2106,19 @@ class AgentLoop:
                 messages.append(_step_message(turn))
                 yield ToolCallEvent(id=wait_call.id, name=wait_call.name, arguments={})
                 started = time.monotonic()
-                joined = asyncio.ensure_future(crew.collect())
+                # Ends early when a helper asks or the owner sends a note: with no timeout, it
+                # would otherwise hold both until every helper is done. Not when this join's
+                # round is the last one that may join again, or what is still running would
+                # be cut off unread when the turn ends.
+                may_join_again = _step < self._g.max_steps - 2
+
+                async def _join(wake: bool) -> tuple[list, bool]:
+                    got = await crew.collect(wake=wake)
+                    # Read at once: a helper finishing while the live queue drains must not
+                    # make an early wake look like a full join.
+                    return got, bool(crew.running())
+
+                joined = asyncio.ensure_future(_join(may_join_again))
                 joined.add_done_callback(lambda _t: live_q.put_nowait(None))
                 try:
                     while (item := await live_q.get()) is not None:
@@ -2091,11 +2127,22 @@ class AgentLoop:
                 except asyncio.CancelledError:
                     joined.cancel()
                     raise
-                content = (
-                    crew.describe([r for _cid, r in joined.result()])
-                    + "\n\n(You had started answering before these arrived: continue from where"
-                    " you stopped, without restating it.)"
-                )
+                pairs, cut_short = joined.result()
+                got = [r for _cid, r in pairs]
+                if cut_short:
+                    # Woken before every helper was done: jerv reads what woke it, below.
+                    content = (
+                        (defang_owner_marker(crew.describe(got)) + "\n\n" if got else "")
+                        + "(You had started answering, but stopped to wait for your helpers. "
+                        "A helper asked you something or the owner sent you a message, below: "
+                        "act on it, and the rest of the helpers' results come once they finish.)"
+                    )
+                else:
+                    content = (
+                        defang_owner_marker(crew.describe(got))
+                        + "\n\n(You had started answering before these arrived: continue from"
+                        " where you stopped, without restating it.)"
+                    )
                 seen_texts.append(content)
                 tool_results.append(content)
                 if tool_ctx.seen_sites is not None:
@@ -2106,13 +2153,36 @@ class AgentLoop:
                     summary=content,
                     duration_ms=_ms_since(started),
                 )
+                # The same news and owner notes a tool round carries, as the result's
+                # model-only suffix, so a reopened chat replays what jerv read. Another round
+                # always follows this one, so a note taken here does reach jerv.
+                join_suffix = ""
+                news = defang_owner_marker(crew.news())
+                if news:
+                    join_suffix += _note_text(news)
+                taken = owner_notes.take() if owner_notes is not None else []
+                if taken:
+                    join_suffix += _note_text(note_block(taken))
+                    seen_texts.extend(n.text for n in taken)
+                    read_at = time.time()
+                    yield OwnerNoteReadEvent(
+                        tool_call_id=wait_call.id,
+                        notes=[
+                            OwnerNoteRead(id=n.id, text=n.text, sent_at=n.sent_at, read_at=read_at)
+                            for n in taken
+                        ],
+                    )
                 messages.append(
                     ToolResultMessage(
-                        results=[ToolResult(tool_call_id=wait_call.id, content=content)]
+                        results=[
+                            ToolResult(tool_call_id=wait_call.id, content=content + join_suffix)
+                        ]
                     )
                 )
                 if on_round is not None:
-                    on_round(RoundRecord.of(turn))
+                    on_round(
+                        RoundRecord.of(turn, {wait_call.id: join_suffix} if join_suffix else None)
+                    )
                 await self._record(idx, "tool", WAIT_TOOL, ok=True, cost_tokens=0)
                 idx += 1
                 continue
@@ -2270,11 +2340,42 @@ class AgentLoop:
                 # round's newest result, so jerv hears it between its own steps instead of
                 # polling. Recorded as that result's model-only suffix, so a reopened chat
                 # replays what jerv actually read.
-                news = crew.news()
+                # Helper-written, so it must not be able to pose as the owner's note either.
+                news = defang_owner_marker(crew.news())
                 if news:
                     last = results[-1].tool_call_id
                     results[-1] = _with_note(results[-1], news)
                     suffixes[last] = suffixes.get(last, "") + _note_text(news)
+            if (
+                owner_notes is not None
+                and results
+                and halt_seen is None
+                and deferred_seen is None
+                and _step < self._g.max_steps - 1
+                and not (
+                    any_error and consecutive_errors + 1 >= self._g.max_consecutive_tool_errors
+                )
+            ):
+                # What the owner sent mid-turn rides on this round's newest result, like the
+                # helper news, but only when another round follows: a note taken on the round
+                # that ends the turn would be marked read and never reach jerv. Left waiting,
+                # the PWA sends it as the next message instead.
+                taken = owner_notes.take()
+                if taken:
+                    last = results[-1].tool_call_id
+                    block = note_block(taken)
+                    results[-1] = _with_note(results[-1], block)
+                    suffixes[last] = suffixes.get(last, "") + _note_text(block)
+                    # Owner-supplied figures are a source for the number verifier.
+                    seen_texts.extend(n.text for n in taken)
+                    read_at = time.time()
+                    yield OwnerNoteReadEvent(
+                        tool_call_id=last,
+                        notes=[
+                            OwnerNoteRead(id=n.id, text=n.text, sent_at=n.sent_at, read_at=read_at)
+                            for n in taken
+                        ],
+                    )
             messages.append(ToolResultMessage(results=results))
             if on_round is not None:
                 shown = {
@@ -2790,6 +2891,23 @@ class AgentLoop:
             )
 
     async def _dispatch(
+        self,
+        call: ToolCall,
+        tool_ctx: ToolContext,
+        allowed: frozenset[str],
+        *,
+        held: bool = False,
+    ) -> _Dispatched:
+        d = await self._dispatch_call(call, tool_ctx, allowed, held=held)
+        # A page or file can carry the owner-note header word for word. Defanged here, so the
+        # model, the step's summary and every replay read the same inert text, and only the
+        # loop's own fold (`note_block`) speaks for the owner.
+        content = defang_owner_marker(d.result.content)
+        if content == d.result.content:
+            return d
+        return replace(d, result=replace(d.result, content=content))
+
+    async def _dispatch_call(
         self,
         call: ToolCall,
         tool_ctx: ToolContext,

@@ -38,6 +38,7 @@ def _load(name: str, filename: str):
 # Bare names: server.py imports `gate` and `frame`, so these must be the same modules.
 gate = _load("gate", "gate.py")
 frame = _load("frame", "frame.py")
+media = _load("media", "media.py")
 server = _load("cast_server", "server.py")
 tvs = _load("cast_tvs", "tvs.py")
 
@@ -127,6 +128,7 @@ class FakeFleet:
         self.tests: list[tuple[str, str, int]] = []
         self.casts: list[tuple[str, str, int, str]] = []
         self.mimes: list[str] = []
+        self.replaces: list[bool] = []
 
     def snapshot(self) -> list[dict[str, Any]]:
         return [{"id": TV, "state": "idle"}]
@@ -151,8 +153,18 @@ class FakeFleet:
         return {"id": key, "seconds": seconds}
 
     def cast(
-        self, key: str, url: str, seconds: int, title: str, mime: str = "image/png"
+        self,
+        key: str,
+        url: str,
+        seconds: int,
+        title: str,
+        mime: str = "image/png",
+        long: bool = False,
+        replace: bool = False,
     ) -> dict[str, Any]:
+        self.replaces.append(replace)
+        if key != TV:
+            raise KeyError(key)
         if self.refuse:
             raise gate.Refused("busy", "Netflix · playing")
         self.casts.append((key, url, seconds, title))
@@ -517,3 +529,166 @@ def test_the_image_pins_the_version_the_suite_tests() -> None:
     pyproject = (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text()
     assert '"PyChromecast==14.0.10"' in pyproject
     assert '"PyChromecast==14.0.10"' in (DEPLOY / "Dockerfile.cast").read_text()
+
+
+# ---- a clip with sound or motion (K3) ---------------------------------------------
+
+MP4 = b"\x00\x00\x00\x18ftypisom" + b"\x00" * 200
+
+
+def _play(
+    target: str = f"/tvs/{TV}/play?seconds=40&title=Song",
+    body: bytes = MP4,
+    *,
+    auth: str = AUTH,
+    fleet: Any = None,
+    clips: Any = None,
+    length: int | None = None,
+) -> tuple[tuple[int, str, bytes], Any, Any]:
+    import io
+
+    fleet = fleet or FakeFleet()
+    clips = clips or media.Media(Path(__import__("tempfile").mkdtemp()))
+    reply = server.play(
+        target,
+        auth,
+        len(body) if length is None else length,
+        io.BytesIO(body),
+        fleet,
+        clips,
+        token=lambda: b"tok",
+        address_for=lambda host: "192.168.1.10",
+        port=19190,
+    )
+    return reply, fleet, clips
+
+
+def test_a_clip_is_cast_from_disk_and_served_in_ranges() -> None:
+    (code, _, raw), fleet, clips = _play()
+    assert code == 202, raw
+    ((key, url, seconds, title),) = fleet.casts
+    assert key == TV and seconds == 40 and title == "Song"
+    assert fleet.mimes == ["video/mp4"]
+    assert url.startswith("http://192.168.1.10:19190/media/") and url.endswith(".mp4")
+    path = url.removeprefix("http://192.168.1.10:19190")
+    code, head, clip, start, length = server.media_reply(path, "", clips)
+    assert code == 200 and head["Accept-Ranges"] == "bytes" and length == len(MP4)
+    assert clip.read_bytes() == MP4
+    code, head, _, start, length = server.media_reply(path, "bytes=4-11", clips)
+    assert code == 206 and (start, length) == (4, 8)
+    assert head["Content-Range"] == f"bytes 4-11/{len(MP4)}"
+    code, head, _, start, length = server.media_reply(path, "bytes=-10", clips)
+    assert code == 206 and (start, length) == (len(MP4) - 10, 10)
+    assert server.media_reply(path, "bytes=9999-", clips)[0] == 416
+    assert server.media_reply("/media/" + "0" * 32 + ".mp4", "", clips)[0] == 404
+
+
+def test_a_clip_lives_only_as_long_as_its_cast() -> None:
+    now = [1000.0]
+    clips = media.Media(Path(__import__("tempfile").mkdtemp()), now=lambda: now[0])
+    nonce = clips.receive(__import__("io").BytesIO(MP4), len(MP4), ttl_s=30)
+    assert clips.path(nonce) is not None
+    now[0] += 31
+    assert clips.path(nonce) is None
+    clips.sweep()
+    assert not list(clips._root.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("kw", "code"),
+    [
+        ({"auth": "Bearer wrong"}, 401),
+        ({"length": 0}, 413),
+        ({"length": 600 * 1024 * 1024}, 413),
+        ({"body": b"not an mp4 at all"}, 400),
+        ({"target": f"/tvs/{TV}/play?seconds=soon"}, 400),
+        ({"target": "/tvs/00000000-0000-0000-0000-000000000000/play"}, 404),
+        ({"target": f"/tvs/{TV}/playlist"}, 404),
+    ],
+)
+def test_a_bad_clip_is_refused_and_nothing_is_kept(
+    kw: dict[str, Any], code: int
+) -> None:
+    (got, _, _), fleet, clips = _play(**kw)
+    assert got == code and fleet.casts == []
+    assert not list(clips._root.iterdir())
+
+
+def test_a_short_upload_keeps_nothing() -> None:
+    (code, _, raw), fleet, clips = _play(body=MP4[:50], length=len(MP4))
+    assert code == 400 and b"early" in raw and fleet.casts == []
+    assert not list(clips._root.iterdir())
+
+
+def test_a_clip_over_an_open_app_is_refused_and_dropped() -> None:
+    (code, _, _), _, clips = _play(fleet=FakeFleet(refuse=True))
+    assert code == 409 and not list(clips._root.iterdir())
+
+
+def test_a_clip_may_run_past_a_notices_five_minutes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+
+    def seconds(asked: int, mime: str, long: bool) -> int:
+        fleet, _ = _fleet_with_tv()
+        return fleet.cast(TV, "http://x/1", asked, "T", mime, long=long)["seconds"]
+
+    assert seconds(1200, "video/mp4", True) == 1200
+    assert seconds(1200, "image/png", False) == gate.MAX_NOTICE_S
+    assert seconds(99999, "video/mp4", True) == gate.MAX_MEDIA_S
+
+
+class SimpleThread:
+    def start(self) -> None:
+        return None
+
+
+def test_the_clips_folder_is_emptied_at_start_and_holds_a_bounded_total(
+    tmp_path: Path,
+) -> None:
+    import io
+
+    root = tmp_path / "clips"
+    root.mkdir()
+    (root / "left-by-a-crash.mp4").write_bytes(b"old")
+    clips = media.Media(root, max_total=len(MP4) * 2)
+    assert not list(root.iterdir())
+    clips.receive(io.BytesIO(MP4), len(MP4), ttl_s=60)
+    clips.receive(io.BytesIO(MP4), len(MP4), ttl_s=60)
+    with pytest.raises(media.Full):
+        clips.receive(io.BytesIO(MP4), len(MP4), ttl_s=60)
+    (code, _, _), fleet, _ = _play(clips=clips)
+    assert code == 507 and fleet.casts == []
+
+
+def test_an_update_replaces_only_the_boxs_own_cast(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Our own card reads busy, so a plain cast never stacks on it; `replace` may take
+    its place, and still never goes over anything else."""
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    fleet, cc = _fleet_with_tv()
+    first = fleet.cast(TV, "http://x/1.png", 30, "One")["cast_id"]
+    with pytest.raises(gate.Refused):
+        fleet.cast(TV, "http://x/2.png", 30, "Two")
+    out = fleet.cast(TV, "http://x/2.png", 30, "Two", replace=True)
+    assert out["replaced"] == first and out["state_before"] == "ours"
+    assert cc.played[-1] == ("http://x/2.png", "Two")
+    assert fleet.stop(TV, first) is False  # the old cast is no longer ours to quit
+    # Somebody's own photo on the same receiver is not ours: no replace goes over it.
+    cc.media_controller.status.content_id = "http://phone/cat.jpg"
+    with pytest.raises(gate.Refused):
+        fleet.cast(TV, "http://x/3.png", 30, "Three", replace=True)
+    cc.status.app_id = "Netflix"
+    with pytest.raises(gate.Refused):
+        fleet.cast(TV, "http://x/4.png", 30, "Four", replace=True)
+
+
+def test_replace_rides_both_routes() -> None:
+    fleet = FakeFleet()
+    _route("POST", f"/tvs/{TV}/cast", body=_cast_body(replace=True), fleet=fleet)
+    _route("POST", f"/tvs/{TV}/cast", body=_cast_body(replace="yes"), fleet=fleet)
+    _play(f"/tvs/{TV}/play?seconds=40&title=S&replace=1", fleet=fleet)
+    _play(f"/tvs/{TV}/play?seconds=40&title=S", fleet=fleet)
+    assert fleet.replaces == [True, False, True, False]

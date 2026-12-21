@@ -14,6 +14,7 @@ import asyncio
 import base64
 import io
 import json
+import uuid
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -78,10 +79,23 @@ class FakeSidecar:
         assert request.headers["Authorization"] == "Bearer cast-tok"
         path = request.url.path
         if path == "/tvs":
-            tvs = [{"id": k, "name": v, "state": "idle"} for k, v in NAMES.items()]
+            tvs = [
+                {"id": k, "name": v, "state": "standby" if k == OFF else "idle"}
+                for k, v in NAMES.items()
+            ]
             return httpx.Response(200, json={"tvs": tvs, "ignored": []})
         tv, leaf = path.removeprefix("/tvs/").split("/")
-        body = json.loads(request.content)
+        if leaf == "play":
+            # A clip is its own body, with its length and title in the query (K3).
+            assert request.content[4:8] == b"ftyp"
+            body = {
+                "seconds": int(request.url.params["seconds"]),
+                "title": request.url.params["title"],
+                "clip": len(request.content),
+                "replace": request.url.params.get("replace") == "1",
+            }
+        else:
+            body = json.loads(request.content)
         if leaf == "stop":
             self.stops.append((tv, body["cast_id"]))
             return httpx.Response(200, json={"id": tv, "stopped": tv == IDLE})
@@ -93,6 +107,8 @@ class FakeSidecar:
         if tv == BROKEN:
             return httpx.Response(500, json={"error": "RuntimeError: socket closed"})
         before = ("standby", "standby") if tv == OFF else ("idle", "home screen")
+        if body.get("replace"):
+            before = ("ours", "replaced what the box had up")
         return httpx.Response(
             202,
             json={
@@ -432,3 +448,174 @@ async def test_no_one_but_the_owner_reads_or_writes_a_notice(
     async with scoped_session(maker, OWNER) as s:
         assert (await s.execute(text("SELECT count(*) FROM app.cast_notice"))).scalar_one() == 1
         assert (await s.execute(text("SELECT count(*) FROM app.cast_notice_tv"))).scalar_one() == 1
+
+
+def test_jervs_cast_waits_on_the_owners_card_and_this_chat_frees_that_tv(box: Box) -> None:
+    """agent/casttools.py end to end: the card is staged under the real CHECK, enacting it
+    casts the frame it shows, and "This chat" frees that one TV in that chat."""
+    from jbrain.agent.casttools import build_cast_handlers
+    from jbrain.agent.loop import ToolContext
+    from jbrain.agent.proposals import ProposalRepo
+    from jbrain.settings_store import SqlSettingsStore
+
+    state = box.client.app.state  # type: ignore[attr-defined]
+
+    chat = str(uuid.uuid4())
+
+    async def owner_with_a_chat() -> str:
+        async with scoped_session(box.maker, SessionContext(principal_kind="owner")) as s:
+            got = await s.execute(
+                text("SELECT id FROM app.principals WHERE kind = 'owner' AND revoked_at IS NULL")
+            )
+            pid = str(got.scalar_one())
+        owner = SessionContext(principal_id=pid, principal_kind="owner")
+        async with scoped_session(box.maker, owner) as s:
+            await s.execute(
+                text(
+                    "INSERT INTO app.agent_sessions (id, principal_id, agent, domain_scopes)"
+                    " VALUES (:id, :pid, 'jerv', '{}')"
+                ),
+                {"id": chat, "pid": pid},
+            )
+            await s.commit()
+        return pid
+
+    async def meta() -> str:
+        return "Jerv · via jbrain · 13:05"
+
+    def call(args: dict[str, Any]) -> Any:
+        async def go() -> Any:
+            return await tool(args, ctx)
+
+        return asyncio.run(go())
+
+    pid = asyncio.run(owner_with_a_chat())
+    tool = build_cast_handlers(
+        state.cast_notices,
+        maker=box.maker,
+        blobs=state.blob_store,
+        images=state.agent_image_repo,
+        attachments=state.turn_attachments,
+        # On the test's own NullPool maker: the app's pooled engine belongs to the client's
+        # loop, and these run under asyncio.run (test_images_render_pg says the same).
+        granted=SqlSettingsStore(box.maker).cast_granted,
+        meta=meta,
+        proposals=ProposalRepo(box.maker),
+    )["cast_to_tv"]
+    ctx = ToolContext(
+        session=SessionContext(principal_id=pid, principal_kind="owner"),
+        scopes=(),
+        agent_session_id=chat,
+    )
+
+    out = call({"tv": "parents TV", "title": "Dinner is ready"})
+    card = out.proposal  # type: ignore[attr-defined]
+    assert card is not None and card.kind == "cast" and box.sidecar.casts == []
+    owner = box.as_owner()
+    tree = owner.get(f"/api/proposals/{card.proposal_id}").json()
+    (leaf,) = [n for n in tree["nodes"] if n["type"] == "leaf"]
+    assert leaf["preview"]["tv_id"] == OFF and leaf["preview"]["woke"] is True
+
+    resp = owner.post(
+        f"/api/proposals/{card.proposal_id}/nodes/{leaf['id']}/decision",
+        json={"decision": "approve"},
+    )
+    assert resp.status_code == 204, resp.text
+    enacted = owner.post(f"/api/proposals/{card.proposal_id}/enact").json()
+    assert enacted["enacted"] == [leaf["id"]], enacted
+    (cast,) = box.sidecar.casts
+    assert cast["tv"] == OFF and cast["title"] == "Dinner is ready"
+    # A settled card grants nothing.
+    late = owner.post("/api/cast/grant", json={"proposal_id": card.proposal_id})
+    assert late.status_code == 409
+
+    # "This chat" on a waiting card for Big TV: the next cast there goes straight out.
+    out = call({"tv": "Big TV", "title": "Lunch"})
+    second = out.proposal  # type: ignore[attr-defined]
+    resp = owner.post("/api/cast/grant", json={"proposal_id": second.proposal_id})
+    assert resp.status_code == 204, resp.text
+    out = call({"tv": "Big TV", "title": "Lunch"})
+    assert out.proposal is None and "showing on Big TV" in out  # type: ignore[attr-defined]
+    assert [c["tv"] for c in box.sidecar.casts] == [OFF, IDLE]
+    # Parents was cast through a card, never granted: it still asks.
+    out = call({"tv": "Parents", "title": "Again"})
+    assert out.proposal is not None  # type: ignore[attr-defined]
+
+
+def test_a_clip_plays_to_its_end_and_is_kept_with_its_poster(box: Box) -> None:
+    """K3: a clip with sound runs past a still's five minutes (migration 0331), each TV is sent
+    the MP4 itself, and the record keeps the poster as its frame."""
+    mp4 = b"\x00\x00\x00\x18ftypisom" + b"\x00" * 64
+    poster = base64.b64decode(_png_b64())
+    view = asyncio.run(
+        box.client.app.state.cast_notices.play(  # type: ignore[attr-defined]
+            sender="jerv",
+            title="Song",
+            poster=poster,
+            clip=mp4,
+            clip_seconds=1000.2,
+            tv_ids=[IDLE, NETFLIX],
+        )
+    )
+    assert view.seconds == 1011
+    outcomes = {t.tv_id: t.outcome for t in view.tvs}
+    assert outcomes == {IDLE: "shown", NETFLIX: "skipped"}
+    assert {c["tv"]: c["seconds"] for c in box.sidecar.casts} == {IDLE: 1011, NETFLIX: 1011}
+    assert {c["clip"] for c in box.sidecar.casts} == {len(mp4)}
+    frame = box.as_owner().get(f"/api/cast/{view.id}/frame")
+    assert frame.status_code == 200
+    assert Image.open(io.BytesIO(frame.content)).size == (1920, 1080)
+
+
+def test_an_update_asks_the_sidecar_to_replace_and_reads_as_shown(box: Box) -> None:
+    """An update rides both routes as `replace`; a TV that had the box's own notice up reads
+    "shown, updated in place", not the sidecar's "ours"."""
+    svc = box.client.app.state.cast_notices  # type: ignore[attr-defined]
+    mp4 = b"\x00\x00\x00\x18ftypisom" + b"\x00" * 64
+    still = asyncio.run(
+        svc.send(
+            sender="jerv",
+            tv_ids=[IDLE],
+            title="Next",
+            body="",
+            picture=None,
+            seconds=30,
+            meta="Jerv",
+            replace=True,
+        )
+    )
+    clip = asyncio.run(
+        svc.play(
+            sender="jerv",
+            title="Song",
+            poster=base64.b64decode(_png_b64()),
+            clip=mp4,
+            clip_seconds=20,
+            tv_ids=[IDLE],
+            replace=True,
+        )
+    )
+    plain = asyncio.run(
+        svc.send(
+            sender="jerv", tv_ids=[IDLE], title="Hi", body="", picture=None, seconds=30, meta="J"
+        )
+    )
+    assert [c["replace"] for c in box.sidecar.casts] == [True, True, False]
+    for view in (still, clip):
+        (tv,) = view.tvs
+        assert (tv.outcome, tv.why) == ("shown", "updated in place")
+    assert plain.tvs[0].why == "home screen"
+
+
+def test_taking_it_down_from_one_tv_leaves_the_rest_and_the_notice_open(box: Box) -> None:
+    """Jerv's stop by TV quits that TV alone; the notice is only closed once it is quit on all."""
+    notice = (
+        box.as_owner()
+        .post("/api/cast/send", json={"tv_ids": [IDLE, OFF], "title": "Bed time"})
+        .json()
+    )
+    svc = box.client.app.state.cast_notices  # type: ignore[attr-defined]
+    out = asyncio.run(svc.stop(notice["id"], tv_ids=[IDLE]))
+    assert out == {IDLE: True} and box.sidecar.stops == [(IDLE, "cast-1")]
+    view = asyncio.run(svc.get(notice["id"]))
+    assert view is not None and view.stopped_at is None

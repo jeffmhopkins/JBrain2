@@ -22,6 +22,7 @@ from jbrain.agent.brainevents import (
 )
 from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
+from jbrain.agent.casttools import build_cast_handlers, cast_artifacts
 from jbrain.agent.continuation import (
     InChatSteps,
     PlanContinuationRunner,
@@ -77,6 +78,7 @@ from jbrain.agent.researchtools import build_research_report_handlers
 from jbrain.agent.rpgtools import RulesPrompt
 from jbrain.agent.run_bus import RunBus
 from jbrain.agent.runlog import AgentRunLog, RunLogReader, reap_stranded_loop
+from jbrain.agent.sandbox_inputs import artifact_inputs
 from jbrain.agent.savetools import build_save_file_handlers
 from jbrain.agent.sdrtools import build_sdr_handlers
 from jbrain.agent.session import AgentSessionRepo
@@ -229,7 +231,7 @@ from jbrain.appointments.repo import SqlAppointmentsRepo
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.captions import fetch_caption_transcript
-from jbrain.cast.service import CastService
+from jbrain.cast.service import CastService, meta_line
 from jbrain.cast.sidecar import Sidecar
 from jbrain.citygeocode import CityGeocoder
 from jbrain.coder import llm_route as coder_llm_route
@@ -1422,6 +1424,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # render drops their page-cache copy so it never counts against the budget.
                 models_dir=settings.comfyui_models_dir,
                 keep_warm_loader=lambda: settings_store.image_keep_warm_s(SYSTEM_CTX),
+                models_off_loader=lambda: settings_store.gen_models_off(SYSTEM_CTX),
                 music_repo=app.state.generated_music_repo,
                 # On Gufo, memory its pool was promised but has not touched yet reads as free.
                 ledger_room=gufo_ledger_room(
@@ -1739,6 +1742,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 maker,
                 # `audio`: the box's rendered tracks as WAVs, for analysis jerv can't hear.
                 tracks=music_audio(app.state.generated_music_repo, app.state.blob_store, maker),
+                # `artifacts`: the chat's pictures, tracks, videos and uploads as stored.
+                artifacts=artifact_inputs(
+                    maker=maker,
+                    blobs=app.state.blob_store,
+                    images=app.state.agent_image_repo,
+                    music=app.state.generated_music_repo,
+                    videos=app.state.generated_video_repo,
+                    assets=VideoAssetsRepo(),
+                    attachments=app.state.turn_attachments,
+                ),
             )
             if app.state.pysandbox.configured
             else None
@@ -1861,6 +1874,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             images=app.state.agent_image_repo,
             attachments=app.state.turn_attachments,
         )
+        cast_handlers = build_cast_handlers(
+            app.state.cast_notices,
+            maker=maker,
+            blobs=app.state.blob_store,
+            images=app.state.agent_image_repo,
+            attachments=app.state.turn_attachments,
+            granted=settings_store.cast_granted,
+            meta=lambda: meta_line(settings_store, "jerv"),
+            proposals=app.state.agent_proposals,
+            # A track or video to play, read as `run_python`'s artifacts are; `say` in the
+            # read-aloud voice (JPANEL_CAST_PLAN.md K3).
+            fetch=cast_artifacts(app.state),
+            speak=app.state.panel_notices.voice_wav,
+        )
         app.state.agent_registry = build_registry(
             app.state.search_service,
             app.state.notes_repo,
@@ -1902,6 +1929,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             canvas_handlers=canvas_handlers,
             crop_handlers=crop_handlers,
             panel_handlers=panel_handlers,
+            cast_handlers=cast_handlers,
             gmail_handlers=gmail_handlers,
             minecraft_handlers={
                 **build_minecraft_handlers(maker, settings, settings_store),

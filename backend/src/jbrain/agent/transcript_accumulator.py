@@ -239,6 +239,12 @@ class TranscriptAccumulator:
                     step["diffs"] = [*kept, view]
                 else:
                     step["view"] = view
+        elif event.type == "owner_note_read":
+            # The owner's mid-turn messages stay on the step whose result jerv read them on,
+            # so a reopened chat shows each where it landed.
+            step = self._steps.get(event.tool_call_id)
+            if step is not None:
+                step.setdefault("owner_notes", []).extend(n.model_dump() for n in event.notes)
         elif event.type in SUBAGENT_EVENTS:
             self._subagent(event)
         elif event.type == "done":

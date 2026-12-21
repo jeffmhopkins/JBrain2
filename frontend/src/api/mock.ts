@@ -6845,12 +6845,21 @@ export const mockFetch: typeof fetch = async (input, init) => {
   // a note the box has not read yet.
   if (path === "/api/sessions" && method === "GET") {
     const scanning = new URLSearchParams(globalThis.location?.search ?? "").has("mcscan");
-    return json([
-      ...(scanning
-        ? [DAVE_SCAN_SESSION, DAVE_SESSION, NOTE_SESSION]
-        : [RENDERS_SESSION, DAVE_SESSION, NOTE_SESSION]),
-      ...coderAgentSessions(),
-    ]);
+    // The Chats rows' timer chips: the renders chat holds the strip's two reminders, and the
+    // Dave chat one more, so the top bar shows a chip from either side.
+    const soon = (min: number) => new Date(Date.now() + min * 60_000).toISOString();
+    const timers: Record<string, { reminder_count: number; next_reminder_at: string }> = {
+      [RENDERS_SESSION.id]: { reminder_count: 2, next_reminder_at: soon(2) },
+      [DAVE_SESSION.id]: { reminder_count: 1, next_reminder_at: soon(25) },
+    };
+    return json(
+      [
+        ...(scanning
+          ? [DAVE_SCAN_SESSION, DAVE_SESSION, NOTE_SESSION]
+          : [RENDERS_SESSION, DAVE_SESSION, NOTE_SESSION]),
+        ...coderAgentSessions(),
+      ].map((s) => ({ ...s, ...timers[String(s.id)] })),
+    );
   }
   if (/^\/api\/sessions\/[^/]+\/context$/.test(path) && method === "GET") {
     return json(sessionContextView());
@@ -6929,6 +6938,16 @@ export const mockFetch: typeof fetch = async (input, init) => {
     if (method === "DELETE") {
       list.splice(i, 1);
       return new Response(null, { status: 204 });
+    }
+    if (!remindersPath[3] && method === "PATCH") {
+      const { fire_at } = JSON.parse(String(init?.body ?? "{}")) as { fire_at?: string };
+      if (!fire_at || Date.parse(fire_at) <= Date.now()) {
+        return json({ detail: "pick a time later than now" }, 409);
+      }
+      const moved = { ...(list[i] as ChatReminder), fire_at, notified: false };
+      list[i] = moved;
+      list.sort((a, b) => Date.parse(a.fire_at) - Date.parse(b.fire_at));
+      return json(moved);
     }
     if (remindersPath[3] && method === "POST") {
       const { minutes = 5 } = JSON.parse(String(init?.body ?? "{}")) as { minutes?: number };

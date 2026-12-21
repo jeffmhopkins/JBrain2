@@ -380,3 +380,23 @@ async def test_a_non_preserving_local_model_gets_no_reasoning_back() -> None:
         )
         assert all("reasoning_content" not in e for e in _assistant_entries(captured["payload"]))
         assert "preserve_thinking" not in captured["payload"].get("chat_template_kwargs", {})
+
+
+async def test_a_gufo_usage_block_carries_its_cache_verdict_onto_the_turn() -> None:
+    body = {
+        "choices": [{"message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+        "usage": {
+            "prompt_tokens": 9000,
+            "completion_tokens": 2,
+            "prompt_tokens_details": {"cached_tokens": 0},
+            "gufo": {"cache_hit": False, "cache_miss_reason": "no_checkpoint"},
+        },
+    }
+    client = OpenAiCompatClient(
+        "http://localhost:11434/v1",
+        "",
+        provider="local",
+        transport=httpx.MockTransport(lambda _req: whole_answer(body)),
+    )
+    turn = await client.converse(model="m", system="s", messages=[UserMessage(text="u")])
+    assert turn.usage.cache == {"cache_hit": False, "cache_miss_reason": "no_checkpoint"}

@@ -6,6 +6,7 @@ import asyncio
 import dataclasses
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -555,6 +556,10 @@ def test_stats_line_names_what_jerv_asked_to_see() -> None:
     for part in ("42s alive", "3 steps", "1 tool calls", "4 chars thought", "2 chars answered"):
         assert part in line
     assert "900 context tokens" in line and "last web_search hnsw" in line
+    assert "renders" not in line
+    # A builder's renders show, so jerv sees where the turn's GPU time went (B4a).
+    s.renders = 3
+    assert "900 context tokens, 3 renders; last web_search hnsw" in s.line()
 
 
 async def test_a_helper_is_named_by_id_or_label() -> None:
@@ -789,6 +794,51 @@ async def test_message_helper_queues_direction_and_shows_it_in_the_lane(
     await crew.aclose()
 
 
+async def test_message_helper_hands_a_builder_a_picture_and_no_helper_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A builder already running gets a picture by `handover`, turn-wide like a task's; a
+    helper, which holds no picture tools, is refused one (BUILDER_AGENTS_PLAN.md §4.3)."""
+    gate = asyncio.Event()
+
+    class _Gated(_FakeLoop):
+        async def run(self, **kw: Any) -> AgentResult:
+            await gate.wait()
+            return await super().run(**kw)
+
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _Gated)
+    svc = SpawnService(
+        router=_FakeRouter("local", "gufo"),  # type: ignore[arg-type]
+        registry=object(),  # type: ignore[arg-type]
+        sessions=_FakeSessions(),  # type: ignore[arg-type]
+        runlog=_FakeRunLog(),  # type: ignore[arg-type]
+    )
+    crew = HelperCrew(call_id="spawn-1")
+    ctx = _crew_ctx(crew, [])
+    await svc.spawn_fan(ctx, _TWO)
+    crew.roles["sess-2"] = "builder"
+    img = "img:0f0e0d0c-0b0a-4909-8807-060504030201"
+    out = await svc.message_helper(ctx, {"id": "Beta", "text": "use this", "handover": [img]})
+    assert "Sent to Beta" in str(out)
+    assert ctx.tree is not None and img in ctx.tree.handover
+    assert crew.take_inbox("sess-2") == [f"From jerv: (Handed to you by jerv: {img}.) use this"]
+    # A long message still carries every key: the note leads, and the crew clips the tail.
+    keys = [f"img:0f0e0d0c-0b0a-4909-8807-0605040302{i:02d}" for i in range(8)]
+    long = await svc.message_helper(
+        ctx, {"id": "Beta", "text": "word " * 200, "handover": [*keys, keys[0].upper()]}
+    )
+    assert "Sent to Beta" in str(long)
+    (note,) = crew.take_inbox("sess-2")
+    assert all(k in note for k in keys) and note.count(keys[0]) == 1
+    alpha = await svc.message_helper(ctx, {"id": "Alpha", "text": "x", "handover": [img]})
+    assert str(alpha) == "Not sent: only a builder takes a `handover`."
+    bad = await svc.message_helper(ctx, {"id": "Beta", "text": "x", "handover": ["img:0f0e"]})
+    assert "is no handover key" in str(bad)
+    assert crew.take_inbox("sess-2") == []
+    gate.set()
+    await crew.aclose()
+
+
 async def test_a_helpers_own_tools_reach_jerv_and_the_crew(
     service: SpawnService,
 ) -> None:
@@ -817,7 +867,8 @@ async def test_a_helpers_own_tools_reach_jerv_and_the_crew(
 async def test_a_helper_gets_its_crew_tools_and_never_an_approval_tool(
     service: SpawnService,
 ) -> None:
-    from jbrain.agent.crew import HELPER_TOOLS, NEVER_HELPER_TOOLS
+    from jbrain.agent.crew import HELPER_TOOLS
+    from jbrain.agent.crewroles import NEVER_CREW_TOOLS
 
     crew = HelperCrew(call_id="spawn-1")
     ctx = _crew_ctx(crew, [])
@@ -828,10 +879,10 @@ async def test_a_helper_gets_its_crew_tools_and_never_an_approval_tool(
     assert allowed >= HELPER_TOOLS
     # Approvals come back through jerv (owner 2026-12-19): no plan, no question card.
     assert not allowed & {"plan", "update_task", "ask_owner", "spawn_subagent"}
-    assert not allowed & NEVER_HELPER_TOOLS
+    assert not allowed & NEVER_CREW_TOOLS
     assert call["helper"] is not None
     brief = call["conversation"][-1].text
-    assert "one of jerv's helpers" in brief and "The other helpers are: Beta" in brief
+    assert "one of jerv's helpers" in brief and "The others in the crew are: Beta" in brief
     await crew.aclose()
 
 
@@ -1086,3 +1137,131 @@ async def test_reading_only_read_helpers_points_at_the_unread_finished_ones(
     await crew.collect(["a"])
     out = str(await service.check_helpers(_crew_ctx(crew, []), {"ids": ["a"]}))
     assert out.startswith("1 finished helper(s) not read yet")
+
+
+async def test_news_warns_about_a_long_runner_on_a_freshly_booted_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.agent import crew as crew_mod
+
+    # A monotonic clock younger than the warn interval (a fresh CI runner, a rebooted box).
+    # Swapped on the crew module only: patching `time.monotonic` itself froze asyncio's clock.
+    monkeypatch.setattr(crew_mod, "time", SimpleNamespace(monotonic=lambda: 100.0))
+    crew = HelperCrew()
+    crew.start("a", "A", _value("r", asyncio.Event()))
+    stats = crew.stats("a")
+    assert stats is not None
+    stats.started = 100.0 - crew_mod.LONG_RUN_S - 1
+    assert "A (a) is still running" in crew.news()
+    await crew.aclose()
+
+
+# --- a long wait ends on what jerv must hear now (owner 2026-12-21) --------------------------
+
+
+async def test_a_waking_wait_ends_when_a_helper_asks_and_a_plain_one_does_not() -> None:
+    crew = HelperCrew()
+    crew.start("a", "Pumps", _value("r", asyncio.Event()))
+    crew.start("b", "Specs", _value("r", asyncio.Event()))
+    waiting = asyncio.ensure_future(crew.collect(wait_s=60, wake=True))
+    await asyncio.sleep(0)
+    assert not waiting.done()
+    crew.ask("b", "indoor too?")
+    assert await asyncio.wait_for(waiting, 1) == []
+    # The helpers keep running: only the wait was let go.
+    assert crew.running() == ["a", "b"]
+    # Without `wake` (stop_helper's settle) the stir is not a reason to stop waiting.
+    assert await crew.collect(wait_s=0.01) == []
+    # Handing jerv the news clears it, so the next wait waits again.
+    assert "asks you" in crew.news()
+    again = asyncio.ensure_future(crew.collect(wait_s=60, wake=True))
+    await asyncio.sleep(0.01)
+    # A report is news for the end of the wait, not a reason to end it.
+    crew.report("a", "found the manual")
+    await asyncio.sleep(0.01)
+    assert not again.done()
+    crew.ask("a", "which manual?")
+    assert await asyncio.wait_for(again, 1) == []
+    await crew.aclose()
+
+
+async def test_a_wait_started_with_news_unread_returns_at_once() -> None:
+    crew = HelperCrew()
+    crew.start("a", "Pumps", _value("r", asyncio.Event()))
+    crew.ask("a", "halfway: go on?")
+    assert await asyncio.wait_for(crew.collect(wait_s=60, wake=True), 1) == []
+    await crew.aclose()
+
+
+async def test_wait_subagents_ends_early_on_an_owner_note_and_says_why(
+    service: SpawnService,
+) -> None:
+    from jbrain.agent.owner_notes import OwnerInbox
+
+    gate = asyncio.Event()
+    crew = HelperCrew(call_id="spawn-1")
+    crew.start("a", "Pumps", _value("r", gate))
+    inbox = OwnerInbox(on_put=crew.stir.set)
+    ctx = _crew_ctx(crew, [])
+    waiting = asyncio.ensure_future(service.wait_helpers(ctx, {"timeout_s": 300}))
+    await asyncio.sleep(0)
+    inbox.put("stop all the helpers")
+    out = str(await asyncio.wait_for(waiting, 1))
+    assert out.startswith("No helper has finished that you have not read.")
+    assert "Stopped waiting early" in out and "a (Pumps): running" in out
+    gate.set()
+    await crew.aclose()
+
+
+async def test_an_owner_note_ends_the_answers_join_and_reaches_jerv() -> None:
+    from jbrain.agent.contracts import OwnerNoteReadEvent
+    from jbrain.agent.owner_notes import OwnerInbox
+
+    gate = asyncio.Event()
+    inbox = OwnerInbox()
+    turns = [
+        LlmTurn("", (ToolCall("c1", "fan", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("Partial.", (), "end_turn", LlmUsage(1, 1)),
+        LlmTurn("Stopping them.", (), "end_turn", LlmUsage(1, 1)),
+        LlmTurn(" Done.", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, fake = stream_router_with(turns)
+    loop = AgentLoop(router, registry_with(make_tool("fan", _fan_tool(gate=gate))))
+    rounds: list = []
+    events: list = []
+    sent_note = False
+
+    async def _drive() -> None:
+        nonlocal sent_note
+        async for e in loop.run_stream(
+            session=OWNER,
+            scopes=(),
+            conversation=[UserMessage(text="go")],
+            tree=TreeState(),
+            on_round=rounds.append,
+            owner_notes=inbox,
+        ):
+            events.append(e)
+            if e.type == "tool_call" and e.name == "wait_subagents" and not sent_note:
+                sent_note = True
+                inbox.put("stop all the helpers")
+
+    task = asyncio.ensure_future(_drive())
+    for _ in range(200):
+        await asyncio.sleep(0)
+        if len(fake.stream_calls) >= 3:
+            break
+    # The note ended the join while the helper still ran, and jerv read it on that result.
+    assert len(fake.stream_calls) >= 3
+    sent = fake.stream_calls[2]["messages"]
+    last = [r for m in sent if isinstance(m, ToolResultMessage) for r in m.results][-1]
+    assert last.tool_call_id.startswith("join_")
+    assert "stopped to wait for your helpers" in last.content
+    assert "A helper asked you something" in last.content
+    assert last.content.endswith("stop all the helpers")
+    read = [e for e in events if isinstance(e, OwnerNoteReadEvent)]
+    assert len(read) == 1 and read[0].tool_call_id == last.tool_call_id
+    joined = [r for r in rounds if r.calls and r.calls[0].name == "wait_subagents"]
+    assert "stop all the helpers" in joined[0].suffixes[last.tool_call_id]
+    gate.set()
+    await asyncio.wait_for(task, 5)

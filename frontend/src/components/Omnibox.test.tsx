@@ -316,6 +316,58 @@ describe("Omnibox", () => {
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 
+  it("turns Stop into Send once words are typed mid-turn, and sends them to the turn", async () => {
+    const onStop = vi.fn();
+    const onMidTurn = vi.fn(async () => true);
+    const onConversation = vi.fn();
+    render(
+      <Omnibox
+        seg={{ row: "main", mode: "fullbrain" }}
+        onSegChange={vi.fn()}
+        onSend={vi.fn()}
+        onConversation={onConversation}
+        onOpenLauncher={vi.fn()}
+        busy
+        onStop={onStop}
+        onMidTurn={onMidTurn}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Stop generating" })).toBeInTheDocument();
+    const box = screen.getByLabelText("Composer");
+    fireEvent.change(box, { target: { value: "skip Estero" } });
+    expect(screen.queryByRole("button", { name: "Stop generating" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Send to jerv now" }));
+    expect(onMidTurn).toHaveBeenCalledWith("skip Estero");
+    expect(onConversation).not.toHaveBeenCalled();
+    // The box empties, so Stop is back.
+    expect(box).toHaveValue("");
+    expect(await screen.findByRole("button", { name: "Stop generating" })).toBeInTheDocument();
+    // Clearing typed words brings Stop back too.
+    fireEvent.change(box, { target: { value: "x" } });
+    fireEvent.change(box, { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "Stop generating" })).toBeInTheDocument();
+  });
+
+  it("queues mid-turn words the turn could not take, to send once it ends", async () => {
+    const onMidTurn = vi.fn(async () => false);
+    render(
+      <Omnibox
+        seg={{ row: "main", mode: "fullbrain" }}
+        onSegChange={vi.fn()}
+        onSend={vi.fn()}
+        onConversation={vi.fn()}
+        onOpenLauncher={vi.fn()}
+        busy
+        onStop={vi.fn()}
+        onMidTurn={onMidTurn}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "too late" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send to jerv now" }));
+    await waitFor(() => expect(screen.getByLabelText("Composer")).toHaveValue("too late"));
+    expect(screen.getByText("Queued · sends when jerv finishes")).toBeInTheDocument();
+  });
+
   it("renders the live context-usage meter from the usage prop", () => {
     render(
       <Omnibox

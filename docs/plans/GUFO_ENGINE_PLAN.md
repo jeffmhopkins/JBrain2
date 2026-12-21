@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-19 (patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007 makes the MTP ceiling and gates serve options, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4◻️ G5◻️ G6◻️ G7🟡
+> **Status:** In progress · **Last verified:** 2026-12-21 (G4 started: Qwen4's RAM cache is off, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007 makes the MTP ceiling and gates serve options, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3◻️ G4🟡 G5◻️ G6◻️ G7🟡
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -268,7 +268,7 @@ Paths are under `backend/src/jbrain` unless shown otherwise; `app.py`, `gateway.
 | Weights | `download-local-weights.sh` writes each entry id to its own folder from one `hf_repo`; `resolve_weight`, `unresolved_ids`; `local_weights.weights_size_gb`; `prune-local-weights.sh` keeps installed ids | `weights_from` honored by the sync (install the base, add only the entry's own files), the resolver, the size, the prune keep-set, and the install's disk check (`_refuse_short_disk`) and progress bar, the layout (the shard-1 link inside `UD-Q4_K_XL/` beside shard 2, and the projector fetched by its own `hf download --include <mmproj glob> --local-dir /models/<id>/mmproj` call, never moved afterwards, since the entry's main download would leave `mmproj-BF16.gguf` in the shard folder's parent, where Gufo finds it on its own, and would fetch it back on every sync once moved; tests check neither the shard folder nor its parent holds one and that a second sync downloads nothing), which count only what this install downloads (the entry's own files, plus the base's if it is not installed), not the entry's full size; G5 adds a second source for the drafter |
 | Pool shape | `local_catalog.pool_of`/`effective_pool` give a `KvPool`; an unsaved pool is resized from the entry's context window (`effective_pool`, `residency.py`, `smoketest.py`), which is why `QWEN4_POOL_CELLS` offers only 2M (`slot_roles.py`: a 1M choice would price an unsaved pool at the 1M window) | The gufo entry gets its **own** `KvPool`, with Qwen4's roles and caps, cell choices 1M / 1.5M / 2M and 2M as the default (1M if the engine ships on F16, G1). Its per-request context (1M) is kept apart from the pool size: with no saved size, every reader prices the pool at `kv_pool.n_ctx`, never the context window, with a test that an unsaved gufo pool is booked at 2M |
 | Slot pinning (gated on a new catalog flag, `pins_slots=False`, not on `pool_of`) | `openai_compat._apply_slot`; `local_gateway.slot_for`; router `_place`; `openai_slot_fit.pinned_request` (used by `api/external_llm.py`, `api/jcode_llm.py`, `api/growbot_llm.py`, `growbot/prefix.py`); `coder/llm_route.py`, which refuses a model without a pool, raises Busy without a pinned jcode slot and sets `id_slot` itself; `llm/slot_broker.py` `_take` and `api/llm_internal.py` `/slots/place` | Each sends the request unpinned when `pins_slots` is false; jcode's route accepts an unpinned model instead of refusing or waiting for a slot; a test asserts no request to a gufo entry carries `id_slot` |
-| Slot work | `llm/kv_prefix.py` `_eligible` (gates on catalog restore flags); `warm_keeper.py` (gates on `pool_of`, then a slot-pinned prime and `restore_if_lost`); the F4 conversation save; `kv_pool_guard.py` and its erase; `slot_probe.py`; `growbot/prefix.py` `pooled()` | All gated on `pins_slots`, so nothing calls slot save, restore or erase on Gufo; the keeper keeps the sole model loaded and keeps priming jerv's prefix without `id_slot` (which seeds Gufo's own prefix cache), and drops the slot-pinned prime, `restore_if_lost`, and per-slot role tending. A test asserts no `/slots/{id}?action=` request reaches a gufo entry |
+| Slot work | `llm/kv_prefix.py` `_eligible` (gates on catalog restore flags); `warm_keeper.py` (gates on `pool_of`, then a slot-pinned prime and `restore_if_lost`); the F4 conversation save; `kv_pool_guard.py` and its erase; `slot_probe.py`; `growbot/prefix.py` `pooled()` | All gated on `pins_slots`, so nothing calls slot save, restore or erase on Gufo; the keeper keeps the sole model loaded and keeps priming jerv's prefix without `id_slot` (which seeds Gufo's own prefix cache), and drops the slot-pinned prime, `restore_if_lost`, and per-slot role tending. Since Gufo's cache drops jerv's prefix as other chats fill it, a settled tick resends that prime every ten minutes while `/slots` is idle (`warm_keeper.SELF_CACHED_REPRIME_S`, 2026-12-20). Gufo has no pin or priority, so a one-off (the small role: titles, triage, one-shot image reads) is sent with `cache_capture: false` and leaves nothing behind in the pool or the RAM cache once it ends (it still takes a session while it runs), except the first call of each prefix every ten minutes, which captures so the prefix stays cached (`llm/cache_capture.py`, owner 2026-12-20). A test asserts no `/slots/{id}?action=` request reaches a gufo entry |
 | Role caps | `slot_roles.admit` under a pool | Unchanged, and the gateway also refuses a prompt above `/props` `max_prompt_tokens` before sending it |
 | Request fields | Effort via `chat_template_kwargs` (`apply_local_reasoning`, with `QWEN4_EFFORT_LEVELS`), `preserve_thinking`, `reasoning_budget_tokens`, `response_format` json_schema strict; samplers `top_k`, `min_p`, `presence_penalty`, `frequency_penalty`, `repeat_penalty` (`openai_compat.py`) | Gufo reads the reasoning fields (`gufo:src/protocol/chat_request/src/reasoning.rs`); its levels are low / high / xhigh and off, which `QWEN4_EFFORT_LEVELS` already sends, and it refuses a request whose top-level `reasoning_effort` and template-kwargs effort disagree, so only one is ever sent (a test). It documents these samplers; `reasoning_budget_message` is ignored, so it is not sent. G0 and the G3 probe send each sampler to confirm none is refused |
 | Relayed client payloads | `external_llm`, `jcode_llm`, `growbot_llm` pass client fields through; `openai_slot_fit.strip_client_overrides` removes only `id_slot`, `slot_id`, `n_predict`, `n`, `n_cmpl` | On gufo the relays also strip the fields Gufo rejects (§1), so a client's `logit_bias` is dropped rather than failing the call; the G3 probe covers a relayed request. G2 strips the per-request speculation fields and a top-level effort beside the template's; the rest of the list lands in G3, best as an allowlist, and G3 also confirms Gufo takes no field that names a session or cache entry |
@@ -608,7 +608,21 @@ only llama-server's `timings` is dropped there today. G3 checks whether Gufo has
 to set on Coder calls; if it has none, the owner decides whether Coder runs on Gufo before the
 engine becomes selectable.
 
-### G4 — Cache and Ops ◻️
+### G4 — Cache and Ops 🟡
+**Landed ahead of the rest (owner, 2026-12-21).** After the switch to Gufo raised prefill, the
+owner chose: the RAM cache off for Qwen4 (`--cache-ram-bytes off`; its 16 GiB held about 1.2M
+tokens of checkpoint copies), its memory given to the pool (choices now up to 2.5M and 3M), a
+disk tier holding only prefixes (`--cache-disk` on the `gufo_cache` volume, 32 GiB; every request
+but the keeper's primes sends `cache_persist: false`, so the "opt out" this wave waited for is
+the default, and the firewall question goes away with conversations never written), and the
+owner's chats keeping their live sessions ahead of automated work: patch 0010 adds a per-request
+`cache_sacrificial`, which the box sends for scheduled tasks, background jobs and their
+sub-agents and primes, and Gufo's cold pick and reclaim take empty and sacrificial sessions
+before any holding a chat (`docs/reference/PROMPT_CACHE.md`, `llm/gufo_cache.py`). The keeper
+primes every persona's prefix to the disk tier once per api start, once the owner has been
+quiet ten minutes. Still owed here: the cache sizes as owner settings and the exit
+measurements below, which `GET /api/debug/llm/cache-trace` now reads per turn.
+
 `--cache-ram-bytes` and `--cache-disk-bytes` as owner settings (the disk tier only once a
 request can opt out of it, so a chat `kv_conversation.cache_allowed` keeps in RAM is never
 written; G2 ships with the disk tier off; the disk one reuses the F4
@@ -786,6 +800,24 @@ GTT is within 15% of its booking (else the overhead and cache figures move to th
     update, have Jerv watch a span of a video with visible motion on Gufo and on the Pooled
     engine and compare what each reports; `llm.video_refused` in the api log means the image
     did not take the patch.
+
+- **A long list argument used to stream nothing until it closed.** Stock Gufo streams a native
+  Qwen parameter only when its schema admits nothing but text
+  (`gufo:src/serving/text/generation_parse/src/markup/qwen.rs`, read at the pin on
+  2026-12-20). A `canvas` call keeps its page's markup in `ops`, an array, so the PWA's
+  "Writing canvas" block sat at "1 chars" (the `{`) for the whole page, a minute or more,
+  and then the call landed at once (owner 2026-12-20: "pauses when writing a tool at the
+  first character"); `check_video` and `pad_edit` `edits` and `plan` `tasks` waited the same
+  way. **Patch 0009** streams a parameter whose schema admits only arrays or only objects as
+  the finished value will be spelled: whitespace dropped, strings re-escaped, and a number,
+  literal or escape held until the byte after it, so the deltas only grow and add up to the
+  final arguments. A byte it cannot place (a Python `True` the final parse rewrites) stops the
+  prefix there. *Checked:* the parser's Rust tests (a canvas-shaped call fed a byte at a time
+  and split at every byte) and the C++ corpus with the real Qwen scanner and grammar pass on
+  the patched tree; the corpus's assembled arguments are unchanged and only where its deltas
+  split moves, and the corpus now runs in the image build (`deploy/gufo/tests.nix`). *Not
+  checked:* the llama.cpp engines, whose own Qwen parser this does not touch. **Box check
+  owed:** after an update, a canvas card on Gufo should count its characters up as it writes.
 
 ## 7. Not in this plan
 

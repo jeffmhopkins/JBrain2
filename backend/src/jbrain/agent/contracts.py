@@ -528,6 +528,9 @@ class SubagentProgressEvent(BaseModel):
     step: int = 0
     tree_spent: int = 0
     tree_budget: int = 0
+    # What a builder's running tool reports of itself ("Queued 2nd for a render", "Rendering
+    # 40%"), so its lane shows a long render's state; empty between tools (B4c).
+    activity: str = ""
 
 
 class SubagentUsageEvent(BaseModel):
@@ -574,6 +577,26 @@ class SubagentNoteEvent(BaseModel):
     to: str = ""
 
 
+class OwnerNoteRead(BaseModel):
+    """One mid-turn message, as the turn records it."""
+
+    id: str
+    text: str
+    # When the owner sent it, and when jerv's turn took it in: unix seconds.
+    sent_at: float
+    read_at: float
+
+
+class OwnerNoteReadEvent(BaseModel):
+    """jerv read what the owner sent mid-turn (`agent/owner_notes.py`): it rode in on the
+    result of `tool_call_id`. The PWA turns the waiting bubble into a read one; the step
+    keeps the notes, so a reopened chat shows them where jerv read them."""
+
+    type: Literal["owner_note_read"] = "owner_note_read"
+    tool_call_id: str
+    notes: list[OwnerNoteRead]
+
+
 class SubagentToolEvent(BaseModel):
     """A tool step a running child took (Wave S3 follow-up): forwarded — tagged by
     `child_id` — onto the parent turn's stream so the fan's child frame shows its work
@@ -587,6 +610,10 @@ class SubagentToolEvent(BaseModel):
     name: str
     arg: str = ""
     ok: bool = True
+    # The card the step made (a builder's canvas page, a document), so a working child's
+    # chat shows it as it is made (BUILDER_AGENTS_PLAN B3b). Live only: the stored turn
+    # keeps the step without it, and the child's own transcript holds the card once it ends.
+    view: ViewPayload | None = None
 
 
 class SubagentDoneEvent(BaseModel):
@@ -707,6 +734,7 @@ ChatEvent = Annotated[
     | SubagentToolEvent
     | SubagentNoteEvent
     | SubagentDoneEvent
+    | OwnerNoteReadEvent
     | DoneEvent
     | VerdictEvent
     | GeneralKnowledgeEvent

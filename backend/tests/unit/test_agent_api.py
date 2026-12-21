@@ -22,6 +22,7 @@ from jbrain.agent.compact_override import CompactOverride
 from jbrain.agent.contracts import EntityRef, NoteSource, ProposalRef, ToolSpec, ViewPayload
 from jbrain.agent.identity import _ME_FRAME
 from jbrain.agent.loop import ToolOutput
+from jbrain.agent.owner_notes import OwnerInbox
 from jbrain.agent.run_bus import RunBus, RunEvent
 from jbrain.agent.session import AgentSessionInfo, is_unnamed
 from jbrain.agent.toolfile import ToolFile
@@ -134,6 +135,13 @@ class FakeAgentSessions:
 
     async def delete(self, ctx, session_id):  # type: ignore[no-untyped-def]
         self._by_id.pop(session_id, None)
+
+
+class FakeNoReminders:
+    """The Chats list asks which chats hold timers; none do here."""
+
+    async def summary(self, ctx: object) -> dict:
+        return {}
 
 
 class FakeRunLog:
@@ -346,6 +354,7 @@ def client(
     with TestClient(app) as test_client:
         app.state.auth_repo = repo
         app.state.agent_sessions = sessions_store
+        app.state.reminders = FakeNoReminders()
         app.state.agent_runlog = runlog
         app.state.agent_transcript = transcript
         app.state.turn_attachments = chat_attachments
@@ -2392,6 +2401,37 @@ def test_stop_one_helper_reaches_only_that_helper(client: TestClient, repo: Fake
     client.app.state.live_turns.clear()  # type: ignore[attr-defined]
 
 
+def test_send_owner_note_requires_owner(client: TestClient) -> None:
+    assert client.post("/api/chat/runs/run-1/notes", json={"text": "hi"}).status_code == 401
+
+
+def test_send_owner_note_queues_on_the_live_turn(client: TestClient, repo: FakeAuthRepo) -> None:
+    login(client, repo)
+    live = _LiveTurn("sess-1")
+    live.owner_notes = OwnerInbox()
+    client.app.state.live_turns["run-9"] = live  # type: ignore[attr-defined]
+    try:
+        resp = client.post("/api/chat/runs/run-9/notes", json={"text": "skip Estero"})
+        assert resp.status_code == 200
+        assert [n.id for n in live.owner_notes.waiting()] == [resp.json()["id"]]
+        # Empty, a run that is gone, and a run that has ended are all refused.
+        assert client.post("/api/chat/runs/run-9/notes", json={"text": " "}).status_code == 409
+        assert client.post("/api/chat/runs/ghost/notes", json={"text": "x"}).status_code == 409
+        live.finish()
+        assert client.post("/api/chat/runs/run-9/notes", json={"text": "x"}).status_code == 409
+    finally:
+        client.app.state.live_turns.clear()  # type: ignore[attr-defined]
+
+
+def test_a_turn_that_takes_no_notes_refuses_one(client: TestClient, repo: FakeAuthRepo) -> None:
+    login(client, repo)
+    client.app.state.live_turns["run-9"] = _LiveTurn("sess-1")  # type: ignore[attr-defined]
+    try:
+        assert client.post("/api/chat/runs/run-9/notes", json={"text": "x"}).status_code == 409
+    finally:
+        client.app.state.live_turns.clear()  # type: ignore[attr-defined]
+
+
 def test_chat_cancel_is_idempotent_for_unknown_run(client: TestClient, repo: FakeAuthRepo) -> None:
     login(client, repo)
     # An unknown/finished run is a no-op, not an error — the Stop can race the turn's
@@ -2935,7 +2975,21 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v106") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v115") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+
+
+def test_a_builders_session_takes_no_chat_turn(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    """A builder's session is a child's record: a root turn there would hold the builder's
+    web-steered context with the reach a child is refused (owner pictures by id)."""
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-b", "", "active", (), (), NOW, NOW, agent="builder"))
+    router, fake = _capturing_router()
+    client.app.state.llm_router = router  # type: ignore[attr-defined]
+    resp = client.post("/api/chat", json={"session_id": "sess-b", "message": "hi"})
+    assert resp.status_code == 409
+    assert not fake.stream_calls
 
 
 def test_a_jerv_turn_says_how_helpers_run_and_no_other_persona_is_told(
@@ -4315,6 +4369,22 @@ def test_session_live_run_reports_elapsed_since_the_turn_began(
     assert 90_000 <= elapsed < 100_000
 
 
+def test_session_live_run_lists_the_notes_jerv_has_not_read(
+    client: TestClient, repo: FakeAuthRepo
+) -> None:
+    # A reload mid-turn still shows what the owner sent as waiting, not lost.
+    login(client, repo)
+    live = _LiveTurn("sess-1")
+    live.owner_notes = OwnerInbox()
+    live.owner_notes.put("skip Estero")
+    client.app.state.live_turns["run-xyz"] = live  # type: ignore[attr-defined]
+    body = client.get("/api/chat/sessions/sess-1/live-run").json()
+    assert [n["text"] for n in body["waiting_notes"]] == ["skip Estero"]
+    assert body["takes_notes"] is True
+    live.owner_notes.take()
+    assert client.get("/api/chat/sessions/sess-1/live-run").json()["waiting_notes"] == []
+
+
 def test_session_live_run_404_when_no_live_turn(client: TestClient, repo: FakeAuthRepo) -> None:
     """No live turn (or only a settled one whose done-callback hasn't popped it yet) → 404,
     so the client just shows the stored transcript instead of a phantom streaming bubble."""
@@ -5630,8 +5700,9 @@ def test_session_context_lists_every_stream_on_gufo(
     ]
     cache = pool["engine_cache"]
     assert cache["held_bytes"] == 17000 and cache["idle_bytes"] == 16000
-    assert cache["reused_tokens"] == 96 and cache["disk_tier"] is False
-    assert cache["ram_bytes"] and cache["ram_bytes"] > 0
+    # The RAM cache is off and the disk tier holds the primed prefixes (owner, 2026-12-21).
+    assert cache["reused_tokens"] == 96 and cache["disk_tier"] is True
+    assert cache["ram_bytes"] is None
     # Nothing on the SSD is Gufo's: every file is another engine's.
     assert body["disk"]["engine_disk_tier"] is False
 

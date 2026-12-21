@@ -402,6 +402,10 @@ JCONTROL_GRANTS_KEY = "jcontrol_text_grants"
 # "This chat" lasts this long: a chat isn't closed by anything the store sees, and an
 # expiry is what lets the map drop it.
 JCONTROL_CHAT_GRANT_S = 7 * 24 * 3600
+# {chat id: {TV id: wall-clock expiry}}, from a cast card's "This chat": Jerv may cast to that
+# one TV in that chat without asking again (owner, 2026-12-20). Per TV, so a grant for the
+# parents' TV never reaches the twins'.
+CAST_GRANTS_KEY = "cast_tv_grants"
 BRAIN_LLM_STREAM_KEY = "brain_llm_stream"
 BRAIN_LLM_STREAM_DEFAULT = False
 
@@ -531,6 +535,12 @@ IMAGE_KEEP_WARM_KEY = "image_keep_warm_s"
 IMAGE_KEEP_WARM_DEFAULT = 300
 IMAGE_KEEP_WARM_FOREVER = -1
 IMAGE_KEEP_WARM_MAX = 24 * 3600
+
+# The generation models the owner switched off in Settings (owner, 2026-12-20: "an enabled
+# disabled toggle ... for these three models"), by catalog id. Off is a choice kept apart from
+# installed: the weights stay, no render uses the model, and jerv's `generation_models` says so.
+# Every model is on until switched off. Applied live.
+GEN_MODELS_OFF_KEY = "gen_models_off"
 
 # How long a pooled engine's conversation slot may sit idle, in minutes, before the keeper saves
 # it (when dirty) and frees it for other work (docs/plans/WARM_SLOT_POOL_PLAN.md §2; owner,
@@ -1379,6 +1389,33 @@ class SqlSettingsStore:
         kept[chat_id] = now + (JCONTROL_CHAT_GRANT_S if minutes is None else minutes * 60)
         await self.upsert(ctx, JCONTROL_GRANTS_KEY, kept)
 
+    async def cast_granted(self, ctx: SessionContext, chat_id: str | None, tv_id: str) -> bool:
+        """Whether the owner let Jerv cast to `tv_id` in this chat without a card."""
+        if not chat_id:
+            return False
+        grants = await self.get(ctx, CAST_GRANTS_KEY, {})
+        chat = grants.get(chat_id) if isinstance(grants, dict) else None
+        until = chat.get(tv_id) if isinstance(chat, dict) else None
+        return isinstance(until, int | float) and _is_time(until) and until > time.time()
+
+    async def grant_cast(self, ctx: SessionContext, chat_id: str, tv_id: str) -> None:
+        """Let this chat cast to `tv_id` without a card for the rest of it (as long as
+        JCONTROL_CHAT_GRANT_S, for the reason that names). Expired and junk entries are
+        dropped here, so the map stays as small as the live grants."""
+        now = time.time()
+        grants = await self.get(ctx, CAST_GRANTS_KEY, {})
+        kept: dict[str, dict[str, float]] = {}
+        for chat, tvs in grants.items() if isinstance(grants, dict) else []:
+            live = {
+                str(t): v
+                for t, v in (tvs.items() if isinstance(tvs, dict) else [])
+                if _is_time(v) and v > now
+            }
+            if live:
+                kept[str(chat)] = live
+        kept.setdefault(chat_id, {})[tv_id] = now + JCONTROL_CHAT_GRANT_S
+        await self.upsert(ctx, CAST_GRANTS_KEY, kept)
+
     async def brain_llm_stream(self, ctx: SessionContext) -> bool:
         """Whether real LLM prompt/answer text is streamed to the on-box wall display.
         Defaults OFF; only an explicit `true` enables it (any non-true value reads as
@@ -1514,6 +1551,48 @@ class SqlSettingsStore:
         """Store the keep-warm time. Bounds are the API's job, as everywhere else here."""
         await self.upsert(ctx, IMAGE_KEEP_WARM_KEY, seconds)
         return seconds
+
+    async def gen_models_off(self, ctx: SessionContext) -> frozenset[str]:
+        """The catalog ids switched off; anything but a list of strings reads as none off."""
+        stored = await self.get(ctx, GEN_MODELS_OFF_KEY, [])
+        if not isinstance(stored, list):
+            return frozenset()
+        return frozenset(v for v in stored if isinstance(v, str))
+
+    async def set_gen_model_off(
+        self, ctx: SessionContext, model_id: str, off: bool
+    ) -> frozenset[str]:
+        """Switch one model off (or back on) and return the whole set. One statement, so two
+        rows flipped at once (two requests) both land: the conflict update locks the row and
+        works on its latest value, where a read-then-write would drop one. A stored value that
+        isn't a list starts over from none off. Ids are the API's job."""
+        async with scoped_session(self._maker, ctx) as session:
+            raw = (
+                await session.execute(
+                    text(
+                        "INSERT INTO app.settings (key, value)"
+                        " VALUES (:key, CAST(:add AS jsonb))"
+                        " ON CONFLICT (key) DO UPDATE SET value = ("
+                        "   SELECT coalesce(jsonb_agg(DISTINCT e ORDER BY e), '[]'::jsonb)"
+                        "   FROM jsonb_array_elements_text("
+                        "     CASE WHEN jsonb_typeof(app.settings.value) = 'array'"
+                        "     THEN app.settings.value ELSE '[]'::jsonb END"
+                        "     || CAST(:add AS jsonb)"
+                        "   ) AS e"
+                        "   WHERE CAST(:off AS boolean) OR e <> CAST(:id AS text)"
+                        " ), updated_at = now()"
+                        " RETURNING value::text"
+                    ),
+                    {
+                        "key": GEN_MODELS_OFF_KEY,
+                        "add": json.dumps([model_id] if off else []),
+                        "id": model_id,
+                        "off": off,
+                    },
+                )
+            ).scalar_one()
+        stored = json.loads(raw)
+        return frozenset(v for v in stored if isinstance(v, str))
 
     async def set_llm_slot_idle_timeout_min(self, ctx: SessionContext, minutes: int) -> int:
         """Store the timeout. Bounds are the API's job, as everywhere else here."""

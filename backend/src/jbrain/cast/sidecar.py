@@ -35,7 +35,10 @@ class Sidecar:
         *,
         json: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
+        content: bytes | None = None,
+        timeout_s: float = SIDECAR_TIMEOUT_S,
     ) -> dict[str, Any]:
+        """`content` is a raw body (a clip for `/play`), sent instead of `json`."""
         if not self._base:
             raise HTTPException(status_code=503, detail="No cast sidecar on this box.")
         token = self._secrets.read(internal_auth.CAST)
@@ -44,11 +47,20 @@ class Sidecar:
         try:
             async with httpx.AsyncClient(
                 base_url=self._base,
-                timeout=SIDECAR_TIMEOUT_S,
+                timeout=timeout_s,
                 transport=_transport,
                 headers={"Authorization": f"Bearer {token.decode()}"},
             ) as client:
-                resp = await client.request(method, path, json=json, params=params)
+                if content is not None:
+                    resp = await client.request(
+                        method,
+                        path,
+                        content=content,
+                        params=params,
+                        headers={"Content-Type": "video/mp4"},
+                    )
+                else:
+                    resp = await client.request(method, path, json=json, params=params)
         except httpx.TransportError as exc:
             raise HTTPException(
                 status_code=503,

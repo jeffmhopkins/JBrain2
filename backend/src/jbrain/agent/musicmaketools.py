@@ -22,13 +22,16 @@ from __future__ import annotations
 import asyncio
 import math
 import re
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import structlog
 
+from jbrain.agent.chat_images import CREW_TRACK_MISS, CrewReach, crew_reach, id_prefix
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.renderqueue import admit_render, render_turn
 from jbrain.db.session import scoped_session
 from jbrain.image_gen import catalog
 from jbrain.image_gen.comfyui import (
@@ -83,6 +86,14 @@ _SONG_MIN_S = 30.0
 _MODELS = {"standard": MUSIC_MODEL, "xl": "ace-step-1.5-xl-turbo", "yue2": YUE2_MODEL}
 # "6" is compound 6/8 everywhere a person reads it (the launcher, the card).
 _METRE_LABELS = {"2": "2/4", "3": "3/4", "4": "4/4", "6": "6/8"}
+# YuE2 sang over ambient beds asked for with no lyrics (owner, 2026-12-20: "it generated lyrics
+# even when they didn't put [them] in"), although Gufo's docs say leaving them out is an
+# instrumental; so jerv's instrumentals are ACE-Step's, and a YuE2 take needs words to sing.
+_YUE2_SINGS_ANYWAY = (
+    "YuE2 is only for songs with lyrics: given none it still sings. For an instrumental use"
+    " standard or xl, or pass the `lyrics` to sing."
+)
+
 # Game music wants long loops, minutes not seconds (owner, 2026-12-14: "don't cut it all
 # short"): a new track defaults to 32 bars. 256 is a chosen cap, past any loop anyone asks for.
 _DEFAULT_LOOP_BARS = 32
@@ -112,7 +123,9 @@ def build_music_make_handlers(
     async def _find(ctx: ToolContext, music_id: str) -> GeneratedMusic | str:
         """The track by id, or by its library name when the owner named a song made on the
         Music screen, which no result in this chat ever gave an id for. A miss is the words
-        to hand back."""
+        to hand back. A builder names a track by id alone, within its crew's reach."""
+        if (reach := crew_reach(ctx)) is not None:
+            return await _crew_track(ctx, reach, music_id) or CREW_TRACK_MISS
         async with scoped_session(maker, ctx.session) as session:
             if re.fullmatch(r"[0-9a-fA-F-]{8,36}", music_id):
                 found = await repo.get(session, music_id) or await repo.get_by_prefix(
@@ -123,7 +136,10 @@ def build_music_make_handlers(
             named = await repo.find_by_title(session, music_id)
         exact = [r for r in named if r.title.strip().lower() == music_id.lower()]
         if exact:
-            return exact[0]
+            # A song the owner filed wins over a newer chat track of the same name: a builder
+            # can title its track anything, and the owner's name means the owner's song.
+            filed = [r for r in exact if r.in_library]
+            return (filed or exact)[0]
         if len(named) == 1:
             return named[0]
         if named:
@@ -134,12 +150,25 @@ def build_music_make_handlers(
             " or the song's name as the Music screen shows it."
         )
 
+    async def _crew_track(
+        ctx: ToolContext, reach: CrewReach, music_id: str
+    ) -> GeneratedMusic | None:
+        """A track a builder may remix or loop: one its crew made, or one jerv handed it
+        (BUILDER_AGENTS_PLAN.md §4.3). Never by name: a name reaches the owner's library."""
+        # The shelf's own key (`music:<id>`, as find_artifacts and a handover name it) is the id.
+        kind, _, raw = music_id.strip().rpartition(":")
+        prefix = id_prefix(raw) if kind.lower() in ("", "music") else None
+        if reach.chat is None or prefix is None:
+            return None
+        async with scoped_session(maker, ctx.session) as session:
+            return await repo.get_in_crew(session, prefix, chat=reach.chat, granted=reach.music)
+
     async def generate_music_tool(arguments: dict, ctx: ToolContext) -> str:
         try:
-            kw = _fresh(arguments)
+            kw = _fresh(arguments, await render.usable_music_models())
         except _Invalid as exc:
             return str(exc)
-        return await _render_and_show(kw, ctx)
+        return await _render_and_show(kw, ctx, "generate_music")
 
     async def edit_music_tool(arguments: dict, ctx: ToolContext) -> str:
         music_id = str(arguments.get("music_id") or "").strip()
@@ -163,7 +192,7 @@ def build_music_make_handlers(
             kw = _edit(arguments, source)
         except _Invalid as exc:
             return str(exc)
-        return await _render_and_show(kw, ctx)
+        return await _render_and_show(kw, ctx, "edit_music")
 
     async def _remix(arguments: dict, source: GeneratedMusic, ctx: ToolContext) -> str:
         """The exact take without (or with only) the named stems (YUE2_MUSIC_PLAN §6b)."""
@@ -186,29 +215,38 @@ def build_music_make_handlers(
                 pct = round(done * 100)
                 emit(pct, 100, None, f"Splitting the song into stems, {pct}% done")
 
-        if emit is not None and not source.stems:
-            emit(0, 100, None, "Splitting the song into stems")
+        # A split runs on the GPU too, so it takes the turn's render slot and a builder's cap; a
+        # mix of stems already split is CPU work and needs neither. A loop never splits.
+        if source.loop_bars is not None:
+            return "A loop can't be split: split the song it came from, then loop the mix."
+        split_needed = not source.stems
+        if split_needed and (refused := admit_render(ctx, "edit_music")):
+            return refused
         try:
-            split = await stems.split_track(
-                source,
-                ctx=ctx.session,
-                client=stems_client,
-                blob_store=blob_store,
-                repo=repo,
-                maker=maker,
-                on_split=on_split,
-            )
-            if emit is not None:
-                emit(0, 0, None, "Mixing the stems")
-            row = await stems.store_mix(
-                split,
-                gains,
-                ctx=ctx.session,
-                blob_store=blob_store,
-                repo=repo,
-                maker=maker,
-                in_library=False,
-            )
+            async with render_turn(ctx, "edit_music") if split_needed else nullcontext():
+                if emit is not None and not source.stems:
+                    emit(0, 100, None, "Splitting the song into stems")
+                split = await stems.split_track(
+                    source,
+                    ctx=ctx.session,
+                    client=stems_client,
+                    blob_store=blob_store,
+                    repo=repo,
+                    maker=maker,
+                    on_split=on_split,
+                )
+                if emit is not None:
+                    emit(0, 0, None, "Mixing the stems")
+                row = await stems.store_mix(
+                    split,
+                    gains,
+                    ctx=ctx.session,
+                    blob_store=blob_store,
+                    repo=repo,
+                    maker=maker,
+                    in_library=False,
+                    agent_session_id=ctx.agent_session_id,
+                )
         except stems.StemsError as exc:
             return str(exc)
         return _shown_mix(row, stems.mix_label(gains), await _measure(row))
@@ -263,19 +301,23 @@ def build_music_make_handlers(
             )
         return ToolOutput(versions_list(family, tags, song), result_brief=f"{len(family)} versions")
 
-    async def _render_and_show(kw: dict[str, Any], ctx: ToolContext) -> str:
+    async def _render_and_show(kw: dict[str, Any], ctx: ToolContext, tool: str) -> str:
         model, seconds = kw["model"], kw["duration_s"]
+        if refused := admit_render(ctx, tool):
+            return refused
         try:
-            row = await render.music(
-                ctx.session,
-                **kw,
-                on_progress=(
-                    _song_progress(ctx)
-                    if model == YUE2_MODEL or seconds is None
-                    else _progress(ctx, seconds)
-                ),
-                in_library=False,
-            )
+            async with render_turn(ctx, tool):
+                row = await render.music(
+                    ctx.session,
+                    **kw,
+                    on_progress=(
+                        _song_progress(ctx)
+                        if model == YUE2_MODEL or seconds is None
+                        else _progress(ctx, seconds)
+                    ),
+                    in_library=False,
+                    agent_session_id=ctx.agent_session_id,
+                )
         except _RENDER_ERRORS as exc:
             return _failure(exc)
         heard = await _measure(row)
@@ -348,8 +390,14 @@ def build_music_make_handlers(
         except _Invalid as exc:
             return str(exc)
         if plan is None:
-            async with scoped_session(maker, ctx.session) as session:
-                source = await repo.get(session, source_id)
+            if (reach := crew_reach(ctx)) is not None:
+                found = await _crew_track(ctx, reach, source_id)
+                if found is None:
+                    return CREW_TRACK_MISS
+                source = found
+            else:
+                async with scoped_session(maker, ctx.session) as session:
+                    source = await repo.get(session, source_id)
             if source is None:
                 return (
                     f"No track {source_id}. Use a music_id a generate_music or make_loop result"
@@ -377,19 +425,23 @@ def build_music_make_handlers(
                     except _Invalid as exc:
                         return str(exc)
         else:
+            if refused := admit_render(ctx, "make_loop"):
+                return refused
             try:
-                source = await render.music(
-                    ctx.session,
-                    prompt=plan.prompt,
-                    duration_s=plan.seconds,
-                    bpm=plan.bpm,
-                    keyscale=_key(arguments),
-                    timesignature=plan.metre,
-                    seed=plan.seed,
-                    model=plan.model,
-                    on_progress=_progress(ctx, plan.seconds),
-                    in_library=False,
-                )
+                async with render_turn(ctx, "make_loop"):
+                    source = await render.music(
+                        ctx.session,
+                        prompt=plan.prompt,
+                        duration_s=plan.seconds,
+                        bpm=plan.bpm,
+                        keyscale=_key(arguments),
+                        timesignature=plan.metre,
+                        seed=plan.seed,
+                        model=plan.model,
+                        on_progress=_progress(ctx, plan.seconds),
+                        in_library=False,
+                        agent_session_id=ctx.agent_session_id,
+                    )
             except _RENDER_ERRORS as exc:
                 return _failure(exc)
             bars = plan.bars
@@ -404,6 +456,7 @@ def build_music_make_handlers(
                 repo=repo,
                 maker=maker,
                 in_library=False,
+                agent_session_id=ctx.agent_session_id,
             )
         except FileNotFoundError:
             return "That track's audio is missing from the box, so it cannot be looped."
@@ -779,13 +832,57 @@ def _yue2_language(arguments: dict) -> str | None:
     return value or None
 
 
-def _fresh(arguments: dict) -> dict[str, Any]:
-    """A new track's render arguments."""
+# A lyrics field that only says there are none, as a model writes it: "instrumental",
+# "(no vocals)", "[none]".
+_NO_WORDS = re.compile(
+    r"[\[(]?\s*(instrumental|no\s+(vocals?|lyrics|words|singing)|none|n/?a)\s*[\])]?\.?",
+    re.IGNORECASE,
+)
+
+
+def _sings(lyrics: str | None) -> bool:
+    """Whether the lyrics have a line to sing: section tags alone, or a line that only says
+    there are no words, are an instrumental."""
+    if not lyrics or lyric_fit.counts(lyrics)[0] == 0:
+        return False
+    lines = [x.strip() for x in lyrics.splitlines() if x.strip()]
+    return not all(_NO_WORDS.fullmatch(x) or lyric_fit.counts(x)[0] == 0 for x in lines)
+
+
+def _default_model(arguments: dict, usable: list[str]) -> str | None:
+    """The model when jerv names none (owner, 2026-12-20): a dedicated song with lyrics is
+    YuE2's, which sings best, and anything else ACE-Step's. YuE2 only when it is usable and can
+    take the ask (a language it sings, a length it reaches, 4/4), so a Spanish song, an
+    eight-minute song or a waltz goes to ACE-Step instead of being refused or ignored. Never
+    YuE2 for an instrumental (`_YUE2_SINGS_ANYWAY`). None leaves the choice to the render core,
+    which refuses with the reason when nothing is switched on."""
+    ace = [m for m in usable if m != YUE2_MODEL]
+    first_ace = ace[0] if ace else None
+    if YUE2_MODEL not in usable or not _sings(_lyrics(arguments)):
+        return first_ace
+    language = str(arguments.get("language") or "").strip().lower()
+    seconds = arguments.get("seconds")
+    # What YuE2 can't take is ACE-Step's; with both ACE-Step models off, None lets the core
+    # say so rather than YuE2's refusal pointing at models that are switched off.
+    if language and language not in YUE2_LANGUAGES:
+        return first_ace
+    if isinstance(seconds, int | float) and seconds > YUE2_MAX_S:
+        return first_ace
+    # Its score sets the metre, so an asked-for 3/4 or 6/8 is ACE-Step's to play.
+    if str(arguments.get("time_signature") or "").strip() not in ("", "4"):
+        return first_ace
+    return YUE2_MODEL
+
+
+def _fresh(arguments: dict, usable: list[str]) -> dict[str, Any]:
+    """A new track's render arguments; `usable` is the render core's `usable_music_models`."""
     prompt = _prompt(arguments)
     bpm = _bpm(arguments)
     seed = _seed(arguments)
     lyrics = _lyrics(arguments)
-    model = _model(arguments)
+    model = _model(arguments) or _default_model(arguments, usable)
+    if model == YUE2_MODEL and not _sings(lyrics):
+        raise _Invalid(_YUE2_SINGS_ANYWAY)
     if model == YUE2_MODEL:
         seconds: float | None = _yue2_seconds(arguments, lyrics, bpm)
         language = _yue2_language(arguments)

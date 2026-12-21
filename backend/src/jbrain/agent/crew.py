@@ -27,18 +27,13 @@ CHECK_TOOL = "check_helpers"
 STOP_TOOL = "stop_helper"
 MESSAGE_TOOL = "message_helper"
 # jerv's crew tools, granted beside the spawn tool.
-JERV_CREW_TOOLS = frozenset({WAIT_TOOL, CHECK_TOOL, STOP_TOOL, MESSAGE_TOOL})
+# jerv's desk tools (agent/padtools.py): share a pad file with the crew, hand a desk file to one
+# helper. Listed here so no role ever holds them (crewroles.NEVER_CREW_TOOLS).
+DESK_JERV_TOOLS = frozenset({"desk_share", "desk_handoff"})
+JERV_CREW_TOOLS = frozenset({WAIT_TOOL, CHECK_TOOL, STOP_TOOL, MESSAGE_TOOL, *DESK_JERV_TOOLS})
 # A helper's crew tools. They reach nothing outside the crew (no network, no data), so they
 # are added after the parent⊆child clamp, and only to a helper running beside jerv.
 HELPER_TOOLS = frozenset({"ask_jerv", "report_progress", "tell_helper"})
-# Never a helper's, whatever its persona lists or its parent holds (owner 2026-12-19: approvals
-# "need to come back through the originating agent"): a plan or a question card would wait on
-# the owner from a session the owner is not looking at, and spawning stays jerv's. A helper
-# that needs a decision asks jerv (`ask_jerv`), and only jerv brings one to the owner.
-NEVER_HELPER_TOOLS = frozenset(
-    {"plan", "update_task", "ask_owner", "spawn_subagent", *JERV_CREW_TOOLS}
-)
-
 # One helper note (a question, progress, a message) is a line or two, not a report.
 NOTE_MAX = 600
 # Per helper, each way: enough to steer a few times, too few to turn the turn into a chat.
@@ -86,6 +81,9 @@ class HelperStats:
     context_tokens: int = 0
     last_tool: str = ""
     last_arg: str = ""
+    # Renders it spent against the crew's caps (agent/renderqueue.py), so jerv sees where the
+    # turn's GPU time went.
+    renders: int = 0
     # The newest of its answer and thinking, for a stopped helper's partial result.
     answer: str = ""
     reasoning_tail: str = ""
@@ -112,7 +110,8 @@ class HelperStats:
         return (
             f"{self.alive_s():.0f}s alive, {self.steps} steps, {self.tool_calls} tool calls, "
             f"{self.reasoning_chars} chars thought, {self.answer_chars} chars answered, "
-            f"{self.context_tokens} context tokens{last}"
+            f"{self.context_tokens} context tokens"
+            f"{f', {self.renders} renders' if self.renders else ''}{last}"
         )
 
 
@@ -135,7 +134,8 @@ class _Helper:
     open_question: str = ""
     told: int = 0
     board_seen: int = 0
-    warned_at: float = 0.0
+    # None, not 0.0: monotonic time can be younger than the warn interval on a fresh host.
+    warned_at: float | None = None
     # The spawn's own sink, so a note jerv sends later still lands on that spawn's fan.
     emit: Callable[[Any], None] | None = None
 
@@ -157,8 +157,17 @@ class HelperCrew:
     streams: list[AsyncGenerator[Any, None]] = field(default_factory=list)
     # News for jerv not yet handed over, one line each.
     _news: list[str] = field(default_factory=list)
+    # Set when something jerv must answer now arrives (a helper asks, the owner sends a note),
+    # so a wait on the helpers ends at once instead of holding it to the timeout. A report is
+    # not: it waits for the end of the wait, or chatty helpers would cost a round each.
+    # Cleared when the news is handed over, since what set it rides on that same result.
+    stir: asyncio.Event = field(default_factory=asyncio.Event)
     # The crew's shared findings, (who, what), every helper reads the ones it hasn't seen.
     board: list[tuple[str, str]] = field(default_factory=list)
+    # Each member's crew role ("helper" or "builder"), by child id.
+    roles: dict[str, str] = field(default_factory=dict)
+    # What each helper saved on the desk this turn: name to "version N, size".
+    _desk: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def start(
         self,
@@ -175,6 +184,17 @@ class HelperCrew:
         h = self.helpers.get(child_id)
         if h is not None and h.emit is not None:
             h.emit(event)
+
+    def stash(self, child_id: str, name: str, version: int, size: str) -> None:
+        self._desk.setdefault(child_id, {})[name] = f"version {version}, {size}"
+
+    def unstash(self, name: str) -> None:
+        """A desk file jerv took back is no helper's stash any more."""
+        for files in self._desk.values():
+            files.pop(name, None)
+
+    def stashed(self, child_id: str) -> tuple[str, ...]:
+        return tuple(f"{n} ({what})" for n, what in sorted(self._desk.get(child_id, {}).items()))
 
     def uncollected(self) -> list[str]:
         """Helpers jerv has not read yet, running or finished, in start order."""
@@ -204,23 +224,35 @@ class HelperCrew:
         *,
         first: bool = False,
         wait_s: float | None = None,
+        wake: bool = False,
     ) -> list[tuple[str, Any]]:
         """Wait for the named helpers (all unread ones by default) and hand back each finished,
         unread one's result once, in start order. With `first`, return as soon as one is done;
-        with `wait_s`, return what finished by then (0 = look without waiting). An id this
-        crew never started is ignored, so a model's typo cannot block the turn."""
+        with `wait_s`, return what finished by then (0 = look without waiting); with `wake`,
+        return early once `stir` is set. An id this crew never started is ignored, so a
+        model's typo cannot block the turn."""
         wanted = [
             cid
             for cid in (self.uncollected() if child_ids is None else child_ids)
             if cid in self.helpers and not self.helpers[cid].collected
         ]
         tasks = [self.helpers[cid].task for cid in wanted]
-        if tasks and wait_s != 0:
-            await asyncio.wait(
-                tasks,
-                timeout=wait_s,
-                return_when=asyncio.FIRST_COMPLETED if first else asyncio.ALL_COMPLETED,
-            )
+        if tasks and wait_s != 0 and not (wake and self.stir.is_set()):
+            when = asyncio.FIRST_COMPLETED if first else asyncio.ALL_COMPLETED
+            if not wake:
+                await asyncio.wait(tasks, timeout=wait_s, return_when=when)
+            else:
+                # asyncio.wait never cancels what it waits on, so dropping these two futures
+                # leaves the helpers running.
+                done = asyncio.ensure_future(asyncio.wait(tasks, return_when=when))
+                stirred = asyncio.ensure_future(self.stir.wait())
+                try:
+                    await asyncio.wait(
+                        (done, stirred), timeout=wait_s, return_when=asyncio.FIRST_COMPLETED
+                    )
+                finally:
+                    done.cancel()
+                    stirred.cancel()
         out: list[tuple[str, Any]] = []
         for cid in wanted:
             h = self.helpers[cid]
@@ -307,6 +339,7 @@ class HelperCrew:
         h.asked += 1
         h.open_question = said(question)
         self._news.append(f"- {h.label} ({child_id}) asks you: {h.open_question}")
+        self.stir.set()
         return None
 
     def report(self, child_id: str, note: str) -> str | None:
@@ -344,6 +377,7 @@ class HelperCrew:
         """What changed since jerv last heard, for the loop to hand jerv between its own steps,
         or "" when nothing did. Each item is told once."""
         now = time.monotonic()
+        self.stir.clear()
         lines = list(self._news)
         self._news.clear()
         for cid, h in self.helpers.items():
@@ -355,7 +389,9 @@ class HelperCrew:
                         "`check_helpers`."
                     )
                 continue
-            if h.stats.alive_s() >= LONG_RUN_S and now - h.warned_at >= LONG_RUN_EVERY_S:
+            if h.stats.alive_s() >= LONG_RUN_S and (
+                h.warned_at is None or now - h.warned_at >= LONG_RUN_EVERY_S
+            ):
                 h.warned_at = now
                 lines.append(f"- {h.label} ({cid}) is still running: {h.stats.line()}.")
         if not lines:
@@ -398,3 +434,7 @@ class HelperLink:
     child_id: str
     # The parent turn's live event sink, so what the helper says shows on its lane.
     emit: Callable[[Any], None] | None = None
+    # jerv's chat, whose pad holds the desk the helper reads and stashes on.
+    chat: str | None = None
+    # Its crew role ("helper" or "builder"), which sets what of the desk it may save.
+    role: str = "helper"

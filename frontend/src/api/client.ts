@@ -18,12 +18,12 @@ import type {
   Decision,
   EnactResult,
   LiveRun,
-  PlanContinuation,
   ProposalDetail,
   RunAnnouncement,
   SessionCreate,
   StripStill,
   TranscriptTurn,
+  TurnMarker,
 } from "../agent/types";
 import type { AprsCommandState, AprsLogState, AprsToggleResult } from "../aprsLog";
 import type { AprsRoster, AprsStationDetail } from "../aprsStations";
@@ -98,6 +98,10 @@ export interface ChatReminder {
   fire_at: string;
   created_at: string | null;
   notified: boolean;
+  /** A repeating one: minutes apart, and this is `repeat_index` + 1 of `repeat_count`. */
+  every_minutes?: number | null;
+  repeat_index?: number | null;
+  repeat_count?: number | null;
 }
 
 /** One of a chat's pad files (agent/padtools.py): text the agent keeps and edits in place.
@@ -110,6 +114,8 @@ export interface PadFile {
   updated_at: string;
   /** A version's note of what saved it ("pad_edit, 2 changes", "restored v3"). */
   note?: string;
+  /** Who saved it: "jerv", "owner", or "helper:<child session id>" (absent: an older box). */
+  author?: string;
 }
 
 export interface PadText {
@@ -266,7 +272,7 @@ export interface VitalsHistorySample {
   /** The box-wide prefill speed that second; null while nothing reads a prompt, and absent
    *  on the host history's downsampled points. */
   prefill?: number | null;
-  /** Each writing model's decode speed that second, the mean over its streams; null while
+  /** Each writing model's decode speed that second, its streams summed; null while
    *  nothing writes, absent on downsampled points and from an older box. */
   decode?: Record<string, number> | null;
   /** The whole box's decode speed that second, every writing slot summed; null while nothing
@@ -2703,6 +2709,11 @@ export interface ImageModelInfo {
   probe_only?: boolean;
   /** YuE2 only: one stretch of a song can be re-rendered and cut in (its beat is checked). */
   redo_part?: boolean;
+  /** Switched off by the owner in Settings: no render uses it, installed or not. Absent from an
+   * older api, which has no switch. */
+  off?: boolean;
+  /** Whether Settings offers its on/off switch (the music models). */
+  switchable?: boolean;
 }
 
 /** The ComfyUI image service's state — its catalog models, reachability, and the
@@ -3329,6 +3340,14 @@ export interface SharedChat {
   title: string;
   agent: string;
   last_active_at: string;
+  turns: TranscriptTurn[];
+}
+
+/** One of a chat's helpers or builders, as `GET /api/sessions/{id}/crew` returns it. */
+export interface CrewMember {
+  session_id: string;
+  title: string;
+  agent: string;
   turns: TranscriptTurn[];
 }
 
@@ -7503,6 +7522,15 @@ export const api = {
     });
   },
 
+  /** From a cast approval card: Jerv may cast to that card's TV in its chat without asking. */
+  async grantCast(proposalId: string): Promise<void> {
+    await request("/api/cast/grant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ proposal_id: proposalId }),
+    });
+  },
+
   async findJControlPcs(): Promise<Offering> {
     const response = await request("/api/jcontrol/discover", { method: "POST" });
     return (await response.json()) as Offering;
@@ -7936,6 +7964,15 @@ export const api = {
   async downloadImageModel(id: string): Promise<void> {
     await request(`/api/settings/image/models/${encodeURIComponent(id)}/download`, {
       method: "POST",
+    });
+  },
+
+  /** Switch one music model on or off. Off keeps its weights; every render refuses it. */
+  async switchImageModel(id: string, on: boolean): Promise<void> {
+    await request(`/api/settings/image/models/${encodeURIComponent(id)}/switch`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ on }),
     });
   },
 
@@ -9525,6 +9562,14 @@ export const api = {
     return (await (await request(path, jsonInit("POST", { minutes }))).json()) as ChatReminder;
   },
 
+  /** Set a reminder to go off at a new time (the strip's edit sheet). */
+  async moveReminder(sessionId: string, id: string, fireAt: string): Promise<ChatReminder> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/reminders/${encodeURIComponent(id)}`;
+    return (await (
+      await request(path, jsonInit("PATCH", { fire_at: fireAt }))
+    ).json()) as ChatReminder;
+  },
+
   /** Take back a reminder before its turn runs. */
   async cancelReminder(sessionId: string, id: string): Promise<void> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/reminders/${encodeURIComponent(id)}`;
@@ -9571,6 +9616,13 @@ export const api = {
       `/api/sessions/${encodeURIComponent(sessionId)}/pad/${encodeURIComponent(name)}`,
       { method: "DELETE" },
     );
+  },
+
+  /** The helpers and builders a chat started, newest first, with their turns: the shelf
+   * folds what they made in beside the chat's own. */
+  async getCrew(sessionId: string): Promise<CrewMember[]> {
+    const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/crew`);
+    return (await response.json()) as CrewMember[];
   },
 
   async getTranscript(sessionId: string): Promise<TranscriptTurn[]> {
@@ -9700,7 +9752,9 @@ export const api = {
         frame_index: number;
         elapsed_ms?: number;
         question?: string;
-        continuation?: PlanContinuation | null;
+        continuation?: TurnMarker | null;
+        waiting_notes?: { id: string; text: string; sent_at: number }[];
+        takes_notes?: boolean;
       };
       return {
         runId: body.run_id,
@@ -9709,6 +9763,16 @@ export const api = {
         elapsedMs: body.elapsed_ms ?? 0,
         ...(body.question ? { question: body.question } : {}),
         ...(body.continuation ? { continuation: body.continuation } : {}),
+        takesNotes: body.takes_notes === true,
+        ...(body.waiting_notes?.length
+          ? {
+              waitingNotes: body.waiting_notes.map((n) => ({
+                id: n.id,
+                text: n.text,
+                sentAt: n.sent_at * 1000,
+              })),
+            }
+          : {}),
       };
     } catch {
       return null;
@@ -9720,6 +9784,24 @@ export const api = {
    * explicit signal does. Best-effort/idempotent on the server. */
   async cancelChatRun(runId: string): Promise<void> {
     await request(`/api/chat/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" });
+  },
+
+  /** Send jerv a message while its turn runs: it waits for jerv's next tool step and rides
+   * in on that result. Null when the turn has ended or takes none (a 409), so the caller
+   * sends it as the next message instead. */
+  async sendOwnerNote(runId: string, text: string): Promise<{ id: string; sentAt: number } | null> {
+    try {
+      const response = await request(`/api/chat/runs/${encodeURIComponent(runId)}/notes`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const body = (await response.json()) as { id: string; sent_at: number };
+      return { id: body.id, sentAt: body.sent_at * 1000 };
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) return null;
+      throw err;
+    }
   },
 
   /** Stop one helper of a live chat turn, from that helper's own chat: jerv gets what it

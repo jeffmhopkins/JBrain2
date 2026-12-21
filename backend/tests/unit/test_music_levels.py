@@ -197,6 +197,9 @@ class _Render:
     async def music(self, ctx: SessionContext, **kw: Any) -> GeneratedMusic:
         return self.row
 
+    async def usable_music_models(self) -> list[str]:
+        return []
+
 
 class _Repo:
     def __init__(self, row: GeneratedMusic | None) -> None:
@@ -229,6 +232,9 @@ class _Ctx:
         default_factory=lambda: SessionContext(principal_id="owner", principal_kind="owner")
     )
     emit_progress: Any = None
+    agent_session_id: str | None = None
+    depth: int = 0
+    tree: Any = None
 
 
 def _handlers(data: bytes | None, row: GeneratedMusic | None = None) -> dict:

@@ -1,6 +1,6 @@
 # Jerv helpers — up to four streams in a chat turn
 
-> **Status:** In progress · **Last verified:** 2026-12-20 · **Waves:** H1✅ H2✅ C1✅ P1✅ H3◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** H1✅ H2✅ C1✅ P1✅ H3◻️
 
 The owner asked on 2026-12-19 to allow sub-agents again, cleanly: "I want to be able to run 4
 concurrent streams if it would be useful from within a chat from jerv coordinator", then "4
@@ -9,6 +9,9 @@ was, helpers beside jerv, parallel plan tasks), and the owner picked **helpers b
 `spawn_subagent` starts its children and returns at once, jerv keeps working in its own stream,
 and `wait_subagents` reads what they found. At most three helpers run at a time, so a turn is
 never more than four streams.
+
+Builders, a second kind of child that makes files and artifacts beside these helpers, and the
+desk the crew passes files on, are planned in `plans/BUILDER_AGENTS_PLAN.md`.
 
 Paths below are relative to `docs/`.
 
@@ -119,7 +122,7 @@ of the brainstorm at once. Built in one PR (`backend/src/jbrain/agent/crew.py`, 
   hears of it). Its brief ends with its step budget and the other helpers' labels.
 - **Approvals come back through jerv** (owner 2026-12-19: "approvals need to come back through
   the originating agent coordinator"). A helper never holds `plan`, `update_task`, `ask_owner`,
-  `spawn_subagent` or jerv's crew tools, whatever its persona lists (`NEVER_HELPER_TOOLS`); a
+  `spawn_subagent` or jerv's crew tools, whatever its persona lists (`NEVER_CREW_TOOLS`, `agent/crewroles.py`); a
   decision it needs goes to jerv by `ask_jerv`, and only jerv brings one to the owner.
 - **The prompts.** `agent-jerv-v101` teaches the rhythm (start, work, look, steer, wait with a
   timeout, read every helper before answering); `agent-research-v22` teaches the three tools.

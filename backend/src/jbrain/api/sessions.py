@@ -16,7 +16,7 @@ from typing import Any, Literal, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 from jbrain import model_calls
 from jbrain.agent import chat_shares, context_view
@@ -28,6 +28,7 @@ from jbrain.agent.artifact_labels import (
     ArtifactLabelRepo,
     Label,
     LabelConflict,
+    load_crew,
 )
 from jbrain.agent.remindertools import Reminder, ReminderRepo
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, EngineSessionRescope
@@ -38,7 +39,7 @@ from jbrain.db.session import scoped_session
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_prefix, local_catalog, slot_roles
 from jbrain.llm.router import box_default_spec, spec_on_engine
-from jbrain.models.pad import PadEntry, PadError, PadRepo
+from jbrain.models.pad import OWNER_SCOPE, PadEntry, PadError, PadRepo
 
 log = structlog.get_logger()
 
@@ -96,6 +97,10 @@ class SessionOut(BaseModel):
     plan_status: str | None = None
     # A live public share link points at this chat (the Chats row's link glyph).
     shared: bool = False
+    # Reminders still to run here and the soonest one's time: the Chats row's and the top
+    # bar's timer chip (list view only).
+    reminder_count: int = 0
+    next_reminder_at: datetime | None = None
 
 
 def session_out(info: AgentSessionInfo) -> SessionOut:
@@ -146,7 +151,13 @@ async def create_session(
 @router.get("")
 async def list_sessions(request: Request, principal: PrincipalDep) -> list[SessionOut]:
     repo = get_agent_sessions(request)
-    return [session_out(i) for i in await repo.list(ctx_for(principal))]
+    ctx = ctx_for(principal)
+    out = [session_out(i) for i in await repo.list(ctx)]
+    timers = await _reminders(request).summary(ctx)
+    for s in out:
+        if s.id in timers:
+            s.reminder_count, s.next_reminder_at = timers[s.id]
+    return out
 
 
 class SessionRename(BaseModel):
@@ -274,8 +285,9 @@ class TurnOut(BaseModel):
     # Why an assistant turn's run ended ("end_turn", "repetition", "budget", ...), so a
     # reopened failed turn still shows its failure; null for user turns and run-less turns.
     stop_reason: str | None = None
-    # A plan auto-continuation turn's `{"step": n, "of": m}`, drawn as the "Continuing plan"
-    # divider above it; null for every turn the owner started.
+    # A plan auto-continuation turn's `{"step": n, "of": m}` or a reminder turn's
+    # `{"reminder": words, "fire_at": iso}`, drawn as the divider above it; null for every
+    # turn the owner started.
     continuation: dict[str, Any] | None = None
 
 
@@ -341,6 +353,37 @@ async def list_artifact_labels(
     return [ArtifactLabelOut.of(lb) for lb in labels]
 
 
+class CrewMemberOut(BaseModel):
+    session_id: str
+    title: str
+    agent: str
+    turns: list[TurnOut]
+
+
+@router.get("/{session_id}/crew")
+async def chat_crew(
+    request: Request, principal: PrincipalDep, session_id: str
+) -> list[CrewMemberOut]:
+    """The helpers and builders this chat started, newest first, with their turns, so the
+    panel folds what they made into the chat's shelf (BUILDER_AGENTS_PLAN.md §4.3). Read under
+    the chat's own read context, as its labels are."""
+    resolved = await _artifact_labels(request).session_context(ctx_for(principal), session_id)
+    if resolved is None:
+        raise HTTPException(status_code=404, detail="no such chat")
+    crew = await load_crew(
+        get_agent_sessions(request), get_agent_transcript(request), resolved[0], session_id
+    )
+    return [
+        CrewMemberOut(
+            session_id=m.session_id,
+            title=m.title,
+            agent=m.agent,
+            turns=[turn_out(t) for t in m.turns],
+        )
+        for m in crew
+    ]
+
+
 @router.put("/{session_id}/artifact-labels")
 async def set_artifact_label(
     request: Request, principal: PrincipalDep, session_id: str, body: ArtifactLabelSet
@@ -380,6 +423,11 @@ class ReminderOut(BaseModel):
     created_at: datetime | None
     # The phone has pinged and jerv's turn waits for the chat to be free.
     notified: bool
+    # A repeating one's cadence and place in its series (this is `repeat_index` + 1 of
+    # `repeat_count`); null for a one-off.
+    every_minutes: int | None = None
+    repeat_index: int | None = None
+    repeat_count: int | None = None
 
     @classmethod
     def of(cls, r: Reminder) -> "ReminderOut":
@@ -389,6 +437,9 @@ class ReminderOut(BaseModel):
             fire_at=r.fire_at,
             created_at=r.created_at,
             notified=r.notified_at is not None,
+            every_minutes=r.every_minutes if r.repeats else None,
+            repeat_index=r.repeat_index if r.repeats else None,
+            repeat_count=r.repeat_count if r.repeats else None,
         )
 
 
@@ -449,6 +500,34 @@ async def snooze_reminder(
     return ReminderOut.of(moved)
 
 
+class ReminderMove(BaseModel):
+    # The edit sheet's new time; it must carry its offset so "3:00 PM" means the owner's 3:00.
+    fire_at: AwareDatetime
+
+
+@router.patch("/{session_id}/reminders/{reminder_id}")
+async def move_reminder(
+    request: Request,
+    principal: PrincipalDep,
+    session_id: str,
+    reminder_id: str,
+    body: ReminderMove,
+) -> ReminderOut:
+    """Set one of this chat's pending reminders to a new time (the strip's edit sheet)."""
+    _chat_key(session_id)
+    key = _reminder_key(reminder_id)
+    ctx = await _reminder_ctx(request, principal, session_id)
+    try:
+        moved = await _reminders(request).reschedule(
+            ctx, session_id, key, fire_at=body.fire_at, now=datetime.now(UTC)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if moved is None:
+        raise HTTPException(status_code=404, detail="no such reminder")
+    return ReminderOut.of(moved)
+
+
 @router.delete("/{session_id}/reminders/{reminder_id}", status_code=204)
 async def cancel_reminder(
     request: Request, principal: PrincipalDep, session_id: str, reminder_id: str
@@ -469,6 +548,8 @@ class PadFileOut(BaseModel):
     updated_at: datetime
     # A version's note of what saved it ("pad_edit, 2 changes", "restored v3").
     note: str = ""
+    # Who saved it: "jerv", "owner", or "helper:<child id>" for a desk file a helper stashed.
+    author: str = "jerv"
 
     @classmethod
     def of(cls, e: PadEntry) -> "PadFileOut":
@@ -479,6 +560,7 @@ class PadFileOut(BaseModel):
             version=e.version,
             updated_at=e.updated_at,
             note=e.note,
+            author=e.author,
         )
 
 
@@ -527,24 +609,24 @@ async def list_pad(request: Request, principal: PrincipalDep, session_id: str) -
     the table is the firewall; an unknown chat simply has none."""
     chat = _chat_key(session_id)
     async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
-        entries = await PadRepo().list(db, chat)
+        entries = await PadRepo().list(db, chat, scope=OWNER_SCOPE)
     return [PadFileOut.of(e) for e in entries]
 
 
-@router.get("/{session_id}/pad/{name}/versions")
+@router.get("/{session_id}/pad/{name:path}/versions")
 async def pad_versions(
     request: Request, principal: PrincipalDep, session_id: str, name: str
 ) -> list[PadFileOut]:
     """A pad file's kept versions, newest first."""
     chat = _chat_key(session_id)
     async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
-        kept = await PadRepo().history(db, chat, name)
+        kept = await PadRepo().history(db, chat, name, scope=OWNER_SCOPE)
     if not kept:
         raise HTTPException(status_code=404, detail="no such file")
     return [PadFileOut.of(e) for e in kept]
 
 
-@router.get("/{session_id}/pad/{name}")
+@router.get("/{session_id}/pad/{name:path}")
 async def read_pad(
     request: Request,
     principal: PrincipalDep,
@@ -559,12 +641,18 @@ async def read_pad(
     repo = PadRepo()
     async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
         if version is None:
-            entry = next((e for e in await repo.list(db, chat) if e.name == name), None)
-            text = await repo.get(db, chat, name) if entry else None
+            entry = next(
+                (e for e in await repo.list(db, chat, scope=OWNER_SCOPE) if e.name == name), None
+            )
+            text = await repo.get(db, chat, name, scope=OWNER_SCOPE) if entry else None
             version = entry.version if entry else 0
         else:
-            text = await repo.get_version(db, chat, name, version)
-        old = await repo.get_version(db, chat, name, diff) if diff is not None else None
+            text = await repo.get_version(db, chat, name, version, scope=OWNER_SCOPE)
+        old = (
+            await repo.get_version(db, chat, name, diff, scope=OWNER_SCOPE)
+            if diff is not None
+            else None
+        )
     if text is None or (diff is not None and old is None):
         raise HTTPException(status_code=404, detail="no such file")
     if old is None or diff is None:
@@ -574,7 +662,7 @@ async def read_pad(
     return PadTextOut(name=name, version=version, content=changes, diff_from=diff)
 
 
-@router.post("/{session_id}/pad/{name}/restore")
+@router.post("/{session_id}/pad/{name:path}/restore")
 async def restore_pad(
     request: Request, principal: PrincipalDep, session_id: str, name: str, body: PadRestore
 ) -> PadFileOut:
@@ -583,23 +671,24 @@ async def restore_pad(
     chat = _chat_key(session_id)
     repo = PadRepo()
     async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
-        text = await repo.get_version(db, chat, name, body.version)
+        text = await repo.get_version(db, chat, name, body.version, scope=OWNER_SCOPE)
         if text is None:
             raise HTTPException(status_code=404, detail="no such version")
         try:
-            await repo.put(db, chat, name, text, f"restored v{body.version}")
+            await repo.put(db, chat, name, text, f"restored v{body.version}", scope=OWNER_SCOPE)
         except PadError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        entry = next(e for e in await repo.list(db, chat) if e.name == name)
+        entry = next(e for e in await repo.list(db, chat, scope=OWNER_SCOPE) if e.name == name)
     return PadFileOut.of(entry)
 
 
-@router.delete("/{session_id}/pad/{name}", status_code=204)
+# `name:path`: a desk file's name holds its one folder (`desk/prices.csv`).
+@router.delete("/{session_id}/pad/{name:path}", status_code=204)
 async def delete_pad(request: Request, principal: PrincipalDep, session_id: str, name: str) -> None:
     """Delete a pad file and its versions: the owner clearing what the agent no longer needs."""
     chat = _chat_key(session_id)
     async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
-        gone = await PadRepo().delete(db, chat, name)
+        gone = await PadRepo().delete(db, chat, name, scope=OWNER_SCOPE)
     if not gone:
         raise HTTPException(status_code=404, detail="no such file")
 

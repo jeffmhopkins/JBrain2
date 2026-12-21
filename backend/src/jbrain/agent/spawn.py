@@ -30,13 +30,17 @@ gathered children.
 import asyncio
 import contextlib
 import dataclasses
+import re
 import time
+from collections import Counter
 from dataclasses import dataclass
+from typing import Any
 
 import structlog
 
 from jbrain import model_calls
 from jbrain.agent.agents import SUBAGENT_PERSONAS, agent_for
+from jbrain.agent.chat_images import handover_key
 from jbrain.agent.clock import now_block
 from jbrain.agent.contracts import (
     ChatEvent,
@@ -53,25 +57,22 @@ from jbrain.agent.contracts import (
 )
 from jbrain.agent.crew import (
     HELPER_TOOLS,
-    NEVER_HELPER_TOOLS,
     NOTE_MAX,
     HelperCrew,
     HelperLink,
     HelperStats,
     clip,
 )
+from jbrain.agent.crewroles import BUILDER, NEVER_CREW_TOOLS, ROLES, role_for
 from jbrain.agent.loop import AgentLoop, Guardrails, ToolContext, ToolOutput
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, read_context
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.agent.tree import (
-    CHILD_MAX_COST_TOKENS,
-    CHILD_WALL_CLOCK_S,
     MAX_CHILDREN_PER_PARENT,
     MAX_PARALLEL,
     TreeState,
-    child_steps_for,
 )
 from jbrain.db.session import SessionContext
 from jbrain.llm import LlmRouter, UserMessage
@@ -94,10 +95,41 @@ _BATCHING_ENGINES = frozenset({engines.GUFO})
 # A child's brief can run long. The call stamp only needs enough to recognize which
 # child a row is; the full brief stays in the child's own transcript.
 _STAMP_BRIEF_MAX = 400
+# A lane's live activity line ("Queued 2nd for a render"): one short line, and a line that
+# only counts on ("step 4 of 8") at most this often.
+_ACTIVITY_MAX = 80
+_ACTIVITY_EVERY_S = 1.0
+_DIGITS = re.compile(r"\d+")
+# Pictures, uploads and tracks one task may be handed.
+_MAX_HANDOVER = 8
+
+
+def _handover_for(given: object, role: str) -> list[str] | str:
+    """A `handover` argument as grant keys, each once, or why it is refused. Only a builder
+    takes one: it holds the picture tools a grant opens, and a helper told of pictures could
+    never read them."""
+    if not isinstance(given, list):
+        return f"`handover` is a list of at most {_MAX_HANDOVER} keys."
+    if given and role != "builder":
+        return "only a builder takes a `handover`."
+    keys = [handover_key(k) for k in given]
+    if None in keys:
+        bad = next(k for k, ok in zip(given, keys, strict=True) if ok is None)
+        return (
+            f"{bad!r} is no handover key; give `img:<id>`, `att:<id>` or `music:<id>` with the"
+            " full id."
+        )
+    granted = list(dict.fromkeys(k for k in keys if k is not None))
+    if len(granted) > _MAX_HANDOVER:
+        return f"`handover` is a list of at most {_MAX_HANDOVER} keys."
+    return granted
+
+
 # The working word each persona shows while running (the live status word; a neutral
 # tag carries the persona itself — see DESIGN.md "Sub-agent spawning surfaces").
 _PHASE = {
     "research": "researching",
+    "builder": "building",
 }
 
 
@@ -164,6 +196,9 @@ class _ChildResult:
     # pages behind a child's findings: the child's `[^n]` markers are local and die at this
     # boundary otherwise.
     web_sources: tuple[WebSource, ...] = ()
+    # The desk files it stashed this turn (name, version, size), listed with its summary so
+    # jerv knows what to read rather than finding out from the pad.
+    desk: tuple[str, ...] = ()
 
 
 def effective_child_tools(
@@ -184,6 +219,17 @@ _TOOL_ARG_KEY = {
     "ask_jerv": "question",
     "report_progress": "note",
     "tell_helper": "text",
+    # The desk and what a builder makes: the lane names the file it is on.
+    "pad_read": "name",
+    "pad_write": "name",
+    "pad_edit": "name",
+    "pad_delete": "name",
+    "write_document": "title",
+    "image_search": "query",
+    "fetch_image": "url",
+    "generate_image": "prompt",
+    "edit_image": "prompt",
+    "generate_music": "prompt",
     "search": "query",
     "recall": "query",
     "web_search": "query",
@@ -202,6 +248,8 @@ _TOOL_ARG_KEY = {
     "where_is": "subject",
     "weather": "location",
 }
+# The largest card a child's step sends live (serialized); a bigger one shows once it settles.
+_LIVE_VIEW_MAX = 32_000
 _TOOL_ARG_LEN = 200  # a child tool step's inline preview is short; longer is clamped
 
 
@@ -218,13 +266,14 @@ def _tool_arg(name: str, args: object) -> str:
 
 
 def _crew_line(link: HelperLink, steps: int) -> str:
-    """What a helper running beside jerv is told about its crew and budget."""
+    """What a helper or builder running beside jerv is told about its crew and budget."""
     others = [h.label for cid, h in link.crew.helpers.items() if cid != link.child_id]
-    beside = f" The other helpers are: {', '.join(others)}." if others else ""
+    beside = f" The others in the crew are: {', '.join(others)}." if others else ""
+    kind = "builders" if link.role == "builder" else "helpers"
     return (
-        f"\n\n(You are one of jerv's helpers, running beside it. You have about {steps} steps."
+        f"\n\n(You are one of jerv's {kind}, running beside it. You have about {steps} steps."
         f"{beside} `ask_jerv` if the brief is unclear, `report_progress` with a finding jerv "
-        "can use early, `tell_helper` to pass something to another helper.)"
+        "can use early, `tell_helper` to pass something to another member of the crew.)"
     )
 
 
@@ -335,14 +384,30 @@ class SpawnService:
         # --- validate every child up front (persona + brief + effort), reject the
         #     fan on the first bad one so a malformed/injected persona never resolves -
         plans: list[_ChildPlan] = []
+        handover: set[str] = set()
         for i, task in enumerate(tasks):
             if not isinstance(task, dict):
                 return _refuse(f"task {i} is not an object.")
             persona = task.get("persona")
             label = task.get("label")
+            # `role` picks the kind (helper by default, so a brief written before builders
+            # means what it did); `persona` alone still names one, and the two must agree.
+            asked = task.get("role")
+            if asked is None:
+                asked = "builder" if persona == "builder" else "helper"
+            role = ROLES.get(asked) if isinstance(asked, str) else None
+            if role is None:
+                return _refuse(f"task {i}: unknown role {asked!r}; choose one of {sorted(ROLES)}.")
+            if persona is None:
+                persona = role.persona
             if persona not in SUBAGENT_PERSONAS:
                 return _refuse(
                     f"unknown persona {persona!r}; choose one of {sorted(SUBAGENT_PERSONAS)}."
+                )
+            if persona != role.persona:
+                return _refuse(
+                    f"task {i}: a {role.name} runs as {role.persona!r}, not {persona!r}; "
+                    "give `role` alone."
                 )
             if not isinstance(label, str) or not label.strip():
                 return _refuse(f"task {i} needs a non-empty `label`.")
@@ -358,10 +423,35 @@ class SpawnService:
                     f"task {i} ({label}): unknown effort {effort!r}; "
                     f"choose one of {sorted(REASONING_EFFORTS)}."
                 )
+            # What jerv hands this child by key, never read out of the brief's text (§4.3).
+            granted = _handover_for(
+                task.get("handover", []), "builder" if persona == "builder" else "helper"
+            )
+            if isinstance(granted, str):
+                return _refuse(f"task {i} ({label}): {granted}")
+            handover.update(granted)
+            if granted:
+                brief_text += f"\n\n(Handed to you by jerv: {', '.join(granted)}.)"
             plans.append(_ChildPlan(persona, label, brief_text, effort))
 
         # --- tree-wide total cap ---------------------------------------------
         tree = ctx.tree  # never None here (guarded above)
+        wanted = Counter(role_for(p.persona).name for p in plans)
+        # A builder makes its work on the desk, which only a crew beside jerv has: a blocking
+        # child holds no pad, so a builder there could only fail its brief.
+        beside = ctx.crew is not None and await self._streams_together()
+        if wanted.get("builder") and not beside:
+            return _refuse(
+                "builders run only beside you, and this turn's helpers run one at a time; "
+                "make the thing yourself, or start helpers alone."
+            )
+        for name, n in sorted(wanted.items()):
+            role = ROLES[name]
+            if not tree.can_admit_role(name, n, role.max_per_turn):
+                return _refuse(
+                    f"this fan would start more than {role.max_per_turn} {name}s this turn "
+                    f"({tree.role_admitted.get(name, 0)} already started)."
+                )
         if not tree.can_admit(len(plans)):
             return _refuse(
                 f"this fan of {len(plans)} would exceed the tree limit of "
@@ -371,17 +461,21 @@ class SpawnService:
         # Refuse rather than launch children too small to be useful: the children's
         # pool (tree budget minus the root's synthesis reserve, minus all spend so
         # far) must cover a minimum viable slice for each child in the fan.
-        if not tree.can_admit_budget(len(plans)):
+        floor = sum(role_for(p.persona).min_budget for p in plans)
+        if not tree.can_admit_budget(len(plans), floor):
             return _refuse(
                 f"the remaining sub-agent budget (~{tree.children_remaining()} tokens) is too low "
                 f"to launch {len(plans)} children; narrow the fan or let the current work finish."
             )
         tree.admit(len(plans))
+        for name, n in wanted.items():
+            tree.admit_role(name, n)
+        tree.handover |= handover
 
         max_parallel = await self._effective_max_parallel(args.get("max_parallel"))
         # A helper beside jerv is a second stream on the device; on an engine that cannot
         # decode two at once it only slows both, so there the fan blocks as it always did.
-        if ctx.crew is not None and await self._streams_together():
+        if beside and ctx.crew is not None:
             return await self._start_helpers(ctx, ctx.crew, tree, plans)
         results = await self._execute_fan(ctx, tree, plans, max_parallel=max_parallel)
         # The text observation is what the parent synthesizes from; the view is the
@@ -430,7 +524,13 @@ class SpawnService:
                         sem,
                         plan,
                         child,
-                        link=HelperLink(crew, child.id, _stamped),
+                        link=HelperLink(
+                            crew,
+                            child.id,
+                            _stamped,
+                            chat=ctx.agent_session_id,
+                            role=role_for(plan.persona).name,
+                        ),
                     )
             except asyncio.CancelledError:
                 reason = crew.stop_requested(child.id)
@@ -479,16 +579,27 @@ class SpawnService:
             stats = crew.stats(child.id)
             if stats is not None:
                 stats.ended = stats.ended or time.monotonic()
+            if stashed := crew.stashed(child.id):
+                res = dataclasses.replace(res, desk=stashed)
             settled.append(res)
             _stamped(ToolViewEvent(tool_call_id="", view=_synthesis_view(settled)))
             return res
 
         for plan, child in minted:
+            crew.roles[child.id] = role_for(plan.persona).name
             crew.start(child.id, plan.label, _run(plan, child), emit=_stamped)
         lines = "\n".join(f"- {child.id}: {plan.label}" for plan, child in minted)
         n = len(minted)
+        builders = sum(role_for(plan.persona).name == "builder" for plan, _c in minted)
+        # The PWA reads "N helpers started" from the brief (B3 names builders there too).
+        cap = f"at most {MAX_PARALLEL} run at once"
+        if builders:
+            cap += (
+                f"; {builders} of them builder{'' if builders == 1 else 's'}, at most"
+                f" {BUILDER.max_running} of those at once"
+            )
         return ToolOutput(
-            f"Started {n} helper{'' if n == 1 else 's'} (at most {MAX_PARALLEL} run at once):\n"
+            f"Started {n} helper{'' if n == 1 else 's'} ({cap}):\n"
             f"{lines}\n\nThey work while you do. Get on with your own part: news of them (one "
             "finished, asked you something, reported a finding) arrives with your tool results. "
             "Answer a question with `message_helper`, look in with `check_helpers`, stop one "
@@ -524,18 +635,25 @@ class SpawnService:
             ids = [cid for r in raw if isinstance(r, str) and (cid := crew.resolve(r))]
             if not ids:
                 return f"No helper {raw!r} in this turn; the helpers are: {_roster(crew)}."
-        got = await crew.collect(ids, first=args.get("first") is True, wait_s=wait_s)
+        got = await crew.collect(ids, first=args.get("first") is True, wait_s=wait_s, wake=True)
         results = [r for _cid, r in got if isinstance(r, _ChildResult)]
         # Every running helper, not only the named ones: "all read" must never hide one.
         status = crew.status()
         tail = f"\n\nStill running:\n{status}" if status else ""
+        if status and wait_s and crew.stir.is_set() and not (results and args.get("first")):
+            # The wait ended early on a helper's question or the owner's message, which the
+            # loop hands jerv with this round's results.
+            tail = (
+                "\n\nStopped waiting early: a helper asked you something or the owner sent you "
+                "a message. Act on it, then wait again if you still need the helpers." + tail
+            )
         if not results:
             unread = len(crew.uncollected())
             if not status and not unread:
                 return "No unread helper results: every helper has been read."
             if not status:
                 return f"{unread} finished helper(s) not read yet: call again without `ids`."
-            waited = f" after {wait_s:.0f}s" if wait_s else ""
+            waited = f" after {wait_s:.0f}s" if wait_s and not crew.stir.is_set() else ""
             n_run = status.count("\n") + 1
             return ToolOutput(
                 f"No helper has finished{waited} that you have not read." + tail,
@@ -584,10 +702,19 @@ class SpawnService:
             return f"No helper {ref!r} in this turn; the helpers are: {_roster(crew)}."
         if not isinstance(text, str) or not text.strip():
             return "Give the message as non-empty `text`."
+        granted = _handover_for(args.get("handover", []), crew.roles.get(cid, "helper"))
+        if isinstance(granted, str):
+            return f"Not sent: {granted}"
+        if granted:
+            # First, since the crew clips a long message: the keys must reach the builder.
+            text = f"(Handed to you by jerv: {', '.join(granted)}.) {text}"
         refused = crew.send(cid, text, sender="jerv")
         if refused:
             return f"Not sent: {refused}."
         # On the spawn's own stream: jerv's sink would stamp it with this call's id instead.
+        # Granted only once the message is on its way: a refused send hands nothing over.
+        if granted and ctx.tree is not None:
+            ctx.tree.handover |= set(granted)
         crew.emit_for(cid, SubagentNoteEvent(child_id=cid, kind="message", text=clip(text)))
         return ToolOutput(
             f"Sent to {crew.label(cid)}; it reads it after its current step, unless it is "
@@ -762,17 +889,23 @@ class SpawnService:
         # persona is validated ∈ SUBAGENT_PERSONAS, so agent_for never falls back to
         # the KB-capable curator here.
         profile = agent_for(persona)
+        role = role_for(persona)
         # Parent⊆child clamp: the child can hold at most the parent's effective tools,
-        # intersected with its persona's allowlist. Passed as the child loop's
+        # intersected with its role's allowlist. Passed as the child loop's
         # tools_allow and refused at dispatch.
-        child_tools = effective_child_tools(profile.tools, ctx.agent_tools)
+        child_tools = effective_child_tools(role.tools, ctx.agent_tools)
         if link is not None:
             # Its crew tools reach only the crew, so they sit outside the clamp, and only a
-            # helper with a crew to talk to holds them.
+            # helper with a crew to talk to holds them. The desk is the crew's too: a helper
+            # reads it and stashes on it when jerv holds the pad (§4.2).
             child_tools = child_tools | HELPER_TOOLS
-        child_tools = child_tools - NEVER_HELPER_TOOLS
+            if "pad_read" in ctx.agent_tools:
+                child_tools = child_tools | role.desk_tools
+        child_tools = child_tools - NEVER_CREW_TOOLS
         child_depth = ctx.depth + 1
-        async with sem:
+        # The role's own semaphore first: a builder past its role's limit waits here without
+        # holding one of the path's shared streams, so a helper can always start.
+        async with tree.role_semaphore(role.name, role.max_running), sem:
             # Now actually running (the session was minted + announced up front): flip
             # this child from "queued" to its working phase.
             _emit(
@@ -867,8 +1000,8 @@ class SpawnService:
                 # child gets a long chain to search/read/synthesize); the wall-clock and
                 # token caps are generous backstops above it.
                 guardrails=Guardrails(
-                    max_steps=child_steps_for(plan.effort),
-                    max_cost_tokens=CHILD_MAX_COST_TOKENS,
+                    max_steps=role.steps_for(plan.effort),
+                    max_cost_tokens=role.max_cost_tokens,
                 ),
                 slot_role=_CHILD_SLOT_ROLE,
             )
@@ -878,11 +1011,12 @@ class SpawnService:
                 UserMessage(
                     text=brief_text
                     if link is None
-                    else brief_text + _crew_line(link, child_steps_for(plan.effort))
+                    else brief_text + _crew_line(link, role.steps_for(plan.effort))
                 ),
             ]
 
             def _on_step(step: int, _cost: int) -> None:
+                shown["step"], shown["activity"] = step, ""
                 if stats is not None:
                     stats.steps = step
                 # Live per-step progress so the UI's budget meter + step count move while
@@ -895,6 +1029,38 @@ class SpawnService:
                         step=step,
                         tree_spent=tree.spent,
                         tree_budget=tree.children_budget(),
+                    ),
+                )
+
+            shown: dict[str, Any] = {"step": 0, "activity": "", "at": 0.0}
+
+            def _on_activity(step: int, total: int, label: str | None) -> None:
+                # A builder's long render says where it stands in its lane: its place in the
+                # turn's render queue, a step of its total, or the words its tool gives. A
+                # sampler reports every step, and every frame is replayed to a reconnect, so a
+                # line that only counts on is sent at most once a second.
+                if label:
+                    words = label
+                elif total > 0:
+                    words = f"Rendering {min(100, round(100 * step / total) // 10 * 10)}%"
+                else:
+                    words = "Rendering"
+                if words == shown["activity"]:
+                    return
+                now = time.monotonic()
+                counting = _DIGITS.sub("#", words) == _DIGITS.sub("#", shown["activity"])
+                if counting and now - shown["at"] < _ACTIVITY_EVERY_S:
+                    return
+                shown["activity"], shown["at"] = words, now
+                _emit(
+                    ctx,
+                    SubagentProgressEvent(
+                        child_id=child.id,
+                        phase=_PHASE.get(persona, "working"),
+                        step=int(shown["step"]),
+                        tree_spent=tree.spent,
+                        tree_budget=tree.children_budget(),
+                        activity=clip(words, _ACTIVITY_MAX),
                     ),
                 )
 
@@ -922,15 +1088,32 @@ class SpawnService:
                     ),
                 )
 
+            made: list[ViewPayload] = []
+
+            def _on_view(view: ViewPayload) -> None:
+                # Only a builder's chat draws its cards live, and the turn's frame buffer
+                # replays every frame to each reconnect, so a big card (a long document)
+                # waits for the child's own transcript instead.
+                if role.name == "builder" and len(view.model_dump_json()) <= _LIVE_VIEW_MAX:
+                    made.append(view)
+
             def _on_tool(name: str, args: dict, ok: bool) -> None:
+                shown["activity"] = ""
                 if stats is not None:
                     stats.on_tool(name, _tool_arg(name, args))
+                    stats.renders = tree.renders_by.get(child.id, 0)
                 # Forward the child's tool step so the fan frame shows its work as a live
-                # "Worked" list (the query / url it used, like the main step rows).
+                # "Worked" list (the query / url it used, like the main step rows), with the
+                # card it made, if any.
+                view = made.pop() if made else None
                 _emit(
                     ctx,
                     SubagentToolEvent(
-                        child_id=child.id, name=name, arg=_tool_arg(name, args), ok=ok
+                        child_id=child.id,
+                        name=name,
+                        arg=_tool_arg(name, args),
+                        ok=ok,
+                        view=view,
                     ),
                 )
 
@@ -939,9 +1122,9 @@ class SpawnService:
             # ran on to the per-child cap × batches).
             # Computed before the try so it's always bound for the timeout handler below.
             _tree_left = tree.seconds_left()
-            child_timeout = CHILD_WALL_CLOCK_S
+            child_timeout = role.wall_clock_s
             if _tree_left is not None:
-                child_timeout = min(CHILD_WALL_CLOCK_S, _tree_left)
+                child_timeout = min(role.wall_clock_s, _tree_left)
             try:
                 result = await asyncio.wait_for(
                     loop.run(
@@ -960,6 +1143,8 @@ class SpawnService:
                         on_text=_on_text,
                         on_reasoning=_on_reasoning,
                         on_tool=_on_tool,
+                        on_view=_on_view,
+                        on_activity=_on_activity if role.name == "builder" else None,
                         on_usage=_on_usage,
                         # The spawner's per-child reasoning effort (the router drops it
                         # for a non-reasoning child model).
@@ -1159,7 +1344,11 @@ def _observation(results: list[_ChildResult]) -> str:
     blocks = []
     for r in results:
         tag = "" if r.ok else " [FAILED]"
-        blocks.append(f"## {r.label} ({r.persona}){tag}\n{r.summary}".rstrip())
+        block = f"## {r.label} ({r.persona}){tag}\n{r.summary}".rstrip()
+        if r.desk:
+            # The names are the helper's choosing, so they sit inside its framed block.
+            block += "\nOn the desk: " + "; ".join(r.desk) + ". pad_read one to use it."
+        blocks.append(block)
     return header + "\n\n" + "\n\n".join(blocks)
 
 
@@ -1185,6 +1374,8 @@ def _synthesis_view(results: list[_ChildResult]) -> ViewPayload:
                     # The child's session id, so the card row can open the sub-agent's
                     # own session (its full transcript) on tap.
                     "session_id": r.session_id,
+                    # What it left on the desk, so the settled roster lists a builder's files.
+                    "desk": list(r.desk),
                 }
                 for r in results
             ],

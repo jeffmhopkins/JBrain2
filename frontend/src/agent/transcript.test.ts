@@ -3,11 +3,14 @@ import {
   DRAFT_TAIL_CHARS,
   type FootSection,
   type TranscriptMessage,
+  addWaitingNote,
   applyEvent,
+  carryUnreadNotes,
   endStream,
   nextAutoSection,
   reconcileFoot,
   streamingAssistant,
+  takeUnreadNotes,
 } from "./transcript";
 import type { ChatEvent } from "./types";
 
@@ -145,6 +148,7 @@ describe("applyEvent reducer", () => {
       chars: 1,
       tail: '{"html": "<h1>Hi\n\n· show\n{',
       typed: 26,
+      written: [{ name: "canvas", chars: 16 }],
     });
     ms = applyEvent(ms, { type: "tool_call", id: "c1", name: "canvas", arguments: {} });
     expect(ms[0]?.draftCall).toBeUndefined();
@@ -222,6 +226,22 @@ describe("applyEvent reducer", () => {
     });
     expect(ms[0]?.draftCall).toMatchObject({ index: 1, name: "generate_music", chars: 13 });
     expect(ms[0]?.draftCall?.tail).toBe('{"prompt":"a dragon"}\n\n· generate_music\n{"lyrics":"la');
+  });
+
+  it("keeps a line for every call of the round already written", () => {
+    // Four calls written back to back: the header named only the newest, so each looked like
+    // it wiped the one before (owner, 2026-12-20).
+    let ms: TranscriptMessage[] = [streaming()];
+    for (const [index, name] of ["canvas", "canvas", "web_search", "canvas"].entries()) {
+      ms = applyEvent(ms, { type: "tool_call_delta", index, name, text: "{", chars: 1 });
+      ms = applyEvent(ms, { type: "tool_call_delta", index, name: "", text: "ab", chars: 3 });
+    }
+    expect(ms[0]?.draftCall).toMatchObject({ index: 3, name: "canvas", chars: 3 });
+    expect(ms[0]?.draftCall?.written).toEqual([
+      { name: "canvas", chars: 3 },
+      { name: "canvas", chars: 3 },
+      { name: "web_search", chars: 3 },
+    ]);
   });
 
   it("starts a trimmed draft on a line the argument began", () => {
@@ -699,6 +719,37 @@ describe("applyEvent reducer", () => {
     ]);
   });
 
+  it("keeps what a builder's running tool reports until the tool returns", () => {
+    let ms: TranscriptMessage[] = [streaming()];
+    ms = applyEvent(ms, { type: "tool_call", id: "c1", name: "spawn_subagent", arguments: {} });
+    const tick = (activity?: string) =>
+      applyEvent(ms, {
+        type: "subagent_progress",
+        tool_call_id: "c1",
+        child_id: "k1",
+        phase: "building",
+        step: 3,
+        tree_spent: 0,
+        tree_budget: 0,
+        ...(activity === undefined ? {} : { activity }),
+      });
+    ms = tick("Queued 2nd for a render");
+    expect(ms[0]?.tools[0]?.fan?.children[0]?.activity).toBe("Queued 2nd for a render");
+    ms = tick("Rendering 40%");
+    expect(ms[0]?.tools[0]?.fan?.children[0]?.activity).toBe("Rendering 40%");
+    const done = applyEvent(ms, {
+      type: "subagent_tool",
+      tool_call_id: "c1",
+      child_id: "k1",
+      name: "generate_image",
+      arg: "a fox",
+      ok: true,
+    });
+    expect(done[0]?.tools[0]?.fan?.children[0]?.activity).toBeUndefined();
+    // A step tick from an older box, with no activity, clears it too.
+    expect(tick()[0]?.tools[0]?.fan?.children[0]?.activity).toBeUndefined();
+  });
+
   it("folds a sub-agent's live context fill onto its child (the per-row meter)", () => {
     let ms: TranscriptMessage[] = [streaming()];
     ms = applyEvent(ms, { type: "tool_call", id: "c1", name: "spawn_subagent", arguments: {} });
@@ -805,11 +856,23 @@ describe("applyEvent reducer", () => {
       arg: "https://x.test",
       ok: false,
     });
+    const page = { view: "generated_image", surface: "inline" as const, data: {}, refs: [] };
+    ms = applyEvent(ms, {
+      type: "subagent_tool",
+      tool_call_id: "c1",
+      child_id: "k1",
+      name: "canvas",
+      arg: "",
+      ok: true,
+      view: page,
+    });
     expect(ms[0]?.tools[0]?.fan?.children[0]?.liveTrace).toEqual([
       { kind: "reasoning", text: "let me look" },
       { kind: "tool", name: "web_search", arg: "pricing tiers", ok: true },
       { kind: "reasoning", text: "now the source" },
       { kind: "tool", name: "web_fetch", arg: "https://x.test", ok: false },
+      // A builder's card rides on the step that made it.
+      { kind: "tool", name: "canvas", arg: "", ok: true, view: page },
     ]);
   });
 
@@ -1012,5 +1075,55 @@ describe("foot-strip auto-expand state machine", () => {
     // Closed by hand: never auto-opened again; an auto-opened other section still folds.
     expect(reconcileFoot("none", "work", new Set(["work"]))).toBe("none");
     expect(reconcileFoot("work", "think", new Set(["think"]))).toBe("none");
+  });
+});
+
+describe("mid-turn messages", () => {
+  const read = (id: string): ChatEvent => ({
+    type: "owner_note_read",
+    tool_call_id: "c1",
+    notes: [{ id, text: `said ${id}`, sent_at: 1, read_at: 2 }],
+  });
+
+  it("waits, then turns read when jerv's step takes it", () => {
+    let ms: TranscriptMessage[] = [streamingAssistant()];
+    ms = addWaitingNote(ms, { id: "n1", text: "said n1", sentAt: 1000 });
+    expect(ms.at(-1)?.notes).toEqual([{ id: "n1", text: "said n1", sentAt: 1000 }]);
+    ms = applyEvent(ms, read("n1"));
+    expect(ms.at(-1)?.notes).toEqual([
+      { id: "n1", text: "said n1", sentAt: 1000, readAt: 2000, readOn: "c1" },
+    ]);
+    // The POST's answer landing after the read event does not add it twice.
+    expect(addWaitingNote(ms, { id: "n1", text: "said n1", sentAt: 1000 })).toBe(ms);
+  });
+
+  it("takes a read event for a note this client never sent (another device's)", () => {
+    const ms = applyEvent([streamingAssistant()], read("n9"));
+    expect(ms.at(-1)?.notes?.map((n) => n.id)).toEqual(["n9"]);
+  });
+
+  it("takes only the unread notes off a settled turn", () => {
+    let ms: TranscriptMessage[] = [streamingAssistant()];
+    ms = addWaitingNote(ms, { id: "n1", text: "a", sentAt: 1 });
+    ms = addWaitingNote(ms, { id: "n2", text: "b", sentAt: 2 });
+    ms = applyEvent(ms, read("n1"));
+    const [rest, unread] = takeUnreadNotes(ms);
+    expect(unread.map((n) => n.id)).toEqual(["n2"]);
+    expect(rest.at(-1)?.notes?.map((n) => n.id)).toEqual(["n1"]);
+    const [again, none] = takeUnreadNotes(rest);
+    expect(none).toEqual([]);
+    expect(again).toBe(rest);
+  });
+
+  it("keeps unread notes when the buffer is replaced from the stored transcript", () => {
+    let old: TranscriptMessage[] = [streamingAssistant()];
+    old = addWaitingNote(old, { id: "n2", text: "b", sentAt: 2 });
+    const stored: TranscriptMessage[] = [{ ...streamingAssistant(), streaming: false }];
+    expect(
+      carryUnreadNotes(stored, old)
+        .at(-1)
+        ?.notes?.map((n) => n.id),
+    ).toEqual(["n2"]);
+    expect(carryUnreadNotes(stored, [streamingAssistant()])).toBe(stored);
   });
 });

@@ -1406,3 +1406,221 @@ describe("chatHeadline", () => {
     expect(chatHeadline(null, undefined, null)).toBeNull();
   });
 });
+
+describe("useFullBrain — messaging jerv mid-turn", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  // A turn that holds after its first tool step until `release`, then optionally reports the
+  // note read on that step, and settles.
+  function heldTurn(readId: string | null) {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const bodies: ChatRequest[] = [];
+    async function* chat(body: ChatRequest, signal?: AbortSignal): AsyncGenerator<ChatEvent> {
+      bodies.push(body);
+      yield { type: "run", run_id: `r${bodies.length}` };
+      if (bodies.length > 1) {
+        yield { type: "done", stop_reason: "end_turn" };
+        return;
+      }
+      yield { type: "tool_call", id: "c1", name: "web_fetch", arguments: {} };
+      await gate;
+      // A stopped fetch throws, as the real stream does.
+      if (signal?.aborted) throw new DOMException("aborted", "AbortError");
+      yield { type: "tool_result", tool_call_id: "c1", ok: true, summary: "page" };
+      if (readId) {
+        yield {
+          type: "owner_note_read",
+          tool_call_id: "c1",
+          notes: [{ id: readId, text: "skip Estero", sent_at: 1, read_at: 2 }],
+        };
+      }
+      yield { type: "text_delta", text: "answer" };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    return { chat, bodies, release: () => release() };
+  }
+
+  it("shows a sent message waiting, then read once jerv's step takes it", async () => {
+    const turn = heldTurn("n1");
+    const sendOwnerNote = vi.fn(async () => ({ id: "n1", sentAt: 1000 }));
+    const d = deps({ chat: turn.chat, sendOwnerNote });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("shelters near Mom?");
+    });
+    await waitFor(() => expect(result.current.canMessageMidTurn).toBe(true));
+    let ok: boolean | undefined;
+    await act(async () => {
+      ok = await result.current.sendMidTurn("skip Estero");
+    });
+    expect(ok).toBe(true);
+    expect(sendOwnerNote).toHaveBeenCalledWith("r1", "skip Estero");
+    await waitFor(() =>
+      expect(result.current.messages.at(-1)?.notes).toEqual([
+        { id: "n1", text: "skip Estero", sentAt: 1000, local: true },
+      ]),
+    );
+    await act(async () => turn.release());
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(result.current.messages.at(-1)?.notes?.[0]?.readAt).toBe(2000);
+    // Read, so nothing is sent again.
+    expect(turn.bodies).toHaveLength(1);
+  });
+
+  it("sends a message jerv never read as the next one once the turn ends", async () => {
+    const turn = heldTurn(null);
+    const sendOwnerNote = vi.fn(async () => ({ id: "n1", sentAt: 1000 }));
+    const d = deps({ chat: turn.chat, sendOwnerNote });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("shelters near Mom?");
+    });
+    await waitFor(() => expect(result.current.canMessageMidTurn).toBe(true));
+    await act(async () => {
+      await result.current.sendMidTurn("also pets");
+    });
+    await waitFor(() => expect(result.current.messages.at(-1)?.notes).toHaveLength(1));
+    await act(async () => turn.release());
+    await waitFor(() => expect(turn.bodies).toHaveLength(2));
+    expect(turn.bodies[1]?.message).toBe("also pets");
+    const late = result.current.messages.find((m) => m.role === "user" && m.lateNote);
+    expect(late?.text).toBe("also pets");
+    // The waiting bubble is gone from the turn it never reached.
+    expect(result.current.messages.some((m) => m.notes?.length)).toBe(false);
+  });
+
+  it("hands unread words back to the box on Stop instead of starting a turn", async () => {
+    const turn = heldTurn(null);
+    const sendOwnerNote = vi.fn(async () => ({ id: "n1", sentAt: 1000 }));
+    const d = deps({ chat: turn.chat, sendOwnerNote });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("shelters near Mom?");
+    });
+    await waitFor(() => expect(result.current.canMessageMidTurn).toBe(true));
+    await act(async () => {
+      await result.current.sendMidTurn("never mind");
+    });
+    await waitFor(() => expect(result.current.messages.at(-1)?.notes).toHaveLength(1));
+    act(() => result.current.stop());
+    // Let the stopped stream end; nothing is sent after it.
+    await act(async () => turn.release());
+    await waitFor(() => expect(result.current.restoredText).toBe("never mind"));
+    expect(result.current.messages.some((m) => m.notes?.length)).toBe(false);
+    expect(turn.bodies).toHaveLength(1);
+  });
+
+  it("hands a message back to the box when Stop lands while it is on its way", async () => {
+    const turn = heldTurn(null);
+    let answer: (v: { id: string; sentAt: number }) => void = () => {};
+    const sendOwnerNote = vi.fn(
+      () =>
+        new Promise<{ id: string; sentAt: number }>((r) => {
+          answer = r;
+        }),
+    );
+    const d = deps({ chat: turn.chat, sendOwnerNote });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("hi");
+    });
+    await waitFor(() => expect(result.current.canMessageMidTurn).toBe(true));
+    let sent: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      sent = result.current.sendMidTurn("wait, no");
+    });
+    act(() => result.current.stop());
+    await act(async () => {
+      answer({ id: "n1", sentAt: 1 });
+      // True: the box must not also queue it.
+      expect(await sent).toBe(true);
+    });
+    await waitFor(() => expect(result.current.restoredText).toBe("wait, no"));
+    expect(result.current.messages.some((m) => m.notes?.length)).toBe(false);
+    await act(async () => turn.release());
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(turn.bodies).toHaveLength(1);
+  });
+
+  it("shows a reattached turn's waiting messages, and offers Send only where it lands", async () => {
+    let resume: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      resume = r;
+    });
+    async function* chatResume(): AsyncGenerator<ChatEvent> {
+      await gate;
+      yield {
+        type: "owner_note_read",
+        tool_call_id: "c1",
+        notes: [{ id: "n1", text: "skip Estero", sent_at: 1, read_at: 2 }],
+      };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const d = deps({
+      listSessions: vi.fn(async () => [session({ id: "A", last_run_status: "running" })]),
+      sessionLiveRun: vi.fn(async () => ({
+        runId: "r9",
+        snapshot: null,
+        frameIndex: 0,
+        elapsedMs: 0,
+        takesNotes: true,
+        waitingNotes: [{ id: "n1", text: "skip Estero", sentAt: 1000 }],
+      })),
+      chatResume,
+      sendOwnerNote: vi.fn(async () => ({ id: "n2", sentAt: 1 })),
+    });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    // Waiting, as the server still holds it.
+    await waitFor(() =>
+      expect(result.current.messages.at(-1)?.notes).toEqual([
+        { id: "n1", text: "skip Estero", sentAt: 1000 },
+      ]),
+    );
+    expect(result.current.canMessageMidTurn).toBe(true);
+    await act(async () => resume());
+    await waitFor(() => expect(result.current.messages.at(-1)?.notes?.[0]?.readAt).toBe(2000));
+  });
+
+  it("offers no mid-turn Send on a reattached turn that takes none", async () => {
+    const d = deps({
+      listSessions: vi.fn(async () => [session({ id: "A", last_run_status: "running" })]),
+      sessionLiveRun: vi.fn(async () => ({
+        runId: "r9",
+        snapshot: null,
+        frameIndex: 0,
+        elapsedMs: 0,
+      })),
+      chatResume: async function* (_r: string, _a: number, signal?: AbortSignal) {
+        await new Promise((r) => signal?.addEventListener("abort", r));
+      },
+      sendOwnerNote: vi.fn(async () => null),
+    });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.busy).toBe(true));
+    expect(result.current.canMessageMidTurn).toBe(false);
+    act(() => result.current.stop());
+  });
+
+  it("reports a message the turn could no longer take as not sent", async () => {
+    const turn = heldTurn(null);
+    const d = deps({ chat: turn.chat, sendOwnerNote: vi.fn(async () => null) });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("hi");
+    });
+    await waitFor(() => expect(result.current.canMessageMidTurn).toBe(true));
+    await act(async () => {
+      expect(await result.current.sendMidTurn("late")).toBe(false);
+    });
+    expect(result.current.messages.at(-1)?.notes).toBeUndefined();
+    await act(async () => turn.release());
+  });
+});
