@@ -206,6 +206,7 @@ export function HelperStartMarker({
   if (children.length === 0) return null;
   const ended = children.filter((c) => c.status !== "running").length;
   const n = children.length;
+  const allEnded = ended === n;
   const head =
     ended === n
       ? `${n} helper${n === 1 ? "" : "s"} finished`
@@ -214,12 +215,13 @@ export function HelperStartMarker({
     <button
       type="button"
       className="fb-hsm"
-      onClick={() =>
+      onClick={() => {
+        const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
         document
           .getElementById(lanesAnchor(callId))
-          ?.scrollIntoView({ behavior: "smooth", block: "nearest" })
-      }
-      aria-label={`${head}, ${ended} of ${n} done. Show their live work below`}
+          ?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "nearest" });
+      }}
+      aria-label={`${head}, ${ended} of ${n} done. ${allEnded ? "Show them below" : "Show their live work below"}`}
     >
       <span className={`fb-hsm-dot${ended === n ? " done" : ""}`} aria-hidden="true" />
       <span className="fb-hsm-tx">
@@ -232,7 +234,7 @@ export function HelperStartMarker({
         ))}
       </span>
       <span className="fb-hsm-jump" aria-hidden="true">
-        Live below ↓
+        {allEnded ? "Below ↓" : "Live below ↓"}
       </span>
     </button>
   );

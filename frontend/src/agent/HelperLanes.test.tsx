@@ -260,6 +260,8 @@ describe("HelperStartMarker", () => {
       <HelperStartMarker fan={fan([child({ childId: "a", status: "done" })])} callId="c1" />,
     );
     expect(container.textContent).toContain("1 helper finished");
+    expect(container.textContent).toContain("Below ↓");
+    expect(container.textContent).not.toContain("Live below");
     expect(container.querySelector(".fb-hsm-dot.done")).not.toBeNull();
     rerender(<HelperStartMarker fan={fan([])} callId="c1" />);
     expect(container.querySelector(".fb-hsm")).toBeNull();

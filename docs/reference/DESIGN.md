@@ -4515,7 +4515,9 @@ the spawn's own spot in the answer, where the roster card lands on settle, holds
 marker (`HelperStartMarker`, `.fb-hsm`, a 44 px button on `--surface-2`): a steel dot (green
 once all ended), *N helpers working · K done*, a short segment per helper (steel running,
 green done, rose failed), and steel *Live below ↓*, which scrolls the lanes into view. It
-goes with the lanes on settle, the roster card taking its place, so that spot is never empty.
+reads *Below ↓* once every helper has ended. A deep-research-family turn draws none, its lanes
+nesting in the stage instead. It goes with the lanes on settle, the roster card taking its
+place, so that spot is never empty.
 
 **The crew's desk** (`plans/BUILDER_AGENTS_PLAN.md` B1, mock 2 of `docs/mocks/builder-agents/`):
 once any file is on the desk (the chat's `desk/` pad files), the lanes gain a **▤ Desk · N**
