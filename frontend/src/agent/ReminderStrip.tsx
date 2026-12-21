@@ -1,9 +1,18 @@
 // The strip pinned under a chat's title while it has reminders waiting (owner's pick C of
 // `docs/mocks/reminder-strip/`). Reminders belong to the chat, not to the message that set
 // them, so they stay in view while the transcript scrolls: the soonest one with a live
-// countdown, and a tap opens every one this chat holds with +5 min and cancel.
+// countdown and every one listed with a pencil to change it and cancel. A tap or a swipe right
+// on the head folds it into a bell.
 
-import { type ReactNode, type TouchEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type TouchEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { type ChatReminder, api } from "../api/client";
 import { BellIcon, ChevronRightIcon, PencilIcon, XIcon } from "../components/icons";
 import { ReminderEditSheet } from "./ReminderEditSheet";
@@ -12,7 +21,7 @@ interface Props {
   sessionId: string;
   /** Changes whenever a turn may have set, run or canceled a reminder, so the list re-reads. */
   refreshKey: string;
-  /** After a snooze or cancel, so the Chats list's timer chip follows the strip. */
+  /** After a move or cancel, so the Chats list's timer chip follows the strip. */
   onChanged?: () => void;
 }
 
@@ -26,24 +35,27 @@ const TUCK_SHARE = 1 / 3;
 /** A drag counts as a swipe, not a tap, once it moves this far. */
 const DRAG_SLOP_PX = 8;
 
-const tuckKey = (sessionId: string) => `jb.reminders.tucked.${sessionId}`;
+// A new key: tucked is now the default (owner 2026-12-21: "default to collapsed unless
+// expanded by me"), so only a strip the owner opened is stored.
+const openKey = (sessionId: string) => `jb.reminders.open.${sessionId}`;
 
-/** Whether the owner tucked this chat's strip into its bell (owner's pick, 2026-12-20, mock
- *  `docs/mocks/timer-indicator/strip-collapse.html`). Kept per chat, on this device. */
+/** Whether this chat's strip sits tucked into its bell (owner's pick, 2026-12-20, mock
+ *  `docs/mocks/timer-indicator/strip-collapse.html`): yes unless the owner expanded it.
+ *  Kept per chat, on this device. */
 export function readTucked(sessionId: string): boolean {
   try {
-    return localStorage.getItem(tuckKey(sessionId)) === "1";
+    return localStorage.getItem(openKey(sessionId)) !== "1";
   } catch {
-    return false;
+    return true;
   }
 }
 
 function writeTucked(sessionId: string, tucked: boolean): void {
   try {
-    if (tucked) localStorage.setItem(tuckKey(sessionId), "1");
-    else localStorage.removeItem(tuckKey(sessionId));
+    if (tucked) localStorage.removeItem(openKey(sessionId));
+    else localStorage.setItem(openKey(sessionId), "1");
   } catch {
-    // Private mode or a full store: the tuck still holds until the chat is left.
+    // Private mode or a full store: the choice still holds until the chat is left.
   }
 }
 
@@ -113,7 +125,6 @@ export function progress(r: ChatReminder, now: number): number {
 
 export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): ReactNode {
   const [items, setItems] = useState<ChatReminder[]>([]);
-  const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
@@ -127,12 +138,22 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   const bellRef = useRef<HTMLButtonElement | null>(null);
   const headRef = useRef<HTMLButtonElement | null>(null);
   const tuckedByHand = useRef(false);
+  // Tucking adds the strip's row to the transcript (and untucking takes it back); the
+  // transcript scrolls by the same amount so what was on screen stays put (owner 2026-12-21).
+  const keepScroll = useRef<{ chat: HTMLElement; top: number } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once the tuck has rendered
+  useLayoutEffect(() => {
+    const kept = keepScroll.current;
+    keepScroll.current = null;
+    if (!kept) return;
+    kept.chat.scrollTop += kept.chat.getBoundingClientRect().top - kept.top;
+  }, [tucked]);
   useEffect(() => {
     if (!tuckedByHand.current) return;
     tuckedByHand.current = false;
     (tucked ? bellRef : headRef).current?.focus();
   }, [tucked]);
-  // A drag that moved ends in a click on the head; that click must not open the list.
+  // A drag that moved ends in a click on the head; that click must not tuck it a second time.
   const dragged = useRef(false);
   const stripRef = useRef<HTMLElement | null>(null);
   // The host keys the strip on its chat, so a reply landing after it unmounts is dropped.
@@ -178,7 +199,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
 
   const soonest = items[0];
   const soonestAt = soonest ? Date.parse(soonest.fire_at) : null;
-  // Flips when the soonest comes due while the strip is open, so the poll below starts then too.
+  // Flips when the soonest comes due while the strip is up, so the poll below starts then too.
   const soonestDue = soonestAt !== null && now >= soonestAt;
   useEffect(() => {
     if (soonestAt === null) return;
@@ -233,15 +254,20 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   // takes its sheet with it, rather than leaving it to reopen on the next one.
   const editTarget = editing ? (items.find((r) => r.id === editing.id) ?? null) : null;
   const due = (r: ChatReminder) => Date.parse(r.fire_at) <= now;
-  const more = items.length - 1;
 
   const tuck = (next: boolean) => {
+    const chat = (stripRef.current ?? bellRef.current)
+      ?.closest(".fb-shell")
+      ?.querySelector<HTMLElement>(".fb-chat");
+    // A transcript at its foot is following the reply: the chat keeps it pinned there, and a
+    // scroll from here would read to it as the owner scrolling up (FullBrainSurface's 64 px).
+    const atFoot = chat ? chat.scrollHeight - chat.scrollTop - chat.clientHeight <= 64 : false;
+    keepScroll.current = chat && !atFoot ? { chat, top: chat.getBoundingClientRect().top } : null;
     // Only a tuck from a focused control moves focus; a swipe must not steal the composer's.
     const el = document.activeElement;
     tuckedByHand.current =
       el !== null && (stripRef.current?.contains(el) === true || bellRef.current === el);
     setTucked(next);
-    setOpen(false);
     writeTucked(sessionId, next);
   };
 
@@ -315,7 +341,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   return (
     <section
       ref={stripRef}
-      className={`rem-strip${open ? " open" : ""}`}
+      className="rem-strip"
       aria-label="Reminders in this chat"
       style={dragStyle}
       onTouchStart={onTouchStart}
@@ -327,13 +353,15 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
         ref={headRef}
         type="button"
         className="rem-head"
-        aria-expanded={open}
+        // Two states only (owner 2026-12-21): the bell, or the strip with every reminder
+        // listed. The head folds it back into the bell, by tap or by a swipe right.
+        aria-label={`Tuck reminders away: ${soonest.message}, ${due(soonest) ? "going off" : `in ${countdown(soonest.fire_at, now)}`}`}
         onClick={() => {
           if (dragged.current) {
             dragged.current = false;
             return;
           }
-          setOpen((o) => !o);
+          tuck(true);
         }}
       >
         <span className={`rem-bell${due(soonest) ? " ringing" : ""}`}>
@@ -344,9 +372,8 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
             <span className="rem-msg">{soonest.message}</span>
             <span className="rem-at"> · {clock(soonest.fire_at, now)}</span>
           </span>
-          <TimeLeftBar r={soonest} now={now} />
+          <WaitBar r={soonest} now={now} />
         </span>
-        {more > 0 && !open ? <span className="rem-more">+{more}</span> : null}
         <span className="rem-count">
           {due(soonest) ? "Going off" : countdown(soonest.fire_at, now)}
         </span>
@@ -354,51 +381,48 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
           <ChevronRightIcon size={14} />
         </span>
       </button>
-      {open ? (
-        <ul className="rem-list">
-          {items.map((r) => (
-            <li key={r.id} className="rem-row">
-              <span className={`rem-bell${due(r) ? " ringing" : ""}`}>
-                <BellIcon size={15} />
+      <ul className="rem-list">
+        {items.map((r) => (
+          <li key={r.id} className="rem-row">
+            <span className={`rem-bell${due(r) ? " ringing" : ""}`}>
+              <BellIcon size={15} />
+            </span>
+            <span className="rem-main">
+              <span className="rem-msg">{r.message}</span>
+              <span className="rem-sub">
+                {clock(r.fire_at, now)} · {due(r) ? "going off" : `in ${countdown(r.fire_at, now)}`}
               </span>
-              <span className="rem-main">
-                <span className="rem-msg">{r.message}</span>
-                <span className="rem-sub">
-                  {clock(r.fire_at, now)} ·{" "}
-                  {due(r) ? "going off" : `in ${countdown(r.fire_at, now)}`}
-                </span>
-                <TimeLeftBar r={r} now={now} />
-              </span>
-              <button
-                type="button"
-                className="rem-edit-btn"
-                disabled={busy.has(r.id)}
-                onClick={() => setEditing(r)}
-                aria-label={`Change the time of ${r.message}`}
-              >
-                <PencilIcon size={16} />
-              </button>
-              <button
-                type="button"
-                className="rem-cancel"
-                disabled={busy.has(r.id)}
-                onClick={() => void cancel(r)}
-                aria-label={`Cancel ${r.message}`}
-              >
-                <XIcon size={16} />
-              </button>
-            </li>
-          ))}
-          <li className="rem-foot">
-            <span>{error ?? `${items.length} set in this chat`}</span>
-            {error ? null : (
-              <button type="button" className="rem-tuck-link" onClick={() => tuck(true)}>
-                Tuck away
-              </button>
-            )}
+              <WaitBar r={r} now={now} />
+            </span>
+            <button
+              type="button"
+              className="rem-edit-btn"
+              disabled={busy.has(r.id)}
+              onClick={() => setEditing(r)}
+              aria-label={`Change the time of ${r.message}`}
+            >
+              <PencilIcon size={16} />
+            </button>
+            <button
+              type="button"
+              className="rem-cancel"
+              disabled={busy.has(r.id)}
+              onClick={() => void cancel(r)}
+              aria-label={`Cancel ${r.message}`}
+            >
+              <XIcon size={16} />
+            </button>
           </li>
-        </ul>
-      ) : null}
+        ))}
+        <li className="rem-foot">
+          <span>{error ?? `${items.length} set in this chat`}</span>
+          {error ? null : (
+            <button type="button" className="rem-tuck-link" onClick={() => tuck(true)}>
+              Tuck away
+            </button>
+          )}
+        </li>
+      </ul>
       {editTarget ? (
         <ReminderEditSheet
           reminder={editTarget}
@@ -410,12 +434,12 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   );
 }
 
-/** How much of a reminder's wait is left: a bar that drains from the right toward the left
- *  (owner 2026-12-20), full when it was set and empty when it goes off. */
-function TimeLeftBar({ r, now }: { r: ChatReminder; now: number }): ReactNode {
+/** How far along a reminder's wait is: a bar that fills from the left and is full when it
+ *  goes off (owner 2026-12-21: "a bar filling up when time is up"), on the head and every row. */
+function WaitBar({ r, now }: { r: ChatReminder; now: number }): ReactNode {
   return (
     <span className="rem-bar" aria-hidden="true">
-      <i style={{ width: `${(1 - progress(r, now)) * 100}%` }} />
+      <i style={{ width: `${progress(r, now) * 100}%` }} />
     </span>
   );
 }
