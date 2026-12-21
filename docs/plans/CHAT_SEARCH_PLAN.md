@@ -75,8 +75,9 @@ Words jerv already quoted into another chat stay in that chat.
 
 **Gate 1, the owner's own words, in the message being answered.** The `/chat` route alone works
 out whether a turn may ask or search, and hands the tool a `ToolContext.chat_search` pass. The
-field defaults to none, so every other loop fails closed. Only jerv's own root chats can get a pass, and the tool is `permission: web`, so Full Brain's
-wildcard toolset never picks it up. A turn gets one of:
+field defaults to none, so every other loop fails closed. Only jerv's own root chats can get a
+pass, and the tool is `permission: web`, so Full Brain's wildcard toolset never picks it up. A
+turn gets one of:
 
 | Pass | When | What the tool may do |
 |---|---|---|
@@ -100,19 +101,21 @@ of matches and near-misses.
 `search_chats` also joins `JERV_TOOLS` and `toolregistry.ON_REQUEST`, so a chat that has never
 asked is not offered it and pays no context for it. The offer uses the whole chat's words, like
 the other on-request tools, because taking a tool away again would re-read the chat on the engine
-(PROMPT_CACHE.md); the pass, not the offer, is the gate. Today's reveal runs only under
-`owner_spoke`, so a `claimed` turn reveals `search_chats` itself, **and no other on-request
-tool**, even one the chat was offered before. JStream's confirm counts any later run as the
-owner's yes and relies on server-made turns never being offered it, so an Allow must not become
-that yes. The cost is a re-read of the chat on that one reply. The turn after **Don't allow** is
-offered none of them.
+(PROMPT_CACHE.md); the pass, not the offer, is the gate. A turn holding any pass also reveals
+`search_chats`, whatever the history says: a conversation grant may have begun from a mid-turn
+message, which is never stored as a `user` row. Today's reveal runs only under `owner_spoke`; a
+`claimed` turn is offered `search_chats`, **and no other on-request tool**, even one the chat was
+offered before. JStream's confirm counts any later run as the owner's yes and relies on
+server-made turns never being offered it, so an Allow must not become that yes. The cost is a
+re-read of the chat on that one reply. The turn after **Don't allow** is offered none of them.
 
-`continuation._names_on_request_tool` learns the phrases, so a plan step in such a chat keeps its
-brief. A message sent *while jerv is replying* that asks reaches jerv at once, as any does (it may
-also say "stop that"). If the running turn is itself `owner_spoke`, reading that note gives it an
-`asked` pass and `search_chats` for its next step, so the pop-up comes in the same turn. In any
-other turn it gives nothing, and jerv tells the owner to ask again once it has finished. No
-message is ever sent twice: a repeat would look like a fresh yes to JStream's confirm.
+`continuation._names_on_request_tool` learns the phrases, and its callers count a live grant the
+same way, so a plan step in such a chat keeps its brief. A message sent *while jerv is replying*
+that asks reaches jerv at once, as any does (it may also say "stop that"). If the running turn is
+itself `owner_spoke`, reading that note gives it an `asked` pass and `search_chats` for its next
+step, so the pop-up comes in the same turn. In any other turn it gives nothing, and jerv tells the
+owner to ask again once it has finished. No message is ever sent twice: a repeat would look like a
+fresh yes to JStream's confirm.
 
 When jerv thinks an old chat would help, one line in its prompt has it say so and tell the owner
 to say "search my past chats". It never raises the pop-up on its own idea.
@@ -145,16 +148,17 @@ through to the note writer (`connectortools.py`), so a proposal here would need 
 doors closed.
 
 - `POST /api/chat-search/asks/{id}/answer` (`OwnerDep`) is the only writer of an answer: one
-  transaction that locks the row and refuses an ask already answered differently (409). The same
-  answer sent twice is a success, so a dropped response can be retried.
+  transaction that locks the row and refuses an ask that was replaced, ended or already answered
+  differently (409). The same answer sent twice is a success, so a dropped response can be
+  retried.
 - The app then starts the reply with `chat_search_ask: <id>` on the chat request, a third
   server-composed turn beside `proposal_outcome` and `deferred_outcome`: it makes `owner_authored`
   false, the server writes the model's text from the stored answer and ignores the client's, and
   it is recorded answer-only. Like `deferred_outcome` it skips the plan reset
   (`cancel_and_reset`), so no answer to the pop-up restarts a plan the owner stopped.
-- The route checks the ask belongs to this chat and is answered, then claims it with `UPDATE …
-  WHERE claimed_run_id IS NULL RETURNING` *after* the busy and cap checks have admitted the turn.
-  Two turns can't share one, and a 409 or 429 spends nothing.
+- The route checks the ask belongs to this chat, then claims it with one `UPDATE … RETURNING`
+  (answered, not ended, not claimed, and an **Allow** under 10 minutes old) *after* the busy and
+  cap checks have admitted the turn. Two turns can't share one, and a 409 or 429 spends nothing.
 - `GET /api/chat-search/asks/{id}` gives the card its state after a reload or on another device.
 - One ask waits at a time in a chat (a partial unique index): a new one replaces an unanswered
   one, and a second call in the same round reuses it.
@@ -162,7 +166,8 @@ doors closed.
   again.
 - If the reply never started (the app was closed in between), the card says *Allowed* with
   **Continue**. An unclaimed **Allow** lapses after 10 minutes and the card then says to ask
-  again.
+  again. **Allow for rest of conversation** keeps its **Continue** until Stop. **Don't allow** is
+  claimed the same way, only to let jerv answer.
 - `once` ends with its run. After a crash no later turn can use it, since the pass is only ever
   made for the claiming run; the policy also refuses it an hour after its answer.
 - `chat` lives until Stop (`DELETE /api/sessions/{id}/chat-search-grant`) or the chat's deletion,
@@ -177,9 +182,10 @@ The other order needs its own rule, because a turn's steps are stored only when 
 share warning can't see a search still in progress. Making a link is refused (409, "wait for jerv
 to finish") while a turn that holds a `claimed` or `conversation` pass is running in the chat, or
 in the chat that started this helper, and it ends a conversation grant. Mint, claim and each call
-take the same row lock on the session, so neither can slip between the other's check and write.
-The lock and the link check run as the owner; the `chat_search` context can do neither, and must
-not be given an UPDATE policy to make it.
+take the same row lock on the session, and the mint looks for a running turn first, then reads the
+share warning, then inserts, all under it, so neither can slip between the other's check and
+write. The lock and the link check run as the owner; the `chat_search` context can do neither, and
+must not be given an UPDATE policy to make it.
 
 ## The database is the lock
 
@@ -280,8 +286,9 @@ old ask in history does not count; Don't allow then an unrelated message does no
 card's outcome claims nothing; two turns racing for one ask; a 409 spends nothing; a crashed run
 then a new message; two asks in one round; Stop with two grants; a stopped plan stays stopped
 through each of the three answers; a mid-turn ask raises the pop-up in that turn and starts no
-other; a chat that searched has no file on disk; a tapped answer to a question of jerv's that
-names past chats does not count; the claimed turn is offered `search_chats` and no other
+other; after **Allow for rest of conversation** on one, a later message without the phrase can
+still search; a chat that searched has no file on disk; a tapped answer to a question of jerv's
+that names past chats does not count; the claimed turn is offered `search_chats` and no other
 on-request tool; a JStream step waiting for its yes is not confirmed by any answer to the pop-up;
 Full Brain is never offered it; a link refused while a search reply runs, and a search refused
 once a link exists; a chat that never asks is offered the same tools as today.

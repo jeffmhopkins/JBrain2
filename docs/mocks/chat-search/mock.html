@@ -125,7 +125,7 @@ document.addEventListener("click",e=>{const b=e.target.closest("[data-a],[data-o
  case"no":S.ask=null;S.log.push({k:"l",t:"You didn't allow it"},{k:"no"});break;
  case"close":if(b.classList.contains("scrim")&&e.target!==b)return;S.ask.open=false;break;
  case"reopen":S.ask.open=true;break;
- case"stop":S.grant=null;S.sheet=null;toast("Jerv will ask next time");break;
+ case"stop":S.grant=null;S.sheet=null;toast("Stopped. Ask again any time to search");break;
  case"list":S.scr="list";break;case"new":S.sheet="new";S.newOn=true;S.ag="jerv";break;case"shut":S.sheet=null;break;
  case"newflag":S.newOn=!S.newOn;break;case"curflag":flag(chat(S.cur));break;case"both":S.sheet="both";break;
  case"start":{if(S.ag==="fb"){S.sheet=null;toast("This mock only opens Jerv chats");break}const on=S.newOn,k=S.chats;S=fresh();S.chats=k;chat("now").on=on;break}}
