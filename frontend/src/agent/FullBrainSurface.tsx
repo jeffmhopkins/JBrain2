@@ -1311,7 +1311,7 @@ function Bubble({
   // offsets inside the text revealed so far: a mark never runs ahead of the paced prose.
   // One parse of the text for every tool's spot (`markSpots`), not one per tool.
   const spot = markSpots(shownText);
-  const markGroups = toolMarks(message.tools, shownText.length, spot);
+  const markGroups = toolMarks(message.tools, shownText.length, spot, message.streaming);
   const markNodes = (base: number, length: number) =>
     markGroups
       .filter((g) => g.offset > base && g.offset <= base + length)
@@ -1944,7 +1944,7 @@ type ThinkItem = { kind: "text"; text: string } | { kind: "tool"; step: ToolStep
 // only grow, so call order already IS trace order; a tool with no offset (an older
 // persisted turn) lands at the end rather than being dropped. Pure, so it's testable
 // and the render stays declarative.
-function thinkingTrace(reasoning: string, tools: ToolActivity[]): ThinkItem[] {
+function thinkingTrace(reasoning: string, tools: ToolActivity[], running: boolean): ThinkItem[] {
   const placed = tools
     .map((t) => ({ t, off: Math.min(t.reasoningOffset ?? reasoning.length, reasoning.length) }))
     .sort((a, b) => a.off - b.off);
@@ -1953,7 +1953,7 @@ function thinkingTrace(reasoning: string, tools: ToolActivity[]): ThinkItem[] {
   for (const { t, off } of placed) {
     const at = Math.max(cursor, off);
     if (at > cursor) items.push({ kind: "text", text: reasoning.slice(cursor, at) });
-    items.push({ kind: "tool", step: toolStep(t) });
+    items.push({ kind: "tool", step: toolStep(t, running) });
     cursor = at;
   }
   if (cursor < reasoning.length) items.push({ kind: "text", text: reasoning.slice(cursor) });
@@ -1993,7 +1993,7 @@ function HelperWork({ message }: { message: TranscriptMessage }): ReactNode {
         if (it.kind === "step")
           return (
             <p key={it.key} className="fb-hw-step">
-              <ThinkTool step={toolStep(it.tool)} />
+              <ThinkTool step={toolStep(it.tool, message.streaming)} />
             </p>
           );
         const first = !thought;
@@ -2237,7 +2237,7 @@ function ActivityLine({
   useFootFollow(stepsRef, noText, followSteps, stepsKey);
 
   const hasReasoning = reasoning !== "" || draft !== undefined;
-  const steps = tools.map(toolStep);
+  const steps = tools.map((t) => toolStep(t, streaming));
   const sourceCount = steps.reduce((n, s) => n + s.sources.length, 0);
   // A JStream call the studio refused is a failure too, so the header agrees with a group's count.
   const failCount = steps.filter(stepFailed).length;
@@ -2332,7 +2332,9 @@ function ActivityLine({
             onClick={() => openByHand("work")}
           >
             <GearGlyph />
-            <span className="fb-act-lab">Worked</span>
+            <span className="fb-act-lab">
+              {streaming && tools.some((t) => t.ok === undefined) ? "Working" : "Worked"}
+            </span>
             <span className="fb-act-count">
               {" · "}
               {/* What landed leads; the step count follows it. A turn that wrote to the
@@ -2369,7 +2371,7 @@ function ActivityLine({
                 >
                   {/* Its own fade, apart from the draft's: the draft's text is trimmed. */}
                   <div className="fb-trace-flow" ref={flowRef}>
-                    {thinkingTrace(reasoning, tools).map((it, i) =>
+                    {thinkingTrace(reasoning, tools, streaming).map((it, i) =>
                       it.kind === "text" ? (
                         // biome-ignore lint/suspicious/noArrayIndexKey: trace items append in order
                         <span key={i}>{it.text}</span>

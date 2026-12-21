@@ -109,3 +109,18 @@ describe("the desktop's calls", () => {
     expect(items[0]?.kind === "group" ? items[0].arg : "x").toBe("");
   });
 });
+
+describe("a run still going", () => {
+  it("reads its group label in the present until the newest call lands", () => {
+    const run = (last: Partial<ToolStep>) =>
+      groupSteps([
+        step("a", "web_search", { label: "Searched the web" }),
+        step("b", "web_search", { label: "Searched the web" }),
+        step("c", "web_search", { label: "Searching the web", ...last }),
+      ])[0];
+    const live = run({ ok: undefined });
+    expect(live?.kind === "group" && live.label).toBe("Searching the web");
+    const done = run({ label: "Searched the web" });
+    expect(done?.kind === "group" && done.label).toBe("Searched the web");
+  });
+});

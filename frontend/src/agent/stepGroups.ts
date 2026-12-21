@@ -11,6 +11,7 @@ import {
   coderRunKey,
   diffTotals,
   isCoderTool,
+  presentTense,
 } from "./toolSummary";
 
 export type StepItem =
@@ -51,6 +52,9 @@ export function groupSteps(steps: readonly ToolStep[]): StepItem[] {
     const key = (s: ToolStep) => (coder ? coderRunKey(s.name, s.args) : s.name);
     while (j < steps.length && key(steps[j] as ToolStep) === key(first)) j++;
     const run = steps.slice(i, j);
+    // A run whose newest call is still going reads in the present, like a single live row.
+    const tense = (label: string) =>
+      (run.at(-1) as ToolStep).ok === undefined ? presentTense(label) : label;
     if (coder && run.length >= CODER_GROUP_MIN) {
       const count = run.reduce((n, s) => n + coderCount(s.name, s.args), 0);
       const totals = diffTotals(run.flatMap((s) => s.diffs ?? []));
@@ -58,7 +62,7 @@ export function groupSteps(steps: readonly ToolStep[]): StepItem[] {
         kind: "group",
         id: `g:${first.id}`,
         name: first.name,
-        label: coderLabel(first.name, count, first.args),
+        label: tense(coderLabel(first.name, count, first.args)),
         steps: run,
         arg: coderRunArg(run),
         ...(totals ? { result: totals } : {}),
@@ -68,7 +72,7 @@ export function groupSteps(steps: readonly ToolStep[]): StepItem[] {
         kind: "group",
         id: `g:${first.id}`,
         name: first.name,
-        label: first.label,
+        label: tense(first.label),
         steps: run,
       });
     } else {

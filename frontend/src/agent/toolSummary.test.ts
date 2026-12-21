@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toolStep } from "./toolSummary";
+import { allStepLabels, presentTense, toolStep } from "./toolSummary";
 import type { ToolActivity } from "./transcript";
 import type { EntityRef, FactWrite } from "./types";
 
@@ -383,5 +383,33 @@ describe("jcontrol inline", () => {
     expect(inline({ action: "act", tool: " key_press ", keys: "ctrl+s" })).toBe("key_press ctrl+s");
     expect(inline({ action: "act", tool: "type_text", text: "secret words" })).toBe("type_text");
     expect(inline({ action: "status" })).toBe("status");
+  });
+});
+
+describe("a call still running reads in the present tense", () => {
+  // In flight: no `ok` yet.
+  const running = (name: string): ToolActivity => ({ id: "c1", name });
+
+  it("flips the label while the result is out, and back once it lands", () => {
+    expect(toolStep(running("generate_image")).label).toBe("Painting a picture");
+    expect(toolStep(tool({ name: "generate_image" })).label).toBe("Painted a picture");
+    expect(toolStep(running("close_reading")).label).toBe(
+      "Reading the note and recording what it says",
+    );
+    expect(toolStep(running("coder.execute")).label).toBe("Running a command");
+  });
+
+  it("keeps the past tense for a call its finished turn never answered", () => {
+    expect(toolStep(running("web_search"), false).label).toBe("Searched the web");
+  });
+
+  it("leaves a raw tool name with no verb alone", () => {
+    expect(presentTense("clock")).toBe("clock");
+    expect(presentTense("Searching the web")).toBe("Searching the web");
+  });
+
+  it("knows the lead verb of every label a step can show", () => {
+    const stuck = allStepLabels().filter((l) => presentTense(l) === l);
+    expect(stuck).toEqual([]);
   });
 });

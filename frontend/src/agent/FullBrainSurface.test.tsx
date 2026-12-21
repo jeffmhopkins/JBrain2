@@ -2348,7 +2348,7 @@ describe("FullBrainSurface", () => {
     expect(document.querySelector(".fb-thinking-trace")?.textContent).toContain("Writing search");
 
     act(() => s.push({ type: "tool_call", id: "c1", name: "search", arguments: { q: "x" } }));
-    const worked = await screen.findByRole("button", { name: /Worked/ });
+    const worked = await screen.findByRole("button", { name: /Work(ed|ing)/ });
     await waitFor(() => expect(worked).toHaveAttribute("aria-expanded", "true"));
     expect(document.querySelector(".fb-draft-tail")).toBeNull();
     act(() => s.push({ type: "done", stop_reason: "end_turn" }));
@@ -2380,7 +2380,7 @@ describe("FullBrainSurface", () => {
 
     // text → tool: Worked opens on the new, still-running step.
     act(() => s.push({ type: "tool_call", id: "c1", name: "search", arguments: {} }));
-    const worked = await screen.findByRole("button", { name: /Worked/ });
+    const worked = await screen.findByRole("button", { name: /Work(ed|ing)/ });
     await waitFor(() => expect(worked).toHaveAttribute("aria-expanded", "true"));
     expect(document.querySelectorAll(".fb-act-view.show .fb-step")).toHaveLength(1);
 
@@ -2427,7 +2427,7 @@ describe("FullBrainSurface", () => {
 
     act(() => s.push({ type: "text_delta", text: "Looking." }));
     act(() => s.push({ type: "tool_call", id: "c1", name: "search", arguments: {} }));
-    const worked = await screen.findByRole("button", { name: /Worked/ });
+    const worked = await screen.findByRole("button", { name: /Work(ed|ing)/ });
     await waitFor(() => expect(worked).toHaveAttribute("aria-expanded", "true"));
     const pane = document.querySelector<HTMLDivElement>(".fb-steps");
     if (!pane) throw new Error("no Worked pane");
@@ -2531,7 +2531,7 @@ describe("FullBrainSurface", () => {
         { type: "tool_call", id: "c1", name: "search", arguments: {} },
       ),
     );
-    const worked = await screen.findByRole("button", { name: /Worked/ });
+    const worked = await screen.findByRole("button", { name: /Work(ed|ing)/ });
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /Thinking…/ })).toHaveAttribute(
         "aria-expanded",
@@ -2539,8 +2539,14 @@ describe("FullBrainSurface", () => {
       ),
     );
     expect(worked).toHaveAttribute("aria-expanded", "false");
+    // The call is still out, so the chip and its trace row say what is happening now.
+    expect(worked).toHaveTextContent("Working");
+    expect(screen.getAllByText("Searching your notes").length).toBeGreaterThan(0);
     act(() => s.push({ type: "done", stop_reason: "end_turn" }));
     await screen.findByRole("button", { name: "Copy response" });
+    // The turn ended with the call never answered: it is not happening now, so past tense.
+    expect(screen.getByRole("button", { name: /Worked/ })).toBeInTheDocument();
+    expect(screen.queryByText("Searching your notes")).toBeNull();
   });
 
   it("stops auto-toggling a section the owner toggled by hand for the rest of the turn", async () => {
@@ -2556,7 +2562,7 @@ describe("FullBrainSurface", () => {
         { type: "tool_call", id: "c1", name: "search", arguments: {} },
       ),
     );
-    const worked = await screen.findByRole("button", { name: /Worked/ });
+    const worked = await screen.findByRole("button", { name: /Work(ed|ing)/ });
     await waitFor(() => expect(worked).toHaveAttribute("aria-expanded", "true"));
 
     // The owner closes the auto-opened Worked: a later tool no longer re-opens it.
