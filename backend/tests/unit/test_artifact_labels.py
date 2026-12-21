@@ -800,6 +800,8 @@ async def test_a_builder_leaves_jervs_handed_over_things_and_their_links_alone()
         {"artifact": f"img:{CREW_PAGE}", "note": "v3", "role": "", "source_for": ""}, ctx
     )
     assert saved.startswith("Saved.") and "Trip plan" not in saved
+    blank = await h["name_artifact"]({"artifact": f"img:{CREW_PAGE}", "role": ""}, ctx)
+    assert blank.startswith("name_artifact needs at least one")
 
 
 async def test_a_child_with_no_crew_link_reads_no_shelf() -> None:

@@ -794,13 +794,13 @@ def build_artifact_label_handlers(
         feeds_ref = None if feeds is None else str(feeds).strip()
         if feeds_ref and role in ("", FINAL):
             return "source_for links a source to its final; it can't go with that role."
-        if name is None and note is None and role is None and feeds_ref is None:
-            return "name_artifact needs at least one of name, note, role or source_for to set."
         if ctx.depth > 0:
             # A model fills an optional field with "" or "none": no role and no link, not a
             # clear (which would undo jerv's Final).
             role = None if role == "" else role
             feeds_ref = feeds_ref or None
+        if name is None and note is None and role is None and feeds_ref is None:
+            return "name_artifact needs at least one of name, note, role or source_for to set."
         if ctx.depth > 0 and (role is not None or feeds_ref is not None):
             # Final and Source say what the owner gets and what it was built from: jerv's call
             # once it uses the piece, never a crew member's (BUILDER_AGENTS_PLAN.md §4.3).
