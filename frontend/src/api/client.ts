@@ -9730,6 +9730,7 @@ export const api = {
         question?: string;
         continuation?: TurnMarker | null;
         waiting_notes?: { id: string; text: string; sent_at: number }[];
+        takes_notes?: boolean;
       };
       return {
         runId: body.run_id,
@@ -9738,6 +9739,7 @@ export const api = {
         elapsedMs: body.elapsed_ms ?? 0,
         ...(body.question ? { question: body.question } : {}),
         ...(body.continuation ? { continuation: body.continuation } : {}),
+        takesNotes: body.takes_notes === true,
         ...(body.waiting_notes?.length
           ? {
               waitingNotes: body.waiting_notes.map((n) => ({

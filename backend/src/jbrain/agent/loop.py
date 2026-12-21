@@ -46,7 +46,7 @@ from jbrain.agent.contracts import (
     WebSource,
 )
 from jbrain.agent.crew import WAIT_TOOL, HelperCrew, HelperLink
-from jbrain.agent.owner_notes import OwnerInbox, note_block
+from jbrain.agent.owner_notes import OwnerInbox, defang_owner_marker, note_block
 from jbrain.agent.prompt_capture import record_prompt
 from jbrain.agent.reflexion import (
     MAX_RETRIES,
@@ -2098,7 +2098,7 @@ class AgentLoop:
                     joined.cancel()
                     raise
                 content = (
-                    crew.describe([r for _cid, r in joined.result()])
+                    defang_owner_marker(crew.describe([r for _cid, r in joined.result()]))
                     + "\n\n(You had started answering before these arrived: continue from where"
                     " you stopped, without restating it.)"
                 )
@@ -2826,6 +2826,23 @@ class AgentLoop:
             )
 
     async def _dispatch(
+        self,
+        call: ToolCall,
+        tool_ctx: ToolContext,
+        allowed: frozenset[str],
+        *,
+        held: bool = False,
+    ) -> _Dispatched:
+        d = await self._dispatch_call(call, tool_ctx, allowed, held=held)
+        # A page or file can carry the owner-note header word for word. Defanged here, so the
+        # model, the step's summary and every replay read the same inert text, and only the
+        # loop's own fold (`note_block`) speaks for the owner.
+        content = defang_owner_marker(d.result.content)
+        if content == d.result.content:
+            return d
+        return replace(d, result=replace(d.result, content=content))
+
+    async def _dispatch_call(
         self,
         call: ToolCall,
         tool_ctx: ToolContext,

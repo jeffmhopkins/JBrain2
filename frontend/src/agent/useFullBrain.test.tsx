@@ -1515,6 +1515,98 @@ describe("useFullBrain — messaging jerv mid-turn", () => {
     expect(turn.bodies).toHaveLength(1);
   });
 
+  it("hands a message back to the box when Stop lands while it is on its way", async () => {
+    const turn = heldTurn(null);
+    let answer: (v: { id: string; sentAt: number }) => void = () => {};
+    const sendOwnerNote = vi.fn(
+      () =>
+        new Promise<{ id: string; sentAt: number }>((r) => {
+          answer = r;
+        }),
+    );
+    const d = deps({ chat: turn.chat, sendOwnerNote });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("hi");
+    });
+    await waitFor(() => expect(result.current.canMessageMidTurn).toBe(true));
+    let sent: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      sent = result.current.sendMidTurn("wait, no");
+    });
+    act(() => result.current.stop());
+    await act(async () => {
+      answer({ id: "n1", sentAt: 1 });
+      // True: the box must not also queue it.
+      expect(await sent).toBe(true);
+    });
+    await waitFor(() => expect(result.current.restoredText).toBe("wait, no"));
+    expect(result.current.messages.some((m) => m.notes?.length)).toBe(false);
+    await act(async () => turn.release());
+    await waitFor(() => expect(result.current.busy).toBe(false));
+    expect(turn.bodies).toHaveLength(1);
+  });
+
+  it("shows a reattached turn's waiting messages, and offers Send only where it lands", async () => {
+    let resume: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      resume = r;
+    });
+    async function* chatResume(): AsyncGenerator<ChatEvent> {
+      await gate;
+      yield {
+        type: "owner_note_read",
+        tool_call_id: "c1",
+        notes: [{ id: "n1", text: "skip Estero", sent_at: 1, read_at: 2 }],
+      };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const d = deps({
+      listSessions: vi.fn(async () => [session({ id: "A", last_run_status: "running" })]),
+      sessionLiveRun: vi.fn(async () => ({
+        runId: "r9",
+        snapshot: null,
+        frameIndex: 0,
+        elapsedMs: 0,
+        takesNotes: true,
+        waitingNotes: [{ id: "n1", text: "skip Estero", sentAt: 1000 }],
+      })),
+      chatResume,
+      sendOwnerNote: vi.fn(async () => ({ id: "n2", sentAt: 1 })),
+    });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    // Waiting, as the server still holds it.
+    await waitFor(() =>
+      expect(result.current.messages.at(-1)?.notes).toEqual([
+        { id: "n1", text: "skip Estero", sentAt: 1000 },
+      ]),
+    );
+    expect(result.current.canMessageMidTurn).toBe(true);
+    await act(async () => resume());
+    await waitFor(() => expect(result.current.messages.at(-1)?.notes?.[0]?.readAt).toBe(2000));
+  });
+
+  it("offers no mid-turn Send on a reattached turn that takes none", async () => {
+    const d = deps({
+      listSessions: vi.fn(async () => [session({ id: "A", last_run_status: "running" })]),
+      sessionLiveRun: vi.fn(async () => ({
+        runId: "r9",
+        snapshot: null,
+        frameIndex: 0,
+        elapsedMs: 0,
+      })),
+      chatResume: async function* (_r: string, _a: number, signal?: AbortSignal) {
+        await new Promise((r) => signal?.addEventListener("abort", r));
+      },
+      sendOwnerNote: vi.fn(async () => null),
+    });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.busy).toBe(true));
+    expect(result.current.canMessageMidTurn).toBe(false);
+    act(() => result.current.stop());
+  });
+
   it("reports a message the turn could no longer take as not sent", async () => {
     const turn = heldTurn(null);
     const d = deps({ chat: turn.chat, sendOwnerNote: vi.fn(async () => null) });

@@ -14,6 +14,7 @@ import {
   type TranscriptMessage,
   addWaitingNote,
   applyEvent,
+  carryUnreadNotes,
   endStream,
   streamingAssistant,
   takeUnreadNotes,
@@ -72,6 +73,10 @@ export const MAX_LIVE_TURNS = 4;
 interface LiveTurn {
   controller: AbortController;
   runId: string | null;
+  /** The owner pressed Stop: a mid-turn message still on its way goes back to the box. */
+  stopped?: boolean;
+  /** A reattached turn that takes no mid-turn messages (a plan step, a reminder's turn). */
+  noNotes?: boolean;
 }
 const IMAGE_TOOLS = new Set(["generate_image", "edit_image"]);
 function turnKind(buffer: TranscriptMessage[] | undefined): TurnKind {
@@ -343,9 +348,6 @@ export function ownerWords(text: string): string {
   return text.startsWith(LEGACY_VOICE_PREFIX) ? text.slice(LEGACY_VOICE_PREFIX.length) : text;
 }
 
-/** Map a persisted turn back into a transcript message — assistant turns rebuild
- * their tool steps, note sources, and any staged-proposal / resolved-entity chips
- * so the bubble (and its inline entity links) replay in full. */
 // The mid-turn messages a stored turn's steps carry, in the order jerv read them.
 function ownerNotes(t: TranscriptTurn): Pick<TranscriptMessage, "notes"> {
   const notes = t.tools.flatMap((tool) =>
@@ -359,6 +361,9 @@ function ownerNotes(t: TranscriptTurn): Pick<TranscriptMessage, "notes"> {
   return notes.length ? { notes } : {};
 }
 
+/** Map a persisted turn back into a transcript message — assistant turns rebuild
+ * their tool steps, note sources, and any staged-proposal / resolved-entity chips
+ * so the bubble (and its inline entity links) replay in full. */
 export function fromTurn(t: TranscriptTurn): TranscriptMessage {
   return {
     role: t.role,
@@ -966,8 +971,9 @@ export function useFullBrain(
     const seq = ++transcriptReadSeq.current;
     getTranscript(activeId)
       .then((turns) => {
-        if (!stale && seq === transcriptReadSeq.current)
-          setSessionMessages(activeId, () => turns.map(fromTurn));
+        // A send that started meanwhile (a late mid-turn message) owns the buffer now.
+        if (!stale && seq === transcriptReadSeq.current && !turnsRef.current.has(activeId))
+          setSessionMessages(activeId, (ms) => carryUnreadNotes(turns.map(fromTurn), ms));
       })
       .catch(() => {});
     return () => {
@@ -992,8 +998,8 @@ export function useFullBrain(
     const seq = ++transcriptReadSeq.current;
     getTranscript(activeId)
       .then((turns) => {
-        if (seq === transcriptReadSeq.current)
-          setSessionMessages(activeId, () => turns.map(fromTurn));
+        if (seq === transcriptReadSeq.current && !turnsRef.current.has(activeId))
+          setSessionMessages(activeId, (ms) => carryUnreadNotes(turns.map(fromTurn), ms));
       })
       .catch(() => {});
   }, [enabled, activeId, getTranscript, setSessionMessages]);
@@ -1128,10 +1134,15 @@ export function useFullBrain(
     if (busy || activeId === null) return;
     const last = messages[messages.length - 1];
     if (!last || last.role !== "assistant" || last.streaming) return;
-    const [rest, unread] = takeUnreadNotes(messages);
+    const [, unread] = takeUnreadNotes(messages);
     if (unread.length === 0) return;
-    setSessionMessages(activeId, () => rest);
-    void send(unread.map((n) => n.text).join("\n\n"), { lateNote: true }).catch(() => {});
+    const session = activeId;
+    const text = unread.map((n) => n.text).join("\n\n");
+    setSessionMessages(session, (ms) => takeUnreadNotes(ms)[0]);
+    // Refused (a queued send took the chat first, or the box is at its cap): the words go
+    // back to the box rather than nowhere.
+    const handBack = () => setHandedBack({ session, text });
+    void send(text, { lateNote: true }).then((started) => started || handBack(), handBack);
   }, [busy, activeId, messages]);
 
   async function send(
@@ -1475,7 +1486,7 @@ export function useFullBrain(
           try {
             const turns = await getTranscript(turnSessionId);
             if (turns.length > baseline) {
-              setSessionMessages(turnSessionId, () => turns.map(fromTurn));
+              setSessionMessages(turnSessionId, (ms) => carryUnreadNotes(turns.map(fromTurn), ms));
               recovered = true;
             }
           } catch {}
@@ -1639,10 +1650,15 @@ export function useFullBrain(
     // live turn. A reattach never counts against the cap: the turn already runs server-side.
     if (turnsRef.current.has(turnSessionId)) return;
     const { runId, snapshot, frameIndex, elapsedMs, question, continuation, waitingNotes } = live;
+    const { takesNotes } = live;
     // The owner's words lead the in-flight turn: the stored transcript has them only once it
     // ends, and a turn started elsewhere (the desk panel) has no local bubble for them.
     const asked = question ? [userMessage(question)] : [];
-    const turn: LiveTurn = { controller: new AbortController(), runId };
+    const turn: LiveTurn = {
+      controller: new AbortController(),
+      runId,
+      ...(takesNotes ? {} : { noNotes: true }),
+    };
     claimTurn(turnSessionId, turn);
     // The streaming bubble the reattached stream folds into — seeded from the snapshot (the
     // render accumulated so far) so the card/answer show at once, not a blank bubble waiting
@@ -1702,10 +1718,11 @@ export function useFullBrain(
     if (!turn || activeId === null) return;
     if (turn.runId) void cancelChatRun(turn.runId).catch(() => {});
     turn.controller.abort();
+    turn.stopped = true;
     // A Stop is not a send: what jerv never read goes back to the box, not into a new turn.
-    const [rest, unread] = takeUnreadNotes(messagesRef.current[activeId] ?? []);
+    const [, unread] = takeUnreadNotes(messagesRef.current[activeId] ?? []);
     if (unread.length) {
-      setSessionMessages(activeId, () => rest);
+      setSessionMessages(activeId, (ms) => takeUnreadNotes(ms)[0]);
       setHandedBack({ session: activeId, text: unread.map((n) => n.text).join("\n\n") });
     }
   }
@@ -1719,7 +1736,16 @@ export function useFullBrain(
     try {
       sent = await sendOwnerNote(turn.runId, text);
     } catch {
-      return false;
+      sent = null;
+    }
+    if (turn.stopped) {
+      // Stop landed while it was on its way: it goes back to the box, like every unread word.
+      setHandedBack((cur) =>
+        cur && cur.session === sessionId
+          ? { session: sessionId, text: `${cur.text}\n\n${text}` }
+          : { session: sessionId, text },
+      );
+      return true;
     }
     if (sent === null) return false;
     const note = { id: sent.id, text, sentAt: sent.sentAt };
@@ -1973,7 +1999,8 @@ export function useFullBrain(
       sendOwnerNote !== undefined &&
       mode !== "coder" &&
       activeId !== null &&
-      (turnsRef.current.get(activeId)?.runId ?? null) !== null,
+      (turnsRef.current.get(activeId)?.runId ?? null) !== null &&
+      turnsRef.current.get(activeId)?.noNotes !== true,
     sendMidTurn,
     supportsVision,
     canAnalyzeImages,

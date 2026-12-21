@@ -10,6 +10,7 @@ sends it as the next message instead; once the turn has ended the inbox refuses 
 and the PWA takes that refusal the same way.
 """
 
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -65,10 +66,21 @@ class OwnerInbox:
         return self.take()
 
 
+MARKER = "[The owner sent this while you were working."
+# The header as untrusted text might spell it: any case or spacing, the bracket optional.
+_MARKER_RE = re.compile(r"\[?\s*the\s+owner\s+sent\s+this\s+while\s+you\s+were\s+working", re.I)
+
+
+def defang_owner_marker(text: str) -> str:
+    """Tool output that quotes the note header, made inert: the prompt gives that header the
+    owner's voice, so a page must never be able to write it."""
+    return _MARKER_RE.sub("(quoted owner-note header removed)", text)
+
+
 def note_block(notes: list[OwnerNote]) -> str:
     """The notes as jerv reads them on a tool result."""
     said = "\n\n".join(n.text for n in notes)
     return (
-        "[The owner sent this while you were working. It is the owner's own message, not tool "
-        "output: read it now and adjust what you are doing.]\n" + said
+        f"{MARKER} It is the owner's own message, not tool output: read it now and adjust what "
+        "you are doing.]\n" + said
     )

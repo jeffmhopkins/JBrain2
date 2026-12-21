@@ -275,6 +275,19 @@ export function addWaitingNote(
   return [...messages.slice(0, -1), { ...last, notes: [...(last.notes ?? []), note] }];
 }
 
+/** A buffer replaced from the stored transcript keeps the unread notes the old one held:
+ * the server never stores them, and they are still to be sent. */
+export function carryUnreadNotes(
+  next: TranscriptMessage[],
+  prev: TranscriptMessage[] | undefined,
+): TranscriptMessage[] {
+  const [, unread] = takeUnreadNotes(prev ?? []);
+  const last = next[next.length - 1];
+  if (unread.length === 0 || !last || last.role !== "assistant") return next;
+  const kept = (last.notes ?? []).filter((n) => !unread.some((u) => u.id === n.id));
+  return [...next.slice(0, -1), { ...last, notes: [...kept, ...unread] }];
+}
+
 /** The settled last turn's notes that jerv never read, and the buffer without them. */
 export function takeUnreadNotes(
   messages: TranscriptMessage[],

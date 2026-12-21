@@ -2506,6 +2506,9 @@ class LiveRunOut(BaseModel):
     # What the owner sent mid-turn that jerv has not read yet, so an attaching client shows
     # those bubbles as waiting (`{id, text, sent_at}`).
     waiting_notes: list[dict[str, Any]] = Field(default_factory=list)
+    # Whether the turn takes mid-turn messages at all (a plan step or reminder turn does not),
+    # so the composer offers Send only where it can land.
+    takes_notes: bool = False
 
 
 def _waiting_notes(live: object) -> list[dict[str, Any]]:
@@ -2553,6 +2556,7 @@ async def session_live_run(request: Request, session_id: str) -> LiveRunOut:
                 question=getattr(live, "question", ""),
                 continuation=getattr(live, "continuation", None),
                 waiting_notes=_waiting_notes(live),
+                takes_notes=isinstance(getattr(live, "owner_notes", None), OwnerInbox),
             )
     raise HTTPException(status_code=404, detail="no live run for session")
 

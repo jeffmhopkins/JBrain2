@@ -5,6 +5,7 @@ import {
   type TranscriptMessage,
   addWaitingNote,
   applyEvent,
+  carryUnreadNotes,
   endStream,
   nextAutoSection,
   reconcileFoot,
@@ -1067,5 +1068,17 @@ describe("mid-turn messages", () => {
     const [again, none] = takeUnreadNotes(rest);
     expect(none).toEqual([]);
     expect(again).toBe(rest);
+  });
+
+  it("keeps unread notes when the buffer is replaced from the stored transcript", () => {
+    let old: TranscriptMessage[] = [streamingAssistant()];
+    old = addWaitingNote(old, { id: "n2", text: "b", sentAt: 2 });
+    const stored: TranscriptMessage[] = [{ ...streamingAssistant(), streaming: false }];
+    expect(
+      carryUnreadNotes(stored, old)
+        .at(-1)
+        ?.notes?.map((n) => n.id),
+    ).toEqual(["n2"]);
+    expect(carryUnreadNotes(stored, [streamingAssistant()])).toBe(stored);
   });
 });

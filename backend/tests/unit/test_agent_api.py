@@ -4364,8 +4364,9 @@ def test_session_live_run_lists_the_notes_jerv_has_not_read(
     live.owner_notes = OwnerInbox()
     live.owner_notes.put("skip Estero")
     client.app.state.live_turns["run-xyz"] = live  # type: ignore[attr-defined]
-    waiting = client.get("/api/chat/sessions/sess-1/live-run").json()["waiting_notes"]
-    assert [n["text"] for n in waiting] == ["skip Estero"]
+    body = client.get("/api/chat/sessions/sess-1/live-run").json()
+    assert [n["text"] for n in body["waiting_notes"]] == ["skip Estero"]
+    assert body["takes_notes"] is True
     live.owner_notes.take()
     assert client.get("/api/chat/sessions/sess-1/live-run").json()["waiting_notes"] == []
 

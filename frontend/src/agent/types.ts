@@ -563,6 +563,8 @@ export interface LiveRun {
   continuation?: TurnMarker;
   /** What the owner sent mid-turn that jerv has not read yet, shown as waiting bubbles. */
   waitingNotes?: { id: string; text: string; sentAt: number }[];
+  /** The turn takes mid-turn messages (a plan step or a reminder's turn does not). */
+  takesNotes?: boolean;
 }
 
 /** A turn starting or ending anywhere on the box (GET /api/chat/events): how an open chat
