@@ -909,6 +909,13 @@ describe("FullBrainSurface", () => {
     fireEvent.click(lane);
     expect((await screen.findAllByText("Indoor too?")).length).toBeGreaterThan(0);
     expect(screen.getByLabelText("Conversation")).toHaveClass("fb-helper-chat");
+    // Its talk with jerv reads as messages in the chat, not lines inside the thinking.
+    const asked = screen.getByText("asked jerv").closest(".fb-hs");
+    expect(asked).toHaveClass("fb-hs-helper");
+    expect(asked).toHaveTextContent("Indoor too?");
+    const said = screen.getByText("jerv says").closest(".fb-hs");
+    expect(said).toHaveClass("fb-hs-jerv");
+    expect(said).toHaveTextContent("Outdoor only.");
     expect(screen.getAllByText("Outdoor only.").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Stop this helper" }));
     await waitFor(() => expect(stopChatHelper).toHaveBeenCalledWith("run-7", "k1"));

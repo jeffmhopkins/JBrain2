@@ -12549,11 +12549,69 @@ button.small {
   color: var(--text-2);
   white-space: pre-wrap;
 }
-/* In a helper's own chat the trace IS the content, so it runs full height and the chat's
-   own foot-follow carries the newest line instead of the box's. */
-.fb-shell .fb-helper-chat .fb-thinking-trace {
-  max-height: none;
-  overflow: visible;
+/* A helper's own chat as its talk with jerv (owner's pick A, docs/mocks/helper-chat/):
+   jerv's brief and words sit right like the person's own, the helper's left. */
+.fb-shell .fb-hs {
+  max-width: 86%;
+  display: flex;
+  flex-direction: column;
+  gap: calc(2px * var(--font-scale));
+}
+.fb-shell .fb-hs-jerv {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+.fb-shell .fb-hs-helper {
+  align-self: flex-start;
+}
+.fb-shell .fb-hs-who {
+  margin: 0;
+  font-size: calc(11px * var(--font-scale));
+  color: var(--text-3);
+}
+.fb-shell .fb-hs-text {
+  margin: 0;
+  padding: calc(7px * var(--font-scale)) calc(10px * var(--font-scale));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: calc(14px * var(--font-scale));
+}
+.fb-shell .fb-hs-jerv .fb-hs-text {
+  background: var(--surface-2);
+  border-radius: 14px 14px 4px 14px;
+}
+.fb-shell .fb-hs-helper .fb-hs-text {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px 14px 14px 4px;
+}
+.fb-shell .fb-hw-think {
+  display: flex;
+  flex-direction: column;
+  gap: calc(3px * var(--font-scale));
+}
+.fb-shell .fb-hw-label {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--font-scale));
+  font-size: calc(11px * var(--font-scale));
+  color: var(--violet);
+}
+.fb-shell .fb-hw-trace {
+  padding: calc(9px * var(--font-scale)) calc(11px * var(--font-scale));
+  background: var(--violet-tint);
+  border-radius: 10px;
+  font: calc(12.5px * var(--font-scale)) / 1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.fb-shell .fb-hw-step {
+  margin: 0;
+  padding: 0 calc(2px * var(--font-scale));
+  font-size: calc(12.5px * var(--font-scale));
+  color: var(--text-2);
 }
 /* Streaming text keeps one line of runway under it, so a box following it by the pixel
    (footFollow.ts) always has its newest line in view. */

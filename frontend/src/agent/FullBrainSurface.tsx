@@ -70,6 +70,7 @@ import {
   turnWriteSummary,
 } from "./entityWrites";
 import { BrainGlyph } from "./glyphs";
+import { helperAnswer, helperTimeline } from "./helperChat";
 import {
   type CalcTarget,
   type CiteTarget,
@@ -532,57 +533,65 @@ export function AgentTranscript({
               // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
               <CoderAskContext.Provider key={i} value={askState(fb, i)}>
                 {m.continuation ? <TurnDivider marker={m.continuation} /> : null}
-                <Bubble
-                  // Transcript is append-only; the positional key is stable.
-                  // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
-                  key={i}
-                  message={m}
-                  // A turn that ended on `ask_owner` carries its question block. It is LIVE
-                  // only while it is the last turn — a reply after it is what settles the
-                  // set, live and on reopen alike (§3b I8/I9) — and a settled block reads
-                  // its answers back out of that reply's own Q/A rendering, so nothing the
-                  // owner answered lives only in a component.
-                  ask={ask(fb.messages, i, fb.answers, fb.setAnswer)}
-                  noteDomainCode={threadDomain}
-                  onOpenNote={onOpenNote}
-                  onOpenEntity={onOpenEntity}
-                  onOpenProposal={fb.setOpenProposal}
-                  onProposalEnacted={onProposalEnacted}
-                  onProposalOutcome={(outcome) => fb.send(outcome, { proposalOutcome: true })}
-                  onDeferredComplete={(msg) => {
-                    void fb.send(msg, { deferredOutcome: true });
-                  }}
-                  onPlanChanged={fb.reloadSessions}
-                  chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
-                  onStop={fb.stop}
-                  // Every session a turn links to (a helper's lane, the roster card's rows) is
-                  // a child of this chat, so it opens with this chat to return to.
-                  onOpenSession={fb.openChild}
-                  // The positional key doubles as the read-aloud turn key (append-only,
-                  // so it stays put for the turn's lifetime).
-                  audio={
-                    readAloud
-                      ? {
-                          playing: readAloud.playing === String(i),
-                          autoPlay: readAloud.autoPlay,
-                          onToggle: () => readAloud.onToggle(String(i), m.text),
-                          onToggleAuto: readAloud.onToggleAuto,
-                        }
-                      : undefined
-                  }
-                  // The raw keyed capability (not the turn-bound `audio`) so a card inside the
-                  // turn — the deep-research report — can play its own text under its own key.
-                  readAloud={
-                    readAloud
-                      ? {
-                          playing: readAloud.playing,
-                          onToggle: readAloud.onToggle,
-                          playSections: readAloud.playSections,
-                          progress: readAloud.progress,
-                        }
-                      : undefined
-                  }
-                />
+                {/* A helper's chat is its talk with jerv: the brief and jerv's words on
+                    jerv's side, its thinking, steps and questions on its own, then its
+                    answer as the turn's bubble (owner's pick A, docs/mocks/helper-chat/). */}
+                {isHelperChat && m.role === "assistant" && <HelperWork message={m} />}
+                {isHelperChat && m.role === "user" ? (
+                  <HelperSaid from="jerv" verb="jerv's brief" text={m.text} />
+                ) : isHelperChat && m.streaming && m.text === "" ? null : (
+                  <Bubble
+                    // Transcript is append-only; the positional key is stable.
+                    // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
+                    key={i}
+                    message={isHelperChat ? helperAnswer(m) : m}
+                    // A turn that ended on `ask_owner` carries its question block. It is LIVE
+                    // only while it is the last turn — a reply after it is what settles the
+                    // set, live and on reopen alike (§3b I8/I9) — and a settled block reads
+                    // its answers back out of that reply's own Q/A rendering, so nothing the
+                    // owner answered lives only in a component.
+                    ask={ask(fb.messages, i, fb.answers, fb.setAnswer)}
+                    noteDomainCode={threadDomain}
+                    onOpenNote={onOpenNote}
+                    onOpenEntity={onOpenEntity}
+                    onOpenProposal={fb.setOpenProposal}
+                    onProposalEnacted={onProposalEnacted}
+                    onProposalOutcome={(outcome) => fb.send(outcome, { proposalOutcome: true })}
+                    onDeferredComplete={(msg) => {
+                      void fb.send(msg, { deferredOutcome: true });
+                    }}
+                    onPlanChanged={fb.reloadSessions}
+                    chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
+                    onStop={fb.stop}
+                    // Every session a turn links to (a helper's lane, the roster card's rows) is
+                    // a child of this chat, so it opens with this chat to return to.
+                    onOpenSession={fb.openChild}
+                    // The positional key doubles as the read-aloud turn key (append-only,
+                    // so it stays put for the turn's lifetime).
+                    audio={
+                      readAloud
+                        ? {
+                            playing: readAloud.playing === String(i),
+                            autoPlay: readAloud.autoPlay,
+                            onToggle: () => readAloud.onToggle(String(i), m.text),
+                            onToggleAuto: readAloud.onToggleAuto,
+                          }
+                        : undefined
+                    }
+                    // The raw keyed capability (not the turn-bound `audio`) so a card inside the
+                    // turn — the deep-research report — can play its own text under its own key.
+                    readAloud={
+                      readAloud
+                        ? {
+                            playing: readAloud.playing,
+                            onToggle: readAloud.onToggle,
+                            playSections: readAloud.playSections,
+                            progress: readAloud.progress,
+                          }
+                        : undefined
+                    }
+                  />
+                )}
               </CoderAskContext.Provider>
             ))}
             {fb.messages.length === 0 && <p className="fb-empty">{emptyText}</p>}
@@ -1924,6 +1933,62 @@ function thinkingTrace(reasoning: string, tools: ToolActivity[]): ThinkItem[] {
   }
   if (cursor < reasoning.length) items.push({ kind: "text", text: reasoning.slice(cursor) });
   return items;
+}
+
+// One message between a helper and jerv in the helper's own chat: jerv's on the right, where
+// the person's own words sit in a chat, the helper's on the left.
+function HelperSaid({
+  from,
+  verb,
+  text,
+}: {
+  from: "helper" | "jerv";
+  verb: string;
+  text: string;
+}): ReactNode {
+  return (
+    <div className={`fb-hs fb-hs-${from}`}>
+      <p className="fb-hs-who">{verb}</p>
+      <p className="fb-hs-text">{text}</p>
+    </div>
+  );
+}
+
+// A helper turn's work above its answer, in the order it happened: each run of its thinking
+// whole (no capped box: in its own chat the work is what is read), its tool steps as one-line
+// rows, and its talk with jerv as messages.
+function HelperWork({ message }: { message: TranscriptMessage }): ReactNode {
+  const items = helperTimeline(message);
+  let thought = false;
+  return (
+    <>
+      {items.map((it) => {
+        if (it.kind === "said")
+          return <HelperSaid key={it.key} from={it.from} verb={it.verb} text={it.text} />;
+        if (it.kind === "step")
+          return (
+            <p key={it.key} className="fb-hw-step">
+              <ThinkTool step={toolStep(it.tool)} />
+            </p>
+          );
+        const first = !thought;
+        thought = true;
+        return (
+          <div key={it.key} className="fb-hw-think">
+            {(first || it.live) && (
+              <p className="fb-hw-label">
+                {it.live && <span className="fb-act-pulse" aria-hidden="true" />}
+                {it.live ? "Thinking…" : "Thought"}
+              </p>
+            )}
+            <div className="fb-hw-trace" data-stream-runway={it.live ? "" : undefined}>
+              {it.text.trim()}
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
 }
 
 // A tool call shown inline inside the "Thinking" trace: a ✓/✕/· mark, the friendly
