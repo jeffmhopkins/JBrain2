@@ -81,7 +81,7 @@ async def test_restart_asks_the_supervisor_and_waits_for_comfyui_to_answer() -> 
     comfyui = _comfyui([False, False, True])
     proc = SupervisorComfyUi(lambda: _supervisor(handle), _TOKEN, comfyui, sleep=_no_wait)
     assert await proc.restart() is True
-    assert posted == [{"service": "comfyui"}]
+    assert posted == [{"service": "comfyui", "only_if_running": True}]
 
 
 async def test_a_refused_restart_is_reported_not_raised() -> None:
@@ -97,8 +97,18 @@ async def test_a_comfyui_that_never_comes_back_gives_up_at_the_timeout() -> None
         lambda: _supervisor(lambda _: httpx.Response(202, json={})),
         _TOKEN,
         _comfyui([False]),
-        ready_timeout_s=3.0,
-        ready_poll_s=1.0,
-        sleep=_no_wait,
+        ready_timeout_s=0.05,
+        ready_poll_s=0.01,
     )
     assert await proc.restart() is False
+
+
+async def test_an_unanswered_restart_is_still_waited_out() -> None:
+    """A timed-out POST can be a restart still under way: the render waits for ComfyUI."""
+
+    def handle(_: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow stop")
+
+    comfyui = _comfyui([False, True])
+    proc = SupervisorComfyUi(lambda: _supervisor(handle), _TOKEN, comfyui, sleep=_no_wait)
+    assert await proc.restart() is True

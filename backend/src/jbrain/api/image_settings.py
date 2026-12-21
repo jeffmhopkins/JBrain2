@@ -187,6 +187,9 @@ async def free_image_memory(
     # the next render must budget for a full load again.
     if render is not None:
         render.mark_cold()
+        # ComfyUI's free keeps the weights in its RAM on this box: a restart, under the render
+        # lock, gives them back once this answer is on its way.
+        render.restart_held_in_background()
     return await _snapshot(settings, gateway, request)
 
 

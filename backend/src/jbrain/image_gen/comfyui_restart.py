@@ -84,18 +84,23 @@ class SupervisorComfyUi:
         try:
             resp = await client.post(
                 "/restart",
-                json={"service": COMFYUI_SERVICE},
+                # Refused for a stopped ComfyUI: the owner's Stop must never be undone by this.
+                json={"service": COMFYUI_SERVICE, "only_if_running": True},
                 headers={"Authorization": f"Bearer {self._token}"},
             )
             resp.raise_for_status()
-        except httpx.HTTPError as exc:
-            log.warning("image_gen.comfyui_restart_failed", error=str(exc))
+        except httpx.HTTPStatusError as exc:
+            log.warning("image_gen.comfyui_restart_refused", status=exc.response.status_code)
             return False
-        waited = 0.0
-        while waited < self._ready_timeout_s:
+        except httpx.HTTPError as exc:
+            # A timed-out answer may still be a restart under way on the supervisor: wait it
+            # out like one, or the next render meets a ComfyUI still coming back up.
+            log.warning("image_gen.comfyui_restart_unanswered", error=str(exc))
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._ready_timeout_s
+        while loop.time() < deadline:
             if (await self._gateway.status()).reachable:
                 return True
             await self._sleep(self._ready_poll_s)
-            waited += self._ready_poll_s
-        log.warning("image_gen.comfyui_restart_not_ready", waited_s=waited)
+        log.warning("image_gen.comfyui_restart_not_ready", waited_s=self._ready_timeout_s)
         return False

@@ -248,6 +248,9 @@ class _FakeRender:
     async def interrupt(self) -> None:
         self.interrupted = getattr(self, "interrupted", 0) + 1
 
+    def restart_held_in_background(self) -> None:
+        self.restart_checks = getattr(self, "restart_checks", 0) + 1
+
     async def apply_keep_warm(self) -> None:
         self.applied += 1
 
@@ -579,6 +582,7 @@ def test_stop_and_free_go_through_the_render_core(client: tuple[TestClient, Fast
 
     assert test_client.post("/api/settings/image/free").status_code == 200
     assert render.settings_freed == 1 and gw.freed is True and render.cold == 1
+    assert render.restart_checks == 1, "what ComfyUI kept is given back too"
 
 
 def test_a_stop_that_hangs_answers_within_its_wait(

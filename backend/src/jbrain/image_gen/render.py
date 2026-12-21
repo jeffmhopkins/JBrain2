@@ -16,8 +16,9 @@ module enforces the fit three ways instead of making room:
      (Settings, default five minutes; "never" keeps it until freed, for an RPG session) so a
      batch of portraits loads it once, then ComfyUI's models are freed and their page cache
      dropped. A failed or floor-stopped render releases at once (owner, 2026-12-13). ComfyUI's
-     own free keeps the weights in its RAM on this box, so a ComfyUI still holding more than an
-     idle one after it is restarted (`comfyui_restart`).
+     own free keeps the weights in its RAM on this box, so where the room is wanted (the idle
+     unload, a render that would not fit, Settings "free memory") a ComfyUI still holding more
+     than an idle one after its free is restarted (`comfyui_restart`).
 
 The service takes an explicit `SessionContext`, not a `ToolContext`: each caller owns source
 resolution and its own RLS scope. Validation/not-installed/no-room surface as typed exceptions
@@ -199,7 +200,8 @@ _WARM_MIN_GB = 6.0
 # What ComfyUI's container may still hold after a free before it is restarted. Fresh it held
 # 0.7 GB; after an unload, 6.4-8.9 GB (2026-12-21), so this sits well clear of both.
 _COMFYUI_HELD_RESTART_GB = 3.0
-# ComfyUI acts on a free from its worker loop a moment after answering it.
+# ComfyUI acts on a free from its worker loop a moment after answering it: read its hold this
+# long after, and once more before restarting, so a slow offload is neither missed nor guessed.
 _COMFYUI_FREE_SETTLE_S = 2.0
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -1078,7 +1080,7 @@ class ImageRenderService:
                 # this render needs none of its weights, so freeing it costs this render
                 # nothing and only means a reload later. It is ComfyUI's own model; the
                 # language model is never touched here.
-                await _to_completion(self._release(None))
+                await _to_completion(self._release(None, restart=True))
                 await self._await_freed(model, extra_gb)
                 released = True
             if model.backend != GUFO_BACKEND:
@@ -1328,7 +1330,9 @@ class ImageRenderService:
         """Unload the warm model once no render has asked for it for `after_s`."""
         await self._sleep(after_s)
         async with self._lock:
-            await self._release(None)
+            # To completion: `mark_cold` cancels this timer, and a restart cut off here would
+            # let the next render in against a ComfyUI still coming back up.
+            await _to_completion(self._release(None, restart=True))
             log.info("image_gen.idle_unloaded", after_s=after_s)
 
     async def _admit(
@@ -1359,7 +1363,7 @@ class ImageRenderService:
             # It was 8 GB beside Gufo when a picture was refused (2026-12-19). Free it and read
             # again before refusing; it is never the language model.
             before = free
-            await _to_completion(self._release(None))
+            await _to_completion(self._release(None, restart=True))
             await self._await_freed(model, extra_gb)
             free = _free_gb(self._read_memory)
             log.info(
@@ -1457,19 +1461,46 @@ class ImageRenderService:
                 with contextlib.suppress(ComfyUiGatewayError):
                     await self._comfyui_gateway.interrupt()
 
-    async def _release(self, stats: RenderStats | None) -> None:
+    async def _release(self, stats: RenderStats | None, *, restart: bool = False) -> None:
         """Free every backend's models and drop their page cache: the box ends where it began.
         Every backend, not only the warm one: `_warm` is set only by a successful render, so after
         a failed cold YuE2 render it names nothing while the process is still up. Best-effort,
-        because the image (if any) is already in hand."""
+        because the image (if any) is already in hand. ComfyUI's hold is checked after every free:
+        inline for the callers that want the room now and can wait out a restart (`restart`),
+        and in the background for the ones answering a request (a render's settle, a keep-warm
+        change, a lend handing the box back), which must not wait a minute on it."""
         self._warm = None
+        freed = True
         try:
             await self._comfyui_gateway.free(unload_models=True, free_memory=True)
         except ComfyUiGatewayError as exc:
             log.info("image_gen.comfyui_free_skipped", error=str(exc))
-        await self._restart_comfyui_if_held()
+            freed = False
         await self._release_gufo()
         await self._drop_cache(stats)
+        if not freed:
+            return
+        if restart:
+            await self._restart_comfyui_if_held()
+        else:
+            self.restart_held_in_background()
+
+    def restart_held_in_background(self) -> None:
+        """After a free whose caller can't wait (and Settings "free memory", warm model on
+        record or not): give back what ComfyUI kept once the lock is free, without holding the
+        request for a restart."""
+        if self._comfyui_process is None:
+            return
+        task = asyncio.ensure_future(self._restart_held_locked())
+        self._background.add(task)
+        task.add_done_callback(self._settings_free_done)
+
+    async def _restart_held_locked(self) -> None:
+        async with self._lock:
+            # A render queued ahead of this may have left its model warm: that hold is wanted.
+            if self._warm is not None:
+                return
+            await _to_completion(self._restart_comfyui_if_held())
 
     async def _restart_comfyui_if_held(self) -> None:
         """Under the lock, after a free: restart ComfyUI when its container still holds more
@@ -1477,14 +1508,17 @@ class ImageRenderService:
         them go. A stopped ComfyUI reads as nothing held, so this never starts one."""
         if self._comfyui_process is None:
             return
-        await self._sleep(_COMFYUI_FREE_SETTLE_S)
-        try:
-            held = await self._comfyui_process.held_gb()
-        except Exception:  # noqa: BLE001 — an unreadable reading leaves ComfyUI as it is
-            log.warning("image_gen.comfyui_held_unreadable", exc_info=True)
-            return
-        if held is None or held < _COMFYUI_HELD_RESTART_GB:
-            return
+        held = 0.0
+        for _ in range(2):
+            await self._sleep(_COMFYUI_FREE_SETTLE_S)
+            try:
+                reading = await self._comfyui_process.held_gb()
+            except Exception:  # noqa: BLE001 — an unreadable reading leaves ComfyUI as it is
+                log.warning("image_gen.comfyui_held_unreadable", exc_info=True)
+                return
+            if reading is None or reading < _COMFYUI_HELD_RESTART_GB:
+                return
+            held = reading
         log.warning("image_gen.comfyui_restarting", held_gb=round(held, 1))
         try:
             ready = await self._comfyui_process.restart()
