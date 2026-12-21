@@ -2248,7 +2248,7 @@ function ActivityLine({
   // group's count, a parallel call's result) sits mid-list, where an end-of-list fade lands on
   // the wrong words. Decided once per row key, by whether its first step was ever on screen:
   // calls folding into a group remount it under a new key, but its words are already shown.
-  const stepItems = groupSteps(steps);
+  const stepItems = groupSteps(steps, streaming);
   const shownSteps = useRef(new Set<string>());
   const rowFade = useRef(new Map<string, boolean>());
   if (!followSteps) for (const k of rowFade.current.keys()) rowFade.current.set(k, false);

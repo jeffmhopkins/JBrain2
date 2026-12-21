@@ -40,7 +40,7 @@ export function toolMarks(
   tools: readonly ToolActivity[],
   textLength: number,
   spot: (offset: number) => number = (offset) => offset,
-  running = true,
+  running = false,
 ): ToolMarkGroup[] {
   const groups: { offset: number; at: number; tools: ToolActivity[] }[] = [];
   for (const tool of tools) {

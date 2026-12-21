@@ -121,7 +121,7 @@ describe("toolMarks for a Coder turn", () => {
 
 describe("a mark over a call still running", () => {
   it("reads in the present tense", () => {
-    const marks = toolMarks([{ id: "a", name: "web_fetch", textOffset: 12 }], 50);
+    const marks = toolMarks([{ id: "a", name: "web_fetch", textOffset: 12 }], 50, undefined, true);
     expect(marks[0]?.label).toBe("Reading a web page");
   });
 });

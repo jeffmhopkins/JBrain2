@@ -391,12 +391,12 @@ describe("a call still running reads in the present tense", () => {
   const running = (name: string): ToolActivity => ({ id: "c1", name });
 
   it("flips the label while the result is out, and back once it lands", () => {
-    expect(toolStep(running("generate_image")).label).toBe("Painting a picture");
+    expect(toolStep(running("generate_image"), true).label).toBe("Painting a picture");
     expect(toolStep(tool({ name: "generate_image" })).label).toBe("Painted a picture");
-    expect(toolStep(running("close_reading")).label).toBe(
+    expect(toolStep(running("close_reading"), true).label).toBe(
       "Reading the note and recording what it says",
     );
-    expect(toolStep(running("coder.execute")).label).toBe("Running a command");
+    expect(toolStep(running("coder.execute"), true).label).toBe("Running a command");
   });
 
   it("keeps the past tense for a call its finished turn never answered", () => {

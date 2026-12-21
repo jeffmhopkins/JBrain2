@@ -1038,7 +1038,7 @@ function uniqueEntities(refs: EntityRef[] | undefined): EntityRef[] {
 
 /** `running` is whether the turn is still streaming: a call left without a result when its
  * turn ended (stopped, cut short) is not happening now, so it keeps the past tense. */
-export function toolStep(t: ToolActivity, running = true): ToolStep {
+export function toolStep(t: ToolActivity, running = false): ToolStep {
   let sources: SourceRef[];
   if (t.sources && t.sources.length > 0) {
     // Structured from the result event — just strip search highlight marks.

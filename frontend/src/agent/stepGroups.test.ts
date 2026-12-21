@@ -111,16 +111,21 @@ describe("the desktop's calls", () => {
 });
 
 describe("a run still going", () => {
-  it("reads its group label in the present until the newest call lands", () => {
-    const run = (last: Partial<ToolStep>) =>
-      groupSteps([
-        step("a", "web_search", { label: "Searched the web" }),
-        step("b", "web_search", { label: "Searched the web" }),
-        step("c", "web_search", { label: "Searching the web", ...last }),
-      ])[0];
-    const live = run({ ok: undefined });
+  const run = (last: Partial<ToolStep>, running: boolean) =>
+    groupSteps(
+      [step("a", "web_search"), step("b", "web_search"), step("c", "web_search", last)],
+      running,
+    )[0];
+
+  it("reads its group label in the present while a call is out in a live turn", () => {
+    const live = run({ ok: undefined }, true);
     expect(live?.kind === "group" && live.label).toBe("Searching the web");
-    const done = run({ label: "Searched the web" });
+    const done = run({}, true);
     expect(done?.kind === "group" && done.label).toBe("Searched the web");
+  });
+
+  it("keeps the past tense once the turn has settled with a call unanswered", () => {
+    const settled = run({ ok: undefined }, false);
+    expect(settled?.kind === "group" && settled.label).toBe("Searched the web");
   });
 });
