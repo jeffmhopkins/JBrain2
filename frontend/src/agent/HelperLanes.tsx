@@ -5,8 +5,9 @@
 // entire chat view"), back returning here; with no chat to open it shows the accordion. Semantic color only, as the fan:
 // steel running, green done, rose failed (DESIGN.md "Sub-agent spawning surfaces").
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { DeskSheet, isDesk, usePadFiles } from "./PadFiles";
 import { SubagentFan } from "./SubagentFan";
 import type { SubagentFan as Fan, SubagentChild, ToolActivity } from "./transcript";
 
@@ -26,6 +27,9 @@ const TOOL_WORD: Record<string, string> = {
   report_progress: "Shared",
   tell_helper: "Told a helper",
   message_helper: "jerv says",
+  // The desk (BUILDER_AGENTS_PLAN B1): what it read there, and what it stashed.
+  pad_read: "Reading the desk",
+  pad_write: "Stashed",
 };
 
 /** The newest thing a helper did, as one plain line: its last tool call, else the tail of
@@ -90,16 +94,78 @@ export function isCrewFan(t: ToolActivity): boolean {
   return Boolean(t.fan) && CREW_BRIEF.test(t.result ?? "");
 }
 
+/** How many desk saves the crew has made so far: the desk is read again when it moves. */
+function deskStamp(children: readonly SubagentChild[]): number {
+  let n = 0;
+  for (const c of children) {
+    if (c.status !== "running") n += 1;
+    for (const t of c.liveTrace ?? []) if (t.kind === "tool" && t.name === "pad_write") n += 1;
+  }
+  return n;
+}
+
+/** The crew's Desk button and its sheet, shown once anything is on the desk. */
+function DeskButton({
+  chatId,
+  crew,
+  moved,
+}: {
+  chatId: string;
+  crew: readonly SubagentChild[];
+  moved: number;
+}): ReactNode {
+  const children = crew;
+  const stamp = deskStamp(children) + moved;
+  const [files, reread] = usePadFiles(chatId, true, stamp);
+  const [open, setOpen] = useState(false);
+  const labels = useMemo(() => new Map(children.map((c) => [c.childId, c.label])), [children]);
+  const desk = files.filter((f) => isDesk(f.name));
+  // An open sheet stays while it is read, even once its last file is deleted from it.
+  if (desk.length === 0 && !open) return null;
+  return (
+    <div className="fb-hl-head">
+      <button
+        type="button"
+        className="fb-hl-desk"
+        onClick={() => setOpen(true)}
+        aria-label={`Desk, ${desk.length} file${desk.length === 1 ? "" : "s"}`}
+      >
+        <span className="fb-hl-desk-ic" aria-hidden="true">
+          ▤
+        </span>{" "}
+        Desk · {desk.length}
+      </button>
+      {open && (
+        <DeskSheet
+          sessionId={chatId}
+          files={files}
+          labels={labels}
+          stamp={stamp}
+          onChanged={reread}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
 export function HelperLanes({
   fan,
   running,
   onStop,
   onOpen,
+  chatId,
+  deskMoved = 0,
 }: {
   fan: Fan;
   running: boolean;
   onStop?: (() => void) | undefined;
   onOpen?: ((sessionId: string) => void) | undefined;
+  /** jerv's chat, whose pad holds the desk the crew shares; absent, no Desk button. */
+  chatId?: string | undefined;
+  /** How many of jerv's own pad and desk calls this turn has settled: the desk is read
+   * again when jerv shares, hands over or deletes a file, not only when a helper stashes. */
+  deskMoved?: number | undefined;
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const children = fan.children;
@@ -116,6 +182,7 @@ export function HelperLanes({
   const live = children.filter((c) => c.status === "running").length;
   return (
     <section className="fb-hl" aria-label="Helpers">
+      {chatId && <DeskButton chatId={chatId} crew={children} moved={deskMoved} />}
       <output className="fb-hl-sr">
         {live > 0
           ? `${live} helper${live === 1 ? "" : "s"} running`

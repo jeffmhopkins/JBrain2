@@ -1,6 +1,6 @@
 # Builders beside helpers — one crew base, two kinds of sub-agent
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1🟡 B2◻️ B3◻️ B4◻️ B5◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2◻️ B3◻️ B4◻️ B5◻️
 
 The owner asked on 2026-12-21: "Can helpers talk to each other? Can they pass artifacts?", then
 "I think maybe we need helper sub agents and build sub agents, build get more capacity …
@@ -331,8 +331,9 @@ until the desk gives helpers files to open, and crew notes pass one as written) 
 migration 0332 (`author`, the `desk/` name), helpers' `pad_read` and stash-limited `pad_write`
 (`crewroles.DESK_TOOLS`, only with a crew), `desk_share`, `desk_handoff`, `wait_subagents` v3,
 the sidecar's `desk~` names, framed reads, `agent-jerv-v108` and `agent-research-v23`. The
-root chat reaches a helper on its `HelperLink.chat`, not a new `ToolContext` field. Next: B1c,
-the desk sheet in the PWA. `spawn` reading `min_budget`, `max_running` and `max_per_turn` from
+root chat reaches a helper on its `HelperLink.chat`, not a new `ToolContext` field. B1c, the
+PWA: the lanes' Desk pill and sheet, and the Artifacts panel's Desk heading. B1 is done; next is
+B2. `spawn` reading `min_budget`, `max_running` and `max_per_turn` from
 the role moves to B2, with the role-first semaphores that need it.
 
 - `CrewRole`, `HELPER`, `ROLES`, `NEVER_CREW_TOOLS`, the exact-set tests; `tree.py`'s per-child

@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api/client";
 import { HelperLanes, isCrewFan, laneLine } from "./HelperLanes";
 import type { SubagentFan as Fan, SubagentChild, ToolActivity } from "./transcript";
 
@@ -121,5 +122,58 @@ describe("HelperLanes", () => {
   it("renders nothing for an empty crew", () => {
     const { container } = render(<HelperLanes fan={fan([])} running />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("the crew's desk", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const desk = (name: string, author: string) => ({
+    name,
+    size: 1200,
+    lines: 3,
+    version: 1,
+    updated_at: "2026-12-21T05:00:00Z",
+    author,
+  });
+
+  it("shows no Desk button until something is on the desk", async () => {
+    const list = vi.spyOn(api, "listPad").mockResolvedValue([desk("notes.md", "jerv")]);
+    render(<HelperLanes fan={fan([child({ childId: "a" })])} running chatId="chat1" />);
+    await waitFor(() => expect(list).toHaveBeenCalledWith("chat1"));
+    expect(screen.queryByRole("button", { name: /Desk/ })).not.toBeInTheDocument();
+  });
+
+  it("reads the desk again when jerv's own desk calls settle", async () => {
+    const list = vi.spyOn(api, "listPad").mockResolvedValue([desk("desk/brief.md", "jerv")]);
+    const kids = fan([child({ childId: "a" })]);
+    const { rerender } = render(<HelperLanes fan={kids} running chatId="chat1" deskMoved={0} />);
+    await screen.findByRole("button", { name: "Desk, 1 file" });
+    rerender(<HelperLanes fan={kids} running chatId="chat1" deskMoved={1} />);
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  });
+
+  it("opens the desk with who saved each file, by the helper's label", async () => {
+    vi.spyOn(api, "listPad").mockResolvedValue([
+      desk("notes.md", "jerv"),
+      desk("desk/specs.csv", "helper:a"),
+      desk("desk/brief.md", "jerv"),
+    ]);
+    vi.spyOn(api, "padVersions").mockResolvedValue([desk("desk/specs.csv", "helper:a")]);
+    const read = vi
+      .spyOn(api, "readPad")
+      .mockResolvedValue({ name: "desk/specs.csv", version: 1, content: "bike,torque\n" });
+    render(
+      <HelperLanes fan={fan([child({ childId: "a", label: "Specs" })])} running chatId="chat1" />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Desk, 2 files" }));
+    expect(screen.getByText("2 of 16 files · 2.4 KB")).toBeInTheDocument();
+    expect(screen.getByText(/by Specs/)).toBeInTheDocument();
+    expect(screen.getByText(/shared by jerv/)).toBeInTheDocument();
+    // jerv's own pad files never show on the desk.
+    expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("specs.csv"));
+    await waitFor(() =>
+      expect(read).toHaveBeenCalledWith("chat1", "desk/specs.csv", undefined, undefined),
+    );
   });
 });

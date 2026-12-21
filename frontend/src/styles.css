@@ -13109,6 +13109,32 @@ button.small {
 .fb-shell .fb-hl {
   margin-top: calc(8px * var(--font-scale));
 }
+/* The crew's Desk button (BUILDER_AGENTS_PLAN B1, mock builder-agents 1): above the lanes,
+   once anything is on the desk. */
+.fb-shell .fb-hl-head {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: calc(6px * var(--font-scale));
+}
+.fb-shell .fb-hl-desk {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(5px * var(--font-scale));
+  /* The 44px tap floor never scales (DESIGN.md "Principles"). */
+  min-height: 44px;
+  padding: calc(3px * var(--font-scale)) calc(12px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+.fb-shell .fb-hl-desk-ic {
+  font-style: normal;
+  color: var(--text-3);
+}
 .fb-shell .fb-hl-sr {
   position: absolute;
   width: 1px;
@@ -42148,6 +42174,22 @@ button.lyc-pill {
 }
 .fb-shell .art-pad-code {
   max-width: 100%;
+}
+/* The desk sheet (BUILDER_AGENTS_PLAN B1, mock builder-agents 2): the crew's files, who saved
+   each, and the one-writer rule. Its overlay root (.fullbrain) sits inside .fb-shell. */
+.fb-shell .desk-sum {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  margin-bottom: calc(8px * var(--font-scale));
+}
+.fb-shell .desk-foot {
+  margin: calc(12px * var(--font-scale)) 0 0;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.fb-shell .desk-back {
+  min-height: 44px;
+  margin-bottom: calc(8px * var(--font-scale));
 }
 .fb-shell .art-pad-code code {
   font-family: var(--font-mono);
