@@ -218,10 +218,11 @@ this:
   empty `task_runs` and passes everything. Hence the column, which the policy can read on the row
   itself.
 - **`@@` is not leakproof**, so under RLS Postgres will not use a GIN index on the search vector;
-  it scans. On 45,000 synthetic turns in 1,500 chats the scan took 0.53 s with a stored vector.
-  That is fine at this size, so there is no index to maintain. S1's
-  whole query on the real table took 1.1 to 1.3 s at that size for a word in a third of the
-  turns, and 0.1 s for one in none. Raise it if a search passes 2 s.
+  it scans. On 45,000 synthetic turns in 1,500 chats a search takes 0.4 s, whether its words are
+  rare or in every turn (S1), so there is no index to maintain. Raise it if one passes 2 s.
+- **A policy that reads `agent_sessions` from the asks table would recurse** into the sessions
+  policy, which reads the asks. So who may ask (a jerv root chat with an app or panel `origin`) is
+  a trigger on the insert.
 
 ## Search and read
 
@@ -230,7 +231,8 @@ this:
 - `search`: words, optional `after` / `before` dates (words may be left out to list a period). It
   matches chat titles, the owner's messages and jerv's replies. It does **not** match tool
   results, reasoning or attachments. All words first, any word if that finds nothing. Up to 8
-  chats, each with title, date and its best snippets.
+  chats, each with title, date and its best snippets: most words found first, then a matching
+  title, then how often it matches, then the newest.
 - `read`: one chat by id, a page of turns around a hit, at most 12,000 characters a page.
 
 The vector is a plain nullable `agent_turns.search_tsv` column filled by a trigger over the first

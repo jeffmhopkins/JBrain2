@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -280,7 +281,7 @@ async def test_a_search_writes_nothing(maker: async_sessionmaker, owner: Session
         f" VALUES (gen_random_uuid(), '{past}', 'user', 'x')",
         f"INSERT INTO app.chat_search_asks (session_id, words) VALUES ('{here}', 'x')",
     ):
-        with pytest.raises(DBAPIError, match="row-level security"):
+        with pytest.raises(DBAPIError, match="row-level security|may not search"):
             async with scoped_session(maker, chat_search_context(ask)) as s:
                 await s.execute(text(sql))
 
@@ -332,6 +333,40 @@ async def test_one_ask_waits_at_a_time(maker: async_sessionmaker, owner: Session
     await _ask(maker, owner, here, None)
     with pytest.raises(DBAPIError, match="chat_search_asks_waiting_idx"):
         await _ask(maker, owner, here, None)
+
+
+async def test_only_a_jerv_chat_the_owner_started_may_ask(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    refused: list[dict[str, object]] = [
+        {"agent": "curator"},
+        {"origin": None},
+        {"origin": "debug"},
+        {"depth": 1},
+    ]
+    for force in refused:
+        chat = await _chat(maker, owner, "asking", "hi", force=force)
+        with pytest.raises(DBAPIError, match="may not search past chats"):
+            await _ask(maker, owner, chat)
+    # Being barred or reading wider than general stops a chat being found, not asking.
+    for force in ({"searchable": False}, {"domain_scopes": ["general", "location"]}):
+        await _ask(maker, owner, await _chat(maker, owner, "asking", "hi", force=force))
+
+
+async def test_jmolt_neither_reads_nor_answers_an_ask(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    here = await _chat(maker, owner, "asking", "hi")
+    await _ask(maker, owner, here, None)
+    jmolt = SessionContext(
+        principal_id=owner.principal_id, principal_kind="owner", auth_context="jmolt"
+    )
+    async with scoped_session(maker, jmolt) as s:
+        assert (await s.execute(text("SELECT 1 FROM app.chat_search_asks"))).all() == []
+        done = await s.execute(
+            text("UPDATE app.chat_search_asks SET answer='chat', answered_at=now() RETURNING 1")
+        )
+        assert done.all() == []
 
 
 async def test_a_turn_too_big_to_index_still_saves(
@@ -448,6 +483,15 @@ async def test_search_finds_titles_questions_and_answers_but_not_tool_text(
     assert [h.session_id for h in some.hits] == [paint] and not some.all_words
     # What a tool returned and what jerv thought are not searched.
     assert (await chat_search.search(maker, ask, words="zebracorn")).hits == []
+    # A hyphen joins two words, however the chat wrote them; an address is one word.
+    joined = await chat_search.search(maker, ask, words="sage-gray")
+    assert {h.session_id for h in joined.hits} == {paint, titled}
+    site = await _chat(maker, owner, "Shop", "see my-paint.example.com", "ok")
+    addressed = await chat_search.search(maker, ask, words="my-paint.example.com")
+    assert [h.session_id for h in addressed.hits] == [site] and addressed.all_words
+    # What Postgres can't store is dropped, not an error.
+    odd_text = await chat_search.search(maker, ask, words="porch\x00 \ud800gray")
+    assert [h.session_id for h in odd_text.hits] == [paint]
     # Quotes, operators and backslashes are words, not syntax.
     for odd in ("porch's | !gray & (", "c:\\porch\\gray", "'"):
         try:
@@ -528,8 +572,40 @@ async def test_read_pages_through_a_chat(maker: async_sessionmaker, owner: Sessi
     assert after_long is not None and [t.text for t in after_long.turns] == ["five", "pelican"]
 
 
+async def test_a_page_around_a_hit_always_holds_the_hit(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    here = await _chat(maker, owner, "asking", "hi")
+    long = "pelican " + "x" * chat_search.PAGE_CHARS
+    past = await _chat(maker, owner, "Porch", "why", long)
+    ask = await _ask(maker, owner, here)
+    hit = (await chat_search.search(maker, ask, words="pelican")).hits[0].snippets[0]
+    page = await chat_search.read(maker, ask, past, around=hit.seq)
+    assert page is not None and page.turns[0].seq == hit.seq
+    first = await chat_search.read(maker, ask, past, around=page.turns[0].seq - 1)
+    assert first is not None and first.turns[0].text == "why"
+    for bad in (-1, 2**70):
+        assert await chat_search.read(maker, ask, past, around=bad) is None
+        assert await chat_search.read(maker, ask, past, start=(0, bad)) is None
+
+
+async def test_a_chat_of_short_messages_ends_where_it_ends(
+    maker: async_sessionmaker, owner: SessionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(chat_search, "_PAGE_TURNS", 4)
+    here = await _chat(maker, owner, "asking", "hi")
+    ask = await _ask(maker, owner, here)
+    four = await chat_search.read(maker, ask, await _chat(maker, owner, "a", *"abcd"))
+    assert four is not None and len(four.turns) == 4 and four.next_start is None
+    past = await _chat(maker, owner, "b", *"abcdef")
+    six = await chat_search.read(maker, ask, past)
+    assert six is not None and len(six.turns) == 4 and six.next_start is not None
+    rest = await chat_search.read(maker, ask, past, start=six.next_start)
+    assert rest is not None and [t.text for t in rest.turns] == ["e", "f"]
+    assert rest.next_start is None
+
+
 def test_neither_query_names_a_column_that_holds_tool_text() -> None:
     source = Path(chat_search.__file__).read_text().split('"""', 2)[2]
-    for column in ("tools", "reasoning", "wire"):
-        assert f"t.{column}" not in source and f" {column}," not in source, column
-    assert "SELECT *" not in source
+    assert not re.search(r"\b(tools|reasoning|wire|plan|continuation)\b", source)
+    assert not re.search(r"SELECT\s+(\w+\.)?\*", source)

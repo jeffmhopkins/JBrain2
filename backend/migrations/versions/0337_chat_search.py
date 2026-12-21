@@ -9,9 +9,9 @@ owner approves a pop-up. What decides that is here, not in the tool:
   separated from what was asked. `claimed_run_id` is the one reply an answer started; it has no
   foreign key because it is claimed before that run's row exists.
 - Search runs under `chat_search_context`, a non-owner, empty-scope principal whose id is the
-  ask's. The three policies below are its only grants: its own ask, the chats that ask admits,
-  and their user and assistant turns. The ask is compared as text, never cast, so an empty pin
-  fails closed.
+  ask's. The three `chat_search` policies below are its only grants: its own ask, the chats
+  that ask admits, and their user and assistant turns. The ask is compared as text, never cast,
+  so an empty pin fails closed.
 
 A policy's subquery runs under RLS too, so "not a scheduled task's run" can't be written there: it
 would read an empty `task_runs` and admit everything. That is why it reads `origin` and
@@ -93,7 +93,42 @@ def upgrade() -> None:
         FOR ALL USING (app.is_owner()) WITH CHECK (app.is_owner())
         """
     )
+    # jmolt runs as the owner (0178): it must not read what he asked for, or answer for him.
+    op.execute(
+        """
+        CREATE POLICY chat_search_asks_deny_jmolt ON app.chat_search_asks AS RESTRICTIVE
+        USING (app.auth_ctx() IS DISTINCT FROM 'jmolt')
+        WITH CHECK (app.auth_ctx() IS DISTINCT FROM 'jmolt')
+        """
+    )
     op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON app.chat_search_asks TO jbrain_app")
+    # Who may ask: only a jerv chat the owner started. The sessions policy can't check it (the
+    # asking chat is one it hides), and a policy here that read sessions would recurse into that
+    # one, so it is a trigger on the owner's insert.
+    op.execute(
+        """
+        CREATE FUNCTION app.chat_search_ask_check() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM app.agent_sessions s
+                WHERE s.id = NEW.session_id AND s.agent = 'jerv' AND s.depth = 0
+                  AND s.parent_session_id IS NULL AND s.origin IN ('pwa', 'panel')
+            ) THEN
+                RAISE EXCEPTION 'this chat may not search past chats'
+                    USING ERRCODE = 'insufficient_privilege';
+            END IF;
+            RETURN NEW;
+        END
+        $$
+        """
+    )
+    op.execute(
+        """
+        CREATE TRIGGER chat_search_ask_check BEFORE INSERT OR UPDATE OF session_id
+        ON app.chat_search_asks FOR EACH ROW EXECUTE FUNCTION app.chat_search_ask_check()
+        """
+    )
     op.execute(
         """
         CREATE POLICY chat_search_asks_pinned ON app.chat_search_asks FOR SELECT
@@ -174,4 +209,5 @@ def downgrade() -> None:
     op.execute("ALTER TABLE app.agent_turns DROP COLUMN search_tsv")
     op.execute("DROP POLICY agent_sessions_chat_search ON app.agent_sessions")
     op.execute("DROP TABLE app.chat_search_asks")
+    op.execute("DROP FUNCTION app.chat_search_ask_check()")
     op.execute("ALTER TABLE app.agent_sessions DROP COLUMN searchable")
