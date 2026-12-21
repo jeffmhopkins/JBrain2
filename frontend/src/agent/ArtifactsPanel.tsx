@@ -845,6 +845,7 @@ function ArtifactTile({
     if (!musicRenderId) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let misses = 0;
     const check = () => {
       api.getMusicRender(musicRenderId).then(
         (r) => {
@@ -852,7 +853,11 @@ function ArtifactTile({
           if (r.state === "done") setTrackReady(true);
           else if (r.state === "rendering") timer = setTimeout(check, RENDER_POLL_MS);
         },
-        () => undefined,
+        () => {
+          // A blip is not the end, as for a video's tile: try again, a few times.
+          misses += 1;
+          if (live && misses < 5) timer = setTimeout(check, RENDER_POLL_MS);
+        },
       );
     };
     check();
