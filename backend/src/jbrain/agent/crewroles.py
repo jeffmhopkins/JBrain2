@@ -103,6 +103,11 @@ class CrewRole:
         return dataclasses.replace(self, **changes)
 
 
+# What a helper with a crew holds of the pad: it reads the desk and stashes its own few small
+# files there (`models/pad.helper_scope`), and never edits or deletes, so nothing it does can
+# change jerv's work.
+DESK_TOOLS = frozenset({"pad_read", "pad_write"})
+
 HELPER = CrewRole(
     name="helper",
     persona="research",

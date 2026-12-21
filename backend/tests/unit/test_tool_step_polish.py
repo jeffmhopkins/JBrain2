@@ -167,6 +167,8 @@ _AUTHORS_BRIEF = {
     "ask_jerv",
     "report_progress",
     "tell_helper",
+    "desk_share",
+    "desk_handoff",
     "name_artifact",
     "find_artifacts",
     "track_lyrics",

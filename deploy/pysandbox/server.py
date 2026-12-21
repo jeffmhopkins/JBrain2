@@ -115,11 +115,12 @@ _slots = asyncio.Semaphore(MAX_CONCURRENT)
 
 # The chat's pad files a run may be handed (`files`), each landing in the scratch directory
 # under its own plain name, and what comes back: a file the code wrote or changed there.
-# Mirrors `jbrain.models.pad`: no folders, so a name can never point outside the scratch.
-PAD_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+# Mirrors `jbrain.models.pad`: no folders, so a name can never point outside the scratch. A
+# desk file (`desk/x` in the pad) comes flat as `desk~x`, so the desk needs no folder either.
+PAD_NAME = re.compile(r"(?:desk~)?[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 # Earlier versions the code asked for, as `versions/<name>@<n>`: there to read and copy from,
 # never read back, since only the top level of the scratch returns to the pad.
-VERSION_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[0-9]{1,6}")
+VERSION_NAME = re.compile(r"(?:desk~)?[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[0-9]{1,6}")
 # A run handed a chat's pad holds the box alone. The runner's own guards are a convenience,
 # not a wall (a snippet can fork past them and outlive its run), so a run with pad files
 # waits for every slot, and when the sweep is on (the image sets it) every other process
@@ -131,7 +132,8 @@ if SWEEP:
     undumpable()
 PAD_QUEUE_TIMEOUT_SECONDS = 30.0
 _pad_lock = asyncio.Lock()
-MAX_PAD_FILES = 24
+# A chat's pad (24 files) and its desk (16), mirroring `jbrain.models.pad`.
+MAX_PAD_FILES = 40
 MAX_PAD_FILE_BYTES = 1_000_000
 # Files the api put in for `run_python`, by folder: `audio/` the tracks it decoded to 16-bit
 # mono WAV, `artifacts/` the chat's artifacts as stored (pictures, tracks, videos, uploads).

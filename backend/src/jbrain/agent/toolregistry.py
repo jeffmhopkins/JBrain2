@@ -79,6 +79,8 @@ NEVER_DEFAULT: frozenset[str] = frozenset(
         "ask_jerv",
         "report_progress",
         "tell_helper",
+        "desk_share",
+        "desk_handoff",
         "prefs_read",
         "prefs_write",
         "resolve_entity",

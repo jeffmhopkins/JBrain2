@@ -2975,7 +2975,7 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v108") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v109") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
 
 
 def test_a_jerv_turn_says_how_helpers_run_and_no_other_persona_is_told(

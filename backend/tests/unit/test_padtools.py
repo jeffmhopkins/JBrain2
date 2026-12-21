@@ -30,6 +30,7 @@ from jbrain.agent.toolfile import load_tool
 from jbrain.agent.toolregistry import load_registry
 from jbrain.db.session import SessionContext
 from jbrain.models.pad import (
+    JERV_SCOPE,
     MAX_FILE_BYTES,
     MAX_FILES,
     MAX_TOTAL_BYTES,
@@ -294,7 +295,7 @@ async def test_a_file_changed_during_the_run_is_not_saved_over() -> None:
     """The owner restored a version while the code ran: the run's result is refused, not laid
     over the restore."""
     pad = FakePad()
-    await pad.put(None, CHAT, "v.md", "one")
+    await pad.put(None, CHAT, "v.md", "one", scope=JERV_SCOPE)
 
     def handler(request: httpx.Request) -> httpx.Response:
         pad.files[CHAT]["v.md"] = "restored"
@@ -387,8 +388,8 @@ async def test_only_the_last_versions_are_kept() -> None:
 
 async def test_run_python_reads_earlier_versions_beside_the_pad() -> None:
     pad = FakePad()
-    await pad.put(None, CHAT, "v.html", "old section")
-    await pad.put(None, CHAT, "v.html", "new")
+    await pad.put(None, CHAT, "v.html", "old section", scope=JERV_SCOPE)
+    await pad.put(None, CHAT, "v.html", "new", scope=JERV_SCOPE)
     seen: list[dict] = []
     run = build_python_handlers(_sandbox(seen, {"ok": True, "files": {}}), object(), pad)[  # type: ignore[arg-type]
         "run_python"
@@ -450,7 +451,7 @@ async def test_a_brief_or_a_message_to_a_helper_refuses_a_reference(name: str) -
 
     wrapped = with_pad_refs(name, tool, None, pad)  # type: ignore[arg-type]
     out = await wrapped({"tasks": [{"brief": "pad:brief.md"}]}, _ctx())
-    assert "a helper cannot open your pad" in out and not called
+    assert "a helper opens only the desk" in out and not called
     assert await wrapped({"tasks": [{"brief": "find the prices"}]}, _ctx()) == "ran"
 
 

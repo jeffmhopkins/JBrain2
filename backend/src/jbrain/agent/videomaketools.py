@@ -36,7 +36,7 @@ import structlog
 
 from jbrain.agent.chat_images import model_view
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.agent.padtools import EditError, apply_edits, has_pad
+from jbrain.agent.padtools import EditError, apply_edits, has_pad, scope_of
 from jbrain.db.session import scoped_session
 from jbrain.models.pad import PadError, PadRepo
 from jbrain.models.video import (
@@ -516,11 +516,15 @@ def build_video_make_handlers(
         use = f' pad_read and pad_edit it, and pass html="pad:{name}".'
         try:
             async with scoped_session(maker, ctx.session) as session:
-                if keep and (there := await pad_files.get(session, chat, name)) is not None:
+                if (
+                    keep
+                    and (there := await pad_files.get(session, chat, name, scope=scope_of(ctx)))
+                    is not None
+                ):
                     if there != page:
                         return f" Its page is in the pad as {name}, with changes made there:{use}"
                     return f" Its page is in the pad as {name}:{use}"
-                version = await pad_files.put(session, chat, name, page, by)
+                version = await pad_files.put(session, chat, name, page, by, scope=scope_of(ctx))
         except PadError as exc:
             return f" Its page could not be put in the pad: {exc}"
         older = (

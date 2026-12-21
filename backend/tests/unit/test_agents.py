@@ -175,6 +175,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "check_helpers",
             "stop_helper",
             "message_helper",
+            "desk_share",
+            "desk_handoff",
             "research_report",
             "remove_research_report",
             # The owner's JStream studio; ON_REQUEST too, so offered only when asked for.
@@ -804,16 +806,16 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v108",
-            "988a8c1ba2353ff3dd0d96ffd57293770568d5ce06d63d4d181cf8a3be9756c6",
+            "agent-jerv-v109",
+            "37cf51ba9b37de63553783720cc5846ee0c63d76372a4233c7ef024a2901257e",
         ),
         "archivist": (
             "agent-archivist-v16",
             "34858bbdbff9aae808d0c5d3b425b5678e4774db7df73a5f156486d41820949c",
         ),
         "research": (
-            "agent-research-v22",
-            "d5621284e59701c79d09d2a65ca07705dfbaf877b3c1b2c8578f22822d9e7640",
+            "agent-research-v23",
+            "cbde2e871b52e90810eaf365763be3739a9d722bb13133a424324ce1e7a9bdf0",
         ),
         "intake": (
             "agent-intake-v2",
