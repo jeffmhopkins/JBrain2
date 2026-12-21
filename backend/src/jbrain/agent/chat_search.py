@@ -1,7 +1,7 @@
 """Search and read the owner's past chats, under one approved ask (docs/plans/CHAT_SEARCH_PLAN.md).
 
 Every query here runs as `chat_search_context(ask_id)`, never as the owner: the database admits
-only the chats the owner left searchable, and only while that ask is live (migration 0337). A
+only the chats the owner left searchable, and only while that ask is live (migration 0338). A
 policy admits whole rows, so which columns come out is this module's job: titles, dates and
 `content`, and never a turn's `tools`, `reasoning` or `wire`, which hold what jerv read from
 elsewhere (a test pins it).

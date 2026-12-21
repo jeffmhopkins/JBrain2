@@ -1716,10 +1716,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v18: trimmed (tool catalog T1); every JBFX helper kept, said tersely.
         # v19: hand-timed clips must overlap by the fade, or a crossfade dips to black.
         # v20: no set count of revisions, drafts or stills; jerv decides.
+        # v21: a script that throws stops every tween after it (check_video reports it as a
+        # page_error); ids hold no dots; a tween's duration is a length, never an end time.
         "check_video.tool": (
             "check_video",
-            20,
-            "9b154ea58e5073628a4d6f5b08508e1b9d99b13aeceac05fd1ca352c4a24aece",
+            21,
+            "0a967d70dc8ea7d3fe99c1a4cde6d7b57fe26f6a537fa395e0d4768b0f01e6e4",
         ),
         "read_video.tool": (
             "read_video",
