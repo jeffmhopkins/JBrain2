@@ -60,7 +60,8 @@ describe("the reminder strip", () => {
     const head = await screen.findByRole("button", {
       name: /^Tuck reminders away: Check the oven, in 1:2\d$/,
     });
-    expect(head).toHaveAttribute("aria-expanded", "true");
+    expect(head).not.toHaveAttribute("aria-expanded");
+    expect(screen.queryByText(/^\+\d/)).not.toBeInTheDocument();
     expect(screen.getByText(/^1:2\d$/)).toBeInTheDocument();
     // No one-line state: the list is out whenever the strip is.
     expect(screen.getByText("Move the laundry")).toBeInTheDocument();
@@ -271,7 +272,7 @@ describe("the reminder strip", () => {
       shell.remove();
     });
 
-    it("a short, leftward or mostly vertical drag leaves it, and does not open the list", async () => {
+    it("a short, leftward or mostly vertical drag leaves it, and does not tuck it", async () => {
       vi.spyOn(api, "listReminders").mockResolvedValue([oven]);
       render(<ReminderStrip sessionId="s1" refreshKey="0" />);
       const strip = await screen.findByRole("region", { name: "Reminders in this chat" });
@@ -281,9 +282,9 @@ describe("the reminder strip", () => {
       swipe(strip, 120, 200);
       expect(screen.getByRole("region")).toBeInTheDocument();
       expect(readTucked("s1")).toBe(false);
-      // The click a real drag ends in is swallowed rather than opening the list.
+      // The click a real drag ends in is swallowed rather than tucking the strip.
       swipe(strip, 60);
-      fireEvent.click(screen.getByRole("button", { expanded: true }));
+      fireEvent.click(screen.getByRole("button", { name: /^Tuck reminders away/ }));
       expect(screen.getByRole("region")).toBeInTheDocument();
     });
 

@@ -1,7 +1,8 @@
 // The strip pinned under a chat's title while it has reminders waiting (owner's pick C of
 // `docs/mocks/reminder-strip/`). Reminders belong to the chat, not to the message that set
 // them, so they stay in view while the transcript scrolls: the soonest one with a live
-// countdown, and a tap opens every one this chat holds with a pencil to change it and cancel.
+// countdown and every one listed with a pencil to change it and cancel. A tap or a swipe right
+// on the head folds it into a bell.
 
 import {
   type ReactNode,
@@ -340,7 +341,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
   return (
     <section
       ref={stripRef}
-      className="rem-strip open"
+      className="rem-strip"
       aria-label="Reminders in this chat"
       style={dragStyle}
       onTouchStart={onTouchStart}
@@ -354,7 +355,6 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
         className="rem-head"
         // Two states only (owner 2026-12-21): the bell, or the strip with every reminder
         // listed. The head folds it back into the bell, by tap or by a swipe right.
-        aria-expanded={true}
         aria-label={`Tuck reminders away: ${soonest.message}, ${due(soonest) ? "going off" : `in ${countdown(soonest.fire_at, now)}`}`}
         onClick={() => {
           if (dragged.current) {

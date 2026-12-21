@@ -10782,8 +10782,8 @@ button.small {
   min-height: 0;
 }
 /* A chat's pending reminders, pinned under its title (owner's pick C of
-   docs/mocks/reminder-strip/): the soonest one's countdown and how far along it is, a tap away
-   from every one with +5 min and cancel. Amber is the reminder's own colour across the chat. */
+   docs/mocks/reminder-strip/): the soonest one's countdown and how far along it is, then every
+   one with its pencil and cancel. Amber is the reminder's own colour across the chat. */
 .fb-shell .rem-strip {
   flex: none;
   margin: calc(6px * var(--font-scale)) calc(12px * var(--font-scale)) 0;
@@ -10881,11 +10881,6 @@ button.small {
   display: inline-flex;
   flex: none;
   color: var(--text-3);
-  transform: rotate(90deg);
-  transition: transform 0.15s ease;
-}
-.fb-shell .rem-strip.open .rem-chev {
-  transform: rotate(-90deg);
 }
 .fb-shell .rem-list {
   margin: 0;
@@ -10937,7 +10932,7 @@ button.small {
   font-size: var(--fs-micro);
   text-align: center;
 }
-/* Each listed reminder drains its own bar like the head's, so every wait reads at a glance. */
+/* Each listed reminder fills its own bar like the head's, so every wait reads at a glance. */
 .fb-shell .rem-row .rem-bar {
   margin: calc(4px * var(--font-scale)) 0 calc(6px * var(--font-scale));
 }
