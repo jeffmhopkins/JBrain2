@@ -38,7 +38,7 @@ from jbrain.db.session import scoped_session
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_prefix, local_catalog, slot_roles
 from jbrain.llm.router import box_default_spec, spec_on_engine
-from jbrain.models.pad import PadEntry, PadError, PadRepo
+from jbrain.models.pad import OWNER_SCOPE, PadEntry, PadError, PadRepo
 
 log = structlog.get_logger()
 
@@ -508,6 +508,8 @@ class PadFileOut(BaseModel):
     updated_at: datetime
     # A version's note of what saved it ("pad_edit, 2 changes", "restored v3").
     note: str = ""
+    # Who saved it: "jerv", "owner", or "helper:<child id>" for a desk file a helper stashed.
+    author: str = "jerv"
 
     @classmethod
     def of(cls, e: PadEntry) -> "PadFileOut":
@@ -518,6 +520,7 @@ class PadFileOut(BaseModel):
             version=e.version,
             updated_at=e.updated_at,
             note=e.note,
+            author=e.author,
         )
 
 
@@ -566,24 +569,24 @@ async def list_pad(request: Request, principal: PrincipalDep, session_id: str) -
     the table is the firewall; an unknown chat simply has none."""
     chat = _chat_key(session_id)
     async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
-        entries = await PadRepo().list(db, chat)
+        entries = await PadRepo().list(db, chat, scope=OWNER_SCOPE)
     return [PadFileOut.of(e) for e in entries]
 
 
-@router.get("/{session_id}/pad/{name}/versions")
+@router.get("/{session_id}/pad/{name:path}/versions")
 async def pad_versions(
     request: Request, principal: PrincipalDep, session_id: str, name: str
 ) -> list[PadFileOut]:
     """A pad file's kept versions, newest first."""
     chat = _chat_key(session_id)
     async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
-        kept = await PadRepo().history(db, chat, name)
+        kept = await PadRepo().history(db, chat, name, scope=OWNER_SCOPE)
     if not kept:
         raise HTTPException(status_code=404, detail="no such file")
     return [PadFileOut.of(e) for e in kept]
 
 
-@router.get("/{session_id}/pad/{name}")
+@router.get("/{session_id}/pad/{name:path}")
 async def read_pad(
     request: Request,
     principal: PrincipalDep,
@@ -598,12 +601,18 @@ async def read_pad(
     repo = PadRepo()
     async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
         if version is None:
-            entry = next((e for e in await repo.list(db, chat) if e.name == name), None)
-            text = await repo.get(db, chat, name) if entry else None
+            entry = next(
+                (e for e in await repo.list(db, chat, scope=OWNER_SCOPE) if e.name == name), None
+            )
+            text = await repo.get(db, chat, name, scope=OWNER_SCOPE) if entry else None
             version = entry.version if entry else 0
         else:
-            text = await repo.get_version(db, chat, name, version)
-        old = await repo.get_version(db, chat, name, diff) if diff is not None else None
+            text = await repo.get_version(db, chat, name, version, scope=OWNER_SCOPE)
+        old = (
+            await repo.get_version(db, chat, name, diff, scope=OWNER_SCOPE)
+            if diff is not None
+            else None
+        )
     if text is None or (diff is not None and old is None):
         raise HTTPException(status_code=404, detail="no such file")
     if old is None or diff is None:
@@ -613,7 +622,7 @@ async def read_pad(
     return PadTextOut(name=name, version=version, content=changes, diff_from=diff)
 
 
-@router.post("/{session_id}/pad/{name}/restore")
+@router.post("/{session_id}/pad/{name:path}/restore")
 async def restore_pad(
     request: Request, principal: PrincipalDep, session_id: str, name: str, body: PadRestore
 ) -> PadFileOut:
@@ -622,23 +631,24 @@ async def restore_pad(
     chat = _chat_key(session_id)
     repo = PadRepo()
     async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
-        text = await repo.get_version(db, chat, name, body.version)
+        text = await repo.get_version(db, chat, name, body.version, scope=OWNER_SCOPE)
         if text is None:
             raise HTTPException(status_code=404, detail="no such version")
         try:
-            await repo.put(db, chat, name, text, f"restored v{body.version}")
+            await repo.put(db, chat, name, text, f"restored v{body.version}", scope=OWNER_SCOPE)
         except PadError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        entry = next(e for e in await repo.list(db, chat) if e.name == name)
+        entry = next(e for e in await repo.list(db, chat, scope=OWNER_SCOPE) if e.name == name)
     return PadFileOut.of(entry)
 
 
-@router.delete("/{session_id}/pad/{name}", status_code=204)
+# `name:path`: a desk file's name holds its one folder (`desk/prices.csv`).
+@router.delete("/{session_id}/pad/{name:path}", status_code=204)
 async def delete_pad(request: Request, principal: PrincipalDep, session_id: str, name: str) -> None:
     """Delete a pad file and its versions: the owner clearing what the agent no longer needs."""
     chat = _chat_key(session_id)
     async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
-        gone = await PadRepo().delete(db, chat, name)
+        gone = await PadRepo().delete(db, chat, name, scope=OWNER_SCOPE)
     if not gone:
         raise HTTPException(status_code=404, detail="no such file")
 

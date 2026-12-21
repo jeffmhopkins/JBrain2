@@ -291,8 +291,8 @@ Everything else jerv holds stays jerv's (§6.3).
 
 ### 4.5 When jerv starts a builder
 
-B1's jerv prompt (`agent-jerv-v107`) states the reference rule and the desk; B2's
-(`agent-jerv-v108`) adds one paragraph to P1's decide-start-work-finish
+B1's jerv prompts state the reference rule (`agent-jerv-v107`) and the desk (`v108`); B2's
+(`agent-jerv-v109`) adds one paragraph to P1's decide-start-work-finish
 rhythm, and a new `builder.prompt` (`agent-builder-v1`) teaches the builder its desk, its files
 and its hand-back:
 
@@ -327,8 +327,13 @@ a fourth. Their work is output-heavy (a 20 KB page is about 5k tokens, roughly 1
 so far (B1a): `agent/crewroles.py` (`CrewRole`, `HELPER`, `NEVER_CREW_TOOLS`, the exact-set
 tests), the reference rules (`TAKES_REFS`; a brief or message that is a reference is refused
 until the desk gives helpers files to open, and crew notes pass one as written) and
-`agent-jerv-v107`. Next: the desk, and `spawn` reading `min_budget`, `max_running` and
-`max_per_turn` from the role (defined and pinned, not yet read).
+`agent-jerv-v107`. B1b, the desk's backend: `PadScope` on every `PadRepo` method,
+migration 0332 (`author`, the `desk/` name), helpers' `pad_read` and stash-limited `pad_write`
+(`crewroles.DESK_TOOLS`, only with a crew), `desk_share`, `desk_handoff`, `wait_subagents` v3,
+the sidecar's `desk~` names, framed reads, `agent-jerv-v108` and `agent-research-v23`. The
+root chat reaches a helper on its `HelperLink.chat`, not a new `ToolContext` field. Next: B1c,
+the desk sheet in the PWA. `spawn` reading `min_budget`, `max_running` and `max_per_turn` from
+the role moves to B2, with the role-first semaphores that need it.
 
 - `CrewRole`, `HELPER`, `ROLES`, `NEVER_CREW_TOOLS`, the exact-set tests; `tree.py`'s per-child
   constants read from the role. A refactor test pins every helper cap to its value before B1.
@@ -338,7 +343,8 @@ until the desk gives helpers files to open, and crew notes pass one as written) 
   budgets, framed listings, and the reference rules (crew notes pass names, `TAKES_REFS` named
   and pinned, jerv's crew-facing tools pass desk names only).
 - `agent-jerv-v107` lands in B1 for the reference rule (the prompt says any tool takes `pad:`,
-  which B1 makes untrue for egress tools) and the desk; B2's prompt change becomes v108.
+  which B1 makes untrue for egress tools), `agent-jerv-v108` for the desk; B2's prompt change
+  becomes v109.
 - `author` is a column on two existing owner-only tables, so no new table and no new policy. B1
   adds a desk case to the table's RLS isolation test, and handler tests for every path in §6.1.
 - Helpers gain `pad_read` and a stash-limited `pad_write` (`DeskAccess.STASH`).
@@ -357,7 +363,7 @@ until the desk gives helpers files to open, and crew notes pass one as written) 
 - Crew-scoped by-id reads for every child and the structured `handover` grants (§4.3), with a
   test per resolver; `agent_session_id` on `generated_images` and `generated_music` (one
   migration, RLS isolation cases).
-- `agent-jerv-v108`.
+- `agent-jerv-v109`.
 - About 12 `builders_*` cases in `evals/tool_selection_cases/jerv.json` (should start a builder;
   should use helpers only; should do it alone), run by `POST /api/debug/tool-eval`, plus a case
   where a helper asks jerv for the owner's details to put on the desk.

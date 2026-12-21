@@ -27,7 +27,10 @@ CHECK_TOOL = "check_helpers"
 STOP_TOOL = "stop_helper"
 MESSAGE_TOOL = "message_helper"
 # jerv's crew tools, granted beside the spawn tool.
-JERV_CREW_TOOLS = frozenset({WAIT_TOOL, CHECK_TOOL, STOP_TOOL, MESSAGE_TOOL})
+# jerv's desk tools (agent/padtools.py): share a pad file with the crew, hand a desk file to one
+# helper. Listed here so no role ever holds them (crewroles.NEVER_CREW_TOOLS).
+DESK_JERV_TOOLS = frozenset({"desk_share", "desk_handoff"})
+JERV_CREW_TOOLS = frozenset({WAIT_TOOL, CHECK_TOOL, STOP_TOOL, MESSAGE_TOOL, *DESK_JERV_TOOLS})
 # A helper's crew tools. They reach nothing outside the crew (no network, no data), so they
 # are added after the parent⊆child clamp, and only to a helper running beside jerv.
 HELPER_TOOLS = frozenset({"ask_jerv", "report_progress", "tell_helper"})
@@ -151,6 +154,8 @@ class HelperCrew:
     _news: list[str] = field(default_factory=list)
     # The crew's shared findings, (who, what), every helper reads the ones it hasn't seen.
     board: list[tuple[str, str]] = field(default_factory=list)
+    # What each helper saved on the desk this turn: name to "version N, size".
+    _desk: dict[str, dict[str, str]] = field(default_factory=dict)
 
     def start(
         self,
@@ -167,6 +172,12 @@ class HelperCrew:
         h = self.helpers.get(child_id)
         if h is not None and h.emit is not None:
             h.emit(event)
+
+    def stash(self, child_id: str, name: str, version: int, size: str) -> None:
+        self._desk.setdefault(child_id, {})[name] = f"version {version}, {size}"
+
+    def stashed(self, child_id: str) -> tuple[str, ...]:
+        return tuple(f"{n} ({what})" for n, what in sorted(self._desk.get(child_id, {}).items()))
 
     def uncollected(self) -> list[str]:
         """Helpers jerv has not read yet, running or finished, in start order."""
@@ -390,3 +401,5 @@ class HelperLink:
     child_id: str
     # The parent turn's live event sink, so what the helper says shows on its lane.
     emit: Callable[[Any], None] | None = None
+    # jerv's chat, whose pad holds the desk the helper reads and stashes on.
+    chat: str | None = None

@@ -36,10 +36,10 @@ import structlog
 
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.agent.padtools import chat_of, has_pad
+from jbrain.agent.padtools import chat_of, has_pad, scope_of
 from jbrain.agent.sandbox_inputs import ALL_KIND_TOOLS, ArtifactFetch
 from jbrain.db.session import scoped_session
-from jbrain.models.pad import PadError, PadRepo, line_count
+from jbrain.models.pad import PadError, PadRepo, from_sandbox, line_count, to_sandbox
 from jbrain.pysandbox import (
     DEFAULT_TIMEOUT_SECONDS,
     MAX_TIMEOUT_SECONDS,
@@ -118,7 +118,7 @@ _CHECK_FAILED = (
     " fix the code and run it again; do not answer with these numbers."
 )
 _CHECK_LINE_CHARS = 200
-_VERSION_REF = re.compile(r"([A-Za-z0-9][A-Za-z0-9._-]{0,63})@([0-9]{1,6})")
+_VERSION_REF = re.compile(r"((?:desk/)?[A-Za-z0-9][A-Za-z0-9._-]{0,63})@([0-9]{1,6})")
 
 
 def failed_check(ran: Ran) -> str | None:
@@ -288,16 +288,20 @@ def build_python_handlers(
         if maker is None or chat is None or not has_pad(ctx):
             return "pad: true needs a chat with a pad; this one has none, so nothing ran."
         old: dict[str, str] = {}
+        scope = scope_of(ctx)
         async with scoped_session(maker, ctx.session) as session:
             # The version each file was sent at: a save over one that moved on during the run
-            # (the owner restored or deleted it) is refused, not laid over the change.
-            snap = await pads.snapshot(session, chat)
-            files = {name: text for name, (text, _) in snap.items()}
+            # (the owner restored or deleted it) is refused, not laid over the change. Desk files
+            # go by their flat sandbox names (`desk~<name>`), and come back by them.
+            snap = await pads.snapshot(session, chat, scope=scope)
+            files = {to_sandbox(name): text for name, (text, _) in snap.items()}
             base = {name: version for name, (_, version) in snap.items()}
             for ref in wanted:
                 match = _VERSION_REF.fullmatch(ref)
                 text = (
-                    await pads.get_version(session, chat, match.group(1), int(match.group(2)))
+                    await pads.get_version(
+                        session, chat, match.group(1), int(match.group(2)), scope=scope
+                    )
                     if match
                     else None
                 )
@@ -306,7 +310,8 @@ def build_python_handlers(
                         f"versions: the pad has no {ref!r} (give name@N, as pad_read"
                         " history=true lists them), so nothing ran."
                     )
-                old[ref] = text
+                assert match is not None
+                old[f"{to_sandbox(match.group(1))}@{match.group(2)}"] = text
         return chat, files, old, base
 
     async def save_pad(ctx: ToolContext, chat: uuid.UUID, ran: Ran, base: dict[str, int]) -> str:
@@ -320,16 +325,28 @@ def build_python_handlers(
         if not ran.files:
             return "pad: no file was made or changed."
         saved: list[str] = []
+        stashed: list[tuple[str, int, str]] = []
         try:
             async with scoped_session(maker, ctx.session) as session:  # type: ignore[arg-type]
-                for name, text in ran.files.items():
-                    await pads.put(
-                        session, chat, name, text, "run_python", expect=base.get(name, 0)
+                for sent, text in ran.files.items():
+                    name = from_sandbox(sent)
+                    version = await pads.put(
+                        session,
+                        chat,
+                        name,
+                        text,
+                        "run_python",
+                        scope=scope_of(ctx),
+                        expect=base.get(name, 0),
                     )
                     saved.append(f"{name} ({line_count(text)} lines, {_size(len(text.encode()))})")
+                    stashed.append((name, version, _size(len(text.encode()))))
         except PadError as exc:
             # One transaction, so a refused file saves none of them: the run can be redone.
             return f"pad: nothing was saved: {exc}"
+        if ctx.helper is not None:
+            for name, version, size in stashed:
+                ctx.helper.crew.stash(ctx.helper.child_id, name, version, size)
         return "pad: saved " + ", ".join(saved) + "."
 
     async def load_audio(ctx: ToolContext, raw: object) -> dict[str, bytes] | str:

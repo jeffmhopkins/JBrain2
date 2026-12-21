@@ -918,6 +918,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "ask_jerv",
         "report_progress",
         "tell_helper",
+        "desk_share",
+        "desk_handoff",
         # external_video is the `web`-classed (jerv-only) umbrella (search/list/read/show/
         # channel) over the external-source video corpus, via a purpose-built scope, never the
         # curator wildcard.
@@ -1833,10 +1835,22 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.
+        # v3 lists the desk files each finished helper stashed (BUILDER_AGENTS_PLAN.md B1).
         "wait_subagents.tool": (
             "wait_subagents",
-            2,
-            "f246bccebbf273f8e2cb36a89d88f0daede75e8fcafec490dfcbae96a9e6b4f7",
+            3,
+            "48eec75cfffb9389fe3cbeca3f995fcde6cac75581fc65e880c58cfcabb8532f",
+        ),
+        # jerv's desk tools: share a pad file with the crew, hand a desk file to one helper.
+        "desk_share.tool": (
+            "desk_share",
+            1,
+            "dbc56e12c6707ce0aca9df7f00d3eab4d2df04f20b932f31d8c3e237cc1a19a0",
+        ),
+        "desk_handoff.tool": (
+            "desk_handoff",
+            1,
+            "d3a36b820ceff8edf1f0761a0bf072303f42b5ee8e01b03dcb7eeedcbf272b8e",
         ),
         # The crew's talk: jerv looks in, stops and directs; a helper asks, reports, tells.
         "check_helpers.tool": (
