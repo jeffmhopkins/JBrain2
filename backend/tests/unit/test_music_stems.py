@@ -561,6 +561,22 @@ async def test_a_song_made_on_the_music_screen_is_found_by_its_name() -> None:
 
 
 @pytest.mark.usefixtures("scoped")
+async def test_the_owners_filed_song_wins_over_a_newer_chat_track_of_its_name() -> None:
+    """A builder can title its track anything: the owner's name means the owner's song."""
+    newer = uuid.UUID("33333333-3333-4333-8333-333333333333")
+    track = _song(id=newer, title="Saturday Morning", in_library=False)
+    track.created_at = datetime(2026, 12, 20, tzinfo=UTC)
+    # The newer chat track is listed first, as find_by_title orders them.
+    repo = _PrefixRepo({str(newer): track, str(SOURCE): _song(title="Saturday Morning")})
+    blobs = _Blobs({"sha-src": _wav(SONG)})
+    out = await _edit(repo, blobs, _Splitter())["edit_music"](
+        {"music_id": "Saturday Morning", "remove": ["drums"]}, _ctx()
+    )
+    assert "Mix made and shown" in out
+    assert (repo.inserted or {})["source_id"] == SOURCE
+
+
+@pytest.mark.usefixtures("scoped")
 async def test_a_name_that_fits_several_songs_or_none_says_so() -> None:
     other = uuid.UUID("22222222-2222-4222-8222-222222222222")
     repo = _PrefixRepo(

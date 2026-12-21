@@ -334,7 +334,9 @@ def test_builder_persona_is_research_plus_the_making_tools() -> None:
     # The by-id readers and the shelf tools resolve within the crew's reach
     # (chat_images.crew_reach).
     shelf = {"view_images", "analyze_image", "find_artifacts", "name_artifact"}
-    assert frozenset({*making, *shelf}) == BUILD_TOOLS
+    # The renders go through the turn's render queue (agent/renderqueue.py).
+    renders = {"generate_image", "edit_image", "generate_music"}
+    assert frozenset({*making, *shelf, *renders}) == BUILD_TOOLS
     assert builder.reads_knowledge_base is False
     assert "current_location" not in BUILDER_TOOLS
     assert SPAWN_TOOL not in BUILDER_TOOLS
@@ -828,8 +830,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v112",
-            "d6cb40ff674d061a0b4cfb49c4ee26d01d0a54a699763243f6a4b8ff6ca0eed5",
+            "agent-jerv-v113",
+            "ef8b3cb76fb25c792e3faffdea4d0bd5d483e2b1aa294504de6504d8d3945cb6",
         ),
         "archivist": (
             "agent-archivist-v16",
@@ -841,8 +843,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         ),
         # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
         "builder": (
-            "agent-builder-v3",
-            "64d1a7b336327596839850aeb3cdedc0fc05762a761c39d8e39db97ce9044544",
+            "agent-builder-v4",
+            "d6047820449b890713d2f2c3cc4224563e280ce9c822b9b4f4d03ad263cc73a3",
         ),
         "intake": (
             "agent-intake-v2",

@@ -29,6 +29,7 @@ import structlog
 
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.renderqueue import admit_render, render_turn
 from jbrain.db.session import scoped_session
 from jbrain.image_gen import catalog
 from jbrain.image_gen.comfyui import (
@@ -131,7 +132,10 @@ def build_music_make_handlers(
             named = await repo.find_by_title(session, music_id)
         exact = [r for r in named if r.title.strip().lower() == music_id.lower()]
         if exact:
-            return exact[0]
+            # A song the owner filed wins over a newer chat track of the same name: a builder
+            # can title its track anything, and the owner's name means the owner's song.
+            filed = [r for r in exact if r.in_library]
+            return (filed or exact)[0]
         if len(named) == 1:
             return named[0]
         if named:
@@ -147,7 +151,7 @@ def build_music_make_handlers(
             kw = _fresh(arguments, await render.usable_music_models())
         except _Invalid as exc:
             return str(exc)
-        return await _render_and_show(kw, ctx)
+        return await _render_and_show(kw, ctx, "generate_music")
 
     async def edit_music_tool(arguments: dict, ctx: ToolContext) -> str:
         music_id = str(arguments.get("music_id") or "").strip()
@@ -171,7 +175,7 @@ def build_music_make_handlers(
             kw = _edit(arguments, source)
         except _Invalid as exc:
             return str(exc)
-        return await _render_and_show(kw, ctx)
+        return await _render_and_show(kw, ctx, "edit_music")
 
     async def _remix(arguments: dict, source: GeneratedMusic, ctx: ToolContext) -> str:
         """The exact take without (or with only) the named stems (YUE2_MUSIC_PLAN §6b)."""
@@ -271,19 +275,23 @@ def build_music_make_handlers(
             )
         return ToolOutput(versions_list(family, tags, song), result_brief=f"{len(family)} versions")
 
-    async def _render_and_show(kw: dict[str, Any], ctx: ToolContext) -> str:
+    async def _render_and_show(kw: dict[str, Any], ctx: ToolContext, tool: str) -> str:
         model, seconds = kw["model"], kw["duration_s"]
+        if refused := admit_render(ctx, tool):
+            return refused
         try:
-            row = await render.music(
-                ctx.session,
-                **kw,
-                on_progress=(
-                    _song_progress(ctx)
-                    if model == YUE2_MODEL or seconds is None
-                    else _progress(ctx, seconds)
-                ),
-                in_library=False,
-            )
+            async with render_turn(ctx, tool):
+                row = await render.music(
+                    ctx.session,
+                    **kw,
+                    on_progress=(
+                        _song_progress(ctx)
+                        if model == YUE2_MODEL or seconds is None
+                        else _progress(ctx, seconds)
+                    ),
+                    in_library=False,
+                    agent_session_id=ctx.agent_session_id,
+                )
         except _RENDER_ERRORS as exc:
             return _failure(exc)
         heard = await _measure(row)
@@ -385,19 +393,23 @@ def build_music_make_handlers(
                     except _Invalid as exc:
                         return str(exc)
         else:
+            if refused := admit_render(ctx, "make_loop"):
+                return refused
             try:
-                source = await render.music(
-                    ctx.session,
-                    prompt=plan.prompt,
-                    duration_s=plan.seconds,
-                    bpm=plan.bpm,
-                    keyscale=_key(arguments),
-                    timesignature=plan.metre,
-                    seed=plan.seed,
-                    model=plan.model,
-                    on_progress=_progress(ctx, plan.seconds),
-                    in_library=False,
-                )
+                async with render_turn(ctx, "make_loop"):
+                    source = await render.music(
+                        ctx.session,
+                        prompt=plan.prompt,
+                        duration_s=plan.seconds,
+                        bpm=plan.bpm,
+                        keyscale=_key(arguments),
+                        timesignature=plan.metre,
+                        seed=plan.seed,
+                        model=plan.model,
+                        on_progress=_progress(ctx, plan.seconds),
+                        in_library=False,
+                        agent_session_id=ctx.agent_session_id,
+                    )
             except _RENDER_ERRORS as exc:
                 return _failure(exc)
             bars = plan.bars

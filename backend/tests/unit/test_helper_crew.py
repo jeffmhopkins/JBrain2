@@ -556,6 +556,10 @@ def test_stats_line_names_what_jerv_asked_to_see() -> None:
     for part in ("42s alive", "3 steps", "1 tool calls", "4 chars thought", "2 chars answered"):
         assert part in line
     assert "900 context tokens" in line and "last web_search hnsw" in line
+    assert "renders" not in line
+    # A builder's renders show, so jerv sees where the turn's GPU time went (B4a).
+    s.renders = 3
+    assert "900 context tokens, 3 renders; last web_search hnsw" in s.line()
 
 
 async def test_a_helper_is_named_by_id_or_label() -> None:

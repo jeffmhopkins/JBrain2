@@ -232,6 +232,9 @@ class _Ctx:
         default_factory=lambda: SessionContext(principal_id="owner", principal_kind="owner")
     )
     emit_progress: Any = None
+    agent_session_id: str | None = None
+    depth: int = 0
+    tree: Any = None
 
 
 def _handlers(data: bytes | None, row: GeneratedMusic | None = None) -> dict:

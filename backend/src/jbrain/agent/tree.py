@@ -125,6 +125,12 @@ class TreeState:
     # which every child's by-id read consults beside what the crew made
     # (`chat_images.crew_reach`). Turn-wide, so a builder can read what jerv gave another.
     handover: set[str] = field(default_factory=set)
+    # The turn's one render slot and its line (agent/renderqueue.py), and what the crew has
+    # rendered against its caps, by child session.
+    render_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    render_waiting: int = 0
+    renders_by: dict[str, int] = field(default_factory=dict)
+    crew_renders: int = 0
 
     @classmethod
     def rooted(cls, base_max_cost_tokens: int) -> "TreeState":
