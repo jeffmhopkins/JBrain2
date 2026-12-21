@@ -3604,6 +3604,76 @@ def test_favicon_missing_is_404(client: TestClient, repo: FakeAuthRepo) -> None:
     assert client.get("/api/agent/favicon?host=nofavicon.example").status_code == 404
 
 
+# --- GET /api/agent/youtube/{id} (chat YouTube link cards) -----------------
+
+_YT_JPEG = b"\xff\xd8\xff" + b"\x00" * 24
+
+
+def _youtube_transport(calls: list[str]) -> "object":
+    import json as _json
+
+    import httpx
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(str(request.url))
+        if request.url.path == "/oembed":
+            if "MISSINGvid1" in request.url.params.get("url", ""):
+                return httpx.Response(401)
+            body = {"title": "Starship Flight 16", "author_name": "NASASpaceflight"}
+            return httpx.Response(200, content=_json.dumps(body))
+        if request.url.path.endswith("/hqdefault.jpg") and "MISSINGvid1" not in request.url.path:
+            return httpx.Response(200, content=_YT_JPEG)
+        return httpx.Response(404)
+
+    return httpx.MockTransport(handle)
+
+
+def test_youtube_card_routes_require_owner(client: TestClient) -> None:
+    assert client.get("/api/agent/youtube/HP8cnsgYsn8").status_code == 401
+    assert client.get("/api/agent/youtube/HP8cnsgYsn8/thumbnail").status_code == 401
+
+
+def test_youtube_card_meta_and_thumbnail_are_fetched_once(
+    client: TestClient, repo: FakeAuthRepo
+) -> None:
+    from jbrain.web.youtube_card import YouTubeCardFetcher
+
+    login(client, repo)
+    calls: list[str] = []
+    client.app.state.youtube_card_fetcher = YouTubeCardFetcher(  # type: ignore[attr-defined]
+        transport=_youtube_transport(calls)  # type: ignore[arg-type]
+    )
+    for _ in range(2):
+        resp = client.get("/api/agent/youtube/Ab3_-Ab3_-A")
+        assert resp.status_code == 200
+        assert resp.json() == {"title": "Starship Flight 16", "author": "NASASpaceflight"}
+        thumb = client.get("/api/agent/youtube/Ab3_-Ab3_-A/thumbnail")
+        assert thumb.status_code == 200
+        assert thumb.headers["content-type"] == "image/jpeg"
+        assert thumb.headers["x-content-type-options"] == "nosniff"
+        assert thumb.content == _YT_JPEG
+    # The on-box cache answers the second render.
+    assert len(calls) == 2
+
+
+def test_youtube_card_misses_are_404_and_cached(client: TestClient, repo: FakeAuthRepo) -> None:
+    from jbrain.web.youtube_card import YouTubeCardFetcher
+
+    login(client, repo)
+    calls: list[str] = []
+    client.app.state.youtube_card_fetcher = YouTubeCardFetcher(  # type: ignore[attr-defined]
+        transport=_youtube_transport(calls)  # type: ignore[arg-type]
+    )
+    for _ in range(2):
+        assert client.get("/api/agent/youtube/MISSINGvid1").status_code == 404
+        assert client.get("/api/agent/youtube/MISSINGvid1/thumbnail").status_code == 404
+    assert len(calls) == 2
+    # A malformed id never leaves the box.
+    assert client.get("/api/agent/youtube/not-an-id").status_code == 404
+    assert client.get("/api/agent/youtube/not-an-id/thumbnail").status_code == 404
+    assert len(calls) == 2
+
+
 def test_model_message_frames_a_proposal_outcome_as_data() -> None:
     """A proposal-outcome turn is framed as a DATA report (INLINE_APPROVALS_PLAN §3.1) —
     the assistant is told to acknowledge and not re-stage declined items — while a normal

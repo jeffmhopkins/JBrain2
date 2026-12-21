@@ -23,6 +23,18 @@ describe("Markdown", () => {
     expect(unsafe).toContain("click");
   });
 
+  it("links a bare URL, leaving the punctuation after it in the prose", () => {
+    const out = html(
+      "Coverage: https://www.space.com/launches/2026-12-21-starship. Then (see https://x.com/a).",
+    );
+    expect(out).toContain(
+      '<a class="md-link" href="https://www.space.com/launches/2026-12-21-starship" target="_blank" rel="noreferrer noopener">https://www.space.com/launches/2026-12-21-starship</a>. Then (see',
+    );
+    expect(out).toContain('href="https://x.com/a"');
+    expect(out).toContain("</a>).");
+    expect(out).not.toContain("<time");
+  });
+
   it("never links a non-web scheme, whatever its case or padding", () => {
     for (const bad of ["JAVASCRIPT:alert(1)", " javascript:alert(1)", "data:text/html,x"]) {
       const out = html(`[click](${bad})`);

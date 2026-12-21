@@ -21,7 +21,7 @@ import uuid
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Generic, Literal, TypeVar, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -153,6 +153,7 @@ from jbrain.notes.service import NotesRepo
 from jbrain.storage import BlobStore
 from jbrain.web import FaviconFetcher, FaviconResult
 from jbrain.web.favicon import normalize_host
+from jbrain.web.youtube_card import YouTubeCardFetcher, YouTubeMeta, valid_id
 
 log = structlog.get_logger()
 
@@ -2652,36 +2653,39 @@ _FAVICON_TTL_SECONDS = 24 * 3600
 _FAVICON_CACHE_MAX = 512
 
 
-class _FaviconCache:
-    """A tiny TTL map of host → fetched favicon (or None for a known miss). Bounded
-    by simple FIFO eviction; monotonic-clock TTL. Per-process, ephemeral — a perf
-    cache, never a source of truth, so losing it on restart only costs a re-fetch."""
+_T = TypeVar("_T")
+
+
+class _TtlCache(Generic[_T]):
+    """A tiny TTL map of key → fetched value (or None for a known miss). Bounded by simple
+    FIFO eviction; monotonic-clock TTL. Per-process, ephemeral — a perf cache, never a
+    source of truth, so losing it on restart only costs a re-fetch."""
 
     def __init__(self, ttl: float, maxsize: int):
         self._ttl = ttl
         self._maxsize = maxsize
-        self._entries: dict[str, tuple[float, FaviconResult | None]] = {}
+        self._entries: dict[str, tuple[float, _T | None]] = {}
 
-    def get(self, host: str) -> tuple[bool, FaviconResult | None]:
+    def get(self, key: str) -> tuple[bool, _T | None]:
         """(found, result): found=False means uncached/expired (caller should fetch);
         found=True with result=None is a cached miss (caller should 404 without a fetch)."""
-        entry = self._entries.get(host)
+        entry = self._entries.get(key)
         if entry is None:
             return False, None
         expires_at, result = entry
         if time.monotonic() >= expires_at:
-            self._entries.pop(host, None)
+            self._entries.pop(key, None)
             return False, None
         return True, result
 
-    def put(self, host: str, result: FaviconResult | None) -> None:
-        if len(self._entries) >= self._maxsize and host not in self._entries:
+    def put(self, key: str, result: _T | None) -> None:
+        if len(self._entries) >= self._maxsize and key not in self._entries:
             # FIFO: drop the oldest-inserted entry. Personal scale — no LRU needed.
             self._entries.pop(next(iter(self._entries)), None)
-        self._entries[host] = (time.monotonic() + self._ttl, result)
+        self._entries[key] = (time.monotonic() + self._ttl, result)
 
 
-_favicon_cache = _FaviconCache(_FAVICON_TTL_SECONDS, _FAVICON_CACHE_MAX)
+_favicon_cache: _TtlCache[FaviconResult] = _TtlCache(_FAVICON_TTL_SECONDS, _FAVICON_CACHE_MAX)
 
 
 @router.get("/agent/favicon")
@@ -2711,6 +2715,55 @@ async def serve_favicon(request: Request, host: str) -> Response:
         media_type=result.content_type,
         headers={
             "Cache-Control": f"public, max-age={_FAVICON_TTL_SECONDS}",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+# A YouTube link in a reply shows a card (thumbnail, title, channel; tap to play). The PWA
+# asks us for the card's data by video id and we fetch it ON-BOX from YouTube's fixed oEmbed
+# and thumbnail hosts, so the phone touches YouTube only once the owner taps play
+# (ASSISTANT.md "The chat's YouTube link cards"). Misses are cached too: a private or
+# not-yet-public video isn't re-asked on every render.
+_YT_TTL_SECONDS = 6 * 3600
+_YT_CACHE_MAX = 512
+_yt_meta_cache: _TtlCache[YouTubeMeta] = _TtlCache(_YT_TTL_SECONDS, _YT_CACHE_MAX)
+_yt_thumb_cache: _TtlCache[bytes] = _TtlCache(_YT_TTL_SECONDS, _YT_CACHE_MAX)
+
+
+@router.get("/agent/youtube/{video_id}")
+async def agent_youtube_meta(video_id: str, owner: OwnerDep, request: Request) -> dict[str, str]:
+    """A YouTube video's title and channel for a chat link card. A malformed id, or a video
+    oEmbed won't describe, is a clean 404 the card falls back from."""
+    if not valid_id(video_id):
+        raise HTTPException(status_code=404, detail="no such video")
+    found, meta = _yt_meta_cache.get(video_id)
+    if not found:
+        fetcher = cast(YouTubeCardFetcher, request.app.state.youtube_card_fetcher)
+        meta = await fetcher.meta(video_id)
+        _yt_meta_cache.put(video_id, meta)
+    if meta is None:
+        raise HTTPException(status_code=404, detail="no such video")
+    return {"title": meta.title, "author": meta.author}
+
+
+@router.get("/agent/youtube/{video_id}/thumbnail")
+async def agent_youtube_thumbnail(video_id: str, owner: OwnerDep, request: Request) -> Response:
+    """A YouTube video's thumbnail JPEG for a chat link card, served same-origin."""
+    if not valid_id(video_id):
+        raise HTTPException(status_code=404, detail="no thumbnail")
+    found, data = _yt_thumb_cache.get(video_id)
+    if not found:
+        fetcher = cast(YouTubeCardFetcher, request.app.state.youtube_card_fetcher)
+        data = await fetcher.thumbnail(video_id)
+        _yt_thumb_cache.put(video_id, data)
+    if data is None:
+        raise HTTPException(status_code=404, detail="no thumbnail")
+    return Response(
+        content=data,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": f"private, max-age={_YT_TTL_SECONDS}",
             "X-Content-Type-Options": "nosniff",
         },
     )
