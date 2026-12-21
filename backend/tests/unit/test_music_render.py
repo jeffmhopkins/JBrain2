@@ -5,6 +5,7 @@ ComfyUI graph the driver fills, and the debug probe's speed reading. FakeImageGe
 import asyncio
 import hashlib
 import json
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -58,6 +59,7 @@ class _MusicRepo:
     async def insert(self, session: object, **kw: object) -> GeneratedMusic:
         self.inserted = dict(kw)
         kw.pop("window", None)
+        kw["id"] = kw.pop("row_id", None) or uuid.uuid4()
         return GeneratedMusic(**kw)  # type: ignore[arg-type]
 
 
@@ -166,6 +168,14 @@ async def test_a_track_is_stamped_with_the_agent_session_that_asked(tmp_path: Pa
     svc, _, repo, _ = _service(_provision(tmp_path))
     await svc.music(_OWNER, prompt="drones", duration_s=30, agent_session_id="child-1")
     assert repo.inserted is not None and repo.inserted["agent_session_id"] == "child-1"
+
+
+async def test_a_chat_render_stores_its_track_under_the_id_it_named(tmp_path: Path) -> None:
+    """A background render's card names the row before it exists (agent/musicrenders.py)."""
+    svc, _, repo, _ = _service(_provision(tmp_path))
+    named = uuid.uuid4()
+    row = await svc.music(_OWNER, prompt="drones", duration_s=30, row_id=named)
+    assert repo.inserted is not None and repo.inserted["row_id"] == named and row.id == named
 
 
 async def test_an_ace_track_with_no_length_renders_the_default(tmp_path: Path) -> None:

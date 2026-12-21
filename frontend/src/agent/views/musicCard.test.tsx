@@ -71,6 +71,66 @@ describe("generated_music card", () => {
     Reflect.deleteProperty(urlApi, "revokeObjectURL");
   });
 
+  it("follows a background render, then becomes the player", async () => {
+    const poll = vi
+      .spyOn(api, "getMusicRender")
+      .mockResolvedValueOnce({
+        state: "rendering",
+        done: 12,
+        total: 100,
+        label: "",
+        error: "",
+        track: null,
+      })
+      .mockResolvedValue({
+        state: "done",
+        done: 0,
+        total: 0,
+        label: "",
+        error: "",
+        track: card(),
+      });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      show({ music_id: card().music_id, status: "rendering", prompt: "ambient, sci-fi" });
+      expect(await screen.findByText("Composing · 12% done")).toBeInTheDocument();
+      expect(screen.getByText("ambient")).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(await screen.findByText("1:30", { selector: "b" })).toBeInTheDocument();
+      expect(poll).toHaveBeenCalledWith(card().music_id);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops a background render from its card", async () => {
+    const rendering = {
+      state: "rendering" as const,
+      done: 3,
+      total: 8,
+      label: "",
+      error: "",
+      track: null,
+    };
+    vi.spyOn(api, "getMusicRender")
+      .mockResolvedValueOnce(rendering)
+      .mockResolvedValue({ ...rendering, state: "stopped", error: "stopped" });
+    const stop = vi.spyOn(api, "stopMusicRender").mockResolvedValue({ stopped: true });
+    show({ music_id: card().music_id, status: "rendering", title: "Starport" });
+    expect(await screen.findByText("Composing · step 3 of 8")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(await screen.findByText("Stopped before it finished")).toBeInTheDocument();
+    expect(stop).toHaveBeenCalledWith(card().music_id);
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("says a render the box forgot didn't finish", async () => {
+    vi.spyOn(api, "getMusicRender").mockRejectedValue(new ApiError(404, "no such render"));
+    show({ music_id: card().music_id, status: "rendering" });
+    expect(await screen.findByText(/didn't finish/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
   it("shows the length and tempo, and keeps the frame and prompt in the sheet", () => {
     show(card({ timesignature: "6" }));
     expect(screen.getByText("1:30", { selector: "b" })).toBeInTheDocument();

@@ -122,8 +122,11 @@ class GeneratedMusicRepo:
         score_abc: str | None = None,
         window: tuple[float, float] | None = None,
         agent_session_id: str | None = None,
+        row_id: uuid.UUID | None = None,
     ) -> GeneratedMusic:
         row = GeneratedMusic(
+            # A chat render names its row before it starts, so its card can follow it.
+            id=row_id or uuid.uuid4(),
             agent_session_id=uuid.UUID(agent_session_id) if agent_session_id else None,
             blob_sha256=blob_sha256,
             media_type=media_type,

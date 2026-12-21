@@ -185,6 +185,8 @@ _AUTHORS_BRIEF = {
     "read_video",
     "video_status",
     "stop_video",
+    "music_status",
+    "stop_music",
     "wait_subagents",
     "watch_video",
     "video_assets",

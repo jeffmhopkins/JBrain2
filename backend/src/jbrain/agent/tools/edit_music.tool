@@ -1,6 +1,6 @@
 ---
 name: edit_music
-version: 5
+version: 6
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -87,5 +87,7 @@ original, not identical, because every note is played anew. `longer` is the othe
 the take: the song up to its old end is kept as it is and the new bars are cut on after it.
 
 The result is a new track linked to the one it came from; the original stays. It takes about
-real time for the song's length. Only YuE2 songs have a score; for an ACE-Step track (standard
+real time for the song's length. A score edit in a chat returns as it starts, like
+`generate_music`: follow it with `music_status`, end it with `stop_music`. `remove`, `keep` and
+`levels` finish within the call. Only YuE2 songs have a score; for an ACE-Step track (standard
 or xl), `remove`, `keep` and `levels` work, and any other change is a new song from generate_music.
