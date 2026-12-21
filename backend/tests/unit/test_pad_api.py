@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from jbrain.api import sessions as sessions_api
+from jbrain.models.pad import OWNER_SCOPE
 from tests.unit.pad_fakes import FakePad
 from tests.unit.test_agent_api import (  # noqa: F401
     FakeAgentSessions,
@@ -38,8 +39,8 @@ def pad(monkeypatch: pytest.MonkeyPatch, client: TestClient) -> FakePad:  # noqa
     monkeypatch.setattr(sessions_api, "PadRepo", lambda: fake)
     monkeypatch.setattr(sessions_api, "scoped_session", _no_db)
     client.app.state.session_maker = object()  # type: ignore[attr-defined]
-    asyncio.run(fake.put(None, CHAT, "video.html", "one\n"))
-    asyncio.run(fake.put(None, CHAT, "video.html", "two\n"))
+    asyncio.run(fake.put(None, CHAT, "video.html", "one\n", scope=OWNER_SCOPE))
+    asyncio.run(fake.put(None, CHAT, "video.html", "two\n", scope=OWNER_SCOPE))
     return fake
 
 

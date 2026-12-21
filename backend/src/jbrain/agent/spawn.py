@@ -59,7 +59,7 @@ from jbrain.agent.crew import (
     HelperStats,
     clip,
 )
-from jbrain.agent.crewroles import NEVER_CREW_TOOLS, role_for
+from jbrain.agent.crewroles import DESK_TOOLS, NEVER_CREW_TOOLS, role_for
 from jbrain.agent.loop import AgentLoop, Guardrails, ToolContext, ToolOutput
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, read_context
@@ -161,6 +161,9 @@ class _ChildResult:
     # pages behind a child's findings: the child's `[^n]` markers are local and die at this
     # boundary otherwise.
     web_sources: tuple[WebSource, ...] = ()
+    # The desk files it stashed this turn (name, version, size), listed with its summary so
+    # jerv knows what to read rather than finding out from the pad.
+    desk: tuple[str, ...] = ()
 
 
 def effective_child_tools(
@@ -427,7 +430,7 @@ class SpawnService:
                         sem,
                         plan,
                         child,
-                        link=HelperLink(crew, child.id, _stamped),
+                        link=HelperLink(crew, child.id, _stamped, chat=ctx.agent_session_id),
                     )
             except asyncio.CancelledError:
                 reason = crew.stop_requested(child.id)
@@ -476,6 +479,8 @@ class SpawnService:
             stats = crew.stats(child.id)
             if stats is not None:
                 stats.ended = stats.ended or time.monotonic()
+            if stashed := crew.stashed(child.id):
+                res = dataclasses.replace(res, desk=stashed)
             settled.append(res)
             _stamped(ToolViewEvent(tool_call_id="", view=_synthesis_view(settled)))
             return res
@@ -766,8 +771,11 @@ class SpawnService:
         child_tools = effective_child_tools(role.tools, ctx.agent_tools)
         if link is not None:
             # Its crew tools reach only the crew, so they sit outside the clamp, and only a
-            # helper with a crew to talk to holds them.
+            # helper with a crew to talk to holds them. The desk is the crew's too: a helper
+            # reads it and stashes on it when jerv holds the pad (§4.2).
             child_tools = child_tools | HELPER_TOOLS
+            if "pad_read" in ctx.agent_tools:
+                child_tools = child_tools | DESK_TOOLS
         child_tools = child_tools - NEVER_CREW_TOOLS
         child_depth = ctx.depth + 1
         async with sem:
@@ -1157,7 +1165,11 @@ def _observation(results: list[_ChildResult]) -> str:
     blocks = []
     for r in results:
         tag = "" if r.ok else " [FAILED]"
-        blocks.append(f"## {r.label} ({r.persona}){tag}\n{r.summary}".rstrip())
+        block = f"## {r.label} ({r.persona}){tag}\n{r.summary}".rstrip()
+        if r.desk:
+            # The names are the helper's choosing, so they sit inside its framed block.
+            block += "\nOn the desk: " + "; ".join(r.desk) + ". pad_read one to use it."
+        blocks.append(block)
     return header + "\n\n" + "\n\n".join(blocks)
 
 

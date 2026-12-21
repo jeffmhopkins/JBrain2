@@ -442,6 +442,19 @@ def test_pad_files_are_read_and_written_in_the_working_folder(tmp_path: Path) ->
     }
 
 
+def test_a_desk_file_comes_and_goes_flat(tmp_path: Path) -> None:
+    """The pad's desk files (`desk/x`) travel as `desk~x`: one flat name, no folder."""
+    server = _load_server()
+    assert server._refuse_files({"desk~prices.csv": "a"}) is None
+    assert server._refuse_versions({"desk~prices.csv@2": "a"}) is None
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    (scratch / "desk~prices.csv").write_text("changed")
+    assert server._changed_files(str(scratch), {"desk~prices.csv": "a"}) == {
+        "desk~prices.csv": "changed"
+    }
+
+
 def test_a_symlink_out_of_the_scratch_is_never_read_back(tmp_path: Path) -> None:
     server = _load_server()
     scratch = tmp_path / "scratch"
@@ -459,8 +472,10 @@ def test_a_symlink_out_of_the_scratch_is_never_read_back(tmp_path: Path) -> None
         ({"a/b": "a"}, "not a plain file name"),
         ({".env": "a"}, "not a plain file name"),
         ({"big.txt": "x" * 1_000_001}, "over 1 MB"),
-        ({f"f{i}": "x" for i in range(25)}, "at most 24 files"),
+        ({f"f{i}": "x" for i in range(41)}, "at most 40 files"),
         ({"versions": "a"}, "not a plain file name"),
+        ({"desk/x": "a"}, "not a plain file name"),
+        ({"desk~../x": "a"}, "not a plain file name"),
     ],
 )
 def test_bad_pad_files_are_refused_before_anything_runs(files: dict, said: str) -> None:

@@ -130,6 +130,8 @@ const STEP_LABELS: Record<string, string> = {
   ask_jerv: "Asked jerv",
   report_progress: "Reported progress",
   tell_helper: "Told another helper",
+  desk_share: "Shared a file on the desk",
+  desk_handoff: "Handed a desk file over",
   queued: "Queued a job",
   // Gmail
   gmail_search: "Searched Gmail",
@@ -469,6 +471,8 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   ask_jerv: ["question"],
   report_progress: ["note"],
   tell_helper: ["to", "text"],
+  desk_share: ["name", "as"],
+  desk_handoff: ["name", "to"],
   news_feed: ["category"],
   radio: ["action", "frequency_mhz"],
   sdr_listen: ["frequency_mhz"],
