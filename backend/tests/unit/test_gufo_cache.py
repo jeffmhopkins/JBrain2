@@ -68,7 +68,6 @@ async def test_automated_work_gives_up_its_session_first() -> None:
 
 async def test_a_chats_sub_agent_keeps_its_session_and_marks_the_owner_busy() -> None:
     sent: list[dict[str, Any]] = []
-    gufo_cache._owner_at.clear()
     assert gufo_cache.owner_quiet_s(GUFO) == float("inf")
     with model_calls.about(activity=model_calls.CHAT, kind="Sub-agent"):
         await _turn(_router(sent, GUFO))
@@ -77,7 +76,6 @@ async def test_a_chats_sub_agent_keeps_its_session_and_marks_the_owner_busy() ->
 
 
 async def test_automated_work_leaves_the_owner_quiet() -> None:
-    gufo_cache._owner_at.clear()
     with model_calls.about(activity=model_calls.JOBS, kind="Scheduled task"):
         await _turn(_router([], GUFO))
     with gufo_cache.priming():

@@ -617,10 +617,11 @@ but the keeper's primes sends `cache_persist: false`, so the "opt out" this wave
 the default, and the firewall question goes away with conversations never written), and the
 owner's chats keeping their live sessions ahead of automated work: patch 0010 adds a per-request
 `cache_sacrificial`, which the box sends for scheduled tasks, background jobs and their
-sub-agents and primes, and Gufo's cold pick and reclaim take empty and sacrificial sessions before any holding a
-chat (`docs/reference/PROMPT_CACHE.md`, `llm/gufo_cache.py`). The keeper primes every persona's
-prefix to the disk tier once per api start, once the owner has been quiet ten minutes. Still owed here: the cache sizes as owner settings and
-the exit measurements below, which `GET /api/debug/llm/cache-trace` now reads per turn.
+sub-agents and primes, and Gufo's cold pick and reclaim take empty and sacrificial sessions
+before any holding a chat (`docs/reference/PROMPT_CACHE.md`, `llm/gufo_cache.py`). The keeper
+primes every persona's prefix to the disk tier once per api start, once the owner has been
+quiet ten minutes. Still owed here: the cache sizes as owner settings and the exit
+measurements below, which `GET /api/debug/llm/cache-trace` now reads per turn.
 
 `--cache-ram-bytes` and `--cache-disk-bytes` as owner settings (the disk tier only once a
 request can opt out of it, so a chat `kv_conversation.cache_allowed` keeps in RAM is never

@@ -113,6 +113,17 @@ def pgvector_container() -> "PostgresContainer":
 
 
 @pytest.fixture(autouse=True)
+def _reset_gufo_owner_clock() -> "Iterator[None]":
+    """When the owner last asked Gufo something is process-global, and it holds the keeper's
+    persona primes back, so one test's chat turn must not hold back the next test's primes."""
+    from jbrain.llm import gufo_cache
+
+    gufo_cache._owner_at.clear()  # noqa: SLF001
+    yield
+    gufo_cache._owner_at.clear()  # noqa: SLF001
+
+
+@pytest.fixture(autouse=True)
 def _reset_flash_selection() -> "Iterator[None]":
     """The Pooled engine's model selection is process-global (a settings read stamps it), so one
     test's switch to Qwen4 must not reroute the next test's flash calls."""

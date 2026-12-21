@@ -53,6 +53,12 @@ def sacrificial(about: model_calls.About) -> bool:
     return about.activity in ("", model_calls.JOBS)
 
 
+def owner_request(served_model: str) -> None:
+    """Note a request someone is waiting on: a chat's, or a relay's (Coder, an external
+    client), whose session sits idle between its tool rounds just as a chat's does."""
+    _owner_at[served_model] = time.monotonic()
+
+
 def owner_quiet_s(served_model: str) -> float:
     """Seconds since a request the owner waits on was last sent to `served_model` (infinite
     when none has been this process). Gufo hands out its own sessions, so there is no slot map
@@ -69,4 +75,4 @@ def apply(payload: dict[str, Any]) -> None:
     if sacrificial(model_calls.current()):
         payload["cache_sacrificial"] = True
     else:
-        _owner_at[str(payload.get("model", ""))] = time.monotonic()
+        owner_request(str(payload.get("model", "")))

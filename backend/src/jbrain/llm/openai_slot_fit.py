@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import structlog
 
-from jbrain.llm import local_catalog, slot_roles
+from jbrain.llm import gufo_cache, local_catalog, slot_roles
 from jbrain.llm.kv_pool_guard import DEFAULT_WAIT_S, KvPoolBusyError
 from jbrain.llm.slot_roles import SlotCapError, SlotRole
 
@@ -60,8 +60,11 @@ def _shape_for_gufo(payload: dict[str, Any]) -> None:
     if isinstance(kwargs, dict) and "reasoning_effort" in kwargs:
         payload.pop("reasoning_effort", None)
     # A relayed client's conversation stays off Gufo's disk tier, which holds the keeper's
-    # primed prefixes only (`gufo_cache`); a client cannot ask otherwise.
+    # primed prefixes only (`gufo_cache`), and its session is ranked by the box, not by the
+    # client; a client cannot ask otherwise.
     payload["cache_persist"] = False
+    payload.pop("cache_sacrificial", None)
+    gufo_cache.owner_request(str(payload.get("model", "")))
 
 
 def _text_chars(content: object) -> tuple[int, int]:
