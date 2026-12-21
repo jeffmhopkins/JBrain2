@@ -6845,11 +6845,11 @@ export const mockFetch: typeof fetch = async (input, init) => {
   // a note the box has not read yet.
   if (path === "/api/sessions" && method === "GET") {
     const scanning = new URLSearchParams(globalThis.location?.search ?? "").has("mcscan");
-    // The Chats rows' timer chips: the renders chat holds the strip's two reminders, and the
+    // The Chats rows' timer chips: the renders chat holds the strip's three reminders, and the
     // Dave chat one more, so the top bar shows a chip from either side.
     const soon = (min: number) => new Date(Date.now() + min * 60_000).toISOString();
     const timers: Record<string, { reminder_count: number; next_reminder_at: string }> = {
-      [RENDERS_SESSION.id]: { reminder_count: 2, next_reminder_at: soon(2) },
+      [RENDERS_SESSION.id]: { reminder_count: 3, next_reminder_at: soon(2) },
       [DAVE_SESSION.id]: { reminder_count: 1, next_reminder_at: soon(25) },
     };
     return json(
@@ -6925,6 +6925,13 @@ export const mockFetch: typeof fetch = async (input, init) => {
                 id: "mock-rem-laundry",
                 message: "Move the laundry to the dryer",
                 fire_at: at(39),
+                created_at: at(-1),
+                notified: false,
+              },
+              {
+                id: "mock-rem-pickup",
+                message: "Pick up the kids",
+                fire_at: at(111),
                 created_at: at(-1),
                 notified: false,
               },
