@@ -318,7 +318,7 @@ footer{padding:30px 0 50px;color:var(--ink-2);font-size:14px}
 HELPER  = CrewRole(name=<span class="s">"helper"</span>, persona=<span class="s">"research"</span>, tools=RESEARCH_TOOLS | {<span class="s">"pad_read"</span>, <span class="s">"pad_write"</span>}, ...)
 BUILDER = HELPER.extend(name=<span class="s">"builder"</span>, persona=<span class="s">"builder"</span>,
                         tools=HELPER.tools | BUILD_TOOLS, desk=DeskAccess.BUILD,
-                        steps_by_effort={<span class="s">"low"</span>: 112, <span class="s">"medium"</span>: 160, <span class="s">"high"</span>: 220}, ...)
+                        steps_by_effort={<span class="s">"medium"</span>: 160, <span class="s">"high"</span>: 220}, default_steps=112, ...)
 <span class="c"># NEVER_CREW_TOOLS is stripped from every role after the clamp, so a new role can't forget it.</span></div>
 <p class="lede" style="margin-top:14px">The desk is not a new store. It is a <code>desk/</code> namespace in the <strong>parent chat's</strong> pad, which already keeps named, versioned files, edits them by find-and-replace, and lets <code>run_python</code> read and write them. Anyone passes a file as <code>desk:&lt;name&gt;</code>, the same swap <code>pad:</code> does today.</p>
 </div></section>

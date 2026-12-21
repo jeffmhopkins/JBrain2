@@ -76,7 +76,7 @@ this plan; each is a default the owner can still change before its wave lands.
 |---|---|
 | Paradigm | Kept: lead plus bounded leaves, async, steered. What changes is how results move (by reference). |
 | Kinds | Two roles of one `CrewRole` class: **helper** (finds things out) and **builder** (makes things). The builder is the helper role extended. |
-| Builder reach | **Full** (owner's pick). B2 ships the lean core: the desk, `canvas`, `write_document`, `save_file`, `fetch_image`, `image_search`, `view_images` / `analyze_image`, `ocr`, `read_artifact`, `find_artifacts`, a draft-only `name_artifact`, `run_python` on desk files. B4 adds the render tools (`generate_image`, `edit_image`, `generate_music`, `make_loop`, `edit_music`, `video_assets`, `check_video`, `make_video`, `video_status`) through one crew-wide render queue. |
+| Builder reach | **Full** (owner's pick). B2 ships the lean core: the desk, `canvas`, `write_document`, `save_file`, `fetch_image`, `image_search`, `view_images` / `analyze_image`, `ocr`, `read_artifact`, `find_artifacts`, a draft-only `name_artifact`, `run_python` on desk files. B4 adds the render tools (`generate_image`, `edit_image`, `generate_music`, `make_loop`, `edit_music`, `video_assets`, `check_video`, `make_video`, `video_status`) through one turn-wide render queue. |
 | Capacity | Builders are wider and fewer: steps 112 / 160 / 220, 45 min, 4.8M token ceiling with a 400k admission floor; at most **2 running** (of the same 3 streams) and **4 a turn** (of the 12). |
 | Desk for helpers | **Yes**: read the desk's current files and stash up to 4 text files of 64 KB each. |
 | Drafts on the shelf | **Yes**: a builder's artifacts show on the chat's shelf while it works, marked by builder and Draft; Final stays jerv's. |
@@ -132,14 +132,17 @@ ROLES = {r.name: r for r in (HELPER, BUILDER)}
 - **`spawn_subagent` v10:** each task gains `role` (`"helper"` by default, so every brief, saved
   task and eval written so far means the same). Admission checks, in order: the role exists;
   the role's `max_per_turn`; the tree's agent cap; the budget floor (`min_budget`).
-- **Role counts live on `TreeState`.** `max_per_turn`, the per-role budget floor
-  (`can_admit_budget` sums each admitted child's role floor instead of one
-  `MIN_VIABLE_CHILD_BUDGET`) and, in B4, the render counts are kept on the turn's `TreeState`, so
-  the blocking-fan path (`spawn._execute_fan`, used where helpers can't run beside jerv) obeys
-  them too, not only a crew.
+- **The turn's limits live on `TreeState`, not the crew.** `max_per_turn`, the per-role budget
+  floor (`can_admit_budget` sums each admitted child's role floor instead of one
+  `MIN_VIABLE_CHILD_BUDGET`), the per-role semaphores, the `handover` grant set (§4.3) and, in B4,
+  the render queue and its counts are all held by the turn's `TreeState`. Both spawn paths take
+  them there: the crew beside jerv and the blocking fan (`spawn._execute_fan`, used where helpers
+  can't run beside jerv, which has its own parallel semaphore and no crew), and jerv's own renders
+  take the same queue.
 - **Two semaphores, role first.** A child takes its role's semaphore (`max_running`) before the
-  crew's shared one, so a third builder waits without holding a stream and a helper can always
-  start. A test runs three builders and one helper and checks the helper starts at once.
+  path's shared one, so a third builder waits without holding a stream and a helper can always
+  start. Tests run three builders and one helper on each path and check the helper starts at
+  once, at most two builders run, and (B4) one render runs at a time.
 - `tree.py`'s per-child constants become the helper role's values; nothing reads them directly
   once B1 lands. `child_steps_for`'s fallback is the role's `default_steps`.
 
@@ -177,22 +180,26 @@ not a new store.
   the encoded form, and the owner gets the new sandbox image through Ops → Update.
 - `desk:<name>` in a tool argument is the same swap `pad:desk/<name>` makes (`with_pad_refs`).
   Two kinds of argument are exempt:
-  - **Crew notes and desk tools pass the name, not the file.** `tell_helper`,
-    `report_progress`, `ask_jerv`, `message_helper`, `desk_share` and `desk_handoff` join the pad
-    tools' `_NAMES_A_FILE` exemption, so a note that is `desk:specs.csv` passes as that name.
+  - **Crew notes, briefs and desk tools pass the name, not the file.** `spawn_subagent`,
+    `tell_helper`, `report_progress`, `ask_jerv`, `message_helper`, `desk_share` and
+    `desk_handoff` join the pad tools' `_NAMES_A_FILE` exemption, so a reference in them is
+    never swapped for a file's text: `desk:specs.csv` passes as that name and the receiving child
+    reads it with `pad_read`, where it is framed as data. File text never becomes a brief or a
+    message.
   - **Egress tools take no reference, by default, for every agent.** Each tool spec gains
     `takes_refs` (default false). `with_pad_refs` swaps a reference, at any depth of the
     arguments, only for a tool that sets it, and refuses one anywhere else. The tools that build
     from files on the box (`canvas`, `write_document`, `check_video`, `make_video`, `run_python`,
-    the pad tools and the like) set it; every tool that reaches the network (`web_fetch`,
+    the pad tools, `save_report` and the rest, every one named in B1 and pinned by an exact-set
+    test) set it; every tool that reaches the network (`web_fetch`,
     `web_search`, `news`, `science_search`, `image_search`, `portal_search`, `public_records`,
     `grokipedia`, `save_file`, `fetch_image`, `browse`, `grab_frame`, `analyze_video`,
     `transcribe`, `watch_video`, `analyze_stream` and any new one) does not. So no file's text is
     sent off the box by reference, and a new egress tool is covered without anyone remembering
     to list it. A test asserts no `web`-class tool that fetches by URL sets `takes_refs`.
-- **jerv's crew-facing tools pass desk files only.** In `spawn_subagent` briefs and
-  `message_helper`, a `pad:` reference to a non-desk file is refused. Otherwise jerv's private
-  pad would reach a child sideways, without `desk_share`.
+- **jerv's crew-facing tools name desk files only.** In `spawn_subagent` briefs and
+  `message_helper`, a `pad:` reference to a non-desk name is refused. Otherwise a child could
+  read jerv's private file by the name it was given; that is what `desk_share` is for.
 - `wait_subagents` v3 lists each finished child's desk files (name, size, version, author).
 
 **Ownership.**
@@ -246,11 +253,16 @@ not a new store.
   for a web-steered child holding egress. For a child, every by-id read resolves only to:
   - **crew-made rows:** made by any child session of this chat (`parent_session_id = chat`), in
     this turn or an earlier one, so "use the table from before" works. jerv's own renders in the
-    root chat are not crew-made;
+    root chat are not crew-made. `generated_videos` already carries `agent_session_id`;
+    `generated_images` and `generated_music` do not, so B2 adds a nullable `agent_session_id` to
+    both (set by the render tools; an older row with none is never crew-made), with a migration
+    and a case in each table's RLS isolation test. Canvas scenes and saved files resolve through
+    their chat's artifact rows, which are session-keyed already;
   - **handed-over items:** what jerv grants with the structured `handover` argument (a list of
     artifact keys) on a `spawn_subagent` task or a `message_helper` call. Grants are recorded in
     the turn's crew grant set, which every by-id resolver consults, and never parsed out of a
-    brief's text.
+    brief's text. The grant set lives on the turn's `TreeState` (§4.1), so a blocking fan's
+    `handover` works too.
 
   This covers every by-id resolver a child holds: `view_images`, `analyze_image`, `ocr`, every
   image id `canvas` takes (inlined `jbrain-image:` ids and a photo figure's base image),
@@ -278,7 +290,8 @@ Everything else jerv holds stays jerv's (§6.3).
 
 ### 4.5 When jerv starts a builder
 
-The next jerv prompt (`agent-jerv-v107`) adds one paragraph to P1's decide-start-work-finish
+B1's jerv prompt (`agent-jerv-v107`) states the reference rule and the desk; B2's
+(`agent-jerv-v108`) adds one paragraph to P1's decide-start-work-finish
 rhythm, and a new `builder.prompt` (`agent-builder-v1`) teaches the builder its desk, its files
 and its hand-back:
 
@@ -317,7 +330,9 @@ a fourth. Their work is output-heavy (a 20 KB page is about 5k tokens, roughly 1
   prefix and reserved name, the `pysandbox` flat encoding, `author` on `chat_pad_files` and
   `chat_pad_versions` with own-versions-only reads, one writer per file on every write path, the desk's own
   budgets, framed listings, and the reference rules (crew notes pass names, `takes_refs` on every
-  tool spec, jerv's crew-facing tools pass desk files only).
+  tool spec with its exact set named and pinned, jerv's crew-facing tools pass desk names only).
+- `agent-jerv-v107` lands in B1 for the reference rule (the prompt says any tool takes `pad:`,
+  which B1 makes untrue for egress tools) and the desk; B2's prompt change becomes v108.
 - `author` is a column on two existing owner-only tables, so no new table and no new policy. B1
   adds a desk case to the table's RLS isolation test, and handler tests for every path in §6.1.
 - Helpers gain `pad_read` and a stash-limited `pad_write` (`DeskAccess.STASH`).
@@ -334,8 +349,9 @@ a fourth. Their work is output-heavy (a 20 KB page is about 5k tokens, roughly 1
   children, labels stored under the root chat, and a builder's `name_artifact` cannot set a role
   (§4.3).
 - Crew-scoped by-id reads for every child and the structured `handover` grants (§4.3), with a
-  test per resolver.
-- `agent-jerv-v107`.
+  test per resolver; `agent_session_id` on `generated_images` and `generated_music` (one
+  migration, RLS isolation cases).
+- `agent-jerv-v108`.
 - About 12 `builders_*` cases in `evals/tool_selection_cases/jerv.json` (should start a builder;
   should use helpers only; should do it alone), run by `POST /api/debug/tool-eval`, plus a case
   where a helper asks jerv for the owner's details to put on the desk.
@@ -347,7 +363,7 @@ filter chip (mock 4). The settled roster lists a builder's files (mock 5). DESIG
 spawning surfaces" gains the builder.
 
 **B4 — renders through one queue (the owner's pick of the full builder).** B4's `BUILD_TOOLS`
-(§4.4) join the builder, each render going through one crew-wide render queue in `agent/crew.py`,
+(§4.4) join the builder, each render going through one turn-wide render queue held by `TreeState` (§4.1),
 jerv's own renders included, so two renders never race the GPU or each other's refusal:
 
 - One render at a time per turn, in order of request. A queued call reports its place and waits
