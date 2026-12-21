@@ -12,15 +12,16 @@ faked in the browser, and S3 is built from the plan.
 - **The ask** (`ask-dark.png`, `ask-light.png`): the shared `Sheet`, titled *Past chats*, with the
   Plan sheet's card. It opens by itself once when jerv asks. Swiping it away answers nothing, and
   the pill reopens it.
-- **The pill** in the composer's foot, beside the context meter, on every jerv chat that can
-  ask: a plain magnifier; amber *search?* while an ask waits (`waiting.png`); green *past chats* while the
-  rest-of-conversation grant is on (`answer.png`); crossed out when this chat is barred.
+- **The pill** in the composer's foot, beside the context meter, on every jerv chat that can ask.
+  In this order: amber *search?* while an ask waits (`waiting.png`); green *past chats* while the
+  rest-of-conversation grant is on (`answer.png`); crossed out when the chat is `search_eligible`
+  and barred; otherwise a plain magnifier.
 - **The same sheet, opened from the pill** (`allowed.png`, `barred-sheet.png`): the grant with
   **Stop**, or how to ask. The switch *Future chats can search this one* is there only where the
   server says `search_eligible`.
 - **The results card** (`answer.png`): each row opens that chat as a normal chat.
-- **Chats** (`chats.png`, `scope.png`): a crossed magnifier marks a barred chat. The swipe rail is
-  unchanged; the sheet its *scope* button opens gains the switch, which saves at once, where the
+- **Chats** (`chats.png`, `scope.png`): a crossed magnifier marks a barred chat, only
+  where it is `search_eligible`. The swipe rail is unchanged; the sheet its *scope* button opens gains the switch, which saves at once, where the
   chat is `search_eligible`.
 - **New chat** (`newchat.png`): the switch above **Start**, only while Jerv is picked.
 
