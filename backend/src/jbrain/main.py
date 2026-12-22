@@ -139,6 +139,7 @@ from jbrain.api import (
     growbot_brain,
     growbot_brainlog,
     growbot_calls,
+    growbot_dream_art,
     growbot_flash,
     growbot_llm,
     growbot_personas,
@@ -279,6 +280,7 @@ from jbrain.gmail.triage import TRIAGE_INBOX_SPEC
 from jbrain.growbot.body import SqlBodyRepo
 from jbrain.growbot.bodytests import SqlBodyTests
 from jbrain.growbot.calls import SqlCallLog
+from jbrain.growbot.dream_art import DreamArt
 from jbrain.growbot.journal import SqlJournal
 from jbrain.growbot.personas import SqlPersonaRepo
 from jbrain.growbot.policies import SqlPolicyRepo
@@ -1475,6 +1477,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.image_render = None
             app.state.beside_gufo = None
             app.state.lyric_checker = None
+        # The creature's dream pictures paint through the render core, or not at all.
+        app.state.growbot_dream_art = DreamArt(app.state.image_render)
         # analyze_image needs the vision router and the attachment store, NOT ComfyUI, so
         # it is wired unconditionally (generate/edit join it below on the ComfyUI gate):
         # every box with a vision route can analyze an attached image, and the chat
@@ -2879,6 +2883,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(growbot_body.internal_router, prefix="/internal")
     app.include_router(growbot_policies.internal_router, prefix="/internal")
     app.include_router(growbot_personas.internal_router, prefix="/internal")
+    app.include_router(growbot_dream_art.internal_router, prefix="/internal")
     app.include_router(growbot_brain.internal_router, prefix="/internal")
     app.include_router(growbot_llm.router, prefix="/internal")
     app.include_router(growbot_calls.internal_router, prefix="/internal")

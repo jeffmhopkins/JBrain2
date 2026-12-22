@@ -126,6 +126,9 @@ class Pulled:
     explore: bool = True
     # Whether this phone may use the owner's notes now (it is the one brain access is on for).
     brain: bool = False
+    # The newest dream picture (a PNG data URL) and the dream it belongs to; only with the soul.
+    dream_pic: str | None = None
+    dream_pic_ld: int | None = None
 
 
 PushResult = int | Literal["moved", "newer", "gone"]
@@ -199,6 +202,12 @@ class PersonaRepo(Protocol):
     async def push(
         self, ctx: SessionContext, pid: str, phone_id: str, base: int, soul: dict[str, Any]
     ) -> PushResult: ...
+    async def keep_dream_pic(
+        self, ctx: SessionContext, pid: str, phone_id: str, ld: int, png: str
+    ) -> bool | Away: ...
+    async def dream_pic(
+        self, ctx: SessionContext, pid: str, phone_id: str
+    ) -> tuple[int, str] | None | Away: ...
     async def memories(self, ctx: SessionContext, pid: str) -> list[Memory] | None: ...
     async def memory_view(
         self, ctx: SessionContext, pid: str, mid: str, i: int
@@ -658,6 +667,16 @@ class SqlPersonaRepo:
                         {"p": key, "id": m["id"], "m": _json(m["meta"]), "v": _json(m["views"])},
                     )
                 await self._bump_memories(session, key)
+            if memories == "clear":
+                # A new brain has dreamt nothing yet. An undo or restore keeps no old picture:
+                # the next dream paints a new one.
+                await session.execute(
+                    text(
+                        "UPDATE app.growbot_personas SET dream_pic = NULL, dream_pic_ld = NULL"
+                        " WHERE id = :p"
+                    ),
+                    {"p": key},
+                )
             await session.execute(
                 text(
                     "UPDATE app.growbot_personas SET soul = CAST(:s AS jsonb),"
@@ -942,6 +961,8 @@ class SqlPersonaRepo:
                         f"SELECT p.version, p.memories_version, p.face, p.voice,"
                         f" p.prefs_version, p.explore, p.brain_phone_id,"
                         f" {'p.soul' if with_soul else 'NULL'} AS soul,"
+                        f" {'p.dream_pic' if with_soul else 'NULL'} AS dream_pic,"
+                        " p.dream_pic_ld,"
                         " (SELECT b.code FROM app.growbot_body b WHERE b.persona_id = p.id"
                         "  LIMIT 1) AS wearing"
                         ", p.phone_id FROM app.growbot_personas p WHERE p.id = :p"
@@ -967,7 +988,65 @@ class SqlPersonaRepo:
                 row.prefs_version,
                 row.explore,
                 row.brain_phone_id == phone_id,
+                row.dream_pic,
+                row.dream_pic_ld if row.dream_pic is not None else None,
             )
+
+    async def keep_dream_pic(
+        self, ctx: SessionContext, pid: str, phone_id: str, ld: int, png: str
+    ) -> bool | Away:
+        """The creature's newest dream picture, from the phone that holds `pid`. False when it
+        belongs to an older dream than the one kept (a slow tab's), which is left as it is."""
+        if (key := _uuid(pid)) is None:
+            return "gone"
+        async with scoped_session(self._maker, ctx) as session:
+            row = (
+                await session.execute(
+                    text(
+                        "SELECT phone_id, dream_pic_ld FROM app.growbot_personas"
+                        " WHERE id = :p FOR UPDATE"
+                    ),
+                    {"p": key},
+                )
+            ).first()
+            if row is None:
+                return "gone"
+            if row.phone_id != phone_id:
+                return "moved"
+            if row.dream_pic_ld is not None and ld < row.dream_pic_ld:
+                return False
+            await session.execute(
+                text(
+                    "UPDATE app.growbot_personas SET dream_pic = :png, dream_pic_ld = :ld"
+                    " WHERE id = :p"
+                ),
+                {"p": key, "png": png, "ld": ld},
+            )
+            return True
+
+    async def dream_pic(
+        self, ctx: SessionContext, pid: str, phone_id: str
+    ) -> tuple[int, str] | None | Away:
+        """(dream, picture) for the phone that holds `pid`, None when there is none."""
+        if (key := _uuid(pid)) is None:
+            return "gone"
+        async with scoped_session(self._maker, ctx) as session:
+            row = (
+                await session.execute(
+                    text(
+                        "SELECT phone_id, dream_pic, dream_pic_ld FROM app.growbot_personas"
+                        " WHERE id = :p"
+                    ),
+                    {"p": key},
+                )
+            ).first()
+        if row is None:
+            return "gone"
+        if row.phone_id != phone_id:
+            return "moved"
+        if row.dream_pic is None or row.dream_pic_ld is None:
+            return None
+        return row.dream_pic_ld, row.dream_pic
 
     async def push(
         self, ctx: SessionContext, pid: str, phone_id: str, base: int, soul: dict[str, Any]
