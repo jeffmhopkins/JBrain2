@@ -1,24 +1,27 @@
-// The part of a column plot on screen when it is zoomed: a window [from, to) in columns.
+// The part of a column plot on screen: a window [from, to) in columns, which may reach past
+// the columns drawn (the caller loads them once the gesture settles).
 //
 // Pure, so the gesture code in StackedGpuPlot only measures fingers and the arithmetic
-// (keep the column under the fingers where it was, never past either end) is tested here.
+// (keep the column under the fingers where it was, never past the limits) is tested here.
 
 export interface PlotView {
   from: number;
   to: number;
 }
 
-/** The narrowest window, in columns: past this a column is wider than a finger and a
- *  pinch has nothing more to show. */
-export const MIN_SPAN = 8;
+/** How far the window may go, in columns: its ends and its narrowest and widest span. */
+export interface PlotBounds {
+  lo: number;
+  hi: number;
+  minSpan: number;
+  maxSpan: number;
+}
 
-/** The window kept between MIN_SPAN and the whole plot and inside it, or null for the
- *  whole plot (the unzoomed default, so a range switch or a reset needs no window). */
-export function clampView(view: PlotView | null, n: number): PlotView | null {
-  if (view === null || n <= 0) return null;
-  const span = Math.min(n, Math.max(Math.min(MIN_SPAN, n), view.to - view.from));
-  if (span >= n) return null;
-  const from = Math.min(n - span, Math.max(0, view.from));
+/** The window kept between its narrowest and widest span and inside the bounds. */
+export function clampView(view: PlotView, b: PlotBounds): PlotView {
+  const room = b.hi - b.lo;
+  const span = Math.min(room, b.maxSpan, Math.max(b.minSpan, view.to - view.from));
+  const from = Math.min(b.hi - span, Math.max(b.lo, view.from));
   return { from, to: from + span };
 }
 
@@ -26,24 +29,22 @@ export function clampView(view: PlotView | null, n: number): PlotView | null {
  *  at `startAt` (0..1 across the plot) when the pinch began now at `at`, so the fingers
  *  both zoom and drag the graph the way a photo does. */
 export function pinchView(
-  start: PlotView | null,
-  n: number,
+  start: PlotView,
+  b: PlotBounds,
   scale: number,
   startAt: number,
   at: number,
-): PlotView | null {
-  const s = start ?? { from: 0, to: n };
-  const span0 = s.to - s.from;
-  const anchor = s.from + startAt * span0;
-  const span = Math.min(n, Math.max(Math.min(MIN_SPAN, n), span0 * scale));
+): PlotView {
+  const span0 = start.to - start.from;
+  const anchor = start.from + startAt * span0;
+  const span = Math.min(b.maxSpan, Math.max(b.minSpan, span0 * scale));
   const from = anchor - at * span;
-  return clampView({ from, to: from + span }, n);
+  return clampView({ from, to: from + span }, b);
 }
 
 /** A drag: the window moved by `dx` of the plot's width (a finger moving right shows
  *  earlier columns, as when dragging a page). */
-export function panView(start: PlotView | null, n: number, dx: number): PlotView | null {
-  if (start === null) return null;
+export function panView(start: PlotView, b: PlotBounds, dx: number): PlotView {
   const shift = -dx * (start.to - start.from);
-  return clampView({ from: start.from + shift, to: start.to + shift }, n);
+  return clampView({ from: start.from + shift, to: start.to + shift }, b);
 }

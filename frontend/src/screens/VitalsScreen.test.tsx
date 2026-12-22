@@ -22,9 +22,7 @@ import {
   formatChip,
   formatElapsed,
   prefillColumns,
-  toZoom,
   withFreshCalls,
-  zoomView,
 } from "./VitalsScreen";
 
 const opsTurns = vi.hoisted(() => vi.fn());
@@ -63,10 +61,15 @@ const noCalls = vi.hoisted(
   () => async (): Promise<ModelCalls> => ({ groups: [], activities: [], running: [], calls: [] }),
 );
 const opsVitalsAttribution = vi.hoisted(() =>
-  vi.fn(async (_s: number, _b: number): Promise<CallAttribution | null> => null),
+  vi.fn(
+    async (_s: number, _b: number, _until?: number | null): Promise<CallAttribution | null> => null,
+  ),
 );
 const opsVitalsRangeHistory = vi.hoisted(() =>
-  vi.fn(async (_s: number): Promise<VitalsRangeHistory | null> => null),
+  vi.fn(
+    async (_s: number, _n?: number, _until?: number | null): Promise<VitalsRangeHistory | null> =>
+      null,
+  ),
 );
 const opsVitalsSpeed = vi.hoisted(() =>
   vi.fn(async (_s: number): Promise<CallSpeed | null> => null),
@@ -1255,9 +1258,35 @@ describe("every model call", () => {
     fireEvent.click(screen.getByRole("button", { name: "7d" }));
 
     await waitFor(() => expect(opsVitalsCalls).toHaveBeenCalledWith(7 * 86_400));
-    await waitFor(() => expect(opsVitalsAttribution).toHaveBeenCalledWith(7 * 86_400, 168));
-    // A week is read from the box's history, not the browser's hour-long ring.
-    await waitFor(() => expect(opsVitalsRangeHistory).toHaveBeenCalledWith(7 * 86_400));
+    // The graph reads a week to now in two-hour columns (the column holding now included),
+    // and from the box's history, not the browser's hour-long ring.
+    const week = ([seconds, n, until]: unknown[]) =>
+      seconds === 85 * 7200 && n === 85 && until === null;
+    await waitFor(() => expect(opsVitalsAttribution.mock.calls.some(week)).toBe(true));
+    await waitFor(() => expect(opsVitalsRangeHistory.mock.calls.some(week)).toBe(true));
+  });
+
+  it("reads the columns of a window dragged into the past, ending where it was left", async () => {
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+    await waitFor(() => expect(opsVitalsAttribution).toHaveBeenCalled());
+    const plot = screen.getByRole("img", { name: /GPU busy/ }).parentElement as HTMLElement;
+    plot.getBoundingClientRect = () => ({ left: 0, width: 300 }) as DOMRect;
+
+    // Two widths to the right: the window ends half an hour ago.
+    fireEvent.pointerDown(plot, { pointerId: 1, clientX: 0, pointerType: "touch" });
+    fireEvent.pointerMove(plot, { pointerId: 1, clientX: 600, pointerType: "touch" });
+    fireEvent.pointerUp(plot, { pointerId: 1, clientX: 600, pointerType: "touch" });
+
+    await waitFor(() =>
+      expect(opsVitalsAttribution.mock.calls.some(([, , until]) => typeof until === "number")).toBe(
+        true,
+      ),
+    );
+    expect(screen.getByRole("button", { name: "Back to now" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "15m" })).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to now" }));
+    expect(screen.queryByRole("button", { name: "Back to now" })).toBeNull();
   });
 
   it("splits the legend by each feature's share of model time", async () => {
@@ -1814,25 +1843,5 @@ describe("a call's speed graph", () => {
     render(<VitalsScreen selectedTurnId={`call:${reading.id}`} onSelectTurn={vi.fn()} />);
 
     expect(await screen.findByText(/Still reading the prompt/)).toBeInTheDocument();
-  });
-});
-
-describe("a zoomed graph on the box's clock", () => {
-  it("keeps a window off the newest columns on the same seconds as the grid steps", () => {
-    const zoom = toZoom({ from: 30, to: 60 }, "15m", 0, 10_000, 90);
-    expect(zoom.live).toBe(false);
-    // One step later the grid starts a column later; the window is a column earlier on it.
-    expect(zoomView(zoom, "15m", 10_000, 10_000, 90)).toEqual({ from: 29, to: 59 });
-  });
-
-  it("keeps a window that reaches now on now", () => {
-    const zoom = toZoom({ from: 60, to: 90 }, "15m", 0, 10_000, 90);
-    expect(zoom.live).toBe(true);
-    expect(zoomView(zoom, "15m", 50_000, 10_000, 90)).toEqual({ from: 60, to: 90 });
-  });
-
-  it("shows a newly picked range whole", () => {
-    const zoom = toZoom({ from: 30, to: 60 }, "15m", 0, 10_000, 90);
-    expect(zoomView(zoom, "1h", 0, 30_000, 120)).toBeNull();
   });
 });
