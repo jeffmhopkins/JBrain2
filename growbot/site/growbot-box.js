@@ -330,6 +330,7 @@
 
   // 2. The box's soul, which every write this page makes starts from.
   var wearing = persona ? state.json.wearing || "" : null;
+  var undoS = 0;
   if (!keep) {
     var pulled = sync("GET", PATH);
     if (isAway(pulled.status, pulled.json)) { away(pulled.status); return; }
@@ -344,6 +345,7 @@
       if (!put(KEY, JSON.stringify(pulled.json.soul))) return;
       setMeta({ persona: pulled.json.persona, version: pulled.json.version, dirty: false });
       wearing = pulled.json.wearing || "";
+      if (typeof pulled.json.undo_s === "number") undoS = pulled.json.undo_s;
     } else if (!meta().persona) {
       // Nothing from the box and nothing of a persona here: the creature runs as it is.
       return;
@@ -430,6 +432,30 @@
     });
   }
   if (meta().dirty) timer = setTimeout(push, PUSH_AFTER_MS);
+
+  // 4b. Upstream's "reset his brain" and its undo (apply.py BRAIN_BOX_PATCHES): one call to the
+  //     box, which checkpoints the soul and his pictures first. The undo is the box's to keep:
+  //     the sidecar holds that checkpoint for this phone alone, for the few minutes the pull
+  //     says (`undo_s`), so nothing of the old brain stays on the phone. Synchronous, as
+  //     upstream's reset is: the panel reloads the page the moment it says yes.
+  var undoUntil = undoS > 0 ? Date.now() + undoS * 1000 : 0;
+  window.gbBoxUndoable = function () { return Date.now() < undoUntil; };
+  window.gbBoxBrain = function (op) {
+    if (op !== "reset" && op !== "undo") return false;
+    if (op === "undo" && !window.gbBoxUndoable()) return false;
+    // No push of the old brain may land after the new one.
+    held = true;
+    clearTimeout(timer);
+    var r = sync("POST", PATH, JSON.stringify({ op: op, persona: loaded }));
+    if (r.status !== 200 || !r.json || typeof r.json.version !== "number") {
+      held = false;
+      if (meta().dirty) timer = setTimeout(push, PUSH_AFTER_MS);
+      return false;
+    }
+    undoUntil = r.json.undo_s > 0 ? Date.now() + r.json.undo_s * 1000 : 0;
+    setMeta({ persona: loaded, version: r.json.version, dirty: false });
+    return true;
+  };
 
   // 5. An owner's edit, a hand-over or a deletion, noticed within a poll.
   function poll() {

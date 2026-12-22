@@ -196,10 +196,13 @@ Where the build departs from the text above, and why:
   tall moved to 40/140, which is the owner's upright rest itself, so the default rest is now
   `STAND_TALL` and `gb_rest_stand = tall` keeps the old 50/130 stance. `gb_explore` and
   `gb_resttall` go with their fences.
-- **Brain reset hidden on the box.** Upstream's reset forgets pictures by moving `gb_vm_gen`,
-  which our namespace never does, so on the box it only refused. The row is hidden behind
-  `__gbBox` and `gb_vm_gen` is dropped at load; the box-checkpoint reset and its 10-minute undo
-  land in their own PR, the last of U1's ledger.
+- **Brain reset through the box, its undo kept by the sidecar.** Upstream's reset forgets
+  pictures by moving `gb_vm_gen`, which our namespace never does, so `gb_vm_gen` is dropped at
+  load and the re-pin hid the row; its own PR brought it back as the ledger's box call. One
+  change from the ledger: the sidecar, not the page, keeps the reset's checkpoint id, for that
+  phone alone, so the page can name no checkpoint at all, and the pull's `undo_s` keeps the Undo
+  across a reload for the rest of its ten minutes. The undo has no `checkpoint` field from the
+  page. The dream picture's part waits for U2.
 - **Two state lines out of the system text.** Upstream's eye-pick line and learned-facts recall
   joined the cached system message; both move into the turn's own message.
 - **Upstream removed `looksLikeMeta`**, so our tightening of it is gone with it; the barge-in

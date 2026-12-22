@@ -243,6 +243,9 @@ MAX_DREAM_BODY = 256 * 1024
 DREAM_WAIT_S = 120.0
 # One waiting dream per persona; a box holds a handful of personas.
 DREAMS_MAX = 64
+# A phone's own brain reset, kept here so its undo names only the checkpoint that reset made:
+# per phone, {persona, checkpoint, until}; the box's own clock bounds it too (PHONE_UNDO_S).
+RESETS_MAX = 64
 MAX_MEMORY_BODY = 2_500_000
 MEMORY_ID_RE = re.compile(r"r[0-9a-f]{1,32}")
 # The creature's diary (upstream's brain log): a snapshot is at most 70 KB on the page
@@ -1267,6 +1270,7 @@ class GrowBot:
         self._cal_pool: Executor = ThreadPoolExecutor(SOUL_WORKERS, "growbot-cal")
         self._act_rid = ACT_RID_BASE
         self._dreams: dict[str, _Later] = {}
+        self._resets: dict[str, tuple[str, str, float]] = {}
         self.did = hashlib.sha256(b"growbot-on-the-box").hexdigest()[:16]
 
     # -- outbound ---------------------------------------------------------------
@@ -2090,6 +2094,8 @@ class GrowBot:
             payload: dict[str, Any] = who
         elif req.method == "POST" and not state:
             msg = _parse(req.body)
+            if msg is not None and "op" in msg:
+                return await self._soul_reset(claims.persona, claims.phone, msg)
             base = msg.get("base") if msg else None
             if msg is None or isinstance(base, bool) or not isinstance(base, int):
                 return json_response(400, {"error": "a soul and the version it came from"})
@@ -2109,8 +2115,62 @@ class GrowBot:
                 return json_response(503, {"error": "the box is busy"}, headers)
             # The page keeps which persona its unsent writes belong to, so a phone that was
             # given another persona never pushes the old one's soul into the new one.
-            return json_response(200, {**got, "persona": claims.persona}, headers)
+            pull = req.method == "GET" and not state
+            extra = {"undo_s": self._undo_left(claims.phone, claims.persona)} if pull else {}
+            return json_response(200, {**got, **extra, "persona": claims.persona}, headers)
         if up.status in (400, 404, 409, 413):
+            try:
+                detail = json.loads(up.body).get("detail")
+            except (ValueError, AttributeError):
+                detail = None
+            why = detail if isinstance(detail, str) else "refused"
+            return json_response(up.status, {"error": why[:200]}, headers)
+        return json_response(503, {"error": "the box is busy"}, headers)
+
+    def _undo_left(self, phone: str, persona: str) -> int:
+        kept = self._resets.get(phone)
+        if kept is None or kept[0] != persona:
+            return 0
+        left = kept[2] - time.monotonic()
+        if left <= 0:
+            self._resets.pop(phone, None)
+            return 0
+        return math.ceil(left)
+
+    async def _soul_reset(self, persona: str, phone: str, msg: dict[str, Any]) -> Response:
+        """`POST {op: "reset", persona}`: upstream's "reset his brain", on the box. The api
+        checkpoints the soul and visual memories, then writes the newborn; this keeps the
+        checkpoint's id for this phone alone. `POST {op: "undo", persona}` restores that one
+        checkpoint, once, while this phone still holds the persona and within its time. The
+        page never names a checkpoint, so it can restore no other."""
+        headers = [("Cache-Control", "no-store")]
+        op = msg.get("op")
+        if op not in ("reset", "undo"):
+            return json_response(400, {"error": "reset or undo"}, headers)
+        if msg.get("persona") != persona:
+            return json_response(409, {"error": "other"}, headers)
+        payload: dict[str, Any] = {"persona": persona, "phone": phone, "op": op}
+        if op == "undo":
+            if not self._undo_left(phone, persona):
+                return json_response(404, {"error": "gone"}, headers)
+            # Spent before the call: an undo that fails is not tried twice on one checkpoint.
+            payload["checkpoint"] = self._resets.pop(phone)[1]
+        up = await self._call(
+            self._api_post, "/internal/growbot/soul/reset", payload, pool=self._soul_pool
+        )
+        got = _parse(up.body) if up.status == 200 else None
+        if got is not None:
+            cid, undo_s = got.get("checkpoint"), got.get("undo_s")
+            if op == "reset" and isinstance(cid, str) and cid and isinstance(undo_s, int):
+                if phone not in self._resets and len(self._resets) >= RESETS_MAX:
+                    self._resets.pop(next(iter(self._resets)))
+                self._resets[phone] = (persona, cid, time.monotonic() + undo_s)
+            return json_response(
+                200,
+                {"version": got.get("version"), "undo_s": self._undo_left(phone, persona)},
+                headers,
+            )
+        if up.status in (400, 404, 409):
             try:
                 detail = json.loads(up.body).get("detail")
             except (ValueError, AttributeError):

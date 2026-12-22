@@ -839,6 +839,78 @@ async def push_soul(request: Request, body: PushIn) -> PushedOut:
     return PushedOut(version=result)
 
 
+# A reset the phone asked for, and how long its own undo lasts (plan U1, the ledger's "reset his
+# brain"). The why marks the checkpoint as one a phone may undo; the owner's are never.
+_PHONE_RESET = ("Before a reset on his phone", "made before a reset on his phone")
+_PHONE_UNDO = ("Before undoing a reset", "made before a reset was undone on his phone")
+PHONE_UNDO_S = 600
+
+
+class ResetIn(PhoneIn):
+    op: str = ""
+    # For an undo: the checkpoint this phone's own reset returned, which the sidecar kept.
+    checkpoint: str = ""
+
+
+class ResetOut(BaseModel):
+    version: int
+    checkpoint: str
+    undo_s: int
+
+
+@internal_router.post("/soul/reset")
+async def phone_reset(request: Request, body: ResetIn) -> ResetOut:
+    """The creature's own "reset his brain", and its undo. Only the phone holding the persona,
+    only from the version it holds (409 `newer` otherwise), and an undo only of a phone reset of
+    this persona from the last PHONE_UNDO_S seconds (404 `gone` otherwise, the same as a
+    checkpoint that is not there). Each write checkpoints first, as every owner write does."""
+    if not _phone_ok(body):
+        raise HTTPException(status_code=401, detail="unauthorized")
+    if body.op not in ("reset", "undo"):
+        raise HTTPException(status_code=400, detail="reset or undo")
+    repo = _repo(request)
+    got = await repo.pull(_SYSTEM_OWNER, body.persona, body.phone)
+    if isinstance(got, str):
+        raise _away(got)
+    mems: MemoriesDo
+    if body.op == "reset":
+        p = await repo.get_persona(_SYSTEM_OWNER, body.persona)
+        if p is None:
+            raise _away("gone")
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        soul, before = souls.reborn(got.soul, p.name, now_ms), _PHONE_RESET
+        mems = "clear"
+    else:
+        cp = await repo.get_checkpoint(_SYSTEM_OWNER, body.checkpoint)
+        age = (datetime.now(UTC) - cp.created_at).total_seconds() if cp is not None else None
+        if (
+            cp is None
+            or age is None
+            or cp.persona_id != body.persona.lower()
+            or not cp.auto
+            or cp.why != _PHONE_RESET[1]
+            or cp.soul is None
+            or not 0 <= age <= PHONE_UNDO_S
+        ):
+            raise _away("gone")
+        soul, before = cp.soul, _PHONE_UNDO
+        mems = ("from", cp.id)
+    done = await repo.write_soul(
+        _SYSTEM_OWNER, body.persona, soul, before=before, expect=got.version, memories=mems
+    )
+    if done is None:
+        raise _away("gone")
+    if done == "stale":
+        raise HTTPException(status_code=409, detail="newer")
+    persona, made = done
+    undo = body.op == "reset" and made is not None
+    return ResetOut(
+        version=persona.version,
+        checkpoint=made.id if undo and made is not None else "",
+        undo_s=PHONE_UNDO_S if undo else 0,
+    )
+
+
 @internal_router.get("/body/{code}")
 async def body_rider(request: Request, code: Code) -> BodyOut:
     """Who wears robot `code` and from which phone: the relay lets only that phone drive it."""

@@ -83,8 +83,15 @@ allowlist (the SVG namespace, the relay's `wss://`/`ws://`, the robot's setup ad
 Dave sim's run fails on any request, socket, navigation or popup that leaves the box.
 
 Upstream's brain reset (Settings, soul) keeps its undo copy on the phone and forgets his
-pictures by moving their namespace, which the box's own namespace never does, so it is hidden
-on the box until it goes through a box checkpoint.
+pictures by moving their namespace, which the box's own namespace never does. On the box it is
+one call, `POST /api/box/persona {op: "reset"}` (`BRAIN_BOX_PATCHES`, growbot-box.js
+`gbBoxBrain`). The api checkpoints the soul and his pictures, then writes a newborn
+(`souls.reborn`: what he came with, his person's languages, a new `brainAt`) and clears the
+pictures. The sidecar keeps that checkpoint's id for this phone alone, and `{op: "undo"}`
+restores it once, within ten minutes, while the phone still holds the persona. The page never
+names a checkpoint, and the api refuses any but a phone reset of that persona from the last ten
+minutes. The pull's `undo_s` keeps the panel's Undo across a reload. Nothing of the old brain
+stays on the phone, and the owner's checkpoints and restore are unchanged.
 
 To move to a new upstream: change the pin in `upstream.json` (and run `./sync.sh
 --refresh-live` to take the site's newer files), run `./sync.sh`, and review the diff in its own

@@ -5346,10 +5346,6 @@ NO_CLOUD_PATCHES: list[tuple[str, str, str, int]] = [
         ' else localStorage.removeItem("gb_face_style"); }',
         1,
     ),
-    # Upstream's brain reset keeps its undo copy on the phone and forgets his pictures by moving
-    # their namespace, which the box's own namespace never does, so it would only refuse. Hidden
-    # on the box until the reset goes through the box's own checkpoint.
-    ("v3/next.html", "    brainResetHTML()+   // 1117", '    (window.__gbBox?"":brainResetHTML())+   // 1117', 1),
     # Upstream's ad-attribution tag, whose file the build no longer ships.
     ("v3/next.html", '\n<script src="/gb-attr.js"></script>', "\n", 1),
     ("v3/next.html", _ENTRY_BRAND, '<a class="gb-entry-brand" aria-label="Growbot">', 1),
@@ -5445,6 +5441,55 @@ NO_CLOUD_PATCHES: list[tuple[str, str, str, int]] = [
     ("v3/next.html", '.test(u)) u="https://"+u;', '.test(u)) u="";', 2),
 ]
 PATCHES += NO_CLOUD_PATCHES
+
+# Upstream's brain reset keeps its undo copy on the phone and forgets his pictures by moving their
+# namespace, which the box's own namespace never does. On the box the reset, its undo and whether
+# there is one to offer are growbot-box.js's gbBoxBrain and gbBoxUndoable: one call, which the box
+# checkpoints first (the soul and his pictures), and an undo the box keeps for this phone for ten
+# minutes. Nothing of the old brain stays on the phone.
+BRAIN_BOX_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        "function brainUndoable(){ var b=brainBak();",
+        'function brainUndoable(){ if(window.__gbBox) return typeof window.gbBoxUndoable==="function"'
+        "&&window.gbBoxUndoable()===true; var b=brainBak();",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "function brainReset(){\n",
+        "function brainReset(){\n"
+        '  if(window.__gbBox){ if(!_live||!soulOwned()) return _brainNo("reset","owner");'
+        ' return typeof window.gbBoxBrain==="function"&&window.gbBoxBrain("reset")===true'
+        '||_brainNo("reset","box"); }\n',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "function brainUndo(){\n",
+        "function brainUndo(){\n"
+        '  if(window.__gbBox){ if(!_live||!soulOwned()) return _brainNo("undo","owner");'
+        ' return typeof window.gbBoxBrain==="function"&&window.gbBoxBrain("undo")===true'
+        '||_brainNo("undo","box"); }\n',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "your credits, robot and settings stay. you can undo this for 7 days.",
+        'your credits, robot and settings stay. you can undo this for "+(window.__gbBox?"10'
+        ' minutes":"7 days")+".',
+        1,
+    ),
+    # Upstream's boot sweep drops the phone-kept copy and its picture namespaces; on the box
+    # there are none, and its picture store is the box's.
+    (
+        "v3/next.html",
+        "function brainBakSweep(){ var raw=null,",
+        "function brainBakSweep(){ if(window.__gbBox) return; var raw=null,",
+        1,
+    ),
+]
+PATCHES += BRAIN_BOX_PATCHES
 
 # Tapping Wake is the owner turning to him: his greeting, and a retry of it, ranks him first for a
 # checkpoint (`gufo_cache.creature_turn`), so the first words said to him don't wait on another
