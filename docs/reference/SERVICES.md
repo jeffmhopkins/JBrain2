@@ -10,7 +10,7 @@ explains the *design* and the *why*, this is the *what's actually here*.
 
 Everything is one Docker Compose stack (`deploy/docker-compose.yml`, project name
 `jbrain`) on one Ubuntu host. Most services are internal-only; only `proxy`
-(80/443, and the LAN-only GrowBot site on :8444), the `wall` display (LAN :8800) and `growbot`'s
+(80/443, the LAN-only GrowBot site on :8444, and the owner site on :8443, which only a paired phone's certificate opens), the `wall` display (LAN :8800) and `growbot`'s
 robot clock (SNTP, LAN UDP :8123) publish a port.
 
 ## The stack at a glance
@@ -19,7 +19,7 @@ robot clock (SNTP, LAN UDP :8123) publish a port.
 
 | Service | Tech | Role | Net |
 |---|---|---|---|
-| `proxy` | Caddy | TLS termination (Let's Encrypt direct, or plain HTTP behind the tunnel), serves the built PWA, routes `/api`, LAN HTTPS for `jbrain.local`, the GrowBot site `jbrain.local:8444` (to `growbot`, the Cookie header rebuilt to `gb_session` alone, `/internal*` refused), jcode-preview wildcard. Ports 80/443 and 8444; the owner site's 8443 is never published. Overwrites `X-Real-IP` with its own peer on every request to the api, which is what the api's per-client rate limits and panel nudges read (`backend/src/jbrain/api/client_ip.py`): believed only from this container, and `Cf-Connecting-IP` only when that peer is `cloudflared`. | edge |
+| `proxy` | Caddy | TLS termination (Let's Encrypt direct, or plain HTTP behind the tunnel), serves the built PWA, routes `/api`, LAN HTTPS for `jbrain.local`, the GrowBot site `jbrain.local:8444` (to `growbot`, the Cookie header rebuilt to `gb_session` alone, `/internal*` refused), jcode-preview wildcard. Ports 80/443 and 8444; the owner site's 8443 is published for paired phones. Overwrites `X-Real-IP` with its own peer on every request to the api, which is what the api's per-client rate limits and panel nudges read (`backend/src/jbrain/api/client_ip.py`): believed only from this container, and `Cf-Connecting-IP` only when that peer is `cloudflared`. | edge |
 | `api` | FastAPI (async) | The REST API, auth, CRUD, search, agent chat. The internet-facing surface — never mounts the Docker socket. Serves `/api/coder/llm/v1/*` and `/api/coder/mcp` to the Coder gateways alone (a `coder_core` peer check; Caddy 404s both from outside), and runs the 60 s Coder public-address task (through `coder-egress`) and the 10-minute Coder ledger sweep. | edge, internal, jcode, jlaunch, render, radio, sandbox, panel, browser, growbot_lane; coder_core (10.230.0.3) attached at runtime, not in compose (a fixed address there breaks every `compose run api` one-off): coder-runtime.sh each update, the supervisor on each egress push and smoke start |
 | `worker` | same image as `api` | Postgres job-queue consumer: extraction, chunking, embedding, analysis, wiki builds, the scheduled sweeps. | internal |
 | `db` | TimescaleDB-HA (Postgres 17 + Timescale + PostGIS + pgvector) | The single stateful service — relational + vector + FTS + time-series + geo + job queue + workflow state. | internal |
@@ -455,7 +455,10 @@ transitions emit workflow events).
   directories owned like the restored files so uploads keep working; with `none`,
   `db-only` or a missing manifest it leaves the volume as-is rather than wipe it. Dumps
   from before the store pair with a full `blobs-<stamp>.tar.gz`, which restore still
-  extracts and pruning keeps while a kept dump needs it.
+  extracts and pruning keeps while a kept dump needs it. Every backup also saves the owner
+  tunnel's two CAs as `owner-keys-<stamp>.tar` (root-only, pruned with its dump), and restore
+  puts them back, so paired phones survive a rebuilt box. **Export leaves them out**: any owner
+  session can download it. An import keeps the box's own.
 - **Supervisor + Ops screen** — per-container health, restart, live log tails,
   and the update / export / import flows (a detached one-shot updater container
   that survives the stack restarting beneath it). See `../runbooks/OPERATIONS.md` and the

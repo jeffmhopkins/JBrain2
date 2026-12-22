@@ -159,6 +159,17 @@ case "$1" in
     exit 0
     ;;
   run)
+    case "$*" in *jbrain_owner_keys*)
+      [ -n "${FAKE_KEYS_FAIL:-}" ] && exit 1
+      [ -z "${FAKE_KEYS:-}" ] && { echo none; exit 0; }
+      for a in "$@"; do
+        case "$a" in *:/out) out="${a%:/out}" ;; esac
+      done
+      while [ "$1" != "-c" ]; do shift; done
+      script="$2"
+      shift 6
+      exec sh -c "$script" -- "$FAKE_KEYS/keys" "$FAKE_KEYS/site" "$out" "$1"
+    esac
     out=""
     for a in "$@"; do
       case "$a" in *:/out) out="${a%:/out}" ;; esac
@@ -411,6 +422,21 @@ def test_a_second_backup_waits_for_the_first(tmp_path: Path) -> None:
     assert _names(backups, "jbrain-", ".dump") == set()
 
 
+def test_pairing_keys_go_with_their_dump(tmp_path: Path) -> None:
+    for name in (
+        "jbrain-20260801-070000.dump",
+        "owner-keys-20260801-070000.tar",
+        "jbrain-20261003-070000.dump",
+        "owner-keys-20261003-070000.tar",
+    ):
+        (tmp_path / name).touch()
+    _prune(tmp_path)
+    assert _finals(tmp_path) == [
+        "jbrain-20261003-070000.dump",
+        "owner-keys-20261003-070000.tar",
+    ]
+
+
 def test_prune_clears_day_old_temp_files_but_not_a_live_one(tmp_path: Path) -> None:
     stale = tmp_path / ".jbrain-20261001-000000.dump.tmp"
     live = tmp_path / ".blobs-20261004-115900.tar.gz.tmp"
@@ -481,6 +507,84 @@ def _restore_pick(backups: Path, stamp: str) -> str:
     )
     assert run.returncode == 0, run.stderr
     return run.stdout.strip()
+
+
+CA_FILES = {
+    "keys": ("owner-ca.key", "enroll-ca.key"),
+    "site": ("owner-ca.crt", "enroll-ca.crt"),
+}
+
+
+def _owner_keys(root: Path) -> Path:
+    vol = root / "owner"
+    for where, names in CA_FILES.items():
+        (vol / where).mkdir(parents=True)
+        for name in names:
+            (vol / where / name).write_text(f"{root.name} {name}")
+            (vol / where / name).chmod(0o600 if name.endswith(".key") else 0o644)
+    (vol / "site" / "site.key").write_text("the leaf, made again by ensure")
+    return vol
+
+
+def test_the_pairing_keys_are_backed_up_root_only_and_restored(tmp_path: Path) -> None:
+    box, other = tmp_path / "box", tmp_path / "other"
+    box.mkdir()
+    run = _backup(
+        box, FAKE_VOLUME=str(_volume(box, {"a": "a"})), FAKE_KEYS=str(_owner_keys(box))
+    )
+    assert run.returncode == 0, run.stderr
+    (archive,) = (box / "backups").glob("owner-keys-*.tar")
+    assert archive.stat().st_mode & 0o777 == 0o600
+    assert _temps(box / "backups") == []
+
+    other.mkdir()
+    vol = _owner_keys(other)
+    text = (DEPLOY / "restore.sh").read_text()
+    match = re.search(
+        r"^# --- keys restore ---.*?^# --- end keys restore ---\n", text, re.S | re.M
+    )
+    assert match, "restore.sh lost its keys restore"
+    restore = [
+        "bash",
+        "-c",
+        f'{match.group(0)}sh -c "$KEYS_RESTORE" -- "$@"',
+        "--",
+        str(vol / "keys"),
+        str(vol / "site"),
+    ]
+    subprocess.run([*restore, str(archive)], env=ENV, check=True)
+    for where, names in CA_FILES.items():
+        for name in names:
+            got = vol / where / name
+            assert got.read_text() == f"box {name}"
+            assert got.stat().st_mode & 0o777 == (
+                0o600 if name.endswith(".key") else 0o644
+            )
+    # A short archive replaces nothing.
+    short = tmp_path / "short.tar"
+    subprocess.run(
+        ["tar", "cf", str(short), "-C", str(_owner_keys(tmp_path) / "keys"), "."],
+        check=True,
+    )
+    assert subprocess.run([*restore, str(short)], env=ENV, check=False).returncode != 0
+    assert (vol / "keys" / "owner-ca.key").read_text() == "box owner-ca.key"
+
+
+def test_keys_that_cannot_be_backed_up_fail_the_nightly_but_not_an_update(
+    tmp_path: Path,
+) -> None:
+    vol = str(_volume(tmp_path, {"a": "a"}))
+    run = _backup(tmp_path, FAKE_VOLUME=vol, FAKE_KEYS_FAIL="1")
+    assert run.returncode == 1 and "pairing keys were not backed up" in run.stderr
+    # The dump is kept either way.
+    assert len(list((tmp_path / "backups").glob("jbrain-*.dump"))) == 1
+    run = _backup(tmp_path, FAKE_VOLUME=vol, FAKE_KEYS_FAIL="1", BACKUP_DB_ONLY="1")
+    assert run.returncode == 0, run.stderr
+
+
+def test_an_export_never_carries_the_pairing_keys() -> None:
+    script = (DEPLOY / "export-inner.sh").read_text()
+    assert "owner_keys" not in script and "owner_site" not in script
 
 
 def test_a_store_restore_rebuilds_the_volume_from_its_manifest(tmp_path: Path) -> None:
