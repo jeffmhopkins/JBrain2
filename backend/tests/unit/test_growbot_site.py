@@ -1271,6 +1271,18 @@ def test_a_long_clip_being_handed_over_still_leads_with_the_held_words() -> None
     assert got == {"asked": ["How are you today?", "How are you today? And the dog?"]}
 
 
+def test_going_on_at_length_still_leads_with_the_held_words() -> None:
+    got = _early(
+        f"{_ASKED} for(var i=0;i<4;i++){{ speak(9000); quiet(500);"
+        "peeked(stt.length-1,'part '+i+' and'); }"
+        "speak(2000); vadStop(); _sttOvl=1; quiet(3000); _sttOvl=0;"
+        "peeked(stt.length-1,'the end.'); out({asked:asked});"
+    )
+    assert got["asked"][1:] == [
+        "How are you today? part 0 and part 1 and part 2 and part 3 and the end."
+    ]
+
+
 def test_a_stalled_tick_does_not_make_a_click_a_voice() -> None:
     got = _early(
         f"{_ASKED} utt(); vadOn=true; vadStartT=vadVoiceT=now; now+=400; gbEarlyTick(now);"

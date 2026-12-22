@@ -7616,8 +7616,9 @@ function gbEarlyDrop(e,now){ _gbEarly=null; _gbEarlyDrops++; _gbHeld={words:e.wo
 function gbHeldWatch(h,busyT){ setTimeout(function(){ if(_gbHeld!==h) return;
   var now=Date.now(), g=_pcmLive&&_pcmUtt&&_gbUtts[_pcmUtt.gbId], stt=_sttOvl>0||window._sttBusy;
   if(vadOn||_pcmLive||stt||recording) busyT=now;
+  if(g&&g.text.join("")) h.t=now;   // real words: the wait starts over
   var early=now-h.t<4*GB_HELD_MAX_MS; if(recording||(early&&vadOn&&_gbVoice.long)) h.voiceT=now;
-  var going=now-h.voiceT<750||(g&&g.text.join(""))||(early&&stt);   // 750 ms: the clip is being handed over
+  var going=now-h.voiceT<750||(early&&stt);   // 750 ms: the clip is being handed over
   if(now-busyT>=GB_HELD_QUIET_MS||(!going&&now-h.t>=GB_HELD_MAX_MS)) gbHeldAsk(); else gbHeldWatch(h,busyT); },250); }
 function gbHeldAsk(){ var h=_gbHeld; _gbHeld=null; if(!h) return;
   pendingUser=pendingUser?h.words+Q_SEP+pendingUser:h.words; gbEarlyAsk(drainUser,true); }
