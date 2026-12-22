@@ -1,6 +1,6 @@
 # Camera screens: where the LAN cameras live in the PWA
 
-> **Status:** Proposed, awaiting the owner's pick · **Last verified:** 2026-12-22
+> **Status:** Decided: A, Camera wall (owner, 2026-12-22; two cameras, always) · **Last verified:** 2026-12-22
 
 Mocks for W3 of `../../plans/LAN_CAMERAS_PLAN.md`: seeing, aiming and casting the cameras, and
 what jerv looked at. `gen_images.py` draws the placeholder stills (no real photos), `gen.py` builds
@@ -9,8 +9,8 @@ the pages over `tokens.css` (lifted from `frontend/src/styles/tokens.css`) and `
 
 | File | Direction |
 |---|---|
-| `a-camera-wall.html` | **A · Camera wall.** A Cameras launcher tile opening on every camera's still, Aim in a sheet, an Activity tab. |
-| `b-viewfinder.html` | **B · Viewfinder.** One camera full width, tap-to-aim on the picture or a range strip, history drawer, landscape live view. Recommended. |
+| `a-camera-wall.html` | **A · Camera wall. Picked.** A Cameras launcher tile opening on every camera's still, Aim in a sheet, an Activity tab. |
+| `b-viewfinder.html` | **B · Viewfinder.** One camera full width, tap-to-aim on the picture or a range strip, history drawer, landscape live view. Was recommended; not picked. |
 | `c-folded-in.html` | **C · Folded in.** No new screen: the chat card is the remote; Settings and Cast gain camera bits. |
 | `overview.html` | The first screen of each, side by side. |
 

@@ -6051,6 +6051,48 @@ so **devices lead**, ranked by how much of their recent traffic was refused.
   apart; rows are not tappable), and nothing using it yet (steel: Spectrum's router keeps
   DNS for itself, so it says to set DNS by hand on a TV, with the box's own address).
 
+## Cameras — the camera wall (owner's pick A, 2026-12-22 — binding mock: `docs/mocks/camera-screens/a-camera-wall.html`; rivals B "Viewfinder" and C "Folded in" retained there; plan `docs/plans/LAN_CAMERAS_PLAN.md` W3c)
+
+The owner has two pan/tilt cameras and always will (*"I'm only ever planning on having two
+cameras so that probably works best"*), so every camera is on screen at once. Steel, like Cast.
+
+- **Its own launcher tile**, "Cameras" (a webcam), beside Home network. Its line is how many
+  cameras answer and when jerv or a task last looked: *2 · jerv 4m ago*, or *1 of 2* when one
+  doesn't answer. No line with no cameras. Read once per launcher open, never on the badge
+  poll: each read logs in to every camera.
+- **Cameras | Activity**, the shared segmented control, each with its count, and a refresh-all
+  button beside it (the top bar's right is the vitals chart, so it can't go there).
+- **The wall**: a card per camera, stacked full width. The still is 16:9 on black, with its age
+  top right (*now*, *25 s ago*, *2 min ago*) and *pan 48 · tilt 40* bottom left in mono. Under
+  it the camera's name with a green dot, the newest thing done with it (*jerv looked 14:32 ·
+  "Anyone at the door?"*, *Pet check task looked 14:30*, *You moved it 14:02*), and three icon
+  buttons: **Look again**, **Aim**, **Cast**. A camera that doesn't answer has a gray dot, says
+  *Not answering · why* in amber, and keeps its last still dimmed. Stills refresh every 15 s
+  while the wall is what's on screen, never under the Aim sheet, on Activity or in the
+  background. Under the cards a quiet link: *Add or change a camera in Settings → Devices →
+  Cameras*, which opens Settings on Devices. With no cameras the wall is that link in a card,
+  *No cameras yet*.
+- **Aim is a bottom sheet** (the shared Sheet) over the wall: *still every 3 s while open*, the
+  still (*moving…* top right while a move runs), Pan and Tilt bars with the steel knob where the
+  camera points and an amber tick where the last move started, then a round nudge pad (Home in
+  the middle) beside a 3 % / 10 % / 25 % step, **Look again** and **Cast still**. A move the
+  camera refused says why under the pad. **Saved views** are chips (a map pin, the name, an
+  amber eye on the watch view, steel when the camera sits there) and a dashed *+ Save here*
+  that asks for a name; **Edit** turns them into rows with **Watch**, rename and delete (a
+  trash that turns into a check: a second tap deletes).
+- **Cast** is a Sheet, *Cast this still*: the TVs with a check and the Cast screen's state
+  word, the ones that would take it picked; 15 s / 30 s / 1 min; **Cast to Living room TV** (or
+  *to 2 TVs*). The box draws the still whole with *Porch · 14:32* under it; the result is a
+  toast in Cast's words (*Cast to 1 of 1*).
+- **Activity**: a chip row (All, each camera, jerv, Tasks, You; a camera and a who combine),
+  then the log newest first under *Today*, *Yesterday*, a date. A row is the look's still (a
+  dashed box with four arrows for a move, or an eye for a look whose still is gone), **Looked**
+  · Porch or **Moved** Porch to Gate (rose *Couldn't move* on a failure), and who in their
+  color (jerv violet, a task amber by its name, you steel) with the time and the chat's title.
+  A row with a chat opens it, a task's opens Tasks, and the owner's own moves have no chevron.
+  *Show older* pages back. Motion events (W3b) join this list as a third kind of row with an
+  Events chip.
+
 ## Drills — jerv through a crisis on decoy tools (owner, 2026-12-06 — binding mock: `docs/mocks/drills/d2-engine-fit.html`; rivals A "one timeline", B "tabs and a run bar", C "control room" and the unfitted D retained in `docs/mocks/drills/README.md`; plan `docs/plans/CRISIS_DRILL_PLAN.md` wave D2)
 
 - **Its own launcher tile**, "Drills" (a target), beside Jobs. While a run is going it dots

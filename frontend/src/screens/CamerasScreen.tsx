@@ -1,0 +1,1188 @@
+// Cameras: the camera wall (docs/plans/LAN_CAMERAS_PLAN.md W3c; the owner's pick is mock A,
+// docs/mocks/camera-screens/a-camera-wall.html). The owner has two cameras and always will, so
+// every camera gets a full-width card with its latest still, stacked; Aim is a bottom sheet
+// over the wall, and Activity lists what jerv, its tasks and the owner looked at and moved.
+//
+// Every still is a login and a snapshot on the camera, so stills refresh only while they are
+// on screen: the wall's slowly, the Aim sheet's quickly (and the wall's pause under it).
+// Motion (zones, events, alerts) comes in W3b/W3d; its events join the Activity tab.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ApiError,
+  type CameraActivity,
+  type CameraDirection,
+  type CameraStatus,
+  type CameraView,
+  type CastTv,
+  api,
+  generatedImageThumbUrl,
+} from "../api/client";
+import {
+  AIM_REFRESH_MS,
+  type ActivityFilter,
+  CAST_SECONDS,
+  NO_FILTER,
+  STEPS,
+  STEP_DEFAULT,
+  type Step,
+  WALL_REFRESH_MS,
+  type Who,
+  activitySub,
+  activityTitle,
+  blobBase64,
+  byDay,
+  cardLine,
+  clock,
+  filterActivity,
+  opensTo,
+  stillAge,
+  whoLabel,
+  whoOf,
+} from "../cameras";
+import { resultTitle, secondsLabel, tvWords } from "../cast";
+import { Sheet } from "../components/Sheet";
+import {
+  BotIcon,
+  CastIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ChevronUpIcon,
+  ClockIcon,
+  EyeIcon,
+  HomeIcon,
+  MoveIcon,
+  PencilIcon,
+  PlaceIcon,
+  RefreshIcon,
+  TrashIcon,
+  UserIcon,
+  WebcamIcon,
+} from "../components/icons";
+import { useForeground } from "../visibility";
+import "./cameras.css";
+
+type Tab = "cameras" | "activity";
+
+const NOTICE_MS = 3000;
+const ACTIVITY_PAGE = 50;
+// The age badges tick on their own; a still's age is the only thing that moves between reads.
+const TICK_MS = 5000;
+
+interface Still {
+  url: string;
+  blob: Blob;
+  at: number;
+}
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/** Every camera's latest still, shared by the wall and the Aim sheet so a look from either
+ *  shows on both. Object URLs are revoked as they are replaced and when the screen goes. */
+function useStills() {
+  const [stills, setStills] = useState<Record<string, Still>>({});
+  const [failed, setFailed] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState<Set<string>>(new Set());
+  const urls = useRef(new Map<string, string>());
+  const inFlight = useRef(new Set<string>());
+
+  useEffect(() => {
+    const held = urls.current;
+    return () => {
+      for (const u of held.values()) URL.revokeObjectURL(u);
+      held.clear();
+    };
+  }, []);
+
+  const refresh = useCallback(async (id: string) => {
+    // One read per camera at a time: a slow camera must not pile up snapshots.
+    if (inFlight.current.has(id)) return;
+    inFlight.current.add(id);
+    setLoading((s) => new Set(s).add(id));
+    try {
+      const blob = await api.cameraStill(id);
+      const url = URL.createObjectURL(blob);
+      const old = urls.current.get(id);
+      if (old) URL.revokeObjectURL(old);
+      urls.current.set(id, url);
+      setStills((s) => ({ ...s, [id]: { url, blob, at: Date.now() } }));
+      setFailed((f) => {
+        const { [id]: _gone, ...rest } = f;
+        return rest;
+      });
+    } catch (e) {
+      setFailed((f) => ({ ...f, [id]: errorText(e) }));
+    } finally {
+      inFlight.current.delete(id);
+      setLoading((s) => {
+        const next = new Set(s);
+        next.delete(id);
+        return next;
+      });
+    }
+  }, []);
+
+  return { stills, failed, loading, refresh };
+}
+
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), TICK_MS);
+    return () => window.clearInterval(t);
+  }, []);
+  return now;
+}
+
+export interface CamerasScreenProps {
+  onOpenSession: (sessionId: string) => void;
+  onOpenTasks: () => void;
+  onOpenSettings: () => void;
+}
+
+export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: CamerasScreenProps) {
+  const [tab, setTab] = useState<Tab>("cameras");
+  const [cameras, setCameras] = useState<CameraStatus[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [activity, setActivity] = useState<CameraActivity[] | null>(null);
+  const [more, setMore] = useState(false);
+  const [filter, setFilter] = useState<ActivityFilter>(NO_FILTER);
+  const [aimId, setAimId] = useState<string | null>(null);
+  const [castId, setCastId] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const foreground = useForeground();
+  const now = useNow();
+  const { stills, failed, loading, refresh } = useStills();
+
+  const loadCameras = useCallback(async (fresh = false) => {
+    try {
+      setCameras(await api.camerasStatus(fresh));
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(errorText(e));
+    }
+  }, []);
+
+  const loadActivity = useCallback(async () => {
+    try {
+      const rows = await api.cameraActivity({ limit: ACTIVITY_PAGE });
+      setActivity(rows);
+      setMore(rows.length === ACTIVITY_PAGE);
+    } catch {
+      setActivity((a) => a ?? []);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCameras();
+    void loadActivity();
+  }, [loadCameras, loadActivity]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(""), NOTICE_MS);
+    return () => window.clearTimeout(t);
+  }, [notice]);
+
+  // The wall's stills refresh while the wall is what's on screen: not under the Aim sheet
+  // (which reads its own camera faster), not on Activity, not with the app in the background.
+  const ids = (cameras ?? []).map((c) => c.id).join(",");
+  const wallLive = tab === "cameras" && aimId === null && foreground;
+  useEffect(() => {
+    if (!wallLive || !ids) return;
+    const list = ids.split(",");
+    for (const id of list) void refresh(id);
+    const t = window.setInterval(() => {
+      for (const id of list) void refresh(id);
+    }, WALL_REFRESH_MS);
+    return () => window.clearInterval(t);
+  }, [wallLive, ids, refresh]);
+
+  async function refreshAll() {
+    await loadCameras(true);
+    for (const c of cameras ?? []) void refresh(c.id);
+    void loadActivity();
+  }
+
+  async function loadOlder() {
+    const last = activity?.[activity.length - 1];
+    if (!last) return;
+    try {
+      const rows = await api.cameraActivity({ before: last.created_at, limit: ACTIVITY_PAGE });
+      setActivity((a) => [...(a ?? []), ...rows]);
+      setMore(rows.length === ACTIVITY_PAGE);
+    } catch (e) {
+      setNotice(`Couldn't load older: ${errorText(e)}`);
+    }
+  }
+
+  function placed(id: string, at: Partial<CameraStatus>) {
+    setCameras((cs) => cs?.map((c) => (c.id === id ? { ...c, ...at } : c)) ?? cs);
+  }
+
+  const aimCam = cameras?.find((c) => c.id === aimId) ?? null;
+  const castCam = cameras?.find((c) => c.id === castId) ?? null;
+  const today = (activity ?? []).filter((a) => byDay([a], now)[0]?.day === "Today").length;
+
+  return (
+    <main className="screen-body cam-screen">
+      <div className="cam-head">
+        <fieldset
+          className="seg-row cam-seg"
+          aria-label="Cameras"
+          style={
+            { "--mode": "var(--steel)", "--mode-tint": "var(--steel-tint)" } as React.CSSProperties
+          }
+        >
+          {(["cameras", "activity"] as Tab[]).map((t) => {
+            const n = t === "cameras" ? (cameras?.length ?? 0) : today;
+            return (
+              <button
+                key={t}
+                type="button"
+                className={`seg${tab === t ? " seg-on" : ""}`}
+                aria-pressed={tab === t}
+                onClick={() => {
+                  setTab(t);
+                  if (t === "activity") void loadActivity();
+                }}
+              >
+                {t === "cameras" ? "Cameras" : "Activity"}
+                {n > 0 && <span className="cam-seg-n">{n}</span>}
+              </button>
+            );
+          })}
+        </fieldset>
+        <button
+          type="button"
+          className="cam-ibtn"
+          aria-label="Refresh all"
+          onClick={() => void refreshAll()}
+        >
+          <RefreshIcon size={20} />
+        </button>
+      </div>
+
+      {tab === "cameras" ? (
+        <Wall
+          cameras={cameras}
+          loadError={loadError}
+          activity={activity ?? []}
+          stills={stills}
+          failed={failed}
+          loading={loading}
+          now={now}
+          onLook={(id) => void refresh(id)}
+          onAim={setAimId}
+          onCast={setCastId}
+          onOpenSettings={onOpenSettings}
+        />
+      ) : (
+        <ActivityTab
+          cameras={cameras ?? []}
+          rows={activity}
+          filter={filter}
+          onFilter={setFilter}
+          more={more}
+          onOlder={() => void loadOlder()}
+          now={now}
+          onOpen={(a) => {
+            const to = opensTo(a);
+            if (!to) return;
+            if ("session" in to) onOpenSession(to.session);
+            else onOpenTasks();
+          }}
+        />
+      )}
+
+      {notice && <output className="cam-notice">{notice}</output>}
+
+      {aimCam && (
+        <AimSheet
+          camera={aimCam}
+          still={stills[aimCam.id] ?? null}
+          failed={failed[aimCam.id] ?? null}
+          loading={loading.has(aimCam.id)}
+          live={foreground}
+          now={now}
+          onLook={() => void refresh(aimCam.id)}
+          onPlaced={(at) => {
+            placed(aimCam.id, at);
+            void refresh(aimCam.id);
+            void loadActivity();
+          }}
+          onCast={() => setCastId(aimCam.id)}
+          onNotice={setNotice}
+          onClose={() => setAimId(null)}
+        />
+      )}
+      {castCam && stills[castCam.id] && (
+        <CastStillSheet
+          camera={castCam}
+          still={stills[castCam.id] as Still}
+          onDone={(words) => {
+            setCastId(null);
+            if (words) setNotice(words);
+          }}
+        />
+      )}
+    </main>
+  );
+}
+
+function Dot({ online }: { online: boolean }) {
+  return (
+    <span
+      className={`cam-dot ${online ? "ok" : "off"}`}
+      role="img"
+      aria-label={online ? "online" : "not answering"}
+    />
+  );
+}
+
+function Picture({
+  still,
+  failed,
+  topRight,
+  bottomLeft,
+  label,
+}: {
+  still: Still | null;
+  failed: string | null;
+  topRight?: string | null;
+  bottomLeft?: string | null;
+  label: string;
+}) {
+  return (
+    <div className={`cam-pic${failed && still ? " stale" : ""}`}>
+      {still ? (
+        <img src={still.url} alt={label} />
+      ) : (
+        <div className="cam-pic-empty">
+          <WebcamIcon size={28} />
+          <span>{failed ? "No picture" : "Looking…"}</span>
+        </div>
+      )}
+      {topRight && <span className="cam-badge tr">{topRight}</span>}
+      {bottomLeft && <span className="cam-badge bl cam-mono">{bottomLeft}</span>}
+    </div>
+  );
+}
+
+function posLabel(c: { pan_pct: number | null; tilt_pct: number | null }): string | null {
+  if (c.pan_pct === null || c.tilt_pct === null) return null;
+  return `pan ${Math.round(c.pan_pct)} · tilt ${Math.round(c.tilt_pct)}`;
+}
+
+function Wall({
+  cameras,
+  loadError,
+  activity,
+  stills,
+  failed,
+  loading,
+  now,
+  onLook,
+  onAim,
+  onCast,
+  onOpenSettings,
+}: {
+  cameras: CameraStatus[] | null;
+  loadError: string | null;
+  activity: CameraActivity[];
+  stills: Record<string, Still>;
+  failed: Record<string, string>;
+  loading: Set<string>;
+  now: number;
+  onLook: (id: string) => void;
+  onAim: (id: string) => void;
+  onCast: (id: string) => void;
+  onOpenSettings: () => void;
+}) {
+  const settings = (
+    <button type="button" className="cam-settings-link" onClick={onOpenSettings}>
+      Add or change a camera in Settings → Devices → Cameras
+    </button>
+  );
+  if (cameras === null) {
+    return loadError ? (
+      <div className="cam-banner bad">
+        <div className="cam-banner-t">Couldn't read the cameras</div>
+        <p>{loadError}</p>
+      </div>
+    ) : (
+      <p className="cam-empty">Loading…</p>
+    );
+  }
+  if (cameras.length === 0) {
+    return (
+      <section className="cam-card cam-none">
+        <WebcamIcon size={28} />
+        <div className="cam-none-t">No cameras yet</div>
+        <p className="cam-muted">Add one in Settings and its picture shows here.</p>
+        {settings}
+      </section>
+    );
+  }
+  return (
+    <>
+      {cameras.map((c) => {
+        const still = stills[c.id] ?? null;
+        const why = failed[c.id] ?? null;
+        const line = cardLine(activity, c.id);
+        return (
+          <section key={c.id} className="cam-card" aria-label={c.name}>
+            <Picture
+              still={still}
+              failed={why}
+              label={`${c.name}, latest still`}
+              topRight={loading.has(c.id) && !still ? null : still ? stillAge(still.at, now) : null}
+              bottomLeft={posLabel(c)}
+            />
+            <div className="cam-card-foot">
+              <div className="cam-grow">
+                <div className="cam-name">
+                  {c.name} <Dot online={c.online && !why} />
+                </div>
+                <div className="cam-sub">
+                  {!c.online || why ? (
+                    <span className="cam-warn">Not answering · {why || c.detail}</span>
+                  ) : (
+                    (line ?? (c.view ? `At ${c.view}` : "\u00a0"))
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="cam-ibtn"
+                aria-label={`Look again through ${c.name}`}
+                disabled={loading.has(c.id)}
+                onClick={() => onLook(c.id)}
+              >
+                <RefreshIcon size={20} />
+              </button>
+              <button
+                type="button"
+                className="cam-ibtn"
+                aria-label={`Aim ${c.name}`}
+                onClick={() => onAim(c.id)}
+              >
+                <MoveIcon size={20} />
+              </button>
+              <button
+                type="button"
+                className="cam-ibtn"
+                aria-label={`Cast ${c.name}'s still`}
+                disabled={!still}
+                onClick={() => onCast(c.id)}
+              >
+                <CastIcon size={20} />
+              </button>
+            </div>
+          </section>
+        );
+      })}
+      {settings}
+    </>
+  );
+}
+
+const WHO_CHIPS: { who: Who; label: string }[] = [
+  { who: "jerv", label: "jerv" },
+  { who: "task", label: "Tasks" },
+  { who: "you", label: "You" },
+];
+
+function WhoIcon({ who }: { who: Who }) {
+  if (who === "task") return <ClockIcon size={14} />;
+  if (who === "you") return <UserIcon size={14} />;
+  return <BotIcon size={14} />;
+}
+
+// What Activity lists is the camera log (looks and moves). Motion events (W3b) are a third
+// kind of row: they merge into `rows` by time, take an Events chip beside the who chips, and
+// open the event rather than a chat.
+function ActivityTab({
+  cameras,
+  rows,
+  filter,
+  onFilter,
+  more,
+  onOlder,
+  now,
+  onOpen,
+}: {
+  cameras: CameraStatus[];
+  rows: CameraActivity[] | null;
+  filter: ActivityFilter;
+  onFilter: (f: ActivityFilter) => void;
+  more: boolean;
+  onOlder: () => void;
+  now: number;
+  onOpen: (a: CameraActivity) => void;
+}) {
+  const shown = filterActivity(rows ?? [], filter);
+  const all = filter.camera === null && filter.who === null;
+  return (
+    <>
+      <div className="cam-chips" role="toolbar" aria-label="Filter activity">
+        <button
+          type="button"
+          className={`cam-chip${all ? " on" : ""}`}
+          aria-pressed={all}
+          onClick={() => onFilter(NO_FILTER)}
+        >
+          All
+        </button>
+        {cameras.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            className={`cam-chip${filter.camera === c.id ? " on" : ""}`}
+            aria-pressed={filter.camera === c.id}
+            onClick={() => onFilter({ ...filter, camera: filter.camera === c.id ? null : c.id })}
+          >
+            {c.name}
+          </button>
+        ))}
+        {WHO_CHIPS.map(({ who, label }) => (
+          <button
+            key={who}
+            type="button"
+            className={`cam-chip${filter.who === who ? " on" : ""}`}
+            aria-pressed={filter.who === who}
+            onClick={() => onFilter({ ...filter, who: filter.who === who ? null : who })}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {rows === null ? (
+        <p className="cam-empty">Loading…</p>
+      ) : shown.length === 0 ? (
+        <p className="cam-empty">
+          {rows.length === 0
+            ? "Nothing yet. When jerv, a task or you look or move a camera, it shows here."
+            : "Nothing matches."}
+        </p>
+      ) : (
+        byDay(shown, now).map((g) => (
+          <section key={g.day} className="cam-day">
+            <h3 className="cam-sec">{g.day}</h3>
+            <div className="cam-card cam-list">
+              {g.rows.map((a) => (
+                <ActivityRow key={a.id} a={a} onOpen={onOpen} />
+              ))}
+            </div>
+          </section>
+        ))
+      )}
+      {more && (
+        <button type="button" className="cam-btn block" onClick={onOlder}>
+          Show older
+        </button>
+      )}
+    </>
+  );
+}
+
+/** The still a look took, or a dashed box with the kind's glyph when there is none (a move,
+ *  a failed look) or it didn't load (stills are reaped with their chats). */
+function Thumb({ a }: { a: CameraActivity }) {
+  const [broken, setBroken] = useState(false);
+  if (a.image_id && !broken) {
+    return (
+      <img
+        className="cam-thumb"
+        src={generatedImageThumbUrl(a.image_id)}
+        alt=""
+        loading="lazy"
+        onError={() => setBroken(true)}
+      />
+    );
+  }
+  return (
+    <span className="cam-thumb none" aria-hidden="true">
+      {a.kind === "move" ? <MoveIcon size={18} /> : <EyeIcon size={18} />}
+    </span>
+  );
+}
+
+function ActivityRow({ a, onOpen }: { a: CameraActivity; onOpen: (a: CameraActivity) => void }) {
+  const { verb, rest } = activityTitle(a);
+  const who = whoOf(a);
+  const opens = opensTo(a) !== null;
+  const body = (
+    <>
+      <Thumb a={a} />
+      <span className="cam-grow">
+        <span className={`cam-row-t${a.ok ? "" : " bad"}`}>
+          <b>{verb}</b> {rest}
+        </span>
+        <span className="cam-row-s">
+          <span className={`cam-who ${who}`}>
+            <WhoIcon who={who} />
+            {whoLabel(a)}
+          </span>
+          <span className="cam-ell">{activitySub(a)}</span>
+        </span>
+      </span>
+      {opens && (
+        <span className="cam-chev" aria-hidden="true">
+          <ChevronRightIcon size={18} />
+        </span>
+      )}
+    </>
+  );
+  return opens ? (
+    <button type="button" className="cam-row" onClick={() => onOpen(a)}>
+      {body}
+    </button>
+  ) : (
+    <div className="cam-row">{body}</div>
+  );
+}
+
+function Axis({
+  label,
+  value,
+  was,
+}: {
+  label: string;
+  value: number | null;
+  was: number | null;
+}) {
+  return (
+    <div className="cam-axis-row">
+      <span className="cam-axis-l">{label}</span>
+      <span className="cam-axis" role="meter" aria-label={label} aria-valuenow={value ?? 0}>
+        {was !== null && was !== value && <em style={{ left: `${was}%` }} />}
+        {value !== null && <i style={{ left: `${value}%` }} />}
+      </span>
+      <span className="cam-axis-v cam-mono">{value === null ? "—" : Math.round(value)}</span>
+    </div>
+  );
+}
+
+function AimSheet({
+  camera,
+  still,
+  failed,
+  loading,
+  live,
+  now,
+  onLook,
+  onPlaced,
+  onCast,
+  onNotice,
+  onClose,
+}: {
+  camera: CameraStatus;
+  still: Still | null;
+  failed: string | null;
+  loading: boolean;
+  live: boolean;
+  now: number;
+  onLook: () => void;
+  onPlaced: (at: Partial<CameraStatus>) => void;
+  onCast: () => void;
+  onNotice: (words: string) => void;
+  onClose: () => void;
+}) {
+  const [step, setStep] = useState<Step>(STEP_DEFAULT);
+  const [moving, setMoving] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  // Where the camera was before the last move: the amber tick on each bar.
+  const [was, setWas] = useState<{ pan: number | null; tilt: number | null } | null>(null);
+  const [views, setViews] = useState<CameraView[] | null>(null);
+
+  const id = camera.id;
+  // The parent hands a fresh arrow each render; the timer reads the latest through a ref so
+  // it is armed once per camera, not re-armed (and re-fired) on every repaint.
+  const look = useRef(onLook);
+  look.current = onLook;
+  useEffect(() => {
+    if (!live || !id) return;
+    look.current();
+    const t = window.setInterval(() => look.current(), AIM_REFRESH_MS);
+    return () => window.clearInterval(t);
+  }, [live, id]);
+
+  const loadViews = useCallback(async () => {
+    try {
+      setViews(await api.cameraViews(id));
+    } catch {
+      setViews((v) => v ?? []);
+    }
+  }, [id]);
+  useEffect(() => {
+    void loadViews();
+  }, [loadViews]);
+
+  async function move(body: Parameters<typeof api.moveCamera>[1]) {
+    if (moving) return;
+    setMoving(true);
+    setRefusal(null);
+    const before = { pan: camera.pan_pct, tilt: camera.tilt_pct };
+    try {
+      const out = await api.moveCamera(id, body);
+      if (!out.ok) {
+        setRefusal(out.detail);
+        return;
+      }
+      setWas(before);
+      onPlaced({ pan_pct: out.pan_pct, tilt_pct: out.tilt_pct, view: out.view, online: true });
+    } catch (e) {
+      setRefusal(e instanceof ApiError ? e.message : errorText(e));
+    } finally {
+      setMoving(false);
+    }
+  }
+
+  const nudge = (direction: CameraDirection) =>
+    void move({ action: "nudge", direction, amount_pct: step });
+
+  return (
+    <Sheet title={camera.name} onClose={onClose}>
+      <div className="cam-aim">
+        <p className="cam-aim-sub">
+          <Dot online={camera.online && !failed} />
+          {failed ? `Not answering · ${failed}` : "still every 3 s while open"}
+        </p>
+        <Picture
+          still={still}
+          failed={failed}
+          label={`${camera.name}, live still`}
+          topRight={moving ? "moving…" : null}
+          bottomLeft={still ? stillAge(still.at, now) : loading ? "…" : null}
+        />
+        <div className="cam-axes">
+          <Axis label="Pan" value={camera.pan_pct} was={was?.pan ?? null} />
+          <Axis label="Tilt" value={camera.tilt_pct} was={was?.tilt ?? null} />
+        </div>
+        <div className="cam-aim-row">
+          <div className="cam-dpad">
+            <button
+              type="button"
+              className="a u"
+              aria-label="Up"
+              disabled={moving}
+              onClick={() => nudge("up")}
+            >
+              <ChevronUpIcon size={22} />
+            </button>
+            <button
+              type="button"
+              className="a l"
+              aria-label="Left"
+              disabled={moving}
+              onClick={() => nudge("left")}
+            >
+              <ChevronLeftIcon size={22} />
+            </button>
+            <button
+              type="button"
+              className="h"
+              aria-label="Home"
+              disabled={moving}
+              onClick={() => void move({ action: "home" })}
+            >
+              <HomeIcon size={20} />
+            </button>
+            <button
+              type="button"
+              className="a r"
+              aria-label="Right"
+              disabled={moving}
+              onClick={() => nudge("right")}
+            >
+              <ChevronRightIcon size={22} />
+            </button>
+            <button
+              type="button"
+              className="a d"
+              aria-label="Down"
+              disabled={moving}
+              onClick={() => nudge("down")}
+            >
+              <ChevronDownIcon size={22} />
+            </button>
+          </div>
+          <div className="cam-aim-side">
+            <span className="cam-label">Step</span>
+            <fieldset className="cam-steps" aria-label="Step">
+              {STEPS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  aria-pressed={step === s}
+                  className={step === s ? "on" : ""}
+                  onClick={() => setStep(s)}
+                >
+                  {s}%
+                </button>
+              ))}
+            </fieldset>
+            <button type="button" className="cam-btn" disabled={loading} onClick={onLook}>
+              <RefreshIcon size={18} />
+              Look again
+            </button>
+            <button type="button" className="cam-btn" disabled={!still} onClick={onCast}>
+              <CastIcon size={18} />
+              Cast still
+            </button>
+          </div>
+        </div>
+        {refusal && <p className="cam-warn cam-refusal">{refusal}</p>}
+        <SavedViews
+          camera={camera}
+          views={views}
+          moving={moving}
+          onGo={(name) => void move({ action: "view", view: name })}
+          onChanged={() => {
+            void loadViews();
+            onPlaced({});
+          }}
+          onNotice={onNotice}
+        />
+      </div>
+    </Sheet>
+  );
+}
+
+type ViewEdit = { kind: "save"; name: string } | { kind: "rename"; id: string; name: string };
+
+function SavedViews({
+  camera,
+  views,
+  moving,
+  onGo,
+  onChanged,
+  onNotice,
+}: {
+  camera: CameraStatus;
+  views: CameraView[] | null;
+  moving: boolean;
+  onGo: (name: string) => void;
+  onChanged: () => void;
+  onNotice: (words: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<ViewEdit | null>(null);
+  const [arming, setArming] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function act(run: () => Promise<unknown>, done: string) {
+    setBusy(true);
+    try {
+      await run();
+      onNotice(done);
+      setDraft(null);
+      setArming(null);
+      onChanged();
+    } catch (e) {
+      onNotice(e instanceof ApiError ? e.message : `Couldn't save: ${errorText(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submit() {
+    if (!draft) return;
+    const name = draft.name.trim();
+    if (!name) return;
+    if (draft.kind === "save") {
+      void act(() => api.createCameraView(camera.id, { name }), `Saved ${name}`);
+    } else {
+      const id = draft.id;
+      void act(() => api.updateCameraView(camera.id, id, { name }), `Renamed to ${name}`);
+    }
+  }
+
+  const field = draft && (
+    <form
+      className="cam-view-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+    >
+      <input
+        className="cam-input"
+        aria-label={draft.kind === "save" ? "Name this view" : "New name"}
+        placeholder={draft.kind === "save" ? "Name this view" : "New name"}
+        value={draft.name}
+        maxLength={64}
+        // biome-ignore lint/a11y/noAutofocus: the field is what the tap that opened it asked for.
+        autoFocus
+        onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+      />
+      <button type="submit" className="cam-btn pri" disabled={busy || !draft.name.trim()}>
+        {draft.kind === "save" ? "Save" : "Rename"}
+      </button>
+      <button type="button" className="cam-btn ghost" onClick={() => setDraft(null)}>
+        Cancel
+      </button>
+    </form>
+  );
+
+  return (
+    <section className="cam-views" aria-label="Saved views">
+      <div className="cam-views-head">
+        <span className="cam-label">Saved views</span>
+        {views && views.length > 0 && (
+          <button
+            type="button"
+            className="cam-text-btn"
+            onClick={() => {
+              setEditing(!editing);
+              setDraft(null);
+              setArming(null);
+            }}
+          >
+            {editing ? "Done" : "Edit"}
+          </button>
+        )}
+      </div>
+      {views === null ? (
+        <p className="cam-faint">Loading…</p>
+      ) : editing ? (
+        <div className="cam-card cam-list">
+          {views.map((v) => (
+            <div key={v.id} className="cam-view-row">
+              <span className="cam-grow">
+                <span className="cam-view-name">{v.name}</span>
+                <span className="cam-faint cam-mono">
+                  pan {Math.round(v.pan_pct)} · tilt {Math.round(v.tilt_pct)}
+                </span>
+              </span>
+              <button
+                type="button"
+                className={`cam-watch${v.is_watch ? " on" : ""}`}
+                aria-pressed={v.is_watch}
+                disabled={busy}
+                onClick={() =>
+                  void act(
+                    () => api.updateCameraView(camera.id, v.id, { watch: !v.is_watch }),
+                    v.is_watch
+                      ? `${v.name} is no longer the watch view`
+                      : `${v.name} is the watch view`,
+                  )
+                }
+              >
+                <EyeIcon size={16} />
+                Watch
+              </button>
+              <button
+                type="button"
+                className="cam-ibtn"
+                aria-label={`Rename ${v.name}`}
+                onClick={() => setDraft({ kind: "rename", id: v.id, name: v.name })}
+              >
+                <PencilIcon size={18} />
+              </button>
+              <button
+                type="button"
+                className={`cam-ibtn${arming === v.id ? " danger" : ""}`}
+                aria-label={arming === v.id ? `Really delete ${v.name}` : `Delete ${v.name}`}
+                disabled={busy}
+                onClick={() =>
+                  arming === v.id
+                    ? void act(() => api.deleteCameraView(camera.id, v.id), `Deleted ${v.name}`)
+                    : setArming(v.id)
+                }
+              >
+                {arming === v.id ? <CheckIcon size={18} /> : <TrashIcon size={18} />}
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="cam-chips wrap">
+          {views.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              className={`cam-chip${camera.view === v.name ? " on" : ""}`}
+              aria-pressed={camera.view === v.name}
+              disabled={moving}
+              onClick={() => onGo(v.name)}
+            >
+              <PlaceIcon size={14} />
+              {v.name}
+              {v.is_watch && (
+                <span className="cam-chip-mark" role="img" aria-label="watch view">
+                  <EyeIcon size={13} />
+                </span>
+              )}
+            </button>
+          ))}
+          {!draft && (
+            <button
+              type="button"
+              className="cam-chip add"
+              disabled={moving}
+              onClick={() => setDraft({ kind: "save", name: "" })}
+            >
+              + Save here
+            </button>
+          )}
+        </div>
+      )}
+      {field}
+      {editing && arming && <p className="cam-faint">Tap the check to delete it.</p>}
+    </section>
+  );
+}
+
+const CAST_REFUSALS: Record<string, string> = {
+  no_tvs: "Pick at least one TV.",
+  bad_picture: "The TVs couldn't read that still.",
+  picture_too_big: "That still is too big to send.",
+};
+
+/** The Cast screen's TV pick for one still: the box draws it whole with the camera's name
+ *  under it (its "picture" layout) and re-checks each TV as it casts, as Cast does. */
+function CastStillSheet({
+  camera,
+  still,
+  onDone,
+}: {
+  camera: CameraStatus;
+  still: Still;
+  onDone: (words: string | null) => void;
+}) {
+  const [tvs, setTvs] = useState<CastTv[] | null>(null);
+  const [tvError, setTvError] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [seconds, setSeconds] = useState<number>(30);
+  const [sending, setSending] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  useEffect(() => {
+    let stale = false;
+    api
+      .castTvs()
+      .then((out) => {
+        if (stale) return;
+        setTvs(out.tvs);
+        setPicked(new Set(out.tvs.filter((t) => t.castable).map((t) => t.id)));
+      })
+      .catch((e) => {
+        if (stale) return;
+        setTvs([]);
+        setTvError(
+          e instanceof ApiError && (e.status === 502 || e.status === 503)
+            ? "The box can't reach its TV finder right now."
+            : "Couldn't read the TVs.",
+        );
+      });
+    return () => {
+      stale = true;
+    };
+  }, []);
+
+  const targets = (tvs ?? []).filter((t) => picked.has(t.id));
+
+  async function send() {
+    setSending(true);
+    setProblem(null);
+    try {
+      const out = await api.castSend({
+        tv_ids: targets.map((t) => t.id),
+        title: `${camera.name} · ${clock(new Date(still.at).toISOString())}`,
+        picture_b64: await blobBase64(still.blob),
+        seconds,
+      });
+      if ("sent" in out) onDone(resultTitle(out.sent));
+      else
+        setProblem(CAST_REFUSALS[out.refused.reason] ?? `The box said no (${out.refused.reason}).`);
+    } catch (e) {
+      setProblem(
+        e instanceof ApiError && (e.status === 502 || e.status === 503)
+          ? "The box can't reach the TVs right now."
+          : "That didn't send. Try again.",
+      );
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const goLabel =
+    targets.length === 1
+      ? `Cast to ${targets[0]?.name}`
+      : targets.length > 1
+        ? `Cast to ${targets.length} TVs`
+        : "Pick a TV";
+
+  return (
+    <Sheet title="Cast this still" onClose={() => onDone(null)}>
+      <div className="cam-cast">
+        {tvs === null ? (
+          <p className="cam-faint">Finding the TVs…</p>
+        ) : tvs.length === 0 ? (
+          <p className="cam-muted">{tvError ?? "No TVs found on the house network."}</p>
+        ) : (
+          <div className="cam-card cam-list">
+            {tvs.map((tv) => {
+              const w = tvWords(tv);
+              const on = picked.has(tv.id);
+              return (
+                <button
+                  key={tv.id}
+                  type="button"
+                  className="cam-tv"
+                  aria-pressed={on}
+                  onClick={() =>
+                    setPicked((p) => {
+                      const next = new Set(p);
+                      if (on) next.delete(tv.id);
+                      else next.add(tv.id);
+                      return next;
+                    })
+                  }
+                >
+                  <span className={`cam-check${on ? " on" : ""}`} aria-hidden="true">
+                    {on && <CheckIcon size={14} />}
+                  </span>
+                  <span className="cam-grow">
+                    <span className="cam-tv-name">{tv.name}</span>
+                    <span className="cam-faint">{w.sub}</span>
+                  </span>
+                  <span className={`cam-tag ${w.tone}`}>{w.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <fieldset className="cam-steps" aria-label="On screen for">
+          {CAST_SECONDS.map((s) => (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={seconds === s}
+              className={seconds === s ? "on" : ""}
+              onClick={() => setSeconds(s)}
+            >
+              {secondsLabel(s)}
+            </button>
+          ))}
+        </fieldset>
+        {problem && <p className="cam-warn">{problem}</p>}
+        <button
+          type="button"
+          className="cam-btn pri block"
+          disabled={sending || targets.length === 0}
+          onClick={() => void send()}
+        >
+          <CastIcon size={18} />
+          {sending ? "Casting…" : goLabel}
+        </button>
+      </div>
+    </Sheet>
+  );
+}

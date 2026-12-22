@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type CastTv, api } from "../api/client";
+import { type CameraStatus, type CastTv, api } from "../api/client";
 import { Launcher } from "./Launcher";
 
 // Tiles navigate by their `target`: clicking one routes the parent to the
@@ -92,6 +92,34 @@ describe("Launcher tile navigation", () => {
       await waitFor(() => expect(cast.querySelector(".tile-badge")?.textContent).toBe("2"));
       fireEvent.click(cast);
       expect(onNavigate).toHaveBeenCalledWith("cast");
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  // Cameras sits beside Home network; its line says how many answer and when jerv last looked.
+  it("routes the Cameras card and says how many answer and jerv's last look", async () => {
+    const cam = (id: string, online: boolean) =>
+      ({ id, name: id, online, detail: "", pan_pct: 50, tilt_pct: 50 }) as CameraStatus;
+    vi.spyOn(api, "camerasStatus").mockResolvedValue([cam("a", true), cam("b", true)]);
+    vi.spyOn(api, "cameraActivity").mockResolvedValue([
+      {
+        kind: "look",
+        ok: true,
+        actor: "jerv",
+        created_at: new Date(Date.now() - 4 * 60_000).toISOString(),
+      } as never,
+    ]);
+    const onNavigate = vi.fn();
+    render(<Launcher open onClose={() => {}} onNavigate={onNavigate} />);
+
+    try {
+      const tile = screen.getByText("Cameras").closest("button") as HTMLElement;
+      await waitFor(() =>
+        expect(tile.querySelector(".mc-tile-sub")?.textContent).toBe("2 · jerv 4m ago"),
+      );
+      fireEvent.click(tile);
+      expect(onNavigate).toHaveBeenCalledWith("cameras");
     } finally {
       vi.restoreAllMocks();
     }

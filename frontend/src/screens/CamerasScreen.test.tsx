@@ -1,0 +1,437 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type CameraActivity, type CameraStatus, type CastTv, api } from "../api/client";
+import { CamerasScreen } from "./CamerasScreen";
+
+function cam(over: Partial<CameraStatus> = {}): CameraStatus {
+  return {
+    id: "porch",
+    name: "Porch",
+    online: true,
+    detail: "",
+    pan_pct: 48,
+    tilt_pct: 40,
+    view: null,
+    watch_view: "Gate",
+    ...over,
+  };
+}
+
+function act1(over: Partial<CameraActivity> = {}): CameraActivity {
+  return {
+    id: "a1",
+    camera_id: "porch",
+    camera_name: "Porch",
+    kind: "look",
+    action: "",
+    actor: "jerv",
+    session_id: "s1",
+    session_title: "Anyone at the door?",
+    task_id: null,
+    task_name: null,
+    from_pan: null,
+    from_tilt: null,
+    to_pan: null,
+    to_tilt: null,
+    view_name: null,
+    image_id: "img1",
+    ok: true,
+    detail: "",
+    created_at: new Date(Date.now() - 4 * 60_000).toISOString(),
+    ...over,
+  };
+}
+
+const TWO = [cam(), cam({ id: "living", name: "Living room", pan_pct: 40, tilt_pct: 30 })];
+const ROWS = [
+  act1(),
+  act1({
+    id: "a2",
+    camera_id: "living",
+    camera_name: "Living room",
+    actor: "task",
+    session_id: null,
+    session_title: null,
+    task_id: "t1",
+    task_name: "Pet check",
+  }),
+  act1({
+    id: "a3",
+    kind: "move",
+    action: "view",
+    actor: "owner",
+    session_id: null,
+    session_title: null,
+    view_name: "Gate",
+    image_id: null,
+  }),
+];
+const VIEWS = [
+  { id: "v1", camera_id: "porch", name: "Gate", pan_pct: 46, tilt_pct: 20, is_watch: true },
+  { id: "v2", camera_id: "porch", name: "Driveway", pan_pct: 92, tilt_pct: 45, is_watch: false },
+];
+
+async function flush() {
+  await act(async () => {
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+  });
+}
+
+function renderScreen() {
+  const props = { onOpenSession: vi.fn(), onOpenTasks: vi.fn(), onOpenSettings: vi.fn() };
+  render(<CamerasScreen {...props} />);
+  return props;
+}
+
+beforeEach(() => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  URL.createObjectURL = vi.fn(() => `blob:still-${Math.random()}`);
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(api, "camerasStatus").mockResolvedValue(TWO);
+  vi.spyOn(api, "cameraActivity").mockResolvedValue(ROWS);
+  vi.spyOn(api, "cameraStill").mockResolvedValue(new Blob(["jpeg"], { type: "image/jpeg" }));
+  vi.spyOn(api, "cameraViews").mockResolvedValue(VIEWS);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("the wall", () => {
+  it("shows each camera's still, where it points and the newest thing done with it", async () => {
+    renderScreen();
+    const porch = await screen.findByRole("region", { name: "Porch" });
+    await waitFor(() => expect(within(porch).getByAltText("Porch, latest still")).toBeTruthy());
+    expect(within(porch).getByText("pan 48 · tilt 40")).toBeTruthy();
+    expect(within(porch).getByText("now")).toBeTruthy();
+    expect(within(porch).getByText(/jerv looked .* “Anyone at the door\?”/)).toBeTruthy();
+    const living = screen.getByRole("region", { name: "Living room" });
+    expect(within(living).getByText(/Pet check task looked/)).toBeTruthy();
+    expect(api.cameraStill).toHaveBeenCalledWith("porch");
+    expect(api.cameraStill).toHaveBeenCalledWith("living");
+  });
+
+  it("looks again on a tap, and refreshes the stills while the wall is up", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderScreen();
+    await screen.findByRole("region", { name: "Porch" });
+    await flush();
+    const before = vi.mocked(api.cameraStill).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Look again through Porch" }));
+    await flush();
+    expect(vi.mocked(api.cameraStill).mock.calls.length).toBe(before + 1);
+    await act(async () => {
+      vi.advanceTimersByTime(15_000);
+    });
+    await flush();
+    expect(vi.mocked(api.cameraStill).mock.calls.length).toBeGreaterThanOrEqual(before + 3);
+  });
+
+  it("says a camera that doesn't answer is not answering", async () => {
+    vi.mocked(api.camerasStatus).mockResolvedValue([
+      cam({ online: false, detail: "timed out", pan_pct: null, tilt_pct: null }),
+    ]);
+    vi.mocked(api.cameraStill).mockRejectedValue(new Error("Porch: timed out"));
+    renderScreen();
+    expect(await screen.findByText(/Not answering · Porch: timed out/)).toBeTruthy();
+    expect(screen.getByText("No picture")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "not answering" })).toBeTruthy();
+  });
+
+  it("points at Settings with no cameras, and from under the wall", async () => {
+    vi.mocked(api.camerasStatus).mockResolvedValue([]);
+    const props = renderScreen();
+    expect(await screen.findByText("No cameras yet")).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Add or change a camera in Settings → Devices → Cameras",
+      }),
+    );
+    expect(props.onOpenSettings).toHaveBeenCalled();
+  });
+
+  it("says when the cameras can't be read", async () => {
+    vi.mocked(api.camerasStatus).mockRejectedValue(new Error("boom"));
+    renderScreen();
+    expect(await screen.findByText("Couldn't read the cameras")).toBeTruthy();
+  });
+
+  it("refreshes everything from the refresh button, asking for a fresh probe", async () => {
+    renderScreen();
+    await screen.findByRole("region", { name: "Porch" });
+    fireEvent.click(screen.getByRole("button", { name: "Refresh all" }));
+    await flush();
+    expect(api.camerasStatus).toHaveBeenCalledWith(true);
+  });
+});
+
+describe("activity", () => {
+  async function openActivity() {
+    const props = renderScreen();
+    await screen.findByRole("region", { name: "Porch" });
+    fireEvent.click(screen.getByRole("button", { name: /^Activity/ }));
+    await screen.findByText("Today");
+    return props;
+  }
+
+  it("lists looks and moves, and a row opens its chat or its task", async () => {
+    const props = await openActivity();
+    expect(screen.getByText("Moved")).toBeTruthy();
+    expect(screen.getByText("Porch to Gate")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Looked · Porch/ }));
+    expect(props.onOpenSession).toHaveBeenCalledWith("s1");
+    fireEvent.click(screen.getByRole("button", { name: /Looked · Living room/ }));
+    expect(props.onOpenTasks).toHaveBeenCalled();
+    // The owner's own move has no chat to open.
+    expect(screen.queryByRole("button", { name: /Moved Porch to Gate/ })).toBeNull();
+  });
+
+  it("filters by camera and by who", async () => {
+    await openActivity();
+    const bar = screen.getByRole("toolbar", { name: "Filter activity" });
+    fireEvent.click(within(bar).getByRole("button", { name: "Living room" }));
+    expect(screen.queryByText("Porch to Gate")).toBeNull();
+    expect(screen.getByRole("button", { name: /Looked · Living room/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Looked · Porch/ })).toBeNull();
+    fireEvent.click(within(bar).getByRole("button", { name: "All" }));
+    fireEvent.click(within(bar).getByRole("button", { name: "You" }));
+    expect(screen.getByText("Porch to Gate")).toBeTruthy();
+    expect(screen.queryByText("Pet check")).toBeNull();
+    fireEvent.click(within(bar).getByRole("button", { name: "jerv" }));
+    expect(screen.queryByText("Porch to Gate")).toBeNull();
+  });
+
+  it("falls back to a glyph when a look's still is gone", async () => {
+    await openActivity();
+    const img = document.querySelector("img.cam-thumb") as HTMLImageElement;
+    fireEvent.error(img);
+    expect(document.querySelectorAll(".cam-thumb.none").length).toBe(2);
+  });
+
+  it("pages older rows", async () => {
+    const page = Array.from({ length: 50 }, (_, i) => act1({ id: `p${i}` }));
+    vi.mocked(api.cameraActivity).mockResolvedValueOnce(page).mockResolvedValueOnce(page);
+    await openActivity();
+    vi.mocked(api.cameraActivity).mockResolvedValueOnce([act1({ id: "old" })]);
+    fireEvent.click(await screen.findByRole("button", { name: "Show older" }));
+    await flush();
+    expect(api.cameraActivity).toHaveBeenLastCalledWith({
+      before: page[49]?.created_at,
+      limit: 50,
+    });
+    expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
+  });
+
+  it("says when there is nothing yet", async () => {
+    vi.mocked(api.cameraActivity).mockResolvedValue([]);
+    await renderScreen();
+    await screen.findByRole("region", { name: "Porch" });
+    fireEvent.click(screen.getByRole("button", { name: /^Activity/ }));
+    expect(await screen.findByText(/Nothing yet/)).toBeTruthy();
+  });
+});
+
+describe("the Aim sheet", () => {
+  async function openAim() {
+    renderScreen();
+    await screen.findByRole("region", { name: "Porch" });
+    fireEvent.click(screen.getByRole("button", { name: "Aim Porch" }));
+    const sheet = await screen.findByRole("dialog");
+    await within(sheet).findByRole("button", { name: /Gate/ });
+    return sheet;
+  }
+
+  it("nudges by the picked step and moves the bars, ticking where it was", async () => {
+    const move = vi
+      .spyOn(api, "moveCamera")
+      .mockResolvedValue({ ok: true, detail: "", pan_pct: 73, tilt_pct: 40, view: null });
+    const sheet = await openAim();
+    fireEvent.click(within(sheet).getByRole("button", { name: "25%" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Right" }));
+    await flush();
+    expect(move).toHaveBeenCalledWith("porch", {
+      action: "nudge",
+      direction: "right",
+      amount_pct: 25,
+    });
+    expect(within(sheet).getByRole("meter", { name: "Pan" }).getAttribute("aria-valuenow")).toBe(
+      "73",
+    );
+    expect(sheet.querySelector(".cam-axis em")).toBeTruthy();
+  });
+
+  it("says why a move didn't happen", async () => {
+    vi.spyOn(api, "moveCamera").mockResolvedValue({
+      ok: false,
+      detail: "Porch is already at its left end.",
+      pan_pct: 0,
+      tilt_pct: 40,
+      view: null,
+    });
+    const sheet = await openAim();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Left" }));
+    expect(await within(sheet).findByText("Porch is already at its left end.")).toBeTruthy();
+  });
+
+  it("goes home and to a saved view", async () => {
+    const move = vi
+      .spyOn(api, "moveCamera")
+      .mockResolvedValue({ ok: true, detail: "", pan_pct: 46, tilt_pct: 20, view: "Gate" });
+    const sheet = await openAim();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Home" }));
+    await flush();
+    expect(move).toHaveBeenCalledWith("porch", { action: "home" });
+    fireEvent.click(within(sheet).getByRole("button", { name: /Driveway/ }));
+    await flush();
+    expect(move).toHaveBeenCalledWith("porch", { action: "view", view: "Driveway" });
+    expect(within(sheet).getByRole("button", { name: /Gate/ }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+  });
+
+  it("refreshes its still every few seconds while open", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await openAim();
+    await flush();
+    const before = vi.mocked(api.cameraStill).mock.calls.length;
+    await act(async () => {
+      vi.advanceTimersByTime(3_000);
+    });
+    await flush();
+    expect(vi.mocked(api.cameraStill).mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it("saves where the camera points as a named view", async () => {
+    const create = vi.spyOn(api, "createCameraView").mockResolvedValue({
+      id: "v3",
+      camera_id: "porch",
+      name: "Mailbox",
+      pan_pct: 48,
+      tilt_pct: 40,
+      is_watch: false,
+    });
+    const sheet = await openAim();
+    fireEvent.click(within(sheet).getByRole("button", { name: "+ Save here" }));
+    fireEvent.change(within(sheet).getByLabelText("Name this view"), {
+      target: { value: " Mailbox " },
+    });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save" }));
+    await flush();
+    expect(create).toHaveBeenCalledWith("porch", { name: "Mailbox" });
+    expect(await screen.findByText("Saved Mailbox")).toBeTruthy();
+  });
+
+  it("renames, marks the watch view and deletes (on a second tap)", async () => {
+    const update = vi.spyOn(api, "updateCameraView").mockResolvedValue(VIEWS[1] as never);
+    const del = vi.spyOn(api, "deleteCameraView").mockResolvedValue();
+    const sheet = await openAim();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Edit" }));
+
+    fireEvent.click(within(sheet).getAllByRole("button", { name: "Watch" })[1] as HTMLElement);
+    await flush();
+    expect(update).toHaveBeenCalledWith("porch", "v2", { watch: true });
+
+    fireEvent.click(within(sheet).getByRole("button", { name: "Rename Driveway" }));
+    fireEvent.change(within(sheet).getByLabelText("New name"), { target: { value: "Drive" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Rename" }));
+    await flush();
+    expect(update).toHaveBeenCalledWith("porch", "v2", { name: "Drive" });
+
+    fireEvent.click(within(sheet).getByRole("button", { name: "Delete Gate" }));
+    expect(del).not.toHaveBeenCalled();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Really delete Gate" }));
+    await flush();
+    expect(del).toHaveBeenCalledWith("porch", "v1");
+  });
+
+  it("says a view the box refused", async () => {
+    const { ApiError } = await import("../api/client");
+    vi.spyOn(api, "createCameraView").mockRejectedValue(
+      new ApiError(422, "Porch already has a view called Gate."),
+    );
+    const sheet = await openAim();
+    fireEvent.click(within(sheet).getByRole("button", { name: "+ Save here" }));
+    fireEvent.change(within(sheet).getByLabelText("Name this view"), { target: { value: "Gate" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Porch already has a view called Gate.")).toBeTruthy();
+  });
+});
+
+describe("casting a still", () => {
+  const TVS = [
+    { id: "tv1", name: "Living room TV", state: "idle", why: "", castable: true },
+    { id: "tv2", name: "Kitchen", state: "busy", why: "YouTube", castable: false },
+  ].map((t) => ({
+    model: null,
+    reading: { app_id: null, display_name: null, connected: true },
+    ...t,
+  }));
+
+  it("sends the still to the TVs that would take it, for the picked time", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue({ tvs: TVS as CastTv[] });
+    const send = vi.spyOn(api, "castSend").mockResolvedValue({
+      sent: {
+        id: "n1",
+        tvs: [{ tv_id: "tv1", name: "Living room TV", outcome: "shown", why: "" }],
+      } as never,
+    });
+    renderScreen();
+    await screen.findByRole("region", { name: "Porch" });
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "Cast Porch's still" }) as HTMLButtonElement).disabled,
+      ).toBe(false),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cast Porch's still" }));
+    const sheet = await screen.findByRole("dialog");
+    const go = await within(sheet).findByRole("button", { name: "Cast to Living room TV" });
+    expect(
+      within(sheet)
+        .getByRole("button", { name: /Kitchen/ })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
+    fireEvent.click(within(sheet).getByRole("button", { name: "1 min" }));
+    fireEvent.click(go);
+    await waitFor(() => expect(send).toHaveBeenCalled());
+    const body = send.mock.calls[0]?.[0];
+    expect(body?.tv_ids).toEqual(["tv1"]);
+    expect(body?.seconds).toBe(60);
+    expect(body?.title).toMatch(/^Porch · \d\d:\d\d$/);
+    expect(body?.picture_b64).toBe(btoa("jpeg"));
+    expect(await screen.findByText("Cast to 1 of 1")).toBeTruthy();
+  });
+
+  it("words the box's refusal and a missing TV finder", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue({ tvs: TVS as CastTv[] });
+    vi.spyOn(api, "castSend").mockResolvedValue({
+      refused: { status: 415, reason: "bad_picture" },
+    });
+    renderScreen();
+    await screen.findByRole("region", { name: "Porch" });
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "Cast Porch's still" }) as HTMLButtonElement).disabled,
+      ).toBe(false),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cast Porch's still" }));
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(await within(sheet).findByRole("button", { name: "Cast to Living room TV" }));
+    expect(await within(sheet).findByText("The TVs couldn't read that still.")).toBeTruthy();
+  });
+
+  it("says when the TVs can't be found", async () => {
+    const { ApiError } = await import("../api/client");
+    vi.spyOn(api, "castTvs").mockRejectedValue(new ApiError(503, "no sidecar"));
+    renderScreen();
+    await screen.findByRole("region", { name: "Porch" });
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "Cast Porch's still" }) as HTMLButtonElement).disabled,
+      ).toBe(false),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cast Porch's still" }));
+    expect(await screen.findByText("The box can't reach its TV finder right now.")).toBeTruthy();
+  });
+});

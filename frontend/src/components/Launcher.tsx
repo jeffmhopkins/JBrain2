@@ -19,6 +19,7 @@ import {
   type MinecraftVersion,
   api,
 } from "../api/client";
+import { camerasTile } from "../cameras";
 import { readyCount } from "../cast";
 import { drillTile } from "../drills";
 import { tileLine } from "../growbot";
@@ -56,6 +57,7 @@ import {
   SproutIcon,
   TargetIcon,
   UsersIcon,
+  WebcamIcon,
   XIcon,
   ZapIcon,
 } from "./icons";
@@ -85,6 +87,7 @@ export type LauncherTarget =
   | "growbot"
   | "cast"
   | "homenet"
+  | "cameras"
   | "drills"
   | "rpg"
   | "endpoints"
@@ -148,6 +151,9 @@ const TILES: Tile[] = [
   // What the house's devices look up and what the box's DNS refused them, TVs above all
   // (docs/archive/HOME_DNS_PLAN.md).
   { title: "Home network", icon: <ShieldCheckIcon size={24} />, target: "homenet" },
+  // The house's two pan/tilt cameras: their stills, aiming them, and what jerv looked at
+  // (docs/plans/LAN_CAMERAS_PLAN.md W3c), beside Cast and Home network.
+  { title: "Cameras", icon: <WebcamIcon size={24} />, target: "cameras" },
   // Flashing a physical panel over the box's USB port — the same surface, opened on
   // its own tab. It keeps a tile because it is a rare-but-urgent errand done with a
   // board in your hand and a cable in the box, and hunting for a tab behind a
@@ -324,6 +330,9 @@ export function Launcher({
   // The Cast tile badge: TVs that would take a notice right now. Unknown (no badge) until
   // read, and on any failure, since a box without the cast sidecar has no TVs to count.
   const [castReady, setCastReady] = useState<number | null>(null);
+  // The Cameras tile's line: how many answer, and when jerv last looked. Read once per
+  // open, not on the badge poll: each read logs in to every camera.
+  const [cams, setCams] = useState<string | null>(null);
   // The Minecraft tile's dot and word. Unknown (no dot) until read, and on any failure.
   const [mc, setMc] = useState<{
     status: MinecraftStatus | null;
@@ -437,6 +446,21 @@ export function Launcher({
       saveJlaunchEnabledCached(on);
       if (!stale) setJlaunchEnabled(on);
     });
+    return () => {
+      stale = true;
+    };
+  }, [open, active, foreground]);
+
+  useEffect(() => {
+    if (!open || !active || !foreground) return;
+    let stale = false;
+    Promise.all([api.camerasStatus(), api.cameraActivity({ limit: 20 }).catch(() => null)])
+      .then(([cameras, rows]) => {
+        if (!stale) setCams(camerasTile(cameras, rows));
+      })
+      .catch(() => {
+        if (!stale) setCams(null);
+      });
     return () => {
       stale = true;
     };
@@ -733,6 +757,7 @@ export function Launcher({
           {target === "cast" && castReady !== null && castReady > 0 && (
             <span className="tile-badge">{castReady}</span>
           )}
+          {target === "cameras" && cams && <span className="mc-tile-sub">{cams}</span>}
           {target === "minecraft" && mcTile && (
             <>
               <span className={`mc-tile-dot ${mcTile.level}`} aria-hidden="true" />

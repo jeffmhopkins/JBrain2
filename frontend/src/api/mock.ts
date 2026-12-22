@@ -9,6 +9,8 @@ import type {
   ArtifactLabel,
   AttachmentExtract,
   AttachmentOut,
+  CameraActivity,
+  CameraView,
   CastNotice,
   CastSendIn,
   CastTv,
@@ -4437,6 +4439,334 @@ const MOCK_HN_PASSED = ["netflix.com", "youtube.com", "api.spotify.com", "time.g
 const MOCK_HN_LISTS = ["Perflyst Smart TV", "HaGeZi Pro", "AdGuard DNS filter"];
 const MOCK_HN_NAMES = new Map<string, string>();
 const MOCK_HN_RULES: HomeNetRules = { blocked: [], allowed: [] };
+
+// --- Cameras (LAN_CAMERAS_PLAN.md W3c): the owner's two, a porch and a living room, with views
+// and a day of activity shaped like the mock's. Stills come from /mock-stills/ when something
+// serves it (the screenshot harness does), else a drawn placeholder.
+interface MockCamera {
+  id: string;
+  name: string;
+  pan: number;
+  tilt: number;
+}
+const MOCK_CAMERAS: MockCamera[] = [
+  { id: "cam-porch", name: "Porch", pan: 48, tilt: 40 },
+  { id: "cam-living", name: "Living room", pan: 40, tilt: 30 },
+];
+const MOCK_CAMERA_VIEWS: CameraView[] = [
+  { id: "v-gate", camera_id: "cam-porch", name: "Gate", pan_pct: 46, tilt_pct: 20, is_watch: true },
+  {
+    id: "v-drive",
+    camera_id: "cam-porch",
+    name: "Driveway",
+    pan_pct: 92,
+    tilt_pct: 45,
+    is_watch: false,
+  },
+  {
+    id: "v-mail",
+    camera_id: "cam-porch",
+    name: "Mailbox",
+    pan_pct: 12,
+    tilt_pct: 35,
+    is_watch: false,
+  },
+  {
+    id: "v-couch",
+    camera_id: "cam-living",
+    name: "Couch",
+    pan_pct: 40,
+    tilt_pct: 30,
+    is_watch: false,
+  },
+];
+function mockActivity(): CameraActivity[] {
+  const at = (minsAgo: number) => new Date(Date.now() - minsAgo * 60_000).toISOString();
+  const base = {
+    from_pan: null,
+    from_tilt: null,
+    to_pan: null,
+    to_tilt: null,
+    view_name: null,
+    ok: true,
+    detail: "",
+    session_id: null,
+    session_title: null,
+    task_id: null,
+    task_name: null,
+    action: "",
+  };
+  return [
+    {
+      ...base,
+      id: "a1",
+      camera_id: "cam-porch",
+      camera_name: "Porch",
+      kind: "look",
+      actor: "jerv",
+      session_id: "s-door",
+      session_title: "Anyone at the door?",
+      image_id: "still-porch-now",
+      created_at: at(4),
+    },
+    {
+      ...base,
+      id: "a2",
+      camera_id: "cam-living",
+      camera_name: "Living room",
+      kind: "look",
+      actor: "task",
+      session_id: "s-pet",
+      task_id: "t-pet",
+      task_name: "Pet check",
+      image_id: "still-living-now",
+      created_at: at(6),
+    },
+    {
+      ...base,
+      id: "a3",
+      camera_id: "cam-porch",
+      camera_name: "Porch",
+      kind: "move",
+      action: "view",
+      actor: "owner",
+      view_name: "Gate",
+      from_pan: 92,
+      from_tilt: 45,
+      to_pan: 46,
+      to_tilt: 20,
+      image_id: null,
+      created_at: at(34),
+    },
+    {
+      ...base,
+      id: "a4",
+      camera_id: "cam-porch",
+      camera_name: "Porch",
+      kind: "move",
+      action: "goto",
+      actor: "jerv",
+      session_id: "s-car",
+      session_title: "Is the car in the driveway?",
+      from_pan: 48,
+      from_tilt: 40,
+      to_pan: 92,
+      to_tilt: 45,
+      image_id: null,
+      created_at: at(49),
+    },
+    {
+      ...base,
+      id: "a5",
+      camera_id: "cam-porch",
+      camera_name: "Porch",
+      kind: "look",
+      actor: "jerv",
+      session_id: "s-car",
+      session_title: "Is the car in the driveway?",
+      image_id: "still-porch-car",
+      created_at: at(49),
+    },
+    {
+      ...base,
+      id: "a6",
+      camera_id: "cam-living",
+      camera_name: "Living room",
+      kind: "look",
+      actor: "jerv",
+      session_id: "s-dog",
+      session_title: "Is the dog on the couch?",
+      image_id: "still-living-dog",
+      created_at: at(140),
+    },
+    {
+      ...base,
+      id: "a7",
+      camera_id: "cam-porch",
+      camera_name: "Porch",
+      kind: "look",
+      actor: "jerv",
+      session_id: "s-leave",
+      session_title: "Did I leave the garage open?",
+      image_id: "still-porch-night",
+      created_at: at(60 * 20),
+    },
+  ];
+}
+let mockCameraActivity: CameraActivity[] | null = null;
+
+function mockStillSvg(name: string): string {
+  const porch = name === "Porch";
+  const ground = porch ? "#3f6b3a" : "#6b4a2e";
+  const back = porch ? "#93a7b8" : "#8a7560";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="${back}"/><rect y="230" width="640" height="130" fill="${ground}"/><rect x="250" y="120" width="140" height="110" fill="${porch ? "#9a8b78" : "#4f6584"}"/><text x="12" y="20" font-family="monospace" font-size="12" fill="#fff">${name.toUpperCase()} ${new Date().toISOString().slice(0, 19).replace("T", " ")}</text></svg>`;
+}
+
+async function mockCameras(path: string, method: string, url: URL, init?: RequestInit) {
+  mockCameraActivity ??= mockActivity();
+  if (path === "/api/cameras" && method === "GET") {
+    const views = MOCK_CAMERA_VIEWS;
+    return json({
+      cameras: MOCK_CAMERAS.map((c) => {
+        const at = views.find(
+          (v) =>
+            v.camera_id === c.id &&
+            Math.abs(v.pan_pct - c.pan) < 1 &&
+            Math.abs(v.tilt_pct - c.tilt) < 1,
+        );
+        return {
+          id: c.id,
+          name: c.name,
+          online: true,
+          detail: "",
+          pan_pct: c.pan,
+          tilt_pct: c.tilt,
+          view: at?.name ?? null,
+          watch_view: views.find((v) => v.camera_id === c.id && v.is_watch)?.name ?? null,
+        };
+      }),
+    });
+  }
+  if (path === "/api/cameras/activity" && method === "GET") {
+    const cam = url.searchParams.get("camera_id");
+    const before = url.searchParams.get("before");
+    const rows = mockCameraActivity.filter(
+      (a) => (!cam || a.camera_id === cam) && (!before || a.created_at < before),
+    );
+    return json({ items: rows.slice(0, Number(url.searchParams.get("limit") ?? 50)) });
+  }
+  const m = path.match(/^\/api\/cameras\/([^/]+)\/(still|move|views)(?:\/([^/]+))?$/);
+  const cam = m ? MOCK_CAMERAS.find((c) => c.id === m[1]) : undefined;
+  if (!m || !cam) return m ? json({ detail: "no such camera" }, 404) : null;
+  const what = m[2];
+  if (what === "still") {
+    const slug = cam.id === "cam-porch" ? "porch" : "living";
+    try {
+      const real = await fetch(`/mock-stills/${slug}.jpg`);
+      if (real.ok && (real.headers.get("content-type") ?? "").startsWith("image/")) {
+        return new Response(await real.blob(), { headers: { "Content-Type": "image/jpeg" } });
+      }
+    } catch {
+      // no harness serving stills: draw one
+    }
+    return new Response(mockStillSvg(cam.name), { headers: { "Content-Type": "image/svg+xml" } });
+  }
+  const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+  if (what === "move" && method === "POST") {
+    const from = { pan: cam.pan, tilt: cam.tilt };
+    const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(n)));
+    const views = MOCK_CAMERA_VIEWS.filter((v) => v.camera_id === cam.id);
+    if (body.action === "nudge") {
+      const step = Number(body.amount_pct ?? 10);
+      const d = body.direction;
+      const pan = clamp(cam.pan + (d === "right" ? step : d === "left" ? -step : 0));
+      const tilt = clamp(cam.tilt + (d === "up" ? step : d === "down" ? -step : 0));
+      if (pan === cam.pan && tilt === cam.tilt) {
+        return json({
+          ok: false,
+          detail: `${cam.name} is already at its ${d} end.`,
+          pan_pct: pan,
+          tilt_pct: tilt,
+          view: null,
+        });
+      }
+      cam.pan = pan;
+      cam.tilt = tilt;
+    } else if (body.action === "home") {
+      cam.pan = 50;
+      cam.tilt = 50;
+    } else if (body.action === "view") {
+      const v = views.find((x) => x.name === body.view);
+      if (!v)
+        return json({
+          ok: false,
+          detail: "no such view",
+          pan_pct: cam.pan,
+          tilt_pct: cam.tilt,
+          view: null,
+        });
+      cam.pan = v.pan_pct;
+      cam.tilt = v.tilt_pct;
+    } else if (body.action === "goto") {
+      cam.pan = clamp(Number(body.pan_pct ?? cam.pan));
+      cam.tilt = clamp(Number(body.tilt_pct ?? cam.tilt));
+    }
+    const at = views.find((v) => v.pan_pct === cam.pan && v.tilt_pct === cam.tilt)?.name ?? null;
+    if (body.action !== "where") {
+      mockCameraActivity.unshift({
+        id: `a-${Date.now()}`,
+        camera_id: cam.id,
+        camera_name: cam.name,
+        kind: "move",
+        action: String(body.action),
+        actor: "owner",
+        session_id: null,
+        session_title: null,
+        task_id: null,
+        task_name: null,
+        from_pan: from.pan,
+        from_tilt: from.tilt,
+        to_pan: cam.pan,
+        to_tilt: cam.tilt,
+        view_name: at,
+        image_id: null,
+        ok: true,
+        detail: "",
+        created_at: new Date().toISOString(),
+      });
+    }
+    return json({
+      ok: true,
+      detail: `${cam.name} is at pan ${cam.pan}, tilt ${cam.tilt}.`,
+      pan_pct: cam.pan,
+      tilt_pct: cam.tilt,
+      view: at,
+    });
+  }
+  if (what === "views") {
+    const viewId = m[3];
+    if (!viewId && method === "GET") {
+      return json({ views: MOCK_CAMERA_VIEWS.filter((v) => v.camera_id === cam.id) });
+    }
+    if (!viewId && method === "POST") {
+      const name = String(body.name ?? "").trim();
+      if (
+        MOCK_CAMERA_VIEWS.some(
+          (v) => v.camera_id === cam.id && v.name.toLowerCase() === name.toLowerCase(),
+        )
+      ) {
+        return json({ detail: `${cam.name} already has a view called ${name}.` }, 422);
+      }
+      const v: CameraView = {
+        id: `v-${Date.now()}`,
+        camera_id: cam.id,
+        name,
+        pan_pct: Number(body.pan_pct ?? cam.pan),
+        tilt_pct: Number(body.tilt_pct ?? cam.tilt),
+        is_watch: false,
+      };
+      MOCK_CAMERA_VIEWS.push(v);
+      return json(v, 201);
+    }
+    const i = MOCK_CAMERA_VIEWS.findIndex((v) => v.id === viewId && v.camera_id === cam.id);
+    const v = MOCK_CAMERA_VIEWS[i];
+    if (!v) return json({ detail: "no such view" }, 404);
+    if (method === "DELETE") {
+      MOCK_CAMERA_VIEWS.splice(i, 1);
+      return new Response(null, { status: 204 });
+    }
+    if (method === "PATCH") {
+      if (typeof body.name === "string") v.name = body.name;
+      if (body.watch === true) {
+        for (const o of MOCK_CAMERA_VIEWS) if (o.camera_id === cam.id) o.is_watch = false;
+        v.is_watch = true;
+      } else if (body.watch === false) v.is_watch = false;
+      return json(v);
+    }
+  }
+  return null;
+}
+
 let mockHnProtection = true;
 /** When a timed pause ends, ms since epoch; 0 when on or paused until turned back on. */
 let mockHnResumesAt = 0;
@@ -8836,6 +9166,10 @@ export const mockFetch: typeof fetch = async (input, init) => {
     const body = JSON.parse(String(init?.body ?? "{}")) as Partial<Task>;
     Object.assign(MOCK_TASK, body);
     return json(MOCK_TASK);
+  }
+  if (path.startsWith("/api/cameras")) {
+    const cams = await mockCameras(path, method, url, init);
+    if (cams) return cams;
   }
   // --- Cast: four TVs in the states the gate knows, so every row and outcome is on screen.
   // A send re-reads them like the box does: the busy and unanswering ones are skipped.
