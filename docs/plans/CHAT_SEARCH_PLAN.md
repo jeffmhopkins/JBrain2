@@ -1,6 +1,6 @@
 # Jerv searches past chats, when the owner says so
 
-> **Status:** Scheduled · **Last verified:** 2026-12-21 · **Waves:** S0◻️ S1◻️ S2◻️ S3◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** S0✅ S1✅ S2◻️ S3◻️
 
 **The owner's ask (2026-12-21):** every chat he starts can, by default, be searched by later
 chats, with a flag that bars it. A new chat never searches past chats without his explicit
@@ -23,8 +23,8 @@ a past chat reaches a new one on its own.
 4. Jerv answers and names the chats it used, each a link that opens that chat.
 5. While the rest-of-conversation grant is on, that pill is green, and its sheet has **Stop**.
 
-Mocks: `docs/mocks/chat-search/` (the owner picked the pull-up sheet, 2026-12-21; its
-screenshots become the spec once he approves them, S0).
+Mocks: `docs/mocks/chat-search/` (the pull-up sheet, approved 2026-12-21; its
+screenshots are the spec).
 
 ## Which chats can be searched
 
@@ -218,9 +218,11 @@ this:
   empty `task_runs` and passes everything. Hence the column, which the policy can read on the row
   itself.
 - **`@@` is not leakproof**, so under RLS Postgres will not use a GIN index on the search vector;
-  it scans. On 45,000 synthetic turns in 1,500 chats the scan took 0.53 s with a stored vector.
-  That is fine at this size, so there is no index to maintain. S1 repeats the measurement on the
-  real table and raises it if a search passes 2 s.
+  it scans. On 45,000 synthetic turns in 1,500 chats a search takes 0.4 s, whether its words are
+  rare or in every turn (S1), so there is no index to maintain. Raise it if one passes 2 s.
+- **A policy that reads `agent_sessions` from the asks table would recurse** into the sessions
+  policy, which reads the asks. So who may ask (a jerv root chat with an app or panel `origin`) is
+  a trigger on the insert.
 
 ## Search and read
 
@@ -229,7 +231,8 @@ this:
 - `search`: words, optional `after` / `before` dates (words may be left out to list a period). It
   matches chat titles, the owner's messages and jerv's replies. It does **not** match tool
   results, reasoning or attachments. All words first, any word if that finds nothing. Up to 8
-  chats, each with title, date and its best snippets.
+  chats, each with title, date and its best snippets: most words found first, then a matching
+  title, then how often it matches, then the newest.
 - `read`: one chat by id, a page of turns around a hit, at most 12,000 characters a page.
 
 The vector is a plain nullable `agent_turns.search_tsv` column filled by a trigger over the first
@@ -276,10 +279,10 @@ in a chat can still be read out if the panel is switched to it, like the rest of
 Each wave is its own PR with its tests, reviewed by fresh agents (a second, security-only one on
 S1 and S2) before merge.
 
-**S0, the pick.** The owner picked the pull-up sheet (2026-12-21) and approves its redrawn mock,
-made from the real app's screens. No feature code.
+**S0, the pick. ✅** The owner picked the pull-up sheet and approved its redrawn mock, made from the
+real app's screens (2026-12-21).
 
-**S1, the lock and the search.** Migration (flag, backfill, vector, trigger, asks table, the three
+**S1, the lock and the search. ✅** Migration (flag, backfill, vector, trigger, asks table, the three
 policies), `chat_search_context`, the search and read functions, `searchable` on create, on
 `PATCH`, on re-scope and in `SessionOut`, with `search_eligible`. No tool yet, so nothing can call
 it. *Exit:* RLS tests at 100% for every row of the chats table, plus: no pin, an unanswered,

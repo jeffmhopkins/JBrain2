@@ -31,6 +31,33 @@ from jbrain.models.proposals import Proposal
 _PREVIEW_LEN = 140  # the resume hint on a chat card; longer is clamped in the UI too
 
 
+def search_eligible(
+    *,
+    agent: str,
+    depth: int,
+    parent_session_id: object,
+    origin: str | None,
+    domain_scopes: Iterable[str],
+    subject_ids: Sequence[object],
+) -> bool:
+    """Whether a chat may be found by a later one at all, switch aside: a jerv chat the owner
+    started, reading nothing past `general`. The database decides (the `agent_sessions_chat_search`
+    policy, migration 0338); this is the same rule for what the app shows and accepts, and a test
+    holds the two together."""
+    return (
+        agent == "jerv"
+        and depth == 0
+        and parent_session_id is None
+        and origin in ("pwa", "panel")
+        and set(domain_scopes) <= {"general"}
+        and not subject_ids
+    )
+
+
+class NotSearchable(ValueError):
+    """The search switch was turned on for a chat no other chat may ever find."""
+
+
 class EngineSessionRescope(ValueError):
     """A re-scope aimed at a session the ENGINE opened (a note conversation). Its scope
     is derived from what it was opened to read, so an owner-facing widening of it is a
@@ -82,6 +109,19 @@ class AgentSessionInfo:
     # A live public share link points at this chat (the Chats row's link glyph). Populated
     # by `list` only.
     shared: bool = False
+    # The owner's switch: whether later chats may find this one.
+    searchable: bool = False
+
+    @property
+    def search_eligible(self) -> bool:
+        return search_eligible(
+            agent=self.agent,
+            depth=self.depth,
+            parent_session_id=self.parent_session_id,
+            origin=self.origin,
+            domain_scopes=self.domain_scopes,
+            subject_ids=self.subject_ids,
+        )
 
     @property
     def chat_prompt(self) -> int:
@@ -146,7 +186,14 @@ def _info(
         plan_status=plan_status,
         origin=row.origin,
         shared=shared,
+        searchable=row.searchable,
     )
+
+
+def _unsearchable_past(domain_scopes: Iterable[str]) -> dict[str, bool]:
+    """A chat re-scoped past `general` stops being searchable in the same write, and stays that
+    way when it is narrowed again until the owner says otherwise."""
+    return {} if set(domain_scopes) <= {"general"} else {"searchable": False}
 
 
 def read_context(principal_id: str, scopes: Sequence[str]) -> SessionContext:
@@ -191,6 +238,7 @@ class AgentSessionRepo:
         depth: int = 0,
         no_memory: bool = False,
         origin: str | None = None,
+        searchable: bool = False,
     ) -> AgentSessionInfo:
         async with scoped_session(self._maker, ctx) as session:
             return await self.create_on(
@@ -204,6 +252,7 @@ class AgentSessionRepo:
                 depth=depth,
                 no_memory=no_memory,
                 origin=origin,
+                searchable=searchable,
             )
 
     async def create_on(
@@ -219,6 +268,7 @@ class AgentSessionRepo:
         depth: int = 0,
         no_memory: bool = False,
         origin: str | None = None,
+        searchable: bool = False,
     ) -> AgentSessionInfo:
         """`create`, on the caller's already-RLS-scoped transaction.
 
@@ -236,6 +286,15 @@ class AgentSessionRepo:
             depth=depth,
             no_memory=no_memory,
             origin=origin,
+            searchable=searchable
+            and search_eligible(
+                agent=agent,
+                depth=depth,
+                parent_session_id=parent_session_id,
+                origin=origin,
+                domain_scopes=domain_scopes,
+                subject_ids=subject_ids,
+            ),
             domain_scopes=list(domain_scopes),
             subject_ids=[uuid.UUID(s) for s in subject_ids],
         )
@@ -264,7 +323,7 @@ class AgentSessionRepo:
         await session.execute(
             update(AgentSession)
             .where(AgentSession.id == uuid.UUID(session_id))
-            .values(domain_scopes=list(domain_scopes))
+            .values(domain_scopes=list(domain_scopes), **_unsearchable_past(domain_scopes))
         )
 
     async def list(self, ctx: SessionContext) -> list[AgentSessionInfo]:
@@ -447,7 +506,7 @@ class AgentSessionRepo:
             await session.execute(
                 update(AgentSession)
                 .where(AgentSession.id == uuid.UUID(session_id))
-                .values(domain_scopes=list(domain_scopes))
+                .values(domain_scopes=list(domain_scopes), **_unsearchable_past(domain_scopes))
             )
             # Results read under the old scope must never replay into the new one
             # (docs/plans/TOOL_RESULT_REPLAY_PLAN.md): every turn so far replays stubs.
@@ -484,6 +543,17 @@ class AgentSessionRepo:
             .where(AgentSession.id == uuid.UUID(session_id))
             .values(replay_floor_seq=func.greatest(AgentSession.replay_floor_seq, seq))
         )
+
+    async def set_searchable(self, ctx: SessionContext, session_id: str, on: bool) -> None:
+        """Let later chats find this one, or bar it. Raises `NotSearchable` for a chat that may
+        never be found; barring always works."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = await session.get(AgentSession, uuid.UUID(session_id), with_for_update=True)
+            if row is None:
+                return
+            if on and not _info(row).search_eligible:
+                raise NotSearchable("other chats can't search this one")
+            row.searchable = on
 
     async def rename(self, ctx: SessionContext, session_id: str, title: str) -> None:
         async with scoped_session(self._maker, ctx) as session:

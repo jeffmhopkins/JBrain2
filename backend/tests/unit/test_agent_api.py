@@ -24,7 +24,7 @@ from jbrain.agent.identity import _ME_FRAME
 from jbrain.agent.loop import ToolOutput
 from jbrain.agent.owner_notes import OwnerInbox
 from jbrain.agent.run_bus import RunBus, RunEvent
-from jbrain.agent.session import AgentSessionInfo, is_unnamed
+from jbrain.agent.session import AgentSessionInfo, NotSearchable, is_unnamed
 from jbrain.agent.toolfile import ToolFile
 from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry
 from jbrain.agent.transcript_store import TurnRecord
@@ -65,7 +65,15 @@ class FakeAgentSessions:
         self._by_id[info.id] = info
 
     async def create(
-        self, ctx, *, domain_scopes, subject_ids=(), title="", agent="curator", origin=None
+        self,
+        ctx,
+        *,
+        domain_scopes,
+        subject_ids=(),
+        title="",
+        agent="curator",
+        origin=None,
+        searchable=False,
     ):  # type: ignore[no-untyped-def]
         info = AgentSessionInfo(
             id=f"sess-{len(self._by_id) + 1}",
@@ -78,8 +86,15 @@ class FakeAgentSessions:
             agent=agent,
             origin=origin,
         )
+        info = replace(info, searchable=searchable and info.search_eligible)
         self.add(info)
         return info
+
+    async def set_searchable(self, ctx, session_id, on):  # type: ignore[no-untyped-def]
+        info = self._by_id[session_id]
+        if on and not info.search_eligible:
+            raise NotSearchable("no")
+        self._by_id[session_id] = replace(info, searchable=on)
 
     async def list(self, ctx):  # type: ignore[no-untyped-def]
         return list(self._by_id.values())
@@ -2735,6 +2750,45 @@ def test_rename_session(
     resp = client.patch("/api/sessions/sess-1", json={"title": "renamed"})
     assert resp.status_code == 204
     assert sessions_store._by_id["sess-1"].title == "renamed"
+
+
+def test_a_new_jerv_chat_is_searchable_unless_the_switch_was_off(
+    client: TestClient, repo: FakeAuthRepo
+) -> None:
+    login(client, repo)
+
+    def make(**body: object) -> tuple[bool, bool]:
+        out = client.post("/api/sessions", json=body).json()
+        return out["searchable"], out["search_eligible"]
+
+    assert make(agent="jerv") == (True, True)
+    assert make(agent="jerv", searchable=False) == (False, True)
+    assert make(agent="jerv", domain_scopes=["general", "health"]) == (False, False)
+    assert make(agent="curator", domain_scopes=["general"]) == (False, False)
+
+
+def test_patch_switches_search_without_renaming(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    sid = client.post("/api/sessions", json={"agent": "jerv", "title": "porch"}).json()["id"]
+    assert client.patch(f"/api/sessions/{sid}", json={"searchable": False}).status_code == 204
+    assert not sessions_store._by_id[sid].searchable
+    assert sessions_store._by_id[sid].title == "porch"
+    assert client.patch(f"/api/sessions/{sid}", json={"searchable": True}).status_code == 204
+    assert sessions_store._by_id[sid].searchable
+
+
+def test_patch_refuses_search_on_a_chat_that_may_never_be_found(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "old", "active", ("health",), (), NOW, NOW))
+    body = {"title": "new", "searchable": True}
+    assert client.patch("/api/sessions/sess-1", json=body).status_code == 422
+    # Refused whole: the title did not change either.
+    assert sessions_store._by_id["sess-1"].title == "old"
+    assert client.patch("/api/sessions/sess-1", json={"searchable": False}).status_code == 204
 
 
 def test_delete_session(
