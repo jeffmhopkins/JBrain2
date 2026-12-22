@@ -128,7 +128,9 @@ could cast that to a TV"* (no interaction needed). Shipped for Jerv's `cast_to_t
 
 - **One clip shape.** Every notice with sound or motion is an MP4 with H.264 at 1920×1080 and
   one AAC track (`jbrain.cast.clip`), since that is what the Default Media Receiver plays from a
-  link. A still frame is held under a track or a spoken announcement for as long as it runs; a
+  link. A still frame is held under a track or a spoken announcement for as long as it runs, or
+  for Jerv's `seconds` if that is longer (`cast_to_tv` v6, owner 2026-12-22: the receiver goes
+  blank the moment a clip ends, so a board spoken over had dropped with its last word); a
   video is re-encoded to fit, given a silent track if it has none. `+faststart` lets the TV start
   before it has the whole file.
 - **What plays.** `artifact` is a chat artifact key (`music:` a track, `genvideo:` or an uploaded
