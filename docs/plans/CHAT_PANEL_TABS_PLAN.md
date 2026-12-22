@@ -66,7 +66,7 @@ coordinator's pick of the two offered, 2026-12-22, easy to move later).
 
 #### W3a — the tag and the shelf ✅
 
-- **The tag:** `artifact_labels.kept` (migration 0341), set by **📌 Keep** in the label bar
+- **The tag:** `artifact_labels.kept` (migration 0342), set by **📌 Keep** in the label bar
   beside ☆ Final / ◇ Source, wherever the bar shows (viewer, card, long-press menu). A kept tile
   wears a teal *📌 Kept* chip. Only the owner's label route writes it; jerv's `name_artifact` has
   no such field, and the tag alone never reaches jerv's per-turn label note. Three kinds can't take
