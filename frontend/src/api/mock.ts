@@ -87,6 +87,7 @@ import type {
   SharedLink,
   SweepTrigger,
   Task,
+  TaskAttachment,
   VideoDetail,
   WikiArticleOut,
   WikiLandingOut,
@@ -4319,6 +4320,61 @@ function mockNoticeNow(n: PanelNoticeOut & { withdrawn?: string }): PanelNoticeO
     ? { ...shown, state: "answered", answer: n.choices[0] ?? null, finished_at: iso(ends) }
     : { ...shown, state: "expired", finished_at: iso(ends) };
 }
+
+// The mock task's attachments (TASK_ATTACHMENTS_PLAN.md mock B): a guide read at the start, a
+// template and a track, so the Edit task row and its sheets show real values.
+function mockTaskAttachment(
+  id: string,
+  name: string,
+  filename: string,
+  media_type: string,
+  size_bytes: number,
+  note: string,
+  read_at_start = false,
+): TaskAttachment {
+  return {
+    id,
+    name,
+    note,
+    read_at_start,
+    filename,
+    media_type,
+    size_bytes,
+    is_text: media_type.startsWith("text/"),
+    source: { from: "upload" },
+    created_at: "2026-12-14T15:00:00Z",
+    updated_at: "2026-12-14T15:00:00Z",
+  };
+}
+// Ids only go up, so one freed by a delete is never handed out again.
+let mockAttSeq = 10;
+const MOCK_TASK_ATTACHMENTS: TaskAttachment[] = [
+  mockTaskAttachment(
+    "mock-att-1",
+    "How to make the weekly video",
+    "weekly-video.md",
+    "text/markdown",
+    9200,
+    "Follow these steps in order. Skip a step you can't do and say which.",
+    true,
+  ),
+  mockTaskAttachment(
+    "mock-att-2",
+    "Title card template",
+    "title-card.html",
+    "text/html",
+    14300,
+    "Use for the opening card. Change only the date and the week's headline.",
+  ),
+  mockTaskAttachment(
+    "mock-att-3",
+    "Intro sting",
+    "sting.mp3",
+    "audio/mpeg",
+    245000,
+    "Always the first sound.",
+  ),
+];
 
 const MOCK_TASK: Task = {
   id: "mock-task-1",
@@ -8757,6 +8813,9 @@ export const mockFetch: typeof fetch = async (input, init) => {
   if (path.startsWith("/api/ops/export/file/")) {
     return new Response(new Blob(["mock export archive"]), { status: 200 });
   }
+  if (path === "/api/ops/import/allowed") {
+    return json({ allowed: true, home_url: "https://jbrain.local", seen_as: "192.168.1.20" });
+  }
   if (path === "/api/ops/import/upload" && init?.method === "POST") {
     return json({ archive: "import-20260610-134500.jbrain.tar" }, 201);
   }
@@ -9199,6 +9258,91 @@ export const mockFetch: typeof fetch = async (input, init) => {
   if (path === "/api/tasks" && method === "GET") return json([MOCK_TASK]);
   if (path === "/api/task-groups" && method === "GET") return json([]);
   if (/^\/api\/tasks\/[^/]+\/runs$/.test(path) && method === "GET") return json([]);
+  if (/^\/api\/tasks\/[^/]+\/attachments$/.test(path) && method === "GET")
+    return json(MOCK_TASK_ATTACHMENTS);
+  if (/^\/api\/tasks\/[^/]+\/attachments$/.test(path) && method === "POST") {
+    const file = init?.body instanceof FormData ? init.body.get("file") : null;
+    const name = file instanceof File ? file.name : "file";
+    const made = mockTaskAttachment(
+      `mock-att-${++mockAttSeq}`,
+      name.replace(/\.[^.]+$/, ""),
+      name,
+      file instanceof File && file.type ? file.type : "application/octet-stream",
+      file instanceof File ? file.size : 0,
+      "",
+    );
+    MOCK_TASK_ATTACHMENTS.push(made);
+    return json(made, 201);
+  }
+  {
+    const m = path.match(/^\/api\/tasks\/[^/]+\/attachments\/([^/]+)$/);
+    const at = m ? MOCK_TASK_ATTACHMENTS.findIndex((a) => a.id === m[1]) : -1;
+    if (m && at >= 0 && method === "PATCH") {
+      const patch = JSON.parse(String(init?.body ?? "{}")) as Partial<TaskAttachment>;
+      const row = { ...(MOCK_TASK_ATTACHMENTS[at] as TaskAttachment), ...patch };
+      MOCK_TASK_ATTACHMENTS[at] = row;
+      return json(row);
+    }
+    if (m && at >= 0 && method === "DELETE") {
+      MOCK_TASK_ATTACHMENTS.splice(at, 1);
+      return new Response(null, { status: 204 });
+    }
+  }
+  {
+    const m = path.match(/^\/api\/tasks\/[^/]+\/attachments\/([^/]+)\/file$/);
+    const at = m ? MOCK_TASK_ATTACHMENTS.findIndex((a) => a.id === m[1]) : -1;
+    if (m && at >= 0 && method === "PUT") {
+      const file = init?.body instanceof FormData ? init.body.get("file") : null;
+      const old = MOCK_TASK_ATTACHMENTS[at] as TaskAttachment;
+      // As the box does: a file with no text can't stay marked to be read at the start.
+      const isText =
+        file instanceof File ? file.type.startsWith("text/") || file.type === "" : old.is_text;
+      const row: TaskAttachment = {
+        ...old,
+        filename: file instanceof File ? file.name : old.filename,
+        media_type: file instanceof File && file.type ? file.type : old.media_type,
+        size_bytes: file instanceof File ? file.size : old.size_bytes,
+        is_text: isText,
+        read_at_start: old.read_at_start && isText,
+        source: { from: "upload" },
+        updated_at: new Date().toISOString(),
+      };
+      MOCK_TASK_ATTACHMENTS[at] = row;
+      return json(row);
+    }
+  }
+  if (/^\/api\/tasks\/[^/]+\/attachable$/.test(path) && method === "GET")
+    return json([
+      {
+        chat_id: "mock-run-1",
+        title: "Morning TV",
+        at: "2026-12-20T17:00:00Z",
+        items: [
+          { key: "genvideo:v1", kind: "video", title: "Dec 20 video", allowed: true },
+          { key: "doc:Shot list", kind: "document", title: "Shot list", allowed: true },
+        ],
+      },
+    ]);
+  if (/^\/api\/tasks\/[^/]+\/attachments\/from-artifacts$/.test(path) && method === "POST") {
+    // Each pick lands as a copy named for its key, as the box names a copy for its artifact.
+    const body = JSON.parse(String(init?.body ?? "{}")) as {
+      items?: { key?: string; kept_id?: string }[];
+    };
+    const added = (body.items ?? []).map((it) => {
+      const title = (it.key ?? it.kept_id ?? "file").split(":").slice(1).join(":") || "file";
+      const made = mockTaskAttachment(
+        `mock-att-${++mockAttSeq}`,
+        title,
+        `${title}.md`,
+        "text/markdown",
+        1200,
+        "",
+      );
+      MOCK_TASK_ATTACHMENTS.push(made);
+      return made;
+    });
+    return json({ added, refused: [] }, 201);
+  }
   if (/^\/api\/tasks\/[^/]+$/.test(path) && method === "PUT") {
     const body = JSON.parse(String(init?.body ?? "{}")) as Partial<Task>;
     Object.assign(MOCK_TASK, body);
@@ -9557,6 +9701,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
 
   // --- Owner phones (Settings → Devices) ---
   if (path === "/api/owner-devices" && method === "GET") return json(MOCK_OWNER_DEVICES);
+  if (path === "/api/owner-devices/app") return json({ version: 212, size: 14_998_000 });
   if (path === "/api/owner-devices/enroll/show" && method === "POST") {
     const waiting = MOCK_OWNER_DEVICES.some((d) => !d.confirmed && !d.revoked);
     if (waiting) {

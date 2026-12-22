@@ -285,7 +285,8 @@ The web app in a phone shell (`com.jbrain.app`, Android 13+), for the owner's ow
 (`../plans/ANDROID_APP_PLAN.md`, `android/README.md`). It pairs by scanning the code Settings → Devices
 shows, then loads the owner site in a WebView through a proxy inside the app that dials the box's `:8443`
 on the home network. The system back button drives the page's own layers through `window.__jbrainBack()`
-and backgrounds the app when nothing is open. Away from home it can't reach the box yet, and it has no
+and backgrounds the app when nothing is open. CI builds it unsigned; every update signs the latest with the box's
+own key, and Settings → Devices offers it for download and, inside the app, as an update. Away from home it can't reach the box yet, and it has no
 notifications or location reporting yet; those are later waves. No Google Play Services, no Firebase.
 
 It replaced JBrain360, the family location app, whose code is deleted. A phone that still has the old app
@@ -430,7 +431,7 @@ transitions emit workflow events).
   `db-only` or a missing manifest it leaves the volume as-is rather than wipe it. Dumps
   from before the store pair with a full `blobs-<stamp>.tar.gz`, which restore still
   extracts and pruning keeps while a kept dump needs it. Every backup also saves the owner
-  tunnel's two CAs as `owner-keys-<stamp>.tar` (root-only, pruned with its dump), and restore
+  tunnel's two CAs and the Android app's signing key as `owner-keys-<stamp>.tar` (root-only, pruned with its dump), and restore
   puts them back, so paired phones survive a rebuilt box. **Export leaves them out**: any owner
   session can download it. An import keeps the box's own.
 - **Supervisor + Ops screen** — per-container health, restart, live log tails,

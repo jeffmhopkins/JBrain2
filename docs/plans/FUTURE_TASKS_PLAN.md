@@ -1,6 +1,6 @@
 # Future tasks: a chat schedules work for later
 
-> **Status:** Proposed · **Last verified:** 2026-12-22 · **Waves:** F0✅ F1◻️ F2◻️ F3◻️ F4◻️ F5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** F0✅ F1✅ F2✅ F3◻️ F4◻️ F5◻️
 
 The owner asked on 2026-12-22 for "a scheduled task for future things, kind of like a reminder
 but in the future". Today's Tasks are standing jobs with their own prompt that run on a
@@ -11,9 +11,9 @@ Tasks page, behind a toggle in the chat's Settings tab. And everything is mocked
 before any build starts.
 
 This doc is the plan and the decisions. The owner ruled on all of them on 2026-12-22
-(section 10), so the decisions are locked and the plan awaits build. The mocks are
-`../mocks/future-tasks/`, drawn to those rulings. Nothing is built. Paths are relative to
-`docs/`.
+(section 10), so the decisions are locked. The mocks are `../mocks/future-tasks/`, drawn to
+those rulings. F1 (the model and the tool) and F2 (the lane that runs them) are built
+(section 9); the chat's cards and the Tasks page are next. Paths are relative to `docs/`.
 
 ## 1. What exists today
 
@@ -160,6 +160,19 @@ principal sees nothing. The new `agent_sessions` columns ride that table's exist
 
 - **The owner's own /chat turn** (`owner_turn` is set): jerv schedules it at once, if the chat's
   policy is *Yes*. The tool result is a receipt card with *Edit* and *Cancel* (mock E).
+  `owner_turn` follows `owner_spoke`, so a turn the debug console sent, or any turn in a debug
+  chat, is not the owner's. And once the turn has run any tool that returns outside text (a
+  fetch, a search, mail, a note, a file, another chat, a helper's report: anything not in the
+  loop's `INSIDE_TOOLS`, `ToolContext.read_outside`), a booking in it only proposes, so a page
+  read in the owner's own turn cannot book an unwatched turn either. The same holds for outside
+  text it brings in: a turn whose message carries attachments, or whose last three earlier
+  turns (`loop.SEED_TURNS`) called a tool that hands back raw text an outsider could write
+  (`loop.OUTSIDE_TEXT_TOOLS`: the web, mail, notes and files, chat search, research and
+  helpers' reports), starts marked (`loop.outside_seed`), and proposes instead of scheduling.
+  An older read has been answered over, and the weather, the location or a painted picture
+  was never anyone's words, so neither marks it. With only the client's text history the calls
+  can't be seen, so any answer in those three turns counts. The ask names where the outside
+  text came from (this turn's call, earlier in the chat, an attached file).
 - **Any other turn** (a reminder's or future task's own turn, a plan step, a Task run, a relay
   from another chat): jerv can only propose. The row is written with `proposed_at`, and the
   card asks (mock F). A turn that read a hostile page cannot quietly book more unwatched turns.
@@ -201,8 +214,9 @@ repeat is never extended from its last run; a new series is a new booking, under
 Every refusal names the limit and offers the nearest way forward: cancelling one of the chat's
 three, fewer runs or a shorter gap for a repeat, or a plain reminder instead (mock H).
 
-Both caps are counted under the per-chat advisory lock that `create` already takes for series,
-plus one box-wide lock key for the box cap, so two turns cannot both take the last place.
+Both caps are counted under two advisory locks of their own, taken in this order: the chat's
+(`future-task-chat:<id>`, not the reminder series key `create` takes) and one box-wide key
+(`future-task-box`), so two turns cannot both take the last place.
 
 **The box-wide count is read under the owner/system context, not the turn's session.** The tool
 runs on the turn's domain-scoped session (`remindertools.py`), where RLS hides other domains'
@@ -330,7 +344,9 @@ the existing `GET /api/sessions/{id}/reminders` with a `kind` field.
 ## 8. In the chat
 
 - **Receipt card** (mock E): `future_task` tool view. Date block, title, time, "runs in this
-  chat · one turn", the box-wide count (*5 of 50 set*), *Edit* (the detail sheet) and *Cancel*.
+  chat · one turn", *Edit* (the detail sheet) and *Cancel*. No box-wide count: a domain chat's
+  turn would learn how many other domains booked, so the count reaches a turn only as the
+  refusal at the 50th; the owner-only Tasks page shows *N of 50 set*.
   A repeat's receipt adds its cadence, run count and last date (mock H).
 - **Ask card** (mock F): the inline approval pattern (`reference/DESIGN.md` "Past chats in the
   chat"). *Schedule it · Pick another time · Don't*. After an answer it folds to a one-line
@@ -348,13 +364,43 @@ the existing `GET /api/sessions/{id}/reminders` with a `kind` field.
 
 - **F0 · Decisions and mocks.** Done. This doc and `../mocks/future-tasks/`; the owner ruled on
   section 10 and picked layout A on 2026-12-22.
-- **F1 · Model and tool.** Migration on `chat_reminders` and `agent_sessions`; the
+- **F1 · Model and tool.** ✅ Migration on `chat_reminders` and `agent_sessions`; the
   `future_task` tool with every booking limit, repeats included; the `kind` filter on
   `_open_series`; propose versus schedule by `owner_turn` and policy; the `reminder` tool's
   description and long-prompt guard. Tests as in section 12.
-- **F2 · The lane.** The future-task lane in `ReminderRunner`: one at a time, two free places,
+  *As built:* migration 0358; `backend/src/jbrain/agent/futuretasktools.py` holds the tool, the
+  caps (constants there rather than in `remindertools.py`, beside the code that checks them) and
+  `FutureTaskRepo` (`book`, `pending`, `cancel`, `counts`, and `approve` / `decline` for F3/F4's
+  routes). The `kind = 'reminder'` filter went on every `ReminderRepo` read and write, not only
+  the listed ones: `claim_turn`, `release_turn`, `summary` (the Chats timer chip), snooze and move
+  too. A proposal whose time passed unanswered holds no place in either count, ahead of F2
+  canceling it. A proposal needs an hour of lead (section 7). *Never* hides the tool from the
+  chat's /chat turns and the handler refuses it in every other turn. `future_task_run`, the
+  contextvar F2 sets around a task's own turn, already forces a propose. A booked series carries
+  its late window to each later run (`_open_next`), never past the gap. The tool's step label and
+  inline arguments are in `frontend/src/agent/toolSummary.ts`, which the step-polish gate
+  requires of every sidecar.
+- **F2 · The lane.** ✅ The future-task lane in `ReminderRunner`: one at a time, two free places,
   `holds_chat`, coalescing, late window (capped at a repeat's next run), missed, one retry, done
   ping, opening a repeat's next run on claim or miss, the divider marker.
+  *As built:* `backend/src/jbrain/agent/future_task_turns.py` (`FutureTaskLane`, the brief, the
+  marker and the pings) over `FutureTaskLaneRepo` in `futuretasktools.py`. `ReminderRunner.tick`
+  ticks it after the reminders' own starts; under jmolt's hold it still expires asks and marks
+  late runs missed, and only the start waits. A claim stamps `fired_at` and counts the attempt,
+  so a running task holds no place in either cap. A missed run is `finished_at` with `fired_at`
+  still null, so `_open_next` now skips finished rows when it looks for an open sibling. The
+  retry moves the run's `fire_at` ten minutes on and stretches `late_until` to ten minutes past
+  that, never past a repeat's next run; with no room before that run it is `failed`. A turn
+  "failed before the model answered" when it raised with no answer text, step or thinking
+  recorded, or its chat is gone; a Stop is `failed`, never retried. A claim takes the
+  `future-task-box` advisory lock and lands only while no task is claimed and unfinished, so one
+  at a time holds across processes. Before its first claim a lane fails any task claimed and
+  never finished (the box restarted mid-run), canceled ones included so none holds the claims,
+  under the same lock, and tells the phone; a sweep that errs runs again next tick. `book` also
+  caps a repeat's late window at its gap, not only the tool. The done, missed and failed pings
+  are `kind = "future_task"`, `ref` the chat; one published while no device listened is held
+  (at most 20, in memory) and sent once one does. The marker for a merged turn joins the titles with
+  " · ".
 - **F3 · In the chat.** Receipt and ask tool views, the divider, the Settings tab section, the
   `setPolicy` fields. DESIGN.md sections for each.
 - **F4 · Tasks page.** The routes, the Upcoming chip and section, row states, budget bar, ran

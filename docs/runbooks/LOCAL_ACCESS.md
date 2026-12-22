@@ -133,6 +133,12 @@ so, since a page on the box cannot load to say it.
 
 - **No new exposure.** The LAN site reuses the already-published `443` port; it
   adds no port-forwarding and nothing reachable from the internet.
+- **Restoring a backup needs this address** (or the Android app at home). The owner's sign-in
+  is enough here, but the box refuses an import whose address is public or one of its own
+  container networks', which is what it sees behind Cloudflare and for any connection docker
+  relays, as over IPv6 (`client_ip.from_home`). The refusal shows the address it saw. The home
+  subnet setting, where set, narrows it further. Forward 443 to the box from nowhere: some
+  routers put their own address on what they forward, which looks like home.
 - **The GrowBot site on `:8444`.** The same address also gets
   `https://jbrain.local:8444`, the desk robot's creature app (`growbot/README.md`), on its own
   port because a different port is a different origin and the app's paths collide with the

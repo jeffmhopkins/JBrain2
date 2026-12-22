@@ -216,7 +216,8 @@ echo "$n"
 '
 
 # The owner tunnel's two CAs (docs/plans/OWNER_TUNNEL_PLAN.md §3.1), each key and certificate:
-# lost, every paired phone and the app build that carries the old CA stop working. The site's own
+# lost, every paired phone and the app build that carries the old CA stop working. With them the
+# key that signs the Android app: lost, the phones refuse its updates. The site's own
 # certificate is left out: `owner-keys ensure` makes it again from them. Root-only from its first
 # byte, so nothing else that mounts the backups folder can read them. Prints "saved",
 # or "none" on a box that has not made them yet.
@@ -230,8 +231,13 @@ done
 work="$(mktemp -d)"
 trap "rm -rf \"$work\"" EXIT
 cp -p "$keys/owner-ca.key" "$keys/enroll-ca.key" "$site/owner-ca.crt" "$site/enroll-ca.crt" "$work/"
+app=""
+if [ -s "$keys/app-signer.key" ]; then
+  cp -p "$keys/app-signer.key" "$work/"
+  app=app-signer.key
+fi
 rm -f "$tmp"
-tar cf "$tmp" -C "$work" owner-ca.key enroll-ca.key owner-ca.crt enroll-ca.crt
+tar cf "$tmp" -C "$work" owner-ca.key enroll-ca.key owner-ca.crt enroll-ca.crt $app
 echo saved
 '
 

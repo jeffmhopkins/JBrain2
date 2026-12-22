@@ -9,13 +9,28 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from jbrain.api import client_ip
 from jbrain.auth import service
 from jbrain.config import Settings
+from jbrain.db.session import SessionContext
 from jbrain.main import create_app
+from jbrain.settings_store import OWNER_ENROLL_SUBNET_KEY
 from jbrain.storage import FsBackupShelf
 from tests.unit.fakes import FakeAuthRepo
 
 EXPORT_NAME = "export-20260610-120000.jbrain.tar"
+
+
+PROXY = "172.18.0.3"
+TUNNEL = "172.18.0.4"
+
+
+class HomeSubnet:
+    value = ""
+
+    async def get(self, ctx: SessionContext, key: str, _default: str) -> str:
+        assert (ctx.principal_kind, key) == ("owner", OWNER_ENROLL_SUBNET_KEY)
+        return self.value
 
 
 class FakeSupervisor:
@@ -155,8 +170,14 @@ def client(repo: FakeAuthRepo, supervisor: FakeSupervisor, shelf_dir: Path) -> I
         backups_dir=str(shelf_dir),
     )
     app = create_app(settings)
-    with TestClient(app) as test_client:
+    # As Caddy's LAN site forwards it, from a phone at home: an import is refused otherwise.
+    home = {"x-jbrain-ingress": "lan", "x-real-ip": "192.168.1.20"}
+    with (
+        client_ip.pinned(proxy=(PROXY,), tunnel=(TUNNEL,)),
+        TestClient(app, client=(PROXY, 50000), headers=home) as test_client,
+    ):
         app.state.auth_repo = repo
+        app.state.settings_store = HomeSubnet()
         app.state.backup_shelf = FsBackupShelf(shelf_dir)
         app.state.supervisor_client = httpx.AsyncClient(
             transport=httpx.MockTransport(supervisor), base_url="http://supervisor"
@@ -325,6 +346,40 @@ def test_import_upload_parks_archive_then_start_hands_it_off(
     started = client.post("/api/ops/import/start", json={"archive": name})
     assert started.status_code == 202
     assert supervisor.import_started_with == [name]
+
+
+@pytest.mark.parametrize(
+    "away",
+    [
+        {"x-jbrain-ingress": "public"},
+        {"x-real-ip": TUNNEL},
+        {"x-real-ip": "172.18.0.1"},
+        {"x-jbrain-ingress": "owner-tunnel", "x-real-ip": TUNNEL},
+        {"cf-connecting-ip": "192.168.1.20"},
+        {"x-real-ip": "8.8.8.8"},
+    ],
+)
+def test_import_is_refused_away_from_home(
+    client: TestClient, supervisor: FakeSupervisor, shelf_dir: Path, away: dict[str, str]
+) -> None:
+    assert client.get("/api/ops/import/allowed").json()["allowed"] is True
+    client.headers.update(away)
+    # The owner site's own guard answers for an unknown phone before the route does.
+    if away.get("x-jbrain-ingress") != "owner-tunnel":
+        assert client.get("/api/ops/import/allowed").json()["allowed"] is False
+    sent = client.post("/api/ops/import/upload", files={"file": ("a.jbrain.tar", b"x")})
+    assert sent.status_code == 403
+    assert client.post("/api/ops/import/start", json={"archive": "a"}).status_code == 403
+    assert supervisor.import_started_with == [] and not list(shelf_dir.glob("import-*"))
+
+
+def test_import_keeps_to_the_home_subnet_when_one_is_set(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(HomeSubnet, "value", "192.168.1.0/24")
+    assert client.get("/api/ops/import/allowed").json()["allowed"] is True
+    monkeypatch.setattr(HomeSubnet, "value", "10.0.0.0/24")
+    assert client.get("/api/ops/import/allowed").json()["allowed"] is False
 
 
 def test_import_start_rejects_foreign_names(client: TestClient) -> None:

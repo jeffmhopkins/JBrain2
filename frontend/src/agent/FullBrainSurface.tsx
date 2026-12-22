@@ -121,6 +121,7 @@ import {
 import type {
   ChatAttachment,
   EntityRef,
+  FutureTaskRan,
   PlanContinuation,
   ProposalRef,
   ReminderWentOff,
@@ -988,6 +989,7 @@ export function TurnDivider({ marker }: { marker: TurnMarker }): ReactNode {
   if ("relay_reply" in marker) return <ReplyBubble marker={marker} />;
   if ("relay_question" in marker) return <QuestionBubble marker={marker} />;
   if ("relay_edit" in marker) return <EditBubble marker={marker} />;
+  if ("future_task" in marker) return <FutureTaskDivider marker={marker} />;
   return "reminder" in marker ? (
     <ReminderDivider marker={marker} />
   ) : (
@@ -1006,6 +1008,24 @@ export function ReminderDivider({ marker }: { marker: ReminderWentOff }): ReactN
         </span>
         Reminder went off · {clock(marker.fire_at, Date.now())}
         {marker.reminder ? <span className="fb-reminder-off-msg"> · {marker.reminder}</span> : null}
+      </span>
+    </div>
+  );
+}
+
+/** The hairline above the turn a future task started when it came due, the amber twin of
+ * *Reminder went off* (FUTURE_TASKS_PLAN §8), so the owner sees why jerv spoke unasked. */
+export function FutureTaskDivider({ marker }: { marker: FutureTaskRan }): ReactNode {
+  return (
+    <div className="fb-plan-continue fb-reminder-off fb-future-task-ran">
+      <span className="fb-plan-continue-lab">
+        <span className="fb-reminder-off-mark" aria-hidden="true">
+          <ClockIcon size={11} />
+        </span>
+        Future task ran · {clock(marker.fire_at, Date.now())}
+        {marker.future_task ? (
+          <span className="fb-reminder-off-msg"> · {marker.future_task}</span>
+        ) : null}
       </span>
     </div>
   );
@@ -1425,11 +1445,26 @@ function Bubble({
     // A file shelved from the Artifacts tab rides this turn's row only so the shelf and jerv's
     // fold know when it arrived: it was never sent, so it is a quiet line above the bubble,
     // not a chip in it.
-    const shelvedFiles = (message.attachments ?? []).filter((a) => a.shelved);
+    // A task run's files came with the run, read only, so they read as brought from the task
+    // in one strip (TASK_ATTACHMENTS_PLAN.md mock F), not as something the owner added.
+    const shelvedFiles = (message.attachments ?? []).filter((a) => a.shelved && !a.from_task);
+    const taskFiles = (message.attachments ?? []).filter((a) => a.shelved && a.from_task);
     const attachments = (message.attachments ?? []).filter((a) => !a.shelved);
     const shelvedLines =
-      shelvedFiles.length > 0 ? (
+      shelvedFiles.length > 0 || taskFiles.length > 0 ? (
         <div className="fb-shelved">
+          {taskFiles.length > 0 && (
+            <div className="fb-brought" aria-label="Brought from the task">
+              <span className="fb-brought-head">Brought from the task</span>
+              <span className="fb-brought-chips">
+                {taskFiles.map((att) => (
+                  <span key={att.id} className="fb-brought-chip">
+                    {att.filename || "a file"}
+                  </span>
+                ))}
+              </span>
+            </div>
+          )}
           {shelvedFiles.map((att) => (
             <p key={att.id} className="fb-shelved-line">
               You added <b>{att.filename || "a file"}</b> to Artifacts

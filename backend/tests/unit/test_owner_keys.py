@@ -22,6 +22,7 @@ from jbrain.owner_tunnel import keys
 from jbrain.storage import FsOwnerKeyFiles
 
 NOW = dt.datetime(2026, 10, 17, tzinfo=dt.UTC)
+EVERYTHING = ["owner CA", "enrollment CA", "owner site certificate", "app signing key"]
 
 
 @pytest.fixture
@@ -36,7 +37,7 @@ def _cert(files: FsOwnerKeyFiles, name: str) -> x509.Certificate:
 
 
 def test_first_run_makes_everything(files: FsOwnerKeyFiles) -> None:
-    assert keys.ensure(files, NOW) == ["owner CA", "enrollment CA", "owner site certificate"]
+    assert keys.ensure(files, NOW) == EVERYTHING
     for name in ("owner-ca.key", "owner-ca.crt", "enroll-ca.key", "enroll-ca.crt"):
         assert files.read(name) is not None
 
@@ -64,7 +65,7 @@ def test_a_p256_set_from_the_first_build_is_replaced_whole(
         m.setattr(keys, "_HASH", hashes.SHA256)
         keys.ensure(files, NOW)
     assert isinstance(_curve(files, "owner-ca.crt"), ec.SECP256R1)
-    assert keys.ensure(files, NOW) == ["owner CA", "enrollment CA", "owner site certificate"]
+    assert keys.ensure(files, NOW) == EVERYTHING
     assert isinstance(_curve(files, "owner-ca.crt"), ec.SECP384R1)
     _cert(files, "site.crt").verify_directly_issued_by(_cert(files, "owner-ca.crt"))
 
@@ -81,7 +82,7 @@ def test_ca_keys_stay_out_of_the_proxy_volume(tmp_path: Path, files: FsOwnerKeyF
     shared = sorted(p.name for p in (tmp_path / "shared").iterdir())
     assert shared == ["enroll-ca.crt", "owner-ca.crt", "site.crt", "site.key"]
     private = sorted(p.name for p in (tmp_path / "private").iterdir())
-    assert private == ["enroll-ca.key", "owner-ca.key"]
+    assert private == ["app-signer.key", "enroll-ca.key", "owner-ca.key"]
 
 
 def test_keys_are_private_and_certs_readable(tmp_path: Path, files: FsOwnerKeyFiles) -> None:
@@ -236,6 +237,7 @@ def test_cli_ensure_reports(
 ) -> None:
     monkeypatch.setenv("JBRAIN_OWNER_KEYS_DIR", str(tmp_path / "k"))
     monkeypatch.setenv("JBRAIN_OWNER_SITE_DIR", str(tmp_path / "s"))
+    monkeypatch.setattr("jbrain.owner_tunnel.app_release.sync", lambda *_: "current")
     assert cli.main(["owner-keys", "ensure"]) == 0
     assert "made: owner CA, enrollment CA, owner site certificate" in capsys.readouterr().out
     assert (tmp_path / "k" / "owner-ca.key").exists()
