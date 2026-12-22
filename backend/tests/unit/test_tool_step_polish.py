@@ -205,6 +205,7 @@ _AUTHORS_BRIEF = {
     "desktop",
     "search_chats",
     "message_chat",
+    "ask_back",
     "calculate",
     "canvas",
     "check_list_item",
