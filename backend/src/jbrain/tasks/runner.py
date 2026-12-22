@@ -42,6 +42,7 @@ from jbrain.db.session import SessionContext
 from jbrain.llm import LlmRouter, UserMessage
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.notify import Notification, NotifyBus, notify_owner
+from jbrain.tasks.allowances import WINDOW_S
 from jbrain.tasks.repo import TaskInfo, TaskRunInfo, TaskRunRepo
 
 log = structlog.get_logger()
@@ -103,12 +104,22 @@ class TurnExecutor(Protocol):
         supervised: bool = False,
         root_tree: bool = False,
         seen_sites: SeenSites | None = None,
+        hidden_tools: frozenset[str] = frozenset(),
         ask_back: AskBackPass | None = None,
     ) -> ExecutedTurn: ...
 
 
 class PushPoke(Protocol):
     async def poke(self, tokens: list[str]) -> None: ...
+
+
+class RunGrants(Protocol):
+    """The per-chat grants an approval card writes (`SqlSettingsStore`), which a task's
+    allowances are turned into for the chat each run creates."""
+
+    async def grant_casts(
+        self, ctx: SessionContext, chat_id: str, tv_ids: Sequence[str], seconds: int | None = None
+    ) -> None: ...
 
 
 @dataclass
@@ -142,6 +153,7 @@ class LoopTurnExecutor:
         supervised: bool = False,
         root_tree: bool = False,
         seen_sites: SeenSites | None = None,
+        hidden_tools: frozenset[str] = frozenset(),
         ask_back: AskBackPass | None = None,
     ) -> ExecutedTurn:
         effort = await self.router.effective_reasoning_effort("agent.turn")
@@ -170,7 +182,9 @@ class LoopTurnExecutor:
             self.registry,
             recorder=tally,  # type: ignore[arg-type]
             guardrails=guardrails,
-            hidden_tools_provider=compose_hidden_tools(canvas_hidden),
+            # A task's switched-off tool groups ride the same provider: the loop builds the
+            # tool array once per turn, so this is the one place they can be left out.
+            hidden_tools_provider=compose_hidden_tools(canvas_hidden | hidden_tools),
             slot_role=self.slot_role,
             owner_watching=supervised,
         )
@@ -265,8 +279,10 @@ class TaskRunner:
         push: PushPoke | None = None,
         push_tokens: Sequence[str] = (),
         notify: NotifyBus | None = None,
+        grants: RunGrants | None = None,
     ):
         self._sessions = sessions
+        self._grants = grants
         self._runlog = runlog
         self._transcript = transcript
         self._runs = runs
@@ -303,6 +319,30 @@ class TaskRunner:
                 self._stopping.add(turn)
                 stopped = True
         return stopped
+
+    async def _grant(
+        self, owner_ctx: SessionContext, task: TaskInfo, chat_id: str, *, trigger: str
+    ) -> None:
+        """Turn the task's allowances into the grants a card's answer would have written,
+        for this run's own chat only and for `WINDOW_S` from now, so the tools' gates stay
+        the only gate. A failed grant costs a card, never the run.
+
+        A scheduled run that starts more than `WINDOW_S` after its slot (the box was down, or
+        an earlier task ran long) gets none: a morning routine that would cast at noon asks
+        instead. The claim hands the runner the slot it claimed as `next_run_at`."""
+        allow = task.allowances
+        # With casting switched off the tool is hidden, and a grant nothing can use is noise.
+        if self._grants is None or not allow.cast_tvs or "cast" in allow.tools_off:
+            return
+        slot = task.next_run_at
+        late = slot is not None and (datetime.now(UTC) - slot).total_seconds() > WINDOW_S
+        if trigger == "schedule" and late:
+            log.info("task.grants_skipped_late", task_id=task.id)
+            return
+        try:
+            await self._grants.grant_casts(owner_ctx, chat_id, allow.cast_tvs, seconds=WINDOW_S)
+        except Exception:  # noqa: BLE001 — the run goes on; the tools just ask
+            log.warning("task.grant_failed", task_id=task.id, exc_info=True)
 
     async def run(self, owner_ctx: SessionContext, task: TaskInfo, *, trigger: str) -> TaskRunInfo:
         """Execute one run of `task`. `owner_ctx` must carry the owner's principal id
@@ -349,6 +389,12 @@ class TaskRunner:
             run_id=run_id,
             trigger=trigger,
         )
+        # Only jerv holds the tools these allow, and the curator's KB reads are scoped by
+        # domain_scopes instead; another agent's task ignores a stale document.
+        hidden: frozenset[str] = frozenset()
+        if task.agent == "jerv":
+            hidden = task.allowances.hidden_tools()
+            await self._grant(owner_ctx, task, session.id, trigger=trigger)
         read_ctx = read_context(owner_ctx.principal_id, read_scopes)
         # Ground the turn in the current date/time (the same data-framed message /chat
         # prepends) so "today"/"this week" resolve without a tool call.
@@ -381,6 +427,7 @@ class TaskRunner:
                         timezone=task.timezone,
                         recorder=recorder,
                         agent_session_id=session.id,
+                        hidden_tools=hidden,
                     )
                 )
             self._active.setdefault(task.id, []).append(turn)

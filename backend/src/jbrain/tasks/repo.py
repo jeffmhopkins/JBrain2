@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.tasks import Task, TaskGroup, TaskRun
+from jbrain.tasks.allowances import TaskAllowances, parse
 from jbrain.tasks.schedule import next_run_after, spec_from
 
 _SUMMARY_LEN = 240
@@ -65,6 +66,7 @@ class TaskInfo:
     command_counter: int = 0
     command_failures: int = 0
     command_last_at: datetime | None = None
+    allowances: TaskAllowances = TaskAllowances()
 
 
 @dataclass(frozen=True)
@@ -115,6 +117,7 @@ def _info(row: Task) -> TaskInfo:
         command_counter=int(row.command_counter or 0),
         command_failures=int(row.command_failures or 0),
         command_last_at=row.command_last_at,
+        allowances=parse(row.allowances),
     )
 
 
@@ -246,6 +249,7 @@ class TaskRepo:
         command_from: str | None = None,
         command_until: str | None = None,
         command_once: bool = False,
+        allowances: TaskAllowances | None = None,
         now: datetime | None = None,
     ) -> TaskInfo:
         now = now or datetime.now(UTC)
@@ -271,6 +275,7 @@ class TaskRepo:
             command_from=command_from,
             command_until=command_until,
             command_once=command_once,
+            allowances=(allowances or TaskAllowances()).to_json(),
         )
         row.next_run_at = _compute_next(_info(row), now=now) if enabled else None
         async with scoped_session(self._maker, ctx) as session:
@@ -360,9 +365,13 @@ class TaskRepo:
                 "command_once",
                 "command_counter",
                 "command_failures",
+                "allowances",
             )
             if k in fields
         }
+        allow = cols.get("allowances")
+        if isinstance(allow, TaskAllowances):
+            cols["allowances"] = allow.to_json()
         async with scoped_session(self._maker, ctx) as session:
             row = await session.get(Task, uuid.UUID(task_id))
             if row is None:
