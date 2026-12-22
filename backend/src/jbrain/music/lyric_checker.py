@@ -1,13 +1,13 @@
 """Runs the lyric check on a sung track in the background (MUSIC_GEN_PLAN.md, "Lyric check").
 
-A check is whisper over the whole track (about a minute for three minutes of music on the box's
-CPU) and one small model call, so it never holds a request or a render: the launcher's job and
+A check is Parakeet over the whole track (seconds for three minutes of music on the box's CPU)
+and one small model call, so it never holds a request or a render: the launcher's job and
 jerv's tool start it once the track is stored, and the result lands on the row for the card,
 the launcher and jerv to read. Checks live in the API process like the music render jobs; a
 restart loses only one in flight, and the owner can ask again.
 
-Whisper is left loaded after a check. Its gateway frees it at its own idle timeout, and the
-room's voice turns share it, so unloading here would make the next spoken turn pay the load.
+Parakeet hears English only, so a song in another language is not checked at all: its words
+would come back as English-sounding guesses and every line would read as wrong.
 """
 
 from __future__ import annotations
@@ -36,9 +36,7 @@ def running_state() -> dict[str, Any]:
 
 
 class Transcriber(Protocol):
-    async def transcribe(
-        self, audio: bytes, *, filename: str, media_type: str, language: str | None = None
-    ) -> Transcript: ...
+    async def transcribe(self, audio: bytes, *, filename: str, media_type: str) -> Transcript: ...
 
 
 _SUFFIX = {"audio/mpeg": "mp3", "audio/flac": "flac", "audio/wav": "wav", "audio/ogg": "ogg"}
@@ -131,13 +129,12 @@ class LyricChecker:
         return result
 
     async def _check(self, row: GeneratedMusic, music_id: str) -> dict[str, Any]:
+        if (row.language or "en").strip().lower().split("-")[0] not in ("en", "english"):
+            return lyric_check.failed("The lyric check only hears English lyrics.")
         audio = await self._blobs.get(row.blob_sha256)
         suffix = _SUFFIX.get(row.media_type, "mp3")
         transcript = await self._transcriber.transcribe(
-            audio,
-            filename=f"track.{suffix}",
-            media_type=row.media_type,
-            language=row.language or None,
+            audio, filename=f"track.{suffix}", media_type=row.media_type
         )
         found = await lyric_check.check(
             self._router,

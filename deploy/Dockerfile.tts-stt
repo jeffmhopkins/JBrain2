@@ -1,74 +1,23 @@
-# The `tts-stt` speech service: whisper.cpp speech-to-text AND warm Kokoro text-to-speech
-# in one always-on container (the box's speech I/O).
+# The `tts-stt` speech service: Parakeet speech-to-text AND warm Kokoro text-to-speech in one
+# always-on container (the box's speech I/O). Everything in it runs on the CPU.
 #
-# STT half — whisper.cpp's server compiled onto the official llama-swap unified Vulkan image
-# (which bundles llama-server + sd-server + llama-swap + ffmpeg, but NOT whisper.cpp). Built
-# in the SAME base so the binary's glibc/libstdc++ match the runtime. A CPU build keeps it
-# self-contained. That build is now VULKAN — see the cmake call below for why, and why the
-# default is still CPU.
+# The base is the official llama-swap unified image, kept for its ffmpeg (Parakeet decodes
+# uploads with it, Kokoro's effects use it) and its distro. Nothing of llama-swap itself runs: it
+# was whisper.cpp's gateway, and whisper was retired for Parakeet (PARAKEET_STT_PLAN.md).
+# Moving to a slimmer base is its own change, because the Kokoro pins below are tied to this
+# distro's Python 3.14.
 #
 # TTS half — Python + kokoro-onnx + the baked Kokoro weights. tts_server.py (bind-mounted
 # at /tts, like the wall's serve.py) holds the Kokoro model resident and reuses it, so a
 # read-aloud clip renders in ~0.1s instead of cold-loading the model every call. Kokoro is the
 # only on-box engine; the browser's native voice is the sole fallback when the box has no TTS.
 #
-# Both services are DEFAULT-ON now (dropped the opt-in `whisper` profile), so a stock deploy
-# has read-aloud (Kokoro) and, once its model is provisioned, transcription (whisper).
+# STT half — the Parakeet ONNX weights baked at /opt/parakeet (below), served by the same
+# tts_server.py on the onnxruntime Kokoro already brings.
 
-ARG WHISPER_BASE=ghcr.io/mostlygeek/llama-swap:vulkan
+ARG TTS_STT_BASE=ghcr.io/mostlygeek/llama-swap:vulkan
 
-FROM ${WHISPER_BASE} AS build
-# `libvulkan-dev` and `glslc` are what GGML_VULKAN needs at BUILD time — the base image
-# carries the Vulkan loader for running, not the headers or the shader compiler for building.
-# Non-fatal on their own line: if they cannot be fetched the cmake below falls back to CPU
-# rather than failing the image, because this image also carries Kokoro and a failed build
-# costs the box its read-aloud as well as its transcription.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends git build-essential cmake ca-certificates \
- && (apt-get install -y --no-install-recommends libvulkan-dev glslc \
-     || apt-get install -y --no-install-recommends libvulkan-dev glslang-tools \
-     || echo "[tts-stt] no Vulkan build deps — whisper will be built for CPU") \
- && rm -rf /var/lib/apt/lists/*
-# Pin a known-good whisper.cpp release (carries --inference-path + --convert, the
-# OpenAI-audio-endpoint flags the gateway config relies on).
-ARG WHISPER_CPP_VERSION=v1.7.4
-RUN git clone --depth 1 --branch "${WHISPER_CPP_VERSION}" \
-      https://github.com/ggml-org/whisper.cpp /src
-WORKDIR /src
-# Static link (BUILD_SHARED_LIBS=OFF) so whisper-server carries its own ggml and
-# can't collide with the base image's bundled libggml*.so (a different version).
-#
-# VULKAN, so the encoder can run on the iGPU — and the header above used to say a CPU build
-# "keeps it self-contained" and that large-v3-turbo "is quick on the Strix Halo CPU". It is
-# not: measured from the room, a warm transcription of real speech takes 9.55 s, which is 83%
-# of a conversation turn (ROOM_ENDPOINT_PLAN.md §10.4ca). The base image is already the Vulkan
-# llama-swap image, so the loaders and the ICD are present and this costs build time rather
-# than runtime weight.
-#
-# BUILDING WITH IT IS NOT USING IT. `--no-gpu` at launch still pins whisper to the CPU, and
-# `deploy/whisper-config.sh` emits that flag unless WHISPER_GPU is exactly "true" — because
-# this iGPU is also serving gpt-oss-120b, and a model evicted from it costs ~47 s to reload
-# (§10.4ca again). So the default stays CPU and the GPU is a decision the owner makes, which
-# is the whole reason the flag is config rather than a rebuild.
-#
-# AND IT FALLS BACK, which is not optional on a box with no terminal. A Vulkan configure that
-# fails — missing headers, no glslc, an SDK the base image moved — would otherwise abort the
-# image build, and this image is also Kokoro: the owner would lose read-aloud AND transcription
-# to a speed optimization. So a failed Vulkan build reconfigures for CPU and says so in the
-# build log, which is exactly where `--no-gpu` would have left it anyway.
-RUN (cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-       -DGGML_VULKAN=ON \
-       -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON \
-     && cmake --build build --target whisper-server -j"$(nproc)") \
- || (echo "[tts-stt] Vulkan build failed — falling back to CPU" \
-     && rm -rf build \
-     && cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-          -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON \
-     && cmake --build build --target whisper-server -j"$(nproc)")
-
-FROM ${WHISPER_BASE}
-# STT: whisper-server onto PATH so the generated llama-swap config can invoke it by name.
-COPY --from=build /src/build/bin/whisper-server /usr/local/bin/whisper-server
+FROM ${TTS_STT_BASE}
 
 # TTS: Python runtime + kokoro-onnx (onnxruntime rides in as its dependency, and libgomp1 is
 # onnxruntime's OpenMP dep; espeak-ng is Kokoro's phonemizer backend — kokoro-onnx bundles it
@@ -271,17 +220,18 @@ for name, sha in want.items():
         raise SystemExit(f"[ced] giving up on {name}")
 PY
 
-# Parakeet TDT 0.6B v2 (nvidia/parakeet-tdt-0.6b-v2, CC-BY-4.0), the box's English STT engine
-# beside whisper (docs/plans/PARAKEET_STT_PLAN.md), served by stt_parakeet.py through
+# Parakeet TDT 0.6B v2 (nvidia/parakeet-tdt-0.6b-v2, CC-BY-4.0), the box's only STT engine,
+# English (docs/plans/PARAKEET_STT_PLAN.md), served by stt_parakeet.py through
 # tts_server.py's /v1/audio/transcriptions on the onnxruntime Kokoro already brings. The ONNX
 # export (istupakov/parakeet-tdt-0.6b-v2-onnx): the int8 encoder + decoder (~650 MB) and the
 # NeMo mel preprocessor as its own graph. Pinned to one revision and checked by SHA-256, like
-# CED. NON-FATAL: on failure /opt/parakeet is removed, the route answers 503, and the api falls
-# back to whisper. Keep the filenames in step with stt_parakeet.py's FILES (the test guards it).
+# CED. NON-FATAL, because this image is also the box's read-aloud: on failure /opt/parakeet is
+# removed, the route answers 503 and the box has no transcription until the next successful
+# build, which says so loudly in the update log. Keep the filenames in step with stt_parakeet.py's FILES (the test guards it).
 RUN python3 - <<'PY' \
  || { echo >&2 "!!!!! [parakeet] ========================================================="; \
       echo >&2 "!!!!! [parakeet] speech-to-text weight fetch FAILED — /opt/parakeet removed"; \
-      echo >&2 "!!!!! [parakeet] transcription falls back to whisper until the next"; \
+      echo >&2 "!!!!! [parakeet] the box has NO speech-to-text until the next"; \
       echo >&2 "!!!!! [parakeet] successful build"; \
       echo >&2 "!!!!! [parakeet] ========================================================="; \
       rm -rf /opt/parakeet; }
@@ -324,5 +274,5 @@ for name, sha in want.items():
 PY
 
 # No app COPY: tts_server.py + entrypoint.sh are bind-mounted at /tts and launched via the
-# compose entrypoint (which starts the TTS server, then execs llama-swap). Only the baked Kokoro
-# and CED weights + the whisper/Kokoro runtimes live in the image.
+# compose entrypoint. Only the baked Kokoro, CED and Parakeet weights and their runtimes live in
+# the image.

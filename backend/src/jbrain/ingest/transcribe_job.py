@@ -55,7 +55,7 @@ TRANSCRIBE_ATTACHMENT_SPEC = ActionSpec(
     mutating=True,
     cost_class="expensive",
     dedup_key_expr="attachment_id",
-    description="Transcribe an audio attachment with the local whisper model.",
+    description="Transcribe an audio attachment with the on-box speech-to-text model.",
 )
 
 # A transcription is a model's hearing, not the author's words: the row's
@@ -78,7 +78,7 @@ def transcript_confidence(words: list[dict[str, Any]]) -> float:
 
 KIND_TRANSCRIPT = "transcript"
 
-# The per-attachment size budget's default (config.whisper_max_bytes overrides it);
+# The per-attachment size budget's default (config.stt_max_bytes overrides it);
 # the MAX_OCR_BYTES sibling. Ingest skips enqueueing transcription for larger files
 # — no cache row, so a smaller re-upload transcribes normally.
 DEFAULT_TRANSCRIBE_MAX_BYTES = 100 * 1024 * 1024
@@ -169,7 +169,7 @@ class TranscribePipeline:
         row = AttachmentExtract(
             attachment_id=attachment_uuid,
             kind=KIND_TRANSCRIPT,
-            tool=f"whisper:{self._model}",
+            tool=f"stt:{self._model}",
             text=clean,
             confidence=transcript_confidence(words or []) if clean else 0.0,
             words=words,

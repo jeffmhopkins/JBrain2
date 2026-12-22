@@ -3144,7 +3144,9 @@ function GeneratingPreview({ tool }: { tool: ToolActivity }): ReactNode {
   const label = stopping
     ? "stopping…"
     : !started || p === undefined
-      ? "preparing…"
+      ? // Before the first step the render core says what it waits on (queued, freeing,
+        // loading); without a word from it the card is only preparing.
+        (p?.label ?? "preparing…")
       : finishing
         ? "finishing…"
         : `step ${p.step} of ${p.total}`;

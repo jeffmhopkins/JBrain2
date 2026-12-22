@@ -37,6 +37,7 @@ from jbrain.agent.chat_images import (
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.renderqueue import admit_render, render_turn
+from jbrain.image_gen import stage
 from jbrain.image_gen.comfyui import (
     MAX_EDIT_IMAGES,
     ImageGenError,
@@ -137,17 +138,19 @@ def build_image_make_handlers(
         if refused := admit_render(ctx, "generate_image"):
             return refused
         try:
+            line = _LiveLine(ctx)
             async with render_turn(ctx, "generate_image"):
-                row = await render.generate(
-                    ctx.session,
-                    prompt=prompt,
-                    aspect=aspect,
-                    resolution=resolution,
-                    seed=seed,
-                    model=model,
-                    on_progress=_progress(ctx),
-                    agent_session_id=ctx.agent_session_id,
-                )
+                with line.reporting():
+                    row = await render.generate(
+                        ctx.session,
+                        prompt=prompt,
+                        aspect=aspect,
+                        resolution=resolution,
+                        seed=seed,
+                        model=model,
+                        on_progress=line.on_progress,
+                        agent_session_id=ctx.agent_session_id,
+                    )
         except _RENDER_ERRORS as exc:
             return _failure(exc, "generate_image")
         return await _shown(row, "generated", ctx, blob_store)
@@ -187,19 +190,21 @@ def build_image_make_handlers(
         if refused := admit_render(ctx, "edit_image"):
             return refused
         try:
+            line = _LiveLine(ctx)
             async with render_turn(ctx, "edit_image"):
-                row = await render.edit(
-                    ctx.session,
-                    prompt=prompt,
-                    source_bytes=source[0],
-                    source_sha=source[1],
-                    resolution=resolution,
-                    extra_sources=extra,
-                    seed=seed,
-                    model=model,
-                    on_progress=_progress(ctx),
-                    agent_session_id=ctx.agent_session_id,
-                )
+                with line.reporting():
+                    row = await render.edit(
+                        ctx.session,
+                        prompt=prompt,
+                        source_bytes=source[0],
+                        source_sha=source[1],
+                        resolution=resolution,
+                        extra_sources=extra,
+                        seed=seed,
+                        model=model,
+                        on_progress=line.on_progress,
+                        agent_session_id=ctx.agent_session_id,
+                    )
         except _RENDER_ERRORS as exc:
             return _failure(exc, "edit_image")
         return await _shown(row, "edited", ctx, blob_store)
@@ -286,21 +291,43 @@ def _reference_ids(raw: object) -> list[str]:
     return ids
 
 
-def _progress(ctx: ToolContext) -> OnProgress | None:
-    """The sampler's step + preview onto the chat's live render card, when streaming."""
-    emit = ctx.emit_progress
-    if emit is None:
-        return None
+class _LiveLine:
+    """The chat's live render card: the sampler's step and preview, and before the first step
+    what the render core is doing (queued behind a song, freeing it, loading the weights),
+    which had shown as a blank wait (owner, 2026-12-22)."""
 
-    def on_progress(step: int, total: int, preview: bytes | None) -> None:
+    def __init__(self, ctx: ToolContext) -> None:
+        self._emit = ctx.emit_progress
+        self.started = False
+
+    def reporting(self) -> contextlib.AbstractContextManager[None]:
+        if self._emit is None:
+            return contextlib.nullcontext()
+        return stage.reporting(self)
+
+    @property
+    def on_progress(self) -> OnProgress | None:
+        return self._progress if self._emit is not None else None
+
+    def _progress(self, step: int, total: int, preview: bytes | None) -> None:
+        self.started = True
         uri = None
         if preview:
             # ComfyUI's previews are JPEG unless its preview format is set to PNG.
             mime = "image/png" if preview[:4] == b"\x89PNG" else "image/jpeg"
             uri = f"data:{mime};base64,{base64.b64encode(preview).decode('ascii')}"
-        emit(step, total, uri, None)
+        if self._emit is not None:
+            self._emit(step, total, uri, None)
 
-    return on_progress
+    def stage(self, label: str, done: int, total: int, *, before_start: bool) -> None:
+        # After the first step the card runs on the sampler's count into its finish; a later
+        # stage (the decode) carries none and would knock it back to the start.
+        if self._emit is not None and not self.started:
+            self._emit(done, total, None, label)
+
+    def load(self, loaded_gb: float, of_gb: float) -> None:
+        if self._emit is not None and not self.started:
+            self._emit(0, 0, None, f"Loading the model: {loaded_gb:.1f} of {of_gb:.0f} GB")
 
 
 async def _shown(row: GeneratedImage, verb: str, ctx: ToolContext, blobs: BlobStore) -> ToolOutput:

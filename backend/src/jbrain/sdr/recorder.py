@@ -118,10 +118,10 @@ MAX_CAPTION_CAPTURE_S = 4 * 60 * 60
 #: tick of its own or it would only be checked when somebody next spoke.
 _CAPTION_TICK_S = 5.0
 
-#: How long Stop may wait for the LAST clip to come back from whisper. Measured on this
+#: How long Stop may wait for the LAST clip to come back from speech-to-text. Measured on this
 #: box: a transcription costs about ten seconds whatever the clip holds (`api/sdr.py`
 #: `GET /sdr/captions`), so this is six times the real figure — and it exists because
-#: `settings.whisper_timeout` defaults to five MINUTES, which is a fine bound for a
+#: `settings.stt_timeout` defaults to thirty MINUTES, which is a fine bound for a
 #: background job and a terrible one for a button the owner is holding. Running out
 #: costs the final transmission and nothing else: everything transcribed before it is
 #: already on the recording and the row is written either way.
@@ -326,7 +326,7 @@ class SdrRecorder:
                 # Reached only by a caller that skipped the route's check; the sentence
                 # is the same one, because it is the owner who has to read it.
                 raise RecorderRefused(
-                    "There is no whisper gateway on this box, so captions cannot be "
+                    "There is no speech-to-text on this box, so captions cannot be "
                     "recorded. Record audio instead.",
                     status=503,
                 )

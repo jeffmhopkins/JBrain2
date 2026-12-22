@@ -20,44 +20,103 @@ describe("Markdown", () => {
     expect(short.textContent).toBe("docs");
     // Not link-blue: the collapsed form takes the prose's color, so it carries no `.md-link`.
     expect(short.classList.contains("md-link")).toBe(false);
-    expect(container.querySelector("a")).toBeNull();
+    expect(document.querySelector("a")).toBeNull();
     fireEvent.click(short);
-    const a = container.querySelector("a.md-link") as HTMLAnchorElement;
+    const pop = document.querySelector(".md-linkpop") as HTMLElement;
+    expect(pop.getAttribute("role")).toBe("dialog");
+    expect(pop.querySelector(".md-linkpop-host")?.textContent).toBe("example.com");
+    expect(pop.querySelector(".md-linkpop-label")?.textContent).toBe("docs");
+    expect(pop.querySelector(".md-linkpop-url")?.textContent).toBe("https://example.com");
+    const a = pop.querySelector("a.md-linkpop-go") as HTMLAnchorElement;
     expect(a.getAttribute("href")).toBe("https://example.com");
     expect(a.getAttribute("target")).toBe("_blank");
     expect(a.getAttribute("rel")).toBe("noreferrer noopener");
-    expect(a.querySelector(".md-link-label")?.textContent).toBe("docs");
-    expect(a.querySelector(".md-link-full")?.textContent).toBe("https://example.com");
     const unsafe = html("[click](javascript:alert(1))");
     expect(unsafe).not.toContain("<a");
     expect(unsafe).not.toContain("md-link-short");
     expect(unsafe).toContain("click");
   });
 
-  it("shows a bare URL short until tapped, then the full address, which is the link", () => {
-    const { container } = render(
-      <Markdown text="Coverage: https://www.space.com/news/live/spacex-starship-flight-16. Then (see https://x.com)." />,
-    );
+  it("opens a popover with a bare URL's whole address, whose Open is the only link", () => {
+    const url = "https://www.space.com/news/live/spacex-starship-flight-16";
+    const { container } = render(<Markdown text={`Coverage: ${url}. Then (see https://x.com).`} />);
     const shorts = container.querySelectorAll(".md-link-short");
     expect([...shorts].map((b) => b.textContent)).toEqual(["space.com/…", "x.com"]);
-    expect(shorts[0]?.getAttribute("title")).toBe(
-      "https://www.space.com/news/live/spacex-starship-flight-16",
-    );
+    expect(shorts[0]?.getAttribute("title")).toBe(url);
     // Nothing navigates until the owner has seen where it goes.
-    expect(container.querySelector("a")).toBeNull();
+    expect(document.querySelector("a")).toBeNull();
     // The punctuation after each URL stays prose.
     expect(container.textContent).toContain("space.com/…. Then (see x.com).");
     expect(container.querySelector("time")).toBeNull();
     fireEvent.click(shorts[0] as HTMLElement);
-    const a = container.querySelector("a.md-link") as HTMLAnchorElement;
-    expect(a.getAttribute("href")).toBe(
-      "https://www.space.com/news/live/spacex-starship-flight-16",
-    );
-    expect(a.textContent).toBe("https://www.space.com/news/live/spacex-starship-flight-16");
-    // Only the tapped one opens; the other stays short.
-    expect(container.querySelectorAll(".md-link-short")).toHaveLength(1);
-    // Focus moves onto the link that replaced the short form.
+    expect(shorts[0]?.getAttribute("aria-expanded")).toBe("true");
+    const pops = document.querySelectorAll(".md-linkpop");
+    expect(pops).toHaveLength(1);
+    // The whole address, never trimmed.
+    expect(pops[0]?.querySelector(".md-linkpop-url")?.textContent).toBe(url);
+    const a = pops[0]?.querySelector("a.md-linkpop-go") as HTMLAnchorElement;
+    expect(a.getAttribute("href")).toBe(url);
+    // Focus moves onto Open, so a keyboard user lands where the next step is.
     expect(document.activeElement).toBe(a);
+    // The short form stays in the prose; a second tap on it folds the popover.
+    expect(container.querySelectorAll(".md-link-short")).toHaveLength(2);
+    fireEvent.click(shorts[0] as HTMLElement);
+    expect(document.querySelector(".md-linkpop")).toBeNull();
+  });
+
+  it("closes the popover on a tap elsewhere or Escape, handing focus back on Escape", () => {
+    const { container } = render(<Markdown text="see https://example.com/a and more" />);
+    const short = container.querySelector(".md-link-short") as HTMLElement;
+    fireEvent.click(short);
+    // A tap inside the popover keeps it.
+    fireEvent.pointerDown(document.querySelector(".md-linkpop-url") as HTMLElement);
+    expect(document.querySelector(".md-linkpop")).not.toBeNull();
+    fireEvent.pointerDown(document.body);
+    expect(document.querySelector(".md-linkpop")).toBeNull();
+    fireEvent.click(short);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.querySelector(".md-linkpop")).toBeNull();
+    expect(document.activeElement).toBe(short);
+  });
+
+  it("keeps the popover with its link through a scroll, closing it only once the link is gone", () => {
+    const { container } = render(<Markdown text="see https://example.com/a and more" />);
+    const short = container.querySelector(".md-link-short") as HTMLElement;
+    const rect = (top: number) =>
+      ({ top, bottom: top + 20, left: 10, right: 110, width: 100, height: 20 }) as DOMRect;
+    short.getBoundingClientRect = () => rect(100);
+    fireEvent.click(short);
+    // A reply streaming in scrolls the chat: the box follows its link.
+    short.getBoundingClientRect = () => rect(60);
+    fireEvent.scroll(document);
+    const pop = document.querySelector(".md-linkpop") as HTMLElement;
+    expect(pop.style.top).toBe("88px");
+    short.getBoundingClientRect = () => rect(-200);
+    fireEvent.scroll(document);
+    expect(document.querySelector(".md-linkpop")).toBeNull();
+  });
+
+  it("never lets the popover run past the room it has", () => {
+    const { container } = render(<Markdown text="see https://example.com/a" />);
+    const short = container.querySelector(".md-link-short") as HTMLElement;
+    const h = window.innerHeight;
+    // Near the bottom of the screen: it opens upward, held to the room above.
+    short.getBoundingClientRect = () =>
+      ({ top: h - 40, bottom: h - 20, left: 10, right: 110, width: 100, height: 20 }) as DOMRect;
+    fireEvent.click(short);
+    const pop = document.querySelector(".md-linkpop") as HTMLElement;
+    expect(pop.style.top).toBe("");
+    expect(pop.style.maxHeight).toBe(`${h - 40 - 8 - 12}px`);
+  });
+
+  it("copies the whole address from the popover", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const { container } = render(<Markdown text="see https://example.com/a/b?c=1" />);
+    fireEvent.click(container.querySelector(".md-link-short") as HTMLElement);
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect(writeText).toHaveBeenCalledWith("https://example.com/a/b?c=1");
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
   });
 
   it("opens a link inside a toggle without toggling it, and by keyboard", () => {
@@ -72,10 +131,9 @@ describe("Markdown", () => {
     expect(short.textContent).toBe("10.0.0.5:8080/…");
     expect(short.getAttribute("role")).toBe("button");
     fireEvent.keyDown(short, { key: "Enter" });
-    expect(container.querySelector("a.md-link")?.getAttribute("href")).toBe(
-      "http://10.0.0.5:8080/x",
-    );
-    fireEvent.click(container.querySelector("a.md-link") as HTMLElement);
+    const go = document.querySelector("a.md-linkpop-go") as HTMLAnchorElement;
+    expect(go.getAttribute("href")).toBe("http://10.0.0.5:8080/x");
+    fireEvent.click(go);
     expect(toggle).not.toHaveBeenCalled();
   });
 
@@ -297,7 +355,7 @@ describe("Markdown", () => {
     const short = container.querySelector(".md-link-short") as HTMLElement;
     expect(short.textContent).toBe("coghillfarm.com/…");
     fireEvent.click(short);
-    expect(container.querySelector("a.md-link")?.getAttribute("href")).toBe(
+    expect(document.querySelector("a.md-linkpop-go")?.getAttribute("href")).toBe(
       "https://www.coghillfarm.com/contact",
     );
     // The fullwidth brackets are consumed — not leaked into the prose.

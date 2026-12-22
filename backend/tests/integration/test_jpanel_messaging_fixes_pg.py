@@ -152,7 +152,7 @@ async def test_transcribe_timeout_returns_empty_and_sends(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A whisper that never answers costs the transcript, never the message: the timeout is
+    """A speech engine that never answers costs the transcript, never the message: the timeout is
     inside `_transcribe`'s `try`, so it is one more STT failure."""
 
     class Stalls:
@@ -163,10 +163,10 @@ async def test_transcribe_timeout_returns_empty_and_sends(
 
             await asyncio.sleep(30)
 
-    monkeypatch.setattr(jpanel, "WhisperCppClient", Stalls)
+    monkeypatch.setattr(jpanel, "SttClient", Stalls)
     monkeypatch.setattr(jpanel, "STT_TIMEOUT_S", 0.05)
     key = await service.rotate_owner_key(SqlAuthRepo(maker))
-    with _app(database_url, tmp_path, whisper_url="http://whisper.invalid") as client:
+    with _app(database_url, tmp_path, brain_tts_url="http://tts.invalid") as client:
         _login(client, key)
         _, panel_key = _enrol(client, "Quorra")
         sent = client.post(

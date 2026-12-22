@@ -186,7 +186,9 @@ def test_transcribe_loads_once_and_answers_verbose_json(
     baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rate = baked.RATE
-    monkeypatch.setattr(baked, "decode_audio", lambda raw: np.zeros(3 * rate, np.float32))
+    monkeypatch.setattr(
+        baked, "decode_audio", lambda raw, max_s=None: np.zeros(3 * rate, np.float32)
+    )
     first = baked.transcribe(b"clip")
     second = baked.transcribe(b"clip")
 
@@ -204,7 +206,7 @@ def test_transcribe_loads_once_and_answers_verbose_json(
 def test_an_idle_model_is_unloaded_and_reloads_on_the_next_clip(
     baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(baked, "decode_audio", lambda raw: np.zeros(160, np.float32))
+    monkeypatch.setattr(baked, "decode_audio", lambda raw, max_s=None: np.zeros(160, np.float32))
     baked.transcribe(b"clip")
     used = baked._last_used[0]
     assert baked.reap_if_idle(used + baked.IDLE_UNLOAD_S - 1) is False
@@ -215,26 +217,158 @@ def test_an_idle_model_is_unloaded_and_reloads_on_the_next_clip(
     assert baked.health()["stt_loaded"] is True
 
 
-def test_a_clip_that_finds_the_model_busy_answers_none_quickly(
+def test_a_clip_that_finds_the_model_busy_waits_its_turn(
     baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """None is a 503, which the api answers by asking whisper, instead of queueing a room-panel
-    utterance behind a long voice note until its timeout runs out."""
-    monkeypatch.setattr(baked, "BUSY_WAIT_S", 0.01)
-    monkeypatch.setattr(baked, "decode_audio", lambda raw: np.zeros(160, np.float32))
-    baked._lock.acquire()
+    """There is no other engine to hand a busy clip to, so it queues; only a wait past WAIT_S
+    is a 503."""
+    import threading
+
+    monkeypatch.setattr(baked, "decode_audio", lambda raw, max_s=None: np.zeros(160, np.float32))
+    assert baked._lock.acquire(timeout=0)
+    answers: list[object] = []
+    waiter = threading.Thread(target=lambda: answers.append(baked.transcribe(b"clip")))
+    waiter.start()
+    waiter.join(0.2)
+    assert waiter.is_alive() and not answers
+    baked._lock.release()
+    waiter.join(5)
+    assert answers and answers[0] is not None
+
+    monkeypatch.setattr(baked, "WAIT_S", 0.01)
+    assert baked._lock.acquire(timeout=0)
     try:
         assert baked.transcribe(b"clip") is None
     finally:
         baked._lock.release()
-    assert baked.transcribe(b"clip") is not None
 
 
-def test_audio_over_the_cap_goes_to_whisper(
+def test_the_model_lock_is_handed_over_in_arrival_order(baked: types.ModuleType) -> None:
+    """A long recording that releases between chunks and asks again goes behind a clip that
+    was already waiting, so a room utterance waits one chunk, not the whole recording."""
+    import threading
+
+    lock = baked.FairLock()
+    order: list[str] = []
+    assert lock.acquire(timeout=0)
+
+    def short() -> None:
+        assert lock.acquire(timeout=5)
+        order.append("short")
+        lock.release()
+
+    t = threading.Thread(target=short)
+    t.start()
+    while not lock._waiters:
+        pass
+    lock.release()
+    assert lock.acquire(timeout=5)  # the long job's next chunk
+    order.append("long")
+    lock.release()
+    t.join(5)
+    assert order == ["short", "long"]
+    assert lock.acquire(timeout=0)  # free again once nobody waits
+    lock.release()
+
+
+def test_a_timed_out_waiter_leaves_the_queue(baked: types.ModuleType) -> None:
+    lock = baked.FairLock()
+    assert lock.acquire(timeout=0)
+    assert lock.acquire(timeout=0.01) is False
+    assert not lock._waiters
+    lock.release()
+    assert lock.acquire(timeout=0)
+
+
+def test_a_long_recording_is_heard_chunk_by_chunk(
     baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    rate = baked.RATE
+    monkeypatch.setattr(baked, "CHUNK_S", 2)
+    monkeypatch.setattr(baked, "SEEK_S", 1)
+    monkeypatch.setattr(baked, "MIN_TAIL_S", 1)
+    monkeypatch.setattr(baked, "decode_audio", lambda raw, max_s=None: np.zeros(7 * rate, np.int16))
+    body = baked.transcribe(b"clip")
+    assert body is not None and body["duration"] == 7.0
+    chunks = baked._model[0].chunks
+    assert len(chunks) > 1 and sum(n for n, _ in chunks) == 7 * rate
+
+
+def test_a_small_clip_is_not_held_behind_two_large_uploads(
+    baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Long recordings have their own slots: a spoken turn must not wait for a whole recording
+    to finish, which is what the fair model lock exists to prevent."""
+    monkeypatch.setattr(baked, "decode_audio", lambda raw, max_s=None: np.zeros(160, np.int16))
+    monkeypatch.setattr(baked, "SLOT_WAIT_S", 0.01)
+    held = [baked._decodes.acquire(timeout=0) for _ in range(baked.MAX_DECODES)]
+    try:
+        assert all(held)
+        assert baked.transcribe(b"clip") is not None
+        assert baked.transcribe(b"x" * (baked.SMALL_UPLOAD_BYTES + 1)) is None
+    finally:
+        for _ in held:
+            baked._decodes.release()
+
+
+def test_memory_is_bounded_by_what_a_small_upload_decodes_to(
+    baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Low-bitrate audio is tiny for its length, so a small upload is decoded only as far as
+    SMALL_AUDIO_S; one that runs past it is heard again under a long recording's slot."""
+    monkeypatch.setattr(baked, "SMALL_AUDIO_S", 2)
+    rate = baked.RATE
+    limits: list[int | None] = []
+
+    def decode(raw: bytes, max_s: int | None = None) -> np.ndarray:
+        limits.append(max_s)
+        return np.zeros(((max_s or 0) + 1) * rate if max_s == 2 else 5 * rate, np.int16)
+
+    monkeypatch.setattr(baked, "decode_audio", decode)
+    body = baked.transcribe(b"tiny but long")
+    assert limits == [2, baked.MAX_AUDIO_S]
+    assert body is not None and body["duration"] == 5.0
+
+    monkeypatch.setattr(baked, "SLOT_WAIT_S", 0.01)
+    limits.clear()
+    held = [baked._decodes.acquire(timeout=0) for _ in range(baked.MAX_DECODES)]
+    try:
+        assert baked.transcribe(b"tiny but long") is None
+        assert limits == [2]
+    finally:
+        for _ in held:
+            baked._decodes.release()
+
+
+def test_int16_audio_reaches_the_preprocessor_as_unit_floats(stt: types.ModuleType) -> None:
+    seen: list[np.ndarray] = []
+
+    class _Stop(Exception):
+        pass
+
+    class _Pre:
+        def run(self, _names: list[str], feeds: dict[str, np.ndarray]) -> None:
+            seen.append(feeds["waveforms"])
+            raise _Stop
+
+    model = object.__new__(stt.Parakeet)
+    model.preprocessor = _Pre()
+    with pytest.raises(_Stop):
+        model.chunk(np.array([-32768, 0, 16384, 32767], np.int16), 0.0)
+    wave = seen[0]
+    assert wave.dtype == np.float32 and wave.shape == (1, 4)
+    assert wave.min() == -1.0 and wave.max() < 1.0 and wave[0, 2] == 0.5
+
+
+def test_audio_over_the_cap_is_refused(
+    baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert baked.MAX_AUDIO_S >= 3 * 60 * 60
     monkeypatch.setattr(baked, "MAX_AUDIO_S", 2)
-    monkeypatch.setattr(baked, "decode_audio", lambda raw: np.zeros(3 * baked.RATE, np.float32))
+    monkeypatch.setattr(baked, "SMALL_AUDIO_S", 1)
+    monkeypatch.setattr(
+        baked, "decode_audio", lambda raw, max_s=None: np.zeros(3 * baked.RATE, np.float32)
+    )
     assert baked.transcribe(b"clip") is None
     assert baked.health()["stt_loaded"] is False  # refused before the model was loaded
 
@@ -243,10 +377,10 @@ def test_transcribe_is_none_without_weights_or_audio(
     stt: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(stt, "PARAKEET_DIR", tmp_path)
-    monkeypatch.setattr(stt, "decode_audio", lambda raw: np.zeros(160, np.float32))
+    monkeypatch.setattr(stt, "decode_audio", lambda raw, max_s=None: np.zeros(160, np.float32))
     assert stt.transcribe(b"clip") is None
     assert stt.health()["stt_available"] is False
-    monkeypatch.setattr(stt, "decode_audio", lambda raw: None)
+    monkeypatch.setattr(stt, "decode_audio", lambda raw, max_s=None: None)
     assert stt.transcribe(b"clip") is None
 
 
@@ -257,7 +391,7 @@ def test_a_model_that_will_not_load_is_none_not_a_crash(
         raise RuntimeError("bad graph")
 
     monkeypatch.setattr(baked, "Parakeet", broken)
-    monkeypatch.setattr(baked, "decode_audio", lambda raw: np.zeros(160, np.float32))
+    monkeypatch.setattr(baked, "decode_audio", lambda raw, max_s=None: np.zeros(160, np.float32))
     assert baked.transcribe(b"clip") is None
     assert baked.health()["stt_loaded"] is False
 
@@ -272,9 +406,9 @@ def test_decode_audio_resamples_any_container_to_16k_mono(stt: types.ModuleType)
         w.writeframes(b"\x00\x40\x00\x40" * 8000)  # one second, both channels at 0.5
     samples = stt.decode_audio(buf.getvalue())
 
-    assert samples.dtype == np.float32
+    assert samples.dtype == np.int16  # half the RAM of float32 for a long recording
     assert abs(len(samples) - stt.RATE) < 100
-    assert float(np.median(samples)) == pytest.approx(0.5, abs=0.01)
+    assert float(np.median(samples)) / 32768 == pytest.approx(0.5, abs=0.01)
     assert stt.decode_audio(b"not audio at all") is None
 
 

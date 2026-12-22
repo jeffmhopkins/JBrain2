@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from jbrain.db.session import SessionContext
-from jbrain.image_gen import catalog
+from jbrain.image_gen import catalog, stage
 from jbrain.image_gen.comfyui import (
     EditSpec,
     GenSpec,
@@ -1554,3 +1554,94 @@ async def test_a_render_for_the_warm_weights_goes_before_one_that_would_swap_the
     release.set()
     await asyncio.gather(first, hd, again)
     assert order == [GEN_MODEL, GEN_MODEL, GEN_HD_MODEL]
+
+
+class _Card:
+    """A render's card as the stage sink sees it."""
+
+    def __init__(self) -> None:
+        self.started = False
+        self.stages: list[str] = []
+        self.loads: list[tuple[float, float]] = []
+        self.loaded = asyncio.Event()
+
+    def stage(self, label: str, done: int, total: int, *, before_start: bool) -> None:
+        self.stages.append(label)
+
+    def load(self, loaded_gb: float, of_gb: float) -> None:
+        self.loads.append((loaded_gb, of_gb))
+        self.loaded.set()
+
+
+async def test_a_waiting_render_tells_its_card_what_it_waits_on_frees_and_loads(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """The card had read "Waiting for the music model" through the queue, the swap and the
+    load alike (owner 2026-12-22): each now says itself, on the waiting render's own card."""
+    started, release = asyncio.Event(), asyncio.Event()
+
+    class _Slow(FakeImageGen):
+        async def generate(self, spec: GenSpec, on_progress: OnProgress | None = None) -> bytes:
+            if not started.is_set():
+                started.set()
+                await release.wait()
+            else:
+                # Long enough for the watchdog to take a reading mid-load.
+                await asyncio.wait_for(card.loaded.wait(), timeout=5)
+            return await super().generate(spec, on_progress)
+
+    async def keep() -> float:
+        return 600.0
+
+    _provision(tmp_path, GEN_HD_MODEL)
+    holder_card, card = _Card(), _Card()
+    svc, _, _, _ = _service(_Slow(), _provision(tmp_path), keep_warm_loader=keep)
+
+    async def render(model: str, sink: _Card) -> None:
+        with stage.reporting(sink):
+            await svc.render_generate(prompt="x", aspect="square", resolution="tiny", model=model)
+
+    first = asyncio.create_task(render(GEN_MODEL, holder_card))
+    await started.wait()
+    hd = asyncio.create_task(render(GEN_HD_MODEL, card))
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.gather(first, hd)
+    klein = catalog.get(GEN_MODEL).label.split(" · ")[0]  # type: ignore[union-attr]
+    hd_name = catalog.get(GEN_HD_MODEL).label.split(" · ")[0]  # type: ignore[union-attr]
+    assert card.stages[:3] == [
+        f"Queued behind {klein}, 1 ahead",
+        f"Freeing {klein} to make room",
+        f"Loading {hd_name}",
+    ]
+    assert card.loads and all(of == catalog.get(GEN_HD_MODEL).vram_gb for _, of in card.loads)  # type: ignore[union-attr]
+    assert holder_card.stages == [f"Loading {klein}"]
+
+
+async def test_a_render_s_card_hears_nothing_from_the_restart_it_leaves_behind(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """A render that keeps nothing warm leaves a restart check in the background, minutes of
+    work after the card is done: it runs in a fresh context, so it says nothing to that card
+    (or to whatever tool the turn runs next)."""
+    process = _FakeComfyUiProcess(8.8)
+    card = _Card()
+    svc, _, _, _ = _service(FakeImageGen(), _provision(tmp_path), comfyui_process=process)
+    with stage.reporting(card):
+        await svc.render_generate(prompt="x", aspect="square", resolution="tiny")
+    await asyncio.gather(*svc._background)  # noqa: SLF001
+    assert process.restarts == 1
+    assert "Restarting ComfyUI to free memory" not in card.stages
+
+
+async def test_the_idle_unload_runs_without_the_render_s_card(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    async def keep() -> float:
+        return 600.0
+
+    svc, _, _, _ = _service(FakeImageGen(), _provision(tmp_path), keep_warm_loader=keep)
+    with stage.reporting(_Card()):
+        await svc.render_generate(prompt="x", aspect="square", resolution="tiny")
+    idle = svc._idle_task  # noqa: SLF001
+    assert idle is not None and stage._sink not in idle.get_context()  # noqa: SLF001
