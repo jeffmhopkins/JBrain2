@@ -71,7 +71,11 @@ async def sweep_chat_retention(
             if done == "delete":
                 deleted += 1
                 if plan is not None and media is not None:
-                    await media.apply(ctx, plan)
+                    try:
+                        await media.apply(ctx, plan)
+                    except Exception:
+                        # The chat is gone: its cache must still be forgotten below.
+                        log.exception("chat_media.apply_failed", session_id=session_id)
                 if forget is not None:
                     await forget(session_id)
             elif done == "archive":

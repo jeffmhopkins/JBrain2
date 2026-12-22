@@ -51,7 +51,8 @@ _TABLES = (
 class MediaPlan:
     """What a chat's delete takes with it: per table, each row's id and its blobs."""
 
-    rows: dict[str, list[tuple[str, list[str]]]] = field(default_factory=dict)
+    # Each blob list is in `_TABLES` column order, None where unset: the first is the row's own.
+    rows: dict[str, list[tuple[str, list[str | None]]]] = field(default_factory=dict)
     # Videos still rendering, stopped before their rows go.
     rendering: list[str] = field(default_factory=list)
     # How many artifacts the delete moves to the Kept shelf, for the delete prompt.
@@ -62,44 +63,55 @@ class MediaPlan:
 
 
 class ChatMediaReaper:
-    def __init__(self, maker: async_sessionmaker[AsyncSession], blobs: BlobStore) -> None:
+    def __init__(
+        self,
+        maker: async_sessionmaker[AsyncSession],
+        blobs: BlobStore,
+        cancel: Callable[[uuid.UUID], Awaitable[None]] | None = None,
+    ) -> None:
         self._maker = maker
         self._blobs = blobs
+        # Stops a render still running, for the sweep, which has no request to find one by.
+        self._cancel = cancel
 
     async def plan(self, ctx: SessionContext, session_id: str) -> MediaPlan:
         """The media the chat and its crew made that its delete would take. `ctx` must see
         every domain (the owner's), so another chat's showing of one is never missed."""
         out = MediaPlan()
         async with scoped_session(self._maker, ctx) as session:
-            kept = set(
-                (
-                    await session.execute(
-                        text(
-                            _FAMILY + "SELECT artifact_key FROM app.artifact_labels"
-                            " WHERE session_id IN (SELECT id FROM fam) AND kept"
-                        ),
-                        {"sid": session_id},
-                    )
-                ).scalars()
-            )
-            out.kept = sum(1 for k in kept if can_keep(k))
+            labels = (
+                await session.execute(
+                    text(
+                        _FAMILY + "SELECT artifact_key, session_id = CAST(:sid AS uuid)"
+                        " FROM app.artifact_labels"
+                        " WHERE session_id IN (SELECT id FROM fam) AND kept"
+                    ),
+                    {"sid": session_id},
+                )
+            ).all()
+            kept = {k for k, _ in labels}
+            # The shelf copies the chat's own tags (`save_from_chat`), so the prompt counts those.
+            out.kept = sum(1 for k, own in labels if own and can_keep(k))
+            found: dict[str, list[tuple[str, list[str | None], str]]] = {}
             for table, prefix, shas, spare in _TABLES:
                 status = ", m.status" if table == "generated_videos" else ", ''"
-                found = (
+                blobs = ", ".join(f"m.{c}" for c in shas)
+                rows = (
                     await session.execute(
                         text(
-                            _FAMILY
-                            + f"SELECT m.id::text, ARRAY[{', '.join(f'm.{c}' for c in shas)}]"
-                            f"{status} FROM app.{table} m"
+                            _FAMILY + f"SELECT m.id::text, ARRAY[{blobs}]{status}"
+                            f" FROM app.{table} m"
                             " WHERE m.agent_session_id IN (SELECT id FROM fam)" + spare
                         ),
                         {"sid": session_id},
                     )
                 ).all()
-                rows = [
-                    (i, [s for s in b if s], st) for i, b, st in found if prefix + i not in kept
-                ]
-                shown = await _shown_elsewhere(session, session_id, [i for i, _, _ in rows])
+                found[table] = [(i, list(b), st) for i, b, st in rows if prefix + i not in kept]
+            # One pass over the other chats' turns for every candidate at once.
+            shown = await _shown_elsewhere(
+                session, session_id, [i for rows in found.values() for i, _, _ in rows]
+            )
+            for table, rows in found.items():
                 rows = [r for r in rows if r[0] not in shown]
                 out.rows[table] = [(i, b) for i, b, _ in rows]
                 out.rendering += [i for i, _, st in rows if st == "rendering"]
@@ -113,6 +125,7 @@ class ChatMediaReaper:
     ) -> int:
         """Delete the planned rows, unpublish their JShare links, and unlink each blob nothing
         else holds; the rows deleted. Run after the chat itself is gone."""
+        cancel = cancel or self._cancel
         if cancel is not None:
             for vid in plan.rendering:
                 await cancel(uuid.UUID(vid))
@@ -133,11 +146,11 @@ class ChatMediaReaper:
                     )
                 ).all()
                 deleted += len(gone)
-                shas += [s for _, b in plan.rows[table] for s in b]
+                shas += [s for _, b in plan.rows[table] for s in b if s]
         # A deleted song or video stops playing for whoever has its link, as a one-off delete does.
         for table, kind in (("generated_music", "audio"), ("generated_videos", "video")):
             for _, b in plan.rows.get(table, []):
-                if b and not await _still_held(self._maker, ctx, table, b[0]):
+                if b[0] and not await _still_held(self._maker, ctx, table, b[0]):
                     await jshare_store.delete_by_blob(self._maker, ctx, b[0], kind)
         if shas:
             async with scoped_session(self._maker, ctx) as session:

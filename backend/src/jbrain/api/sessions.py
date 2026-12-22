@@ -328,7 +328,11 @@ async def delete_session(request: Request, principal: PrincipalDep, session_id: 
         raise
     if media is not None and plan is not None:
         service = getattr(request.app.state, "video_render", None)
-        await media.apply(ctx, plan, service.cancel if service is not None else None)
+        try:
+            await media.apply(ctx, plan, service.cancel if service is not None else None)
+        except Exception:
+            # The chat is gone either way; what's left is only disk to reclaim, never a 500.
+            log.exception("chat_media.apply_failed", session_id=session_id)
     await _forget_disk_conversation(request, _canonical_id(before, session_id))
     return Response(status_code=204)
 

@@ -2091,8 +2091,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.agent_transcript,
             app.state.turn_attachments,
         )
+
         # A deleted chat's pictures, tracks and videos go with it unless something keeps them.
-        app.state.chat_media = ChatMediaReaper(maker, app.state.blob_store)
+        async def _stop_render(video_id: uuid.UUID) -> None:
+            service = getattr(app.state, "video_render", None)
+            if service is not None:
+                await service.cancel(video_id)
+
+        app.state.chat_media = ChatMediaReaper(maker, app.state.blob_store, _stop_render)
         # Tasks: saved prompts that spawn an agent session on a schedule or on demand.
         # The runner reuses the same session/run/transcript stack /chat does, headless;
         # the scheduler loop (below) is the web-process driver (that's where the agent

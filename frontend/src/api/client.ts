@@ -99,8 +99,7 @@ export interface ArtifactLabel {
   kept?: boolean;
 }
 
-/** A kept artifact whose chat was deleted (the Kept shelf, CHAT_PANEL_TABS_PLAN W3): the card
- * the chat showed it with, its label, the chat's title, and whether a file is kept with it. */
+/** What deleting a chat would do (`GET /api/sessions/{id}/delete-preview`). */
 export interface DeletePreview {
   kept: number;
   images: number;
@@ -108,6 +107,8 @@ export interface DeletePreview {
   videos: number;
 }
 
+/** A kept artifact whose chat was deleted (the Kept shelf, CHAT_PANEL_TABS_PLAN W3): the card
+ * the chat showed it with, its label, the chat's title, and whether a file is kept with it. */
 export interface KeptArtifact {
   id: string;
   key: string;
