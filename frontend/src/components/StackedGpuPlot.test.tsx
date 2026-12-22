@@ -115,6 +115,26 @@ describe("zooming the plot", () => {
     expect(screen.getByTestId("view").textContent).toBe("all");
   });
 
+  it("ignores a third finger during a pinch", () => {
+    render(<Harness />);
+    const el = plotBox();
+    fireEvent.pointerDown(el, { pointerId: 1, clientX: 400, pointerType: "touch" });
+    fireEvent.pointerDown(el, { pointerId: 2, clientX: 500, pointerType: "touch" });
+    fireEvent.pointerDown(el, { pointerId: 3, clientX: 100, pointerType: "touch" });
+    fireEvent.pointerMove(el, { pointerId: 2, clientX: 600, pointerType: "touch" });
+    expect(screen.getByTestId("view").textContent).toBe("20-65");
+  });
+
+  it("two quick taps far apart are not a double tap", () => {
+    render(<Harness initial={{ from: 30, to: 60 }} />);
+    const el = plotBox();
+    for (const x of [100, 700]) {
+      fireEvent.pointerDown(el, { pointerId: 1, clientX: x, pointerType: "touch" });
+      fireEvent.pointerUp(el, { pointerId: 1, clientX: x, pointerType: "touch" });
+    }
+    expect(screen.getByTestId("view").textContent).toBe("30-60");
+  });
+
   it("a trackpad pinch zooms; a plain wheel is left to the page", () => {
     render(<Harness />);
     const el = plotBox();

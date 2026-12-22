@@ -524,7 +524,10 @@ function VitalsPlot({
             type="button"
             className={r.key === range.key ? "on" : ""}
             aria-pressed={r.key === range.key}
-            onClick={() => onRange(r.key)}
+            onClick={() => {
+              setZoom(null);
+              onRange(r.key);
+            }}
           >
             {r.key}
           </button>
@@ -556,7 +559,7 @@ function VitalsPlot({
 /** A zoomed window held on the box's clock, not in columns: the grid slides a column each
  *  step, and a window held in columns would slide with it. One that reaches now (`live`)
  *  keeps reaching it, its width fixed, so a zoom on the newest minutes stays on them.
- *  Tagged with its range, so switching ranges shows the whole new one. */
+ *  Tagged with its range too, so a read for the old range is never drawn on the new one. */
 export interface Zoom {
   range: string;
   fromMs: number;

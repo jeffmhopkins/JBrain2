@@ -53,8 +53,9 @@ const HEIGHT = 100;
 /** How far a finger moves (px) before a touch is a drag rather than a tap. */
 const TAP_SLOP = 6;
 
-/** Two taps this close together (ms) are a double tap: back to the whole range. */
+/** Two taps this close together (ms, px) are a double tap: back to the whole range. */
 const DOUBLE_TAP_MS = 300;
+const DOUBLE_TAP_PX = 30;
 
 /** Chips closer than this (percent of the plot's height, about a chip's own height) are
  *  pushed apart so neither covers the other. */
@@ -115,7 +116,7 @@ export function StackedGpuPlot({
     | { kind: "pinch"; gap: number; at: number; start: PlotView | null }
     | null
   >(null);
-  const lastTap = useRef(0);
+  const lastTap = useRef({ at: 0, x: 0 });
 
   const frac = (clientX: number): number | null => {
     const rect = box.current?.getBoundingClientRect();
@@ -141,6 +142,8 @@ export function StackedGpuPlot({
       pick(e.clientX);
       return;
     }
+    // A third finger or a palm during a pinch is ignored: the pinch is measured between two.
+    if (fingers.current.size >= 2) return;
     fingers.current.set(e.pointerId, e.clientX);
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const p = fingers.current.size === 2 ? pinchOf() : null;
@@ -186,12 +189,13 @@ export function StackedGpuPlot({
     }
     gesture.current = null;
     if (cancelled || g?.kind !== "drag" || g.moved) return;
-    if (e.timeStamp - lastTap.current < DOUBLE_TAP_MS) {
-      lastTap.current = 0;
+    const prev = lastTap.current;
+    if (e.timeStamp - prev.at < DOUBLE_TAP_MS && Math.abs(e.clientX - prev.x) < DOUBLE_TAP_PX) {
+      lastTap.current = { at: 0, x: 0 };
       onView?.(null);
       return;
     }
-    lastTap.current = e.timeStamp;
+    lastTap.current = { at: e.timeStamp, x: e.clientX };
     pick(e.clientX);
   };
 
@@ -215,8 +219,17 @@ export function StackedGpuPlot({
         set(panView(v, cols, -e.deltaX / Math.max(el.getBoundingClientRect().width, 1)));
       }
     };
+    // pan-y leaves vertical panning to the browser whatever the finger count, so a pinch
+    // whose midpoint drifts up or down could become a page scroll and cancel the pinch.
+    const touch = (e: TouchEvent): void => {
+      if (latest.current.onView !== undefined && e.touches.length >= 2) e.preventDefault();
+    };
     el.addEventListener("wheel", wheel, { passive: false });
-    return () => el.removeEventListener("wheel", wheel);
+    el.addEventListener("touchmove", touch, { passive: false });
+    return () => {
+      el.removeEventListener("wheel", wheel);
+      el.removeEventListener("touchmove", touch);
+    };
   }, []);
 
   const paths = layers.map(() => "");

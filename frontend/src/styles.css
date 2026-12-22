@@ -31521,9 +31521,10 @@ button.task-band:active {
   overflow: visible;
 }
 
-/* Zoomed, the columns either side of the window are off the plot, not spilled past it. */
+/* Zoomed, the columns either side of the window are off the plot, not spilled past it;
+   clipped sideways only, so strokes on the top and bottom edges keep their full width. */
 .stacked-plot.zoomed svg {
-  overflow: hidden;
+  clip-path: inset(-10px 0);
 }
 
 .stacked-plot .rest {
