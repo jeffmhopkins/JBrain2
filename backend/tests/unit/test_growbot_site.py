@@ -679,7 +679,7 @@ def test_no_runtime_load_of_any_absolute_url(path: Path) -> None:
 # A scheme anywhere, and in a string a protocol-relative "//host" or an escaped "https:\/\/".
 _SCHEME = re.compile(
     r"(?:https?|wss?)://[^\s\"'`<>)]*|mailto:[^\s\"'`<>)]*"
-    r"""|["'`]//[a-z0-9][^\s"'`<>)]*|["'`](?:https?|wss?):\\/\\/[^\s"'`<>)]*""",
+    r"""|["'`]//[a-z0-9][^\s"'`<>)]*|["'`](?:(?:https?|wss?):)?\\/\\/[^\s"'`<>)]*""",
     re.I,
 )
 _NAVIGATE = re.compile(
@@ -729,6 +729,7 @@ def test_the_off_box_check_catches_a_literal_wherever_it_hides() -> None:
         "var c=`mailto:someone@example.com`; window.open('//cdn.example/x');\n"
         'location.href="tel:123"; location.replace("/ok"); window.open("","_blank");\n'
         "a.href='//evil.example/b'; location=\"//evil.example/c\"; var d='https:\\/\\/e.example';\n"
+        "var e='\\/\\/g.example';\n"
         '<link rel="dns-prefetch" href="//evil.example/f">\n'
     )
     got = {lit for _, lit in _off_box_literals("x.js", planted)}
@@ -739,6 +740,7 @@ def test_the_off_box_check_catches_a_literal_wherever_it_hides() -> None:
         "'//evil.example/b",
         '"//evil.example/c',
         "'https:\\/\\/e.example",
+        "'\\/\\/g.example",
         '"//evil.example/f',
     ):
         assert hidden in got, hidden

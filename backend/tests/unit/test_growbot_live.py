@@ -156,6 +156,8 @@ _PAGE = "a/*X{*/var X_ON=1;f(X_ON);/*}X*/b"
         ("a/*X{*/x", "missing or unbalanced"),
         ("a/*X{*/ /*X{*/ x /*}X*/ /*}X*/", "nested|unbalanced"),
         (_PAGE + "if(X_ON)g();", "X_ON is read outside"),
+        # One guarded read does not excuse a bare one beside it.
+        (_PAGE + 'if(typeof X_ON!=="undefined"&&X_ON)g(); if(X_ON)h();', "X_ON is read outside"),
     ],
 )
 def test_a_fence_strip_refuses_what_it_cannot_cut_cleanly(
@@ -176,4 +178,13 @@ def test_a_fence_strip_cuts_the_family_and_keeps_guarded_reads(
     assert (tmp_path / "p.html").read_text() == 'abif(typeof S_ON!=="undefined"&&S_ON)g();'
     with pytest.raises(apply.PatchError, match="missing"):
         monkeypatch.setattr(apply, "STRIPPED_FENCES", {"nope.html": ("X",)})
+        apply._strip_fences(tmp_path)
+
+
+def test_a_dashed_familys_switch_is_named_without_its_dash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "p.html").write_text("a/*S-T{*/var ST_ON=1;/*}S-T*/if(ST_ON)g();")
+    monkeypatch.setattr(apply, "STRIPPED_FENCES", {"p.html": ("S-T",)})
+    with pytest.raises(apply.PatchError, match="ST_ON is read outside"):
         apply._strip_fences(tmp_path)

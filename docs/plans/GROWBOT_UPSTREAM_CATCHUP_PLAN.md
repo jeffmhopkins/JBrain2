@@ -184,8 +184,8 @@ Exit: `sync.sh` is green; `test_growbot_site.py` passes with the §3.1 no-cloud 
 battery passes; `growbot/README.md` describes the `live` source; and the Dave sim is driven
 through a dream and a sing-along by hand.
 
-**As built (2026-12-22).** The live layer is `growbot/patches/live.py` (`lay`, `refresh`,
-`github-files`); growbot.dev served 9 files newer than `642b89c`, taken on 2026-12-22 UTC.
+**As built (2026-12-22).** The live layer is `growbot/patches/live.py` (`lay`, and `refresh`,
+the only op that writes the pin); growbot.dev served 9 files newer than `642b89c`, taken on 2026-12-22 UTC.
 Where the build departs from the text above, and why:
 
 - **Fences stripped, not re-pointed.** Upstream's `EXPLORE`, `RESTTALL` and `STT-OR` families
