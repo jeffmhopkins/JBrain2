@@ -83,6 +83,67 @@ async def test_a_failing_service() -> None:
         await nar.synthesize(["Hello."], voice=None, fetch=not_a_wav)
 
 
+async def test_lines_speak_together_and_come_back_in_order() -> None:
+    import asyncio
+
+    running = peak = 0
+    lines = [f"Line {i}." for i in range(7)]
+
+    async def fetch(params: dict[str, str]) -> bytes:
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        n = int(params["text"].split()[1].rstrip("."))
+        await asyncio.sleep(0.01 * (7 - n))  # earlier lines finish last
+        running -= 1
+        return kokoro_wav(0.1 * (n + 1))
+
+    clips = await nar.synthesize(lines, voice=None, fetch=fetch)
+    assert peak == nar.CONCURRENT_LINES
+    assert [c.text for c in clips] == lines
+    assert [c.duration_s for c in clips] == [round(0.1 * (n + 1), 3) for n in range(7)]
+
+
+async def test_a_failed_line_stops_the_rest() -> None:
+    import asyncio
+
+    finished: list[str] = []
+
+    async def fetch(params: dict[str, str]) -> bytes:
+        if params["text"] == "Bad.":
+            raise httpx.ConnectError("down")
+        await asyncio.sleep(0.05)
+        finished.append(params["text"])
+        return kokoro_wav(0.5)
+
+    with pytest.raises(nar.NarrationError, match="ConnectError"):
+        await nar.synthesize(["One.", "Bad.", "Two."], voice=None, fetch=fetch)
+    assert finished == []  # the lines speaking beside it were cancelled, not left to run
+
+
+async def test_each_line_logs_the_service_timing() -> None:
+    def handler(_: httpx.Request) -> httpx.Response:
+        timing = {"x-tts-timing": "normalize_ms=3 synth_ms=900"}
+        return httpx.Response(200, content=kokoro_wav(1.0), headers=timing)
+
+    real = httpx.AsyncClient
+    mp = pytest.MonkeyPatch()
+    mp.setattr(
+        nar.httpx,
+        "AsyncClient",
+        lambda **kw: real(transport=httpx.MockTransport(handler), **kw),  # type: ignore[arg-type]
+    )
+    seen: list[dict[str, object]] = []
+    mp.setattr(nar.log, "info", lambda event, **kw: seen.append({"event": event, **kw}))
+    try:
+        await nar.synthesize(["Hello.", "Again."], voice=None, tts_url="http://tts")
+    finally:
+        mp.undo()
+    lines = [e for e in seen if e["event"] == "narration.line_spoken"]
+    assert len(lines) == 2 and lines[0]["tts_timing"] == "normalize_ms=3 synth_ms=900"
+    assert [e["lines"] for e in seen if e["event"] == "narration.spoken"] == [2]
+
+
 async def test_refusals() -> None:
     assert await nar.synthesize([], voice=None) == []
     with pytest.raises(nar.NarrationError, match="empty"):

@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-21 (the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 (narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -41,7 +41,9 @@ and one red-teaming. Their findings are folded in below. The largest changes the
 - **Narration in the owner's read-aloud voice.** That is the whole voice from
   `panel_agent.owner_voice` (Kokoro voice, speed, pitch, effects, pronunciation lexicon),
   spoken through `tts_params` as panel notices already are. A per-line override changes only
-  the voice name.
+  the voice name. Three lines speak at once (`narration.CONCURRENT_LINES`), each on its own
+  Kokoro session in `tts-stt`, and each line logs the service's phase times
+  (`narration.line_spoken`).
 - **The owner's attachments are the raw material.** One message can carry photos, audio files
   (MP3, M4A, WAV, FLAC, Ogg, up to 100 MB each) and short video clips. A turn takes up to 10
   attachments (`MAX_ATTACHMENTS_PER_TURN`, `agent/attachment_content.py`), so four photos and a
