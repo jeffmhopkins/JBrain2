@@ -314,7 +314,7 @@ Where X1 differs from the design above, the code is the record and these are the
 
 ### X2 as built (2026-12-22)
 
-- **Files.** Migration `0343_chat_relay_replies` (the reply columns and a trigger that names
+- **Files.** Migration `0344_chat_relay_replies` (the reply columns and a trigger that names
   every move), `agent/relay_notes.py` (the shape a live turn reads), `RelayInbox` and the reply
   turn in `agent/relay_turns.py`, and the `relay_take` hook on `AgentLoop.run_stream`.
 - **Mid-reply.** The owner's `/chat` turn in a jerv root chat gets a `relay_take`. At each tool

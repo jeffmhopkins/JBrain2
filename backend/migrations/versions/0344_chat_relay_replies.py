@@ -16,15 +16,15 @@ rule by going around `sent`:
 
 and a reply is read only while the two chats still pass the rule.
 
-Revision ID: 0343
-Revises: 0342
+Revision ID: 0344
+Revises: 0343
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0343"
-down_revision = "0342"
+revision = "0344"
+down_revision = "0343"
 branch_labels = None
 depends_on = None
 
