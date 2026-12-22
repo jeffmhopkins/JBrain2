@@ -30,11 +30,25 @@ export function narrationLines(data: Record<string, unknown>): NarrationLine[] {
   });
 }
 
-export function NarrationCard({ data }: { data: Record<string, unknown> }): ReactNode {
+// A long recording (a 35-line news briefing) would fill the chat, so past COLLAPSE_AFTER lines
+// the card shows the first PREVIEW_LINES and the rest opens on tap, as the document card does
+// (owner 2026-12-22). A cut of one or two lines would save nothing, hence the gap.
+const PREVIEW_LINES = 2;
+const COLLAPSE_AFTER = 4;
+
+export function NarrationCard({
+  data,
+  full = false,
+}: {
+  data: Record<string, unknown>;
+  /** Opened from the Artifacts panel: every line, never collapsed. */
+  full?: boolean;
+}): ReactNode {
   const manifest = typeof data.manifest_id === "string" ? data.manifest_id : "";
   const lines = narrationLines(data);
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     const el = audioRef.current;
     return () => {
@@ -43,6 +57,8 @@ export function NarrationCard({ data }: { data: Record<string, unknown> }): Reac
   }, []);
   if (!manifest || lines.length === 0) return null;
   const total = lines.reduce((s, l) => s + l.durationS, 0);
+  const long = !full && lines.length > COLLAPSE_AFTER;
+  const shown = long && !open ? lines.slice(0, PREVIEW_LINES) : lines;
   const toggle = (name: string) => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -76,7 +92,7 @@ export function NarrationCard({ data }: { data: Record<string, unknown> }): Reac
         {total > 0 && <span className="tv-narr-meta">{fmtTime(total)}</span>}
       </div>
       <ol className="tv-narr-lines">
-        {lines.map((l) => {
+        {shown.map((l) => {
           const on = playing === l.name;
           return (
             <li key={l.name} className={`tv-narr-line${on ? " on" : ""}`}>
@@ -95,6 +111,21 @@ export function NarrationCard({ data }: { data: Record<string, unknown> }): Reac
           );
         })}
       </ol>
+      {long && (
+        <button
+          type="button"
+          className="tv-doc-more"
+          aria-expanded={open}
+          onClick={() => {
+            // Folding away the playing row would leave its voice with no pause button.
+            if (open && playing && !lines.slice(0, PREVIEW_LINES).some((l) => l.name === playing))
+              audioRef.current?.pause();
+            setOpen((v) => !v);
+          }}
+        >
+          {open ? "Show less" : `Show all ${lines.length} lines`}
+        </button>
+      )}
       {/* biome-ignore lint/a11y/useMediaCaption: each line's words are the row beside it */}
       <audio
         ref={audioRef}
