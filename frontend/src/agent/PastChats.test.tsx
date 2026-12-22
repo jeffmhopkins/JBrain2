@@ -5,9 +5,11 @@ import type { NoteActions } from "../notes/useNoteActions";
 import type { NotesController } from "../notes/useNotes";
 import { HomeScreen } from "../screens/HomeScreen";
 import { SearchableSwitch, foldPastChats, latestAsk } from "./PastChats";
+import { ShareModeContext } from "./shareMode";
 import { stepLabel } from "./toolSummary";
 import type { AgentSession, ChatEvent, ChatRequest, PastChatAsk, ViewPayload } from "./types";
 import type { FullBrainDeps } from "./useFullBrain";
+import { ToolView } from "./views/registry";
 
 const CHAT: AgentSession = {
   id: "s1",
@@ -56,8 +58,10 @@ function box(over: { chat?: Partial<AgentSession>; ask?: Partial<PastChatAsk> } 
     if (given === "chat") sessions = sessions.map((s) => ({ ...s, past_chats_allowed: true }));
     return ask;
   });
+  // The box ends the grant and marks the ask that gave it stopped.
   const stop = vi.spyOn(api, "stopPastChats").mockImplementation(async () => {
     sessions = sessions.map((s) => ({ ...s, past_chats_allowed: false }));
+    if (ask.answer === "chat") ask = { ...ask, state: "stopped" };
   });
   const searchable = vi.fn(async (id: string, on: boolean) => {
     sessions = sessions.map((s) => (s.id === id ? { ...s, searchable: on } : s));
@@ -335,6 +339,27 @@ describe("asking to search past chats", () => {
     expect(b.sent[0]).toMatchObject({ message: "Search my past chats for porch paint." });
   });
 
+  it("keeps Allowed on the receipt until the grant is really stopped", async () => {
+    const b = box();
+    b.open();
+    fireEvent.click(within(await card()).getByRole("button", { name: /rest of this chat/ }));
+    await screen.findByText("Sage Gray.");
+    await receipt(/Allowed for the rest of this chat/);
+    expect(screen.queryByText(/then stopped/)).not.toBeInTheDocument();
+  });
+
+  it("says a failed Stop in Settings, where it was pressed", async () => {
+    const b = box({ chat: { past_chats_allowed: true }, ask: { answer: "chat", state: "done" } });
+    b.stop.mockRejectedValueOnce(new ApiError(503, "the box is restarting"));
+    b.open();
+    await receipt(/Allowed for the rest of this chat/);
+    const tab = await panelTab("Settings");
+    fireEvent.click(within(tab).getByRole("button", { name: "Stop", hidden: true }));
+    expect(await within(tab).findByRole("alert", { hidden: true })).toHaveTextContent(
+      "the box is restarting",
+    );
+  });
+
   it("only reads where jerv can't ask", async () => {
     box({ chat: { can_search_chats: false } }).open();
     expect(await receipt(/Asked to search past chats for/)).toBeInTheDocument();
@@ -432,6 +457,18 @@ describe("what the transcript shows", () => {
     expect(stepLabel("search_chats", "asked you")).toBe("Asked to look in past chats");
     expect(stepLabel("search_chats", "2 chats")).toBe("Looked in past chats");
   });
+});
+
+it("withholds the ask from a shared chat, and reads nothing for it", () => {
+  const read = vi.spyOn(api, "pastChatAsk");
+  render(
+    <ShareModeContext.Provider value={true}>
+      <ToolView payload={view("past_chats_ask", { ask_id: "a1", words: "porch paint" })} />
+    </ShareModeContext.Provider>,
+  );
+  expect(screen.getByText("Past chats not included in shared chats")).toBeInTheDocument();
+  expect(screen.queryByText("porch paint")).not.toBeInTheDocument();
+  expect(read).not.toHaveBeenCalled();
 });
 
 it("the switch says what it will be", () => {

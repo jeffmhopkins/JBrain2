@@ -178,10 +178,16 @@ export function usePastChats(fb: FullBrain, onScreen: boolean): PastChats {
     };
   }, [lostReply]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another chat's error is not this one's
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another chat's error, or another ask's, is not this one's
   useEffect(() => {
     setError("");
-  }, [chatId]);
+  }, [chatId, askId]);
+  // "Jerv is busy" is news only while it is: the turn that was in the way ending clears it.
+  const wasBusy = useRef(fb.busy);
+  useEffect(() => {
+    if (wasBusy.current && !fb.busy) setError((e) => (e.startsWith("Jerv is busy") ? "" : e));
+    wasBusy.current = fb.busy;
+  }, [fb.busy]);
 
   const current = read !== null && read.ask.id === askId ? read.ask : null;
   // While a turn runs, "ready" is only this screen not having seen the claim yet; a turn that
@@ -247,7 +253,10 @@ export function usePastChats(fb: FullBrain, onScreen: boolean): PastChats {
       }),
     askAgain: (words) =>
       void act(async () => {
-        if (!(await fb.send(`Search my past chats for ${words}.`))) {
+        const ask = words.trim()
+          ? `Search my past chats for ${words.trim()}.`
+          : "Search my past chats.";
+        if (!(await fb.send(ask))) {
           setError("Jerv is busy. Try again when it’s done.");
         }
       }),
@@ -381,14 +390,13 @@ function Receipt({
   if (ask?.state === "stopped") {
     text = stopped;
   } else if (ask?.answer === "chat") {
-    // The grant is the chat's, not the ask's: on the newest ask the chat says whether it holds.
-    if (newest && !st.allowed) text = stopped;
-    else
-      text = (
-        <>
-          <b>Allowed</b> for the rest of this chat
-        </>
-      );
+    // Stop ends the grant and marks its ask stopped, so the ask's own state is the one to read:
+    // the chat's flag lags behind an Allow until the session list is read again.
+    text = (
+      <>
+        <b>Allowed</b> for the rest of this chat
+      </>
+    );
     if (newest && st.allowed) action = { label: "Stop", run: st.stop };
   } else if (ask?.answer === "once") {
     text = (

@@ -42,25 +42,39 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
         {chat && <span className="sub">{agentById(chat.agent).label}</span>}
       </div>
       <div className="seg-row chat-seg cp-tabs" role="tablist" aria-label="Chat panel">
-        {TABS.map((t) => (
-          <button
-            type="button"
-            role="tab"
-            key={t.id}
-            className={`seg${tab === t.id ? " seg-on" : ""}`}
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-          >
-            {t.label}
-            {t.id === "subagents" && children.length > 0 && (
-              <span className="seg-n">{children.length}</span>
-            )}
-          </button>
-        ))}
+        {TABS.map((t) => {
+          const count = t.id === "subagents" ? children.length : 0;
+          return (
+            <button
+              type="button"
+              role="tab"
+              key={t.id}
+              id={`cp-tab-${t.id}`}
+              aria-controls={`cp-pane-${t.id}`}
+              aria-label={count ? `${t.label}, ${count}` : t.label}
+              className={`seg${tab === t.id ? " seg-on" : ""}`}
+              aria-selected={tab === t.id}
+              onClick={() => setTab(t.id)}
+            >
+              {t.label}
+              {count > 0 && (
+                <span className="seg-n" aria-hidden="true">
+                  {count}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
       {/* The shelf stays mounted under the other tabs, so a track keeps playing and an opened
           item stays open while the owner glances at Settings. */}
-      <div className="cp-pane" hidden={tab !== "artifacts"}>
+      <div
+        className="cp-pane"
+        id="cp-pane-artifacts"
+        role="tabpanel"
+        aria-labelledby="cp-tab-artifacts"
+        hidden={tab !== "artifacts"}
+      >
         <ArtifactsPanel
           messages={fb.messages}
           sessionId={chat?.id}
@@ -70,25 +84,41 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
           bare
         />
       </div>
-      {tab === "settings" &&
-        (chat ? (
-          <ChatSettings fb={fb} chat={chat} pastChats={pastChats} onClose={onClose} />
-        ) : (
-          <div className="panel-body">
-            <div className="panel-empty">
-              Send a first message, and this chat’s settings show here.
+      {tab === "settings" && (
+        <div
+          className="cp-pane"
+          id="cp-pane-settings"
+          role="tabpanel"
+          aria-labelledby="cp-tab-settings"
+        >
+          {chat ? (
+            <ChatSettings fb={fb} chat={chat} pastChats={pastChats} onClose={onClose} />
+          ) : (
+            <div className="panel-body">
+              <div className="panel-empty">
+                Send a first message, and this chat’s settings show here.
+              </div>
             </div>
-          </div>
-        ))}
+          )}
+        </div>
+      )}
       {tab === "subagents" && (
-        <SubAgents
-          fb={fb}
-          kids={children}
-          onOpen={(s) => {
-            onClose();
-            fb.open(s);
-          }}
-        />
+        <div
+          className="cp-pane"
+          id="cp-pane-subagents"
+          role="tabpanel"
+          aria-labelledby="cp-tab-subagents"
+        >
+          <SubAgents
+            fb={fb}
+            parentId={chat?.id ?? null}
+            kids={children}
+            onOpen={(s) => {
+              onClose();
+              fb.open(s);
+            }}
+          />
+        </div>
       )}
     </section>
   );
@@ -309,37 +339,46 @@ function fmtTokens(n: number): string {
 function PastChatsRow({ st }: { st: PastChats }): ReactNode {
   const waiting = st.ask?.state === "waiting";
   return (
-    <Row
-      title="Jerv searching your past chats"
-      hint={
-        st.linked
-          ? "Off while this chat has a public link."
-          : waiting
-            ? "Jerv is asking in the chat now."
-            : st.allowed
-              ? "Allowed for the rest of this chat."
-              : "Asks you in the chat each time."
-      }
-    >
-      {st.allowed ? (
-        <button type="button" className="plan-mini" disabled={st.busy} onClick={st.stop}>
-          Stop
-        </button>
-      ) : (
-        <output className={`plan-chip${waiting ? " flag-not_approved" : ""}`}>
-          {waiting ? "Needs your OK" : "Asks first"}
-        </output>
+    <>
+      <Row
+        title="Jerv searching your past chats"
+        hint={
+          st.linked
+            ? "Off while this chat has a public link."
+            : waiting
+              ? "Jerv is asking in the chat now."
+              : st.allowed
+                ? "Allowed for the rest of this chat."
+                : "Asks you in the chat each time."
+        }
+      >
+        {st.allowed ? (
+          <button type="button" className="plan-mini" disabled={st.busy} onClick={st.stop}>
+            Stop
+          </button>
+        ) : (
+          <output className={`plan-chip${waiting ? " flag-not_approved" : ""}`}>
+            {st.linked ? "Off" : waiting ? "Needs your OK" : "Asks first"}
+          </output>
+        )}
+      </Row>
+      {st.error && (
+        <p className="pc-error" role="alert">
+          {st.error}
+        </p>
       )}
-    </Row>
+    </>
   );
 }
 
 function SubAgents({
   fb,
+  parentId,
   kids,
   onOpen,
 }: {
   fb: FullBrain;
+  parentId: string | null;
   kids: AgentSession[];
   onOpen: (s: AgentSession) => void;
 }): ReactNode {
@@ -352,8 +391,13 @@ function SubAgents({
       </div>
     );
   }
+  // A sub agent works inside its parent's turn, as the Chats rail reads it: a run row still saying
+  // running after that turn ended is a stale read, not a sub agent at work.
   const running = new Set(fb.activeTurns.map((t) => t.sessionId));
-  const working = kids.filter((k) => running.has(k.id) || k.last_run_status === "running");
+  const parentLive = parentId !== null && running.has(parentId);
+  const working = kids.filter(
+    (k) => running.has(k.id) || (parentLive && k.last_run_status === "running"),
+  );
   const rest = kids.filter((k) => !working.includes(k));
   const row = (k: AgentSession) => {
     const live = working.includes(k);

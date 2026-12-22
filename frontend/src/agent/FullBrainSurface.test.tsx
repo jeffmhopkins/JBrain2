@@ -4155,11 +4155,32 @@ describe("FullBrainSurface", () => {
     expect(within(panel).getByRole("button", { name: "Tap again to delete" })).toBeInTheDocument();
 
     fireEvent.click(tab(/Sub agents/));
-    expect(tab(/Sub agents/)).toHaveTextContent("2");
+    expect(tab(/Sub agents, 2/)).toBeInTheDocument();
     expect(within(panel).getByText("Failed")).toBeInTheDocument();
     fireEvent.click(within(panel).getByRole("button", { name: /Poster page/ }));
     expect(await screen.findByText("child here")).toBeInTheDocument();
     expect(document.querySelector(".panel.right.open")).not.toBeInTheDocument();
+  });
+
+  it("archives from Settings and closes, and Unarchive reads back at once", async () => {
+    const archiveSession = vi.fn(async () => {});
+    const unarchiveSession = vi.fn(async () => {});
+    const listSessions = vi.fn(async () => [session({ id: "s1", title: "Old plan" })]);
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [{ role: "assistant", content: "Done.", tools: [] }],
+    );
+    render(<Harness d={deps({ listSessions, getTranscript, archiveSession, unarchiveSession })} />);
+    await screen.findByText("Done.");
+    fireEvent.click(screen.getByText("open-artifacts"));
+    const panel = document.querySelector(".panel.right") as HTMLElement;
+    fireEvent.click(within(panel).getByRole("tab", { name: "Settings" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Archive now" }));
+    await waitFor(() => expect(archiveSession).toHaveBeenCalledWith("s1"));
+    expect(document.querySelector(".panel.right.open")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("open-artifacts"));
+    fireEvent.click(await within(panel).findByRole("button", { name: "Unarchive" }));
+    await waitFor(() => expect(unarchiveSession).toHaveBeenCalledWith("s1"));
+    expect(await within(panel).findByRole("button", { name: "Archive now" })).toBeInTheDocument();
   });
 
   it("keeps the typed turn out of the transcript when an attachment upload fails", async () => {
