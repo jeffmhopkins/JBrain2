@@ -714,10 +714,14 @@ retract, a key field, no terminal), H4 fixes the night's failure paths and the s
 tamper/verify chain, H5 honesty of the owner surfaces, H6 a live-night sign-off. The durable
 notification store the plan depends on moved out as box-wide work of its own.
 
-**In progress:** Owner tunnel (build plan: `docs/plans/OWNER_TUNNEL_PLAN.md`, waves S0, A–F) —
+**Scheduled:** New Android app (build plan: `docs/plans/ANDROID_APP_PLAN.md`, waves H, T, N, L) —
+the PWA in a phone shell, paired from a code on a TV, direct at home and tunneled away, with
+notifications and location control. It replaces the old app and retires the family map.
+
+**In progress:** Owner tunnel (build plan: `docs/plans/OWNER_TUNNEL_PLAN.md`, waves S0, A, E, F) —
 take Cloudflare out of the owner's trust path. Cloudflare terminates TLS and serves the PWA's
 JavaScript, so today it could read or alter the owner app and its updates. The Android owner app
-enrolls by scanning a one-time QR on the box's own screen, then reaches Caddy over its own TLS
+enrolls by scanning a one-time QR on the box's own screen or a TV, then reaches Caddy over its own TLS
 tunneled inside the Cloudflare tunnel; Cloudflare carries only ciphertext. Sideloaded beside the
 public PWA first; debug access moves into the tunnel (E) before public owner access is retired (F).
 S0 ✅: the spike APK (`android/spike/`) passed on the owner's phone, so the box's CA is the

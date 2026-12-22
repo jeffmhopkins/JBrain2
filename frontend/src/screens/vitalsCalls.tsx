@@ -202,6 +202,13 @@ export function LiveLine({ text, lines }: { text: string; lines?: number }) {
   );
 }
 
+/** The first lines of what a turn was asked, so a card says what it is about at a glance
+ *  (owner, 2026-12-22). Two lines at most, the second cut where the card ends. */
+function Preview({ text }: { text: string }) {
+  if (text === "") return null;
+  return <span className="vc-preview">{text}</span>;
+}
+
 function Stripe({ activity }: { activity: string }) {
   return <span className="vc-stripe" style={{ background: activityColor(activity) }} />;
 }
@@ -230,6 +237,7 @@ function RunningCall({
           <span className="el">{formatDuration(now - call.started_ms)}</span>
         </span>
         {where !== "" && <span className="vc-where">{where}</span>}
+        <Preview text={call.preview} />
         {call.purpose !== "" && <span className="vc-why">{call.purpose}</span>}
         <span className="vc-phase">
           {reading ? (
@@ -275,6 +283,7 @@ export function CallRow({
           </span>
         </span>
         {where !== "" && <span className="vc-where">{where}</span>}
+        <Preview text={call.preview} />
         {ended && call.error !== "" && <span className="vc-where bad">{call.error}</span>}
         <CallNumbers call={call} />
       </span>
@@ -332,6 +341,7 @@ function GroupRow({
             </span>
           </span>
           {where !== "" && <span className="vc-where">{where}</span>}
+          <Preview text={group.preview} />
           <span className="vc-nums">
             <span>
               <b>{group.calls}</b> {group.calls === 1 ? "call" : "calls"}
@@ -557,6 +567,7 @@ export function CallDetail({
           </div>
           <div className="vc-hero-title">{callTitle(call)}</div>
           {where !== "" && <div className="vc-where">{where}</div>}
+          <Preview text={call.preview} />
           {call.purpose !== "" && <div className="vc-why">{call.purpose}</div>}
           {running && call.live_text && <LiveLine text={call.live_text} lines={4} />}
           {call.error !== "" && <div className="vc-error">{call.error}</div>}
