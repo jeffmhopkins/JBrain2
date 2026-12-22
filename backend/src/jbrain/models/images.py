@@ -63,6 +63,9 @@ class GeneratedImage(Base):
     # what jerv's crew made. NULL on older rows and on paths that don't stamp it: never
     # crew-made.
     agent_session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # Which of the owner's LAN cameras a `camera` still came from (migration 0354): its
+    # settings id, so the still links to the camera rather than naming it only in `prompt`.
+    camera_id: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class GeneratedImageRepo:
@@ -94,9 +97,11 @@ class GeneratedImageRepo:
         seed: int,
         provenance: str | None = None,
         agent_session_id: str | None = None,
+        camera_id: str | None = None,
     ) -> GeneratedImage:
         row = GeneratedImage(
             agent_session_id=uuid.UUID(agent_session_id) if agent_session_id else None,
+            camera_id=camera_id,
             blob_sha256=blob_sha256,
             kind=kind,
             model=model,

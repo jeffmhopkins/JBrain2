@@ -26,6 +26,16 @@ Ask jerv: "what does the porch camera see?", "pan the garage camera left a bit",
 at the gate and show me". jerv moves a camera without asking first: a move only changes
 where it looks. A scheduled task gets the cameras only while its **Cameras** tool group is on.
 
+**Saved views.** A camera can keep named positions ("Gate", "Driveway"). Point it where you
+want and tell jerv "save this as the gate" (or "…as the watch view"); after that "look at the
+gate" sends it there. One view per camera can be its *watch view*, the one motion alerts will
+be drawn against. The PWA's camera screens, which will save and edit views too, wait for the
+owner's pick of the mocks.
+
+**The camera log.** Every look and move is kept: which camera, who (jerv in a chat, a
+scheduled task, or you), where it pointed before and after, and the still it took. A still
+you only look at in the PWA is not logged; a move you make there is.
+
 ## When it doesn't work
 
 - **"No cameras are set up yet"**: add one as above.
