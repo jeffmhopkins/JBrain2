@@ -28,17 +28,22 @@ TOKEN = "f" * 64
 class FakeGo2rtc:
     def __init__(self) -> None:
         self.streams: dict[str, str] = {}
+        self.puts = 0
         self.played: list[tuple[str, str]] = []
         self.forgot = False
 
     async def put_stream(self, name: str, src: str) -> None:
         self.streams[name] = src
+        self.puts += 1
         self.forgot = False
 
     async def play(self, name: str, src: str) -> None:
         if self.forgot or name not in self.streams:
             raise A.CameraAudioError("no such stream")
         self.played.append((name, src))
+
+    async def stream_names(self) -> set[str]:
+        return set() if self.forgot else set(self.streams)
 
 
 class FakeMic:
@@ -86,7 +91,7 @@ async def test_listening_puts_the_stream_once_and_reads_its_audio() -> None:
     pcm = await audio.listen(CAM, 2)
     await audio.listen(CAM, 999)
     assert go.streams == {"cam_a1b2c3d4e5f6": rtsp_url(CAM.host, CAM.user, CAM.password)}
-    assert mic.reads[0] == ("rtsp://camaudio:8554/cam_a1b2c3d4e5f6?audio", 2)
+    assert mic.reads[0] == (f"rtsp://jbrain:{TOKEN}@camaudio:8554/cam_a1b2c3d4e5f6?audio", 2)
     assert mic.reads[1][1] == A.MAX_LISTEN_S
     assert len(pcm) == 2 * 2 * 16000
 
@@ -185,6 +190,49 @@ async def test_sync_puts_every_camera_and_survives_a_failure() -> None:
     assert list(go.streams) == ["cam_a1b2c3d4e5f6"]
 
 
+async def test_sync_leaves_a_live_stream_alone() -> None:
+    # A PUT replaces the stream, cutting off its readers: only a missing one is put again.
+    audio, go, _ = _rig()
+    await audio.sync([CAM])
+    await audio.sync([CAM])
+    assert go.puts == 1
+    go.forgot = True
+    await audio.sync([CAM])
+    assert go.puts == 2
+
+
+async def test_a_camera_whose_host_is_not_a_bare_address_is_refused() -> None:
+    audio, go, _ = _rig()
+    odd = CameraConfig(id="0000000000bb", name="X", host="fe80::1%a#raw=-i x", user="u",
+                       password="p")  # fmt: skip
+    with pytest.raises(A.CameraAudioError, match="bare address"):
+        await audio.listen(odd, 1)
+    assert go.streams == {}
+    with pytest.raises(ValueError):
+        rtsp_url("fe80::1%eth0", "u", "p")
+
+
+async def test_a_failed_ffmpeg_never_logs_the_url_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    logged: list[dict[str, object]] = []
+
+    class Proc:
+        returncode = 1
+
+        async def communicate(self) -> tuple[bytes, bytes]:
+            return b"", b"rtsp://jbrain:SECRET@camaudio:8554/cam_x?audio: 401 Unauthorized"
+
+    async def spawn(*_a: object, **_k: object) -> Proc:
+        return Proc()
+
+    monkeypatch.setattr(A.asyncio, "create_subprocess_exec", spawn)
+    monkeypatch.setattr(A.log, "warning", lambda _e, **kw: logged.append(kw))
+    with pytest.raises(A.CameraAudioError):
+        await A.FfmpegPcm().read("rtsp://jbrain:SECRET@camaudio:8554/cam_x?audio", 1)
+    assert b"SECRET" not in logged[0]["err"]  # type: ignore[operator]
+
+
 def _api(handler: object, token: str = TOKEN) -> A.Go2rtcApi:
     return A.Go2rtcApi(
         "http://camaudio:1984/",
@@ -204,6 +252,9 @@ async def test_the_api_sends_basic_auth_and_the_stream_params() -> None:
     await api.put_stream("cam_x", "rtsp://u:p@h/ch0")
     await api.play("cam_x", "ffmpeg:http://c")
     put, post = seen
+    assert await _api(lambda _r: httpx.Response(200, json={"cam_x": {}})).stream_names() == {
+        "cam_x"
+    }
     assert put.method == "PUT" and put.url.path == "/api/streams"
     assert put.url.params["name"] == "cam_x" and put.url.params["src"] == "rtsp://u:p@h/ch0"
     assert post.method == "POST" and post.url.params["dst"] == "cam_x"

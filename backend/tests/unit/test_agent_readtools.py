@@ -1769,7 +1769,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "camera_say.tool": (
             "camera_say",
             1,
-            "0db64ea926a37063df6d250a36853c75ffbbe91d5dd681c5c081a875857ea22f",
+            "9fdb217196c772915ae2404291cabd2b4d610a03e7649c5996d5026fd4908575",
         ),
         "camera_listen.tool": (
             "camera_listen",

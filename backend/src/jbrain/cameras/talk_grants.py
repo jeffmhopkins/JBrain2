@@ -13,6 +13,7 @@ never hand itself one.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -23,10 +24,10 @@ from jbrain.db.session import SessionContext
 from jbrain.settings_store import JCONTROL_CHAT_GRANT_S
 
 CAMERA_TALK_KEY = "camera_talk_grants"
-# The card's timed choices, in minutes. The fourth, "This chat" (None), lasts until the chat
-# is archived or deleted, which a chat that stays open never is, so it is capped like
-# JControl's "This chat" (`JCONTROL_CHAT_GRANT_S`) rather than held for good (owner,
-# 2026-12-22: "for a set amount of time or for until the session ends").
+# The card's timed choices, in minutes. The fourth, "This chat" (None), is meant to last as
+# long as the chat, but nothing ends a chat that stays open, so it is capped like JControl's
+# "This chat" (`JCONTROL_CHAT_GRANT_S`, a week) rather than held for good (owner, 2026-12-22:
+# "for a set amount of time or for until the session ends"). The owner can release it early.
 GRANT_MINUTES = (15, 60, 240)
 DEFAULT_MINUTES = 15
 CHAT_GRANT_S = JCONTROL_CHAT_GRANT_S
@@ -63,6 +64,9 @@ def _dump(grants: dict[str, TalkGrant]) -> dict[str, dict[str, Any]]:
 class TalkGrants:
     def __init__(self, clock: Callable[[], float] = time.time) -> None:
         self._clock = clock
+        # One api process: this keeps two writes from each reading the row the other is
+        # about to replace, which would drop one grant or resurrect a released one.
+        self._write = asyncio.Lock()
 
     async def all(self, store: CameraStore, ctx: SessionContext) -> dict[str, TalkGrant]:
         return _live(await store.get(ctx, CAMERA_TALK_KEY, {}), self._clock())
@@ -91,16 +95,18 @@ class TalkGrants:
         small as the live ones."""
         if minutes is not None and minutes not in GRANT_MINUTES:
             raise ValueError(f"minutes must be one of {GRANT_MINUTES} or None")
-        now = self._clock()
-        grants = _live(await store.get(ctx, CAMERA_TALK_KEY, {}), now)
-        span = CHAT_GRANT_S if minutes is None else minutes * 60
-        made = TalkGrant(camera_id, chat_id, now + span)
-        grants[camera_id] = made
-        await store.upsert(ctx, CAMERA_TALK_KEY, _dump(grants))
+        async with self._write:
+            now = self._clock()
+            grants = _live(await store.get(ctx, CAMERA_TALK_KEY, {}), now)
+            span = CHAT_GRANT_S if minutes is None else minutes * 60
+            made = TalkGrant(camera_id, chat_id, now + span)
+            grants[camera_id] = made
+            await store.upsert(ctx, CAMERA_TALK_KEY, _dump(grants))
         return made
 
     async def release(self, store: CameraStore, ctx: SessionContext, camera_id: str) -> bool:
-        grants = _live(await store.get(ctx, CAMERA_TALK_KEY, {}), self._clock())
-        had = grants.pop(camera_id, None) is not None
-        await store.upsert(ctx, CAMERA_TALK_KEY, _dump(grants))
+        async with self._write:
+            grants = _live(await store.get(ctx, CAMERA_TALK_KEY, {}), self._clock())
+            had = grants.pop(camera_id, None) is not None
+            await store.upsert(ctx, CAMERA_TALK_KEY, _dump(grants))
         return had

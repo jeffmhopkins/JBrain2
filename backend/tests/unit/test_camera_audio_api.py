@@ -162,8 +162,16 @@ async def test_the_owner_says_and_listens_without_a_grant() -> None:
     assert heard.seconds == 3 and heard.tagged is False and heard.transcript is None
 
 
-async def test_debug_says_and_listens_as_the_owner() -> None:
+async def test_debug_says_and_listens_only_on_a_lent_camera() -> None:
     req = _request()
+    with pytest.raises(HTTPException) as err:
+        await api.debug_say(CAM_ID, api.SayIn(text="hi"), req, OWNER, CTX)
+    assert err.value.status_code == 403
+    with pytest.raises(HTTPException) as err:
+        await api.debug_listen(CAM_ID, api.ListenIn(), req, OWNER, CTX)
+    assert err.value.status_code == 403
+    state = req.app.state
+    await state.camera_talk_grants.grant(state.settings_store, CTX, CAM_ID, "chat-1", 15)
     assert (await api.debug_say(CAM_ID, api.SayIn(text="hi"), req, OWNER, CTX)).seconds == 1.23
     assert (await api.debug_listen(CAM_ID, api.ListenIn(), req, OWNER, CTX)).seconds == 8
 
@@ -212,7 +220,10 @@ def test_the_clip_route_serves_a_parked_clip_to_camaudio_only(
     audio: CameraAudio = app.state.camera_audio
     clip = audio.shelf.put(b"RIFFclip")
     url = f"/internal/camaudio/clip/{clip}.wav"
-    assert c.get(url).status_code == 401
+    bare = c.get(url)
+    # ffmpeg only sends the URL's credentials after a challenge asking for Basic.
+    assert bare.status_code == 401
+    assert bare.headers["www-authenticate"] == 'Basic realm="camaudio"'
     assert c.get(url, auth=("jbrain", "wrong")).status_code == 401
     assert c.get(url, auth=("someone", token)).status_code == 401
     assert c.get(url, headers={"Authorization": "Basic !!!"}).status_code == 401

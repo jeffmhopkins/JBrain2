@@ -50,7 +50,8 @@ JCONTROL = "jcontrol"
 # `camaudio_secrets` volume: the api's Basic password to go2rtc's API, and go2rtc's to the
 # clip route its ffmpeg fetches a saying from (it can send only what an http:// URL carries).
 # go2rtc's API is published to the host's loopback for the cast sidecar, which mounts this
-# volume too, so neither mounts `internal_secrets`.
+# volume too. camaudio does not mount `internal_secrets`; cast does, so cast is trusted as
+# much as the api, and camaudio is the one this split keeps from every other token.
 CAMAUDIO = "camaudio"
 CAMAUDIO_USER = "jbrain"
 
@@ -59,13 +60,13 @@ def _expected(request: Request, caller: str, store: str = "internal_secrets") ->
     return cast(InternalSecrets, getattr(request.app.state, store)).read(caller)
 
 
-def _check(presented: str, expected: bytes | None) -> None:
+def _check(presented: str, expected: bytes | None, headers: dict[str, str] | None = None) -> None:
     # Starlette decodes header values as latin-1, so encoding back is lossless and the
     # compare runs on bytes (a non-ASCII str would make compare_digest raise). No token
     # yet (the file has not been minted) fails closed: an empty presented value must
     # never match an empty expected one.
     if not expected or not hmac.compare_digest(presented.encode("latin-1"), expected):
-        raise HTTPException(status_code=401, detail="unauthorized")
+        raise HTTPException(status_code=401, detail="unauthorized", headers=headers)
 
 
 async def require_wall(request: Request) -> None:
@@ -106,4 +107,7 @@ async def require_camaudio(request: Request) -> None:
         except (ValueError, UnicodeDecodeError):
             user, password = "", ""
         presented = password if user == CAMAUDIO_USER else ""
-    _check(presented, _expected(request, CAMAUDIO, "camaudio_secrets"))
+    # ffmpeg sends a URL's credentials only after a 401 that asks for Basic: without the
+    # challenge it gives up on the first answer and the saying never plays.
+    challenge = {"WWW-Authenticate": 'Basic realm="camaudio"'}
+    _check(presented, _expected(request, CAMAUDIO, "camaudio_secrets"), challenge)

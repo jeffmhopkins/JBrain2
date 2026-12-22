@@ -61,6 +61,10 @@ RUN mkdir -p /run/jbrain-growbot && chown appuser /run/jbrain-growbot \
 # The `jcontrol_secrets` volume: the jcontrol sidecar's token alone (docs/runbooks/JCONTROL.md).
 RUN mkdir -p /run/jbrain-jcontrol && chown appuser /run/jbrain-jcontrol \
  && chmod 0700 /run/jbrain-jcontrol
+# The `camaudio_secrets` volume: camaudio.token alone (DOOR_TALK_PLAN.md §2). go2rtc reads it
+# as root, cast as uid 1000 (this user).
+RUN mkdir -p /run/jbrain-camaudio && chown appuser /run/jbrain-camaudio \
+ && chmod 0700 /run/jbrain-camaudio
 # The owner tunnel's two key volumes (jbrain/owner_tunnel/keys.py). The CA keys stay 0700;
 # the site volume is read by the proxy, as root.
 RUN mkdir -p /run/jbrain-owner-keys /run/jbrain-owner-site \

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import re
 import secrets
 import time
 from collections.abc import Awaitable, Callable
@@ -95,6 +96,8 @@ class Go2rtc(Protocol):
 
     async def play(self, name: str, src: str) -> None: ...
 
+    async def stream_names(self) -> set[str]: ...
+
 
 class Go2rtcApi:
     """go2rtc's HTTP API on the `cameras` network, which only it and the api join."""
@@ -110,7 +113,7 @@ class Go2rtcApi:
         self._token = token
         self._transport = transport
 
-    async def _call(self, method: str, params: dict[str, str]) -> None:
+    async def _call(self, method: str, params: dict[str, str]) -> httpx.Response:
         if not self._base:
             raise CameraAudioError("this box has no camera audio service")
         token = self._token()
@@ -131,12 +134,25 @@ class Go2rtcApi:
         if resp.status_code >= 400:
             # go2rtc's body can echo the source, which carries the camera's password.
             raise CameraAudioError(f"the camera audio service refused ({resp.status_code})")
+        return resp
 
     async def put_stream(self, name: str, src: str) -> None:
         await self._call("PUT", {"name": name, "src": src})
 
     async def play(self, name: str, src: str) -> None:
         await self._call("POST", {"dst": name, "src": src})
+
+    async def stream_names(self) -> set[str]:
+        resp = await self._call("GET", {})
+        try:
+            body = resp.json()
+        except ValueError:
+            raise CameraAudioError("the camera audio service answered garbage") from None
+        return set(body) if isinstance(body, dict) else set()
+
+
+# ffmpeg echoes the input URL on errors, and go2rtc's RTSP URL carries `camaudio.token`.
+_USERINFO = re.compile(rb"://[^/@\s]*@")
 
 
 class PcmSource(Protocol):
@@ -178,7 +194,8 @@ class FfmpegPcm:
             await proc.wait()
             raise CameraAudioError("the camera's microphone did not answer in time") from None
         if proc.returncode != 0 or not out:
-            log.warning("camera_audio.ffmpeg_failed", code=proc.returncode, err=err[-400:])
+            tail = _USERINFO.sub(b"://***@", err[-400:])
+            log.warning("camera_audio.ffmpeg_failed", code=proc.returncode, err=tail)
             raise CameraAudioError("couldn't read the camera's microphone")
         return out
 
@@ -213,12 +230,19 @@ class CameraAudio:
         self._known: dict[str, str] = {}
         self._speaking: dict[str, asyncio.Lock] = {}
 
+    def _with_creds(self, base: str) -> str:
+        scheme, sep, rest = base.partition("://")
+        return f"{scheme}{sep}{CAMAUDIO_USER}:{quote(self._token(), safe='')}@{rest}"
+
     def _clip_url(self, clip: str) -> str:
         """Where go2rtc's ffmpeg fetches a clip, with `camaudio.token` as the URL's Basic
         credentials: the clip route's caller check (`internal_auth.require_camaudio`)."""
-        scheme, sep, rest = self._clip_base.partition("://")
-        creds = f"{CAMAUDIO_USER}:{quote(self._token(), safe='')}@"
-        return f"{scheme}{sep}{creds}{rest}/{clip}.wav"
+        return f"{self._with_creds(self._clip_base)}/{clip}.wav"
+
+    def _listen_url(self, name: str) -> str:
+        """go2rtc's RTSP server asks for the same credentials: the host reaches a container's
+        bridge address, and every camera (indoor ones too) is restreamed there."""
+        return f"{self._with_creds(self._rtsp_base)}/{name}?audio"
 
     @property
     def shelf(self) -> ClipShelf:
@@ -226,7 +250,10 @@ class CameraAudio:
 
     async def _ensure(self, camera: CameraConfig, *, again: bool = False) -> str:
         name = stream_name(camera)
-        src = rtsp_url(camera.host, camera.user, camera.password)
+        try:
+            src = rtsp_url(camera.host, camera.user, camera.password)
+        except ValueError as exc:
+            raise CameraAudioError(str(exc)) from None
         mark = _fingerprint(src)
         if again or self._known.get(name) != mark:
             await self._go2rtc.put_stream(name, src)
@@ -236,7 +263,7 @@ class CameraAudio:
     async def listen(self, camera: CameraConfig, seconds: float) -> bytes:
         seconds = max(0.5, min(MAX_LISTEN_S, seconds))
         name = await self._ensure(camera)
-        url = f"{self._rtsp_base}/{name}?audio"
+        url = self._listen_url(name)
         try:
             return await self._pcm.read(url, seconds)
         except CameraAudioError:
@@ -269,18 +296,25 @@ class CameraAudio:
         return Said(seconds=seconds)
 
     async def sync(self, cameras: list[CameraConfig]) -> None:
-        """Put every camera's stream, so other readers of go2rtc (the cast sidecar's live view)
-        can count on `cam_<id>` existing. A camera that fails is logged and left for the next
-        pass."""
+        """Make sure every camera's stream exists, so other readers of go2rtc (the cast
+        sidecar's live view) can count on `cam_<id>`. Only a missing or changed stream is put:
+        a PUT replaces the stream, cutting off whoever is reading the old one and opening a
+        second RTSP session to the camera. A camera that fails is left for the next pass."""
+        try:
+            live = await self._go2rtc.stream_names()
+        except CameraAudioError as exc:
+            log.info("camera_audio.sync_failed", error=str(exc))
+            return
         for camera in cameras:
+            name = stream_name(camera)
             try:
-                await self._ensure(camera, again=True)
+                await self._ensure(camera, again=name not in live)
             except CameraAudioError as exc:
                 log.info("camera_audio.sync_failed", camera_id=camera.id, error=str(exc))
 
 
 # Often enough that a restarted go2rtc or a camera just added in Settings has its stream back
-# within a minute; a PUT per camera is all a pass costs.
+# within a minute; a pass is one GET, plus a PUT only for a stream go2rtc lacks.
 SYNC_EVERY_S = 60.0
 
 

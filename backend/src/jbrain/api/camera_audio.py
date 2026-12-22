@@ -5,7 +5,9 @@ answer to a chat's camera card (docs/plans/DOOR_TALK_PLAN.md §4).
   choice, letting go of a camera early, and the owner's own saying and listening (the owner
   needs no grant: the grant is how the owner lends a camera to a chat).
 - `debug_router` (a debug token): the same saying and listening, so a session can test the
-  real camera's audio from the console with no terminal (CLAUDE.md #10).
+  real camera's audio from the console with no terminal (CLAUDE.md #10), but only on a camera
+  the owner has lent to a chat right now: a token handed to a coding session must not be a
+  standing way into the house's microphones.
 - `internal_router`: the clip URL the `camaudio` sidecar's ffmpeg fetches a saying from,
   behind `camaudio.token` as Basic auth (the only credential an http:// URL can carry), and
   named by a 256-bit token alive only while the clip plays.
@@ -16,6 +18,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Any, Literal
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -40,6 +43,7 @@ from jbrain.cameras.talk_grants import GRANT_MINUTES, TalkGrants
 from jbrain.db.session import SessionContext
 
 router = APIRouter(prefix="/cameras", dependencies=[Depends(owner_only)])
+log = structlog.get_logger()
 debug_router = APIRouter(prefix="/debug/camera-audio")
 internal_router = APIRouter(prefix="/camaudio", dependencies=[Depends(require_camaudio)])
 
@@ -220,10 +224,18 @@ async def _debug_owner(request: Request) -> SessionContext:
 DebugOwner = Annotated[SessionContext, Depends(_debug_owner)]
 
 
+async def _lent(request: Request, owner: SessionContext, camera_id: str) -> None:
+    store = request.app.state.settings_store
+    if await _grants(request).holder(store, owner, camera_id) is None:
+        raise HTTPException(403, "lend this camera to a chat first (its camera card)")
+
+
 @debug_router.post("/{camera_id}/say")
 async def debug_say(
     camera_id: str, body: SayIn, request: Request, _d: DebugDep, owner: DebugOwner
 ) -> SaidOut:
+    await _lent(request, owner, camera_id)
+    log.info("camera_audio.debug_say", camera_id=camera_id)
     return await _say(request, owner, camera_id, body.text)
 
 
@@ -231,6 +243,8 @@ async def debug_say(
 async def debug_listen(
     camera_id: str, body: ListenIn, request: Request, _d: DebugDep, owner: DebugOwner
 ) -> HeardOut:
+    await _lent(request, owner, camera_id)
+    log.info("camera_audio.debug_listen", camera_id=camera_id)
     return await _listen(request, owner, camera_id, body.seconds)
 
 

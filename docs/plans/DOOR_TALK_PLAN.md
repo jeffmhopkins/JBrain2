@@ -47,6 +47,15 @@ Thingino maintainers), which ffmpeg cannot send. [go2rtc](https://github.com/Ale
   reads 16 kHz mono PCM. **Speaking:** the api renders a WAV, parks it behind a one-time
   internal URL, and asks go2rtc to play it on the stream's back channel
   (`POST /api/streams?dst=cam_<id>&src=ffmpeg:<url>#audio=pcmu#input=file`).
+- **Locked down (A1 review):** go2rtc loads only the modules door talk and the cast live view
+  use; its `exec` (which `ffmpeg:` sources run through) may start ffmpeg alone, and the
+  `exec:`/`echo:`/`expr:` sources are off, since whoever holds its API could otherwise run
+  anything. Its API serves only the stream and media paths (no web UI, no `/api/config`), its
+  RTSP restream asks for the same password (the host can reach a container's bridge address),
+  and it logs errors only, since higher levels print sources with the cameras' passwords. The
+  api's sync pass only puts a stream go2rtc lacks: a PUT replaces the stream and cuts off its
+  readers. The clip route answers a 401 with a Basic challenge, which ffmpeg needs before it
+  sends a URL's credentials.
 - **One seam:** `jbrain/cameras/audio.py` is the only code that knows go2rtc. Tests run
   against a fake go2rtc and a fake PCM source.
 
@@ -84,7 +93,15 @@ it is switched on, since a visitor cannot wait for a tap.
 
 Plus owner routes for the PWA (`POST /api/cameras/{id}/say`, a text or a recorded clip; `GET
 /api/cameras/{id}/listen`) and debug routes, so a debug token can test both on the real camera
-with no terminal (CLAUDE.md #10).
+with no terminal (CLAUDE.md #10). The debug routes work only on a camera the owner has lent to
+a chat right now, so a token handed to a coding session is never a standing way into the
+house's microphones.
+
+**A stranger's words are not the owner's.** While a chat holds an outdoor camera, whatever is
+said at the door reaches jerv, who still has its other tools. The transcript is fenced, and
+`camera_say`'s description tells jerv never to repeat what it learned from notes or tools to
+whoever is at a camera. That is advice, not a wall; the door conversation (§6, wave A3) is the
+wall: it runs on a persona with no tools at all.
 
 ## 5. The ear: always listening, keeping nothing
 
