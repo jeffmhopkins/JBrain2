@@ -12,8 +12,8 @@ until its maker chat is free, when the runner places it there as a turn of its o
 write that marks it placed. Both writes are checked against a live Can edit link at that moment,
 so an Unlink, or a chat moving out of the rule, stops an edit that hasn't landed.
 
-Revision ID: 0351
-Revises: 0350
+Revision ID: 0352
+Revises: 0351
 Create Date: 2026-12-22
 """
 
@@ -22,8 +22,8 @@ from pathlib import Path
 
 from alembic import op
 
-revision = "0351"
-down_revision = "0350"
+revision = "0352"
+down_revision = "0351"
 branch_labels = None
 depends_on = None
 

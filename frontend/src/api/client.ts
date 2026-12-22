@@ -3592,6 +3592,8 @@ export interface Task {
  * start, in that run's own chat only; the box refuses unknown keys and groups. */
 export interface TaskAllowances {
   cast_tvs: string[];
+  /** Search past chats without the card, for the same window. */
+  search_chats?: boolean;
   tools_off: ("web" | "cast" | "chats" | "making" | "reminders" | "radio" | "pc" | "helpers")[];
 }
 

@@ -21,6 +21,7 @@ import structlog
 from jbrain import model_calls
 from jbrain.agent.agents import AgentProfile, agent_for
 from jbrain.agent.chat_message_pass import AskBackPass
+from jbrain.agent.chat_search_pass import ChatSearchPass
 from jbrain.agent.clock import now_block
 from jbrain.agent.contracts import ChatEvent, UsageEvent
 from jbrain.agent.loop import AgentLoop, AgentResult, guardrails_for_effort
@@ -107,11 +108,23 @@ class TurnExecutor(Protocol):
         hidden_tools: frozenset[str] = frozenset(),
         ask_back: AskBackPass | None = None,
         reveal: Collection[str] = (),
+        chat_search: ChatSearchPass | None = None,
     ) -> ExecutedTurn: ...
 
 
 class PushPoke(Protocol):
     async def poke(self, tokens: list[str]) -> None: ...
+
+
+class TaskChatSearch(Protocol):
+    """`ChatSearchAsks.grant_task`: a run's own answered ask to search past chats, and
+    `stop`, which ends it."""
+
+    async def grant_task(
+        self, ctx: SessionContext, session_id: str, run_id: str, words: str
+    ) -> str | None: ...
+
+    async def stop(self, ctx: SessionContext, session_id: str) -> None: ...
 
 
 class RunGrants(Protocol):
@@ -157,6 +170,7 @@ class LoopTurnExecutor:
         hidden_tools: frozenset[str] = frozenset(),
         ask_back: AskBackPass | None = None,
         reveal: Collection[str] = (),
+        chat_search: ChatSearchPass | None = None,
     ) -> ExecutedTurn:
         effort = await self.router.effective_reasoning_effort("agent.turn")
         # The context window the turn runs against — the meter's denominator, resolved exactly
@@ -195,6 +209,10 @@ class LoopTurnExecutor:
         # and clips its tools return reach a model that can see them, as in chat.
         sees = await self.router.supports_vision("agent.turn")
         loop.see_tool_images(sees)
+        # A task run's own past-chat pass (its task allows it); every other background turn
+        # leaves it None and `search_chats` stays hidden.
+        if chat_search is not None:
+            loop.allow_chat_search(chat_search)
         takes_video = sees and await self.router.supports_video("agent.turn")
         watches = sees and await self.router.watches_video("agent.turn")
         loop.see_tool_videos(takes_video, stills=watches and not takes_video)
@@ -283,9 +301,11 @@ class TaskRunner:
         push_tokens: Sequence[str] = (),
         notify: NotifyBus | None = None,
         grants: RunGrants | None = None,
+        chat_search: TaskChatSearch | None = None,
     ):
         self._sessions = sessions
         self._grants = grants
+        self._chat_search = chat_search
         self._runlog = runlog
         self._transcript = transcript
         self._runs = runs
@@ -324,28 +344,38 @@ class TaskRunner:
         return stopped
 
     async def _grant(
-        self, owner_ctx: SessionContext, task: TaskInfo, chat_id: str, *, trigger: str
-    ) -> None:
-        """Turn the task's allowances into the grants a card's answer would have written,
-        for this run's own chat only and for `WINDOW_S` from now, so the tools' gates stay
-        the only gate. A failed grant costs a card, never the run.
+        self, owner_ctx: SessionContext, task: TaskInfo, chat_id: str, run_id: str, *, trigger: str
+    ) -> ChatSearchPass | None:
+        """Turn the task's allowances into the grants a card's answer would have written, for
+        this run's own chat only and for `WINDOW_S` from now, so the tools' gates stay the only
+        gate. Returns the run's past-chat pass when its task allows one. A failed grant costs a
+        card (or, for past chats, the search), never the run.
 
         A scheduled run that starts more than `WINDOW_S` after its slot (the box was down, or
         an earlier task ran long) gets none: a morning routine that would cast at noon asks
         instead. The claim hands the runner the slot it claimed as `next_run_at`."""
         allow = task.allowances
-        # With casting switched off the tool is hidden, and a grant nothing can use is noise.
-        if self._grants is None or not allow.cast_tvs or "cast" in allow.tools_off:
-            return
         slot = task.next_run_at
         late = slot is not None and (datetime.now(UTC) - slot).total_seconds() > WINDOW_S
         if trigger == "schedule" and late:
             log.info("task.grants_skipped_late", task_id=task.id)
-            return
+            return None
+        # A switched-off group's tool is hidden, and a grant nothing can use is noise.
+        if self._grants is not None and allow.cast_tvs and "cast" not in allow.tools_off:
+            try:
+                await self._grants.grant_casts(owner_ctx, chat_id, allow.cast_tvs, seconds=WINDOW_S)
+            except Exception:  # noqa: BLE001 — the run goes on; the tool just asks
+                log.warning("task.grant_failed", task_id=task.id, exc_info=True)
+        if self._chat_search is None or not allow.search_chats or "chats" in allow.tools_off:
+            return None
         try:
-            await self._grants.grant_casts(owner_ctx, chat_id, allow.cast_tvs, seconds=WINDOW_S)
-        except Exception:  # noqa: BLE001 — the run goes on; the tools just ask
-            log.warning("task.grant_failed", task_id=task.id, exc_info=True)
+            ask_id = await self._chat_search.grant_task(
+                owner_ctx, chat_id, run_id, f"Allowed by the task {task.name or 'Task'}"
+            )
+        except Exception:  # noqa: BLE001 — a chat marked Never, or a DB blip: no search
+            log.warning("task.chat_search_grant_failed", task_id=task.id, exc_info=True)
+            return None
+        return ChatSearchPass("conversation", ask_id=ask_id) if ask_id is not None else None
 
     async def run(self, owner_ctx: SessionContext, task: TaskInfo, *, trigger: str) -> TaskRunInfo:
         """Execute one run of `task`. `owner_ctx` must carry the owner's principal id
@@ -371,6 +401,13 @@ class TaskRunner:
             return await self._run_in(session, owner_ctx, task, profile, read_scopes, trigger)
         finally:
             self._chats.discard(session.id)
+            # A run that could search ends its grant with it, rather than leaving the rest of
+            # the window open with nobody using it.
+            if self._chat_search is not None and task.allowances.search_chats:
+                try:
+                    await self._chat_search.stop(owner_ctx, session.id)
+                except Exception:  # noqa: BLE001 — the window still closes on its own
+                    log.warning("task.chat_search_end_failed", task_id=task.id, exc_info=True)
 
     async def _run_in(
         self,
@@ -395,9 +432,10 @@ class TaskRunner:
         # Only jerv holds the tools these allow, and the curator's KB reads are scoped by
         # domain_scopes instead; another agent's task ignores a stale document.
         hidden: frozenset[str] = frozenset()
+        searches: ChatSearchPass | None = None
         if task.agent == "jerv":
             hidden = task.allowances.hidden_tools()
-            await self._grant(owner_ctx, task, session.id, trigger=trigger)
+            searches = await self._grant(owner_ctx, task, session.id, run_id, trigger=trigger)
         read_ctx = read_context(owner_ctx.principal_id, read_scopes)
         # Ground the turn in the current date/time (the same data-framed message /chat
         # prepends) so "today"/"this week" resolve without a tool call.
@@ -431,6 +469,7 @@ class TaskRunner:
                         recorder=recorder,
                         agent_session_id=session.id,
                         hidden_tools=hidden,
+                        chat_search=searches,
                     )
                 )
             self._active.setdefault(task.id, []).append(turn)

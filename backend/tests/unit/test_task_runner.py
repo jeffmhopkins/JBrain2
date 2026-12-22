@@ -512,3 +512,86 @@ async def test_with_casting_switched_off_no_cast_grant_is_written() -> None:
     task = _task(allowances=TaskAllowances(cast_tvs=("kitchen",), tools_off=("cast",)))
     await runner.run(OWNER, task, trigger="manual")
     assert grants.cast == []
+
+
+class FakeTaskSearch:
+    def __init__(self, ask: str | None = "ask-1") -> None:
+        self.granted: list[tuple[str, str]] = []
+        self.stopped: list[str] = []
+        self._ask = ask
+
+    async def grant_task(self, ctx, session_id, run_id, words):  # type: ignore[no-untyped-def]
+        self.granted.append((session_id, run_id))
+        return self._ask
+
+    async def stop(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        self.stopped.append(session_id)
+
+
+class SearchExecutor(FakeExecutor):
+    def __init__(self) -> None:
+        super().__init__()
+        self.passes: list[object] = []
+
+    async def run_turn(self, *, chat_search=None, hidden_tools=frozenset(), **kw):  # type: ignore[no-untyped-def]
+        self.passes.append(chat_search)
+        return await super().run_turn(**kw)
+
+
+def _searching_runner(search: FakeTaskSearch, executor: FakeExecutor) -> TaskRunner:
+    return TaskRunner(
+        sessions=FakeSessions(),  # type: ignore[arg-type]
+        runlog=FakeRunlog(),  # type: ignore[arg-type]
+        transcript=FakeTranscript(),  # type: ignore[arg-type]
+        runs=FakeRuns(),  # type: ignore[arg-type]
+        executor=executor,
+        grants=FakeGrants(),
+        chat_search=search,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_task_allowed_to_search_hands_its_own_run_a_conversation_pass() -> None:
+    search, executor = FakeTaskSearch(), SearchExecutor()
+    runner = _searching_runner(search, executor)
+    await runner.run(OWNER, _task(allowances=TaskAllowances(search_chats=True)), trigger="manual")
+    assert [sid for sid, _ in search.granted] == ["sess-1"]
+    (only,) = executor.passes
+    assert only is not None
+    assert only.kind == "conversation" and only.ask_id == "ask-1"  # type: ignore[attr-defined]
+    # The run's end ends its grant.
+    assert search.stopped == ["sess-1"]
+
+
+@pytest.mark.parametrize(
+    ("allow", "over"),
+    [
+        (TaskAllowances(), {}),
+        (TaskAllowances(search_chats=True, tools_off=("chats",)), {}),
+        (TaskAllowances(search_chats=True), {"agent": "teacher"}),
+    ],
+)
+@pytest.mark.asyncio
+async def test_no_pass_unless_the_task_allows_searching(
+    allow: TaskAllowances, over: dict[str, object]
+) -> None:
+    search, executor = FakeTaskSearch(), SearchExecutor()
+    await _searching_runner(search, executor).run(
+        OWNER, _task(allowances=allow, **over), trigger="manual"
+    )
+    assert search.granted == [] and executor.passes == [None]
+
+
+@pytest.mark.asyncio
+async def test_a_late_run_or_a_refused_grant_runs_without_a_pass() -> None:
+    search, executor = FakeTaskSearch(), SearchExecutor()
+    late = datetime.now(UTC) - timedelta(seconds=WINDOW_S + 60)
+    task = _task(allowances=TaskAllowances(search_chats=True), next_run_at=late)
+    await _searching_runner(search, executor).run(OWNER, task, trigger="schedule")
+    assert search.granted == [] and executor.passes == [None]
+
+    refused, executor = FakeTaskSearch(ask=None), SearchExecutor()
+    info = await _searching_runner(refused, executor).run(
+        OWNER, _task(allowances=TaskAllowances(search_chats=True)), trigger="manual"
+    )
+    assert info.status == "done" and executor.passes == [None]
