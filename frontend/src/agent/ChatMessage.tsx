@@ -281,13 +281,15 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
               ? "Jerv read the reply in this chat."
               : relay.reply_state === "failed"
                 ? "The reply couldn’t come back here: one of the two chats changed."
-                : "The reply comes back to this chat next."}
+                : relay.reply_state === "due"
+                  ? "The reply comes back to this chat next."
+                  : "Its reply is in that chat."}
           </p>
         )}
         {relay.state === "failed" && (
           <p className="pc-note">
-            It didn’t finish there: that chat changed so the two can’t talk, or its reply stopped or
-            said nothing. Open that chat to see.
+            No reply came back: that chat changed so the two can’t talk, or its turn stopped or
+            ended without an answer. Open that chat to see what it did.
           </p>
         )}
       </div>

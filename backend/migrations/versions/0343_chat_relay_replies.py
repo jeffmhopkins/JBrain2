@@ -86,12 +86,14 @@ BEGIN
         END IF;
     END IF;
     -- The hop rule, on each draft or grant send and on each card answer. A message to this
-    -- chat that is on its way or being read covers the reverse pair as well.
+    -- chat that is on its way or being read covers the reverse pair as well, and so does a
+    -- reply this chat is reading.
     IF (TG_OP = 'INSERT' OR (NEW.state = 'sent' AND OLD.state = 'waiting'))
        AND EXISTS (
            SELECT 1 FROM app.chat_relays r
-           WHERE r.state IN ('sent', 'read') AND r.id <> NEW.id
-             AND r.to_session_id = NEW.from_session_id
+           WHERE r.id <> NEW.id
+             AND ((r.state IN ('sent', 'read') AND r.to_session_id = NEW.from_session_id)
+               OR (r.reply_state = 'read' AND r.from_session_id = NEW.from_session_id))
        ) THEN
         RAISE EXCEPTION 'a chat that was asked something may not ask another chat'
             USING ERRCODE = 'insufficient_privilege';

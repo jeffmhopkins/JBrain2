@@ -69,7 +69,8 @@ def _relays(request: Request) -> ChatRelays:
 
 def _out(relay: Relay, steps: list[tuple[str, bool]] | None = None) -> RelayOut:
     return RelayOut(
-        reply=relay.reply_text,
+        # A reply the rule refused on its way back stays off the card too.
+        reply=relay.reply_text if relay.reply_state != "failed" else None,
         reply_state=relay.reply_state,
         steps=[StepOut(name=n, ok=ok) for n, ok in steps or []],
         id=relay.id,

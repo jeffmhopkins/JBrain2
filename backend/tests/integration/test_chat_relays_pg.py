@@ -578,3 +578,129 @@ async def test_only_the_owner_sees_either_table(
                 )
     async with scoped_session(maker, owner) as s:
         assert len((await s.execute(text(f"SELECT 1 FROM app.{table}"))).all()) == 1
+
+
+async def test_a_stranded_claim_the_rule_now_refuses_fails_without_stalling_the_rest(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays = ChatRelays(maker)
+    a, b, c, d = [await _chat(maker, owner, n) for n in ("a", "b", "c", "d")]
+    stuck = await relays.draft(owner, a, b, "one")
+    await relays.answer(owner, stuck.id, "once")
+    assert await relays.claim(owner, stuck.id, str(uuid.uuid4()))
+    fine = await relays.draft(owner, c, d, "two")
+    await relays.answer(owner, fine.id, "once")
+    assert await relays.claim(owner, fine.id, str(uuid.uuid4()))
+    await _force(maker, owner, b, domain_scopes=["general", "health"])
+    # Neither run opened: one goes back to be read, the one the rule refuses fails.
+    await relays.finish(owner)
+    assert (await relays.get(owner, stuck.id)).state == "failed"  # type: ignore[union-attr]
+    assert [r.id for r in await relays.due(owner)] == [fine.id]
+
+
+async def test_no_reply_is_kept_once_the_chats_may_not_talk(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    relays, relay_id, run = await _read_by_run(maker, owner, here, there)
+    await AgentTranscript(maker).record_answer(
+        owner, session_id=there, run_id=run, assistant_text="health words", tools=[]
+    )
+    await AgentRunLog(maker).finish(
+        owner, run, status="done", stop_reason="end_turn", step_count=1, cost_tokens=0
+    )
+    await _force(maker, owner, there, domain_scopes=["general", "health"])
+    await relays.finish(owner)
+    gone = await relays.get(owner, relay_id)
+    assert gone is not None and (gone.state, gone.reply_text) == ("failed", None)
+
+
+async def test_a_take_that_breaks_keeps_what_it_already_claimed(
+    maker: async_sessionmaker, owner: SessionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    relays = ChatRelays(maker)
+    a, b, c = [await _chat(maker, owner, n) for n in ("a", "b", "c")]
+    first = await relays.draft(owner, a, b, "one")
+    await relays.answer(owner, first.id, "once")
+    second = await relays.draft(owner, c, b, "two")
+    await relays.answer(owner, second.id, "once")
+    real = relays.claim
+    calls = 0
+
+    async def flaky(ctx: SessionContext, relay_id: str, run_id: str) -> bool:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError("connection dropped")
+        return await real(ctx, relay_id, run_id)
+
+    monkeypatch.setattr(relays, "claim", flaky)
+    assert [r.id for r in await relays.take_for(owner, b, str(uuid.uuid4()))] == [first.id]
+
+
+async def test_a_reply_on_its_way_or_read_mid_reply_holds_a_link(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    relays, relay_id, run = await _read_by_run(maker, owner, here, there)
+    await AgentTranscript(maker).record_answer(
+        owner, session_id=there, run_id=run, assistant_text="Made it.", tools=[]
+    )
+    await AgentRunLog(maker).finish(
+        owner, run, status="done", stop_reason="end_turn", step_count=1, cost_tokens=0
+    )
+    await relays.finish(owner)
+    # The reply is due back: no link on either chat until it lands.
+    for chat in (here, there):
+        with pytest.raises(chat_shares.StillSearching):
+            await chat_shares.mint_share(maker, owner, chat)
+    # A chat that read another chat's words mid-reply says so before a link, as a reply turn
+    # does.
+    third = await _chat(maker, owner, "c")
+    note = {"id": "relay:x:message", "text": "w", "sent_at": 1.0, "read_at": 2.0}
+    await AgentTranscript(maker).record_answer(
+        owner,
+        session_id=third,
+        run_id=None,
+        assistant_text="done",
+        tools=[
+            {"name": "calculate", "ok": True, "owner_notes": [{**note, "relay": {"kind": "x"}}]}
+        ],
+    )
+    assert await chat_shares.share_sensitivity(maker, owner, third) == [chat_shares.OTHER_CHAT]
+    fourth = await _chat(maker, owner, "d")
+    await AgentTranscript(maker).record_answer(
+        owner,
+        session_id=fourth,
+        run_id=None,
+        assistant_text="done",
+        tools=[{"name": "calculate", "ok": True, "owner_notes": [note]}],
+        continuation={"relay_reply": {"id": "x"}},
+    )
+    assert await chat_shares.share_sensitivity(maker, owner, fourth) == [chat_shares.OTHER_CHAT]
+    plain = await _chat(maker, owner, "e")
+    await AgentTranscript(maker).record_answer(
+        owner,
+        session_id=plain,
+        run_id=None,
+        assistant_text="done",
+        tools=[{"name": "calculate", "ok": True, "owner_notes": [note]}],
+    )
+    assert await chat_shares.share_sensitivity(maker, owner, plain) == []
+
+
+async def test_a_chat_reading_a_reply_may_not_ask_another(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    a, b, c = [await _chat(maker, owner, n) for n in ("a", "b", "c")]
+    relays, relay_id, run = await _read_by_run(maker, owner, a, b)
+    await AgentTranscript(maker).record_answer(
+        owner, session_id=b, run_id=run, assistant_text="Made it.", tools=[]
+    )
+    await AgentRunLog(maker).finish(
+        owner, run, status="done", stop_reason="end_turn", step_count=1, cost_tokens=0
+    )
+    await relays.finish(owner)
+    assert await relays.claim_reply(owner, relay_id, str(uuid.uuid4()))
+    with pytest.raises(Refused):
+        await relays.draft(owner, a, c, "pass it on")

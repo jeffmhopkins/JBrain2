@@ -371,7 +371,9 @@ class ChatRelays:
         """Close every message whose reading turn has ended: its answer becomes the reply,
         due back to the asking chat; a turn that errored or said nothing fails it. One claimed
         by a run that never opened (a restart between the claim and the run row) goes back to
-        `sent` to be read again. Messages this process still holds are left alone, as is any
+        `sent` to be read again, or fails if the two chats no longer pass the rule; one row the
+        trigger would refuse must never stall every chat's messages. A reply is kept only while
+        the two chats still pass it. Messages this process still holds are left alone, as is any
         whose run is still running. How many it closed."""
         where = "r.state = 'read' AND NOT (r.id::text = ANY(:keep))"
         params: dict[str, Any] = {"keep": list(keep)}
@@ -381,7 +383,10 @@ class ChatRelays:
         async with scoped_session(self._maker, ctx) as s:
             await s.execute(
                 text(
-                    "UPDATE app.chat_relays r SET state = 'sent', read_run_id = NULL"
+                    "UPDATE app.chat_relays r SET"
+                    "  state = CASE WHEN app.chat_relay_pair_ok(r.from_session_id,"
+                    "    r.to_session_id) THEN 'sent' ELSE 'failed' END,"
+                    "  read_run_id = NULL"
                     f" WHERE {where} AND NOT EXISTS ("
                     "   SELECT 1 FROM app.runs a WHERE a.id = r.read_run_id)"
                 ),
@@ -394,7 +399,8 @@ class ChatRelays:
                     "  reply_text = NULLIF(left(x.reply, 8000), ''),"
                     "  reply_state = CASE WHEN x.reply <> '' THEN 'due' END"
                     " FROM ("
-                    "   SELECT r2.id, CASE WHEN a.status = 'done' THEN coalesce(("
+                    "   SELECT r2.id, CASE WHEN a.status = 'done' AND app.chat_relay_pair_ok("
+                    "     r2.from_session_id, r2.to_session_id) THEN coalesce(("
                     "     SELECT btrim(t.content) FROM app.agent_turns t"
                     "     WHERE t.run_id = a.id AND t.role = 'assistant'"
                     "     ORDER BY t.seq DESC LIMIT 1), '') ELSE '' END AS reply"
@@ -530,10 +536,16 @@ class ChatRelays:
             found = [_relay(r) for r in rows]
         taken: list[Relay] = []
         for relay in found:
-            if relay.state == "sent" and relay.to_session_id == session_id:
-                got = await self.claim(ctx, relay.id, run_id)
-            else:
-                got = await self.claim_reply(ctx, relay.id, run_id)
+            # Each claim stands alone: one that breaks must not hide one already claimed, whose
+            # reply would otherwise be a turn that never read it.
+            try:
+                if relay.state == "sent" and relay.to_session_id == session_id:
+                    got = await self.claim(ctx, relay.id, run_id)
+                else:
+                    got = await self.claim_reply(ctx, relay.id, run_id)
+            except Exception:
+                log.warning("chat_relay_take_failed", relay_id=relay.id, exc_info=True)
+                continue
             if got:
                 taken.append(relay)
         return taken
@@ -567,8 +579,11 @@ async def relaying(s: AsyncSession, session_id: str) -> bool:
         (
             await s.execute(
                 text(
-                    "SELECT EXISTS (SELECT 1 FROM app.chat_relays WHERE state IN ('sent', 'read')"
-                    " AND CAST(:sid AS uuid) IN (from_session_id, to_session_id))"
+                    "SELECT EXISTS (SELECT 1 FROM app.chat_relays WHERE"
+                    " (state IN ('sent', 'read')"
+                    "  AND CAST(:sid AS uuid) IN (from_session_id, to_session_id))"
+                    " OR (reply_state IN ('due', 'read')"
+                    "  AND CAST(:sid AS uuid) IN (from_session_id, to_session_id)))"
                 ),
                 {"sid": session_id},
             )
@@ -577,7 +592,8 @@ async def relaying(s: AsyncSession, session_id: str) -> bool:
 
 
 async def received(s: AsyncSession, session_id: str) -> bool:
-    """Whether this chat holds a message from another chat, which a link would publish. Read off
+    """Whether this chat holds a message or a reply from another chat, as a turn of its own or
+    read mid-reply, which a link would publish. Read off
     its own turns, not the relay rows: the row goes when the sending chat is deleted, and a turn
     that failed part-way still stored the message."""
     return bool(
@@ -585,7 +601,9 @@ async def received(s: AsyncSession, session_id: str) -> bool:
             await s.execute(
                 text(
                     "SELECT EXISTS (SELECT 1 FROM app.agent_turns"
-                    " WHERE session_id = CAST(:sid AS uuid) AND continuation ? 'relay')"
+                    " WHERE session_id = CAST(:sid AS uuid) AND ("
+                    "  continuation ?| array['relay', 'relay_reply']"
+                    "  OR jsonb_path_exists(tools, '$[*].owner_notes[*].relay ? (@ != null)')))"
                 ),
                 {"sid": session_id},
             )

@@ -341,6 +341,17 @@ Where X1 differs from the design above, the code is the record and these are the
   the reading run's `run_steps`), then shows its reply and whether the reply has come back.
 - **Gate 1** also opens on "let the other chat know", "get that chat to" and "have the chat
   from yesterday" (Low 1).
+- **From the X2 review.** Tool output can't write a relay note's header or its feed source
+  (`relay_notes.defang_relay_header`, beside the owner-marker defang), and neither can a reply.
+  A reply is kept only while the two chats pass the rule, and a refused one is off the card. A
+  stranded claim the rule now refuses fails rather than stalling every chat's tick, and one
+  claim that breaks mid-step can't hide another already claimed. A reply on its way, a
+  `relay_reply` turn and a message read mid-reply all hold or warn a public link like a
+  message does, and the trigger's hop rule counts a reply being read.
+- **Accepted for now.** When the owner's own turn reads a message mid-reply, its final answer
+  (to him, in that chat) is the reply, since both chats already pass the general-and-searchable
+  rule; X3's reply tool can narrow it. A turn that sent first under a standing OK may still read
+  a message later in the same turn (one hop holds per message, not per turn).
 
 Each wave is a PR with its tests (real Postgres, LLM faked), the security paths (both gates, the
 eligibility rule, public-link refusal, the hop rule, the voice of the delivered note) at 100%.

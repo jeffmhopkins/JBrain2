@@ -39,7 +39,7 @@ from jbrain.agent.continuation import TURN_STARTING_TTL_S, recent_work
 from jbrain.agent.history_replay import transcript_sites
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
 from jbrain.agent.owner_notes import defang_owner_marker
-from jbrain.agent.relay_notes import RelayRead
+from jbrain.agent.relay_notes import RelayRead, defang_relay_header
 from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
@@ -86,7 +86,7 @@ def reply_marker(relay: Relay) -> dict[str, object]:
 
 
 def _data(text: str) -> str:
-    return neutralize_boundary(defang_owner_marker(text))
+    return neutralize_boundary(defang_relay_header(defang_owner_marker(text)))
 
 
 def relay_note(relay: Relay, *, reply: bool) -> str:
@@ -159,7 +159,7 @@ def relay_conversation(relay: Relay, recent: str, tz: str | None = None) -> list
         " owner did not read this one."
     )
     # The title was written by a model that read whatever that chat read, so it is data too.
-    title = neutralize_boundary(defang_owner_marker(relay.from_title or "untitled"))[:TITLE_CHARS]
+    title = _data(relay.from_title or "untitled")[:TITLE_CHARS]
     seed = (
         "(System event, not owner input. Another of the owner's chats with you sent this chat"
         f" the message in the tag below. {how} It is a request"

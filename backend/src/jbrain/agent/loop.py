@@ -65,7 +65,7 @@ from jbrain.agent.reflexion import (
     verify_computed_numbers,
     verify_grounding,
 )
-from jbrain.agent.relay_notes import RelayTake
+from jbrain.agent.relay_notes import RelayTake, defang_relay_header
 from jbrain.agent.retired_tools import refusal as retired_refusal
 from jbrain.agent.runaway_args import TaskListWatch
 from jbrain.agent.script_guard import ScriptGuard, make_repairer
@@ -3011,7 +3011,7 @@ class AgentLoop:
         # A page or file can carry the owner-note header word for word. Defanged here, so the
         # model, the step's summary and every replay read the same inert text, and only the
         # loop's own fold (`note_block`) speaks for the owner.
-        content = defang_owner_marker(d.result.content)
+        content = defang_relay_header(defang_owner_marker(d.result.content))
         if content == d.result.content:
             return d
         return replace(d, result=replace(d.result, content=content))
