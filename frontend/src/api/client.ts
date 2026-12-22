@@ -371,6 +371,11 @@ export interface ModelCallGroup {
   via: string;
   /** The first lines of what the group's newest described call was asked, else "". */
   preview: string;
+  /** What the card stands for: "turn:<run>" (one turn), "call:<id>" (an assistant call no
+   *  turn made), or "" (calls grouped by what they are, a creature's thinks). */
+  card: string;
+  /** The turn's run when the card is a turn, else "". */
+  turn: string;
   /** On the box's GPU, or a cloud model the trace never sees. */
   local: boolean;
   calls: number;
@@ -414,6 +419,9 @@ export interface ModelCall {
   via: string;
   /** The first lines of what the turn was asked (up to two), else "". */
   preview: string;
+  /** The card it is listed on (as on `ModelCallGroup`) and the turn that made it, else "". */
+  card: string;
+  turn: string;
   input_tokens: number | null;
   cached_tokens: number | null;
   output_tokens: number | null;
@@ -491,6 +499,42 @@ export interface SpeedPoint {
   end_ms: number;
   prefill_tps: number | null;
   decode_tps: number | null;
+}
+
+export interface TurnTool {
+  name: string;
+  /** The argument that says what the call was about, and the start of what came back. */
+  arg: string;
+  result: string;
+  /** Null while the tool runs. */
+  ok: boolean | null;
+  ms: number | null;
+}
+
+export interface TurnSaid {
+  reasoning: string;
+  text: string;
+}
+
+/** One turn read like its conversation (GET /api/ops/vitals/turns/{turn}). */
+export interface TurnPeek {
+  turn: string;
+  running: boolean;
+  activity: string;
+  kind: string;
+  subject: string;
+  ref: string;
+  via: string;
+  label: string;
+  asked: string;
+  /** Each round the model made a call in, then the answer once written. */
+  rounds: (TurnSaid & { tools: TurnTool[] })[];
+  answer: TurnSaid | null;
+  /** The newest words of the call writing now. */
+  writing: string | null;
+  /** "live", "saved", or "calls" when no transcript holds the turn. */
+  source: string;
+  calls: ModelCall[];
 }
 
 /** One call's speed over its own duration (GET /api/ops/vitals/calls/{id}/trace). */
@@ -9462,6 +9506,12 @@ export const api = {
       `/api/ops/vitals/speed?seconds=${seconds}${windowQuery(buckets, untilMs, "buckets")}`,
     );
     return (await response.json()) as CallSpeed;
+  },
+
+  /** One turn's calls with what it was asked, thought, called and answered. */
+  async opsVitalsTurn(turn: string): Promise<TurnPeek> {
+    const response = await request(`/api/ops/vitals/turns/${encodeURIComponent(turn)}`);
+    return (await response.json()) as TurnPeek;
   },
 
   /** One call's output over its own duration, for its speed graph. */
