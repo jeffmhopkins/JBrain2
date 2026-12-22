@@ -10,6 +10,7 @@ import asyncio
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 import pytest
 from fastapi.testclient import TestClient
@@ -504,10 +505,13 @@ def test_a_range_past_the_ring_reads_the_host_history(
     client: TestClient, repo: FakeAuthRepo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """6h, 24h and 7d come from the 30-second history Ops keeps, peaks included, and a request
-    past seven days is clamped to it rather than rejected."""
+    past the graph's widest read (a week and its edge columns) is clamped rather than
+    rejected."""
     asked: list[float] = []
 
-    async def fake_history(maker: object, ctx: object, *, since: datetime) -> dict[str, object]:
+    async def fake_history(
+        maker: object, ctx: object, *, since: datetime, **_: object
+    ) -> dict[str, object]:
         asked.append((datetime.now(tz=UTC) - since).total_seconds())
         point = {"t": "2026-12-13T10:00:00+00:00", "gpu_busy_percent": 40.0, "gpu_busy_max": 97.0}
         return {"step_seconds": 288, "points": [point]}
@@ -530,7 +534,66 @@ def test_a_range_past_the_ring_reads_the_host_history(
         }
     ]
     assert round(asked[0]) == 86400
-    assert round(asked[1]) == 7 * 86400
+    assert round(asked[1]) == 8 * 86400
+
+
+def test_a_window_dragged_into_the_past_reads_the_history_up_to_its_end(
+    client: TestClient, repo: FakeAuthRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Dragged back, the graph asks for a window ending at `until_ms`, even a short one the
+    ring would otherwise serve; an end past now is read as now, and the read is cut into as
+    many points as the graph has columns."""
+    asked: list[dict[str, object]] = []
+
+    async def fake_history(
+        maker: object, ctx: object, *, since: datetime, until: datetime | None, max_points: int
+    ) -> dict[str, object]:
+        asked.append({"since": since, "until": until, "points": max_points})
+        return {"step_seconds": 10, "points": []}
+
+    monkeypatch.setattr(ops.ops_metrics, "history", fake_history)
+    login(client, repo)
+    end = datetime.now(tz=UTC) - timedelta(days=2)
+
+    client.get(
+        f"/api/ops/vitals/history?seconds=900&points=90&until_ms={end.timestamp() * 1000:.0f}"
+    )
+    wild = client.get("/api/ops/vitals/history?seconds=900&until_ms=10" + "0" * 30)
+
+    until = cast(datetime, asked[0]["until"])
+    assert abs((until - end).total_seconds()) < 1
+    assert cast(datetime, asked[0]["since"]) == until - timedelta(seconds=900)
+    assert asked[0]["points"] == 90
+    # An end far past now is read as now, not a crash converting it.
+    assert wild.status_code == 200
+    assert cast(datetime, asked[1]["until"]) <= datetime.now(tz=UTC)
+
+
+def test_attribution_and_speed_end_where_the_graph_was_dragged(
+    client: TestClient, repo: FakeAuthRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ends: list[datetime | None] = []
+
+    async def fake_attribution(*_: object, now: datetime | None, **__: object) -> dict[str, object]:
+        ends.append(now)
+        return {"start_ms": 0, "step_ms": 10_000, "busy_s": {}}
+
+    async def fake_speed(*_: object, now: datetime | None, **__: object) -> dict[str, object]:
+        ends.append(now)
+        return {"start_ms": 0, "grid_start_ms": 0, "step_ms": 10_000, "models": [], "slowest": []}
+
+    monkeypatch.setattr(ops.model_calls, "attribution", fake_attribution)
+    monkeypatch.setattr(ops.model_calls, "speed", fake_speed)
+    login(client, repo)
+    end = datetime.now(tz=UTC) - timedelta(hours=3)
+    q = f"seconds=900&buckets=90&until_ms={end.timestamp() * 1000:.0f}"
+
+    client.get(f"/api/ops/vitals/attribution?{q}")
+    client.get(f"/api/ops/vitals/speed?{q}")
+    client.get("/api/ops/vitals/speed?seconds=900&buckets=90")
+
+    assert all(abs((cast(datetime, e) - end).total_seconds()) < 1 for e in ends[:2])
+    assert ends[2] is None
 
 
 # --- GET /ops/vitals/events — what the box was DOING --------------------------

@@ -146,18 +146,19 @@ function MusicRenderCard({ data }: { data: Record<string, unknown> }): ReactNode
   const title = (typeof data.title === "string" && data.title) || firstTag(data.prompt) || "Track";
   const step = status?.done ?? 0;
   const total = status?.total ?? 0;
-  const pct = total > 0 ? Math.min(100, Math.round((step / total) * 100)) : 0;
+  const stageTotal = status?.stage_total ?? 0;
+  // A stage with its own count (the planner's tokens, the decode) drives the bar; otherwise
+  // the steps do, and before either the bar runs indeterminate.
+  const barTotal = stageTotal > 0 ? stageTotal : total;
+  const barDone = stageTotal > 0 ? (status?.stage_done ?? 0) : step;
+  const pct = barTotal > 0 ? Math.min(100, Math.round((barDone / barTotal) * 100)) : 0;
   const where = lost
     ? "This render didn't finish (the box may have restarted)"
     : status?.state === "stopped"
       ? "Stopped before it finished"
       : status?.state === "failed"
         ? status.error || "The render failed."
-        : total === 100
-          ? `Composing · ${step}% done`
-          : total > 0
-            ? `Composing · step ${step} of ${total}`
-            : status?.label || "Waiting for the music model";
+        : renderStage(status);
   const running = !lost && (status === null || status.state === "rendering");
   // Until the first answer the card can't tell a live render from one that ended long ago.
   const known = status !== null;
@@ -188,14 +189,14 @@ function MusicRenderCard({ data }: { data: Record<string, unknown> }): ReactNode
           {/* biome-ignore lint/a11y/useFocusableInteractive: a progressbar is a live status
               region, not a focus target. */}
           <div
-            className={`tv-task-bar${total > 0 ? "" : " is-indeterminate"}`}
+            className={`tv-task-bar${barTotal > 0 ? "" : " is-indeterminate"}`}
             role="progressbar"
             aria-label="Composing"
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={total > 0 ? pct : undefined}
+            aria-valuenow={barTotal > 0 ? pct : undefined}
           >
-            <div className="tv-task-fill" style={total > 0 ? { width: `${pct}%` } : undefined} />
+            <div className="tv-task-fill" style={barTotal > 0 ? { width: `${pct}%` } : undefined} />
           </div>
           <output className="tv-music-meta" aria-live="polite">
             <b>{stopping ? "Stopping…" : where}</b>
@@ -221,6 +222,29 @@ function MusicRenderCard({ data }: { data: Record<string, unknown> }): ReactNode
       )}
     </div>
   );
+}
+
+/** Where a running render stands: its stage and that stage's count, or the steps, or for a
+ *  stage with no count (a load, ComfyUI starting) how long it has been at it. */
+export function renderStage(status: MusicRenderStatus | null): string {
+  if (status === null) return "Starting";
+  const label = status.label;
+  if (status.stage_total > 0) {
+    const pct = Math.min(100, Math.round((status.stage_done / status.stage_total) * 100));
+    return `${label} · ${pct}%`;
+  }
+  if (status.total === 100) return `${label || "Composing"} · ${status.done}% done`;
+  if (status.total > 0) return `${label || "Composing"} · step ${status.done} of ${status.total}`;
+  let said = label || "Starting";
+  if (status.load_gb > 0)
+    said += ` · ${status.loaded_gb.toFixed(1)} of ${Math.round(status.load_gb)} GB`;
+  return status.stage_s >= 5 ? `${said} · ${span(status.stage_s)}` : said;
+}
+
+function span(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return m > 0 ? `${m}m ${String(s).padStart(2, "0")}s` : `${s}s`;
 }
 
 function firstTag(prompt: unknown): string {

@@ -1169,7 +1169,9 @@ async def call_trace(
 # The widest range whose decode line is read from each call's output over time. Past it a
 # column spans minutes and a call's own average says as much, while reading every trace of a
 # busy week each poll would cost far more than it shows.
-_TRACED_SECONDS = 6 * 3600
+# The graph reads a window's width either side of the one on screen, so a 6-hour view asks
+# for about eighteen.
+_TRACED_SECONDS = 18 * 3600
 
 
 def _decode_columns(
@@ -1244,9 +1246,9 @@ async def speed(
     decode speed. Calls too small to time (a handful of tokens) are left out of the speeds
     but still counted.
 
-    Up to six hours, each on-box model also gets `decode_cols`: its decode speed per column of
-    the graph's grid (`buckets` columns on whole steps of the clock, as `attribution` cuts
-    them), read from its calls' output over time."""
+    Up to eighteen hours, each on-box model also gets `decode_cols`: its decode speed per
+    column of the graph's grid (`buckets` columns on whole steps of the clock, as
+    `attribution` cuts them), read from its calls' output over time."""
     moment = now or datetime.now(tz=UTC)
     start = moment - timedelta(seconds=seconds)
     buckets = max(1, min(buckets, 1000))
@@ -1262,7 +1264,8 @@ async def speed(
                extract(epoch FROM m.first_token_at - m.started_at) AS ttft_s
         FROM app.model_calls m
         LEFT JOIN app.growbot_personas p ON p.id = m.persona_id
-        WHERE m.started_at >= :start AND m.ended_at IS NOT NULL AND m.status = 'ok'
+        WHERE m.started_at >= :start AND m.started_at < :now
+          AND m.ended_at IS NOT NULL AND m.status = 'ok'
     """
     params = {"start": start, "now": moment}
     pct = "percentile_cont({q}) WITHIN GROUP (ORDER BY {col})"
