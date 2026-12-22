@@ -17,14 +17,19 @@ function usePeek(turn: string): Peek | null | "gone" {
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let running = false;
     const read = async (): Promise<void> => {
       try {
         const found = await api.opsVitalsTurn(turn);
         if (!live) return;
         setPeek(found);
-        if (found.running) timer = setTimeout(() => void read(), RUNNING_POLL_MS);
+        running = found.running;
+        if (running) timer = setTimeout(() => void read(), RUNNING_POLL_MS);
       } catch {
-        if (live) setPeek((prev) => (prev === null ? "gone" : prev));
+        if (!live) return;
+        setPeek((prev) => (prev === null ? "gone" : prev));
+        // One dropped read must not freeze a running turn's sheet.
+        if (running) timer = setTimeout(() => void read(), RUNNING_POLL_MS);
       }
     };
     void read();

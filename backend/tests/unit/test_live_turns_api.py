@@ -997,12 +997,19 @@ def test_vitals_turn_requires_owner(client: TestClient) -> None:
 def test_vitals_turn_serves_the_peek_and_reads_a_running_turn_live(
     client: TestClient, repo: FakeAuthRepo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seen: list[tuple[str, object, str]] = []
+    seen: list[tuple[str, object, str, bool, str]] = []
 
     async def fake_peek(
-        maker: object, ctx: object, turn: str, *, live_acc: object, live_question: str
+        maker: object,
+        ctx: object,
+        turn: str,
+        *,
+        live_acc: object,
+        live_question: str,
+        live_running: bool,
+        live_session: str,
     ) -> dict[str, object] | None:
-        seen.append((turn, live_acc, live_question))
+        seen.append((turn, live_acc, live_question, live_running, live_session))
         if turn != "r1":
             return None
         return {
@@ -1032,13 +1039,21 @@ def test_vitals_turn_serves_the_peek_and_reads_a_running_turn_live(
 
     monkeypatch.setattr(ops.vitals_turns, "peek", fake_peek)
     # Shutdown cancels whatever live turns the app holds, so this one answers that too.
-    live = SimpleNamespace(acc="the-acc", question="How long to Rockledge?", cancel=lambda: None)
+    live = SimpleNamespace(
+        acc="the-acc",
+        question="How long to Rockledge?",
+        done=False,
+        session_id="s1",
+        cancel=lambda: None,
+    )
     monkeypatch.setitem(client.app.state.live_turns, "r1", live)  # type: ignore[attr-defined]
     login(client, repo)
 
     body = client.get("/api/ops/vitals/turns/r1").json()
 
-    assert seen[0] == ("r1", "the-acc", "How long to Rockledge?")
+    # The live handle says the turn runs on between rounds, and which chat it is.
+    assert seen[0] == ("r1", "the-acc", "How long to Rockledge?", True, "s1")
     assert body["rounds"][0]["tools"][0]["result"] == "24 min"
     assert (body["writing"], body["source"]) == ("About 21", "live")
     assert client.get("/api/ops/vitals/turns/nope").status_code == 404
+    assert seen[1][3:] == (False, "")

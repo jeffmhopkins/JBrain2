@@ -19,6 +19,7 @@ from sqlalchemy.pool import NullPool
 from jbrain import model_calls, vitals_turns
 from jbrain.db.session import SessionContext, scoped_session
 from tests.conftest import docker_available
+from tests.integration.test_note_conversation_rls import owner_ctx
 from tests.integration.test_rls import database_url  # noqa: F401
 
 pytestmark = [
@@ -258,6 +259,97 @@ async def test_a_turns_peek_lists_its_calls_and_the_newest_words(
     assert (found["asked"], found["source"], len(found["calls"])) == ("Find the tides", "calls", 1)
     assert found["rounds"] == []
     assert await vitals_turns.peek(wired, OWNER, "run-none") is None
+
+
+async def _chat_turn(wired: async_sessionmaker, scopes: str) -> tuple[str, str]:
+    """A chat reading `scopes` with one settled turn on record: its session and run ids."""
+    owner = await owner_ctx(wired)
+    chat, run = str(uuid.uuid4()), str(uuid.uuid4())
+    wire = {
+        "v": 1,
+        "rounds": [
+            {
+                "text": "",
+                "reasoning": "Check live traffic.",
+                "calls": [{"id": "c1", "name": "route_time", "arguments": {"to": "Rockledge"}}],
+            }
+        ],
+        "final": {"text": "About 24 minutes.", "reasoning": ""},
+    }
+    steps = [{"id": "c1", "name": "route_time", "result_brief": "24 min", "ok": True}]
+    async with scoped_session(wired, owner) as s:
+        await s.execute(
+            text(
+                "INSERT INTO app.agent_sessions (id, principal_id, agent, domain_scopes)"
+                " VALUES (CAST(:id AS uuid), :pid, 'jerv', CAST(:scopes AS text[]))"
+            ),
+            {"id": chat, "pid": owner.principal_id, "scopes": scopes},
+        )
+        await s.execute(
+            text(
+                "INSERT INTO app.runs (id, session_id, kind, status, stop_reason, step_count,"
+                " cost_tokens, prompt_version) VALUES (CAST(:id AS uuid), CAST(:sid AS uuid),"
+                " 'agent', 'done', 'end_turn', 1, 10, 'v1')"
+            ),
+            {"id": run, "sid": chat},
+        )
+        await s.execute(
+            text(
+                "INSERT INTO app.agent_turns (id, session_id, run_id, role, content)"
+                " VALUES (gen_random_uuid(), CAST(:sid AS uuid), CAST(:run AS uuid), 'user',"
+                " 'How long to Rockledge?')"
+            ),
+            {"sid": chat, "run": run},
+        )
+        await s.execute(
+            text(
+                "INSERT INTO app.agent_turns (id, session_id, run_id, role, content, tools, wire)"
+                " VALUES (gen_random_uuid(), CAST(:sid AS uuid), CAST(:run AS uuid), 'assistant',"
+                " 'About 24 minutes.', CAST(:tools AS jsonb), CAST(:wire AS jsonb))"
+            ),
+            {"sid": chat, "run": run, "tools": json.dumps(steps), "wire": json.dumps(wire)},
+        )
+    with model_calls.about(kind="Chat", ref=f"chat:{chat}", turn=run):
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+            pass
+    await _settled()
+    return chat, run
+
+
+async def test_a_settled_turns_peek_reads_its_rounds_from_the_transcript(
+    wired: async_sessionmaker,
+) -> None:
+    _, run = await _chat_turn(wired, "{general}")
+    found = await vitals_turns.peek(wired, OWNER, run)
+    assert found is not None
+    assert (found["asked"], found["source"], found["running"]) == (
+        "How long to Rockledge?",
+        "saved",
+        False,
+    )
+    (round_,) = found["rounds"]
+    assert round_["reasoning"] == "Check live traffic."
+    assert [(t["name"], t["arg"], t["result"]) for t in round_["tools"]] == [
+        ("route_time", "Rockledge", "24 min")
+    ]
+    assert found["answer"] == {"reasoning": "", "text": "About 24 minutes."}
+    # Between rounds no call is open while tools run; the live handle keeps the sheet reading.
+    again = await vitals_turns.peek(wired, OWNER, run, live_running=True)
+    assert again is not None and again["running"] is True
+
+
+async def test_a_firewalled_chats_peek_is_its_calls_alone(wired: async_sessionmaker) -> None:
+    """Host telemetry holds no domain data: a chat reading health shows numbers, not words."""
+    _, run = await _chat_turn(wired, "{general,health}")
+    found = await vitals_turns.peek(wired, OWNER, run)
+    assert found is not None
+    assert (found["asked"], found["source"], found["rounds"], found["answer"]) == (
+        "",
+        "calls",
+        [],
+        None,
+    )
+    assert len(found["calls"]) == 1
 
 
 async def test_non_owner_sees_nothing_and_cannot_write(wired: async_sessionmaker) -> None:

@@ -1485,6 +1485,8 @@ async def vitals_turn(request: Request, principal: PrincipalDep, turn: str) -> T
         turn[:64],
         live_acc=getattr(live, "acc", None),
         live_question=getattr(live, "question", "") or "",
+        live_running=live is not None and not getattr(live, "done", False),
+        live_session=getattr(live, "session_id", "") or "",
     )
     if found is None:
         raise HTTPException(status_code=404, detail="no such turn")

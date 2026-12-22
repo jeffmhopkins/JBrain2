@@ -16,11 +16,13 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
 from jbrain import model_calls
+from jbrain.agent.reflexion import SENSITIVE_SCOPES
 from jbrain.db.session import SessionContext, scoped_session
 
 if TYPE_CHECKING:
@@ -134,8 +136,16 @@ async def peek(
     *,
     live_acc: TranscriptAccumulator | None = None,
     live_question: str = "",
+    live_running: bool = False,
+    live_session: str = "",
+    now: datetime | None = None,
 ) -> dict[str, Any] | None:
-    """The turn `turn` names, or None when no call of it is on record."""
+    """The turn `turn` names, or None when no call of it is on record.
+
+    `live_running` is the live handle's word that the turn is not done: between rounds no
+    call is open while its tools run, and the open-call check alone would end the sheet's
+    polling there for good.
+    """
     async with scoped_session(maker, ctx) as session:
         calls = (
             await session.execute(
@@ -151,12 +161,18 @@ async def peek(
                 {"turn": turn},
             )
         ).all()
+        if not calls:
+            return None
+        rows = [model_calls.call_out(r) for r in calls]
+        first = rows[0]
+        chat = live_session or _chat_of(first["ref"])
+        walled = bool(chat) and await _firewalled(session, chat)
         stored: list[Any] = []
         try:
             run_id = uuid.UUID(turn)
         except ValueError:
             run_id = None
-        if run_id is not None and live_acc is None:
+        if run_id is not None and live_acc is None and not walled:
             stored = list(
                 (
                     await session.execute(
@@ -168,11 +184,15 @@ async def peek(
                     )
                 ).all()
             )
-    if not calls:
-        return None
-    rows = [model_calls.call_out(r) for r in calls]
-    first = rows[0]
-    running = any(r["ended_ms"] is None for r in rows)
+    # A row left open past the stale window was cut off by a restart, as window() reads it.
+    stale_ms = _ms_at((now or datetime.now(UTC)) - model_calls.STALE_AFTER)
+    running = live_running or any(
+        r["ended_ms"] is None and r["started_ms"] >= stale_ms for r in rows
+    )
+    if walled:
+        # Host telemetry holds no domain data (the preview's rule, api/agent.py): a chat that
+        # reads a firewalled domain shows its calls' numbers and nothing it said or read.
+        return _peek_out(turn, first, rows, running, "", [], None, None, "calls")
     asked = live_question
     rounds: list[dict[str, Any]] = []
     answer: dict[str, str] | None = None
@@ -185,6 +205,48 @@ async def peek(
         asked = asked or said
         source = "saved"
     writing = next((r["live_text"] for r in reversed(rows) if r["live_text"]), None)
+    return _peek_out(turn, first, rows, running, asked, rounds, answer, writing, source)
+
+
+def _chat_of(ref: str) -> str:
+    """The chat session a call's `ref` names (`chat:<id>`), or "" for anything else."""
+    kind, _, rest = ref.partition(":")
+    return rest if kind == "chat" else ""
+
+
+async def _firewalled(session: AsyncSession, chat: str) -> bool:
+    """Whether the chat reads a firewalled domain (every chat reads `general`).
+
+    A chat that can't be read here (an id that isn't a uuid, a row gone) holds nothing to
+    show either way, so it isn't walled.
+    """
+    try:
+        chat_id = uuid.UUID(chat)
+    except ValueError:
+        return False
+    scopes = (
+        await session.execute(
+            text("SELECT domain_scopes FROM app.agent_sessions WHERE id = :id"), {"id": chat_id}
+        )
+    ).scalar_one_or_none()
+    return not SENSITIVE_SCOPES.isdisjoint(scopes or ())
+
+
+def _ms_at(moment: datetime) -> int:
+    return int(moment.timestamp() * 1000)
+
+
+def _peek_out(
+    turn: str,
+    first: dict[str, Any],
+    rows: list[dict[str, Any]],
+    running: bool,
+    asked: str,
+    rounds: list[dict[str, Any]],
+    answer: dict[str, str] | None,
+    writing: str | None,
+    source: str,
+) -> dict[str, Any]:
     return {
         "turn": turn,
         "running": running,

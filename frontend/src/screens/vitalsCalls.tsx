@@ -326,15 +326,16 @@ function GroupRow({
   const [open, setOpen] = useState(false);
   const where = callWhere(group);
   const mine = open ? calls.filter((c) => sameGroup(group, c)) : [];
-  const lone = group.card.startsWith("call:")
-    ? calls.find((c) => c.id === group.card.slice(5))
-    : undefined;
+  const single = group.card.startsWith("call:");
+  // A lone call older than the newest rows can't open its page from here, and it has no
+  // calls to unfold, so its card only reads.
+  const lone = single ? calls.find((c) => c.id === group.card.slice(5)) : undefined;
   const tap = (): void => {
     if (group.turn !== "") onOpenTurn(group.turn);
     else if (lone !== undefined) onOpen(lone);
-    else setOpen((v) => !v);
+    else if (!single) setOpen((v) => !v);
   };
-  const expands = group.turn === "" && lone === undefined;
+  const expands = group.turn === "" && !single;
   return (
     <>
       <button
@@ -378,7 +379,7 @@ function GroupRow({
             <span>{group.model}</span>
           </span>
         </span>
-        {!expands && <ChevronRightIcon size={16} />}
+        {!expands && (group.turn !== "" || lone !== undefined) && <ChevronRightIcon size={16} />}
       </button>
       {open && (
         // Indented under its group so the opened calls read as its children, not as more
@@ -565,20 +566,38 @@ export function CallsSection({
       ) : (
         <>
           <div className="vc-tabs" role="tablist" aria-label="Model calls">
-            {tabs.map((t) => (
+            {tabs.map((t, i) => (
               <button
                 key={t.key}
+                id={`vc-tab-${t.key}`}
                 type="button"
                 role="tab"
                 aria-selected={tab === t.key}
+                aria-controls="vc-tabpanel"
+                tabIndex={tab === t.key ? 0 : -1}
                 className={tab === t.key ? "on" : ""}
                 onClick={() => setTab(t.key)}
+                onKeyDown={(e) => {
+                  // The tab pattern: arrows move along the row, one stop in the tab order.
+                  const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+                  if (step === 0) return;
+                  e.preventDefault();
+                  const next = tabs[(i + step + tabs.length) % tabs.length];
+                  if (next === undefined) return;
+                  setTab(next.key);
+                  document.getElementById(`vc-tab-${next.key}`)?.focus();
+                }}
               >
                 {t.label}
               </button>
             ))}
           </div>
-          <section className="vc-list" role="tabpanel">
+          <section
+            className="vc-list"
+            id="vc-tabpanel"
+            role="tabpanel"
+            aria-labelledby={`vc-tab-${tab}`}
+          >
             {tab === "turns" && (
               <>
                 {shown.map((r) => {

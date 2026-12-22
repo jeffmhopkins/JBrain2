@@ -1542,6 +1542,22 @@ describe("the speed lines on the graph", () => {
 
     expect(screen.getByText("Campaign GM")).toBeInTheDocument();
   });
+
+  it("moves along the tab row with the arrow keys, one stop in the tab order", async () => {
+    opsVitalsSpeed.mockResolvedValue(qwen([]));
+    opsVitalsCalls.mockResolvedValue(calls({ groups: [group()] }));
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    const turns = await screen.findByRole("tab", { name: /Turns/ });
+    expect(turns).toHaveAttribute("tabindex", "0");
+    expect(screen.getByRole("tab", { name: /Calls/ })).toHaveAttribute("tabindex", "-1");
+    fireEvent.keyDown(turns, { key: "ArrowLeft" });
+
+    const slowest = screen.getByRole("tab", { name: /Slowest/ });
+    expect(slowest).toHaveAttribute("aria-selected", "true");
+    expect(slowest).toHaveFocus();
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", slowest.id);
+  });
 });
 
 describe("formatChip", () => {

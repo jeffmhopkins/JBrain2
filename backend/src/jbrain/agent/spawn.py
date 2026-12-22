@@ -1128,7 +1128,7 @@ class SpawnService:
             if _tree_left is not None:
                 child_timeout = min(role.wall_clock_s, _tree_left)
             try:
-                # The child is a turn of its own on Box vitals: wait_for's task copies this.
+                # The child is a turn of its own on Box vitals; the scope spans the whole wait.
                 with model_calls.about(turn=child_run):
                     pending = loop.run(
                         session=child_read_ctx,
