@@ -1,9 +1,9 @@
 """What one turn may do about messaging another chat, and the words that let it
 (docs/archive/CROSS_CHAT_MESSAGES_PLAN.md, "Gate 1").
 
-Only `/chat` makes a pass, from the message the owner sent; every other loop, a turn a message
-from another chat started included, leaves `ToolContext.chat_message` at None and `message_chat`
-does nothing. Imports nothing from the loop, which uses it.
+Only `/chat` makes a pass, on a message the owner sent or his Allow for a past-chat search; every
+other loop, a turn a message from another chat started included, leaves `ToolContext.chat_message`
+at None and `message_chat` does nothing. Imports nothing from the loop, which uses it.
 """
 
 from __future__ import annotations
@@ -54,6 +54,8 @@ class AskBackPass:
     back: list[ItemIn] = field(default_factory=list)
 
 
+# Read only to let a standing OK skip the card, so it stays strict: a miss costs a tap, while
+# "session" would match "text Bob about the gym session".
 _VERB = r"(?:ask|tell|message|msg|text|ping|send|forward)"
 # Not "chat gpt", "chatbot": another product, not one of the owner's chats.
 _CHAT = r"(?:chat|conversation|thread)\b(?!\s*-?\s*gpt)"

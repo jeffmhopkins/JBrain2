@@ -1727,11 +1727,15 @@ brackets end one, so a `[^n]` or `[=n]` glued onto it stays a marker.
 
 A chat starts knowing nothing of the others. In a jerv chat the owner started, or one his
 scheduled task did (`agent_sessions.origin` of `pwa`, `panel` or `task`), jerv's `search_chats` looks in them, behind two gates
-that no model output can open (record: `docs/archive/CHAT_SEARCH_PLAN.md`):
+the second of which no model output can open (record: `docs/archive/CHAT_SEARCH_PLAN.md`):
 
-1. **The owner's own words.** `/chat` hands the turn a `ChatSearchPass` only when the message he
-   typed asks for past chats (`agent/chat_search_pass.py`). An option he tapped, a plan step, a
-   reminder, a task's own run, a helper or a debug turn gets none, and without one the tool does nothing.
+1. **A message he sent.** `/chat` hands the turn a `ChatSearchPass` that lets jerv ask, and jerv
+   judges from the message whether he wants an old chat. ⟲ A list of phrasings decided it until
+   2026-12-22 and missed most ways he put it; it is now needed only after a *Don't allow*, before
+   jerv may ask again in that chat (`agent/chat_search_pass.py`). A plan step, a reminder, a helper, a
+   debug turn or a task's own run (unless its task allows it) gets none, and without one the tool
+   does nothing. `search_chats` and `message_chat` are offered on every jerv turn, so a chat never
+   learns to deny them; the pass, not the offer, is the gate.
 2. **His answer.** With that pass a call records an ask and ends the turn; the app shows it
    as an approval card in the chat where jerv asked (`DESIGN.md` "Past chats in the chat"). `POST /api/chat-search/asks/{id}/answer` is the only writer of
    an answer, and the app then sends the ask to `/chat`, which claims it once. *Allow* covers that

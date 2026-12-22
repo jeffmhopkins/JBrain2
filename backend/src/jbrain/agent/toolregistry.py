@@ -17,8 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from jbrain.agent.chat_message_pass import ASK_BACK, EDIT_LINKED, LINK_BACK, MESSAGE_CHAT
-from jbrain.agent.chat_search_pass import SEARCH_CHATS
+from jbrain.agent.chat_message_pass import ASK_BACK, EDIT_LINKED, LINK_BACK
 from jbrain.agent.contracts import PermissionClass, ToolSpec
 from jbrain.agent.toolfile import ToolFile, load_tool
 from jbrain.llm import LlmTool
@@ -101,13 +100,14 @@ NEVER_DEFAULT: frozenset[str] = frozenset(
 # a background run, a sub-agent or any loop built without a reveal can never see it.
 # `jcontrol` (agent/jcontroltools.py) is the owner's private screens: likewise only when asked.
 # `desktop` (agent/desktoptools.py) is Jerv's own browser, signed in as the owner: likewise.
-# `search_chats` (agent/chatsearchtools.py) is offered once a chat asks for past chats, so one
-# that never does pays nothing for it. The turn's `ToolContext.chat_search`, not the offer,
-# decides what it may do. `message_chat` (agent/chatrelaytools.py) the same way, once the owner's
-# message asks to message another chat. `ask_back` only on a turn reading another chat's message.
-# `edit_linked` only in a chat another chat lent a document to edit; `link_back` beside `ask_back`.
+# `search_chats` and `message_chat` were here too, offered once the owner's words matched a list of
+# phrasings. Too many ways of asking missed it, and a chat that began without them went on denying
+# them once offered (owner, 2026-12-22). They are in every jerv turn now; the turn's pass
+# (`ToolContext.chat_search`, `.chat_message`), not the offer, decides what they may do. `ask_back`
+# and `link_back` only on a turn reading another chat's message.
+# `edit_linked` only in a chat another chat lent a document to edit.
 ON_REQUEST: frozenset[str] = frozenset(
-    {"jstream", "jcontrol", "desktop", SEARCH_CHATS, MESSAGE_CHAT, ASK_BACK, EDIT_LINKED, LINK_BACK}
+    {"jstream", "jcontrol", "desktop", ASK_BACK, EDIT_LINKED, LINK_BACK}
 )
 # Tools whose result is a clip for the model to watch: offered only on a loop told its route
 # takes video, or watches a span as pictures (`AgentLoop.see_tool_videos`), since anywhere else

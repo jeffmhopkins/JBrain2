@@ -41,8 +41,8 @@ from jbrain.models.note_conversation import AWAITING_OWNER
 VIEW = "chat_message"
 
 NO_PASS = (
-    "Not sent: only the owner can start this, by asking in the message you are answering. If"
-    ' another chat could do this better, say so, and tell the owner to say "ask that chat".'
+    "Not sent: the owner can't be asked in this turn, or this chat's settings bar it. If"
+    " another chat could do this better, say so in your answer."
 )
 HELPERS_FIRST = (
     "Not asked yet: asking ends your turn, which would stop your helpers. Collect them all with"

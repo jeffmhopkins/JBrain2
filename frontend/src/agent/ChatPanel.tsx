@@ -88,7 +88,7 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
           onPlanChanged={fb.reloadSessions}
           onOpenChat={(id) => {
             onClose();
-            fb.requestOpen(id);
+            fb.openLinked(id);
           }}
           bare
         />
@@ -125,11 +125,11 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
             relays={relays}
             onOpen={(s) => {
               onClose();
-              fb.open(s);
+              fb.openChild(s.id);
             }}
             onOpenChat={(id) => {
               onClose();
-              fb.requestOpen(id);
+              fb.openLinked(id);
             }}
           />
         </div>

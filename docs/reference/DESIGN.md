@@ -3846,11 +3846,13 @@ composer foot to reopen it (`docs/mocks/chat-search/`, now the record only).
   says jerv looked (owner, 2026-12-21: "maybe hide the list unless the agent wants to see one?").
   When he asks to see a list of chats, jerv shows the few that fit as a `past_chats_results` card, *From your past
   chats*: a 52px row per chat (title, then the day and his first message in it), its words on the
-  same edges as the lines between rows, each opening that chat as an ordinary chat. A list stored
+  same edges as the lines between rows, each opening that chat as an ordinary chat. Back returns to
+  the chat he came from, as it does from a helper's (owner, 2026-12-22). A list stored
   without `shown` is never drawn. A chat since deleted keeps its row,
   without the chevron. Share pages withhold the card.
 - **A past chat jerv names** is an inline link in the reply (`.md-chat`: a chat glyph and the title,
-  underlined, in the text's own color), written `[title](chat:id)`; a tap opens that chat. On a share
+  underlined, in the text's own color), written `[title](chat:id)`; a tap opens that chat and back
+  returns here. On a share
   page, or once that chat is gone, it is the bare title. Copy takes only the title.
 
 ### `plan_card` tool-view (build plan `docs/archive/JERV_PLANNING_TOOL_PLAN.md` — binding mock: `docs/mocks/jerv-planning-mock.html`)

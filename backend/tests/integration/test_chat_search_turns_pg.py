@@ -15,12 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from sqlalchemy.pool import NullPool
 
 from jbrain.agent import chat_shares
-from jbrain.agent.chat_search_asks import ChatSearchAsks, Refused, lock_chat
+from jbrain.agent.chat_search_asks import Answer, ChatSearchAsks, Refused, lock_chat
 from jbrain.agent.chat_search_pass import MAX_CALLS_ONCE, ChatSearchPass
 from jbrain.agent.chatsearchtools import (
+    DECLINED,
     ENDED,
     HELPERS_FIRST,
     LINKED,
+    NEVER,
     NO_PASS,
     SPENT,
     WAITING,
@@ -102,6 +104,8 @@ async def test_without_a_pass_nothing_is_searched_or_asked(
     assert await _rows(maker, owner) == []
     await ChatSearchAsks(maker).record(owner, here, "porch")
     assert await _call(maker, owner, here, None, words="porch") == WAITING
+    barred = await _chat(maker, owner, "Never", "hi", force={"past_chats_never": True})
+    assert await _call(maker, owner, barred, None, words="porch") == NEVER
 
 
 async def test_asking_records_one_ask_and_ends_the_turn(
@@ -464,7 +468,8 @@ async def test_ask_allow_and_search_through_the_app(
         assert again.status_code == 409
         model(call, done)
         send(message="and the trim?")
-        assert steps()[0]["summary"] == NO_PASS
+        # Spent or stopped, it may only ask again.
+        assert steps()[0]["view"]["view"] == "past_chats_ask"
 
         model(call)
         send(message="search my past chats for porch")
@@ -481,7 +486,8 @@ async def test_ask_allow_and_search_through_the_app(
         assert client.get(ask).json()["state"] == "stopped"
         model(call, done)
         send(message="and the door?")
-        assert steps()[0]["summary"] == NO_PASS
+        # Spent or stopped, it may only ask again.
+        assert steps()[0]["view"]["view"] == "past_chats_ask"
 
         # What it found makes a link to this chat ask first.
         refused = client.post(f"/api/sessions/{here}/shares")
@@ -496,3 +502,22 @@ async def test_ask_allow_and_search_through_the_app(
             client.post(f"/api/chat-search/asks/{RUN}/answer", json={"answer": "no"}).status_code
             == 404
         )
+
+
+async def test_the_last_answer_says_whether_he_declined(
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+) -> None:
+    asks = ChatSearchAsks(maker)
+    here = await _chat(maker, owner, "asking", "hi")
+    assert not await asks.declined(owner, here)
+    answers: list[tuple[Answer, bool]] = [("no", True), ("once", False), ("no", True)]
+    for answer, declined in answers:
+        ask = await asks.record(owner, here, "porch")
+        assert ask is not None
+        await asks.answer(owner, ask, answer)
+        assert await asks.declined(owner, here) is declined
+    assert await _call(maker, owner, here, None, words="porch") == DECLINED
+    # One still waiting changes nothing.
+    await asks.record(owner, here, "porch")
+    assert await asks.declined(owner, here)

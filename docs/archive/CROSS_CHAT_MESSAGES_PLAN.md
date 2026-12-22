@@ -95,6 +95,11 @@ to the rule, its trigger and their tests, not to the routes.
 
 ## 4. The gates
 
+⟲ Since 2026-12-22 `message_chat` is offered on every jerv turn, and the turn's pass alone gates it
+(a turn started by a relay has none, so there it refuses). Any message the owner sends, or his
+Allow for a past-chat search, lets jerv draft a message, always on its card; the pattern below
+only decides whether a standing OK may skip the card.
+
 **Gate 1, the owner's words in this message.** As with search, the `/chat` route alone decides
 that a turn may draft a message, from the text the owner sent: a pattern for "ask / tell /
 message / send … that chat / the other chat / the <title> chat", with a table test of matches and
@@ -236,7 +241,7 @@ by-id resolver and never parsed out of the message's text.
 
 ## 6. One hop, and questions back
 
-- A turn started by, or holding, a relay is offered neither `message_chat` nor any pass, and
+- A turn started by, or holding, a relay gets no `message_chat` pass (⟲ §4), and
   `chat_relays` refuses a row whose `from_session_id` is the asked side of a live relay (a
   trigger, since a policy that reads relays from relays would recurse). The same trigger refuses
   a new relay from B to A while A → B is live, so two chats can't ping-pong. Its one exception,

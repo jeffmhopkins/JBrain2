@@ -2076,19 +2076,20 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # The owner's past chats, only when he asks and allows it on a card
         # (agent/chatsearchtools.py, docs/archive/CHAT_SEARCH_PLAN.md S2). v2: names each chat as
         # a link, and action="show" draws the ones it picks, where every search drew its list.
+        # v3: for any words that want an old chat, not a set phrase.
         "search_chats.tool": (
             "search_chats",
-            2,
-            "1241e182d8ff4f5ac99a8c62f13a50bf388bc3f2ba064d39601474b344fb9735",
+            3,
+            "a9dd243ce25efe5bb9919642f69da0d924966b597d2cc2bed5d6414cf38cbebb",
         ),
         # A message to another of the owner's chats, on a card or under his standing OK for
         # that pair (agent/chatrelaytools.py, docs/archive/CROSS_CHAT_MESSAGES_PLAN.md X1).
         # v2: `items`, read-only links to this chat's things (X5a). v3: a document may go
-        # `mode: edit` (X5b).
+        # `mode: edit` (X5b). v4: for any words that want a chat told something.
         "message_chat.tool": (
             "message_chat",
-            3,
-            "7eba50182aa41b22cbc97711f285fc9098a7efea942dfc0b128d895f92ddc692",
+            4,
+            "70667a6e7a4fd85be9f5c48adbca236ce8d0f9b7990d45842d64c89358b49dfc",
         ),
         # A question to the owner about such a message, from the turn reading it (X4).
         "ask_back.tool": (

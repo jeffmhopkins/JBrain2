@@ -44,6 +44,8 @@ DOES_NOT = [
     "let the conversation continue",
     "get the conversation going",
     "send it to a chat app",
+    "Text Bob about the gym session tomorrow",
+    "forward the notes from my therapy session",
     "",
 ]
 
