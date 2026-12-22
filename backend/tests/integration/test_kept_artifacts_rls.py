@@ -113,7 +113,7 @@ async def test_a_kept_card_and_file_outlive_their_chat(
     # A delete retried after a failure copies nothing twice.
     assert await world.kept.save_from_chat(owner, sid) == []
     await world.sessions.delete(owner, sid)
-    shelf = {k.key: k for k in await world.kept.list(owner)}
+    shelf = {k.key: k for k in await world.kept.list(owner) if k.id in ids}
     assert set(shelf) == {"doc:Go-bag list", f"att:{att.id}"}
     doc = shelf["doc:Go-bag list"]
     assert (doc.view, doc.name, doc.role, doc.chat_title) == (DOC, "Bag", "final", "Storm prep")
@@ -123,7 +123,7 @@ async def test_a_kept_card_and_file_outlive_their_chat(
     assert f.view is None
 
     await world.kept.remove(owner, [doc.id])
-    assert [k.key for k in await world.kept.list(owner)] == [f"att:{att.id}"]
+    assert [k.key for k in await world.kept.list(owner) if k.id in ids] == [f"att:{att.id}"]
 
 
 async def test_the_shelf_keeps_the_chats_firewall(
@@ -133,15 +133,18 @@ async def test_the_shelf_keeps_the_chats_firewall(
     pid, owner = await _owner(maker)
     sid = await world.chat(owner, ("health",), DOC)
     await world.tag(owner, sid, "doc:Go-bag list", kept=True)
-    await world.kept.save_from_chat(owner, sid)
+    ids = set(await world.kept.save_from_chat(owner, sid))
     await world.sessions.delete(owner, sid)
 
-    health = read_context(pid, ("health",))
-    assert [k.key for k in await world.kept.list(health)] == ["doc:Go-bag list"]
-    assert await world.kept.list(read_context(pid, ("general",))) == []
-    assert await world.kept.list(UNSCOPED) == []
+    # The database is shared across tests: only this test's copies count.
+    async def mine(ctx: SessionContext) -> list[str]:
+        return [k.key for k in await world.kept.list(ctx) if k.id in ids]
+
+    assert await mine(read_context(pid, ("health",))) == ["doc:Go-bag list"]
+    assert await mine(read_context(pid, ("general",))) == []
+    assert await mine(UNSCOPED) == []
     token = SessionContext(principal_kind="capability_token", domain_scopes=("health",))
-    assert await world.kept.list(token) == []
+    assert await mine(token) == []
 
 
 async def test_the_sweep_saves_what_is_kept_and_only_when_it_deletes(
@@ -206,7 +209,8 @@ async def test_a_kept_file_keeps_its_own_domain_and_another_chats_file_isnt_take
         await world.tag(owner, sid, f"att:{a.id}", kept=True)
     # Re-scoped since: the chat's own stamp would now be general.
     await world.sessions.set_scopes(owner, sid, ["health", "finance"])
-    await world.kept.save_from_chat(owner, sid)
-    keys = {k.key for k in await world.kept.list(health)}
+    ids = set(await world.kept.save_from_chat(owner, sid))
+    keys = {k.key for k in await world.kept.list(health) if k.id in ids}
     assert keys == {f"att:{att.id}"}
-    assert await world.kept.list(read_context(pid, ("general",))) == []
+    general = read_context(pid, ("general",))
+    assert not [k for k in await world.kept.list(general) if k.id in ids]
